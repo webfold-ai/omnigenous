@@ -1,0 +1,15 @@
+[package]
+name = "webtrainer-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "The order-free integer-grid gradient exchange (Song.WebTrainer/Song.Boost/Song.BoostKernel) that lets untrusted peers merge training updates with no membership consensus -- the primitive `nousnet`'s Solana coordinator existed to work around."
+keywords = ["gradient-boosting", "distributed-training", "trinity", "fold"]
+categories = ["algorithms", "data-structures"]
+
+[dependencies]
+# Genuinely zero-dep: `GH` is a plain tuple type (`Song.Boost.GH := Int × Int` is itself just a
+# type alias, not a newtype), and Song.Boost's own header says it "imports nothing, depends on no
+# existing proof -- core Lean only." A `hashtrinity::Monoid` impl isn't reachable here anyway
+# (orphan rules forbid implementing a foreign trait on a foreign tuple type); adding it would mean
+# wrapping `GH` in a newtype for no reason this crate needs yet.

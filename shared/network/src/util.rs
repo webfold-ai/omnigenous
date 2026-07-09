@@ -1,15 +1,11 @@
 use iroh::RelayMode;
 use iroh_gossip::proto::TopicId;
-use sha2::{Digest, Sha256};
 
 const GOSSIP_TOPIC: &str = "psyche gossip";
 
 pub fn gossip_topic(run_id: &str) -> TopicId {
-    let mut hasher = Sha256::new();
-    hasher.update(GOSSIP_TOPIC);
-    hasher.update(run_id);
-    let result = hasher.finalize();
-    TopicId::from_bytes(result.into())
+    // SHA-256 via psyche-core (→ hashtrinity-crypto); sha256v(a,b) == the old update()×2 form.
+    TopicId::from_bytes(psyche_core::sha256v(&[GOSSIP_TOPIC.as_bytes(), run_id.as_bytes()]))
 }
 
 pub fn fmt_relay_mode(relay_mode: &RelayMode) -> String {

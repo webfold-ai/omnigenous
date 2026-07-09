@@ -1,38 +1,35 @@
-#[cfg(not(target_os = "solana"))]
-use sha2::{Digest, Sha256};
-
+// SHA-256 for psyche-core — the non-solana path is served by `hashtrinity-crypto` (the sovereign,
+// zero-dep fold: `md` over the FIPS 180-4 compression, byte-identical to sha2). merkle_tree.rs and
+// coordinator::committee_selection route through these, so this one swap covers all three.
 #[cfg(target_os = "solana")]
 use anchor_lang::solana_program::hash::{hash, hashv};
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     #[cfg(not(target_os = "solana"))]
     {
-        let mut hasher = Sha256::new();
-        hasher.update(data);
-        hasher.finalize().into()
+        hashtrinity_crypto::sha256(data)
     }
 
     #[cfg(target_os = "solana")]
     {
-        let hash_result = hash(data);
-        hash_result.to_bytes()
+        hash(data).to_bytes()
     }
 }
 
 pub fn sha256v(data: &[&[u8]]) -> [u8; 32] {
     #[cfg(not(target_os = "solana"))]
     {
-        let mut hasher = Sha256::new();
+        // sha256v(a,b,…) = SHA-256(a ‖ b ‖ …) — identical to the streaming update() form.
+        let mut buf = Vec::with_capacity(data.iter().map(|d| d.len()).sum());
         for val in data {
-            hasher.update(val)
+            buf.extend_from_slice(val);
         }
-        hasher.finalize().into()
+        hashtrinity_crypto::sha256(&buf)
     }
 
     #[cfg(target_os = "solana")]
     {
-        let hash_result = hashv(data);
-        hash_result.to_bytes()
+        hashv(data).to_bytes()
     }
 }
 
@@ -52,5 +49,11 @@ mod tests {
                 0x58, 0x94, 0xed, 0xd3
             ]
         );
+    }
+
+    #[test]
+    fn test_sha256v_equals_concat() {
+        // the multi-slice form must equal hashing the concatenation (merkle_tree relies on this)
+        assert_eq!(sha256v(&[b"Hello, ", b"world!"]), sha256(b"Hello, world!"));
     }
 }
