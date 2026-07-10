@@ -22,6 +22,8 @@ psyche-core.workspace = true
 pyo3 = { workspace = true, optional = true }
 pyo3-tch = { workspace = true, optional = true }
 flume.workspace = true
+# `sang_causal_lm`'s scratch dir for `sang model logits`'s token-file/logits-file interface.
+tempfile = "3.15.0"
 
 # for examples
 [dev-dependencies]

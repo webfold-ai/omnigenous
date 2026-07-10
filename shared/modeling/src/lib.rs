@@ -21,6 +21,7 @@ mod rms_norm;
 mod rope;
 mod safetensor_utils;
 mod sampling;
+mod sang_causal_lm;
 mod token_output_stream;
 mod trainer;
 mod variable;
@@ -61,6 +62,7 @@ pub use safetensor_utils::{
     save_tensors_into_safetensors,
 };
 pub use sampling::{LogitsProcessor, Sampling};
+pub use sang_causal_lm::SangCausalLM;
 pub use token_output_stream::TokenOutputStream;
 pub use trainer::{
     ApplyDistroResultError, Batch, BatchData, BatchDataCPU, BatchDataGPU, DataParallel,
