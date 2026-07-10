@@ -10,7 +10,6 @@ members = [
   "shared/*",
   "tools/rust-tools/*",
   "webtrainer-core",
-  "webtrainer-net",
   "website/wasm",
 ]
 resolver = "2"
@@ -58,13 +57,11 @@ tokio = { version = "1", features = [
 tokio-stream = "0.1"
 tokio-util = "0.7.12"
 anyhow = "1.0.86"
-# The CLI arg parser (replacing clap, being swapped in crate by crate): `bedrock::cli::Args` --
+# The CLI arg parser (replaced clap everywhere in this workspace): `bedrock::cli::Args` --
 # flags/values/positionals/subcommand, hand-called at each binary's entry point (no derive macro;
 # see bedrock/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
-# default every other primitive in this ecosystem holds to"). `clap` stays declared below until
-# every crate that uses it is converted, so the workspace keeps building at every intermediate step.
+# default every other primitive in this ecosystem holds to").
 bedrock = { path = "../sanguine-refound-s/bedrock" }
-clap = { version = "4.5.16", features = ["derive", "env"] }
 serde = { version = "1.0.209", features = ["derive"] }
 serde_json = "1.0.28"
 tracing = { version = "0.1.40", features = ["std"] }
@@ -104,7 +101,6 @@ thiserror = "2.0.3"
 toml = "0.8.19"
 ratatui = "0.28.1"
 indexmap = { version = "2", features = ["serde"] }
-clap-markdown = "0.1.4"
 pyo3 = { version = "0.24" }
 anchor-lang = { git = "https://github.com/coral-xyz/anchor.git", rev = "a7a23eea308440a9fa9cb79cee7bddd30ab163d5" }
 anchor-spl = { git = "https://github.com/coral-xyz/anchor.git", rev = "a7a23eea308440a9fa9cb79cee7bddd30ab163d5" }

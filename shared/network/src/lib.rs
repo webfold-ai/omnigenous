@@ -301,7 +301,7 @@ where
         additional_protocol: Option<(&'static [u8], P)>,
     ) -> Result<Self> {
         let secret_key = match secret_key {
-            None => SecretKey::generate(&mut rand::rng()),
+            None => SecretKey::generate(),
             Some(key) => key,
         };
 
@@ -344,7 +344,7 @@ where
             let transport_config = QuicTransportConfig::builder()
                 .max_idle_timeout(Some(Duration::from_secs(120).try_into()?))
                 .keep_alive_interval(Duration::from_secs(5))
-                .set_max_remote_nat_traversal_addresses(12)
+                .max_remote_nat_traversal_addresses(12)
                 .build();
 
             let relay_mode = match relay_kind {
@@ -991,10 +991,7 @@ pub fn psyche_use_relay_node() -> RelayConfig {
     let url: Url = format!("https://{USE_RELAY_HOSTNAME}")
         .parse()
         .expect("default url");
-    RelayConfig {
-        url: url.into(),
-        quic: Some(RelayQuicConfig::default()),
-    }
+    RelayConfig::new(url.into(), Some(RelayQuicConfig::default()))
 }
 
 /// Get the Psyche [`RelayConfig`] for US West.
@@ -1002,10 +999,7 @@ pub fn psyche_usw_relay_node() -> RelayConfig {
     let url: Url = format!("https://{USW_RELAY_HOSTNAME}")
         .parse()
         .expect("default_url");
-    RelayConfig {
-        url: url.into(),
-        quic: Some(RelayQuicConfig::default()),
-    }
+    RelayConfig::new(url.into(), Some(RelayQuicConfig::default()))
 }
 
 fn hash_bytes(bytes: &Bytes) -> u64 {

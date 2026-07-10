@@ -34,7 +34,7 @@ rand_chacha.workspace = true
 thiserror.workspace = true
 time.workspace = true
 hf-hub.workspace = true
-clap.workspace = true
+bedrock.workspace = true
 sysinfo = "0.32.0"
 iroh-blobs.workspace = true
 

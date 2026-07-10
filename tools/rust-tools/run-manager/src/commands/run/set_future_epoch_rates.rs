@@ -1,23 +1,38 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anyhow::{Result, bail};
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_solana_treasurer::logic::RunUpdateParams;
 
 use crate::{SolanaBackend, instructions};
 use psyche_solana_rpc::utils::ui_amount_to_native_amount;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandSetFutureEpochRates {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub treasurer_index: Option<u64>,
-    #[clap(long, env)]
     pub earning_rate_total_shared: Option<f64>,
-    #[clap(long, env)]
     pub slashing_rate_per_client: Option<f64>,
+}
+
+impl FromArgs for CommandSetFutureEpochRates {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            treasurer_index: parse_optional(args, "treasurer-index", "TREASURER_INDEX")?,
+            earning_rate_total_shared: parse_optional(
+                args,
+                "earning-rate-total-shared",
+                "EARNING_RATE_TOTAL_SHARED",
+            )?,
+            slashing_rate_per_client: parse_optional(
+                args,
+                "slashing-rate-per-client",
+                "SLASHING_RATE_PER_CLIENT",
+            )?,
+        })
+    }
 }
 
 #[async_trait]

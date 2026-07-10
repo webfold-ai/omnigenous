@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::client::ClientHandle;
 use crate::server::CoordinatorServerHandle;
-use clap::Parser;
+use bedrock::cli::Args;
 use psyche_client::TrainArgs;
 use rand::distr::{Alphanumeric, SampleString};
 use std::env;
@@ -115,33 +115,28 @@ pub struct AppParams {
     pub(crate) train_args: TrainArgs,
 }
 
-#[derive(Parser)]
-struct TestCli {
-    #[command(flatten)]
-    train_args: TrainArgs,
-}
-
 #[rustfmt::skip]
 pub fn dummy_client_app_params_with_training_delay(
     server_port: u16,
     run_id: &str,
     training_delay_secs: u64,
 ) -> AppParams {
+    let args = Args::parse([
+        "dummy",
+        "--run-id", run_id,
+        "--iroh-relay", "disabled",
+        "--iroh-discovery", "local",
+        "--data-parallelism", "1",
+        "--tensor-parallelism", "1",
+        "--micro-batch-size", "1",
+        "--max-concurrent-parameter-requests", "10",
+        "--hub-max-concurrent-downloads", "1",
+        "--dummy-training-delay-secs", training_delay_secs.to_string().as_str(),
+    ]);
+
     AppParams {
         cancel: CancellationToken::default(),
         server_addr: format!("localhost:{server_port}").to_string(),
-        train_args: TestCli::parse_from([
-            "dummy",
-            "--run-id", run_id,
-            "--iroh-relay", "disabled",
-            "--iroh-discovery", "local",
-            "--data-parallelism", "1",
-            "--tensor-parallelism", "1",
-            "--micro-batch-size", "1",
-            "--max-concurrent-parameter-requests", "10",
-            "--hub-max-concurrent-downloads", "1",
-            "--dummy-training-delay-secs", training_delay_secs.to_string().as_str(),
-        ])
-        .train_args,
+        train_args: TrainArgs::from_args(&args).expect("failed to parse dummy TrainArgs"),
     }
 }

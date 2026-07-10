@@ -347,7 +347,7 @@ mod tests {
         let addr = server.local_addr().to_string();
 
         // connect with just an iroh SecretKey
-        let secret_key = SecretKey::generate(&mut rand::rng());
+        let secret_key = SecretKey::generate();
         let expected_public = secret_key.public();
 
         let client = TcpClient::<TestToServer, TestToClient>::connect(&addr, secret_key)
@@ -374,8 +374,8 @@ mod tests {
             .unwrap();
         let addr = server.local_addr().to_string();
 
-        let key1 = SecretKey::generate(&mut rand::rng());
-        let key2 = SecretKey::generate(&mut rand::rng());
+        let key1 = SecretKey::generate();
+        let key2 = SecretKey::generate();
         let pub1 = key1.public();
         let pub2 = key2.public();
 
@@ -414,7 +414,7 @@ mod tests {
         };
 
         // sign a different challenge
-        let secret_key = SecretKey::generate(&mut rand::rng());
+        let secret_key = SecretKey::generate();
         let wrong_challenge = [0xFFu8; 32];
         let bad_response =
             SignedMessage::<[u8; 32]>::sign_and_encode(&secret_key, &wrong_challenge).unwrap();
@@ -444,7 +444,7 @@ mod tests {
                 .unwrap();
         let addr = server.local_addr().to_string();
 
-        let secret_key = SecretKey::generate(&mut rand::rng());
+        let secret_key = SecretKey::generate();
         let pub_key = secret_key.public();
         let mut client = TcpClient::<TestToServer, TestToClient>::connect(&addr, secret_key)
             .await

@@ -7,7 +7,6 @@
 //! They should discover each other and see availability announcements.
 
 use anyhow::{Context, Result};
-use clap::Parser;
 use psyche_inference::InferenceGossipMessage;
 use psyche_metrics::ClientMetrics;
 use psyche_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
@@ -16,21 +15,16 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info};
 
-#[derive(Parser, Debug)]
+#[derive(Debug)]
 struct Args {
-    #[arg(long)]
     node_id: String,
 
-    #[arg(long, default_value = "local")]
     discovery_mode: String,
 
-    #[arg(long, default_value = "disabled")]
     relay_kind: String,
 
-    #[arg(long)]
     bootstrap_peer_file: Option<PathBuf>,
 
-    #[arg(long)]
     write_endpoint_file: Option<PathBuf>,
 }
 
@@ -43,7 +37,17 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let args = Args::parse();
+    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let args = Args {
+        node_id: cli
+            .value("node-id")
+            .ok_or_else(|| anyhow::anyhow!("--node-id is required"))?
+            .to_string(),
+        discovery_mode: cli.value_or("discovery-mode", "local").to_string(),
+        relay_kind: cli.value_or("relay-kind", "disabled").to_string(),
+        bootstrap_peer_file: cli.value("bootstrap-peer-file").map(PathBuf::from),
+        write_endpoint_file: cli.value("write-endpoint-file").map(PathBuf::from),
+    };
 
     info!("Starting test node: {}", args.node_id);
 

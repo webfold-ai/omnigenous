@@ -1,22 +1,29 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anchor_spl::{associated_token, token};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::utils::native_amount_to_ui_amount;
 use psyche_solana_rpc::utils::ui_amount_to_native_amount;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandTreasurerTopUpRewards {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub treasurer_index: Option<u64>,
-    #[clap(long, env)]
     pub collateral_amount: f64,
+}
+
+impl FromArgs for CommandTreasurerTopUpRewards {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            treasurer_index: parse_optional(args, "treasurer-index", "TREASURER_INDEX")?,
+            collateral_amount: parse_required(args, "collateral-amount", "COLLATERAL_AMOUNT")?,
+        })
+    }
 }
 
 #[async_trait]

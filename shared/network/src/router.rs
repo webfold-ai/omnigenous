@@ -117,7 +117,7 @@ mod tests {
         const _: () = assert!(N_ALLOWED < N_CLIENTS);
 
         let keys: Vec<SecretKey> = (0..N_CLIENTS)
-            .map(|_| SecretKey::generate(&mut rand::rng()))
+            .map(|_| SecretKey::generate())
             .collect();
 
         let pubkeys: Vec<_> = keys

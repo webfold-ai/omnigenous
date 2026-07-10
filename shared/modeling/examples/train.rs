@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
 use psyche_core::{
     Barrier, BatchId, CancellableBarrier, ClosedInterval, CosineLR, OptimizerDefinition, Shuffle,
 };
@@ -17,7 +16,7 @@ use std::{sync::Arc, thread::JoinHandle, time::SystemTime};
 use tch::Kind;
 use tracing::info;
 
-#[derive(ValueEnum, Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum AttnImpl {
     Eager,
     Sdpa,
@@ -36,120 +35,69 @@ impl From<AttnImpl> for AttentionImplementation {
     }
 }
 
-#[derive(Parser, Debug)]
-struct CliArgs {
-    #[command(subcommand)]
-    command: Option<Commands>,
-
-    #[command(flatten)]
-    run_args: RunArgs,
-}
-
-#[derive(Subcommand, Debug)]
-enum Commands {
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
-#[derive(Args, Debug, Clone)]
+#[derive(Debug, Clone)]
 struct RunArgs {
-    #[arg(long, default_value = "emozilla/llama2-215m-init")]
     model: String,
 
-    #[arg(long, default_value = "data")]
     data_path: String,
 
-    #[arg(long, default_value_t = 2048)]
     sequence_length: usize,
 
-    #[arg(long, default_value_t = 2)]
     token_size: usize,
 
-    #[arg(long, default_value_t = 8)]
     micro_batch: usize,
 
-    #[arg(long, default_value_t = 256)]
     total_batch: usize,
 
-    #[arg(long, default_value_t = 0.9)]
     beta1: f32,
 
-    #[arg(long, default_value_t = 0.95)]
     beta2: f32,
 
-    #[arg(long, default_value_t = 0.1)]
     weight_decay: f32,
 
-    #[arg(long, default_value_t = 1e-8)]
     eps: f32,
 
-    #[arg(long, default_value_t = 4e-4)]
     learning_rate: f64,
 
-    #[arg(long, default_value_t = 500)]
     warmup_steps: u32,
 
-    #[arg(long, default_value_t = 25000)]
     total_steps: u32,
 
-    #[arg(long, default_value_t = 1.0)]
     max_grad_norm: f32,
 
-    #[arg(long)]
     tensor_parallelism: Option<usize>,
 
-    #[arg(long)]
     data_parallelism: Option<usize>,
 
-    #[arg(long, default_value_t = false)]
     optim_stats: bool,
 
-    #[arg(
-        long,
-        help = "Device(s) to use: auto, cpu, mps, cuda, cuda:N, cuda:X,Y,Z",
-        default_value = "auto"
-    )]
+    /// Device(s) to use: auto, cpu, mps, cuda, cuda:N, cuda:X,Y,Z
     device: Devices,
 
-    #[arg(long, default_value_t = false)]
     grad_accum_in_fp32: bool,
 
-    #[arg(long, default_value_t = 64)]
     compression_chunk: u16,
 
-    #[arg(long, default_value_t = 4)]
     compression_topk: u16,
 
-    #[arg(long, default_value_t = 0.999)]
     compression_decay: f32,
 
-    #[arg(long, default_value_t = false)]
     distro: bool,
 
-    #[arg(long, default_value_t = false)]
     distro_quantization: bool,
 
-    #[arg(long)]
     attn_implementation: Option<AttnImpl>,
 
-    #[arg(long, default_value_t = 1)]
     start_step: u32,
 
     #[cfg(feature = "python")]
-    #[clap(long)]
     python: bool,
 
     #[cfg(feature = "python")]
-    #[clap(long, default_value = "HfAuto")]
     python_arch: String,
 
-    #[arg(long)]
     seed: Option<u32>,
 
-    #[arg(long)]
     save_path: Option<String>,
 }
 
@@ -161,15 +109,61 @@ async fn main() -> Result<()> {
     // For ctrl-c handling
     let cancel = setup_ctrl_c();
 
-    let cli_args = CliArgs::parse();
+    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
 
-    if let Some(Commands::PrintAllHelp { markdown }) = cli_args.command {
-        assert!(markdown);
-        clap_markdown::print_help_markdown::<CliArgs>();
-        return Ok(());
-    }
-
-    let args = cli_args.run_args;
+    let args = RunArgs {
+        model: raw
+            .value_or("model", "emozilla/llama2-215m-init")
+            .to_string(),
+        data_path: raw.value_or("data-path", "data").to_string(),
+        sequence_length: raw.value_or("sequence-length", "2048").parse()?,
+        token_size: raw.value_or("token-size", "2").parse()?,
+        micro_batch: raw.value_or("micro-batch", "8").parse()?,
+        total_batch: raw.value_or("total-batch", "256").parse()?,
+        beta1: raw.value_or("beta1", "0.9").parse()?,
+        beta2: raw.value_or("beta2", "0.95").parse()?,
+        weight_decay: raw.value_or("weight-decay", "0.1").parse()?,
+        eps: raw.value_or("eps", "1e-8").parse()?,
+        learning_rate: raw.value_or("learning-rate", "4e-4").parse()?,
+        warmup_steps: raw.value_or("warmup-steps", "500").parse()?,
+        total_steps: raw.value_or("total-steps", "25000").parse()?,
+        max_grad_norm: raw.value_or("max-grad-norm", "1.0").parse()?,
+        tensor_parallelism: raw
+            .value("tensor-parallelism")
+            .map(|v| v.parse())
+            .transpose()?,
+        data_parallelism: raw
+            .value("data-parallelism")
+            .map(|v| v.parse())
+            .transpose()?,
+        optim_stats: raw.flag("optim-stats"),
+        device: raw.value_or("device", "auto").parse()?,
+        grad_accum_in_fp32: raw.flag("grad-accum-in-fp32"),
+        compression_chunk: raw.value_or("compression-chunk", "64").parse()?,
+        compression_topk: raw.value_or("compression-topk", "4").parse()?,
+        compression_decay: raw.value_or("compression-decay", "0.999").parse()?,
+        distro: raw.flag("distro"),
+        distro_quantization: raw.flag("distro-quantization"),
+        attn_implementation: raw
+            .value("attn-implementation")
+            .map(|v| match v {
+                "eager" => Ok(AttnImpl::Eager),
+                "sdpa" => Ok(AttnImpl::Sdpa),
+                #[cfg(feature = "parallelism")]
+                "flash-attention2" => Ok(AttnImpl::FlashAttention2),
+                other => Err(anyhow::anyhow!(
+                    "invalid --attn-implementation: {other}"
+                )),
+            })
+            .transpose()?,
+        start_step: raw.value_or("start-step", "1").parse()?,
+        #[cfg(feature = "python")]
+        python: raw.flag("python"),
+        #[cfg(feature = "python")]
+        python_arch: raw.value_or("python-arch", "HfAuto").to_string(),
+        seed: raw.value("seed").map(|v| v.parse()).transpose()?,
+        save_path: raw.value("save-path").map(str::to_string),
+    };
 
     let target_device = args.device.device_for_rank(0).unwrap();
 

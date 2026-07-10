@@ -1,5 +1,4 @@
 use anyhow::Result;
-use clap::Parser;
 use indicatif::{ProgressBar, ProgressStyle};
 use psyche_core::RunningAverage;
 use psyche_data_provider::{download_model_from_gcs_sync, download_model_repo_sync};
@@ -15,55 +14,65 @@ use tch::{Device, Kind};
 use tokenizers::Tokenizer;
 use tracing::Level;
 
-#[derive(Parser, Debug, Clone)]
+#[derive(Debug, Clone)]
 struct Args {
-    #[arg(long, default_value = "NousResearch/Llama-2-7b-hf")]
     model: String,
 
-    #[arg(long)]
     revision: Option<String>,
 
-    #[arg(long)]
     hf_token: Option<String>,
 
     /// GCS bucket name (use instead of HuggingFace model)
-    #[arg(long)]
     gcs_bucket: Option<String>,
 
     /// GCS prefix/directory within the bucket
-    #[arg(long)]
     gcs_prefix: Option<String>,
 
-    #[arg(long, default_value_t = ALL_TASK_NAMES.join(","))]
     tasks: String,
 
-    #[arg(long)]
     num_fewshot: Option<usize>,
 
-    #[arg(long, default_value_t = 42)]
     seed: u64,
 
-    #[arg(long, default_value_t = false)]
     quiet: bool,
 
-    #[arg(long)]
     limit: Option<usize>,
 
-    #[arg(long, default_value_t = 1)]
     data_parallelism: usize,
 
     #[cfg(feature = "python")]
-    #[clap(long)]
     python: bool,
 
     #[cfg(feature = "python")]
-    #[clap(long, default_value = "HfAuto")]
     python_arch: String,
 }
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt().with_max_level(Level::INFO).init();
-    let args = Args::parse();
+    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+
+    let args = Args {
+        model: raw
+            .value_or("model", "NousResearch/Llama-2-7b-hf")
+            .to_string(),
+        revision: raw.value("revision").map(str::to_string),
+        hf_token: raw.value("hf-token").map(str::to_string),
+        gcs_bucket: raw.value("gcs-bucket").map(str::to_string),
+        gcs_prefix: raw.value("gcs-prefix").map(str::to_string),
+        tasks: raw
+            .value("tasks")
+            .map(str::to_string)
+            .unwrap_or_else(|| ALL_TASK_NAMES.join(",")),
+        num_fewshot: raw.value("num-fewshot").map(|v| v.parse()).transpose()?,
+        seed: raw.value_or("seed", "42").parse()?,
+        quiet: raw.flag("quiet"),
+        limit: raw.value("limit").map(|v| v.parse()).transpose()?,
+        data_parallelism: raw.value_or("data-parallelism", "1").parse()?,
+        #[cfg(feature = "python")]
+        python: raw.flag("python"),
+        #[cfg(feature = "python")]
+        python_arch: raw.value_or("python-arch", "HfAuto").to_string(),
+    };
     let tasks: Result<Vec<Task>> = args
         .tasks
         .split(",")

@@ -1,22 +1,46 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::Result;
 use anyhow::bail;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_coordinator::RunState;
 
 use psyche_solana_rpc::SolanaBackend;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandCanJoin {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub authorizer: Option<Pubkey>,
-    #[clap(long, env, alias = "wallet", alias = "user", value_name = "PUBKEY")]
     pub address: Pubkey,
+}
+
+impl FromArgs for CommandCanJoin {
+    fn from_args(args: &Args) -> Result<Self> {
+        let run_id = parse_required::<String>(args, "run-id", "RUN_ID")?;
+        let authorizer = parse_optional::<Pubkey>(args, "authorizer", "AUTHORIZER")?;
+        // `address` carries two aliases (`wallet`, `user`) from the original clap definition;
+        // the primary flag wins, then each alias in turn, then the env var.
+        let address_raw = args
+            .value("address")
+            .or_else(|| args.value("wallet"))
+            .or_else(|| args.value("user"))
+            .map(String::from)
+            .or_else(|| std::env::var("ADDRESS").ok())
+            .ok_or_else(|| {
+                anyhow::anyhow!("missing required --address (or --wallet/--user, or $ADDRESS)")
+            })?;
+        let address: Pubkey = address_raw
+            .parse()
+            .map_err(|e| anyhow::anyhow!("--address: {e}"))?;
+
+        Ok(Self {
+            run_id,
+            authorizer,
+            address,
+        })
+    }
 }
 
 #[async_trait]

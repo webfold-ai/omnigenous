@@ -1,7 +1,7 @@
 use crate::app::{TAB_NAMES, Tabs, build_app};
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use bedrock::cli::Args;
 use psyche_client::{TrainArgs, print_identity_keys, read_identity_secret_key};
 use psyche_event_sourcing::{EventStore, FileBackend, RunStarted};
 use psyche_network::SecretKey;
@@ -20,45 +20,25 @@ mod app;
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-#[derive(Parser, Debug)]
-struct Args {
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[allow(clippy::large_enum_variant)] // it's only used at startup, we don't care.
-#[derive(Subcommand, Debug)]
-enum Commands {
-    /// Displays the client's unique identifier, used to participate in training runs.
-    ShowIdentity {
-        /// Path to the clients secret key. Create a new random one running `openssl rand 32 > secret.key` or use the `RAW_IDENTITY_SECRET_KEY` environment variable.
-        #[clap(long)]
-        identity_secret_key_path: Option<PathBuf>,
-    },
-    /// Allows the client to join a training run and contribute to the model's training process.
-    Train {
-        #[clap(flatten)]
-        args: TrainArgs,
-
-        #[clap(long, env)]
-        server_addr: String,
-    },
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
 async fn async_main() -> Result<()> {
-    let args = Args::parse();
+    let args = Args::parse(std::env::args().skip(1));
 
-    match args.command {
-        Commands::ShowIdentity {
-            identity_secret_key_path,
-        } => print_identity_keys(identity_secret_key_path.as_ref()),
-        Commands::Train { args, server_addr } => {
+    match args.subcommand() {
+        // Displays the client's unique identifier, used to participate in training runs.
+        Some("show-identity") => {
+            let identity_secret_key_path =
+                args.value("identity-secret-key-path").map(PathBuf::from);
+            print_identity_keys(identity_secret_key_path.as_ref())
+        }
+        // Allows the client to join a training run and contribute to the model's training process.
+        Some("train") => {
+            let server_addr = args
+                .value("server-addr")
+                .map(String::from)
+                .or_else(|| std::env::var("SERVER_ADDR").ok())
+                .ok_or_else(|| anyhow::anyhow!("--server-addr is required (or set $SERVER_ADDR)"))?;
+            let args = TrainArgs::from_args(&args)?;
+
             psyche_client::prepare_environment();
 
             info!(
@@ -68,7 +48,7 @@ async fn async_main() -> Result<()> {
 
             let identity_secret_key =
                 read_identity_secret_key(args.identity_secret_key_path.as_ref())?
-                    .unwrap_or_else(|| SecretKey::generate(&mut rand::rng()));
+                    .unwrap_or_else(SecretKey::generate);
 
             if let Some(events_dir) = &args.events_dir {
                 let node_id = identity_secret_key.public().to_string();
@@ -135,14 +115,9 @@ async fn async_main() -> Result<()> {
 
             Ok(())
         }
-        Commands::PrintAllHelp { markdown } => {
-            // This is a required argument for the time being.
-            assert!(markdown);
-
-            let () = clap_markdown::print_help_markdown::<Args>();
-
-            Ok(())
-        }
+        other => anyhow::bail!(
+            "unknown or missing subcommand {other:?}; valid subcommands are: show-identity, train"
+        ),
     }
 }
 

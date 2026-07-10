@@ -1,6 +1,5 @@
 use anyhow::{Result, bail};
 use chrono::{Local, Timelike};
-use clap::{ArgAction, Args, Parser, Subcommand};
 use iroh::{PublicKey, RelayMode, RelayUrl};
 use iroh_blobs::api::Tag;
 use psyche_metrics::ClientMetrics;
@@ -34,47 +33,15 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
-#[derive(Parser, Debug)]
-struct CliArgs {
-    #[command(subcommand)]
-    command: Option<Commands>,
-
-    #[command(flatten)]
-    run_args: RunArgs,
-}
-
-#[derive(Subcommand, Debug)]
-enum Commands {
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
-#[derive(Args, Debug)]
 struct RunArgs {
-    #[clap(long)]
     secret_key: Option<String>,
-    #[clap(short, long)]
     relay: Option<RelayUrl>,
-    #[clap(long)]
     no_relay: bool,
 
-    #[clap(short, long)]
     bind_port: Option<u16>,
 
-    #[clap(long)]
     bind_interface: Option<String>,
 
-    #[clap(
-        long,
-        action = ArgAction::Set,
-        default_value_t = true,
-        default_missing_value = "true",
-        num_args = 0..=1,
-        require_equals = false
-    )]
     tui: bool,
 
     connect_to: Option<String>,
@@ -268,15 +235,17 @@ impl App {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cli_args = CliArgs::parse();
+    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
 
-    if let Some(Commands::PrintAllHelp { markdown }) = cli_args.command {
-        assert!(markdown);
-        clap_markdown::print_help_markdown::<CliArgs>();
-        return Ok(());
-    }
-
-    let args = cli_args.run_args;
+    let args = RunArgs {
+        secret_key: raw.value("secret-key").map(str::to_string),
+        relay: raw.value("relay").map(|v| v.parse()).transpose()?,
+        no_relay: raw.flag("no-relay"),
+        bind_port: raw.value("bind-port").map(|v| v.parse()).transpose()?,
+        bind_interface: raw.value("bind-interface").map(str::to_string),
+        tui: raw.value("tui").map(|v| v.parse()).transpose()?.unwrap_or(true),
+        connect_to: raw.positionals().first().cloned(),
+    };
 
     let logger = psyche_tui::logging()
         .with_output(if args.tui {

@@ -1,17 +1,24 @@
+use crate::cli_support::{FromArgs, parse_required};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::instructions;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandJoinAuthorizationCreate {
-    #[clap(long, env)]
     pub authorizer: Pubkey,
+}
+
+impl FromArgs for CommandJoinAuthorizationCreate {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            authorizer: parse_required::<Pubkey>(args, "authorizer", "AUTHORIZER")?,
+        })
+    }
 }
 
 #[async_trait]

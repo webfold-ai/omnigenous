@@ -10,7 +10,6 @@ use anchor_client::{
     },
 };
 use anyhow::{Result, bail};
-use clap::{Args, Parser, Subcommand};
 use psyche_client::{TrainArgs, print_identity_keys};
 use psyche_coordinator::model::{Checkpoint, Model};
 use psyche_event_sourcing::{EventStore, FileBackend, RunStarted};
@@ -32,79 +31,201 @@ mod app;
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-#[derive(Parser, Debug)]
-struct CliArgs {
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[derive(Args, Debug)]
+#[derive(Debug)]
 struct WalletArgs {
-    #[clap(short, long, env)]
     wallet_private_key_path: Option<PathBuf>,
 }
 
-#[derive(Args, Debug)]
+#[derive(Debug)]
 struct ClusterArgs {
-    #[clap(long, env, default_value_t = Cluster::Localnet.url().to_string())]
     rpc: String,
-
-    #[clap(long, env, default_value_t = Cluster::Localnet.ws_url().to_string())]
     ws_rpc: String,
 }
 
-#[allow(clippy::large_enum_variant)]
-#[derive(Subcommand, Debug)]
-enum Commands {
-    ShowStaticP2PIdentity {
-        identity_secret_key_path: Option<PathBuf>,
-    },
-    CreateStaticP2PIdentity {
-        save_path: PathBuf,
-    },
-    Train {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
+/// `--name value`/`--name=value` first, falling back to the env var, matching clap's own
+/// `#[clap(long, env)]` resolution order (flag wins over env).
+fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+    args.value(flag)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
+}
 
-        #[clap(flatten)]
-        wallet: WalletArgs,
+/// Boolean env var, following `bool::from_str` ("true"/"false"), defaulting to false.
+fn env_bool(env_var: &str) -> bool {
+    std::env::var(env_var)
+        .ok()
+        .and_then(|v| v.parse::<bool>().ok())
+        .unwrap_or(false)
+}
 
-        #[clap(flatten)]
-        args: TrainArgs,
+/// clap's `value_parser = parse_trim_quotes` from `psyche_client::cli`, replicated locally
+/// since that helper is private to the upstream crate.
+fn trim_quotes(s: &str) -> String {
+    s.trim_matches('"').to_string()
+}
 
-        #[clap(long, env, default_value_t = String::from(""))]
-        rpc_2: String,
-        #[clap(long, env, default_value_t = String::from(""))]
-        ws_rpc_2: String,
-        #[clap(long, env, default_value_t = String::from(""))]
-        rpc_3: String,
-        #[clap(long, env, default_value_t = String::from(""))]
-        ws_rpc_3: String,
-        #[clap(long, env)]
-        authorizer: Option<Pubkey>,
-    },
-    Predownload {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
+/// clap's `value_parser = parse_duration_from_seconds` from `psyche_client::cli`, replicated
+/// locally since that helper is private to the upstream crate.
+fn parse_duration_secs(s: &str) -> Result<Duration> {
+    let secs: f64 = s
+        .parse()
+        .map_err(|e| anyhow::anyhow!("Invalid number: {e}"))?;
+    if secs < 0.0 {
+        bail!("Duration cannot be negative");
+    }
+    Ok(Duration::from_secs_f64(secs))
+}
 
-        #[clap(short, long, env)]
-        run_id: String,
+/// `LogOutput` derives clap's `ValueEnum` (not `std::str::FromStr`), so it needs its own parser
+/// here now that clap is gone; matches the original `ignore_case = true`.
+fn parse_log_output(s: &str) -> Result<LogOutput> {
+    match s.to_ascii_lowercase().as_str() {
+        "tui" => Ok(LogOutput::TUI),
+        "tuiandconsole" => Ok(LogOutput::TUIAndConsole),
+        "console" => Ok(LogOutput::Console),
+        "json" => Ok(LogOutput::Json),
+        "none" => Ok(LogOutput::None),
+        other => bail!("invalid --logs value: '{other}'"),
+    }
+}
 
-        #[clap(long, env, action)]
-        model: bool,
+fn parse_cluster_args(args: &bedrock::cli::Args) -> ClusterArgs {
+    let default_rpc = Cluster::Localnet.url().to_string();
+    let default_ws_rpc = Cluster::Localnet.ws_url().to_string();
+    ClusterArgs {
+        rpc: value_or_env(args, "rpc", "RPC").unwrap_or(default_rpc),
+        ws_rpc: value_or_env(args, "ws-rpc", "WS_RPC").unwrap_or(default_ws_rpc),
+    }
+}
 
-        #[clap(long, env)]
-        eval_tasks: Option<String>,
+fn parse_wallet_args(args: &bedrock::cli::Args) -> WalletArgs {
+    WalletArgs {
+        wallet_private_key_path: value_or_env(
+            args,
+            "wallet-private-key-path",
+            "WALLET_PRIVATE_KEY_PATH",
+        )
+        .map(PathBuf::from),
+    }
+}
 
-        #[clap(long, env, default_value_t = 3)]
-        hub_max_concurrent_downloads: usize,
-    },
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
+fn parse_train_args(args: &bedrock::cli::Args) -> Result<TrainArgs> {
+    Ok(TrainArgs {
+        identity_secret_key_path: value_or_env(
+            args,
+            "identity-secret-key-path",
+            "IDENTITY_SECRET_KEY_PATH",
+        )
+        .map(PathBuf::from),
+        bind_p2p_port: value_or_env(args, "bind-p2p-port", "BIND_P2P_PORT")
+            .map(|v| v.parse())
+            .transpose()?,
+        bind_p2p_interface: value_or_env(args, "bind-p2p-interface", "BIND_P2P_INTERFACE"),
+        iroh_relay: value_or_env(args, "iroh-relay", "IROH_RELAY")
+            .unwrap_or_else(|| "psyche".to_string())
+            .parse()
+            .map_err(|e: String| anyhow::anyhow!(e))?,
+        iroh_discovery: value_or_env(args, "iroh-discovery", "IROH_DISCOVERY")
+            .unwrap_or_else(|| "n0".to_string())
+            .parse()
+            .map_err(|e: String| anyhow::anyhow!(e))?,
+        logs: parse_log_output(
+            &value_or_env(args, "logs", "LOGS").unwrap_or_else(|| "tui".to_string()),
+        )?,
+        oltp_auth_header: value_or_env(args, "oltp-auth-header", "OLTP_AUTH_HEADER"),
+        oltp_metrics_url: value_or_env(args, "oltp-metrics-url", "OLTP_METRICS_URL"),
+        oltp_tracing_url: value_or_env(args, "oltp-tracing-url", "OLTP_TRACING_URL"),
+        oltp_logs_url: value_or_env(args, "oltp-logs-url", "OLTP_LOGS_URL"),
+        oltp_report_interval: parse_duration_secs(
+            &value_or_env(args, "oltp-report-interval", "OLTP_REPORT_INTERVAL")
+                .unwrap_or_else(|| "60.0".to_string()),
+        )?,
+        metrics_local_port: value_or_env(args, "metrics-local-port", "METRICS_LOCAL_PORT")
+            .map(|v| v.parse())
+            .transpose()?,
+        run_id: trim_quotes(
+            &value_or_env(args, "run-id", "RUN_ID")
+                .ok_or_else(|| anyhow::anyhow!("--run-id is required"))?,
+        ),
+        data_parallelism: value_or_env(args, "data-parallelism", "DATA_PARALLELISM")
+            .unwrap_or_else(|| "1".to_string())
+            .parse()?,
+        tensor_parallelism: value_or_env(args, "tensor-parallelism", "TENSOR_PARALLELISM")
+            .unwrap_or_else(|| "1".to_string())
+            .parse()?,
+        micro_batch_size: value_or_env(args, "micro-batch-size", "MICRO_BATCH_SIZE")
+            .unwrap_or_else(|| "1".to_string())
+            .parse()?,
+        write_gradients_dir: value_or_env(args, "write-gradients-dir", "WRITE_GRADIENTS_DIR")
+            .map(PathBuf::from),
+        eval_tasks: value_or_env(args, "eval-tasks", "EVAL_TASKS"),
+        eval_seed: value_or_env(args, "eval-seed", "EVAL_SEED")
+            .unwrap_or_else(|| "42".to_string())
+            .parse()?,
+        eval_task_max_docs: value_or_env(args, "eval-task-max-docs", "EVAL_TASK_MAX_DOCS")
+            .map(|v| v.parse())
+            .transpose()?,
+        prompt_task: args.flag("prompt-task") || env_bool("PROMPT_TASK"),
+        checkpoint_dir: value_or_env(args, "checkpoint-dir", "CHECKPOINT_DIR")
+            .map(PathBuf::from),
+        hub_repo: value_or_env(args, "hub-repo", "HUB_REPO"),
+        gcs_bucket: value_or_env(args, "gcs-bucket", "GCS_BUCKET"),
+        gcs_prefix: value_or_env(args, "gcs-prefix", "GCS_PREFIX"),
+        hub_max_concurrent_downloads: value_or_env(
+            args,
+            "hub-max-concurrent-downloads",
+            "HUB_MAX_CONCURRENT_DOWNLOADS",
+        )
+        .unwrap_or_else(|| "3".to_string())
+        .parse()?,
+        wandb_project: value_or_env(args, "wandb-project", "WANDB_PROJECT"),
+        wandb_run: value_or_env(args, "wandb-run", "WANDB_RUN"),
+        wandb_group: value_or_env(args, "wandb-group", "WANDB_GROUP"),
+        wandb_entity: value_or_env(args, "wandb-entity", "WANDB_ENTITY"),
+        write_log: value_or_env(args, "write-log", "WRITE_LOG").map(PathBuf::from),
+        optim_stats_steps: value_or_env(args, "optim-stats-steps", "OPTIM_STATS_STEPS")
+            .map(|v| v.parse())
+            .transpose()?,
+        grad_accum_in_fp32: args.flag("grad-accum-in-fp32") || env_bool("GRAD_ACCUM_IN_FP32"),
+        dummy_training_delay_secs: value_or_env(
+            args,
+            "dummy-training-delay-secs",
+            "DUMMY_TRAINING_DELAY_SECS",
+        )
+        .map(|v| v.parse())
+        .transpose()?,
+        max_concurrent_parameter_requests: value_or_env(
+            args,
+            "max-concurrent-parameter-requests",
+            "MAX_CONCURRENT_PARAMETER_REQUESTS",
+        )
+        .unwrap_or_else(|| "8".to_string())
+        .parse()?,
+        max_concurrent_downloads: value_or_env(
+            args,
+            "max-concurrent-downloads",
+            "MAX_CONCURRENT_DOWNLOADS",
+        )
+        .unwrap_or_else(|| "4".to_string())
+        .parse()?,
+        device: args.value_or("device", "auto").parse()?,
+        sidecar_port: value_or_env(args, "sidecar-port", "SIDECAR_PORT")
+            .map(|v| v.parse())
+            .transpose()?,
+        delete_old_steps: value_or_env(args, "delete-old-steps", "DELETE_OLD_STEPS")
+            .map(|v| v.parse())
+            .transpose()?
+            .unwrap_or(true),
+        keep_steps: value_or_env(args, "keep-steps", "KEEP_STEPS")
+            .unwrap_or_else(|| "3".to_string())
+            .parse()?,
+        events_dir: value_or_env(args, "events-dir", "EVENTS_DIR").map(PathBuf::from),
+        keep_event_files: Some(
+            value_or_env(args, "keep-event-files", "KEEP_EVENT_FILES")
+                .unwrap_or_else(|| "5".to_string())
+                .parse()?,
+        ),
+    })
 }
 
 impl From<ClusterArgs> for Cluster {
@@ -149,29 +270,38 @@ impl TryInto<Keypair> for WalletArgs {
 }
 
 async fn async_main() -> Result<()> {
-    let args = CliArgs::parse();
+    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
 
-    match args.command {
-        Commands::ShowStaticP2PIdentity {
-            identity_secret_key_path,
-        } => print_identity_keys(identity_secret_key_path.as_ref()),
-        Commands::CreateStaticP2PIdentity { save_path } => {
-            let identity_secret_key = SecretKey::generate(&mut rand::rng());
+    match cli.subcommand() {
+        Some("show-static-p2p-identity") => {
+            let identity_secret_key_path = cli.positionals().get(1).map(PathBuf::from);
+            print_identity_keys(identity_secret_key_path.as_ref())
+        }
+        Some("create-static-p2p-identity") => {
+            let save_path: PathBuf = cli
+                .positionals()
+                .get(1)
+                .map(PathBuf::from)
+                .ok_or_else(|| anyhow::anyhow!("save_path is required"))?;
+
+            let identity_secret_key = SecretKey::generate();
             std::fs::write(&save_path, identity_secret_key.to_bytes())?;
             print_identity_keys(Some(&save_path))?;
             println!("Wrote secret key to {}", save_path.display());
             Ok(())
         }
-        Commands::Train {
-            cluster,
-            wallet,
-            args,
-            rpc_2,
-            ws_rpc_2,
-            rpc_3,
-            ws_rpc_3,
-            authorizer,
-        } => {
+        Some("train") => {
+            let cluster = parse_cluster_args(&cli);
+            let wallet = parse_wallet_args(&cli);
+            let args = parse_train_args(&cli)?;
+            let rpc_2 = cli.value_or("rpc-2", "").to_string();
+            let ws_rpc_2 = cli.value_or("ws-rpc-2", "").to_string();
+            let rpc_3 = cli.value_or("rpc-3", "").to_string();
+            let ws_rpc_3 = cli.value_or("ws-rpc-3", "").to_string();
+            let authorizer: Option<Pubkey> = value_or_env(&cli, "authorizer", "AUTHORIZER")
+                .map(|v| v.parse())
+                .transpose()?;
+
             psyche_client::prepare_environment();
             info!(
                 "============ Client Startup at {} ============",
@@ -263,14 +393,21 @@ async fn async_main() -> Result<()> {
 
             Ok(())
         }
-        Commands::Predownload {
-            cluster,
-            run_id,
-            model,
-            eval_tasks,
-            hub_max_concurrent_downloads,
-        } => {
+        Some("predownload") => {
             use anchor_client::solana_sdk::commitment_config::CommitmentConfig;
+
+            let cluster = parse_cluster_args(&cli);
+            let run_id = value_or_env(&cli, "run-id", "RUN_ID")
+                .ok_or_else(|| anyhow::anyhow!("--run-id is required"))?;
+            let model = cli.flag("model") || env_bool("MODEL");
+            let eval_tasks = value_or_env(&cli, "eval-tasks", "EVAL_TASKS");
+            let hub_max_concurrent_downloads = value_or_env(
+                &cli,
+                "hub-max-concurrent-downloads",
+                "HUB_MAX_CONCURRENT_DOWNLOADS",
+            )
+            .unwrap_or_else(|| "3".to_string())
+            .parse()?;
 
             // Create a read-only backend (no wallet needed)
             let dummy_keypair = Keypair::new();
@@ -353,11 +490,10 @@ async fn async_main() -> Result<()> {
 
             Ok(())
         }
-        Commands::PrintAllHelp { markdown } => {
-            assert!(markdown);
-            clap_markdown::print_help_markdown::<CliArgs>();
-            Ok(())
-        }
+        other => bail!(
+            "Unknown or missing subcommand: {:?}. Expected one of: show-static-p2p-identity, create-static-p2p-identity, train, predownload",
+            other
+        ),
     }
 }
 

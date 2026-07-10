@@ -1,65 +1,84 @@
 use anyhow::{Result, bail};
-use clap::{Parser, Subcommand};
 use futures::future::try_join_all;
 use std::process::{Command, Stdio};
 use tracing::{error, info, warn};
 
-#[derive(Parser, Debug)]
-#[command(name = "psyche-sidecar")]
-#[command(about = "Multi-node sidecar for Psyche distributed training")]
-struct Args {
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[derive(Subcommand, Debug)]
+#[derive(Debug)]
 enum Commands {
     Python {
         /// Address of the main node
-        #[arg(long, env = "PSYCHE_MAIN_HOST")]
         main_host: String,
 
         /// Port for coordination
-        #[arg(long, default_value = "34567")]
         port: u16,
 
         /// World size for distributed training
-        #[arg(long, env = "PSYCHE_WORLD_SIZE")]
         world_size: usize,
 
         /// Start rank for distributed training
-        #[arg(long, env = "PSYCHE_START_RANK")]
         start_rank: usize,
 
-        #[arg(long)]
         start_device: Option<usize>,
 
-        #[arg(long)]
         num_local_ranks: Option<usize>,
 
         /// Backend for torch.distributed (default: nccl)
-        #[arg(long, default_value = "nccl")]
         backend: String,
     },
 
     /// Run Rust sidecar process (TODO: implement)
     Rust,
+}
 
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
+/// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
+/// flag wasn't passed -- matches clap's `#[arg(long, env)]` resolution order.
+fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+    args.value(flag)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
+}
+
+/// [`value_or_env`] then `FromStr`, erroring with a clear message naming both the flag and the
+/// env var if neither was set.
+fn parse_required<T: std::str::FromStr>(
+    args: &bedrock::cli::Args,
+    flag: &str,
+    env_var: &str,
+) -> Result<T>
+where
+    T::Err: std::fmt::Display,
+{
+    let raw = value_or_env(args, flag, env_var)
+        .ok_or_else(|| anyhow::anyhow!("missing required --{flag} (or ${env_var})"))?;
+    raw.parse::<T>().map_err(|e| anyhow::anyhow!("--{flag}: {e}"))
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
 
-    let args = Args::parse();
+    let args = bedrock::cli::Args::parse(std::env::args().skip(1));
 
-    match args.command {
+    let command = match args.subcommand() {
+        Some("python") => Commands::Python {
+            main_host: parse_required(&args, "main-host", "PSYCHE_MAIN_HOST")?,
+            port: args.value_or("port", "34567").parse()?,
+            world_size: parse_required(&args, "world-size", "PSYCHE_WORLD_SIZE")?,
+            start_rank: parse_required(&args, "start-rank", "PSYCHE_START_RANK")?,
+            start_device: args.value("start-device").map(|v| v.parse()).transpose()?,
+            num_local_ranks: args
+                .value("num-local-ranks")
+                .map(|v| v.parse())
+                .transpose()?,
+            backend: args.value_or("backend", "nccl").to_string(),
+        },
+        Some("rust") => Commands::Rust,
+        other => bail!(
+            "psyche-sidecar: expected subcommand `python` or `rust`, got {other:?}"
+        ),
+    };
+
+    match command {
         Commands::Python {
             main_host,
             port,
@@ -118,14 +137,6 @@ async fn main() -> Result<()> {
         }
         Commands::Rust => {
             unimplemented!("Rust sidecar not yet implemented");
-        }
-        Commands::PrintAllHelp { markdown } => {
-            // This is a required argument for the time being.
-            assert!(markdown);
-
-            let () = clap_markdown::print_help_markdown::<Args>();
-
-            return Ok(());
         }
     }
 }

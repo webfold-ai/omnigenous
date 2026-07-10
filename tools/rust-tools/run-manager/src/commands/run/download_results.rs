@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
+use crate::cli_support::{FromArgs, parse_optional, parse_required, value_or_env_or};
 use crate::commands::Command;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use futures::TryStreamExt;
 use psyche_solana_rpc::SolanaBackend;
 use tokio::fs::File;
@@ -11,20 +12,27 @@ use tokio_util::io::StreamReader;
 
 use super::run_down_service;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandDownloadResults {
-    #[clap(short, long, env)]
     pub run_id: String,
 
-    #[clap(short, long, env, default_value = ".")]
     pub output_dir: PathBuf,
 
-    #[clap(long, env, default_value = "3600")]
     pub expires_in_seconds: u64,
 
-    #[clap(long)]
     pub overwrite: bool,
+}
+
+impl FromArgs for CommandDownloadResults {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            output_dir: value_or_env_or(args, "output-dir", "OUTPUT_DIR", ".").into(),
+            expires_in_seconds: parse_optional(args, "expires-in-seconds", "EXPIRES_IN_SECONDS")?
+                .unwrap_or(3600),
+            overwrite: args.flag("overwrite"),
+        })
+    }
 }
 
 #[async_trait]

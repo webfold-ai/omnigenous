@@ -8,26 +8,42 @@ use anchor_client::solana_sdk::system_instruction;
 use anyhow::Result;
 use anyhow::bail;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_coordinator::SOLANA_RUN_ID_MAX_LEN;
 
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::instructions;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandCreateRun {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(short, long, env)]
     pub client_version: String,
-    #[clap(long, env)]
     pub treasurer_index: Option<u64>,
-    #[clap(long, env)]
     pub treasurer_collateral_mint: Option<Pubkey>,
-    #[clap(long)]
     pub join_authority: Option<Pubkey>,
+}
+
+impl FromArgs for CommandCreateRun {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            client_version: parse_required(args, "client-version", "CLIENT_VERSION")?,
+            treasurer_index: parse_optional(args, "treasurer-index", "TREASURER_INDEX")?,
+            treasurer_collateral_mint: parse_optional(
+                args,
+                "treasurer-collateral-mint",
+                "TREASURER_COLLATERAL_MINT",
+            )?,
+            // no `env` on the original `#[clap(long)]` -- flag only, no env fallback.
+            join_authority: args
+                .value("join-authority")
+                .map(|v| v.parse::<Pubkey>())
+                .transpose()
+                .map_err(|e| anyhow::anyhow!("--join-authority: {e}"))?,
+        })
+    }
 }
 
 #[async_trait]

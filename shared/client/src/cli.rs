@@ -2,7 +2,7 @@ use crate::{CheckpointConfig, WandBInfo};
 
 use crate::UploadInfo;
 use anyhow::{Result, anyhow, bail};
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_data_provider::{GcsUploadInfo, HubUploadInfo};
 use psyche_eval::tasktype_from_name;
 use psyche_modeling::Devices;
@@ -49,169 +49,309 @@ fn parse_trim_quotes(s: &str) -> Result<String, String> {
     Ok(s.trim_matches('"').to_string())
 }
 
-#[derive(Args, Debug)]
+#[derive(Debug)]
 pub struct TrainArgs {
     /// Path to the clients secret key. Create a new random one running `openssl rand 32 > secret.key`. If not provided a random one will be generated.
-    #[clap(short, long, env)]
     pub identity_secret_key_path: Option<PathBuf>,
 
     /// Sets the port for the client's P2P network participation. If not provided, a random port will be chosen.
-    #[clap(long, env)]
     pub bind_p2p_port: Option<u16>,
 
     /// Sets the network interface for the client's P2P network participation. If not provided, will bind to all interfaces.
-    #[clap(long, env)]
     pub bind_p2p_interface: Option<String>,
 
     /// What relays to use - public n0 or the private Psyche ones
-    #[clap(long, env, default_value = "psyche")]
     pub iroh_relay: RelayKind,
 
     /// What discovery to use - public n0 or local
-    #[clap(long, env, default_value = "n0")]
     pub iroh_discovery: DiscoveryMode,
 
     /// Sets clients logs interface
     /// tui: Enables a terminal-based graphical interface for monitoring analytics.
     /// console: standard logs
     /// json: standard logs with json format
-    #[clap(
-        long,
-        env,
-        default_value_t = LogOutput::TUI,
-        value_enum,
-        ignore_case = true
-    )]
     pub logs: LogOutput,
 
     /// An auth header string for an opentelemetry endpoint. Used for both logging and metrics.
-    #[clap(long, env)]
     pub oltp_auth_header: Option<String>,
 
     /// A URL for sending opentelemetry metrics. probably ends in /v1/metrics
-    #[clap(long, env)]
     pub oltp_metrics_url: Option<String>,
 
     /// A URL for sending opentelemetry traces. probably ends in /v1/traces
-    #[clap(long, env)]
     pub oltp_tracing_url: Option<String>,
 
     /// A URL for sending opentelemetry logs. probably ends in /v1/logs
-    #[clap(long, env)]
     pub oltp_logs_url: Option<String>,
 
     /// how often to report metrics thru opentelemetry
-    #[clap(long, env,
-    default_value = "60.0",
-    value_parser = parse_duration_from_seconds)]
     pub oltp_report_interval: Duration,
 
     /// If present, output some metrics & stats via this TCP port in JSON format. Useful for debugging or local integration.
-    #[clap(long, env)]
     pub metrics_local_port: Option<u16>,
 
     /// A unique identifier for the training run. This ID allows the client to join a specific active run.
-    #[clap(long, env, value_parser = parse_trim_quotes)]
     pub run_id: String,
 
-    #[clap(long, default_value_t = 1, env)]
     pub data_parallelism: usize,
 
-    #[clap(long, default_value_t = 1, env)]
     pub tensor_parallelism: usize,
 
-    #[clap(long, env, default_value_t = 1)]
     pub micro_batch_size: usize,
 
     /// If provided, every shared gradient this client sees will be written to this directory.
-    #[clap(long, env)]
     pub write_gradients_dir: Option<PathBuf>,
 
-    #[clap(long, env)]
     pub eval_tasks: Option<String>,
 
-    #[clap(long, default_value_t = 42, env)]
     pub eval_seed: u64,
 
-    #[clap(long, env)]
     pub eval_task_max_docs: Option<usize>,
 
     // enable the execution of the model prompting task
-    #[clap(long, env)]
     pub prompt_task: bool,
 
     /// If provided, every model parameters update will be save in this directory after each epoch.
-    #[clap(long, env)]
     pub checkpoint_dir: Option<PathBuf>,
 
     /// Path to the Hugging Face repository containing model data and configuration.
-    #[clap(long, env)]
     pub hub_repo: Option<String>,
 
     /// Name of the GCS bucket containing model data and configuration.
-    #[clap(long, env)]
     pub gcs_bucket: Option<String>,
 
     /// Prefix within the GCS bucket for model data and configuration.
-    #[clap(long, env)]
     pub gcs_prefix: Option<String>,
 
-    #[clap(long, env, default_value_t = 3)]
     pub hub_max_concurrent_downloads: usize,
 
-    #[clap(long, env)]
     pub wandb_project: Option<String>,
 
-    #[clap(long, env)]
     pub wandb_run: Option<String>,
 
-    #[clap(long, env)]
     pub wandb_group: Option<String>,
 
-    #[clap(long, env)]
     pub wandb_entity: Option<String>,
 
-    #[clap(long, env)]
     pub write_log: Option<PathBuf>,
 
-    #[clap(long, env)]
     pub optim_stats_steps: Option<u32>,
 
-    #[clap(long, default_value_t = false, env)]
     pub grad_accum_in_fp32: bool,
 
-    #[clap(long, env)]
     pub dummy_training_delay_secs: Option<u64>,
 
-    #[clap(long, default_value_t = 8, env)]
     pub max_concurrent_parameter_requests: usize,
 
-    #[clap(long, default_value_t = 4, env)]
     pub max_concurrent_downloads: usize,
 
-    #[arg(
-        long,
-        help = "Device(s) to use: auto, cpu, mps, cuda, cuda:N, cuda:X,Y,Z",
-        default_value = "auto"
-    )]
+    /// Device(s) to use: auto, cpu, mps, cuda, cuda:N, cuda:X,Y,Z
     pub device: Devices,
 
-    #[clap(long, env)]
     pub sidecar_port: Option<u16>,
 
-    #[clap(long, default_value_t = true, env)]
     pub delete_old_steps: bool,
 
-    #[clap(long, default_value_t = 3, env)]
     pub keep_steps: u32,
 
     /// If provided, events will be written to a subdir in here, named after the node's ID.
-    #[clap(long, env)]
     pub events_dir: Option<PathBuf>,
 
     /// Number of epoch event files to keep on disk. Older files are deleted during rotation.
-    #[clap(long, env, default_value = "5")]
     pub keep_event_files: Option<usize>,
+}
+
+/// clap's derived `bool` fields (with no explicit `default_value`) are `ArgAction::SetTrue`
+/// switches: presence on the command line always forces `true`, and absence falls back to
+/// `default`. With an `env` var attached, the env var supplies an explicit true/false override
+/// when the flag itself isn't passed on the command line.
+fn bool_flag(args: &Args, name: &str, env_var: &str, default: bool) -> bool {
+    if args.flag(name) {
+        return true;
+    }
+    std::env::var(env_var)
+        .ok()
+        .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(default)
+}
+
+/// Fetch a raw string value for `name`, falling back to the `env_var` environment variable
+/// when the flag wasn't passed (mirrors clap's `#[clap(long, env)]` field resolution order).
+fn value_or_env(args: &Args, name: &str, env_var: &str) -> Option<String> {
+    args.value(name)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
+}
+
+impl TrainArgs {
+    pub fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            identity_secret_key_path: args
+                .value("identity-secret-key-path")
+                .or_else(|| args.value("i"))
+                .map(String::from)
+                .or_else(|| std::env::var("IDENTITY_SECRET_KEY_PATH").ok())
+                .map(PathBuf::from),
+
+            bind_p2p_port: value_or_env(args, "bind-p2p-port", "BIND_P2P_PORT")
+                .map(|v| v.parse())
+                .transpose()?,
+
+            bind_p2p_interface: value_or_env(args, "bind-p2p-interface", "BIND_P2P_INTERFACE"),
+
+            iroh_relay: value_or_env(args, "iroh-relay", "IROH_RELAY")
+                .unwrap_or_else(|| "psyche".to_string())
+                .parse()
+                .map_err(|e: String| anyhow!(e))?,
+
+            iroh_discovery: value_or_env(args, "iroh-discovery", "IROH_DISCOVERY")
+                .unwrap_or_else(|| "n0".to_string())
+                .parse()
+                .map_err(|e: String| anyhow!(e))?,
+
+            logs: match value_or_env(args, "logs", "LOGS") {
+                Some(v) => v.parse()?,
+                None => LogOutput::TUI,
+            },
+
+            oltp_auth_header: value_or_env(args, "oltp-auth-header", "OLTP_AUTH_HEADER"),
+
+            oltp_metrics_url: value_or_env(args, "oltp-metrics-url", "OLTP_METRICS_URL"),
+
+            oltp_tracing_url: value_or_env(args, "oltp-tracing-url", "OLTP_TRACING_URL"),
+
+            oltp_logs_url: value_or_env(args, "oltp-logs-url", "OLTP_LOGS_URL"),
+
+            oltp_report_interval: parse_duration_from_seconds(
+                &value_or_env(args, "oltp-report-interval", "OLTP_REPORT_INTERVAL")
+                    .unwrap_or_else(|| "60.0".to_string()),
+            )
+            .map_err(|e| anyhow!(e))?,
+
+            metrics_local_port: value_or_env(args, "metrics-local-port", "METRICS_LOCAL_PORT")
+                .map(|v| v.parse())
+                .transpose()?,
+
+            run_id: parse_trim_quotes(
+                &value_or_env(args, "run-id", "RUN_ID")
+                    .ok_or_else(|| anyhow!("--run-id (or RUN_ID env var) is required"))?,
+            )
+            .map_err(|e| anyhow!(e))?,
+
+            data_parallelism: value_or_env(args, "data-parallelism", "DATA_PARALLELISM")
+                .map(|v| v.parse())
+                .transpose()?
+                .unwrap_or(1),
+
+            tensor_parallelism: value_or_env(args, "tensor-parallelism", "TENSOR_PARALLELISM")
+                .map(|v| v.parse())
+                .transpose()?
+                .unwrap_or(1),
+
+            micro_batch_size: value_or_env(args, "micro-batch-size", "MICRO_BATCH_SIZE")
+                .map(|v| v.parse())
+                .transpose()?
+                .unwrap_or(1),
+
+            write_gradients_dir: value_or_env(args, "write-gradients-dir", "WRITE_GRADIENTS_DIR")
+                .map(PathBuf::from),
+
+            eval_tasks: value_or_env(args, "eval-tasks", "EVAL_TASKS"),
+
+            eval_seed: value_or_env(args, "eval-seed", "EVAL_SEED")
+                .map(|v| v.parse())
+                .transpose()?
+                .unwrap_or(42),
+
+            eval_task_max_docs: value_or_env(args, "eval-task-max-docs", "EVAL_TASK_MAX_DOCS")
+                .map(|v| v.parse())
+                .transpose()?,
+
+            prompt_task: bool_flag(args, "prompt-task", "PROMPT_TASK", false),
+
+            checkpoint_dir: value_or_env(args, "checkpoint-dir", "CHECKPOINT_DIR")
+                .map(PathBuf::from),
+
+            hub_repo: value_or_env(args, "hub-repo", "HUB_REPO"),
+
+            gcs_bucket: value_or_env(args, "gcs-bucket", "GCS_BUCKET"),
+
+            gcs_prefix: value_or_env(args, "gcs-prefix", "GCS_PREFIX"),
+
+            hub_max_concurrent_downloads: value_or_env(
+                args,
+                "hub-max-concurrent-downloads",
+                "HUB_MAX_CONCURRENT_DOWNLOADS",
+            )
+            .map(|v| v.parse())
+            .transpose()?
+            .unwrap_or(3),
+
+            wandb_project: value_or_env(args, "wandb-project", "WANDB_PROJECT"),
+
+            wandb_run: value_or_env(args, "wandb-run", "WANDB_RUN"),
+
+            wandb_group: value_or_env(args, "wandb-group", "WANDB_GROUP"),
+
+            wandb_entity: value_or_env(args, "wandb-entity", "WANDB_ENTITY"),
+
+            write_log: value_or_env(args, "write-log", "WRITE_LOG").map(PathBuf::from),
+
+            optim_stats_steps: value_or_env(args, "optim-stats-steps", "OPTIM_STATS_STEPS")
+                .map(|v| v.parse())
+                .transpose()?,
+
+            grad_accum_in_fp32: bool_flag(args, "grad-accum-in-fp32", "GRAD_ACCUM_IN_FP32", false),
+
+            dummy_training_delay_secs: value_or_env(
+                args,
+                "dummy-training-delay-secs",
+                "DUMMY_TRAINING_DELAY_SECS",
+            )
+            .map(|v| v.parse())
+            .transpose()?,
+
+            max_concurrent_parameter_requests: value_or_env(
+                args,
+                "max-concurrent-parameter-requests",
+                "MAX_CONCURRENT_PARAMETER_REQUESTS",
+            )
+            .map(|v| v.parse())
+            .transpose()?
+            .unwrap_or(8),
+
+            max_concurrent_downloads: value_or_env(
+                args,
+                "max-concurrent-downloads",
+                "MAX_CONCURRENT_DOWNLOADS",
+            )
+            .map(|v| v.parse())
+            .transpose()?
+            .unwrap_or(4),
+
+            // No `env` on the original clap field - CLI-only, defaulting to "auto".
+            device: args.value_or("device", "auto").parse()?,
+
+            sidecar_port: value_or_env(args, "sidecar-port", "SIDECAR_PORT")
+                .map(|v| v.parse())
+                .transpose()?,
+
+            delete_old_steps: bool_flag(args, "delete-old-steps", "DELETE_OLD_STEPS", true),
+
+            keep_steps: value_or_env(args, "keep-steps", "KEEP_STEPS")
+                .map(|v| v.parse())
+                .transpose()?
+                .unwrap_or(3),
+
+            events_dir: value_or_env(args, "events-dir", "EVENTS_DIR").map(PathBuf::from),
+
+            keep_event_files: Some(
+                value_or_env(args, "keep-event-files", "KEEP_EVENT_FILES")
+                    .unwrap_or_else(|| "5".to_string())
+                    .parse()?,
+            ),
+        })
+    }
 }
 
 impl TrainArgs {

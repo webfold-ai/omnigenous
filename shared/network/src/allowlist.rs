@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 
 use iroh::EndpointId;
-use iroh::endpoint::{AfterHandshakeOutcome, ConnectionInfo, EndpointHooks};
+use iroh::endpoint::{AfterHandshakeOutcome, Connection, EndpointHooks};
 
 pub trait Allowlist: std::fmt::Debug + Clone {
     fn allowed(&self, addr: EndpointId) -> bool;
@@ -103,7 +103,7 @@ impl<A: Allowlist> AllowlistHook<A> {
 }
 
 impl<A: Allowlist + Send + Sync> EndpointHooks for AllowlistHook<A> {
-    async fn after_handshake(&self, conn: &ConnectionInfo) -> AfterHandshakeOutcome {
+    async fn after_handshake(&self, conn: &Connection) -> AfterHandshakeOutcome {
         if self.allowlist.allowed(conn.remote_id()) {
             AfterHandshakeOutcome::Accept
         } else {

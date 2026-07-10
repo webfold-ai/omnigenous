@@ -3,6 +3,7 @@ use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 
+pub mod cli_support;
 pub mod commands;
 pub mod docker;
 

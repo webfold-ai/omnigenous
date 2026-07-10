@@ -1,22 +1,29 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_coordinator::model::HubRepo;
 use psyche_core::FixedString;
 
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::instructions;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandCheckpoint {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub repo: String,
-    #[clap(long, env)]
     pub revision: Option<String>,
+}
+
+impl FromArgs for CommandCheckpoint {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            repo: parse_required(args, "repo", "REPO")?,
+            revision: parse_optional(args, "revision", "REVISION")?,
+        })
+    }
 }
 
 #[async_trait]

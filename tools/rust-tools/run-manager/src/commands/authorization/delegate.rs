@@ -1,21 +1,54 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::instructions;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandJoinAuthorizationDelegate {
-    #[clap(long, env)]
     pub join_authority: Pubkey,
-    #[clap(long, env, default_value_t = false)]
     pub delegates_clear: bool,
-    #[clap(long, env, alias = "delegate-added", num_args = 0.., value_name = "PUBKEY(S)")]
     pub delegates_added: Vec<Pubkey>,
+}
+
+impl FromArgs for CommandJoinAuthorizationDelegate {
+    fn from_args(args: &Args) -> Result<Self> {
+        let join_authority = parse_required::<Pubkey>(args, "join-authority", "JOIN_AUTHORITY")?;
+        // `default_value_t = false` in the original clap definition makes this a valued bool
+        // (not a bare `SetTrue` flag), so it's read like any other optional-with-default field.
+        let delegates_clear =
+            parse_optional::<bool>(args, "delegates-clear", "DELEGATES_CLEAR")?.unwrap_or(false);
+        // `delegates_added` carries the `delegate-added` alias and was clap's `num_args = 0..`
+        // (space-separated multi-value); the zero-dep parser only captures one token per flag,
+        // so the equivalent here is a single comma-separated value.
+        let delegates_added_raw = args
+            .value("delegates-added")
+            .or_else(|| args.value("delegate-added"))
+            .map(String::from)
+            .or_else(|| std::env::var("DELEGATES_ADDED").ok());
+        let delegates_added = match delegates_added_raw {
+            Some(raw) => raw
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    s.parse::<Pubkey>()
+                        .map_err(|e| anyhow::anyhow!("--delegates-added: {e}"))
+                })
+                .collect::<Result<Vec<_>>>()?,
+            None => Vec::new(),
+        };
+
+        Ok(Self {
+            join_authority,
+            delegates_clear,
+            delegates_added,
+        })
+    }
 }
 
 #[async_trait]

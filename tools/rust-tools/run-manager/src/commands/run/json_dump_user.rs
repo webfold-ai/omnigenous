@@ -1,24 +1,31 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_spl::associated_token;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use serde_json::json;
 use serde_json::to_string_pretty;
 
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::utils::native_amount_to_ui_amount;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandJsonDumpUser {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub treasurer_index: Option<u64>,
-    #[clap(long, env, alias = "wallet", alias = "user", value_name = "PUBKEY")]
     pub address: Pubkey,
+}
+
+impl FromArgs for CommandJsonDumpUser {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            treasurer_index: parse_optional(args, "treasurer-index", "TREASURER_INDEX")?,
+            address: parse_required(args, "address", "ADDRESS")?,
+        })
+    }
 }
 
 #[async_trait]

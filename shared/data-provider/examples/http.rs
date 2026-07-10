@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
 use psyche_core::{BatchId, Shuffle, TokenSize};
 use psyche_data_provider::{
     TokenizedDataProvider, WeightedDataProvider, WeightedHttpProvidersConfig,
@@ -8,44 +7,33 @@ use psyche_data_provider::{
 use std::path::PathBuf;
 use tokenizers::Tokenizer;
 
-#[derive(Parser)]
-#[command(author, version, about, long_about = None)]
 struct Cli {
     /// Sequence length
-    #[arg(long, default_value = "2048")]
     sequence_length: u32,
 
     /// Token size in bytes
-    #[arg(long, default_value = "2")]
     token_size: usize,
 
     /// Batch IDs to retrieve (comma-separated)
-    #[arg(long, use_value_delimiter = true)]
     batch_ids: Vec<u64>,
 
     /// Optional tokenizer path for decoding output
-    #[arg(long)]
     tokenizer: Option<PathBuf>,
 
     /// Where to pull samples from
-    #[command(subcommand)]
     command: Commands,
 }
 
-#[derive(Subcommand)]
 enum Commands {
     /// A URL template
     Template {
         /// URL template with {} placeholder (e.g., "http://example.com/{}.ds")
         template: String,
         /// Start index
-        #[arg(long, default_value = "0")]
         start: u32,
         /// End index
-        #[arg(long)]
         end: u32,
         // number of zeros to left-pad to
-        #[arg(long, default_value = "0")]
         left_pad_zeros: u8,
     },
     /// A fixed list of URLs
@@ -69,7 +57,69 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+
+    let sequence_length: u32 = raw.value_or("sequence-length", "2048").parse()?;
+    let token_size: usize = raw.value_or("token-size", "2").parse()?;
+    let batch_ids: Vec<u64> = raw
+        .value("batch-ids")
+        .map(|s| {
+            s.split(',')
+                .map(|x| x.parse::<u64>().map_err(anyhow::Error::from))
+                .collect::<Result<Vec<u64>>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let tokenizer: Option<PathBuf> = raw.value("tokenizer").map(PathBuf::from);
+
+    let positionals = raw.positionals();
+    let command = match raw.subcommand() {
+        Some("template") => {
+            let template = positionals
+                .get(1)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("a URL template is required"))?;
+            let start: u32 = raw.value_or("start", "0").parse()?;
+            let end: u32 = raw
+                .value("end")
+                .ok_or_else(|| anyhow::anyhow!("--end is required"))?
+                .parse()?;
+            let left_pad_zeros: u8 = raw.value_or("left-pad-zeros", "0").parse()?;
+            Commands::Template {
+                template,
+                start,
+                end,
+                left_pad_zeros,
+            }
+        }
+        Some("urls") => Commands::Urls {
+            urls: positionals[1..].to_vec(),
+        },
+        Some("gcp") => Commands::Gcp {
+            bucket_name: positionals
+                .get(1)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("a bucket_name is required"))?,
+            directory: positionals.get(2).cloned(),
+        },
+        Some("weighted-config") => Commands::WeightedConfig {
+            config: positionals
+                .get(1)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("a config path is required"))?,
+        },
+        _ => anyhow::bail!(
+            "a subcommand is required: template, urls, gcp, weighted-config"
+        ),
+    };
+
+    let cli = Cli {
+        sequence_length,
+        token_size,
+        batch_ids,
+        tokenizer,
+        command,
+    };
 
     let token_size: TokenSize = cli.token_size.try_into()?;
 

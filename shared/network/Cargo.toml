@@ -38,7 +38,6 @@ psyche-event-sourcing.workspace = true
 
 [dev-dependencies]
 # for examples
-clap.workspace = true
-clap-markdown.workspace = true
+bedrock.workspace = true
 
 test-log.workspace = true

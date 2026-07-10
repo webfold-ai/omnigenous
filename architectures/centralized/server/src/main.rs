@@ -3,7 +3,7 @@ mod dashboard;
 
 use anyhow::{Context, Result, bail};
 use app::{App, DataServerInfo};
-use clap::{ArgAction, Parser};
+use bedrock::cli::Args;
 use psyche_coordinator::Coordinator;
 use psyche_tui::{
     LogOutput, ServiceInfo,
@@ -18,99 +18,91 @@ use tracing::{error, info};
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-#[derive(Parser, Debug)]
-struct Args {
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[derive(Parser, Debug)]
-enum Commands {
-    /// Checks that the configuration declared in the `state.toml` file is valid.
-    ValidateConfig {
-        /// Path to the `state.toml` file to validate.
-        #[clap(long)]
-        state: PathBuf,
-        /// Path to `data.toml` file to validate. If no provided then it will not be checked.
-        #[clap(long)]
-        data_config: Option<PathBuf>,
-    },
-    /// Starts the server and launches the coordinator with the declared configuration.
-    Run {
-        #[command(flatten)]
-        run_args: RunArgs,
-    },
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
-#[derive(Parser, Debug, Clone)]
+/// Starts the server and launches the coordinator with the declared configuration.
+#[derive(Debug, Clone)]
 struct RunArgs {
     /// Path to TOML of Coordinator state
-    #[clap(long)]
     state: PathBuf,
 
     /// Port for the server, which clients will use to connect. if not specified, a random free port will be chosen.
-    #[clap(short, long)]
     server_port: Option<u16>,
 
-    #[clap(
-        long,
-        action = ArgAction::Set,
-        default_value_t = true,
-        default_missing_value = "true",
-        num_args = 0..=1,
-        require_equals = false
-    )]
+    /// Defaults to true if absent or passed bare (`--tui`); pass `--tui=false` to disable.
     tui: bool,
 
     /// Path to TOML of data server config
-    #[clap(long)]
     data_config: Option<PathBuf>,
 
     /// Path to save the server and coordinator state.
-    #[clap(long)]
     save_state_dir: Option<PathBuf>,
 
     /// Directory to write event files for the observer.
     /// Coordinator state changes are appended to `{events_dir}/coordinator/state.bin`.
-    #[clap(long)]
     events_dir: Option<PathBuf>,
 
     /// Sets the warmup time for the run. This overrides the `warmup_time` declared in the state file.
-    #[clap(long)]
     init_warmup_time: Option<u64>,
 
-    /// Automatically withdraw clients that disconnect from the server
-    #[clap(
-        long,
-        action = ArgAction::Set,
-        default_value_t = true,
-        default_missing_value = "true",
-        num_args = 0..=1,
-        require_equals = false
-    )]
+    /// Automatically withdraw clients that disconnect from the server.
+    /// Defaults to true if absent or passed bare (`--withdraw-on-disconnect`); pass
+    /// `--withdraw-on-disconnect=false` to disable.
     withdraw_on_disconnect: bool,
 
     /// An auth header string for an opentelemetry endpoint. Used for both logging and metrics.
-    #[clap(long, env)]
     pub oltp_auth_header: Option<String>,
 
     /// A URL for sending opentelemetry metrics. probably ends in /v1/metrics
-    #[clap(long, env)]
     pub oltp_metrics_url: Option<String>,
 
     /// A URL for sending opentelemetry traces. probably ends in /v1/traces
-    #[clap(long, env)]
     pub oltp_tracing_url: Option<String>,
 
     /// A URL for sending opentelemetry logs. probably ends in /v1/logs
-    #[clap(long, env)]
     pub oltp_logs_url: Option<String>,
+}
+
+impl RunArgs {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(RunArgs {
+            state: args
+                .value("state")
+                .ok_or_else(|| anyhow::anyhow!("--state is required"))?
+                .into(),
+            server_port: args
+                .value("server-port")
+                .or_else(|| args.value("s"))
+                .map(|v| v.parse())
+                .transpose()?,
+            tui: args.value("tui").map(|v| v != "false").unwrap_or(true),
+            data_config: args.value("data-config").map(PathBuf::from),
+            save_state_dir: args.value("save-state-dir").map(PathBuf::from),
+            events_dir: args.value("events-dir").map(PathBuf::from),
+            init_warmup_time: args
+                .value("init-warmup-time")
+                .map(|v| v.parse())
+                .transpose()?,
+            withdraw_on_disconnect: args
+                .value("withdraw-on-disconnect")
+                .map(|v| v != "false")
+                .unwrap_or(true),
+            oltp_auth_header: args
+                .value("oltp-auth-header")
+                .map(String::from)
+                .or_else(|| std::env::var("OLTP_AUTH_HEADER").ok()),
+            oltp_metrics_url: args
+                .value("oltp-metrics-url")
+                .map(String::from)
+                .or_else(|| std::env::var("OLTP_METRICS_URL").ok()),
+            oltp_tracing_url: args
+                .value("oltp-tracing-url")
+                .map(String::from)
+                .or_else(|| std::env::var("OLTP_TRACING_URL").ok()),
+            oltp_logs_url: args
+                .value("oltp-logs-url")
+                .map(String::from)
+                .or_else(|| std::env::var("OLTP_LOGS_URL").ok()),
+        })
+    }
 }
 
 fn load_config_state(
@@ -156,15 +148,18 @@ async fn main() -> Result<()> {
     #[cfg(feature = "python")]
     psyche_python_extension_impl::init_embedded_python()?;
 
-    let args = Args::parse();
+    let args = Args::parse(std::env::args().skip(1));
 
-    let command = args.command;
-    match command {
-        Commands::ValidateConfig {
-            state: state_path,
-            data_config: data_config_path,
-        } => {
-            let config = load_config_state(state_path.clone(), data_config_path);
+    match args.subcommand() {
+        // Checks that the configuration declared in the `state.toml` file is valid.
+        Some("validate-config") => {
+            let state_path: PathBuf = args
+                .value("state")
+                .ok_or_else(|| anyhow::anyhow!("--state is required"))?
+                .into();
+            let data_config_path = args.value("data-config").map(PathBuf::from);
+
+            let config = load_config_state(state_path, data_config_path);
             let _ = psyche_tui::logging::logging().init()?;
             match config {
                 Ok(_) => info!("Configs are OK!"),
@@ -174,7 +169,10 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Commands::Run { run_args } => {
+        // Starts the server and launches the coordinator with the declared configuration.
+        Some("run") => {
+            let run_args = RunArgs::from_args(&args)?;
+
             let config = load_config_state(run_args.state, run_args.data_config);
             let logger = psyche_tui::logging::logging()
                 .with_output(if run_args.tui {
@@ -232,13 +230,11 @@ async fn main() -> Result<()> {
             }
             logger.shutdown()?;
         }
-        Commands::PrintAllHelp { markdown } => {
-            // This is a required argument for the time being.
-            assert!(markdown);
-
-            let () = clap_markdown::print_help_markdown::<Args>();
-
-            return Ok(());
+        other => {
+            bail!(
+                "unknown or missing subcommand {other:?}; valid subcommands are: \
+                 validate-config, run"
+            );
         }
     }
 

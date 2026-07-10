@@ -70,7 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let mut clients = try_join_all((0..num_clients).map(|_| {
-        let secret_key = SecretKey::generate(&mut rand::rng());
+        let secret_key = SecretKey::generate();
         DataProviderTcpClient::connect("localhost:5740".to_string(), secret_key)
     }))
     .await?;

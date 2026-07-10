@@ -9,7 +9,6 @@
 //! - Supports dynamic checkpoint reloading
 
 use anyhow::{Context, Result};
-use clap::{Args as ClapArgs, Parser, Subcommand};
 use psyche_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceNode, InferenceProtocol, ModelSource,
 };
@@ -32,69 +31,65 @@ enum ModelLoadState {
     Loaded(String),
 }
 
-#[derive(Parser, Debug)]
-#[command(name = "psyche-inference-node")]
-struct Cli {
-    #[command(subcommand)]
-    command: Option<Commands>,
-
-    #[command(flatten)]
-    run_args: RunArgs,
-}
-
-#[derive(Subcommand, Debug)]
-enum Commands {
-    /// Run the inference node (default)
-    Run(Box<RunArgs>),
-
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
-#[derive(ClapArgs, Debug, Clone)]
+#[derive(Debug, Clone)]
 struct RunArgs {
-    #[arg(long)]
     model_name: Option<String>,
 
-    #[arg(long, default_value = "1")]
     tensor_parallel_size: usize,
 
-    #[arg(long, default_value = "0.9")]
     gpu_memory_utilization: f64,
 
-    #[arg(long)]
     checkpoint_path: Option<PathBuf>,
 
     /// what discovery to use - public n0 or local
-    #[arg(long, env = "IROH_DISCOVERY", default_value = "n0")]
     discovery_mode: DiscoveryMode,
 
     /// what relays to use - public n0 or the private Psyche ones
-    #[arg(long, env = "IROH_RELAY", default_value = "psyche")]
     relay_kind: RelayKind,
 
-    #[arg(long)]
     relay_url: Option<String>,
 
     /// node capabilities (comma-separated, e.g. "streaming,tool_use")
-    #[arg(long, default_value = "")]
     capabilities: String,
 
     /// gateway HTTP URL to fetch bootstrap peer from
-    #[arg(long, env = "PSYCHE_GATEWAY_URL")]
     bootstrap_url: Option<String>,
 
     /// bootstrap peer file (JSON file with gateway endpoint address)
-    #[arg(long)]
     bootstrap_peer_file: Option<PathBuf>,
 
     /// write endpoint address to file for other nodes to bootstrap from
-    #[arg(long)]
     write_endpoint_file: Option<PathBuf>,
+}
+
+/// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
+/// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
+fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+    args.value(flag)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
+}
+
+fn parse_run_args(args: &bedrock::cli::Args) -> Result<RunArgs> {
+    Ok(RunArgs {
+        model_name: args.value("model-name").map(String::from),
+        tensor_parallel_size: args.value_or("tensor-parallel-size", "1").parse()?,
+        gpu_memory_utilization: args.value_or("gpu-memory-utilization", "0.9").parse()?,
+        checkpoint_path: args.value("checkpoint-path").map(PathBuf::from),
+        discovery_mode: value_or_env(args, "discovery-mode", "IROH_DISCOVERY")
+            .unwrap_or_else(|| "n0".to_string())
+            .parse()
+            .map_err(|e: String| anyhow::anyhow!(e))?,
+        relay_kind: value_or_env(args, "relay-kind", "IROH_RELAY")
+            .unwrap_or_else(|| "psyche".to_string())
+            .parse()
+            .map_err(|e: String| anyhow::anyhow!(e))?,
+        relay_url: args.value("relay-url").map(String::from),
+        capabilities: args.value_or("capabilities", "").to_string(),
+        bootstrap_url: value_or_env(args, "bootstrap-url", "PSYCHE_GATEWAY_URL"),
+        bootstrap_peer_file: args.value("bootstrap-peer-file").map(PathBuf::from),
+        write_endpoint_file: args.value("write-endpoint-file").map(PathBuf::from),
+    })
 }
 
 #[tokio::main]
@@ -106,18 +101,8 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = Cli::parse();
-
-    // If no subcommand is provided, default to run with the flattened args
-    let run_args = match cli.command {
-        Some(Commands::PrintAllHelp { markdown }) => {
-            assert!(markdown);
-            clap_markdown::print_help_markdown::<Cli>();
-            return Ok(());
-        }
-        Some(Commands::Run(args)) => *args,
-        None => cli.run_args,
-    };
+    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let run_args = parse_run_args(&cli)?;
 
     info!("Starting Psyche Inference Node");
     info!(

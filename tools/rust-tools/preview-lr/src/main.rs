@@ -1,28 +1,10 @@
-use clap::Parser;
 use plotters::prelude::*;
 use psyche_coordinator::{CoordinatorConfig, model::Model};
 use serde::Deserialize;
 use std::path::PathBuf;
 
-#[derive(Parser, Debug)]
-#[clap(args_conflicts_with_subcommands = true)]
 struct Args {
-    #[command(subcommand)]
-    command: Option<Commands>,
-
-    #[clap(required = true)]
     config_path: Option<PathBuf>,
-}
-
-#[allow(clippy::large_enum_variant)] // it's only used for generating the docs correctly.
-#[derive(Parser, Debug)]
-enum Commands {
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
 }
 
 #[derive(Deserialize)]
@@ -31,17 +13,9 @@ struct Config {
     pub model: Model,
 }
 fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
-    match args.command {
-        Some(Commands::PrintAllHelp { markdown }) => {
-            // This is a required argument for the time being.
-            assert!(markdown);
-
-            let () = clap_markdown::print_help_markdown::<Args>();
-
-            return Ok(());
-        }
-        None => {}
+    let raw_args = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let args = Args {
+        config_path: raw_args.positionals().first().map(PathBuf::from),
     };
 
     let config_path = args.config_path.unwrap();

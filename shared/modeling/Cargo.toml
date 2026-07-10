@@ -27,8 +27,7 @@ tempfile = "3.15.0"
 
 # for examples
 [dev-dependencies]
-clap.workspace = true
-clap-markdown.workspace = true
+bedrock.workspace = true
 psyche-data-provider.workspace = true
 psyche-network.workspace = true
 psyche-python-extension-impl.workspace = true

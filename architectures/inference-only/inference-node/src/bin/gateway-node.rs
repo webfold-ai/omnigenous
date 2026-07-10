@@ -16,7 +16,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use clap::Parser;
 use iroh::EndpointAddr;
 use psyche_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceMessage, InferenceRequest, InferenceResponse,
@@ -33,24 +32,27 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
-#[derive(Parser, Debug)]
+#[derive(Debug)]
 struct Args {
-    #[arg(long, default_value = "0.0.0.0:8000")]
     listen_addr: String,
 
     /// what discovery to use - public n0 or local
-    #[arg(long, env = "IROH_DISCOVERY", default_value = "n0")]
     discovery_mode: DiscoveryMode,
 
     /// what relays to use - public n0 or the private Psyche ones
-    #[arg(long, env = "IROH_RELAY", default_value = "psyche")]
     relay_kind: RelayKind,
 
-    #[arg(long)]
     bootstrap_peer_file: Option<PathBuf>,
 
-    #[arg(long)]
     write_endpoint_file: Option<PathBuf>,
+}
+
+/// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
+/// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
+fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+    args.value(flag)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
 }
 
 #[derive(Clone, Debug)]
@@ -376,7 +378,20 @@ async fn run_gateway() -> Result<()> {
         )
         .init();
 
-    let args = Args::parse();
+    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let args = Args {
+        listen_addr: cli.value_or("listen-addr", "0.0.0.0:8000").to_string(),
+        discovery_mode: value_or_env(&cli, "discovery-mode", "IROH_DISCOVERY")
+            .unwrap_or_else(|| "n0".to_string())
+            .parse()
+            .map_err(|e: String| anyhow::anyhow!(e))?,
+        relay_kind: value_or_env(&cli, "relay-kind", "IROH_RELAY")
+            .unwrap_or_else(|| "psyche".to_string())
+            .parse()
+            .map_err(|e: String| anyhow::anyhow!(e))?,
+        bootstrap_peer_file: cli.value("bootstrap-peer-file").map(PathBuf::from),
+        write_endpoint_file: cli.value("write-endpoint-file").map(PathBuf::from),
+    };
 
     info!("Starting gateway node");
     info!("  HTTP API: http://{}", args.listen_addr);

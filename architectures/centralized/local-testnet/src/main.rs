@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use clap::{ArgAction, Parser};
+use bedrock::cli::Args;
 use rand::seq::SliceRandom;
 use serde::Deserialize;
 use std::ffi::OsString;
@@ -10,104 +10,115 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::macros::format_description;
 
-#[derive(Parser, Debug)]
-struct Args {
-    #[command(subcommand)]
-    command: Commands,
+/// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
+/// flag wasn't passed. Matches `#[clap(long, env)]`'s exact resolution order.
+fn value_or_env(args: &Args, flag: &str, env_var: &str) -> Option<String> {
+    args.value(flag).map(String::from).or_else(|| std::env::var(env_var).ok())
 }
 
 #[allow(clippy::large_enum_variant)] // it's only used for generating the docs correctly.
-#[derive(Parser, Debug)]
-enum Commands {
-    /// Starts the local-testnet running each part of the system in a separate terminal pane.
-    Start {
-        #[command(flatten)]
-        start_args: StartArgs,
-    },
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
-#[derive(Parser, Debug, Clone)]
+#[derive(Debug, Clone)]
 struct StartArgs {
     /// Number of clients to start
-    #[clap(long, value_parser = validate_num_clients)]
     num_clients: usize,
 
     /// File path to the configuration that the coordinator will need to start.
-    #[clap(long,value_parser = validate_config_path)]
     config_path: PathBuf,
 
     /// If provided, write DisTrO data to disk in this path.
-    #[clap(long)]
     write_distro_data: Option<PathBuf>,
 
     /// Port where the server for this testnet will be listen it to (this is the one that clients must use when connecting).
-    #[clap(long, default_value_t = 20000)]
     server_port: u16,
 
     /// Enables a terminal-based graphical interface for monitoring analytics.
-    #[clap(
-        long,
-        action = ArgAction::Set,
-        default_value_t = true,
-        default_missing_value = "true",
-        num_args = 0..=1,
-        require_equals = false,
-        env
-    )]
+    /// Defaults to true if absent or passed bare (`--tui`); pass `--tui=false` to disable.
     tui: bool,
 
     /// Kill N clients randomly every <RANDOM_KILL_INTERVAL> seconds
-    #[clap(long)]
     random_kill_num: Option<usize>,
 
     /// Which clients we're allowed to kill randomly
-    #[clap(long, value_delimiter = ',', default_values_t = &[])]
     allowed_to_kill: Vec<usize>,
 
-    #[clap(long, default_value_t = 120)]
     /// Kill <RANDOM_KILL_NUM> clients randomly every N seconds
     random_kill_interval: u64,
 
     /// Sets the level of the logging for more granular information
-    #[clap(long, default_value = "warn,psyche=debug")]
     log: String,
 
     /// HF repo where the first client could get the model and the configuration to use.
-    #[clap(long)]
     first_client_checkpoint: Option<String>,
 
     // HF token for all the clients to fetch the model at the beggining of the run.
-    #[clap(long)]
     hf_token: Option<String>,
 
-    #[clap(long, default_value_t = false)]
     write_log: bool,
 
-    #[clap(long, env)]
     wandb_project: Option<String>,
 
-    #[clap(long, env)]
     wandb_group: Option<String>,
 
-    #[clap(long, env)]
     wandb_entity: Option<String>,
 
-    #[clap(long, env)]
     optim_stats: Option<u32>,
 
-    #[clap(long, env)]
     eval_tasks: Option<String>,
 
     /// Each client writes events to a subdir of this path, named after its node ID.
     /// Pass this dir to `observer <events-dir>` to inspect the run.
-    #[clap(long)]
     events_dir: Option<PathBuf>,
+}
+
+impl StartArgs {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(StartArgs {
+            num_clients: validate_num_clients(
+                args.value("num-clients")
+                    .ok_or_else(|| anyhow::anyhow!("--num-clients is required"))?,
+            )?,
+            config_path: validate_config_path(
+                args.value("config-path")
+                    .ok_or_else(|| anyhow::anyhow!("--config-path is required"))?,
+            )
+            .map_err(|e| anyhow::anyhow!(e))?,
+            write_distro_data: args.value("write-distro-data").map(PathBuf::from),
+            server_port: args.value_or("server-port", "20000").parse()?,
+            tui: value_or_env(args, "tui", "TUI")
+                .map(|v| v != "false")
+                .unwrap_or(true),
+            random_kill_num: args
+                .value("random-kill-num")
+                .map(|v| v.parse())
+                .transpose()?,
+            allowed_to_kill: args
+                .value("allowed-to-kill")
+                .map(|v| {
+                    v.split(',')
+                        .map(|n| n.parse::<usize>())
+                        .collect::<std::result::Result<Vec<usize>, _>>()
+                })
+                .transpose()?
+                .unwrap_or_default(),
+            random_kill_interval: args
+                .value("random-kill-interval")
+                .map(|v| v.parse())
+                .transpose()?
+                .unwrap_or(120),
+            log: args.value_or("log", "warn,psyche=debug").to_string(),
+            first_client_checkpoint: args.value("first-client-checkpoint").map(String::from),
+            hf_token: args.value("hf-token").map(String::from),
+            write_log: args.flag("write-log"),
+            wandb_project: value_or_env(args, "wandb-project", "WANDB_PROJECT"),
+            wandb_group: value_or_env(args, "wandb-group", "WANDB_GROUP"),
+            wandb_entity: value_or_env(args, "wandb-entity", "WANDB_ENTITY"),
+            optim_stats: value_or_env(args, "optim-stats", "OPTIM_STATS")
+                .map(|v| v.parse())
+                .transpose()?,
+            eval_tasks: value_or_env(args, "eval-tasks", "EVAL_TASKS"),
+            events_dir: args.value("events-dir").map(PathBuf::from),
+        })
+    }
 }
 
 fn validate_num_clients(s: &str) -> Result<usize> {
@@ -144,11 +155,13 @@ fn main() -> Result<()> {
     #[cfg(feature = "python")]
     psyche_python_extension_impl::init_embedded_python()?;
 
-    let args = Args::parse();
-    let command = args.command;
+    let args = Args::parse(std::env::args().skip(1));
 
-    match command {
-        Commands::Start { start_args } => {
+    match args.subcommand() {
+        // Starts the local-testnet running each part of the system in a separate terminal pane.
+        Some("start") => {
+            let start_args = StartArgs::from_args(&args)?;
+
             if let Some(n_kill) = start_args.random_kill_num {
                 if n_kill > start_args.num_clients {
                     bail!(
@@ -382,14 +395,9 @@ fn main() -> Result<()> {
 
             Ok(())
         }
-        Commands::PrintAllHelp { markdown } => {
-            // This is a required argument for the time being.
-            assert!(markdown);
-
-            let () = clap_markdown::print_help_markdown::<Args>();
-
-            Ok(())
-        }
+        other => bail!(
+            "unknown or missing subcommand {other:?}; valid subcommands are: start"
+        ),
     }
 }
 

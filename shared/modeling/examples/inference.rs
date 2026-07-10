@@ -1,5 +1,4 @@
 use anyhow::{Error, Result, anyhow};
-use clap::{Args, Parser, Subcommand, ValueEnum};
 use psyche_data_provider::download_model_repo_sync;
 use psyche_modeling::{
     AttentionImplementation, CausalLM, CommunicatorId, Devices, LogitsProcessor, Sampling,
@@ -65,7 +64,7 @@ Whate'er it bodes, henceforward will I bear
 Upon my target three fair-shining suns.
 ";
 
-#[derive(ValueEnum, Clone, Debug)]
+#[derive(Clone, Debug)]
 enum AttnImpl {
     Eager,
     Sdpa,
@@ -84,66 +83,33 @@ impl From<AttnImpl> for AttentionImplementation {
     }
 }
 
-#[derive(Parser, Debug)]
-struct CliArgs {
-    #[command(subcommand)]
-    command: Option<Commands>,
-
-    #[command(flatten)]
-    run_args: RunArgs,
-}
-
-#[derive(Subcommand, Debug)]
-enum Commands {
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
-
-#[derive(Args, Debug, Clone)]
+#[derive(Debug, Clone)]
 struct RunArgs {
-    #[arg(long, default_value = "NousResearch/Llama-2-7b-hf")]
     model: String,
 
-    #[arg(long)]
     revision: Option<String>,
 
-    #[arg(long, default_value_t = 0.6)]
     temperature: f64,
 
-    #[arg(long)]
     top_p: Option<f64>,
 
-    #[arg(long)]
     top_k: Option<usize>,
 
-    #[arg(long)]
     max_tokens: Option<usize>,
 
-    #[arg(long)]
     seed: Option<u64>,
 
-    #[arg(long)]
     tensor_parallelism: Option<usize>,
 
-    #[arg(long)]
     attn_implementation: Option<AttnImpl>,
 
-    #[arg(
-        long,
-        help = "Device(s) to use: auto, cpu, mps, cuda, cuda:N, cuda:X,Y,Z",
-        default_value = "auto"
-    )]
+    /// Device(s) to use: auto, cpu, mps, cuda, cuda:N, cuda:X,Y,Z
     device: Devices,
 
     #[cfg(feature = "python")]
-    #[clap(long)]
     python: bool,
 
     #[cfg(feature = "python")]
-    #[clap(long, default_value = "HfAuto")]
     python_arch: String,
 
     prompt: Option<String>,
@@ -286,15 +252,39 @@ fn main() -> Result<()> {
     psyche_modeling::set_suggested_env_vars();
 
     let _no_grad = tch::no_grad_guard();
-    let cli_args = CliArgs::parse();
+    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
 
-    if let Some(Commands::PrintAllHelp { markdown }) = cli_args.command {
-        assert!(markdown);
-        clap_markdown::print_help_markdown::<CliArgs>();
-        return Ok(());
-    }
-
-    let args = cli_args.run_args;
+    let args = RunArgs {
+        model: raw
+            .value_or("model", "NousResearch/Llama-2-7b-hf")
+            .to_string(),
+        revision: raw.value("revision").map(str::to_string),
+        temperature: raw.value_or("temperature", "0.6").parse()?,
+        top_p: raw.value("top-p").map(|v| v.parse()).transpose()?,
+        top_k: raw.value("top-k").map(|v| v.parse()).transpose()?,
+        max_tokens: raw.value("max-tokens").map(|v| v.parse()).transpose()?,
+        seed: raw.value("seed").map(|v| v.parse()).transpose()?,
+        tensor_parallelism: raw
+            .value("tensor-parallelism")
+            .map(|v| v.parse())
+            .transpose()?,
+        attn_implementation: raw
+            .value("attn-implementation")
+            .map(|v| match v {
+                "eager" => Ok(AttnImpl::Eager),
+                "sdpa" => Ok(AttnImpl::Sdpa),
+                #[cfg(feature = "parallelism")]
+                "flash-attention2" => Ok(AttnImpl::FlashAttention2),
+                other => Err(anyhow!("invalid --attn-implementation: {other}")),
+            })
+            .transpose()?,
+        device: raw.value_or("device", "auto").parse()?,
+        #[cfg(feature = "python")]
+        python: raw.flag("python"),
+        #[cfg(feature = "python")]
+        python_arch: raw.value_or("python-arch", "HfAuto").to_string(),
+        prompt: raw.positionals().first().cloned(),
+    };
     let repo_files = if std::fs::exists(args.model.clone()).unwrap_or_default() {
         std::fs::read_dir(args.model.clone())
             .unwrap()

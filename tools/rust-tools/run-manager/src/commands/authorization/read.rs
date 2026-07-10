@@ -1,19 +1,26 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_client::solana_sdk::system_program;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 
 use psyche_solana_rpc::SolanaBackend;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandJoinAuthorizationRead {
-    #[clap(long, env)]
     pub join_authority: Pubkey,
-    #[clap(long, env)]
     pub authorizer: Option<Pubkey>,
+}
+
+impl FromArgs for CommandJoinAuthorizationRead {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            join_authority: parse_required::<Pubkey>(args, "join-authority", "JOIN_AUTHORITY")?,
+            authorizer: parse_optional::<Pubkey>(args, "authorizer", "AUTHORIZER")?,
+        })
+    }
 }
 
 #[async_trait]

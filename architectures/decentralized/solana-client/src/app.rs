@@ -81,8 +81,13 @@ pub async fn build_app(
             .unwrap_or_else(|| {
                 let seed_preimage =
                     [p.run_id.as_bytes(), wallet_keypair.secret().as_bytes()].concat();
+                // `SecretKey::generate()` (iroh-base 1.0.2) no longer takes a caller RNG -- draw
+                // the 32 deterministic bytes ourselves and build the key from them directly, so
+                // the iroh identity still derives deterministically from (run_id, wallet secret).
                 let mut rng = ChaCha20Rng::from_seed(sha256(&seed_preimage));
-                SecretKey::generate(&mut rng)
+                let mut key_bytes = [0u8; 32];
+                rng.fill_bytes(&mut key_bytes);
+                SecretKey::from_bytes(&key_bytes)
             });
     let identity = psyche_core::NodeIdentity::new(
         wallet_keypair.pubkey().to_bytes(),

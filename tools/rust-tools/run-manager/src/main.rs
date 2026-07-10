@@ -6,8 +6,9 @@ use anchor_client::{
     },
 };
 use anyhow::{Context, Result, bail};
-use clap::{Args, Parser, Subcommand};
+use bedrock::cli::Args as CliArgsParsed;
 use psyche_solana_rpc::SolanaBackend;
+use run_manager::cli_support::{FromArgs, parse_optional, value_or_env_or};
 use run_manager::commands::{self, Command};
 use run_manager::docker::manager::{Entrypoint, RunManager};
 use run_manager::parse_optional_pubkey;
@@ -37,230 +38,30 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const GIT_HASH: &str = env!("GIT_HASH");
 const BUILD_TIMESTAMP: &str = env!("BUILD_TIMESTAMP");
 
-fn long_version() -> &'static str {
-    Box::leak(
-        format!("{}\ngit: {}\nbuilt: {}", VERSION, GIT_HASH, BUILD_TIMESTAMP).into_boxed_str(),
-    )
-}
-
-#[derive(Parser, Debug)]
-#[command(name = "run-manager", version = VERSION, long_version = long_version())]
-#[command(
-    about = "Manager to download Psyche client container based on a version specified in the run"
-)]
-struct CliArgs {
-    #[command(subcommand)]
-    command: Option<Commands>,
-
-    // Docker mode args (used when no subcommand is provided)
-    /// Path to .env file with environment variables (Docker mode)
-    #[arg(long)]
-    env_file: Option<PathBuf>,
-
-    /// Coordinator program ID (Docker mode)
-    #[arg(long, default_value = "4SHugWqSXwKE5fqDchkJcPEqnoZE22VYKtSTVm7axbT7")]
-    coordinator_program_id: String,
-
-    /// Use a local Docker image instead of pulling from registry (Docker mode)
-    #[arg(long)]
-    local: bool,
-
-    /// Only join runs where this pubkey is the join_authority (Docker mode)
-    #[arg(long)]
-    authorizer: Option<String>,
-
-    /// Optional entrypoint (Docker mode)
-    #[arg(long)]
-    entrypoint: Option<String>,
-
-    /// Arguments to pass to the entrypoint (use after --) (Docker mode)
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-    entrypoint_args: Vec<String>,
-}
-
-#[derive(Args, Debug, Clone)]
+#[derive(Debug, Clone)]
 struct WalletArgs {
-    #[clap(short, long, env)]
     wallet_private_key_path: Option<PathBuf>,
 }
 
-#[derive(Args, Debug, Clone)]
-struct ClusterArgs {
-    #[clap(long, env, default_value_t = Cluster::Localnet.url().to_string())]
-    rpc: String,
+impl FromArgs for WalletArgs {
+    fn from_args(args: &CliArgsParsed) -> Result<Self> {
+        Ok(Self { wallet_private_key_path: parse_optional(args, "wallet-private-key-path", "WALLET_PRIVATE_KEY_PATH")? })
+    }
+}
 
-    #[clap(long, env, default_value_t = Cluster::Localnet.ws_url().to_string())]
+#[derive(Debug, Clone)]
+struct ClusterArgs {
+    rpc: String,
     ws_rpc: String,
 }
 
-#[allow(clippy::large_enum_variant)]
-#[derive(Subcommand, Debug)]
-enum Commands {
-    // Run management commands
-    CreateRun {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandCreateRun,
-    },
-    CloseRun {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandCloseRun,
-    },
-    UpdateConfig {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandUpdateConfig,
-    },
-    SetPaused {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandSetPaused,
-    },
-    SetFutureEpochRates {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandSetFutureEpochRates,
-    },
-    Checkpoint {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandCheckpoint,
-    },
-    Tick {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandTick,
-    },
-    JsonDumpRun {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        params: CommandJsonDumpRun,
-    },
-    JsonDumpUser {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        params: CommandJsonDumpUser,
-    },
-    DownloadResults {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandDownloadResults,
-    },
-    UploadData {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandUploadData,
-    },
-
-    // Authorization commands
-    JoinAuthorizationCreate {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandJoinAuthorizationCreate,
-    },
-    JoinAuthorizationRead {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        params: CommandJoinAuthorizationRead,
-    },
-    JoinAuthorizationDelegate {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandJoinAuthorizationDelegate,
-    },
-    JoinAuthorizationDelete {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandJoinAuthorizationDelete,
-    },
-
-    // Treasury commands
-    TreasurerClaimRewards {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandTreasurerClaimRewards,
-    },
-    TreasurerTopUpRewards {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        wallet: WalletArgs,
-        #[clap(flatten)]
-        params: CommandTreasurerTopUpRewards,
-    },
-
-    // Can join command
-    CanJoin {
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        #[clap(flatten)]
-        params: CommandCanJoin,
-    },
-
-    /// List joinable runs on the coordinator program
-    ListRuns {
-        /// Path to .env file with RPC and wallet configuration
-        #[arg(long)]
-        env_file: Option<PathBuf>,
-        #[clap(flatten)]
-        cluster: ClusterArgs,
-        /// Coordinator program ID
-        #[arg(long, default_value = "4SHugWqSXwKE5fqDchkJcPEqnoZE22VYKtSTVm7axbT7")]
-        coordinator_program_id: String,
-        /// Only show runs where this pubkey is the join_authority
-        #[arg(long)]
-        authorizer: Option<String>,
-    },
-
-    // Docs generation
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
+impl FromArgs for ClusterArgs {
+    fn from_args(args: &CliArgsParsed) -> Result<Self> {
+        Ok(Self {
+            rpc: value_or_env_or(args, "rpc", "RPC", Cluster::Localnet.url()),
+            ws_rpc: value_or_env_or(args, "ws-rpc", "WS_RPC", Cluster::Localnet.ws_url()),
+        })
+    }
 }
 
 impl From<ClusterArgs> for Cluster {
@@ -304,150 +105,78 @@ impl TryInto<Keypair> for WalletArgs {
     }
 }
 
+const DEFAULT_COORDINATOR_PROGRAM_ID: &str = "4SHugWqSXwKE5fqDchkJcPEqnoZE22VYKtSTVm7axbT7";
+
 async fn async_main() -> Result<()> {
-    let args = CliArgs::parse();
+    let args = CliArgsParsed::parse(std::env::args().skip(1));
+
+    if args.flag("version") {
+        println!("{VERSION}\ngit: {GIT_HASH}\nbuilt: {BUILD_TIMESTAMP}");
+        return Ok(());
+    }
 
     // If no subcommand is provided, run Docker mode (backward compatibility)
-    if args.command.is_none() {
+    let Some(subcommand) = args.subcommand() else {
         // Docker mode requires env_file
-        let env_file = args.env_file.ok_or_else(|| {
+        let env_file: PathBuf = args.value("env-file").ok_or_else(|| {
             anyhow::anyhow!("--env-file is required for Docker mode. Use 'run-manager --help' to see available commands.")
-        })?;
+        })?.into();
 
-        let entrypoint = match args.entrypoint {
-            Some(entrypoint) => Some(Entrypoint {
-                entrypoint,
-                args: args.entrypoint_args,
-            }),
-            None if !args.entrypoint_args.is_empty() => {
-                bail!(
-                    "unexpected trailing arguments {:?}. did you mean to pass --entrypoint?",
-                    args.entrypoint_args
-                );
+        let entrypoint_args: Vec<String> = args.positionals().to_vec();
+        let entrypoint = match args.value("entrypoint") {
+            Some(entrypoint) => Some(Entrypoint { entrypoint: entrypoint.to_string(), args: entrypoint_args }),
+            None if !entrypoint_args.is_empty() => {
+                bail!("unexpected trailing arguments {entrypoint_args:?}. did you mean to pass --entrypoint?");
             }
             None => None,
         };
 
-        let authorizer = parse_optional_pubkey(args.authorizer.as_ref(), "authorizer")?;
+        let authorizer_str: Option<String> = args.value("authorizer").map(String::from);
+        let authorizer = parse_optional_pubkey(authorizer_str.as_ref(), "authorizer")?;
+        let coordinator_program_id = args.value_or("coordinator-program-id", DEFAULT_COORDINATOR_PROGRAM_ID).to_string();
 
-        let run_mgr = RunManager::new(
-            args.coordinator_program_id,
-            env_file,
-            args.local,
-            authorizer,
-        )?;
+        let run_mgr = RunManager::new(coordinator_program_id, env_file, args.flag("local"), authorizer)?;
         let result = run_mgr.run(entrypoint).await;
         if let Err(e) = &result {
             error!("Error: {}", e);
             std::process::exit(1);
         }
         return result;
-    }
+    };
 
-    // Execute blockchain commands
-    match args.command.unwrap() {
-        Commands::CreateRun {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::CloseRun {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::UpdateConfig {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::SetPaused {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::SetFutureEpochRates {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::Checkpoint {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::Tick {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::JsonDumpRun { cluster, params } => {
-            params.execute(create_backend_readonly(cluster)?).await
-        }
-        Commands::JsonDumpUser { cluster, params } => {
-            params.execute(create_backend_readonly(cluster)?).await
-        }
-        Commands::JoinAuthorizationCreate {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::JoinAuthorizationRead { cluster, params } => {
-            params.execute(create_backend_readonly(cluster)?).await
-        }
-        Commands::JoinAuthorizationDelegate {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::JoinAuthorizationDelete {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::TreasurerClaimRewards {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::TreasurerTopUpRewards {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::CanJoin { cluster, params } => {
-            params.execute(create_backend_readonly(cluster)?).await
-        }
-        Commands::ListRuns {
-            env_file,
-            cluster,
-            coordinator_program_id,
-            authorizer,
-        } => list_runs(env_file, cluster, coordinator_program_id, authorizer),
-        Commands::DownloadResults {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::UploadData {
-            cluster,
-            wallet,
-            params,
-        } => params.execute(create_backend(cluster, wallet)?).await,
-        Commands::PrintAllHelp { markdown } => {
-            assert!(markdown);
-            clap_markdown::print_help_markdown::<CliArgs>();
-            Ok(())
-        }
+    // Execute blockchain commands -- each subcommand is ClusterArgs (+ WalletArgs for
+    // write operations) + its own params struct, all read from the SAME parsed `args`
+    // (`#[command(flatten)]`'s replacement: shared fields read from one Args instance).
+    match subcommand {
+        "create-run" => CommandCreateRun::from_args(&args)?.execute(create_backend(&args)?).await,
+        "close-run" => CommandCloseRun::from_args(&args)?.execute(create_backend(&args)?).await,
+        "update-config" => CommandUpdateConfig::from_args(&args)?.execute(create_backend(&args)?).await,
+        "set-paused" => CommandSetPaused::from_args(&args)?.execute(create_backend(&args)?).await,
+        "set-future-epoch-rates" => CommandSetFutureEpochRates::from_args(&args)?.execute(create_backend(&args)?).await,
+        "checkpoint" => CommandCheckpoint::from_args(&args)?.execute(create_backend(&args)?).await,
+        "tick" => CommandTick::from_args(&args)?.execute(create_backend(&args)?).await,
+        "json-dump-run" => CommandJsonDumpRun::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
+        "json-dump-user" => CommandJsonDumpUser::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
+        "join-authorization-create" => CommandJoinAuthorizationCreate::from_args(&args)?.execute(create_backend(&args)?).await,
+        "join-authorization-read" => CommandJoinAuthorizationRead::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
+        "join-authorization-delegate" => CommandJoinAuthorizationDelegate::from_args(&args)?.execute(create_backend(&args)?).await,
+        "join-authorization-delete" => CommandJoinAuthorizationDelete::from_args(&args)?.execute(create_backend(&args)?).await,
+        "treasurer-claim-rewards" => CommandTreasurerClaimRewards::from_args(&args)?.execute(create_backend(&args)?).await,
+        "treasurer-top-up-rewards" => CommandTreasurerTopUpRewards::from_args(&args)?.execute(create_backend(&args)?).await,
+        "can-join" => CommandCanJoin::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
+        "download-results" => CommandDownloadResults::from_args(&args)?.execute(create_backend(&args)?).await,
+        "upload-data" => CommandUploadData::from_args(&args)?.execute(create_backend(&args)?).await,
+        "list-runs" => list_runs(&args),
+        other => bail!("run-manager: unknown subcommand `{other}`"),
     }
 }
 
-fn list_runs(
-    env_file: Option<PathBuf>,
-    cluster: ClusterArgs,
-    coordinator_program_id: String,
-    authorizer: Option<String>,
-) -> Result<()> {
+fn list_runs(args: &CliArgsParsed) -> Result<()> {
+    let env_file: Option<PathBuf> = args.value("env-file").map(PathBuf::from);
+    let cluster = ClusterArgs::from_args(args)?;
+    let coordinator_program_id = args.value_or("coordinator-program-id", DEFAULT_COORDINATOR_PROGRAM_ID).to_string();
+    let authorizer_str: Option<String> = args.value("authorizer").map(String::from);
+
     if let Some(env_file) = env_file {
         run_manager::load_and_apply_env_file(&env_file)?;
     }
@@ -463,7 +192,7 @@ fn list_runs(
         return Ok(());
     }
 
-    let authorizer = parse_optional_pubkey(authorizer.as_ref(), "authorizer")?;
+    let authorizer = parse_optional_pubkey(authorizer_str.as_ref(), "authorizer")?;
     let delegate_authorizer = parse_delegate_authorizer_from_env()?;
     let wallet_key = run_manager::load_wallet_key()?;
     let user_pubkey = parse_wallet_pubkey(&wallet_key)?;
@@ -488,9 +217,9 @@ fn list_runs(
     Ok(())
 }
 
-fn create_backend(cluster: ClusterArgs, wallet: WalletArgs) -> Result<SolanaBackend> {
-    let wallet_keypair: Keypair = wallet.try_into()?;
-    let cluster: Cluster = cluster.into();
+fn create_backend(args: &CliArgsParsed) -> Result<SolanaBackend> {
+    let wallet_keypair: Keypair = WalletArgs::from_args(args)?.try_into()?;
+    let cluster: Cluster = ClusterArgs::from_args(args)?.into();
     SolanaBackend::new(
         cluster,
         vec![],
@@ -499,8 +228,8 @@ fn create_backend(cluster: ClusterArgs, wallet: WalletArgs) -> Result<SolanaBack
     )
 }
 
-fn create_backend_readonly(cluster: ClusterArgs) -> Result<SolanaBackend> {
-    let cluster: Cluster = cluster.into();
+fn create_backend_readonly(args: &CliArgsParsed) -> Result<SolanaBackend> {
+    let cluster: Cluster = ClusterArgs::from_args(args)?.into();
     // For read-only operations, create a dummy keypair
     let dummy_keypair = Keypair::new();
     SolanaBackend::new(

@@ -970,8 +970,8 @@ mod tests {
         let mut proj = ClusterProjection::new();
         let node_id = "node-7";
 
-        let ep1 = iroh::SecretKey::generate(&mut rand::rng()).public();
-        let ep2 = iroh::SecretKey::generate(&mut rand::rng()).public();
+        let ep1 = iroh::SecretKey::generate().public();
+        let ep2 = iroh::SecretKey::generate().public();
 
         proj.apply_node_event(
             node_id,

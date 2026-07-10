@@ -1,17 +1,24 @@
 use anchor_client::solana_sdk::native_token::lamports_to_sol;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 
+use crate::cli_support::{FromArgs, parse_required};
 use crate::commands::Command;
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::instructions;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandCloseRun {
-    #[clap(short, long, env)]
     pub run_id: String,
+}
+
+impl FromArgs for CommandCloseRun {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+        })
+    }
 }
 
 #[async_trait]

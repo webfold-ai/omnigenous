@@ -1,46 +1,17 @@
 use std::io::{self, Write};
 
-use clap::Parser;
+use bedrock::cli::Args;
 use psyche_modeling::{CompressDCT, DistroResult};
 use psyche_network::distro_results_from_reader;
-
-#[derive(Parser, Debug)]
-struct Args {
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[allow(clippy::large_enum_variant)] // it's only used for generating the docs correctly.
-#[derive(Parser, Debug)]
-enum Commands {
-    // Expands a distro result from stdin.
-    Expand {
-        #[clap(long, default_value_t = false)]
-        cpu: bool,
-    },
-    // Prints the help, optionally as markdown. Used for docs generation.
-    #[clap(hide = true)]
-    PrintAllHelp {
-        #[arg(long, required = true)]
-        markdown: bool,
-    },
-}
 
 fn main() -> anyhow::Result<()> {
     #[cfg(feature = "python")]
     psyche_python_extension_impl::init_embedded_python()?;
 
-    let args = Args::parse();
-    let cpu = match args.command {
-        Commands::PrintAllHelp { markdown } => {
-            // This is a required argument for the time being.
-            assert!(markdown);
-
-            let () = clap_markdown::print_help_markdown::<Args>();
-
-            return Ok(());
-        }
-        Commands::Expand { cpu } => cpu,
+    let args = Args::parse(std::env::args().skip(1));
+    let cpu = match args.subcommand() {
+        Some("expand") => args.flag("cpu"),
+        other => anyhow::bail!("expand-distro: expected subcommand `expand` (`--cpu` optional), got {other:?}"),
     };
     let target_type = tch::Kind::BFloat16;
     let target_device = if cpu {

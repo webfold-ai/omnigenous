@@ -1,7 +1,6 @@
 use std::{fs::OpenOptions, path::PathBuf, time::Duration};
 
 use crate::CustomWidget;
-use clap::ValueEnum;
 use crossterm::event::{Event, KeyCode, MouseEventKind};
 use logfire::{
     bridges::tracing::LogfireTracingPendingSpanNotSentLayer,
@@ -28,7 +27,7 @@ use tracing::Level;
 use tracing_subscriber::{EnvFilter, Layer, filter::FromEnvError, fmt};
 use tui_logger::{TuiLoggerLevelOutput, TuiLoggerWidget, TuiWidgetEvent, TuiWidgetState};
 
-#[derive(Clone, Debug, Copy, ValueEnum, PartialEq)]
+#[derive(Clone, Debug, Copy, PartialEq)]
 pub enum LogOutput {
     TUI,
     /// TUI logger widget + console output to stdout (visible behind the alternate screen).
@@ -36,6 +35,25 @@ pub enum LogOutput {
     Console,
     Json,
     None,
+}
+
+impl std::str::FromStr for LogOutput {
+    type Err = anyhow::Error;
+
+    /// Matches the possible values a `clap::ValueEnum` derive would have produced for this
+    /// enum (kebab-case of the variant name), case-insensitively.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "tui" => Ok(LogOutput::TUI),
+            "tui-and-console" => Ok(LogOutput::TUIAndConsole),
+            "console" => Ok(LogOutput::Console),
+            "json" => Ok(LogOutput::Json),
+            "none" => Ok(LogOutput::None),
+            other => Err(anyhow::anyhow!(
+                "invalid log output {other:?}; expected one of: tui, tui-and-console, console, json, none"
+            )),
+        }
+    }
 }
 
 pub struct ShutdownHandler {

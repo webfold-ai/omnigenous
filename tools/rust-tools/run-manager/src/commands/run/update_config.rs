@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_coordinator::{
     CoordinatorConfig, CoordinatorProgress, get_data_index_for_step,
     model::{Checkpoint, Model},
@@ -11,35 +11,60 @@ use psyche_coordinator::{
 use psyche_solana_treasurer::logic::RunUpdateParams;
 use serde::{Deserialize, Serialize};
 
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::{SolanaBackend, instructions};
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandUpdateConfig {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub treasurer_index: Option<u64>,
 
-    #[clap(long, env)]
     pub config_path: Option<PathBuf>,
-    #[clap(long, env)]
     pub restart_from_step: Option<u32>,
-    #[clap(long, env)]
     pub switch_to_hub: bool,
 
     // metadata
-    #[clap(long)]
     pub name: Option<String>,
-    #[clap(long)]
     pub description: Option<String>,
-    #[clap(long)]
     pub num_parameters: Option<u64>,
-    #[clap(long)]
     pub vocab_size: Option<u64>,
     // end metadata
-    #[clap(long, env)]
     pub client_version: Option<String>,
+}
+
+impl FromArgs for CommandUpdateConfig {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            treasurer_index: parse_optional(args, "treasurer-index", "TREASURER_INDEX")?,
+
+            config_path: parse_optional(args, "config-path", "CONFIG_PATH")?,
+            restart_from_step: parse_optional(args, "restart-from-step", "RESTART_FROM_STEP")?,
+            // bool + `env` on the original `#[clap(long, env)]`: the flag's presence sets it,
+            // otherwise fall back to the (FromStr<bool>-parsed) env var.
+            switch_to_hub: args.flag("switch-to-hub")
+                || std::env::var("SWITCH_TO_HUB")
+                    .ok()
+                    .and_then(|v| v.parse::<bool>().ok())
+                    .unwrap_or(false),
+
+            // metadata -- no `env` on any of these in the original `#[clap(long)]`.
+            name: args.value("name").map(String::from),
+            description: args.value("description").map(String::from),
+            num_parameters: args
+                .value("num-parameters")
+                .map(|v| v.parse::<u64>())
+                .transpose()
+                .map_err(|e| anyhow::anyhow!("--num-parameters: {e}"))?,
+            vocab_size: args
+                .value("vocab-size")
+                .map(|v| v.parse::<u64>())
+                .transpose()
+                .map_err(|e| anyhow::anyhow!("--vocab-size: {e}"))?,
+            // end metadata
+            client_version: parse_optional(args, "client-version", "CLIENT_VERSION")?,
+        })
+    }
 }
 
 #[async_trait]

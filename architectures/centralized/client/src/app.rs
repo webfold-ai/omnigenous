@@ -97,7 +97,7 @@ pub async fn build_app(
         Some(Duration::from_secs(30)),
     ));
     let identity_secret_key = read_identity_secret_key(p.identity_secret_key_path.as_ref())?
-        .unwrap_or_else(|| SecretKey::generate(&mut rand::rng()));
+        .unwrap_or_else(SecretKey::generate);
     let server_conn = TcpClient::<ClientToServerMessage, ServerToClientMessage>::connect(
         &server_addr,
         identity_secret_key.clone(),

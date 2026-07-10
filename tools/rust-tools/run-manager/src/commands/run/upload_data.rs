@@ -2,29 +2,40 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use tokio::fs::File;
 use walkdir::WalkDir;
 
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use psyche_solana_rpc::SolanaBackend;
 
 use super::run_down_service;
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+/// The run ID to upload data to; path to a single file or directory to upload; how long the
+/// signed URLs should be valid (in seconds).
+#[derive(Debug, Clone)]
 pub struct CommandUploadData {
-    /// The run ID to upload data to
-    #[clap(short, long, env)]
     pub run_id: String,
-
-    /// Path to a single file or directory to upload
-    #[clap(short, long)]
     pub path: PathBuf,
-
-    /// How long the signed URLs should be valid (in seconds)
-    #[clap(long, env, default_value = "3600")]
     pub expires_in_seconds: u64,
+}
+
+impl FromArgs for CommandUploadData {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            // No `env` on the original `--path` flag (unlike the other fields here) -- and
+            // SCREAMING_SNAKE_CASE of "path" is `PATH`, the real executable-search env var, so
+            // this one deliberately has NO env fallback (flag-only, matching clap's behavior).
+            path: PathBuf::from(
+                args.value("path")
+                    .ok_or_else(|| anyhow::anyhow!("missing required --path"))?,
+            ),
+            expires_in_seconds: parse_optional(args, "expires-in-seconds", "EXPIRES_IN_SECONDS")?
+                .unwrap_or(3600),
+        })
+    }
 }
 
 #[async_trait]

@@ -7,15 +7,13 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process;
 
-use clap::Parser;
 use psyche_event_sourcing::timeline::{ClusterTimeline, LoadProgress};
 use psyche_tui::{LogOutput, logging};
 
 use crate::utils::fmt_bytes;
 
 /// Observer — scrub through a recorded psyche event timeline.
-#[derive(Parser, Debug)]
-#[command(name = "observer", version, about)]
+#[derive(Debug)]
 struct Cli {
     events_dir: PathBuf,
 }
@@ -57,7 +55,16 @@ fn main() {
         .init()
         .expect("failed to init logging");
 
-    let cli = Cli::parse();
+    let raw_args = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let cli = Cli {
+        events_dir: match raw_args.positionals().first() {
+            Some(p) => PathBuf::from(p),
+            None => {
+                eprintln!("Error: missing required argument <events_dir>");
+                process::exit(1);
+            }
+        },
+    };
 
     if !cli.events_dir.exists() {
         eprintln!(

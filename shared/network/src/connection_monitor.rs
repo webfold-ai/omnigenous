@@ -1,5 +1,5 @@
-use iroh::endpoint::{AfterHandshakeOutcome, ConnectionInfo, EndpointHooks};
-use iroh::{EndpointId, Watcher};
+use iroh::endpoint::{AfterHandshakeOutcome, Connection, EndpointHooks};
+use iroh::EndpointId;
 use n0_future::task::AbortOnDropHandle;
 use psyche_event_sourcing::event;
 use psyche_metrics::SelectedPath;
@@ -36,13 +36,13 @@ impl ConnectionData {
 /// track active connections and their metadata
 #[derive(Clone, Debug)]
 pub struct ConnectionMonitor {
-    tx: UnboundedSender<ConnectionInfo>,
+    tx: UnboundedSender<Connection>,
     connections: Arc<RwLock<HashMap<EndpointId, ConnectionData>>>,
     _task: Arc<AbortOnDropHandle<()>>,
 }
 
 impl EndpointHooks for ConnectionMonitor {
-    async fn after_handshake(&self, conn: &ConnectionInfo) -> AfterHandshakeOutcome {
+    async fn after_handshake(&self, conn: &Connection) -> AfterHandshakeOutcome {
         self.tx.send(conn.clone()).ok();
         AfterHandshakeOutcome::Accept
     }
@@ -68,7 +68,7 @@ impl Default for ConnectionMonitor {
 
 impl ConnectionMonitor {
     async fn run(
-        mut rx: UnboundedReceiver<ConnectionInfo>,
+        mut rx: UnboundedReceiver<Connection>,
         connections: Arc<RwLock<HashMap<EndpointId, ConnectionData>>>,
     ) {
         let mut tasks = JoinSet::new();
@@ -113,7 +113,6 @@ impl ConnectionMonitor {
 
                     // spawn a task to monitor this connection continuously
                     let connections_clone = connections.clone();
-                    let paths_watcher = conn.paths();
                     tasks.spawn(async move {
                         let mut update_interval = tokio::time::interval(Duration::from_secs(5));
                         update_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -121,7 +120,7 @@ impl ConnectionMonitor {
                         loop {
                             tokio::select! {
                                 _ = update_interval.tick() => {
-                                    let selected_path = Self::extract_selected_path(&paths_watcher);
+                                    let selected_path = Self::extract_selected_path(&conn.paths());
 
                                     let mut conns = connections_clone.write().unwrap();
                                     if let Some(data) = conns.get_mut(&remote_id) {
@@ -165,26 +164,19 @@ impl ConnectionMonitor {
                                         }
                                     }
                                 }
-                                result = conn.closed() => {
-                                    match result {
-                                        Some((close_reason, stats)) => {
-                                            info!(
-                                                remote = %remote_id.fmt_short(),
-                                                %alpn,
-                                                ?close_reason,
-                                                udp_rx = stats.udp_rx.bytes,
-                                                udp_tx = stats.udp_tx.bytes,
-                                                "connection closed"
-                                            );
-                                        }
-                                        None => {
-                                            debug!(
-                                                remote = %remote_id.fmt_short(),
-                                                %alpn,
-                                                "connection closed before tracking started"
-                                            );
-                                        }
-                                    }
+                                close_reason = conn.closed() => {
+                                    // `Connection::closed()` (iroh 1.0.2) resolves directly to the
+                                    // `ConnectionError`, always -- no more "closed before tracking
+                                    // started" case; `stats()` is its own separate call.
+                                    let stats = conn.stats();
+                                    info!(
+                                        remote = %remote_id.fmt_short(),
+                                        %alpn,
+                                        ?close_reason,
+                                        udp_rx = stats.udp_rx.bytes,
+                                        udp_tx = stats.udp_tx.bytes,
+                                        "connection closed"
+                                    );
                                     // Keep the entry (preserving bandwidth) but clear path info
                                     if let Some(data) = connections_clone.write().unwrap().get_mut(&remote_id) {
                                         data.selected_path = None;
@@ -207,18 +199,14 @@ impl ConnectionMonitor {
         }
     }
 
-    /// extract selected path info from a paths watcher
-    fn extract_selected_path<T: Watcher<Value = iroh::endpoint::PathInfoList>>(
-        paths_watcher: &T,
-    ) -> Option<SelectedPath> {
-        let paths = paths_watcher.peek();
+    /// extract selected path info from a `Connection::paths()` snapshot -- `PathList` is a
+    /// one-shot read (iroh 1.0.2, `endpoint/connection.rs:1144`), not a live `Watcher` anymore;
+    /// callers re-derive it fresh (`conn.paths()`) each time they want the current state.
+    fn extract_selected_path(paths: &iroh::endpoint::PathList<'_>) -> Option<SelectedPath> {
         paths
             .iter()
             .find(|p| p.is_selected())
-            .map(|path| SelectedPath {
-                addr: format!("{:?}", path.remote_addr()),
-                rtt: path.rtt().unwrap_or_default(),
-            })
+            .map(|path| SelectedPath { addr: format!("{:?}", path.remote_addr()), rtt: path.rtt() })
     }
 
     /// update bandwidth for a specific peer from application-level download data

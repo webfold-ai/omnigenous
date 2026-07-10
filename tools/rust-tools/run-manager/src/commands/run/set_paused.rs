@@ -1,20 +1,33 @@
 use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
-use clap::Args;
+use bedrock::cli::Args;
 use psyche_solana_treasurer::logic::RunUpdateParams;
 
+use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::{SolanaBackend, instructions};
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandSetPaused {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env)]
     pub treasurer_index: Option<u64>,
-    #[clap(long, env)]
     pub resume: bool,
+}
+
+impl FromArgs for CommandSetPaused {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            treasurer_index: parse_optional(args, "treasurer-index", "TREASURER_INDEX")?,
+            // bool + `env` on the original `#[clap(long, env)]`: the flag's presence sets it,
+            // otherwise fall back to the (FromStr<bool>-parsed) env var.
+            resume: args.flag("resume")
+                || std::env::var("RESUME")
+                    .ok()
+                    .and_then(|v| v.parse::<bool>().ok())
+                    .unwrap_or(false),
+        })
+    }
 }
 
 #[async_trait]

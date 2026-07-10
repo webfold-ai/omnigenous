@@ -100,7 +100,8 @@ impl iroh::address_lookup::AddressLookup for LocalTestDiscovery {
                     direct_addresses
                         .into_iter()
                         .map(TransportAddr::Ip)
-                        .chain(relay_urls.iter().map(|u| TransportAddr::Relay(u.clone()))),
+                        .chain(relay_urls.iter().map(|u| TransportAddr::Relay(u.clone())))
+                        .collect::<Vec<_>>(),
                 ),
             },
             "local_test_discovery",

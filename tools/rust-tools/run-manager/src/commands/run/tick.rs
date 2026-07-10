@@ -1,22 +1,31 @@
+use crate::cli_support::{FromArgs, parse_optional, parse_required, value_or_env_or};
 use crate::commands::Command;
 use async_trait::async_trait;
 use std::time::Duration;
 
 use anyhow::Result;
-use clap::Args;
+use bedrock::cli::Args;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{SolanaBackend, instructions};
 
-#[derive(Debug, Clone, Args)]
-#[command()]
+#[derive(Debug, Clone)]
 pub struct CommandTick {
-    #[clap(short, long, env)]
     pub run_id: String,
-    #[clap(long, env, default_value_t = 1000)]
     pub ms_interval: u64,
-    #[clap(long, env)]
     pub count: Option<u64>,
+}
+
+impl FromArgs for CommandTick {
+    fn from_args(args: &Args) -> Result<Self> {
+        Ok(Self {
+            run_id: parse_required(args, "run-id", "RUN_ID")?,
+            ms_interval: value_or_env_or(args, "ms-interval", "MS_INTERVAL", "1000")
+                .parse::<u64>()
+                .map_err(|e| anyhow::anyhow!("--ms-interval: {e}"))?,
+            count: parse_optional(args, "count", "COUNT")?,
+        })
+    }
 }
 
 #[async_trait]
