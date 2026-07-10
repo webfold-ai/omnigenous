@@ -10,6 +10,7 @@ members = [
   "shared/*",
   "tools/rust-tools/*",
   "webtrainer-core",
+  "webtrainer-net",
   "website/wasm",
 ]
 resolver = "2"
@@ -57,6 +58,12 @@ tokio = { version = "1", features = [
 tokio-stream = "0.1"
 tokio-util = "0.7.12"
 anyhow = "1.0.86"
+# The CLI arg parser (replacing clap, being swapped in crate by crate): `bedrock::cli::Args` --
+# flags/values/positionals/subcommand, hand-called at each binary's entry point (no derive macro;
+# see bedrock/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
+# default every other primitive in this ecosystem holds to"). `clap` stays declared below until
+# every crate that uses it is converted, so the workspace keeps building at every intermediate step.
+bedrock = { path = "../sanguine-refound-s/bedrock" }
 clap = { version = "4.5.16", features = ["derive", "env"] }
 serde = { version = "1.0.209", features = ["derive"] }
 serde_json = "1.0.28"

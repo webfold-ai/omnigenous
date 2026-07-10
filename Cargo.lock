@@ -1007,6 +1007,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock"
+version = "0.1.0"
+dependencies = [
+ "hashtrinity",
+ "hashtrinity-crypto",
+ "rustls 0.23.36",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "tokio",
+ "tokio-rustls 0.26.4",
+ "tracing",
+]
+
+[[package]]
 name = "binary-merge"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2829,8 +2843,7 @@ name = "expand-distro"
 version = "0.2.0"
 dependencies = [
  "anyhow",
- "clap",
- "clap-markdown",
+ "bedrock",
  "postcard",
  "psyche-client",
  "psyche-modeling",
@@ -3741,6 +3754,9 @@ dependencies = [
 [[package]]
 name = "hashtrinity"
 version = "0.1.0"
+dependencies = [
+ "hashtrinity_derive",
+]
 
 [[package]]
 name = "hashtrinity-crypto"
@@ -3748,6 +3764,10 @@ version = "0.1.0"
 dependencies = [
  "hashtrinity",
 ]
+
+[[package]]
+name = "hashtrinity_derive"
+version = "0.1.0"
 
 [[package]]
 name = "headers"
@@ -8697,10 +8717,9 @@ dependencies = [
  "anchor-spl",
  "anyhow",
  "async-trait",
+ "bedrock",
  "bs58",
  "chrono",
- "clap",
- "clap-markdown",
  "futures",
  "psyche-coordinator",
  "psyche-core",
@@ -13768,6 +13787,17 @@ dependencies = [
 [[package]]
 name = "webtrainer-core"
 version = "0.1.0"
+
+[[package]]
+name = "webtrainer-net"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "iroh",
+ "iroh-gossip",
+ "tokio",
+ "tokio-stream",
+]
 
 [[package]]
 name = "weezl"
