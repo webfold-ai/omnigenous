@@ -4,8 +4,8 @@ use psyche_core::FixedVec;
 use psyche_modeling::{CausalLM, EosToks};
 use psyche_modeling::{LogitsProcessor, Sampling, Trainer};
 use std::sync::{Mutex, RwLock};
-use tch::Tensor;
-use tokenizers::Tokenizer;
+use crate::Tensor;
+use crate::Tokenizer;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, trace};
 

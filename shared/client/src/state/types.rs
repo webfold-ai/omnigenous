@@ -5,7 +5,7 @@ use psyche_core::{BatchId, MerkleRoot, NodeIdentity};
 use psyche_data_provider::{GcsUploadInfo, HubUploadInfo};
 use psyche_modeling::DistroResult;
 use psyche_network::{BlobTicket, TransmittableDistroResult};
-use tch::TchError;
+use anyhow::Error as TchError;
 use thiserror::Error;
 use tokio::task::JoinHandle;
 

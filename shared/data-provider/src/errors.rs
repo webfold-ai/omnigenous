@@ -12,10 +12,12 @@ pub enum UploadError {
     #[error("failed to send checkpoint notification")]
     SendCheckpoint,
 
-    // Hub-specific errors
+    // Hub-specific errors (only available with legacy-hf feature)
+    #[cfg(feature = "legacy-hf")]
     #[error("failed to connect to HF hub: {0}")]
     HfHub(#[from] hf_hub::api::tokio::ApiError),
 
+    #[cfg(feature = "legacy-hf")]
     #[error("failed to commit files: {0}")]
     Commit(#[from] hf_hub::api::tokio::CommitError),
 
@@ -36,6 +38,7 @@ pub enum UploadError {
 
 #[derive(Error, Debug)]
 pub enum DownloadError {
+    #[cfg(feature = "legacy-hf")]
     #[error("failed to connect to HF hub: {0}")]
     HfHub(#[from] hf_hub::api::tokio::ApiError),
 

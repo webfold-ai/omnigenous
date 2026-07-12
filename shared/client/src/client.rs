@@ -16,7 +16,7 @@ use psyche_network::{
     TransmittableDownload, allowlist, blob_ticket_param_request_task, raw_p2p_verify,
 };
 use psyche_watcher::{Backend, BackendWatcher};
-use tokenizers::Tokenizer;
+use crate::Tokenizer;
 
 use iroh_blobs::api::Tag;
 use rand::{Rng, RngCore, seq::SliceRandom};

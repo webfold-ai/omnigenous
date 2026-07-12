@@ -5,13 +5,16 @@ use crate::{
 };
 use indicatif::{ProgressBar, ProgressStyle};
 use psyche_core::RunningAverage;
+#[cfg(feature = "legacy-hf")]
 use psyche_modeling::{CausalLM, LogitsProcessor, Sampling};
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_chacha::ChaCha8Rng;
 use regex::Regex;
 use std::sync::RwLock;
 use std::{collections::HashMap, fmt::Display, sync::Arc};
+#[cfg(feature = "legacy-hf")]
 use tch::{Kind, Tensor};
+#[cfg(feature = "legacy-hf")]
 use tokenizers::Tokenizer;
 use tokio_util::sync::CancellationToken;
 use tracing::info;

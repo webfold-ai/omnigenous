@@ -1,10 +1,12 @@
 mod cli;
 mod client;
+mod compat;
 mod fetch_data;
 mod protocol;
 mod state;
 mod tui;
 
+pub use compat::{Tokenizer, Tensor, Device, cuda_if_available, manual_seed};
 pub use cli::{TrainArgs, prepare_environment, print_identity_keys, read_identity_secret_key};
 pub use client::Client;
 pub use protocol::{Broadcast, BroadcastType, Finished, NC, TrainingResult};

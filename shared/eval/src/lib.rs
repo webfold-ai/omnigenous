@@ -1,10 +1,12 @@
 use anyhow::{Result, bail};
 use psyche_data_provider::{Dataset, Split};
 
+#[cfg(feature = "legacy-hf")]
 mod harness;
 mod tasks;
 mod traits;
 
+#[cfg(feature = "legacy-hf")]
 pub use harness::{
     EvalTaskOptions, PROGRESS_BAR_TEMPLATE, PreparedTask, PreparedTaskResult, Task, TaskType,
     progress_bar_template_with_task,

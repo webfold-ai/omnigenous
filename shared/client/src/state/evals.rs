@@ -5,7 +5,7 @@ use psyche_modeling::Trainer;
 use rand::{Rng, seq::SliceRandom};
 use std::sync::Arc;
 use thiserror::Error;
-use tokenizers::Tokenizer;
+use crate::Tokenizer;
 use tokio::{
     sync::{Notify, RwLock},
     task::{JoinError, JoinHandle},

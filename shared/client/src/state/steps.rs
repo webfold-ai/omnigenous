@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
-use tch::TchError;
+use anyhow::Error as TchError;
 use thiserror::Error;
 use tokio::{
     sync::mpsc::{self},

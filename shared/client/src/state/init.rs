@@ -22,9 +22,9 @@ use psyche_modeling::{
 use psyche_network::{BlobTicket, SecretKey};
 use psyche_watcher::OpportunisticData;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
-use tch::{Kind, Tensor};
+use crate::Tensor;
 use thiserror::Error;
-use tokenizers::{ModelWrapper, Tokenizer, models::wordlevel::WordLevel};
+use crate::Tokenizer;
 use tokio::{
     io,
     sync::{mpsc::UnboundedSender, oneshot},

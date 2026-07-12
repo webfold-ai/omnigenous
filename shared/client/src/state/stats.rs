@@ -6,7 +6,7 @@ use psyche_metrics::ClientMetrics;
 use psyche_modeling::Trainer;
 use psyche_network::P2PEndpointInfo;
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use tokenizers::Tokenizer;
+use crate::Tokenizer;
 use tracing::{debug, trace, warn};
 use wandb::{DataValue, LogData};
 

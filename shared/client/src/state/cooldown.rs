@@ -16,7 +16,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
-use tch::Tensor;
+use crate::Tensor;
 use thiserror::Error;
 use tokio::{
     sync::{Mutex, mpsc},
