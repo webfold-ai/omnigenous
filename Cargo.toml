@@ -5,43 +5,38 @@ members = [
   "architectures/decentralized/testing",
   "architectures/decentralized/solana-tooling",
   "architectures/inference-only/*",
-  "python/",
-  "python/extension-impl/",
   "shared/*",
   "tools/rust-tools/*",
   "webtrainer-core",
-  "website/wasm",
 ]
 resolver = "2"
 
 [workspace.metadata.crane]
-name = "psyche-workspace"
+name = "webtrain-workspace"
 
 [workspace.package]
 version = "0.2.0"
 
 [workspace.dependencies]
-psyche-coordinator = { path = "./shared/coordinator" }
-psyche-core = { path = "./shared/core" }
-psyche-client = { path = "./shared/client" }
-psyche-data-provider = { path = "./shared/data-provider" }
-psyche-eval = { path = "./shared/eval" }
-psyche-inference = { path = "./shared/inference" }
-psyche-network = { path = "./shared/network" }
-psyche-modeling = { path = "./shared/modeling" }
-psyche-python-extension = { path = "./python" }
-psyche-python-extension-impl = { path = "./python/extension-impl" }
-psyche-tui = { path = "./shared/tui" }
-psyche-watcher = { path = "./shared/watcher" }
-psyche-metrics = { path = "./shared/metrics" }
-psyche-event-sourcing = { path = "./shared/event-sourcing" }
+webtrain-coordinator = { path = "./shared/coordinator" }
+webtrain-core = { path = "./shared/core" }
+webtrain-client = { path = "./shared/client" }
+webtrain-data-provider = { path = "./shared/data-provider" }
+webtrain-eval = { path = "./shared/eval" }
+webtrain-inference = { path = "./shared/inference" }
+webtrain-network = { path = "./shared/network" }
+webtrain-modeling = { path = "./shared/modeling" }
+webtrain-tui = { path = "./shared/tui" }
+webtrain-watcher = { path = "./shared/watcher" }
+webtrain-metrics = { path = "./shared/metrics" }
+webtrain-event-sourcing = { path = "./shared/event-sourcing" }
 
-psyche-solana-client = { path = "./architectures/decentralized/solana-client" }
-psyche-solana-rpc = { path = "./architectures/decentralized/solana-common" }
-psyche-solana-authorizer = { path = "./architectures/decentralized/solana-authorizer/programs/solana-authorizer" }
-psyche-solana-coordinator = { path = "./architectures/decentralized/solana-coordinator/programs/solana-coordinator" }
-psyche-solana-treasurer = { path = "./architectures/decentralized/solana-treasurer/programs/solana-treasurer" }
-psyche-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
+webtrain-solana-client = { path = "./architectures/decentralized/solana-client" }
+webtrain-solana-rpc = { path = "./architectures/decentralized/solana-common" }
+webtrain-solana-authorizer = { path = "./architectures/decentralized/solana-authorizer/programs/solana-authorizer" }
+webtrain-solana-coordinator = { path = "./architectures/decentralized/solana-coordinator/programs/solana-coordinator" }
+webtrain-solana-treasurer = { path = "./architectures/decentralized/solana-treasurer/programs/solana-treasurer" }
+webtrain-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
 run-manager = { path = "./tools/rust-tools/run-manager" }
 
 hf-hub = { git = "https://github.com/NousResearch/hf-hub.git", rev = "269dc3df4e194f9071ddbdbd25ed90d4990f9262" }
@@ -61,7 +56,7 @@ anyhow = "1.0.86"
 # flags/values/positionals/subcommand, hand-called at each binary's entry point (no derive macro;
 # see bedrock/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
 # default every other primitive in this ecosystem holds to").
-bedrock = { path = "../sanguine-refound-s/bedrock" }
+bedrock = { git = "https://github.com/Ptyktos/bedrock" }
 serde = { version = "1.0.209", features = ["derive"] }
 serde_json = "1.0.28"
 tracing = { version = "0.1.40", features = ["std"] }
