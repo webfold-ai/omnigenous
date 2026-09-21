@@ -1,0 +1,464 @@
+//! The model on the host: `Config`, the per-carrier `Proj` (every chart stream it can hold),
+//! `LayerW` and `Model`.
+
+use super::deltanet::{DeltaNetCfg, DeltaNetW};
+use super::moe::MoeScoring;
+
+// ── the model on the host ───────────────────────────────────────────────────────────────────────
+
+#[derive(Clone)]
+pub struct Config {
+    pub hidden: usize,
+    pub layers: usize,
+    pub nh: usize,
+    pub nkv: usize,
+    pub hd: usize,
+    pub dff: usize,
+    pub vocab: usize,
+    pub eps: f32,
+    pub theta: f32,
+    pub has_bias: bool,
+    pub has_qk_norm: bool,
+    /// MLA latent dimensions (zero = standard attention, no MLA). Merged from Clay's GLM/MLA lane;
+    /// every loader on this side sets `q_lora: 0`, so `is_mla()` is false and these are inert on
+    /// the existing decode path.
+    pub q_lora: usize,
+    /// KV latent width for MLA; 0 when not MLA.
+    pub kv_lora: usize,
+    /// Rotary sub-dimension of the QK head for MLA; 0 when not MLA.
+    pub qk_rope: usize,
+    /// Per-head V width for MLA; only read on the MLA path.
+    pub v_head: usize,
+    /// **MoE: total experts per layer** (0 = dense, the only value every pre-existing loader sets).
+    /// The router picks `n_experts_used` of these per token per layer; the rest are not read, which
+    /// is the whole reason `results/moe-route-locality.md` measures a cache over them.
+    pub n_experts: usize,
+    /// MoE: experts the router selects per token (top-k). 0 when dense.
+    pub n_experts_used: usize,
+    /// MoE: the per-EXPERT ffn width, which is not `dff` — Qwen3-30B-A3B is 768 against a dense
+    /// 6144, and reading `dff` here would size every expert 8x too wide.
+    pub moe_dff: usize,
+    /// MoE: renormalise the top-k router weights to sum to 1 (`norm_topk_prob`). When false the
+    /// raw softmax mass of the selected experts is used and the output is scaled by it.
+    pub norm_topk_prob: bool,
+    /// MoE: how the router turns logits into weights — softmax (Mixtral/Qwen) or sigmoid
+    /// (DeepSeek-V3/GLM-4.5). Detected, never switched on an architecture string.
+    pub scoring: MoeScoring,
+    /// MoE: the always-on shared expert's ffn width; 0 when the model has none.
+    pub shared_dff: usize,
+    /// MoE: `routed_scaling_factor` — DeepSeek multiplies the routed mixture by this after
+    /// renormalisation. 1.0 everywhere else.
+    pub routed_scale: f32,
+    /// **HYBRID: the gated-delta-net shape**, `None` on a pure-attention model. When set, a layer
+    /// is recurrent unless `(il + 1) % full_attn_interval == 0` — but the loader decides that by
+    /// TENSOR PRESENCE, so this only carries the dims.
+    pub dn: Option<DeltaNetCfg>,
+    /// `full_attention_interval`; 0 when the model is not hybrid. Recorded for reporting — the
+    /// per-layer kind is read off the checkpoint, not computed from this.
+    pub full_attn_interval: usize,
+    /// **`attn_output_gate`** — `q_proj` emits `[q(hd), gate(hd)]` interleaved per head and the
+    /// attention output is multiplied by `sigmoid(gate)` BEFORE `o_proj`. Qwen3.5/3.8.
+    pub attn_gate: bool,
+    /// Rotary dims actually rotated (`rope.dimension_count`), which is `partial_rotary_factor · hd`
+    /// — 64 of 256 on Qwen3.8. 0 = rotate the whole head.
+    pub rope_dims: usize,
+}
+
+impl Config {
+    /// True when the checkpoint is an MLA (GLM-style) model — the only condition under which the
+    /// MLA fields and the `*_glm` forwards are read.
+    pub fn is_mla(&self) -> bool {
+        self.q_lora > 0
+    }
+    /// The non-rotary part of the QK head.
+    pub fn qk_nope(&self) -> usize {
+        self.hd - self.qk_rope
+    }
+    /// The full QK head width.
+    pub fn qk_head(&self) -> usize {
+        self.hd
+    }
+}
+
+/// One projection prepared for the GPU (f16 col-major words, or the q4/q2 DP4A k-packed chart +
+/// f16-packed (d, lo)), and optionally the CPU f32 dequant the f64 reference runs on.
+#[derive(Clone)]
+pub struct Proj {
+    pub words: Vec<u32>,
+    pub dm: Vec<u32>, // chart carriers: f16-packed (d, lo) word per (block, row); empty for f16
+    /// The dm chart decoded to f32 pairs `(d, lo)` at pack time — the CPU hot loop reads THESE
+    /// (the software f16 decode per (block, row) was ~31M scalar bit-twiddles per token).
+    /// +2 bits/weight of memory. Empty iff `dm` is empty.
+    pub dmf: Vec<f32>,
+    /// ROW-major CPU repack of a Q4 chart, llama.cpp's byte-plane layout: per row, per 32-block,
+    /// 16 bytes with low nibble = w[j], high nibble = w[j+16] — what the AVX2 maddubs kernel
+    /// streams (their kernel: ~0.16 instr/MAC; the col-major words force ~0.75). Built only for
+    /// 4-bit charts; empty otherwise (the portable col-major path runs instead).
+    pub rowq: Vec<u8>,
+    /// 2-BIT row chart (lever B): codes `{0..3}` packed 4/byte — 8 bytes per 32-block, `m*k/4` total,
+    /// HALF the `rowq` stream. Exact for ternary (3 levels fit 2 bits). Empty unless the 2-bit packer
+    /// built it; when present the `row_dot_q2_avx2` kernel streams it instead of `rowq`.
+    pub rowq2: Vec<u8>,
+    /// **SUPERBLOCK 2-bit ternary chart** — the same `m·k/4` bytes of codes as `rowq2`, but ONE f16
+    /// scale per **256** weights (`dsb`) instead of the affine `(d, lo)` pair per 32. The format
+    /// llama.cpp calls `block_tq2_0`. Scale metadata drops from 1.0000 to 0.0625 bits/weight (2.0625
+    /// bpw total vs 3.0000), and the kernel's per-32 scale broadcast + `lo·Σx` epilogue collapse into
+    /// one broadcast and one integer offset per 256. Empty unless a `q2sb` packer built it; when
+    /// present it takes priority over `rowq2` in the matvec/matmat dispatch.
+    ///
+    /// LAYOUT (chosen to match `ggml_vec_dot_tq2_0_q8_K`'s unpack, which is one `srli`+`and` per
+    /// plane instead of the `srlv_epi64` broadcast `rowq2` needs): the row is a run of 128-weight
+    /// UNITS of 32 bytes. Byte `i` of a unit holds, at bit offset `2p`, the code of weight
+    /// `unit·128 + 32p + i` — four 32-wide planes per unit. A superblock is TWO units; when
+    /// `(k/128)` is odd the last superblock is a single unit (`k = 896` ⇒ 7 units ⇒ 4 scales).
+    pub rowq2s: Vec<u8>,
+    /// Row-major **f16** superblock scale for `rowq2s`: `q2sb_scales_per_row(k)` per row. The chart is
+    /// SYMMETRIC ternary — `w = s·(code − 1)`, `code ∈ {0,1,2}` — so there is no second (`lo`) stream;
+    /// the `−s·Σx` term is an INTEGER `Σq` subtraction inside the kernel, not a float epilogue.
+    pub dsb: Vec<u16>,
+    /// ROW-major **f16** CPU chart (`m*k` half bits): the first-class serving carrier for a
+    /// FULL-PRECISION tensor (e.g. Bonsai's bf16 lm_head). The AVX2/F16C kernel streams it
+    /// (`cvtph_ps` + FMA, half the f32 mirror's bandwidth); a scalar walk is the portable face.
+    /// bf16→f16 is exact for every value in f16's normal range (f16 carries MORE mantissa).
+    /// Empty unless built by [`f16_row_proj`]. The f32 `cpu` mirror stays a REFERENCE face —
+    /// serving never dispatches on it when `rowh` is present.
+    pub rowh: Vec<u16>,
+    /// Row-major per-(row, block) scales `d` / offset `lo` (the col-major dmf strides `m` per
+    /// block in a row-streaming kernel — these are its cache-friendly twins).
+    /// Row-major per-(row, block) scale `d` / offset `lo`, stored as **f16 bits** (the chart's scales
+    /// are already f16-rounded at pack time, so this is bit-exact for the q4/tern3 carrier and halves
+    /// the per-token scale STREAM: 2 f16 per 32-block = 1 bit/weight vs the old f32's 2). The AVX2
+    /// kernel widens f16→f32 per block (2 converts/block, negligible vs the 16 maddubs).
+    pub dfr: Vec<u16>,
+    pub lofr: Vec<u16>,
+    /// **The TWO-LEVEL scale face** — 8-bit sub-scales against a per-ROW f16 super-pair, replacing
+    /// the two f16 in `dfr`/`lofr`. Interleaved `(d8, lo8)` per (row, block): `qsub[(r·blocks + b)·2]`
+    /// is `d`'s u8 magnitude, `+1` is `lo`'s i8 (stored as u8), both against `qsup`.
+    ///
+    /// **This is the 0.5 bits/weight that made a "4-bit" chart stream 5.0.** Two f16 per 32-block is
+    /// 4 bytes = 1.0 bit/weight; `block_q4_K` spends 16 bytes per 256 where we spent 32, and lands at
+    /// 4.5 where we landed at 5.0. The codes were never the difference.
+    ///
+    /// **8 bits per sub-scale where `block_q4_K` affords 6**, and that is the point rather than a
+    /// coincidence: their super-block is 256 weights, so the scale stream must pay for a super-pair
+    /// every 256; a per-ROW super-pair amortises to 4 bytes against k/2 code bytes — nothing at
+    /// k = 5120 — so the same 4.5 bits/weight buys two more bits of sub-scale precision.
+    pub qsub: Vec<u8>,
+    /// `(d_super, lo_super)` as f16 bits, TWO per row — the level the `qsub` bytes are quantised
+    /// against. Empty unless `qsub` is.
+    pub qsup: Vec<u16>,
+    pub cpu: Vec<f32>,
+    pub m: usize,
+    pub k: usize,
+    /// 3-trit basis: three Q2 plane charts `(words, dm)` at place values {1,3,9}. Empty otherwise;
+    /// the GPU matmul runs these three ternary gemvs and sums (`dot_plane_sum`).
+    pub planes: Vec<(Vec<u32>, Vec<u32>)>,
+}
+
+impl Proj {
+    /// **Release the CPU-ONLY weight mirrors, keeping what the device chart needs.**
+    ///
+    /// A `Proj` carries several representations of the same weights: `words`/`dm` (what the GPU
+    /// uploads), and `dmf`/`rowq`/`rowq2`/`qsub`/`qsup`/`cpu` (what the CPU kernels stream). After
+    /// `GpuDecode::new` has uploaded, the second group is read by nothing on the device path — but
+    /// nothing dropped it, so it stayed resident for the process's life.
+    ///
+    /// MEASURED 2026-08-18: Qwen3.5-0.8B held **3.7 GiB** of non-KV resident set for a ~0.5 GB
+    /// packed model, and Qwen3.8-27B held **~15.2 GiB** beside its 8.12 GiB of KV — which is the
+    /// difference between a 256K context and a much longer one, since both compete for the same
+    /// ~25 GB of spendable RAM.
+    ///
+    /// `words`, `dm` and `planes` are KEPT: `carrier_of` inspects their lengths to decide a
+    /// projection's carrier, and re-deriving that would be a second opinion on a question the pack
+    /// already answered.
+    pub fn release_cpu_mirrors(&mut self) -> usize {
+        let freed = self.dmf.capacity() * 4
+            + self.rowq.capacity()
+            + self.rowq2.capacity()
+            + self.qsub.capacity()
+            + self.qsup.capacity() * 2
+            + self.cpu.capacity() * 4;
+        self.dmf = Vec::new();
+        self.rowq = Vec::new();
+        self.rowq2 = Vec::new();
+        self.qsub = Vec::new();
+        self.qsup = Vec::new();
+        self.cpu = Vec::new();
+        freed
+    }
+
+    /// An all-empty projection — no chart, no mirror. The MLA slots on a non-MLA model.
+    pub fn empty() -> Proj {
+        Proj {
+            words: vec![],
+            dm: vec![],
+            dmf: vec![],
+            rowq: vec![],
+            rowq2: vec![],
+            rowq2s: vec![],
+            dsb: vec![],
+            qsub: vec![],
+            qsup: vec![],
+            rowh: vec![],
+            dfr: vec![],
+            lofr: vec![],
+            cpu: vec![],
+            m: 0,
+            k: 0,
+            planes: vec![],
+        }
+    }
+
+    /// **Which stream `cpu_matvec_f32` will actually walk** — the dispatch order at
+    /// [`cpu_matvec_f32_with`], named, so a harness can print it instead of guessing.
+    ///
+    /// `"f32-mirror"` means NO packed kernel reads this chart: the forward dequantizes through
+    /// `Proj.cpu` at 32 bits/weight and every number the run prints is a measurement of `cpu`.
+    ///
+    /// **Whether that is the design or a defect is not a property of this function — it is
+    /// [`declared_cpu_face`], and only that table answers it.** The rule this doc used to state
+    /// ("F16 is the design, a CHART carrier is a defect") reads the wrong predicate:
+    /// `Carrier::is_chart()` (`modelfold::simt:447`) is `Q8 | Q4 | Q2` and is about the **DEVICE**
+    /// DP4A chart, which `Carrier::Q8` genuinely has and genuinely serves on — `gpu.rs:403`,
+    /// *"tern3 now IS a Q8 chart … run it through the normal Q8 path"*. On the CPU there are exactly
+    /// two row kernels, `row_dot_q4_avx2` and `row_dot_q2_avx2`, so the old rule classed `Q8` as a
+    /// defect for a chart it does not have on this side of the machine.
+    pub fn cpu_face(&self) -> &'static str {
+        if !self.rowh.is_empty() {
+            "rowh"
+        } else if !self.rowq2s.is_empty() {
+            "rowq2s"
+        } else if !self.rowq2.is_empty() {
+            "rowq2"
+        } else if !self.rowq.is_empty() {
+            "rowq"
+        } else {
+            "f32-mirror"
+        }
+    }
+
+    /// Resident heap bytes of this projection, per FACE — the accounting unit for the resident-memory
+    /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
+    /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap
+    /// between this total and RSS rather than being silently uncounted.
+    pub fn face_bytes(&self) -> [(&'static str, usize); 12] {
+        let sz = |n: usize, w: usize| n * w;
+        [
+            ("words", sz(self.words.len(), 4)),
+            ("dm", sz(self.dm.len(), 4)),
+            ("dmf", sz(self.dmf.len(), 4)),
+            ("rowq", self.rowq.len()),
+            ("rowq2", self.rowq2.len()),
+            ("rowq2s", self.rowq2s.len()),
+            ("dsb", sz(self.dsb.len(), 2)),
+            ("rowh", sz(self.rowh.len(), 2)),
+            ("dfr", sz(self.dfr.len(), 2)),
+            ("lofr", sz(self.lofr.len(), 2)),
+            ("cpu-f32-mirror", sz(self.cpu.len(), 4)),
+            (
+                "planes",
+                self.planes
+                    .iter()
+                    .map(|(w, d)| (w.len() + d.len()) * 4)
+                    .sum(),
+            ),
+        ]
+    }
+}
+pub struct LayerW {
+    pub qkv: Proj,
+    pub qkv_bias: Option<Vec<f32>>,
+    pub o: Proj,
+    pub gateup: Proj,
+    pub down: Proj,
+    pub ln1: Vec<f32>,
+    pub ln2: Vec<f32>,
+    pub q_norm: Option<Vec<f32>>,
+    pub k_norm: Option<Vec<f32>>,
+    /// MLA Q down-projection (empty = standard attention). Merged from Clay's GLM/MLA lane.
+    pub qa: Proj,
+    /// MLA Q up-projection; empty when not MLA.
+    pub qb: Proj,
+    /// MLA KV down-projection; empty when not MLA.
+    pub kva: Proj,
+    /// MLA KV up-projection; empty when not MLA.
+    pub kvb: Proj,
+    /// MLA Q-latent norm; empty when not MLA.
+    pub qa_ln: Vec<f32>,
+    /// MLA KV-latent norm; empty when not MLA.
+    pub kva_ln: Vec<f32>,
+    /// Per-layer FFN intermediate dimension (dense vs MoE dff differ). Read only on the MLA
+    /// forwards; the standard forward uses `cfg.dff`.
+    pub dff: usize,
+    /// **MoE router** — `[n_experts, hidden]`, the logits the top-k selection reads. Empty when
+    /// dense.
+    pub router: Proj,
+    /// **MoE experts**, one entry per expert, each holding its OWN `gateup`/`down`. Deliberately
+    /// not one fused `[n_experts * moe_dff, hidden]` chart: the chart word layout is
+    /// `words[(kk/pack)*m + rr]`, so fusing would stride each expert's bytes across the whole
+    /// tensor, and `results/moe-route-locality.md` prices a cache whose whole premise is that ONE
+    /// expert is ONE contiguous 1.5 MB transfer (measured at 96% of bulk PCIe bandwidth).
+    pub experts: Vec<ExpertW>,
+    /// **The always-on shared expert**, run for every token outside the top-k. `None` when the
+    /// model has none (Mixtral) — present on Qwen2/3-MoE, DeepSeek, GLM.
+    pub shared: Option<ExpertW>,
+    /// The shared expert's own sigmoid gate (Qwen2-MoE `shared_expert_gate`), `[1, hidden]`.
+    /// Empty when the shared expert is added unscaled.
+    pub shared_gate: Proj,
+    /// **Router bias** — DeepSeek-V3 / GLM-4.5 `e_score_correction_bias`, `[n_experts]`. It steers
+    /// SELECTION only; the mixture weight is the unbiased score.
+    pub router_bias: Option<Vec<f32>>,
+    /// **This layer is a gated delta-net layer** — `Some` replaces `qkv`/`o` entirely.
+    pub dn: Option<DeltaNetW>,
+}
+
+/// One MoE expert's FFN pair. Layout note in [`LayerW::experts`]: kept per-expert and contiguous
+/// so that a cache fill is a single copy.
+#[derive(Clone)]
+pub struct ExpertW {
+    pub gateup: Proj,
+    pub down: Proj,
+}
+
+impl Model {
+    /// **Release every CPU-only weight mirror across the whole model** — see
+    /// [`Proj::release_cpu_mirrors`]. Returns the bytes freed.
+    ///
+    /// Called after the device context has uploaded, under `SERVEFOLD_GPU_ONLY`, because it makes
+    /// the CPU decode paths (`cold`, `spinor`, the f64 reference) unable to run: those stream
+    /// exactly the representations this drops. The flag's job is to say that out loud rather than
+    /// let a later request find out.
+    pub fn release_cpu_mirrors(&mut self) -> usize {
+        let mut freed = self.embed.release_cpu_mirrors();
+        if let Some(lm) = self.lm.as_mut() {
+            freed += lm.release_cpu_mirrors();
+        }
+        for l in &mut self.layers {
+            for p in [
+                &mut l.qkv,
+                &mut l.o,
+                &mut l.gateup,
+                &mut l.down,
+                &mut l.qa,
+                &mut l.qb,
+                &mut l.kva,
+                &mut l.kvb,
+                &mut l.router,
+            ] {
+                freed += p.release_cpu_mirrors();
+            }
+            for e in &mut l.experts {
+                freed += e.gateup.release_cpu_mirrors();
+                freed += e.down.release_cpu_mirrors();
+            }
+            if let Some(d) = l.dn.as_mut() {
+                for p in [&mut d.qkv, &mut d.z, &mut d.beta, &mut d.alpha, &mut d.out] {
+                    freed += p.release_cpu_mirrors();
+                }
+            }
+        }
+        freed
+    }
+}
+
+pub struct Model {
+    pub cfg: Config,
+    pub layers: Vec<LayerW>,
+    pub embed: Proj,
+    pub lm: Option<Proj>,
+    pub final_norm: Vec<f32>,
+}
+
+impl Proj {
+    /// **The bytes a SERVED token streams from this projection** — the narrow face where one exists,
+    /// NOT everything the loader happens to hold.
+    ///
+    /// The f32 mirror is excluded whenever a row chart is present, because no kernel reads it there:
+    /// counting it makes every carrier look like 32 bits/weight, which is how a sweep once reported
+    /// Q4 at 37 bits/weight — *wider than F32*, the tell that the wrong thing was being measured.
+    pub fn served_bytes(&self) -> usize {
+        if !self.rowq.is_empty() || !self.rowq2.is_empty() || !self.rowq2s.is_empty() {
+            self.rowq.len()
+                + self.rowq2.len()
+                + self.rowq2s.len()
+                + self.dsb.len() * 2
+                + self.dfr.len() * 2
+                + self.lofr.len() * 2
+                // the two-level face: one byte per sub-scale, two f16 per ROW (which is why it
+                // costs 0.5 bits/weight against the f16 pair's 1.0)
+                + self.qsub.len()
+                + self.qsup.len() * 2
+        } else if !self.rowh.is_empty() {
+            self.rowh.len() * 2
+        } else if !self.words.is_empty() {
+            self.words.len() * 4
+        } else {
+            self.cpu.len() * 4
+        }
+    }
+}
+
+impl Model {
+    /// `(served bytes, weight count)` over every projection — the numerator and denominator of
+    /// bits/weight, and the numerator of `tok/s ≈ mem_bw ÷ model_bytes`.
+    ///
+    /// **MoE experts are counted TOTAL, not active.** The two numbers answer different questions and
+    /// conflating them is how a MoE gets called small: total is what must be RESIDENT (the VRAM
+    /// question), active is what is STREAMED per token (the bandwidth question). This returns total;
+    /// [`Model::active_bytes`] returns the other.
+    pub fn served_bytes(&self) -> (usize, usize) {
+        let mut b = self.embed.served_bytes() + self.lm.as_ref().map_or(0, Proj::served_bytes);
+        let mut n = self.embed.m * self.embed.k + self.lm.as_ref().map_or(0, |p| p.m * p.k);
+        let mut add = |p: &Proj| {
+            b += p.served_bytes();
+            n += p.m * p.k;
+        };
+        for l in &self.layers {
+            for p in [&l.qkv, &l.o, &l.gateup, &l.down, &l.router, &l.shared_gate] {
+                add(p);
+            }
+            for e in &l.experts {
+                add(&e.gateup);
+                add(&e.down);
+            }
+            if let Some(sh) = &l.shared {
+                add(&sh.gateup);
+                add(&sh.down);
+            }
+            if let Some(d) = &l.dn {
+                for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
+                    add(p);
+                }
+            }
+        }
+        (b, n)
+    }
+
+    /// The bytes ONE token actually streams: dense projections in full, plus only
+    /// `n_experts_used` of each MoE layer's experts. This is the number the bandwidth law divides
+    /// into — for a dense model it equals [`Model::served_bytes`], and for a sparse one it is the
+    /// whole reason the architecture exists.
+    pub fn active_bytes(&self) -> usize {
+        let mut b = self.embed.served_bytes() + self.lm.as_ref().map_or(0, Proj::served_bytes);
+        for l in &self.layers {
+            for p in [&l.qkv, &l.o, &l.gateup, &l.down, &l.router, &l.shared_gate] {
+                b += p.served_bytes();
+            }
+            if let Some(sh) = &l.shared {
+                b += sh.gateup.served_bytes() + sh.down.served_bytes();
+            }
+            if let Some(d) = &l.dn {
+                for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
+                    b += p.served_bytes();
+                }
+            }
+            // the routed half: `n_experts_used` of them, averaged over which ones (they are
+            // uniform in shape, so any `used` experts stream the same bytes)
+            if !l.experts.is_empty() {
+                let per = l.experts[0].gateup.served_bytes() + l.experts[0].down.served_bytes();
+                b += per * self.cfg.n_experts_used.min(l.experts.len());
+            }
+        }
+        b
+    }
+}
