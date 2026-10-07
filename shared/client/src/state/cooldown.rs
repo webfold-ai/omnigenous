@@ -1,13 +1,13 @@
 use crate::UploadInfo;
-use psyche_coordinator::{
+use webtrain_coordinator::{
     Coordinator,
     model::{self},
 };
-use psyche_data_provider::{GcsManifestMetadata, UploadError, upload_to_gcs, upload_to_hub};
-use psyche_event_sourcing::event;
+use webtrain_data_provider::{GcsManifestMetadata, UploadError, upload_to_gcs, upload_to_hub};
+use webtrain_event_sourcing::event;
 #[cfg(feature = "python")]
-use psyche_modeling::CausalLM;
-use psyche_modeling::{
+use webtrain_modeling::CausalLM;
+use webtrain_modeling::{
     SaveSafetensorsError, Trainer, TrainerThreadCommunicationError, save_tensors_into_safetensors,
 };
 use std::{

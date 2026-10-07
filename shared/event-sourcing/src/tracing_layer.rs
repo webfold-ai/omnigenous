@@ -8,7 +8,7 @@
 //!
 //! ```ignore
 //! use tracing_subscriber::prelude::*;
-//! use psyche_event_sourcing::EventStoreTracingLayer;
+//! use webtrain_event_sourcing::EventStoreTracingLayer;
 //!
 //! let subscriber = tracing_subscriber::registry()
 //!     .with(EventStoreTracingLayer)

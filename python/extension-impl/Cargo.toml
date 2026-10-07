@@ -1,13 +1,13 @@
 [package]
-name = "psyche-python-extension-impl"
+name = "webtrain-python-extension-impl"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-tch.workspace = true
-torch-sys.workspace = true
-psyche-core.workspace = true
-psyche-modeling = { workspace = true, features = ["python"] }
+tch = { workspace = true, optional = true }
+torch-sys = { workspace = true, optional = true }
+webtrain-core.workspace = true
+webtrain-modeling = { workspace = true, features = ["python"] }
 serde_json.workspace = true
 tokio-util.workspace = true
 pyo3.workspace = true
@@ -17,4 +17,4 @@ take_mut = "0.2.2"
 tracing.workspace = true
 
 [features]
-parallelism = ["psyche-modeling/parallelism"]
+parallelism = ["webtrain-modeling/parallelism"]

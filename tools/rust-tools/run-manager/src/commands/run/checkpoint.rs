@@ -3,11 +3,11 @@ use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
 use bedrock::cli::Args;
-use psyche_coordinator::model::HubRepo;
-use psyche_core::FixedString;
+use webtrain_coordinator::model::HubRepo;
+use webtrain_core::FixedString;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::instructions;
+use webtrain_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::instructions;
 
 #[derive(Debug, Clone)]
 pub struct CommandCheckpoint {
@@ -43,7 +43,7 @@ impl Command for CommandCheckpoint {
                 .map(|x| FixedString::from_str_truncated(&x)),
         };
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = webtrain_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;
@@ -53,7 +53,7 @@ impl Command for CommandCheckpoint {
             &coordinator_instance,
             &coordinator_account,
             &user,
-            psyche_coordinator::model::Checkpoint::Hub(repo),
+            webtrain_coordinator::model::Checkpoint::Hub(repo),
         );
         let signature = backend
             .send_and_retry("Checkpoint", &[instruction], &[])

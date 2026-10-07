@@ -8,7 +8,7 @@ pub mod commands;
 pub mod docker;
 
 // Re-export from psyche-solana-rpc for convenience
-pub use psyche_solana_rpc::{SolanaBackend, SolanaBackendRunner, instructions, utils};
+pub use webtrain_solana_rpc::{SolanaBackend, SolanaBackendRunner, instructions, utils};
 
 /// Load environment variables from a file into host process
 /// (needed to read RUN_ID, RPC for querying coordinator)

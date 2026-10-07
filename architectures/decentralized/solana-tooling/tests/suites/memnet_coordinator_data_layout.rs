@@ -1,21 +1,21 @@
-use psyche_coordinator::Round;
-use psyche_coordinator::RunState;
-use psyche_coordinator::model::Checkpoint;
-use psyche_coordinator::model::HttpTrainingDataLocation;
-use psyche_coordinator::model::LLMArchitecture;
-use psyche_coordinator::model::LLMTrainingDataLocation;
-use psyche_coordinator::model::LLMTrainingDataType;
-use psyche_coordinator::model::Model;
-use psyche_core::CosineLR;
-use psyche_core::FixedString;
-use psyche_core::FixedVec;
-use psyche_core::LearningRateSchedule;
-use psyche_core::OptimizerDefinition;
-use psyche_core::Shuffle;
-use psyche_core::SmallBoolean;
-use psyche_core::TokenSize;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_coordinator::coordinator_account_from_bytes;
+use webtrain_coordinator::Round;
+use webtrain_coordinator::RunState;
+use webtrain_coordinator::model::Checkpoint;
+use webtrain_coordinator::model::HttpTrainingDataLocation;
+use webtrain_coordinator::model::LLMArchitecture;
+use webtrain_coordinator::model::LLMTrainingDataLocation;
+use webtrain_coordinator::model::LLMTrainingDataType;
+use webtrain_coordinator::model::Model;
+use webtrain_core::CosineLR;
+use webtrain_core::FixedString;
+use webtrain_core::FixedVec;
+use webtrain_core::LearningRateSchedule;
+use webtrain_core::OptimizerDefinition;
+use webtrain_core::Shuffle;
+use webtrain_core::SmallBoolean;
+use webtrain_core::TokenSize;
+use webtrain_solana_coordinator::CoordinatorAccount;
+use webtrain_solana_coordinator::coordinator_account_from_bytes;
 
 #[tokio::test]
 pub async fn run() {

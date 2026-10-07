@@ -7,8 +7,8 @@ use hf_hub::{
         tokio::{ApiError, UploadSource},
     },
 };
-use psyche_coordinator::model;
-use psyche_core::FixedString;
+use webtrain_coordinator::model;
+use webtrain_core::FixedString;
 use std::{path::PathBuf, time::Instant};
 use tokio::sync::mpsc;
 use tracing::{error, info};

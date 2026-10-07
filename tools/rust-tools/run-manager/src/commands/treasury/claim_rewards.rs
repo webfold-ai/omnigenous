@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bedrock::cli::Args;
 
 use crate::{SolanaBackend, instructions};
-use psyche_solana_rpc::utils::native_amount_to_ui_amount;
+use webtrain_solana_rpc::utils::native_amount_to_ui_amount;
 
 #[derive(Debug, Clone)]
 pub struct CommandTreasurerClaimRewards {
@@ -37,7 +37,7 @@ impl Command for CommandTreasurerClaimRewards {
             .context("Failed to resolve treasurer")?;
         println!("Found treasurer at index: 0x{treasurer_index:08x?}");
 
-        let treasurer_run_address = psyche_solana_treasurer::find_run(treasurer_index);
+        let treasurer_run_address = webtrain_solana_treasurer::find_run(treasurer_index);
         let treasurer_run_state = backend.get_treasurer_run(&treasurer_run_address).await?;
         println!(
             "Treasurer collateral mint: {}",
@@ -92,7 +92,7 @@ impl Command for CommandTreasurerClaimRewards {
         );
 
         let treasurer_participant_address =
-            psyche_solana_treasurer::find_participant(&treasurer_run_address, &user);
+            webtrain_solana_treasurer::find_participant(&treasurer_run_address, &user);
         if backend.get_balance(&treasurer_participant_address).await? == 0 {
             let instruction = instructions::treasurer_participant_create(
                 &backend.get_payer(),

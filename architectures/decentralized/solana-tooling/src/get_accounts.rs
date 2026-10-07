@@ -1,11 +1,11 @@
 use anchor_lang::AccountDeserialize;
 use anyhow::Result;
 use anyhow::anyhow;
-use psyche_solana_authorizer::state::Authorization;
-use psyche_solana_coordinator::CoordinatorInstanceState;
-use psyche_solana_coordinator::coordinator_account_from_bytes;
-use psyche_solana_treasurer::state::Participant;
-use psyche_solana_treasurer::state::Run;
+use webtrain_solana_authorizer::state::Authorization;
+use webtrain_solana_coordinator::CoordinatorInstanceState;
+use webtrain_solana_coordinator::coordinator_account_from_bytes;
+use webtrain_solana_treasurer::state::Participant;
+use webtrain_solana_treasurer::state::Run;
 use solana_sdk::pubkey::Pubkey;
 use solana_toolbox_endpoint::ToolboxEndpoint;
 

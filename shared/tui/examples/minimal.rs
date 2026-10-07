@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use psyche_tui::{CustomWidget, start_render_loop};
+use webtrain_tui::{CustomWidget, start_render_loop};
 use rand::RngCore;
 use ratatui::{
     layout::{Constraint, Direction, Layout},

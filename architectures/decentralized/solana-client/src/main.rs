@@ -10,12 +10,12 @@ use anchor_client::{
     },
 };
 use anyhow::{Result, bail};
-use psyche_client::{TrainArgs, print_identity_keys};
-use psyche_coordinator::model::{Checkpoint, Model};
-use psyche_event_sourcing::{EventStore, FileBackend, RunStarted};
-use psyche_network::SecretKey;
-use psyche_solana_rpc::SolanaBackend;
-use psyche_tui::{
+use webtrain_client::{TrainArgs, print_identity_keys};
+use webtrain_coordinator::model::{Checkpoint, Model};
+use webtrain_event_sourcing::{EventStore, FileBackend, RunStarted};
+use webtrain_network::SecretKey;
+use webtrain_solana_rpc::SolanaBackend;
+use webtrain_tui::{
     LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
     maybe_start_render_loop,
@@ -58,13 +58,13 @@ fn env_bool(env_var: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// clap's `value_parser = parse_trim_quotes` from `psyche_client::cli`, replicated locally
+/// clap's `value_parser = parse_trim_quotes` from `webtrain_client::cli`, replicated locally
 /// since that helper is private to the upstream crate.
 fn trim_quotes(s: &str) -> String {
     s.trim_matches('"').to_string()
 }
 
-/// clap's `value_parser = parse_duration_from_seconds` from `psyche_client::cli`, replicated
+/// clap's `value_parser = parse_duration_from_seconds` from `webtrain_client::cli`, replicated
 /// locally since that helper is private to the upstream crate.
 fn parse_duration_secs(s: &str) -> Result<Duration> {
     let secs: f64 = s
@@ -302,7 +302,7 @@ async fn async_main() -> Result<()> {
                 .map(|v| v.parse())
                 .transpose()?;
 
-            psyche_client::prepare_environment();
+            webtrain_client::prepare_environment();
             info!(
                 "============ Client Startup at {} ============",
                 OffsetDateTime::now_utc()
@@ -318,7 +318,7 @@ async fn async_main() -> Result<()> {
                     run_id: args.run_id.clone(),
                     node_id,
                     config: std::env::var("CONFIG_HASH").unwrap_or_default(),
-                    psyche_version: env!("CARGO_PKG_VERSION").to_string(),
+                    webtrain_version: env!("CARGO_PKG_VERSION").to_string(),
                 };
                 EventStore::init(vec![Box::new(FileBackend::new(
                     &node_events_dir,
@@ -328,7 +328,7 @@ async fn async_main() -> Result<()> {
                 )?)]);
             }
 
-            let logger = psyche_tui::logging()
+            let logger = webtrain_tui::logging()
                 .with_output(args.logs)
                 .with_log_file(args.write_log.clone())
                 .with_metrics_destination(args.oltp_metrics_url.clone().map(|endpoint| {
@@ -419,7 +419,7 @@ async fn async_main() -> Result<()> {
             )?;
 
             let coordinator_instance =
-                psyche_solana_coordinator::find_coordinator_instance(&run_id);
+                webtrain_solana_coordinator::find_coordinator_instance(&run_id);
             let coordinator_instance_state = backend
                 .get_coordinator_instance(&coordinator_instance)
                 .await?;
@@ -453,7 +453,7 @@ async fn async_main() -> Result<()> {
                         let hub_read_token = std::env::var("HF_TOKEN").ok();
                         let cache_folder = None; // Uses HF_HOME env var
 
-                        psyche_data_provider::download_model_repo_async(
+                        webtrain_data_provider::download_model_repo_async(
                             &repo_id,
                             revision,
                             cache_folder,
@@ -472,7 +472,7 @@ async fn async_main() -> Result<()> {
                             prefix.as_deref().unwrap_or("")
                         );
 
-                        psyche_data_provider::download_model_from_gcs_async(
+                        webtrain_data_provider::download_model_from_gcs_async(
                             &bucket,
                             prefix.as_deref(),
                         )
@@ -499,7 +499,7 @@ async fn async_main() -> Result<()> {
 
 fn main() -> Result<()> {
     #[cfg(feature = "python")]
-    psyche_python_extension_impl::init_embedded_python()?;
+    webtrain_python_extension_impl::init_embedded_python()?;
 
     let runtime = Builder::new_multi_thread()
         .enable_io()

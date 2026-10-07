@@ -1,18 +1,18 @@
 [package]
-name = "psyche-centralized-testing"
+name = "webtrain-centralized-testing"
 edition = "2021"
 version.workspace = true
 
 [dependencies]
 bedrock.workspace = true
-psyche-centralized-client = { path = "../client" }
-psyche-centralized-server = { path = "../server" }
-psyche-centralized-shared = { path = "../shared" }
-psyche-client.workspace = true
-psyche-coordinator.workspace = true
-psyche-data-provider.workspace = true
-psyche-network.workspace = true
-psyche-core.workspace = true
+webtrain-centralized-client = { path = "../client" }
+webtrain-centralized-server = { path = "../server" }
+webtrain-centralized-shared = { path = "../shared" }
+webtrain-client.workspace = true
+webtrain-coordinator.workspace = true
+webtrain-data-provider.workspace = true
+webtrain-network.workspace = true
+webtrain-core.workspace = true
 tokio-util.workspace = true
 tokio.workspace = true
 bytemuck.workspace = true

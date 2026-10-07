@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
-use psyche_coordinator::{CommitteeSelection, Coordinator, assign_data_for_state};
+use webtrain_coordinator::{CommitteeSelection, Coordinator, assign_data_for_state};
 
 use crate::events::Event;
 use crate::projection::{ClusterProjection, ClusterSnapshot, CoordinatorStateSnapshot};
@@ -56,7 +56,7 @@ fn coordinator_to_snapshot(
     coord: &Coordinator,
 ) -> CoordinatorStateSnapshot {
     let checkpoint = match coord.model {
-        psyche_coordinator::model::Model::LLM(llm) => llm.checkpoint,
+        webtrain_coordinator::model::Model::LLM(llm) => llm.checkpoint,
     };
     let client_ids: Vec<String> = coord
         .epoch_state

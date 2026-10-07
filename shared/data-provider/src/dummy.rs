@@ -1,6 +1,6 @@
 use crate::{LengthKnownDataProvider, TokenizedData, traits::TokenizedDataProvider};
 use anyhow::{Result, bail};
-use psyche_core::{BatchId, TokenSize};
+use webtrain_core::{BatchId, TokenSize};
 
 pub struct DummyDataProvider {
     seq_len: usize,

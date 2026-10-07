@@ -5,8 +5,8 @@ use bedrock::cli::Args;
 
 use crate::cli_support::{FromArgs, parse_required};
 use crate::commands::Command;
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::instructions;
+use webtrain_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::instructions;
 
 #[derive(Debug, Clone)]
 pub struct CommandCloseRun {
@@ -30,7 +30,7 @@ impl Command for CommandCloseRun {
 
         let before_lamports = backend.get_balance(&payer).await?;
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = webtrain_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;

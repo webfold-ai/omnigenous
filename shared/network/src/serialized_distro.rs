@@ -1,5 +1,5 @@
-use psyche_core::BatchId;
-use psyche_modeling::DistroResult;
+use webtrain_core::BatchId;
+use webtrain_modeling::DistroResult;
 use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
@@ -40,7 +40,7 @@ impl TransmittableDistroResult {
             buf.extend_from_slice(result.sparse_idx.raw_tensor_data());
             buf.extend_from_slice(result.sparse_val.raw_tensor_data());
         }
-        psyche_core::sha256(&buf)
+        webtrain_core::sha256(&buf)
     }
 }
 
@@ -181,7 +181,7 @@ impl<R: Read> Iterator for DistroResultIterator<R> {
 
 #[cfg(test)]
 mod tests {
-    use psyche_modeling::CompressDCT;
+    use webtrain_modeling::CompressDCT;
     use tch::{Device, Kind, Tensor};
 
     use crate::serializable_tensor::SerializableTensor;

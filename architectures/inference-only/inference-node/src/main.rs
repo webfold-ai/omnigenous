@@ -9,11 +9,11 @@
 //! - Supports dynamic checkpoint reloading
 
 use anyhow::{Context, Result};
-use psyche_inference::{
+use webtrain_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceNode, InferenceProtocol, ModelSource,
 };
-use psyche_metrics::ClientMetrics;
-use psyche_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
+use webtrain_metrics::ClientMetrics;
+use webtrain_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::{fs, time::Duration};
@@ -129,14 +129,14 @@ async fn main() -> Result<()> {
     info!("Relay kind: {:?}", run_args.relay_kind);
     info!("Capabilities: {:?}", capabilities);
 
-    let mut bootstrap_peers = psyche_inference_node::load_bootstrap_peers(
+    let mut bootstrap_peers = webtrain_inference_node::load_bootstrap_peers(
         run_args.bootstrap_peer_file.as_ref(),
         "No bootstrap peers configured (no env vars or CLI args)",
     )?;
 
     if bootstrap_peers.is_empty() {
         if let Some(ref url) = run_args.bootstrap_url {
-            match psyche_inference_node::fetch_bootstrap_peer(url).await {
+            match webtrain_inference_node::fetch_bootstrap_peer(url).await {
                 Ok(peer) => {
                     info!("Fetched bootstrap peer from {}", url);
                     bootstrap_peers.push(peer);
@@ -295,7 +295,7 @@ async fn main() -> Result<()> {
 
             _ = rebootstrap_interval.tick() => {
                 if let Some(ref url) = run_args.bootstrap_url {
-                    match psyche_inference_node::fetch_bootstrap_peer(url).await {
+                    match webtrain_inference_node::fetch_bootstrap_peer(url).await {
                         Ok(peer) => {
                             network.add_peers(vec![peer.id]);
                             debug!("Re-bootstrapped from {}: peer {}", url, peer.id.fmt_short());

@@ -1,5 +1,5 @@
 [package]
-name = "psyche-event-sourcing"
+name = "webtrain-event-sourcing"
 version.workspace = true
 edition = "2021"
 
@@ -13,8 +13,8 @@ iroh.workspace = true
 iroh-blobs.workspace = true
 
 bytemuck.workspace = true
-psyche-core.workspace = true
-psyche-coordinator.workspace = true
+webtrain-core.workspace = true
+webtrain-coordinator.workspace = true
 
 parking_lot = "0.12"
 derive_more = { version = "2.1.1", features = ["from", "display"] }
@@ -23,7 +23,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false }
 indexmap.workspace = true
-psyche-metrics.workspace = true
+webtrain-metrics.workspace = true
 
 [dev-dependencies]
 serial_test.workspace = true

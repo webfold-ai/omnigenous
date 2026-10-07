@@ -1,10 +1,10 @@
-use psyche_coordinator::{
+use webtrain_coordinator::{
     Coordinator, MAX_TOKENS_TO_SEND, WitnessEvalResult, WitnessMetadata, model,
 };
-use psyche_core::{BoundedQueue, FixedVec, LearningRateSchedule};
-use psyche_metrics::ClientMetrics;
-use psyche_modeling::Trainer;
-use psyche_network::P2PEndpointInfo;
+use webtrain_core::{BoundedQueue, FixedVec, LearningRateSchedule};
+use webtrain_metrics::ClientMetrics;
+use webtrain_modeling::Trainer;
+use webtrain_network::P2PEndpointInfo;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use crate::Tokenizer;
 use tracing::{debug, trace, warn};

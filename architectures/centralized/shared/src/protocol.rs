@@ -1,5 +1,5 @@
-use psyche_coordinator::{Coordinator, HealthChecks, model};
-use psyche_watcher::OpportunisticData;
+use webtrain_coordinator::{Coordinator, HealthChecks, model};
+use webtrain_watcher::OpportunisticData;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

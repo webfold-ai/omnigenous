@@ -1,10 +1,10 @@
 [package]
-name = "psyche-coordinator"
+name = "webtrain-coordinator"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-core.workspace = true
+webtrain-core.workspace = true
 async-trait.workspace = true
 anchor-lang.workspace = true
 bytemuck.workspace = true

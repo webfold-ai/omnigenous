@@ -1,16 +1,16 @@
 use anchor_lang::prelude::*;
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::CoordinatorProgress;
-use psyche_coordinator::model::Model;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_coordinator::CoordinatorInstance;
-use psyche_solana_coordinator::RunMetadata;
-use psyche_solana_coordinator::cpi::accounts::OwnerCoordinatorAccounts;
-use psyche_solana_coordinator::cpi::set_future_epoch_rates;
-use psyche_solana_coordinator::cpi::set_paused;
-use psyche_solana_coordinator::cpi::update;
-use psyche_solana_coordinator::cpi::update_client_version;
-use psyche_solana_coordinator::program::PsycheSolanaCoordinator;
+use webtrain_coordinator::CoordinatorConfig;
+use webtrain_coordinator::CoordinatorProgress;
+use webtrain_coordinator::model::Model;
+use webtrain_solana_coordinator::CoordinatorAccount;
+use webtrain_solana_coordinator::CoordinatorInstance;
+use webtrain_solana_coordinator::RunMetadata;
+use webtrain_solana_coordinator::cpi::accounts::OwnerCoordinatorAccounts;
+use webtrain_solana_coordinator::cpi::set_future_epoch_rates;
+use webtrain_solana_coordinator::cpi::set_paused;
+use webtrain_solana_coordinator::cpi::update;
+use webtrain_solana_coordinator::cpi::update_client_version;
+use webtrain_solana_coordinator::program::PsycheSolanaCoordinator;
 
 use crate::state::Run;
 

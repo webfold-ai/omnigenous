@@ -2,7 +2,7 @@ use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
 use bedrock::cli::Args;
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use webtrain_solana_treasurer::logic::RunUpdateParams;
 
 use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::{SolanaBackend, instructions};
@@ -42,7 +42,7 @@ impl Command for CommandSetPaused {
         let paused = !resume;
         let main_authority = backend.get_payer();
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = webtrain_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;

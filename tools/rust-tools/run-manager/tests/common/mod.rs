@@ -9,8 +9,8 @@ use anchor_client::{
     },
 };
 use anyhow::{Context, Result, bail};
-use psyche_coordinator::RunState;
-use psyche_solana_rpc::SolanaBackend;
+use webtrain_coordinator::RunState;
+use webtrain_solana_rpc::SolanaBackend;
 use std::sync::Arc;
 use std::{
     process::{Command, Stdio},
@@ -60,8 +60,8 @@ impl TestValidator {
         println!("Waiting for validator to be healthy...");
 
         // Get expected program IDs from the source
-        let authorizer_id = psyche_solana_authorizer::ID.to_string();
-        let coordinator_id = psyche_solana_coordinator::ID.to_string();
+        let authorizer_id = webtrain_solana_authorizer::ID.to_string();
+        let coordinator_id = webtrain_solana_coordinator::ID.to_string();
 
         println!("Looking for Authorizer program: {}", authorizer_id);
         println!("Looking for Coordinator program: {}", coordinator_id);
@@ -150,7 +150,7 @@ impl TestClient {
 
         tokio::time::sleep(Duration::from_millis(500)).await;
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = webtrain_solana_coordinator::find_coordinator_instance(&run_id);
 
         let coordinator_account = match backend
             .get_coordinator_instance(&coordinator_instance)

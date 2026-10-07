@@ -199,14 +199,14 @@ stop_test_infra:
 
 # Run inference node with a local model (requires Python venv with vLLM)
 inference-node model="gpt2":
-    RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- \
+    RUST_LOG=info,webtrain_network=debug nix run .#psyche-inference-node -- \
         --model-name {{ model }} \
         --discovery-mode n0 \
         --relay-kind n0
 
 # Run gateway node (HTTP API for inference requests)
 gateway-node:
-    RUST_LOG=info,psyche_network=debug nix run .#bin-psyche-inference-node-gateway-node -- \
+    RUST_LOG=info,webtrain_network=debug nix run .#bin-psyche-inference-node-gateway-node -- \
         --discovery-mode n0 \
         --relay-kind n0
 
@@ -234,7 +234,7 @@ inference-stack model="gpt2":
 
     echo "Starting gateway node..."
     tmux new-session -d -s $SESSION -n gateway
-    tmux send-keys -t $SESSION:gateway "RUST_LOG=info,psyche_network=debug nix run .#bin-psyche-inference-node-gateway-node -- --discovery-mode local" C-m
+    tmux send-keys -t $SESSION:gateway "RUST_LOG=info,webtrain_network=debug nix run .#bin-psyche-inference-node-gateway-node -- --discovery-mode local" C-m
 
     echo "Waiting for gateway HTTP server to be ready..."
     for i in $(seq 1 30); do
@@ -252,7 +252,7 @@ inference-stack model="gpt2":
 
     echo "Starting inference node (bootstrapping from $GATEWAY_URL)..."
     tmux new-window -t $SESSION -n inference
-    tmux send-keys -t $SESSION:inference "RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- --model-name {{ model }} --discovery-mode local --bootstrap-url $GATEWAY_URL" C-m
+    tmux send-keys -t $SESSION:inference "RUST_LOG=info,webtrain_network=debug nix run .#psyche-inference-node -- --model-name {{ model }} --discovery-mode local --bootstrap-url $GATEWAY_URL" C-m
 
     tmux new-window -t $SESSION -n test
     tmux send-keys -t $SESSION:test "echo 'Test inference with:'; echo 'curl -X POST http://127.0.0.1:8000/v1/chat/completions -H \"Content-Type: application/json\" -d '\"'\"'{\"messages\": [{\"role\": \"user\", \"content\": \"Hello, world!\"}], \"max_tokens\": 50}'\"'\"''" C-m
@@ -302,7 +302,7 @@ test-model-loading initial_model="gpt2":
 
     # Create new session with gateway
     tmux new-session -d -s $SESSION -n gateway
-    tmux send-keys -t $SESSION:gateway "PSYCHE_GATEWAY_ENDPOINT_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,psyche_network=debug nix run .#bin-psyche-inference-node-gateway-node -- --discovery-mode local --relay-kind n0" C-m
+    tmux send-keys -t $SESSION:gateway "WEBTRAIN_GATEWAY_ENDPOINT_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,webtrain_network=debug nix run .#bin-psyche-inference-node-gateway-node -- --discovery-mode local --relay-kind n0" C-m
 
     # Wait for gateway to start
     echo "Waiting for gateway to initialize..."
@@ -325,12 +325,12 @@ test-model-loading initial_model="gpt2":
     # Start inference node 1 with initial model
     echo "Starting inference node 1 (with model: {{ initial_model }})..."
     tmux new-window -t $SESSION -n node1
-    tmux send-keys -t $SESSION:node1 "PSYCHE_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- --model-name {{ initial_model }} --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
+    tmux send-keys -t $SESSION:node1 "WEBTRAIN_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,webtrain_network=debug nix run .#psyche-inference-node -- --model-name {{ initial_model }} --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
 
     # Start inference node 2 without model (idle mode)
     echo "Starting inference node 2 (idle mode - no initial model)..."
     tmux new-window -t $SESSION -n node2
-    tmux send-keys -t $SESSION:node2 "PSYCHE_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
+    tmux send-keys -t $SESSION:node2 "WEBTRAIN_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,webtrain_network=debug nix run .#psyche-inference-node -- --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
 
     sleep 5
     echo ""

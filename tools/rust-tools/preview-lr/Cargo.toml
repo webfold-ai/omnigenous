@@ -7,6 +7,6 @@ version.workspace = true
 anyhow.workspace = true
 bedrock.workspace = true
 plotters = "0.3.7"
-psyche-coordinator.workspace = true
+webtrain-coordinator.workspace = true
 serde.workspace = true
 toml.workspace = true

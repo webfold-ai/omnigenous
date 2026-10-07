@@ -1,4 +1,4 @@
-use psyche_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::SolanaBackend;
 
 use anchor_client::{
     Cluster,
@@ -9,16 +9,16 @@ use anchor_client::{
     },
 };
 use anyhow::{Result, anyhow};
-use psyche_client::{
+use webtrain_client::{
     Client, ClientTUI, ClientTUIState, NC, RunInitConfig, TrainArgs, read_identity_secret_key,
 };
-use psyche_coordinator::{ClientState, Coordinator, CoordinatorError, RunState};
-use psyche_core::sha256;
-use psyche_metrics::ClientMetrics;
+use webtrain_coordinator::{ClientState, Coordinator, CoordinatorError, RunState};
+use webtrain_core::sha256;
+use webtrain_metrics::ClientMetrics;
 
-use psyche_network::{DiscoveryMode, NetworkTUIState, NetworkTui, SecretKey, allowlist};
-use psyche_tui::{CustomWidget, TabbedWidget, logging::LoggerWidget};
-use psyche_watcher::CoordinatorTui;
+use webtrain_network::{DiscoveryMode, NetworkTUIState, NetworkTui, SecretKey, allowlist};
+use webtrain_tui::{CustomWidget, TabbedWidget, logging::LoggerWidget};
+use webtrain_watcher::CoordinatorTui;
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha20Rng;
 use std::time::Duration;
@@ -89,7 +89,7 @@ pub async fn build_app(
                 rng.fill_bytes(&mut key_bytes);
                 SecretKey::from_bytes(&key_bytes)
             });
-    let identity = psyche_core::NodeIdentity::new(
+    let identity = webtrain_core::NodeIdentity::new(
         wallet_keypair.pubkey().to_bytes(),
         *identity_secret_key.public().as_bytes(),
     );
@@ -174,7 +174,7 @@ impl App {
             CommitmentConfig::confirmed(),
         )?;
         let coordinator_instance_pubkey =
-            psyche_solana_coordinator::find_coordinator_instance(&self.run_id);
+            webtrain_solana_coordinator::find_coordinator_instance(&self.run_id);
         let coordinator_instance = backend
             .get_coordinator_instance(&coordinator_instance_pubkey)
             .await?;
@@ -243,7 +243,7 @@ impl App {
                 .join_run(
                     coordinator_instance_pubkey,
                     coordinator_account,
-                    psyche_core::NodeIdentity::new(signer.to_bytes(), *p2p_identity.as_bytes()),
+                    webtrain_core::NodeIdentity::new(signer.to_bytes(), *p2p_identity.as_bytes()),
                     self.authorizer,
                 )
                 .await?;
@@ -275,7 +275,7 @@ impl App {
             self.metrics,
         );
 
-        let id = psyche_core::NodeIdentity::new(signer.to_bytes(), *p2p_identity.as_bytes());
+        let id = webtrain_core::NodeIdentity::new(signer.to_bytes(), *p2p_identity.as_bytes());
 
         loop {
             select! {
@@ -302,7 +302,7 @@ impl App {
                         None
                     };
 
-                    let pending_clients_ids: Option<Vec<psyche_core::NodeIdentity>> = coordinator_state_in_waiting_for_members
+                    let pending_clients_ids: Option<Vec<webtrain_core::NodeIdentity>> = coordinator_state_in_waiting_for_members
                         .as_ref()
                         .map(|state| state.clients_state.get_active_clients_ids().collect());
 

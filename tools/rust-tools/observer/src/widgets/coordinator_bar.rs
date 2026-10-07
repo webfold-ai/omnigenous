@@ -1,4 +1,4 @@
-use psyche_event_sourcing::projection::ClusterSnapshot;
+use webtrain_event_sourcing::projection::ClusterSnapshot;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,

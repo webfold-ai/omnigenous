@@ -41,8 +41,8 @@ if [[ "${HF_MODEL_REPO:-}" == "" ]]; then
     exit 1
 fi
 
-PSYCHE_IMPL=${PSYCHE_IMPL:-python}
-PSYCHE_WORLD_SIZE=$DATA_PARALLELISM
+WEBTRAIN_IMPL=${WEBTRAIN_IMPL:-python}
+WEBTRAIN_WORLD_SIZE=$DATA_PARALLELISM
 
 # Get all selected node hostnames, use the last one as the master node and all
 # the others as the sidecar ones
@@ -57,8 +57,8 @@ Slurm Multi-Node Psyche Sidecar
 Job ID:         $SLURM_JOB_ID
 Main Host:      $MASTER_NODE
 Current Node:   $SLURMD_NODENAME
-World Size:     $PSYCHE_WORLD_SIZE
-Implementation: $PSYCHE_IMPL
+World Size:     $WEBTRAIN_WORLD_SIZE
+Implementation: $WEBTRAIN_IMPL
 Node List:      $SLURM_JOB_NODELIST
 Model:          $HF_MODEL_REPO
 "
@@ -94,9 +94,9 @@ for i in ${!sidecar_nodes[@]}; do
         sudo docker run --rm \
         --privileged \
         -v /dev/infiniband:/dev/infiniband \
-        -e PSYCHE_MAIN_HOST=$MASTER_NODE \
-        -e PSYCHE_WORLD_SIZE=$PSYCHE_WORLD_SIZE \
-        -e PSYCHE_START_RANK=$starting_rank \
+        -e WEBTRAIN_MAIN_HOST=$MASTER_NODE \
+        -e WEBTRAIN_WORLD_SIZE=$WEBTRAIN_WORLD_SIZE \
+        -e WEBTRAIN_START_RANK=$starting_rank \
         -e HF_MODEL_REPO=$HF_MODEL_REPO \
         --shm-size=1g \
         --gpus all \
@@ -118,7 +118,7 @@ srun --nodes=1 --nodelist="$MASTER_NODE" \
     --privileged \
     -v /dev/infiniband:/dev/infiniband \
     -e RAW_WALLET_PRIVATE_KEY=$raw_wallet_private_key \
-    -e DATA_PARALLELISM=$PSYCHE_WORLD_SIZE \
+    -e DATA_PARALLELISM=$WEBTRAIN_WORLD_SIZE \
     -e RPC=$RPC \
     -e WS_RPC=$WS_RPC \
     -e RUN_ID="test" \

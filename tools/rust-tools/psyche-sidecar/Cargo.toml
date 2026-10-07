@@ -1,5 +1,5 @@
 [package]
-name = "psyche-sidecar"
+name = "webtrain-sidecar"
 edition = "2021"
 version.workspace = true
 
@@ -10,7 +10,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber = "0.3"
 futures.workspace = true
-tch.workspace = true
+tch = { workspace = true, optional = true }
 
 [features]
 default = []

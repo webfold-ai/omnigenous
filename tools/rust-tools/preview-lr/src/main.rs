@@ -1,5 +1,5 @@
 use plotters::prelude::*;
-use psyche_coordinator::{CoordinatorConfig, model::Model};
+use webtrain_coordinator::{CoordinatorConfig, model::Model};
 use serde::Deserialize;
 use std::path::PathBuf;
 

@@ -4,9 +4,9 @@ use crate::{
     PIQA,
 };
 use indicatif::{ProgressBar, ProgressStyle};
-use psyche_core::RunningAverage;
+use webtrain_core::RunningAverage;
 #[cfg(feature = "legacy-hf")]
-use psyche_modeling::{CausalLM, LogitsProcessor, Sampling};
+use webtrain_modeling::{CausalLM, LogitsProcessor, Sampling};
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_chacha::ChaCha8Rng;
 use regex::Regex;
@@ -45,10 +45,7 @@ const TASKS_WITH_ACC_UNCOND: [&str; 4] = [
     PIQA::name(),
 ];
 
-pub enum TaskType {
-    LogLikelihood(Box<dyn LogLikelihoodTask>),
-    GenerateUntil(Box<dyn GenerateUntilTask>),
-}
+use crate::task_types::{Task, TaskType, PreparedTaskResult};
 
 pub struct Task {
     task_type: TaskType,
@@ -100,11 +97,7 @@ pub struct PreparedTask {
     pub num: usize,
 }
 
-pub struct PreparedTaskResult {
-    pub scores: HashMap<String, f64>,
-    pub next_index: usize,
-    pub cancelled: bool,
-}
+
 
 #[derive(Debug)]
 struct TokenizedLLHDocument {

@@ -1,21 +1,21 @@
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
-use psyche_coordinator::model::Checkpoint;
-use psyche_coordinator::model::HubRepo;
-use psyche_coordinator::model::LLM;
-use psyche_coordinator::model::LLMArchitecture;
-use psyche_coordinator::model::LLMTrainingDataLocation;
-use psyche_coordinator::model::LLMTrainingDataType;
-use psyche_coordinator::model::Model;
-use psyche_core::ConstantLR;
-use psyche_core::LearningRateSchedule;
-use psyche_core::OptimizerDefinition;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_update;
-use psyche_solana_treasurer::logic::RunCreateParams;
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use webtrain_coordinator::CoordinatorConfig;
+use webtrain_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
+use webtrain_coordinator::model::Checkpoint;
+use webtrain_coordinator::model::HubRepo;
+use webtrain_coordinator::model::LLM;
+use webtrain_coordinator::model::LLMArchitecture;
+use webtrain_coordinator::model::LLMTrainingDataLocation;
+use webtrain_coordinator::model::LLMTrainingDataType;
+use webtrain_coordinator::model::Model;
+use webtrain_core::ConstantLR;
+use webtrain_core::LearningRateSchedule;
+use webtrain_core::OptimizerDefinition;
+use webtrain_solana_coordinator::CoordinatorAccount;
+use webtrain_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use webtrain_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
+use webtrain_solana_tooling::process_treasurer_instructions::process_treasurer_run_update;
+use webtrain_solana_treasurer::logic::RunCreateParams;
+use webtrain_solana_treasurer::logic::RunUpdateParams;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
@@ -89,7 +89,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &webtrain_solana_coordinator::ID,
         )
         .await
         .unwrap();
@@ -193,7 +193,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &webtrain_solana_coordinator::ID,
         )
         .await
         .unwrap();

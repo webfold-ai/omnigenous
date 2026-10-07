@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use psyche_tui::{
+use webtrain_tui::{
     LogOutput, ServiceInfo,
     logging::{
         MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination, logging,

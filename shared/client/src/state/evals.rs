@@ -1,7 +1,7 @@
 use futures::future::try_join_all;
-use psyche_core::RunningAverage;
-use psyche_eval::{EvalTaskOptions, Task};
-use psyche_modeling::Trainer;
+use webtrain_core::RunningAverage;
+use webtrain_eval::{EvalTaskOptions, Task};
+use webtrain_modeling::Trainer;
 use rand::{Rng, seq::SliceRandom};
 use std::sync::Arc;
 use thiserror::Error;
@@ -31,7 +31,7 @@ pub enum EnumModelTask {
 
 #[derive(Debug)]
 pub struct EvalTask {
-    pub task: psyche_eval::PreparedTask,
+    pub task: webtrain_eval::PreparedTask,
     results: Arc<RunningAverage>,
     next_indices: std::sync::Mutex<Vec<usize>>,
 }

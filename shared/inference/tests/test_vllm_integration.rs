@@ -1,7 +1,7 @@
 // Integration test for vLLM Rust bindings
 
 #[cfg(feature = "vllm-tests")]
-use psyche_inference::vllm;
+use webtrain_inference::vllm;
 #[cfg(feature = "vllm-tests")]
 use pyo3::Python;
 #[cfg(feature = "vllm-tests")]

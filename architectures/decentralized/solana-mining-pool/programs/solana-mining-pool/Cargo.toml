@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-mining-pool"
+name = "webtrain-solana-mining-pool"
 version = "0.2.0"
 description = "Psyche Solana Mining Pool"
 edition = "2021"

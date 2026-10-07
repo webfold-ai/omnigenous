@@ -1,21 +1,21 @@
 use anyhow::{Error, Result};
 use bytemuck::Zeroable;
 use hf_hub::Repo;
-use psyche_centralized_shared::{ClientToServerMessage, ServerToClientMessage};
-use psyche_client::HubUploadInfo;
-use psyche_client::UploadInfo;
-use psyche_client::{
+use webtrain_centralized_shared::{ClientToServerMessage, ServerToClientMessage};
+use webtrain_client::HubUploadInfo;
+use webtrain_client::UploadInfo;
+use webtrain_client::{
     Client, ClientTUI, ClientTUIState, NC, RunInitConfig, TrainArgs, read_identity_secret_key,
 };
-use psyche_coordinator::{Coordinator, HealthChecks, model};
-use psyche_core::NodeIdentity;
-use psyche_event_sourcing::event;
-use psyche_event_sourcing::events::RpcCallType;
-use psyche_metrics::ClientMetrics;
-use psyche_network::{EndpointId, NetworkTUIState, NetworkTui, SecretKey, TcpClient, allowlist};
-use psyche_tui::logging::LoggerWidget;
-use psyche_tui::{CustomWidget, TabbedWidget};
-use psyche_watcher::{Backend as WatcherBackend, CoordinatorTui, OpportunisticData};
+use webtrain_coordinator::{Coordinator, HealthChecks, model};
+use webtrain_core::NodeIdentity;
+use webtrain_event_sourcing::event;
+use webtrain_event_sourcing::events::RpcCallType;
+use webtrain_metrics::ClientMetrics;
+use webtrain_network::{EndpointId, NetworkTUIState, NetworkTui, SecretKey, TcpClient, allowlist};
+use webtrain_tui::logging::LoggerWidget;
+use webtrain_tui::{CustomWidget, TabbedWidget};
+use webtrain_watcher::{Backend as WatcherBackend, CoordinatorTui, OpportunisticData};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::Sender;

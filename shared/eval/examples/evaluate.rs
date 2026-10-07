@@ -1,11 +1,11 @@
 use anyhow::Result;
 use indicatif::{ProgressBar, ProgressStyle};
-use psyche_core::RunningAverage;
-use psyche_data_provider::{download_model_from_gcs_sync, download_model_repo_sync};
-use psyche_eval::{
+use webtrain_core::RunningAverage;
+use webtrain_data_provider::{download_model_from_gcs_sync, download_model_repo_sync};
+use webtrain_eval::{
     ALL_TASK_NAMES, EvalTaskOptions, Task, progress_bar_template_with_task, tasktype_from_name,
 };
-use psyche_modeling::{CausalLM, auto_model_for_causal_lm_from_pretrained, auto_tokenizer};
+use webtrain_modeling::{CausalLM, auto_model_for_causal_lm_from_pretrained, auto_tokenizer};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -244,14 +244,14 @@ fn run_data_parallel(
             let mut model: Box<dyn CausalLM> = if python {
                 #[cfg(feature = "python")]
                 {
-                    psyche_python_extension_impl::init_embedded_python()?;
+                    webtrain_python_extension_impl::init_embedded_python()?;
 
-                    Box::new(psyche_modeling::PythonDistributedCausalLM::new(
+                    Box::new(webtrain_modeling::PythonDistributedCausalLM::new(
                         python_arch,
-                        psyche_modeling::PretrainedSource::RepoFiles(repo),
+                        webtrain_modeling::PretrainedSource::RepoFiles(repo),
                         device,
-                        psyche_modeling::AttentionImplementation::default(),
-                        psyche_modeling::ParallelismConfig {
+                        webtrain_modeling::AttentionImplementation::default(),
+                        webtrain_modeling::ParallelismConfig {
                             dp: data_parallelism,
                             tp: 1,
                         },

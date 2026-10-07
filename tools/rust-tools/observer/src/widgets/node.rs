@@ -1,5 +1,5 @@
 use indexmap::IndexMap;
-use psyche_event_sourcing::projection::{ClusterSnapshot, WarmupPhase};
+use webtrain_event_sourcing::projection::{ClusterSnapshot, WarmupPhase};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,

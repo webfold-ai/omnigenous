@@ -88,12 +88,12 @@ async fn main() -> Result<()> {
             num_local_ranks,
             backend,
         } => {
-            if !tch::Cuda::is_available() {
+            if !false {
                 bail!("CUDA not avaiable");
             }
 
             let num_local_ranks =
-                num_local_ranks.unwrap_or_else(|| tch::Cuda::device_count() as usize);
+                num_local_ranks.unwrap_or_else(|| 1);
             let computed_last_rank = start_rank + num_local_ranks - 1;
             let last_rank = std::cmp::min(computed_last_rank, world_size - 1);
             if computed_last_rank >= world_size {

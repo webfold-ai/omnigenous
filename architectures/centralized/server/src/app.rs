@@ -1,22 +1,22 @@
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
-use psyche_centralized_shared::{ClientToServerMessage, ServerToClientMessage};
-use psyche_coordinator::model::{self, Checkpoint, LLM, LLMTrainingDataLocation, Model};
-use psyche_coordinator::{
+use webtrain_centralized_shared::{ClientToServerMessage, ServerToClientMessage};
+use webtrain_coordinator::model::{self, Checkpoint, LLM, LLMTrainingDataLocation, Model};
+use webtrain_coordinator::{
     Client, ClientState, Coordinator, CoordinatorError, HealthChecks, Round, RunState,
     SOLANA_MAX_NUM_CLIENTS, TickResult,
 };
 
-use psyche_core::{FixedVec, NodeIdentity, Shuffle, SizedIterator, TokenSize};
-use psyche_data_provider::{
+use webtrain_core::{FixedVec, NodeIdentity, Shuffle, SizedIterator, TokenSize};
+use webtrain_data_provider::{
     DataProviderTcpServer, DataServerTui, LocalDataProvider, download_model_from_gcs_async,
     download_model_repo_async,
 };
-use psyche_network::{ClientNotification, PublicKey, TcpServer};
-use psyche_tui::{
+use webtrain_network::{ClientNotification, PublicKey, TcpServer};
+use webtrain_tui::{
     CustomWidget, MaybeTui, TabbedWidget, logging::LoggerWidget, maybe_start_render_loop,
 };
-use psyche_watcher::{CoordinatorTui, OpportunisticData};
+use webtrain_watcher::{CoordinatorTui, OpportunisticData};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -69,7 +69,7 @@ impl ChannelCoordinatorBackend {
 }
 
 #[async_trait]
-impl psyche_watcher::Backend for ChannelCoordinatorBackend {
+impl webtrain_watcher::Backend for ChannelCoordinatorBackend {
     async fn wait_for_new_state(&mut self) -> Result<Coordinator> {
         Ok(self.rx.recv().await.expect("channel closed? :("))
     }

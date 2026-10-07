@@ -5,17 +5,17 @@ use crate::{
 };
 use anyhow::anyhow;
 use anyhow::{Error, Result, bail};
-use psyche_coordinator::{Commitment, CommitteeSelection, Coordinator, RunState};
-use psyche_core::IntegrationTestLogMarker;
-use psyche_event_sourcing::event;
+use webtrain_coordinator::{Commitment, CommitteeSelection, Coordinator, RunState};
+use webtrain_core::IntegrationTestLogMarker;
+use webtrain_event_sourcing::event;
 
-use psyche_metrics::{ClientMetrics, ClientRoleInRound, PeerConnection};
-use psyche_network::{
+use webtrain_metrics::{ClientMetrics, ClientRoleInRound, PeerConnection};
+use webtrain_network::{
     DownloadComplete, DownloadSchedulerHandle, DownloadType, EndpointId, ModelRequestType,
     NetworkEvent, NetworkTUIState, PeerManagerHandle, RetryConfig, RetryQueueResult, SharableModel,
     TransmittableDownload, allowlist, blob_ticket_param_request_task, raw_p2p_verify,
 };
-use psyche_watcher::{Backend, BackendWatcher};
+use webtrain_watcher::{Backend, BackendWatcher};
 use crate::Tokenizer;
 
 use iroh_blobs::api::Tag;

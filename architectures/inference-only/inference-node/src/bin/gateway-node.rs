@@ -17,11 +17,11 @@ use axum::{
     routing::{get, post},
 };
 use iroh::EndpointAddr;
-use psyche_inference::{
+use webtrain_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceMessage, InferenceRequest, InferenceResponse,
 };
-use psyche_metrics::ClientMetrics;
-use psyche_network::{
+use webtrain_metrics::ClientMetrics;
+use webtrain_network::{
     DiscoveryMode, EndpointId, NetworkConnection, NetworkEvent, RelayKind, allowlist,
 };
 use std::{collections::HashMap, fs, path::PathBuf, sync::Arc, time::Duration};
@@ -171,10 +171,10 @@ async fn handle_inference(
     );
     drop(nodes);
 
-    let messages: Vec<psyche_inference::ChatMessage> = req
+    let messages: Vec<webtrain_inference::ChatMessage> = req
         .messages
         .iter()
-        .map(|m| psyche_inference::ChatMessage {
+        .map(|m| webtrain_inference::ChatMessage {
             role: m.role.clone(),
             content: m.content.clone(),
         })
@@ -240,7 +240,7 @@ async fn handle_load_model(
     State(state): State<Arc<GatewayState>>,
     Json(req): Json<LoadModelRequest>,
 ) -> Result<String, AppError> {
-    use psyche_inference::ModelSource;
+    use webtrain_inference::ModelSource;
 
     info!(
         "Admin API: Received LoadModel request for model: {} (source: {:?})",
@@ -398,7 +398,7 @@ async fn run_gateway() -> Result<()> {
     info!("  Discovery mode: {:?}", args.discovery_mode);
     info!("  Relay kind: {:?}", args.relay_kind);
 
-    let bootstrap_peers = psyche_inference_node::load_bootstrap_peers(
+    let bootstrap_peers = webtrain_inference_node::load_bootstrap_peers(
         args.bootstrap_peer_file.as_ref(),
         "No bootstrap peers configured (gateway will be a bootstrap node)",
     )?;

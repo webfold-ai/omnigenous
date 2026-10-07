@@ -3,9 +3,9 @@ use anchor_client::solana_sdk::{
 };
 use anchor_lang::AccountDeserialize;
 use anyhow::{Context, Result};
-use psyche_coordinator::RunState;
-use psyche_solana_authorizer::state::Authorization;
-use psyche_solana_coordinator::{
+use webtrain_coordinator::RunState;
+use webtrain_solana_authorizer::state::Authorization;
+use webtrain_solana_coordinator::{
     CoordinatorInstance, coordinator_account_from_bytes, find_coordinator_instance,
     logic::JOIN_RUN_AUTHORIZATION_SCOPE,
 };
@@ -321,7 +321,7 @@ impl CoordinatorClient {
         grantee: &Pubkey,
         user_pubkey: &Pubkey,
     ) -> bool {
-        let auth_pda = psyche_solana_authorizer::find_authorization(
+        let auth_pda = webtrain_solana_authorizer::find_authorization(
             join_authority,
             grantee,
             JOIN_RUN_AUTHORIZATION_SCOPE,

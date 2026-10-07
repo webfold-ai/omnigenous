@@ -1,15 +1,21 @@
+#[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
 use crate::{CheckpointConfig, WandBInfo};
-
+#[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
 use crate::UploadInfo;
-use anyhow::{Result, anyhow, bail};
 use bedrock::cli::Args;
-use psyche_data_provider::{GcsUploadInfo, HubUploadInfo};
-use psyche_eval::tasktype_from_name;
-use psyche_modeling::Devices;
-use psyche_network::{DiscoveryMode, RelayKind, SecretKey};
-use psyche_tui::LogOutput;
+use webtrain_data_provider::GcsUploadInfo;
+#[cfg(feature = "legacy-hf")]
+use webtrain_data_provider::HubUploadInfo;
+#[cfg(feature = "legacy-hf")]
+use webtrain_eval::tasktype_from_name;
+#[cfg(feature = "legacy-hf")]
+use webtrain_modeling::Devices;
+#[cfg(feature = "legacy-iroh")]
+use webtrain_network::{DiscoveryMode, RelayKind, SecretKey};
+use webtrain_tui::LogOutput;
 use std::{path::PathBuf, time::Duration};
 
+#[cfg(feature = "legacy-iroh")]
 pub fn read_identity_secret_key(
     identity_secret_key_path: Option<&PathBuf>,
 ) -> Result<Option<SecretKey>> {
@@ -36,6 +42,7 @@ pub fn read_identity_secret_key(
     Ok(Some(SecretKey::from_bytes(&bytes)))
 }
 
+#[cfg(feature = "legacy-iroh")]
 pub fn print_identity_keys(key: Option<&PathBuf>) -> Result<()> {
     let key = read_identity_secret_key(key)?.ok_or_else(|| {
         anyhow!("Use --identity-secret-key-path or use `RAW_IDENTITY_SECRET_KEY` env variable")
@@ -50,6 +57,7 @@ fn parse_trim_quotes(s: &str) -> Result<String, String> {
 }
 
 #[derive(Debug)]
+#[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
 pub struct TrainArgs {
     /// Path to the clients secret key. Create a new random one running `openssl rand 32 > secret.key`. If not provided a random one will be generated.
     pub identity_secret_key_path: Option<PathBuf>,
@@ -184,6 +192,7 @@ fn value_or_env(args: &Args, name: &str, env_var: &str) -> Option<String> {
 }
 
 impl TrainArgs {
+    #[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
     pub fn from_args(args: &Args) -> Result<Self> {
         Ok(Self {
             identity_secret_key_path: args
@@ -355,6 +364,7 @@ impl TrainArgs {
 }
 
 impl TrainArgs {
+    #[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
     pub fn wandb_info(&self, run_name: String) -> Result<Option<WandBInfo>> {
         let wandb_info = match std::env::var("WANDB_API_KEY") {
             Ok(wandb_api_key) => Some(WandBInfo {
@@ -380,6 +390,7 @@ impl TrainArgs {
         Ok(wandb_info)
     }
 
+    #[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
     pub fn checkpoint_config(&self) -> Result<Option<CheckpointConfig>> {
         let hub_read_token = std::env::var("HF_TOKEN").ok();
 
@@ -450,7 +461,8 @@ impl TrainArgs {
         })))
     }
 
-    pub fn eval_tasks(&self) -> Result<Vec<psyche_eval::Task>> {
+    #[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
+    pub fn eval_tasks(&self) -> Result<Vec<webtrain_eval::Task>> {
         let eval_tasks = match &self.eval_tasks {
             Some(eval_tasks) => Self::eval_tasks_from_args(eval_tasks, self.eval_seed)?,
             None => Vec::new(),
@@ -458,11 +470,12 @@ impl TrainArgs {
         Ok(eval_tasks)
     }
 
+    #[cfg(any(feature = "legacy-hf", feature = "legacy-iroh"))]
     pub fn eval_tasks_from_args(
         eval_tasks: &str,
         eval_seed: u64,
-    ) -> Result<Vec<psyche_eval::Task>> {
-        let result: Result<Vec<psyche_eval::Task>> = eval_tasks
+    ) -> Result<Vec<webtrain_eval::Task>> {
+        let result: Result<Vec<webtrain_eval::Task>> = eval_tasks
             .split(",")
             .map(|eval_task| {
                 let fewshot = match eval_task {
@@ -470,15 +483,16 @@ impl TrainArgs {
                     _ => 0,
                 };
                 tasktype_from_name(eval_task)
-                    .map(|task_type| psyche_eval::Task::new(task_type, fewshot, eval_seed))
+                    .map(|task_type| webtrain_eval::Task::new(task_type, fewshot, eval_seed))
             })
             .collect();
         result
     }
 }
 
+#[cfg(feature = "legacy-hf")]
 pub fn prepare_environment() {
-    psyche_modeling::set_suggested_env_vars();
+    webtrain_modeling::set_suggested_env_vars();
 
     #[cfg(target_os = "windows")]
     {

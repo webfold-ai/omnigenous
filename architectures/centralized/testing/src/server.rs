@@ -1,13 +1,13 @@
 use crate::{COOLDOWN_TIME, test_utils::sample_rand_run_id};
 use crate::{MAX_ROUND_TRAIN_TIME, ROUND_WITNESS_TIME, WARMUP_TIME};
 use bytemuck::Zeroable;
-use psyche_centralized_server::app::App as ServerApp;
-use psyche_coordinator::{Client, Round};
-use psyche_coordinator::{
+use webtrain_centralized_server::app::App as ServerApp;
+use webtrain_coordinator::{Client, Round};
+use webtrain_coordinator::{
     Coordinator, CoordinatorConfig, CoordinatorEpochState, RunState, SOLANA_MAX_NUM_CLIENTS,
     model::{Checkpoint, LLM, Model},
 };
-use psyche_core::{FixedVec, NodeIdentity};
+use webtrain_core::{FixedVec, NodeIdentity};
 use std::{collections::HashSet, mem::Discriminant, ops::ControlFlow};
 use tokio::{
     select,

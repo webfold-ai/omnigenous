@@ -7,7 +7,7 @@
 //! aggregates by `scatter_reduce("mean")`; Prime Intellect's `DiLoCo` keeps full precision but
 //! also aggregates by `AVG`. Both use a MEAN, and a mean does not distribute over
 //! concatenation — `mean([2,4,6]) = 4` but `mean([2,4]) + mean([6]) = 3 + 6 = 9`
-//! (`Song.WebTrainer.psyche_mean_not_mergeable`). A node that receives a different subset of
+//! (`Song.WebTrainer.webtrain_mean_not_mergeable`). A node that receives a different subset of
 //! peer contributions computes a *different* result and diverges — which is exactly why both
 //! systems need an out-of-band mechanism (Solana on-chain consensus, a synchronous all-reduce
 //! barrier) to agree on "the applied set" before anyone can safely average.

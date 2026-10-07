@@ -1,5 +1,5 @@
 use anyhow::Result;
-use psyche_core::BatchId;
+use webtrain_core::BatchId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

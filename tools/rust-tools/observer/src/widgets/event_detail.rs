@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use psyche_event_sourcing::timeline::{ClusterTimeline, TimelineEntry};
+use webtrain_event_sourcing::timeline::{ClusterTimeline, TimelineEntry};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,

@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
-use psyche_coordinator::SOLANA_RUN_ID_MAX_LEN;
-use psyche_core::FixedString;
+use webtrain_coordinator::SOLANA_RUN_ID_MAX_LEN;
+use webtrain_core::FixedString;
 
 use crate::CoordinatorAccount;
 use crate::CoordinatorInstance;

@@ -1,6 +1,6 @@
-use psyche_coordinator::{Coordinator, Witness, WitnessMetadata};
-use psyche_core::{MerkleRoot, MerkleTree, NodeIdentity};
-use psyche_watcher::OpportunisticData;
+use webtrain_coordinator::{Coordinator, Witness, WitnessMetadata};
+use webtrain_core::{MerkleRoot, MerkleTree, NodeIdentity};
+use webtrain_watcher::OpportunisticData;
 use thiserror::Error;
 use tokio::{
     sync::mpsc::{self},

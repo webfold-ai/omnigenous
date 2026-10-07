@@ -1,33 +1,33 @@
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::RunState;
-use psyche_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
-use psyche_coordinator::WitnessProof;
-use psyche_coordinator::model::Checkpoint;
-use psyche_coordinator::model::HubRepo;
-use psyche_coordinator::model::LLM;
-use psyche_coordinator::model::LLMArchitecture;
-use psyche_coordinator::model::LLMTrainingDataLocation;
-use psyche_coordinator::model::LLMTrainingDataType;
-use psyche_coordinator::model::Model;
-use psyche_core::ConstantLR;
-use psyche_core::LearningRateSchedule;
-use psyche_core::NodeIdentity;
-use psyche_core::OptimizerDefinition;
-use psyche_solana_authorizer::logic::AuthorizationGrantorUpdateParams;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_coordinator::instruction::Witness;
-use psyche_solana_coordinator::logic::InitCoordinatorParams;
-use psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::get_accounts::get_coordinator_account_state;
-use psyche_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_create;
-use psyche_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_grantor_update;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_init;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_join_run;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_set_paused;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_tick;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_witness;
-use psyche_solana_tooling::process_coordinator_instructions::process_update;
+use webtrain_coordinator::CoordinatorConfig;
+use webtrain_coordinator::RunState;
+use webtrain_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
+use webtrain_coordinator::WitnessProof;
+use webtrain_coordinator::model::Checkpoint;
+use webtrain_coordinator::model::HubRepo;
+use webtrain_coordinator::model::LLM;
+use webtrain_coordinator::model::LLMArchitecture;
+use webtrain_coordinator::model::LLMTrainingDataLocation;
+use webtrain_coordinator::model::LLMTrainingDataType;
+use webtrain_coordinator::model::Model;
+use webtrain_core::ConstantLR;
+use webtrain_core::LearningRateSchedule;
+use webtrain_core::NodeIdentity;
+use webtrain_core::OptimizerDefinition;
+use webtrain_solana_authorizer::logic::AuthorizationGrantorUpdateParams;
+use webtrain_solana_coordinator::CoordinatorAccount;
+use webtrain_solana_coordinator::instruction::Witness;
+use webtrain_solana_coordinator::logic::InitCoordinatorParams;
+use webtrain_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
+use webtrain_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use webtrain_solana_tooling::get_accounts::get_coordinator_account_state;
+use webtrain_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_create;
+use webtrain_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_grantor_update;
+use webtrain_solana_tooling::process_coordinator_instructions::process_coordinator_init;
+use webtrain_solana_tooling::process_coordinator_instructions::process_coordinator_join_run;
+use webtrain_solana_tooling::process_coordinator_instructions::process_coordinator_set_paused;
+use webtrain_solana_tooling::process_coordinator_instructions::process_coordinator_tick;
+use webtrain_solana_tooling::process_coordinator_instructions::process_coordinator_witness;
+use webtrain_solana_tooling::process_coordinator_instructions::process_update;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
 
@@ -55,7 +55,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &webtrain_solana_coordinator::ID,
         )
         .await
         .unwrap();

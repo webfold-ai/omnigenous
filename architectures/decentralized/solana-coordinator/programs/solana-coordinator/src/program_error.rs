@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use psyche_coordinator::CoordinatorError;
+use webtrain_coordinator::CoordinatorError;
 
 #[error_code]
 pub enum ProgramError {

@@ -1,5 +1,5 @@
-use psyche_core::{Barrier, BatchId, ClosedInterval, LearningRateSchedule, OptimizerDefinition};
-use psyche_modeling::{
+use webtrain_core::{Barrier, BatchId, ClosedInterval, LearningRateSchedule, OptimizerDefinition};
+use webtrain_modeling::{
     Batch, BatchData, BatchDataGPU, CausalLM, NopBarrier, ParallelModels, PythonCausalLM,
 };
 use pyo3::exceptions::PyRuntimeError;
@@ -41,7 +41,7 @@ fn start_process_watcher(pid: usize, duration: Duration) -> PyResult<()> {
 #[pyclass]
 
 pub struct Trainer {
-    trainer: RwLock<Option<psyche_modeling::LocalTrainer>>,
+    trainer: RwLock<Option<webtrain_modeling::LocalTrainer>>,
     cancel: CancellationToken,
 }
 
@@ -74,7 +74,7 @@ impl DistroResult {
     pub fn to_native(
         py: Python<'_>,
         distro_results: Option<Vec<Vec<Py<Self>>>>,
-    ) -> PyResult<Option<Vec<Vec<psyche_modeling::DistroResult>>>> {
+    ) -> PyResult<Option<Vec<Vec<webtrain_modeling::DistroResult>>>> {
         match distro_results {
             Some(distro_results) => {
                 let mut ret = vec![];
@@ -84,7 +84,7 @@ impl DistroResult {
                         let borrowed = y.borrow(py);
                         let sparse_idx: PyTensor = borrowed.sparse_idx.extract(py)?;
                         let sparse_val: PyTensor = borrowed.sparse_val.extract(py)?;
-                        vec.push(psyche_modeling::DistroResult {
+                        vec.push(webtrain_modeling::DistroResult {
                             sparse_idx: sparse_idx.0,
                             sparse_val: sparse_val.0,
                             xshape: borrowed.xshape.clone(),
@@ -125,7 +125,7 @@ impl Trainer {
         let optimizer: OptimizerDefinition = serde_json::from_str(optimizer_json)
             .map_err(|err| PyRuntimeError::new_err(format!("{err}")))?;
 
-        let trainer = psyche_modeling::LocalTrainer::new(
+        let trainer = webtrain_modeling::LocalTrainer::new(
             ParallelModels {
                 models,
                 barrier: Arc::new(NopBarrier) as Arc<dyn Barrier>,
@@ -186,7 +186,7 @@ impl Trainer {
             })
             .unwrap();
         *self_.trainer.write().unwrap() = Some(match output.trainer {
-            psyche_modeling::Trainer::Local(local_trainer) => local_trainer,
+            webtrain_modeling::Trainer::Local(local_trainer) => local_trainer,
             _ => unreachable!("got a distributed trainer in local training mode"),
         });
 
@@ -254,7 +254,7 @@ impl Trainer {
 }
 
 #[pymodule]
-#[pyo3(name = "_psyche_ext")]
+#[pyo3(name = "_webtrain_ext")]
 pub fn psyche(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     py.import("torch")?;
     m.add_function(wrap_pyfunction!(add_one, m)?)?;

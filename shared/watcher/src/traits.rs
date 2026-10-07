@@ -1,5 +1,5 @@
 use anyhow::Result;
-use psyche_coordinator::{Coordinator, HealthChecks, Witness, WitnessMetadata, model};
+use webtrain_coordinator::{Coordinator, HealthChecks, Witness, WitnessMetadata, model};
 use serde::{Deserialize, Serialize};
 
 #[allow(clippy::large_enum_variant)]

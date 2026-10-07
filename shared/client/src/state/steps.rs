@@ -4,12 +4,12 @@ use crate::{
 };
 
 use iroh_blobs::api::Tag;
-use psyche_coordinator::{Committee, Coordinator, RunState, Witness, WitnessProof};
-use psyche_core::{IntegrationTestLogMarker, MerkleRoot, MerkleTree, NodeIdentity, sha256};
-use psyche_event_sourcing::event;
-use psyche_modeling::{DistroResult, Trainer};
-use psyche_network::{BlobTicket, Hash, P2PEndpointInfo, TransmittableDistroResult};
-use psyche_watcher::OpportunisticData;
+use webtrain_coordinator::{Committee, Coordinator, RunState, Witness, WitnessProof};
+use webtrain_core::{IntegrationTestLogMarker, MerkleRoot, MerkleTree, NodeIdentity, sha256};
+use webtrain_event_sourcing::event;
+use webtrain_modeling::{DistroResult, Trainer};
+use webtrain_network::{BlobTicket, Hash, P2PEndpointInfo, TransmittableDistroResult};
+use webtrain_watcher::OpportunisticData;
 use std::{
     fmt,
     sync::{Arc, Mutex},
@@ -1008,7 +1008,7 @@ impl RunManager {
 
     pub fn apply_distro_result(
         &mut self,
-        hash: psyche_network::Hash,
+        hash: webtrain_network::Hash,
         distro_result: TransmittableDistroResult,
         self_result: Option<Vec<DistroResult>>,
     ) {

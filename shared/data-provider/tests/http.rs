@@ -1,6 +1,6 @@
 use anyhow::Result;
-use psyche_core::{BatchId, Shuffle, TokenSize};
-use psyche_data_provider::{
+use webtrain_core::{BatchId, Shuffle, TokenSize};
+use webtrain_data_provider::{
     TokenizedDataProvider,
     http::{FileURLs, HttpDataProvider},
 };

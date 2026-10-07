@@ -5,9 +5,9 @@ use anyhow::Result;
 use anyhow::bail;
 use async_trait::async_trait;
 use bedrock::cli::Args;
-use psyche_coordinator::RunState;
+use webtrain_coordinator::RunState;
 
-use psyche_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::SolanaBackend;
 
 #[derive(Debug, Clone)]
 pub struct CommandCanJoin {
@@ -52,7 +52,7 @@ impl Command for CommandCanJoin {
             address,
         } = self;
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = webtrain_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;
@@ -73,7 +73,7 @@ impl Command for CommandCanJoin {
             .is_valid_for(
                 &coordinator_instance_state.join_authority,
                 &address,
-                psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE,
+                webtrain_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE,
             )
         {
             bail!("Authorization invalid for run id {run_id} using pubkey {address}");

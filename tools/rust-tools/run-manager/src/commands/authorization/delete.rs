@@ -5,8 +5,8 @@ use anyhow::Result;
 use async_trait::async_trait;
 use bedrock::cli::Args;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::instructions;
+use webtrain_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::instructions;
 
 #[derive(Debug, Clone)]
 pub struct CommandJoinAuthorizationDelete {
@@ -28,13 +28,13 @@ impl Command for CommandJoinAuthorizationDelete {
 
         let grantor = backend.get_payer();
         let grantee = authorizer;
-        let scope = psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
+        let scope = webtrain_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
 
         println!("Authorization Grantor: {}", grantor);
         println!("Authorization Grantee: {}", grantee);
 
         let authorization_address =
-            psyche_solana_authorizer::find_authorization(&grantor, &grantee, scope);
+            webtrain_solana_authorizer::find_authorization(&grantor, &grantee, scope);
         println!("Authorization Address: {}", authorization_address);
 
         let authorization_content = backend.get_authorization(&authorization_address).await?;

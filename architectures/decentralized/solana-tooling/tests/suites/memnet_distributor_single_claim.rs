@@ -1,20 +1,20 @@
 use anchor_spl::associated_token;
-use psyche_solana_distributor::state::AirdropMetadata;
-use psyche_solana_distributor::state::Allocation;
-use psyche_solana_distributor::state::MerkleHash;
-use psyche_solana_distributor::state::Vesting;
+use webtrain_solana_distributor::state::AirdropMetadata;
+use webtrain_solana_distributor::state::Allocation;
+use webtrain_solana_distributor::state::MerkleHash;
+use webtrain_solana_distributor::state::Vesting;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
 
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::distributor::AirdropMerkleTree;
-use psyche_solana_tooling::distributor::find_pda_airdrop;
-use psyche_solana_tooling::distributor::process_airdrop_create;
-use psyche_solana_tooling::distributor::process_airdrop_update;
-use psyche_solana_tooling::distributor::process_airdrop_withdraw;
-use psyche_solana_tooling::distributor::process_claim_create;
-use psyche_solana_tooling::distributor::process_claim_redeem;
+use webtrain_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use webtrain_solana_tooling::distributor::AirdropMerkleTree;
+use webtrain_solana_tooling::distributor::find_pda_airdrop;
+use webtrain_solana_tooling::distributor::process_airdrop_create;
+use webtrain_solana_tooling::distributor::process_airdrop_update;
+use webtrain_solana_tooling::distributor::process_airdrop_withdraw;
+use webtrain_solana_tooling::distributor::process_claim_create;
+use webtrain_solana_tooling::distributor::process_claim_redeem;
 
 #[tokio::test]
 pub async fn run() {

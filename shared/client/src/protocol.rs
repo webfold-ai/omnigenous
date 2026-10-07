@@ -1,6 +1,6 @@
-use psyche_coordinator::{Commitment, CommitteeProof};
-use psyche_core::{BatchId, MerkleRoot};
-use psyche_network::{BlobTicket, NetworkConnection, TransmittableDownload};
+use webtrain_coordinator::{Commitment, CommitteeProof};
+use webtrain_core::{BatchId, MerkleRoot};
+use webtrain_network::{BlobTicket, NetworkConnection, TransmittableDownload};
 use serde::{Deserialize, Serialize};
 
 pub type NC = NetworkConnection<Broadcast, TransmittableDownload>;

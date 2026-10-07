@@ -23,7 +23,7 @@ pub fn find_lender(pool: &Pubkey, user: &Pubkey) -> Pubkey {
 }
 
 #[program]
-pub mod psyche_solana_mining_pool {
+pub mod webtrain_solana_mining_pool {
     use super::*;
 
     pub fn pool_create(

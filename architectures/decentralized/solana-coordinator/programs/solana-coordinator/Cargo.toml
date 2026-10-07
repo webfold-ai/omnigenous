@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-coordinator"
+name = "webtrain-solana-coordinator"
 version = "0.2.0"
 description = "Psyche Solana Coordinator"
 edition = "2021"
@@ -30,10 +30,10 @@ bytemuck = { version = "1", features = [
   "min_const_generics",
   "extern_crate_std",
 ] }
-psyche-core = { path = "../../../../../shared/core" }
-psyche-coordinator = { path = "../../../../../shared/coordinator" }
+webtrain-core = { path = "../../../../../shared/core" }
+webtrain-coordinator = { path = "../../../../../shared/coordinator" }
 serde = { version = "1.0.209", features = ["derive"] }
-psyche-solana-authorizer = { path = "../../../solana-authorizer/programs/solana-authorizer", features = [
+webtrain-solana-authorizer = { path = "../../../solana-authorizer/programs/solana-authorizer", features = [
   "cpi",
 ] }
 ts-rs = { git = "https://github.com/arilotter/ts-rs.git", rev = "20c5bef07f3aa8ca3aa1b5cdad11ecdd60c64d34", features = [

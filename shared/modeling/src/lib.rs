@@ -1,6 +1,10 @@
-// Native (tch-free) modules — always available
-mod native_tokenizer;
-mod native_model;
+// Native (tch-free) exports — pure re-exports of `bedrock::model`, which re-exports
+// `modelfold` (the fold repo's ML crate). No primitives are defined here: modelfold owns
+// CountLM (the B/U accumulator + .seed), Tokenizer (BPE from-file), TokenCountLM, Seal.
+pub use bedrock::model::{CountLM, Seal, TokenCountLM, Tokenizer};
+
+/// The native tokenizer — modelfold's BPE tokenizer (`bedrock::model::Tokenizer`).
+pub type NativeTokenizer = bedrock::model::Tokenizer;
 
 // Legacy tch-dependent modules — gated behind `tch-models` feature
 #[cfg(feature = "tch-models")]
@@ -51,10 +55,6 @@ mod token_output_stream;
 mod trainer;
 #[cfg(feature = "tch-models")]
 mod variable;
-
-// Native exports — always available
-pub use native_tokenizer::Tokenizer as NativeTokenizer;
-pub use native_model::{NativeModel, SeedModel};
 
 // Legacy exports — gated
 #[cfg(feature = "tch-models")]

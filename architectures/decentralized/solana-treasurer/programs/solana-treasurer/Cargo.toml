@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-treasurer"
+name = "webtrain-solana-treasurer"
 version = "0.2.0"
 description = "Psyche Solana Treasurer"
 edition = "2021"
@@ -27,12 +27,12 @@ unexpected_cfgs = { level = "allow", check-cfg = [
 anchor-lang = { git = "https://github.com/coral-xyz/anchor.git", rev = "a7a23eea308440a9fa9cb79cee7bddd30ab163d5" }
 anchor-spl = { git = "https://github.com/coral-xyz/anchor.git", rev = "a7a23eea308440a9fa9cb79cee7bddd30ab163d5" }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
-psyche-core = { path = "../../../../../shared/core" }
-psyche-coordinator = { path = "../../../../../shared/coordinator" }
-psyche-solana-coordinator = { path = "../../../solana-coordinator/programs/solana-coordinator", features = [
+webtrain-core = { path = "../../../../../shared/core" }
+webtrain-coordinator = { path = "../../../../../shared/coordinator" }
+webtrain-solana-coordinator = { path = "../../../solana-coordinator/programs/solana-coordinator", features = [
   "cpi",
 ] }
-psyche-solana-authorizer = { path = "../../../solana-authorizer/programs/solana-authorizer", features = [
+webtrain-solana-authorizer = { path = "../../../solana-authorizer/programs/solana-authorizer", features = [
   "cpi",
 ] }
 serde = { version = "1.0.209", features = ["derive"] }

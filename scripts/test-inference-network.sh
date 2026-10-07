@@ -37,7 +37,7 @@ else
     tmux new-session -d -s "$SESSION_NAME" -n "node1"
 fi
 
-tmux send-keys -t "$SESSION_NAME:node1" "RUST_LOG=info,psyche_network=debug cargo run --bin test-network -- --node-id node1 --write-endpoint-file $ENDPOINT_FILE" C-m
+tmux send-keys -t "$SESSION_NAME:node1" "RUST_LOG=info,webtrain_network=debug cargo run --bin test-network -- --node-id node1 --write-endpoint-file $ENDPOINT_FILE" C-m
 
 echo -e "${BLUE}Waiting for node1 to initialize...${NC}"
 for i in {1..10}; do
@@ -52,7 +52,7 @@ echo -e "${BLUE}Waiting for node1 to stabilize...${NC}"
 sleep 2
 
 tmux new-window -t "$SESSION_NAME" -n "node2"
-tmux send-keys -t "$SESSION_NAME:node2" "RUST_LOG=info,psyche_network=debug cargo run --bin test-network -- --node-id node2 --bootstrap-peer-file $ENDPOINT_FILE" C-m
+tmux send-keys -t "$SESSION_NAME:node2" "RUST_LOG=info,webtrain_network=debug cargo run --bin test-network -- --node-id node2 --bootstrap-peer-file $ENDPOINT_FILE" C-m
 
 tmux new-window -t "$SESSION_NAME" -n "info"
 tmux send-keys -t "$SESSION_NAME:info" "cat << 'EOF'

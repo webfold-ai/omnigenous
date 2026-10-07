@@ -10,19 +10,19 @@ pub use client::Client;
 pub use instance_state::CoordinatorInstanceState;
 use logic::*;
 pub use program_error::ProgramError;
-use psyche_coordinator::Committee;
-use psyche_coordinator::CommitteeProof;
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::CoordinatorProgress;
-use psyche_coordinator::SOLANA_MAX_NUM_CLIENTS;
-use psyche_coordinator::SOLANA_MAX_STRING_LEN;
-use psyche_coordinator::Witness;
-use psyche_coordinator::WitnessBloom;
-use psyche_coordinator::WitnessMetadata;
-use psyche_coordinator::WitnessProof;
-use psyche_coordinator::model::Model;
-use psyche_core::MerkleRoot;
-use psyche_core::NodeIdentity;
+use webtrain_coordinator::Committee;
+use webtrain_coordinator::CommitteeProof;
+use webtrain_coordinator::CoordinatorConfig;
+use webtrain_coordinator::CoordinatorProgress;
+use webtrain_coordinator::SOLANA_MAX_NUM_CLIENTS;
+use webtrain_coordinator::SOLANA_MAX_STRING_LEN;
+use webtrain_coordinator::Witness;
+use webtrain_coordinator::WitnessBloom;
+use webtrain_coordinator::WitnessMetadata;
+use webtrain_coordinator::WitnessProof;
+use webtrain_coordinator::model::Model;
+use webtrain_core::MerkleRoot;
+use webtrain_core::NodeIdentity;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
@@ -162,10 +162,10 @@ impl CoordinatorInstance {
 }
 
 #[program]
-pub mod psyche_solana_coordinator {
+pub mod webtrain_solana_coordinator {
 
     use super::*;
-    use psyche_core::FixedString;
+    use webtrain_core::FixedString;
 
     pub fn init_coordinator(
         context: Context<InitCoordinatorAccounts>,
@@ -313,7 +313,7 @@ pub mod psyche_solana_coordinator {
 
     pub fn checkpoint(
         ctx: Context<PermissionlessCoordinatorAccounts>,
-        repo: psyche_coordinator::model::Checkpoint,
+        repo: webtrain_coordinator::model::Checkpoint,
     ) -> Result<()> {
         let mut account = ctx.accounts.coordinator_account.load_mut()?;
         account.increment_nonce();

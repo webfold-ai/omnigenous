@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-distributor"
+name = "webtrain-solana-distributor"
 version = "0.1.1"
 description = "Psyche Solana Distributor"
 edition = "2021"

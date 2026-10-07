@@ -1,5 +1,5 @@
 use indexmap::IndexMap;
-use psyche_event_sourcing::projection::NodeSnapshot;
+use webtrain_event_sourcing::projection::NodeSnapshot;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,

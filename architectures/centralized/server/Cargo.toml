@@ -1,17 +1,17 @@
 [package]
-name = "psyche-centralized-server"
+name = "webtrain-centralized-server"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-centralized-shared = { path = "../shared" }
-psyche-client.workspace = true
-psyche-coordinator.workspace = true
-psyche-core.workspace = true
-psyche-data-provider.workspace = true
-psyche-network.workspace = true
-psyche-tui.workspace = true
-psyche-watcher.workspace = true
+webtrain-centralized-shared = { path = "../shared" }
+webtrain-client.workspace = true
+webtrain-coordinator.workspace = true
+webtrain-core.workspace = true
+webtrain-data-provider.workspace = true
+webtrain-network.workspace = true
+webtrain-tui.workspace = true
+webtrain-watcher.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
@@ -27,8 +27,6 @@ bedrock.workspace = true
 futures.workspace = true
 bytemuck.workspace = true
 toml.workspace = true
-psyche-python-extension-impl = { workspace = true, optional = true }
 tikv-jemallocator.workspace = true
 
 [features]
-python = ["psyche-python-extension-impl"]

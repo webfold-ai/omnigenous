@@ -3,30 +3,30 @@ use anchor_lang::ToAccountMetas;
 use anchor_spl::associated_token;
 use anchor_spl::token;
 use anyhow::Result;
-use psyche_solana_mining_pool::accounts::LenderClaimAccounts;
-use psyche_solana_mining_pool::accounts::LenderCreateAccounts;
-use psyche_solana_mining_pool::accounts::LenderDepositAccounts;
-use psyche_solana_mining_pool::accounts::PoolClaimableAccounts;
-use psyche_solana_mining_pool::accounts::PoolCreateAccounts;
-use psyche_solana_mining_pool::accounts::PoolExtractAccounts;
-use psyche_solana_mining_pool::accounts::PoolUpdateAccounts;
-use psyche_solana_mining_pool::find_lender;
-use psyche_solana_mining_pool::find_pool;
-use psyche_solana_mining_pool::instruction::LenderClaim;
-use psyche_solana_mining_pool::instruction::LenderCreate;
-use psyche_solana_mining_pool::instruction::LenderDeposit;
-use psyche_solana_mining_pool::instruction::PoolClaimable;
-use psyche_solana_mining_pool::instruction::PoolCreate;
-use psyche_solana_mining_pool::instruction::PoolExtract;
-use psyche_solana_mining_pool::instruction::PoolUpdate;
-use psyche_solana_mining_pool::logic::LenderClaimParams;
-use psyche_solana_mining_pool::logic::LenderCreateParams;
-use psyche_solana_mining_pool::logic::LenderDepositParams;
-use psyche_solana_mining_pool::logic::PoolClaimableParams;
-use psyche_solana_mining_pool::logic::PoolCreateParams;
-use psyche_solana_mining_pool::logic::PoolExtractParams;
-use psyche_solana_mining_pool::logic::PoolUpdateParams;
-use psyche_solana_mining_pool::state::PoolMetadata;
+use webtrain_solana_mining_pool::accounts::LenderClaimAccounts;
+use webtrain_solana_mining_pool::accounts::LenderCreateAccounts;
+use webtrain_solana_mining_pool::accounts::LenderDepositAccounts;
+use webtrain_solana_mining_pool::accounts::PoolClaimableAccounts;
+use webtrain_solana_mining_pool::accounts::PoolCreateAccounts;
+use webtrain_solana_mining_pool::accounts::PoolExtractAccounts;
+use webtrain_solana_mining_pool::accounts::PoolUpdateAccounts;
+use webtrain_solana_mining_pool::find_lender;
+use webtrain_solana_mining_pool::find_pool;
+use webtrain_solana_mining_pool::instruction::LenderClaim;
+use webtrain_solana_mining_pool::instruction::LenderCreate;
+use webtrain_solana_mining_pool::instruction::LenderDeposit;
+use webtrain_solana_mining_pool::instruction::PoolClaimable;
+use webtrain_solana_mining_pool::instruction::PoolCreate;
+use webtrain_solana_mining_pool::instruction::PoolExtract;
+use webtrain_solana_mining_pool::instruction::PoolUpdate;
+use webtrain_solana_mining_pool::logic::LenderClaimParams;
+use webtrain_solana_mining_pool::logic::LenderCreateParams;
+use webtrain_solana_mining_pool::logic::LenderDepositParams;
+use webtrain_solana_mining_pool::logic::PoolClaimableParams;
+use webtrain_solana_mining_pool::logic::PoolCreateParams;
+use webtrain_solana_mining_pool::logic::PoolExtractParams;
+use webtrain_solana_mining_pool::logic::PoolUpdateParams;
+use webtrain_solana_mining_pool::state::PoolMetadata;
 use solana_sdk::instruction::Instruction;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
@@ -56,7 +56,7 @@ pub async fn process_pool_create(
         system_program: system_program::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: PoolCreate {
             params: PoolCreateParams {
@@ -87,7 +87,7 @@ pub async fn process_pool_update(
         pool,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: PoolUpdate {
             params: PoolUpdateParams {
@@ -125,7 +125,7 @@ pub async fn process_pool_extract(
         token_program: token::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: PoolExtract {
             params: PoolExtractParams { collateral_amount },
@@ -152,7 +152,7 @@ pub async fn process_pool_claimable(
         pool,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: PoolClaimable {
             params: PoolClaimableParams {},
@@ -181,7 +181,7 @@ pub async fn process_lender_create(
         system_program: system_program::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: LenderCreate {
             params: LenderCreateParams {},
@@ -216,7 +216,7 @@ pub async fn process_lender_deposit(
         token_program: token::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: LenderDeposit {
             params: LenderDepositParams { collateral_amount },
@@ -252,7 +252,7 @@ pub async fn process_lender_claim(
         token_program: token::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_mining_pool::id(),
+        program_id: webtrain_solana_mining_pool::id(),
         accounts: accounts.to_account_metas(None),
         data: LenderClaim {
             params: LenderClaimParams { redeemable_amount },

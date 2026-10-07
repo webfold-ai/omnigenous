@@ -1,19 +1,19 @@
 use anchor_lang::InstructionData;
 use anchor_lang::ToAccountMetas;
 use anyhow::Result;
-use psyche_solana_authorizer::accounts::AuthorizationCloseAccounts;
-use psyche_solana_authorizer::accounts::AuthorizationCreateAccounts;
-use psyche_solana_authorizer::accounts::AuthorizationGranteeUpdateAccounts;
-use psyche_solana_authorizer::accounts::AuthorizationGrantorUpdateAccounts;
-use psyche_solana_authorizer::find_authorization;
-use psyche_solana_authorizer::instruction::AuthorizationClose;
-use psyche_solana_authorizer::instruction::AuthorizationCreate;
-use psyche_solana_authorizer::instruction::AuthorizationGranteeUpdate;
-use psyche_solana_authorizer::instruction::AuthorizationGrantorUpdate;
-use psyche_solana_authorizer::logic::AuthorizationCloseParams;
-use psyche_solana_authorizer::logic::AuthorizationCreateParams;
-use psyche_solana_authorizer::logic::AuthorizationGranteeUpdateParams;
-use psyche_solana_authorizer::logic::AuthorizationGrantorUpdateParams;
+use webtrain_solana_authorizer::accounts::AuthorizationCloseAccounts;
+use webtrain_solana_authorizer::accounts::AuthorizationCreateAccounts;
+use webtrain_solana_authorizer::accounts::AuthorizationGranteeUpdateAccounts;
+use webtrain_solana_authorizer::accounts::AuthorizationGrantorUpdateAccounts;
+use webtrain_solana_authorizer::find_authorization;
+use webtrain_solana_authorizer::instruction::AuthorizationClose;
+use webtrain_solana_authorizer::instruction::AuthorizationCreate;
+use webtrain_solana_authorizer::instruction::AuthorizationGranteeUpdate;
+use webtrain_solana_authorizer::instruction::AuthorizationGrantorUpdate;
+use webtrain_solana_authorizer::logic::AuthorizationCloseParams;
+use webtrain_solana_authorizer::logic::AuthorizationCreateParams;
+use webtrain_solana_authorizer::logic::AuthorizationGranteeUpdateParams;
+use webtrain_solana_authorizer::logic::AuthorizationGrantorUpdateParams;
 use solana_sdk::instruction::Instruction;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
@@ -44,7 +44,7 @@ pub async fn process_authorizer_authorization_create(
             },
         }
         .data(),
-        program_id: psyche_solana_authorizer::ID,
+        program_id: webtrain_solana_authorizer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[grantor])
@@ -66,7 +66,7 @@ pub async fn process_authorizer_authorization_grantor_update(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: AuthorizationGrantorUpdate { params }.data(),
-        program_id: psyche_solana_authorizer::ID,
+        program_id: webtrain_solana_authorizer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[grantor])
@@ -90,7 +90,7 @@ pub async fn process_authorizer_authorization_grantee_update(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: AuthorizationGranteeUpdate { params }.data(),
-        program_id: psyche_solana_authorizer::ID,
+        program_id: webtrain_solana_authorizer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[grantee])
@@ -117,7 +117,7 @@ pub async fn process_authorizer_authorization_close(
             params: AuthorizationCloseParams {},
         }
         .data(),
-        program_id: psyche_solana_authorizer::ID,
+        program_id: webtrain_solana_authorizer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[grantor])

@@ -3,11 +3,11 @@ use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::Mint;
 use anchor_spl::token::Token;
 use anchor_spl::token::TokenAccount;
-use psyche_coordinator::SOLANA_RUN_ID_MAX_LEN;
-use psyche_solana_coordinator::cpi::accounts::InitCoordinatorAccounts;
-use psyche_solana_coordinator::cpi::init_coordinator;
-use psyche_solana_coordinator::logic::InitCoordinatorParams;
-use psyche_solana_coordinator::program::PsycheSolanaCoordinator;
+use webtrain_coordinator::SOLANA_RUN_ID_MAX_LEN;
+use webtrain_solana_coordinator::cpi::accounts::InitCoordinatorAccounts;
+use webtrain_solana_coordinator::cpi::init_coordinator;
+use webtrain_solana_coordinator::logic::InitCoordinatorParams;
+use webtrain_solana_coordinator::program::PsycheSolanaCoordinator;
 
 use crate::ProgramError;
 use crate::state::Run;

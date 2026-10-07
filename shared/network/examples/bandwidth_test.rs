@@ -2,14 +2,14 @@ use anyhow::{Result, bail};
 use chrono::{Local, Timelike};
 use iroh::{PublicKey, RelayMode, RelayUrl};
 use iroh_blobs::api::Tag;
-use psyche_metrics::ClientMetrics;
-use psyche_network::Hash;
-use psyche_network::RelayKind;
-use psyche_network::{
+use webtrain_metrics::ClientMetrics;
+use webtrain_network::Hash;
+use webtrain_network::RelayKind;
+use webtrain_network::{
     BlobTicket, DiscoveryMode, DownloadType, NetworkConnection, NetworkEvent, NetworkTUIState,
     NetworkTui, allowlist, fmt_bytes,
 };
-use psyche_tui::{
+use webtrain_tui::{
     CustomWidget, LogOutput,
     logging::LoggerWidget,
     maybe_start_render_loop,
@@ -65,8 +65,8 @@ impl CustomWidget for Tui {
 
     fn render(
         &mut self,
-        area: psyche_tui::ratatui::prelude::Rect,
-        buf: &mut psyche_tui::ratatui::prelude::Buffer,
+        area: webtrain_tui::ratatui::prelude::Rect,
+        buf: &mut webtrain_tui::ratatui::prelude::Buffer,
         state: &Self::Data,
     ) {
         let chunks = Layout::default()
@@ -247,7 +247,7 @@ async fn main() -> Result<()> {
         connect_to: raw.positionals().first().cloned(),
     };
 
-    let logger = psyche_tui::logging()
+    let logger = webtrain_tui::logging()
         .with_output(if args.tui {
             LogOutput::TUI
         } else {

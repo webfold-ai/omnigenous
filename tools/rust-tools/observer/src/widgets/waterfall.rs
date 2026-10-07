@@ -1,4 +1,4 @@
-use psyche_event_sourcing::{
+use webtrain_event_sourcing::{
     events::{Client, EventData},
     timeline::{ClusterTimeline, TimelineEntry},
 };

@@ -1,9 +1,9 @@
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_participant_claim;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_participant_create;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
-use psyche_solana_treasurer::logic::RunCreateParams;
+use webtrain_solana_coordinator::CoordinatorAccount;
+use webtrain_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use webtrain_solana_tooling::process_treasurer_instructions::process_treasurer_participant_claim;
+use webtrain_solana_tooling::process_treasurer_instructions::process_treasurer_participant_create;
+use webtrain_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
+use webtrain_solana_treasurer::logic::RunCreateParams;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
@@ -42,7 +42,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &webtrain_solana_coordinator::ID,
         )
         .await
         .unwrap();
@@ -50,7 +50,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &webtrain_solana_coordinator::ID,
         )
         .await
         .unwrap();

@@ -8,7 +8,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use anyhow::{Result, anyhow, bail};
 use parquet::record::RowAccessor;
-use psyche_core::{BatchId, Shuffle};
+use webtrain_core::{BatchId, Shuffle};
 use rand::seq::SliceRandom;
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;

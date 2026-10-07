@@ -8,7 +8,7 @@ use walkdir::WalkDir;
 
 use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
-use psyche_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::SolanaBackend;
 
 use super::run_down_service;
 

@@ -7,7 +7,7 @@ use logic::*;
 declare_id!("GQEX84Laeg8JSJiiP5hL9L1vi3gGAMB3E6r1eWhf2fjS");
 
 #[program]
-pub mod psyche_solana_distributor {
+pub mod webtrain_solana_distributor {
     use super::*;
 
     pub fn airdrop_create(

@@ -20,12 +20,12 @@ use anchor_client::{
 };
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
-use psyche_coordinator::model::{self, Checkpoint};
-use psyche_coordinator::{CommitteeProof, Coordinator, HealthChecks};
-use psyche_core::IntegrationTestLogMarker;
-use psyche_event_sourcing::event;
-use psyche_event_sourcing::events::RpcCallType;
-use psyche_watcher::{Backend as WatcherBackend, OpportunisticData};
+use webtrain_coordinator::model::{self, Checkpoint};
+use webtrain_coordinator::{CommitteeProof, Coordinator, HealthChecks};
+use webtrain_core::IntegrationTestLogMarker;
+use webtrain_event_sourcing::event;
+use webtrain_event_sourcing::events::RpcCallType;
+use webtrain_watcher::{Backend as WatcherBackend, OpportunisticData};
 use solana_account_decoder_client_types::{UiAccount, UiAccountEncoding};
 use solana_transaction_status_client_types::UiTransactionEncoding;
 use std::future::Future;
@@ -159,14 +159,14 @@ impl SolanaBackend {
         let client = Client::new_with_options(cluster.clone(), payer.clone(), commitment);
 
         let mut program_coordinators = vec![];
-        program_coordinators.push(Arc::new(client.program(psyche_solana_coordinator::ID)?));
+        program_coordinators.push(Arc::new(client.program(webtrain_solana_coordinator::ID)?));
 
         let backup_program_coordinators: Result<Vec<_>, _> = backup_clusters
             .iter()
             .filter(|backup| backup.url() != cluster.url())
             .map(|cluster| {
                 Client::new_with_options(cluster.clone(), payer.clone(), commitment)
-                    .program(psyche_solana_coordinator::ID)
+                    .program(webtrain_solana_coordinator::ID)
             })
             .collect();
         program_coordinators.extend(backup_program_coordinators?.into_iter().map(Arc::new));
@@ -223,7 +223,7 @@ impl SolanaBackend {
             while let Some(update) = rx_subscribe.recv().await {
                 match update.value.data.decode() {
                     Some(data) => {
-                        match psyche_solana_coordinator::coordinator_account_from_bytes(&data) {
+                        match webtrain_solana_coordinator::coordinator_account_from_bytes(&data) {
                             Ok(account) => {
                                 if account.nonce > last_nonce {
                                     trace!(
@@ -247,7 +247,7 @@ impl SolanaBackend {
             error!("No subscriptions available");
         });
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = webtrain_solana_coordinator::find_coordinator_instance(&run_id);
 
         info!("Coordinator account address: {}", coordinator_account);
         info!(
@@ -274,7 +274,7 @@ impl SolanaBackend {
         &self,
         coordinator_instance: Pubkey,
         coordinator_account: Pubkey,
-        id: psyche_core::NodeIdentity,
+        id: webtrain_core::NodeIdentity,
         authorizer: Option<Pubkey>,
     ) -> Result<Signature> {
         let coordinator_instance_state =
@@ -357,7 +357,7 @@ impl SolanaBackend {
         &self,
         coordinator_instance: Pubkey,
         coordinator_account: Pubkey,
-        id: psyche_core::NodeIdentity,
+        id: webtrain_core::NodeIdentity,
         check: CommitteeProof,
     ) {
         let user = self.get_payer();
@@ -393,37 +393,37 @@ impl SolanaBackend {
     }
 
     pub fn find_join_authorization(join_authority: &Pubkey, authorizer: Option<Pubkey>) -> Pubkey {
-        psyche_solana_authorizer::find_authorization(
+        webtrain_solana_authorizer::find_authorization(
             join_authority,
             &authorizer.unwrap_or(system_program::ID),
-            psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE,
+            webtrain_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE,
         )
     }
 
     pub async fn get_authorization(
         &self,
         authorization: &Pubkey,
-    ) -> Result<psyche_solana_authorizer::state::Authorization> {
+    ) -> Result<webtrain_solana_authorizer::state::Authorization> {
         let data = self.get_data(authorization).await?;
-        psyche_solana_authorizer::state::Authorization::try_deserialize(&mut data.as_slice())
+        webtrain_solana_authorizer::state::Authorization::try_deserialize(&mut data.as_slice())
             .map_err(|error| anyhow!("Unable to decode authorization data: {error}"))
     }
 
     pub async fn get_coordinator_instance(
         &self,
         coordinator_instance: &Pubkey,
-    ) -> Result<psyche_solana_coordinator::CoordinatorInstance> {
+    ) -> Result<webtrain_solana_coordinator::CoordinatorInstance> {
         let data = self.get_data(coordinator_instance).await?;
-        psyche_solana_coordinator::CoordinatorInstance::try_deserialize(&mut data.as_slice())
+        webtrain_solana_coordinator::CoordinatorInstance::try_deserialize(&mut data.as_slice())
             .map_err(|error| anyhow!("Unable to decode coordinator instance data: {error}"))
     }
 
     pub async fn get_coordinator_account(
         &self,
         coordinator_account: &Pubkey,
-    ) -> Result<psyche_solana_coordinator::CoordinatorAccount> {
+    ) -> Result<webtrain_solana_coordinator::CoordinatorAccount> {
         let data = self.get_data(coordinator_account).await?;
-        psyche_solana_coordinator::coordinator_account_from_bytes(&data)
+        webtrain_solana_coordinator::coordinator_account_from_bytes(&data)
             .map_err(|error| anyhow!("Unable to decode coordinator account data: {error}"))
             .copied()
     }
@@ -431,18 +431,18 @@ impl SolanaBackend {
     pub async fn get_treasurer_run(
         &self,
         treasurer_run: &Pubkey,
-    ) -> Result<psyche_solana_treasurer::state::Run> {
+    ) -> Result<webtrain_solana_treasurer::state::Run> {
         let data = self.get_data(treasurer_run).await?;
-        psyche_solana_treasurer::state::Run::try_deserialize(&mut data.as_slice())
+        webtrain_solana_treasurer::state::Run::try_deserialize(&mut data.as_slice())
             .map_err(|error| anyhow!("Unable to decode treasurer run data: {error}"))
     }
 
     pub async fn get_treasurer_participant(
         &self,
         treasurer_participant: &Pubkey,
-    ) -> Result<psyche_solana_treasurer::state::Participant> {
+    ) -> Result<webtrain_solana_treasurer::state::Participant> {
         let data = self.get_data(treasurer_participant).await?;
-        psyche_solana_treasurer::state::Participant::try_deserialize(&mut data.as_slice())
+        webtrain_solana_treasurer::state::Participant::try_deserialize(&mut data.as_slice())
             .map_err(|error| anyhow!("Unable to decode treasurer participant data: {error}"))
     }
 
@@ -480,7 +480,7 @@ impl SolanaBackend {
         treasurer_index: Option<u64>,
     ) -> Result<Option<u64>> {
         let treasurer_index = Self::compute_deterministic_treasurer_index(run_id, treasurer_index);
-        let run = psyche_solana_treasurer::find_run(treasurer_index);
+        let run = webtrain_solana_treasurer::find_run(treasurer_index);
         let run_balance = self.get_balance(&run).await?;
         Ok(if run_balance > 0 {
             Some(treasurer_index)

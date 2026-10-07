@@ -7,8 +7,8 @@ use google_cloud_storage::http::objects::upload::UploadType;
 use google_cloud_storage::http::objects::{
     download::Range, get::GetObjectRequest, list::ListObjectsRequest,
 };
-use psyche_coordinator::model::{self, GcsRepo};
-use psyche_core::FixedString;
+use webtrain_coordinator::model::{self, GcsRepo};
+use webtrain_core::FixedString;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tokio::runtime::Runtime;

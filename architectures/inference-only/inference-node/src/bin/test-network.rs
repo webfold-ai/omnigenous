@@ -7,9 +7,9 @@
 //! They should discover each other and see availability announcements.
 
 use anyhow::{Context, Result};
-use psyche_inference::InferenceGossipMessage;
-use psyche_metrics::ClientMetrics;
-use psyche_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
+use webtrain_inference::InferenceGossipMessage;
+use webtrain_metrics::ClientMetrics;
+use webtrain_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
 use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
@@ -63,7 +63,7 @@ async fn main() -> Result<()> {
 
     let cancel = CancellationToken::new();
 
-    let bootstrap_peers = psyche_inference_node::load_bootstrap_peers(
+    let bootstrap_peers = webtrain_inference_node::load_bootstrap_peers(
         args.bootstrap_peer_file.as_ref(),
         "No bootstrap peer file specified",
     )?;

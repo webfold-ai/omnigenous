@@ -4,7 +4,7 @@ use crate::{
     unsharded_cpu_variables,
 };
 use anyhow::{Error, Result};
-use psyche_core::{Barrier, BatchId, LearningRateSchedule, OptimizerDefinition};
+use webtrain_core::{Barrier, BatchId, LearningRateSchedule, OptimizerDefinition};
 use std::{
     collections::HashMap,
     ops::ControlFlow,

@@ -1,5 +1,5 @@
 [package]
-name = "psyche-modeling"
+name = "webtrain-modeling"
 version.workspace = true
 edition = "2021"
 
@@ -14,7 +14,7 @@ serde_json.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
 tokio-util.workspace = true
-psyche-core.workspace = true
+webtrain-core.workspace = true
 flume.workspace = true
 tempfile = "3.15.0"
 
@@ -30,10 +30,9 @@ pyo3 = { workspace = true, optional = true }
 pyo3-tch = { workspace = true, optional = true }
 
 [dev-dependencies]
-psyche-data-provider.workspace = true
-psyche-network.workspace = true
-psyche-python-extension-impl.workspace = true
-psyche-tui.workspace = true
+webtrain-data-provider.workspace = true
+webtrain-network.workspace = true
+webtrain-tui.workspace = true
 tokio.workspace = true
 
 [features]
@@ -42,4 +41,3 @@ default = []
 tch-models = ["dep:tch", "dep:torch-sys", "dep:memmap2", "dep:byteorder", "dep:itertools"]
 legacy-hf = ["tch-models", "dep:tokenizers", "dep:safetensors"]
 parallelism = ["tch-models", "tch/nccl", "torch-sys/nccl"]
-python = ["tch-models", "pyo3", "pyo3-tch"]

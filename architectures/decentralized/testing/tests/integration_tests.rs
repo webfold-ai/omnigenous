@@ -10,10 +10,10 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use anchor_client::solana_sdk::signature::{Keypair, Signer};
 use bollard::container::StartContainerOptions;
 use bollard::{Docker, container::KillContainerOptions};
-use psyche_coordinator::{RunState, model::Checkpoint};
-use psyche_core::IntegrationTestLogMarker;
-use psyche_decentralized_testing::docker_setup::e2e_testing_setup_rpc_fallback;
-use psyche_decentralized_testing::{
+use webtrain_coordinator::{RunState, model::Checkpoint};
+use webtrain_core::IntegrationTestLogMarker;
+use webtrain_decentralized_testing::docker_setup::e2e_testing_setup_rpc_fallback;
+use webtrain_decentralized_testing::{
     CLIENT_CONTAINER_PREFIX, NGINX_PROXY_PREFIX,
     chaos::{ChaosAction, ChaosScheduler},
     docker_setup::{

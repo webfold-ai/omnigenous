@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use bedrock::cli::Args;
 use futures::TryStreamExt;
-use psyche_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::SolanaBackend;
 use tokio::fs::File;
 use tokio_util::io::StreamReader;
 

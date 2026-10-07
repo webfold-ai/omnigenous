@@ -1,9 +1,9 @@
 // Integration test for InferenceNode
 
 #[cfg(feature = "vllm-tests")]
-use psyche_inference::node::InferenceNode;
+use webtrain_inference::node::InferenceNode;
 #[cfg(feature = "vllm-tests")]
-use psyche_inference::protocol::InferenceRequest;
+use webtrain_inference::protocol::InferenceRequest;
 #[cfg(feature = "vllm-tests")]
 use serial_test::serial;
 

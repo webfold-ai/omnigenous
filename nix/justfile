@@ -27,7 +27,7 @@ build_docker_solana_test_client_no_python:
 
 # Build the image for the solana vaidator used for testing
 build_docker_solana_test_validator:
-    PSYCHE_HOME=$(realpath ..) nix build .#docker-psyche-solana-test-validator --out-link nix-results/docker-psyche-solana-test-validator --impure
+    WEBTRAIN_HOME=$(realpath ..) nix build .#docker-psyche-solana-test-validator --out-link nix-results/docker-psyche-solana-test-validator --impure
     nix-results/docker-psyche-solana-test-validator | docker load
 
 # Build the gateway node Docker image

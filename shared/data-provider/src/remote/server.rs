@@ -1,9 +1,9 @@
 use anyhow::Result;
 use bytemuck::Zeroable;
-use psyche_coordinator::Coordinator;
-use psyche_core::BatchId;
-use psyche_network::{ClientNotification, PublicKey, TcpServer};
-use psyche_watcher::Backend;
+use webtrain_coordinator::Coordinator;
+use webtrain_core::BatchId;
+use webtrain_network::{ClientNotification, PublicKey, TcpServer};
+use webtrain_watcher::Backend;
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, warn};
 

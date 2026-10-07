@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-authorizer"
+name = "webtrain-solana-authorizer"
 version = "0.2.0"
 description = "Psyche Solana Authorizer"
 edition = "2021"

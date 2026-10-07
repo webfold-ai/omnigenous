@@ -27,7 +27,7 @@ pub fn find_participant(run: &Pubkey, user: &Pubkey) -> Pubkey {
 }
 
 #[program]
-pub mod psyche_solana_treasurer {
+pub mod webtrain_solana_treasurer {
     use super::*;
 
     pub fn run_create(

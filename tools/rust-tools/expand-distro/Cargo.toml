@@ -4,14 +4,12 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-client.workspace = true
-psyche-modeling.workspace = true
-psyche-network.workspace = true
+webtrain-client.workspace = true
+webtrain-modeling.workspace = true
+webtrain-network.workspace = true
 anyhow.workspace = true
 postcard.workspace = true
-tch.workspace = true
+tch = { workspace = true, optional = true }
 bedrock.workspace = true
-psyche-python-extension-impl = { workspace = true, optional = true }
 
 [features]
-python = ["psyche-python-extension-impl"]

@@ -30,14 +30,14 @@ echo "" > ./txt/diffs.txt
 hasdiff=0
 
 for hf_file in $(ls ./txt/hf/part* | sort -V); do
-    psyche_file="./txt/psyche/$(basename $hf_file)"
-    if [ -f "$psyche_file" ]; then
+    webtrain_file="./txt/psyche/$(basename $hf_file)"
+    if [ -f "$webtrain_file" ]; then
         hf_sum=$(sha1sum "$hf_file" | cut -d' ' -f1)
-        psyche_sum=$(sha1sum "$psyche_file" | cut -d' ' -f1)
+        webtrain_sum=$(sha1sum "$webtrain_file" | cut -d' ' -f1)
 
-        if [ "$hf_sum" != "$psyche_sum" ]; then
+        if [ "$hf_sum" != "$webtrain_sum" ]; then
             first_line=$(head -n 1 $hf_file)
-            echo "$first_line -- diff $hf_file $psyche_file -y | less" >> ./txt/diffs.txt
+            echo "$first_line -- diff $hf_file $webtrain_file -y | less" >> ./txt/diffs.txt
             hasdiff=1
         fi
     fi

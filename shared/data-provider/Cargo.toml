@@ -1,15 +1,15 @@
 [package]
-name = "psyche-data-provider"
+name = "webtrain-data-provider"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
 bedrock.workspace = true
-psyche-coordinator.workspace = true
-psyche-core.workspace = true
-psyche-watcher.workspace = true
-psyche-tui.workspace = true
-psyche-network.workspace = true
+webtrain-coordinator.workspace = true
+webtrain-core.workspace = true
+webtrain-watcher.workspace = true
+webtrain-tui.workspace = true
+webtrain-network.workspace = true
 parquet = "51.0.0"
 tokio.workspace = true
 anchor-lang.workspace = true
@@ -38,10 +38,10 @@ hf-hub = { workspace = true, optional = true }
 [features]
 default = []
 legacy-hf = ["dep:hf-hub"]
-legacy-iroh = ["psyche-network/legacy-iroh"]
+legacy-iroh = ["webtrain-network/legacy-iroh"]
 
 [dev-dependencies]
-psyche-tui.workspace = true
+webtrain-tui.workspace = true
 pretty_assertions.workspace = true
 test-log.workspace = true
 bedrock.workspace = true

@@ -1,10 +1,10 @@
 [package]
-name = "psyche-inference-node"
+name = "webtrain-inference-node"
 version.workspace = true
 edition = "2021"
 
 [[bin]]
-name = "psyche-inference-node"
+name = "webtrain-inference-node"
 path = "src/main.rs"
 
 [[bin]]
@@ -16,10 +16,10 @@ name = "gateway-node"
 path = "src/bin/gateway-node.rs"
 
 [dependencies]
-psyche-inference.workspace = true
-psyche-network.workspace = true
-psyche-core.workspace = true
-psyche-metrics.workspace = true
+webtrain-inference.workspace = true
+webtrain-network.workspace = true
+webtrain-core.workspace = true
+webtrain-metrics.workspace = true
 
 tokio.workspace = true
 tokio-util.workspace = true

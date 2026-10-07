@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::client::ClientHandle;
 use crate::server::CoordinatorServerHandle;
 use bedrock::cli::Args;
-use psyche_client::TrainArgs;
+use webtrain_client::TrainArgs;
 use rand::distr::{Alphanumeric, SampleString};
 use std::env;
 use tokio_util::sync::CancellationToken;
@@ -98,7 +98,7 @@ pub async fn assert_witnesses_healthy_score(
     // calculate score
     let mut score = 0;
     clients.iter().for_each(|client| {
-        score += psyche_coordinator::Coordinator::trainer_healthy_score_by_witnesses(
+        score += webtrain_coordinator::Coordinator::trainer_healthy_score_by_witnesses(
             &client.id, witnesses,
         );
     });

@@ -1,5 +1,5 @@
 [package]
-name = "psyche-python-extension"
+name = "webtrain-python-extension"
 version.workspace = true
 edition = "2021"
 build = "build.rs"
@@ -9,7 +9,7 @@ name = "psyche_python_extension"
 crate-type = ["cdylib"]
 
 [dependencies]
-psyche-python-extension-impl.workspace = true
+webtrain-python-extension-impl.workspace = true
 
 [features]
-parallelism = ["psyche-python-extension-impl/parallelism"]
+parallelism = ["webtrain-python-extension-impl/parallelism"]

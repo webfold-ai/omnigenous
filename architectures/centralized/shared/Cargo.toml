@@ -1,12 +1,12 @@
 [package]
-name = "psyche-centralized-shared"
+name = "webtrain-centralized-shared"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-coordinator.workspace = true
-psyche-core.workspace = true
-psyche-watcher.workspace = true
+webtrain-coordinator.workspace = true
+webtrain-core.workspace = true
+webtrain-watcher.workspace = true
 anchor-lang.workspace = true
 bytemuck.workspace = true
 anyhow.workspace = true

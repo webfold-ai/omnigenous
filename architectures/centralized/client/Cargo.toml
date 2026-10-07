@@ -1,21 +1,21 @@
 [package]
-name = "psyche-centralized-client"
+name = "webtrain-centralized-client"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
 bedrock.workspace = true
-psyche-centralized-shared = { path = "../shared" }
-psyche-core.workspace = true
-psyche-client.workspace = true
-psyche-event-sourcing.workspace = true
-psyche-coordinator.workspace = true
-psyche-eval.workspace = true
-psyche-network.workspace = true
-psyche-tui.workspace = true
-psyche-watcher.workspace = true
-psyche-modeling.workspace = true
-psyche-metrics.workspace = true
+webtrain-centralized-shared = { path = "../shared" }
+webtrain-core.workspace = true
+webtrain-client.workspace = true
+webtrain-event-sourcing.workspace = true
+webtrain-coordinator.workspace = true
+webtrain-eval.workspace = true
+webtrain-network.workspace = true
+webtrain-tui.workspace = true
+webtrain-watcher.workspace = true
+webtrain-modeling.workspace = true
+webtrain-metrics.workspace = true
 rand.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
@@ -26,9 +26,7 @@ hf-hub.workspace = true
 time.workspace = true
 bytemuck.workspace = true
 hex = "0.4.3"
-psyche-python-extension-impl = { workspace = true, optional = true }
 tikv-jemallocator.workspace = true
 
 [features]
-parallelism = ["psyche-client/parallelism"]
-python = ["psyche-python-extension-impl"]
+parallelism = ["webtrain-client/parallelism"]

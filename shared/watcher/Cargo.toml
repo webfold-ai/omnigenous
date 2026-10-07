@@ -1,12 +1,12 @@
 [package]
-name = "psyche-watcher"
+name = "webtrain-watcher"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-core.workspace = true
-psyche-coordinator.workspace = true
-psyche-tui.workspace = true
+webtrain-core.workspace = true
+webtrain-coordinator.workspace = true
+webtrain-tui.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 bytemuck.workspace = true

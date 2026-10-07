@@ -44,10 +44,10 @@ echo -e "[+] -----------------------------------------------------------"
 
 if [[ "$IS_DEVNET" == "true" ]]; then
     echo -e "\n[+] - generating new keypairs for devnet..."
-    solana-keygen new -o architectures/decentralized/solana-coordinator/target/deploy/psyche_solana_coordinator-keypair.json -f --no-bip39-passphrase
-    solana-keygen new -o architectures/decentralized/solana-authorizer/target/deploy/psyche_solana_authorizer-keypair.json -f --no-bip39-passphrase
+    solana-keygen new -o architectures/decentralized/solana-coordinator/target/deploy/webtrain_solana_coordinator-keypair.json -f --no-bip39-passphrase
+    solana-keygen new -o architectures/decentralized/solana-authorizer/target/deploy/webtrain_solana_authorizer-keypair.json -f --no-bip39-passphrase
     if [[ "$DEPLOY_TREASURER" == "true" ]]; then
-        solana-keygen new -o architectures/decentralized/solana-treasurer/target/deploy/psyche_solana_treasurer-keypair.json -f --no-bip39-passphrase
+        solana-keygen new -o architectures/decentralized/solana-treasurer/target/deploy/webtrain_solana_treasurer-keypair.json -f --no-bip39-passphrase
     fi
     cd architectures/decentralized/solana-coordinator && anchor keys sync && cd -
     cd architectures/decentralized/solana-authorizer && anchor keys sync && cd -
@@ -82,11 +82,11 @@ anchor deploy --provider.cluster ${RPC} --provider.wallet ${WALLET_FILE}
 sleep 1
 
 echo -e "\n[+] - init-idl..."
-AUTHORIZER_PUBKEY=$(solana-keygen pubkey ./target/deploy/psyche_solana_authorizer-keypair.json)
+AUTHORIZER_PUBKEY=$(solana-keygen pubkey ./target/deploy/webtrain_solana_authorizer-keypair.json)
 anchor idl init \
     --provider.cluster ${RPC} \
     --provider.wallet ${WALLET_FILE} \
-    --filepath target/idl/psyche_solana_authorizer.json \
+    --filepath target/idl/webtrain_solana_authorizer.json \
     ${AUTHORIZER_PUBKEY}
 
 echo -e "\n[+] Authorizer program deployed successfully!"

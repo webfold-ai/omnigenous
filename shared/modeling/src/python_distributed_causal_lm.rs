@@ -4,7 +4,7 @@ use crate::{
     python_causal_lm::{PythonCausalLMError, PythonModelConfig, WrappedPythonCausalLM},
 };
 
-use psyche_core::BatchId;
+use webtrain_core::BatchId;
 use pyo3::{PyErr, PyResult, Python, prelude::*, types::PyDict};
 use pyo3_tch::PyTensor;
 use std::{

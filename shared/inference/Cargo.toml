@@ -1,5 +1,5 @@
 [package]
-name = "psyche-inference"
+name = "webtrain-inference"
 version.workspace = true
 edition = "2021"
 

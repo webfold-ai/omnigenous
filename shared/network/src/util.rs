@@ -5,7 +5,7 @@ const GOSSIP_TOPIC: &str = "psyche gossip";
 
 pub fn gossip_topic(run_id: &str) -> TopicId {
     // SHA-256 via psyche-core (→ hashtrinity-crypto); sha256v(a,b) == the old update()×2 form.
-    TopicId::from_bytes(psyche_core::sha256v(&[GOSSIP_TOPIC.as_bytes(), run_id.as_bytes()]))
+    TopicId::from_bytes(webtrain_core::sha256v(&[GOSSIP_TOPIC.as_bytes(), run_id.as_bytes()]))
 }
 
 pub fn fmt_relay_mode(relay_mode: &RelayMode) -> String {

@@ -1,9 +1,9 @@
-use psyche_solana_mining_pool::state::PoolMetadata;
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::mining_pool::process_lender_create;
-use psyche_solana_tooling::mining_pool::process_lender_deposit;
-use psyche_solana_tooling::mining_pool::process_pool_create;
-use psyche_solana_tooling::mining_pool::process_pool_update;
+use webtrain_solana_mining_pool::state::PoolMetadata;
+use webtrain_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use webtrain_solana_tooling::mining_pool::process_lender_create;
+use webtrain_solana_tooling::mining_pool::process_lender_deposit;
+use webtrain_solana_tooling::mining_pool::process_pool_create;
+use webtrain_solana_tooling::mining_pool::process_pool_update;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
 

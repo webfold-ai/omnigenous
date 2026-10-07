@@ -7,7 +7,7 @@ use crate::{
     traits::{Document, LogLikelihoodTask},
 };
 use anyhow::Result;
-use psyche_data_provider::{Dataset, Row, RowAccessor, Split};
+use webtrain_data_provider::{Dataset, Row, RowAccessor, Split};
 use std::{collections::HashMap, fmt::Display};
 
 pub struct CEval {

@@ -1,8 +1,8 @@
 use crate::state::prompt_texts::get_prompt_texts;
-use psyche_coordinator::MAX_TOKENS_TO_SEND;
-use psyche_core::FixedVec;
-use psyche_modeling::{CausalLM, EosToks};
-use psyche_modeling::{LogitsProcessor, Sampling, Trainer};
+use webtrain_coordinator::MAX_TOKENS_TO_SEND;
+use webtrain_core::FixedVec;
+use webtrain_modeling::{CausalLM, EosToks};
+use webtrain_modeling::{LogitsProcessor, Sampling, Trainer};
 use std::sync::{Mutex, RwLock};
 use crate::Tensor;
 use crate::Tokenizer;

@@ -7,7 +7,7 @@ use bollard::{
     models::DeviceRequest,
     secret::{ContainerSummary, HostConfig},
 };
-use psyche_core::IntegrationTestLogMarker;
+use webtrain_core::IntegrationTestLogMarker;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -83,7 +83,7 @@ pub async fn e2e_testing_setup_with_min(
 ) -> DockerTestCleanup {
     remove_old_client_containers(docker_client).await;
 
-    spawn_psyche_network_with_min(
+    spawn_webtrain_network_with_min(
         init_num_clients,
         min_clients,
         owner_keypair_path,
@@ -283,12 +283,12 @@ pub async fn spawn_new_client_with_monitoring(
 }
 
 // Updated spawn function
-pub fn spawn_psyche_network(init_num_clients: usize) -> Result<(), DockerWatcherError> {
-    spawn_psyche_network_with_min(init_num_clients, init_num_clients, None, None)
+pub fn spawn_webtrain_network(init_num_clients: usize) -> Result<(), DockerWatcherError> {
+    spawn_webtrain_network_with_min(init_num_clients, init_num_clients, None, None)
 }
 
 /// Spawn the psyche network with explicit min_clients and optional owner keypair.
-pub fn spawn_psyche_network_with_min(
+pub fn spawn_webtrain_network_with_min(
     init_num_clients: usize,
     min_clients: usize,
     owner_keypair_path: Option<&Path>,

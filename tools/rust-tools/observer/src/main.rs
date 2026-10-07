@@ -7,8 +7,8 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process;
 
-use psyche_event_sourcing::timeline::{ClusterTimeline, LoadProgress};
-use psyche_tui::{LogOutput, logging};
+use webtrain_event_sourcing::timeline::{ClusterTimeline, LoadProgress};
+use webtrain_tui::{LogOutput, logging};
 
 use crate::utils::fmt_bytes;
 

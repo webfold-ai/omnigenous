@@ -4,24 +4,24 @@ set -o errexit
 set -euo pipefail
 
 # Sanity checks
-if [[ "${PSYCHE_MAIN_HOST:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_MAIN_HOST env variable was not set."
+if [[ "${WEBTRAIN_MAIN_HOST:-}" == "" ]]; then
+    echo -e "\n[!] The WEBTRAIN_MAIN_HOST env variable was not set."
     exit 1
 fi
 
-if [[ "${PSYCHE_WORLD_SIZE:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_WORLD_SIZE env variable was not set."
+if [[ "${WEBTRAIN_WORLD_SIZE:-}" == "" ]]; then
+    echo -e "\n[!] The WEBTRAIN_WORLD_SIZE env variable was not set."
     exit 1
 fi
 
-if [[ "${PSYCHE_START_RANK:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_START_RANK env variable was not set."
+if [[ "${WEBTRAIN_START_RANK:-}" == "" ]]; then
+    echo -e "\n[!] The WEBTRAIN_START_RANK env variable was not set."
     exit 1
 fi
 
-if [[ "${PSYCHE_START_DEVICE:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_START_DEVICE env variable was not set, defaulting to device 0"
-    PSYCHE_START_DEVICE=0
+if [[ "${WEBTRAIN_START_DEVICE:-}" == "" ]]; then
+    echo -e "\n[!] The WEBTRAIN_START_DEVICE env variable was not set, defaulting to device 0"
+    WEBTRAIN_START_DEVICE=0
 fi
 
 if [[ "${HF_MODEL_REPO:-}" == "" ]]; then
@@ -29,14 +29,14 @@ if [[ "${HF_MODEL_REPO:-}" == "" ]]; then
     exit 1
 fi
 
-IMPL=${PSYCHE_IMPL:-python}
+IMPL=${WEBTRAIN_IMPL:-python}
 
 echo "
 Multi-Node Psyche Sidecar
 =========================
-Main Host:      $PSYCHE_MAIN_HOST
-World Size:     $PSYCHE_WORLD_SIZE
-Starting rank:  $PSYCHE_START_RANK
+Main Host:      $WEBTRAIN_MAIN_HOST
+World Size:     $WEBTRAIN_WORLD_SIZE
+Starting rank:  $WEBTRAIN_START_RANK
 Implementation: $IMPL
 "
 
@@ -69,10 +69,10 @@ while true; do
     start_time=$SECONDS
 
     /bin/psyche-sidecar $IMPL \
-        --main-host ${PSYCHE_MAIN_HOST} \
-        --world-size ${PSYCHE_WORLD_SIZE} \
-        --start-device ${PSYCHE_START_DEVICE} \
-        --start-rank ${PSYCHE_START_RANK} &
+        --main-host ${WEBTRAIN_MAIN_HOST} \
+        --world-size ${WEBTRAIN_WORLD_SIZE} \
+        --start-device ${WEBTRAIN_START_DEVICE} \
+        --start-rank ${WEBTRAIN_START_RANK} &
 
     PID=$!
     wait "$PID" || true

@@ -1,5 +1,5 @@
 [package]
-name = "psyche-core"
+name = "webtrain-core"
 version.workspace = true
 edition = "2021"
 

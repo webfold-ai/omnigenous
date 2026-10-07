@@ -7,7 +7,7 @@ use anchor_client::{
 };
 use anyhow::{Context, Result, bail};
 use bedrock::cli::Args as CliArgsParsed;
-use psyche_solana_rpc::SolanaBackend;
+use webtrain_solana_rpc::SolanaBackend;
 use run_manager::cli_support::{FromArgs, parse_optional, value_or_env_or};
 use run_manager::commands::{self, Command};
 use run_manager::docker::manager::{Entrypoint, RunManager};

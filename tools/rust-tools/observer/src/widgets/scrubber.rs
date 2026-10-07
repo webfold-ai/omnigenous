@@ -1,4 +1,4 @@
-use psyche_event_sourcing::timeline::ClusterTimeline;
+use webtrain_event_sourcing::timeline::ClusterTimeline;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,

@@ -1,28 +1,28 @@
 use anchor_lang::InstructionData;
 use anchor_lang::ToAccountMetas;
 use anyhow::Result;
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::CoordinatorProgress;
-use psyche_coordinator::model::Model;
-use psyche_core::NodeIdentity;
-use psyche_solana_coordinator::RunMetadata;
-use psyche_solana_coordinator::accounts::FreeCoordinatorAccounts;
-use psyche_solana_coordinator::accounts::InitCoordinatorAccounts;
-use psyche_solana_coordinator::accounts::JoinRunAccounts;
-use psyche_solana_coordinator::accounts::OwnerCoordinatorAccounts;
-use psyche_solana_coordinator::accounts::PermissionlessCoordinatorAccounts;
-use psyche_solana_coordinator::find_coordinator_instance;
-use psyche_solana_coordinator::instruction::FreeCoordinator;
-use psyche_solana_coordinator::instruction::InitCoordinator;
-use psyche_solana_coordinator::instruction::JoinRun;
-use psyche_solana_coordinator::instruction::SetFutureEpochRates;
-use psyche_solana_coordinator::instruction::SetPaused;
-use psyche_solana_coordinator::instruction::Tick;
-use psyche_solana_coordinator::instruction::Update;
-use psyche_solana_coordinator::instruction::Witness;
-use psyche_solana_coordinator::logic::FreeCoordinatorParams;
-use psyche_solana_coordinator::logic::InitCoordinatorParams;
-use psyche_solana_coordinator::logic::JoinRunParams;
+use webtrain_coordinator::CoordinatorConfig;
+use webtrain_coordinator::CoordinatorProgress;
+use webtrain_coordinator::model::Model;
+use webtrain_core::NodeIdentity;
+use webtrain_solana_coordinator::RunMetadata;
+use webtrain_solana_coordinator::accounts::FreeCoordinatorAccounts;
+use webtrain_solana_coordinator::accounts::InitCoordinatorAccounts;
+use webtrain_solana_coordinator::accounts::JoinRunAccounts;
+use webtrain_solana_coordinator::accounts::OwnerCoordinatorAccounts;
+use webtrain_solana_coordinator::accounts::PermissionlessCoordinatorAccounts;
+use webtrain_solana_coordinator::find_coordinator_instance;
+use webtrain_solana_coordinator::instruction::FreeCoordinator;
+use webtrain_solana_coordinator::instruction::InitCoordinator;
+use webtrain_solana_coordinator::instruction::JoinRun;
+use webtrain_solana_coordinator::instruction::SetFutureEpochRates;
+use webtrain_solana_coordinator::instruction::SetPaused;
+use webtrain_solana_coordinator::instruction::Tick;
+use webtrain_solana_coordinator::instruction::Update;
+use webtrain_solana_coordinator::instruction::Witness;
+use webtrain_solana_coordinator::logic::FreeCoordinatorParams;
+use webtrain_solana_coordinator::logic::InitCoordinatorParams;
+use webtrain_solana_coordinator::logic::JoinRunParams;
 use solana_sdk::instruction::Instruction;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
@@ -46,7 +46,7 @@ pub async fn process_coordinator_init(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: InitCoordinator { params }.data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint.process_instruction(payer, instruction).await?;
     Ok(coordinator_instance)
@@ -72,7 +72,7 @@ pub async fn process_coordinator_free(
             params: FreeCoordinatorParams {},
         }
         .data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[authority])
@@ -106,7 +106,7 @@ pub async fn process_update(
             progress,
         }
         .data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[authority])
@@ -135,7 +135,7 @@ pub async fn process_coordinator_join_run(
             params: JoinRunParams { client_id },
         }
         .data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[user])
@@ -159,7 +159,7 @@ pub async fn process_coordinator_set_paused(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: SetPaused { paused }.data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[authority])
@@ -188,7 +188,7 @@ pub async fn process_coordiantor_set_future_epoch_rates(
             epoch_slashing_rate_per_client,
         }
         .data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[authority])
@@ -211,7 +211,7 @@ pub async fn process_coordinator_tick(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: Tick {}.data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[user])
@@ -235,7 +235,7 @@ pub async fn process_coordinator_witness(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: witness.data(),
-        program_id: psyche_solana_coordinator::ID,
+        program_id: webtrain_solana_coordinator::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[user])
