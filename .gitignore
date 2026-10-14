@@ -66,3 +66,10 @@ book
 ### Website ###
 website/frontend/public/tokenizers/*.json
 website/frontend/public/prompts/index.json
+# Agent scratch - never commit
+.harness/
+.box/
+.cache/
+__pycache__/
+*.pyc
+*.log
