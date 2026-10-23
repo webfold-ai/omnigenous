@@ -1,2 +1,5 @@
 target/
 /results/
+# Not committed: hashtrinity resolves through the apeiron branch (see README, Building), so the lock is
+# generated where that source is available. Commit it from there.
+Cargo.lock
