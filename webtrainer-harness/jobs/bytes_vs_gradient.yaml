@@ -1,0 +1,26 @@
+# Measurement 2: CountLM versus a small gradient byte model at one data size (8M bytes), 1 seed.
+# Copy the file and change the sizes for the other two points (0.5M and 18M). The quoted baseline times were
+# 22 s at 100k bytes, 1704 s at 8M and 3785 s at 18M (hardware not stated). Both arms must use the same file and
+# the same split, and the gradient arm should print its parameter count in its metrics so a ratio can say what it
+# compared against.
+name: bytes-vs-gradient-8m
+description: matched-quality dollars, CountLM versus a small gradient byte model, 8M bytes
+budget_usd: 15
+quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+arms:
+  - name: gradient-bytes
+    kind: gradient
+    provider: ssh
+    host: root@GPU_HOST
+    cloud: runpod
+    hardware: {profile: cuda, gpu: H100, count: 1}
+    est_seconds: 1704
+    seeds: [0]
+    timeout_s: 3600
+    command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${C4_TXT}"]
+  - name: countlm
+    kind: fold
+    hardware: {profile: cpu, vcpus: 8}
+    est_seconds: 65
+    seeds: [0]
+    command: ["${COUNTLM_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${C4_TXT}", --order, "8"]

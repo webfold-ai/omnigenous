@@ -1,0 +1,26 @@
+# Standalone crate, with its own empty workspace, so building it needs neither the root workspace's lock nor
+# solana, libtorch or iroh. One dependency, hashtrinity: Table for every map, the YAML and JSON surfaces for
+# the job spec and records, and its sha256 and hmac. Nothing from std::collections, no serde, no clap.
+[workspace]
+
+[package]
+name = "webtrain-harness"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+description = "Prices a training run before it starts, meters it after, and compares fold and gradient arms at matched quality"
+
+[lib]
+name = "webtrain_harness"
+path = "src/lib.rs"
+
+[[bin]]
+name = "webtrain-harness"
+path = "src/main.rs"
+
+[dependencies]
+# hex and base64 are needed by hashtrinity's crypto module whatever else is off (caretaker enables the same pair).
+# hashtrinity's own manifest pulls apeiron from github.com/Ptyktos/apeiron, which is now served from the `apeiron`
+# branch of Ptyktos/hashtrinity: resolve it the way memoryfold's flake does (docs: README, "Building").
+hashtrinity = { git = "https://github.com/Ptyktos/hashtrinity", rev = "21ca871bf6b7b0d180746ea96d3cf28578c1756c", default-features = false, features = ["syntax", "hex", "base64"] }
