@@ -15,15 +15,33 @@ state a law, prove it in Lean, test the Rust against the model on generated data
     the case where a remove that arrives before its store leaves a ghost block.
 * `tests/kv_identity_laws.rs`: the same laws checked against the real xxh3 chain on generated sequences.
 
-Not proved: any bound on collision probability (a birthday argument over xxh3 output, separate from the chain), that the
-router's concurrent structures implement the model, and the event-order behaviour of the upstream indexer itself, which
-has not been read to the point of saying whether it uses presence or counts. The next step below is to read it.
+Not proved: any bound on collision probability (a birthday argument over xxh3 output, separate from the chain), and that
+the router's concurrent structures implement the model.
+
+## What upstream's indexer actually does (read 2026-10-23, commit in UPSTREAM.md)
+
+Read from `lib/kv-router/src/indexer`; nothing was run.
+
+* **Presence semantics.** Each tree node keeps its owners in a hash set of workers (`WorkerSet` over `FxHashSet`, plus an XOR
+  fingerprint). Insert and remove are idempotent, and the README says duplicate events produce no notifications.
+* **A remove for an unknown block is dropped.** `apply_removed` logs "Block not found during remove; skipping" and moves on.
+  A remove that arrives before its store is therefore lost, and the later store marks the block present: the ghost case that
+  `presence_events_not_commutative` shows for presence flags.
+* **Upstream avoids that by ordering, not by commutativity.** The local indexer requires consecutive event ids per worker
+  (`event_id != last_event_id + 1` is treated as a gap) and recovers by dump plus buffered replay. So the model proved here
+  is not a bug report: presence semantics are safe under ordered delivery with gap recovery, which upstream implements. What
+  the count model buys is removing that requirement.
+* **Removal is prefix-closed.** Removing the block at position `p` truncates a worker's coverage to `p` (`new_cutoff = pos`),
+  because a prefix cache needs every earlier block. The Lean model is per-hash and does not capture this cutoff. A
+  cutoff-based model is the next proof.
+* **An open correctness note in upstream's own code.** A `TODO(CORRECTNESS)` in `remove.rs` says a mid-edge removal can leave
+  stale descendants that are later reused as store parents or reactivated. Any fork of this path must fix or carry it.
 
 ## Tier 1b: the router and the simulator
 
 | Item | Upstream | Mode | Notes |
 |---|---|---|---|
-| Indexer event semantics | `lib/kv-router/src/indexer` (21k lines) | read first, then decide | Check whether store/remove are presence or counts. If presence, replace with the count model proved here, with event ids for idempotence. |
+| Indexer event semantics | `lib/kv-router/src/indexer` (21k lines) | read (see above), model the cutoff semantics, then decide | Presence semantics with ordered delivery and gap recovery. Prove the cutoff model; consider counts only if ordered delivery is not available (for example cross-site). |
 | Scoring and selection | `lib/kv-router/src/scheduling` (18.5k) | fork the pure cost function | Strip tokio and zmq; keep the cost model. |
 | Sequence tracking | `lib/kv-router/src/sequences` (9.8k) | fork after the indexer | |
 | Mocker (simulated engines) | `lib/mocker` (34k) | fork | Lets schedulers and cost models be tested with no GPUs. Depends on `aisimulate-core`, published separately: audit it before lifting. |
@@ -48,7 +66,7 @@ derive-builder and derive-getters crates. Each removal gets the existing tests a
 
 ## Order of work
 
-1. Read the upstream indexer; write the Lean model of its real event semantics; fix the gap if it is presence-based.
+1. Write the Lean model of the indexer's cutoff semantics (prefix-closed removal, ordered events with gap detection) and prove that replay after a gap converges to the same state.
 2. Fork the pure scoring function and the mocker; wire the mocker into the cost harness as a simulated engine.
 3. Quorum state machine with proofs.
 4. Provider adapters (ssh, Prime Intellect) behind the control plane.
