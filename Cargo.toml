@@ -11,3 +11,4 @@ rayon = "1.12"
 libc = "0.2"
 
 [workspace]
+exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing"]
