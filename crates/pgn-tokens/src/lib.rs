@@ -635,9 +635,23 @@ impl std::fmt::Debug for PositionalSequenceHash {
 /// position grows, but radix backward-traversal always matches on
 /// `(position, parent_fragment)`, and the probability of a shared parent at high
 /// positions decreases faster than the fragment-collision bound rises.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
 #[serde(transparent)]
 pub struct PositionalLineageHash(#[serde(with = "serde_bytes_u128")] u128);
+
+// Fork change (see crates/UPSTREAM.md): upstream derives `Deserialize`, which accepts any 16 bytes. Mode 3
+// (top two bits `11`) has no layout, so `position()` and friends would hit `unreachable!`. Reject it here.
+impl<'de> serde::Deserialize<'de> for PositionalLineageHash {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let v = serde_bytes_u128::deserialize(deserializer)?;
+        if (v >> 126) == 3 {
+            return Err(serde::de::Error::custom(
+                "invalid PositionalLineageHash: mode 3 is not defined (mode must be 0, 1, or 2)",
+            ));
+        }
+        Ok(Self(v))
+    }
+}
 
 impl PositionalLineageHash {
     /// Creates a new PositionalLineageHash from components.
@@ -1034,6 +1048,7 @@ impl PartialTokenBlock {
     ///
     /// A new [`Tokens`] object containing any tokens that did not fit,
     /// if all tokens were added, the returned object will be empty.
+    #[cfg(test)]
     pub(crate) fn push_tokens(&mut self, tokens: Tokens) -> Tokens {
         let remaining_space = self.remaining();
 
@@ -1380,26 +1395,23 @@ impl TokenBlockSequence {
     /// * `Err(TokenBlockError)` - If an internal error occurs during commit.
     pub fn extend(&mut self, tokens: Tokens) -> Result<Option<Range<usize>>, TokenBlockError> {
         let start_block_index = self.blocks.len();
-        let mut tokens_to_append = tokens;
+        // Fork change (see crates/UPSTREAM.md): walk a slice instead of handing the leftover back as a fresh
+        // `Vec` per block, which copied the whole suffix once per block (quadratic in the batch size).
+        let mut rest: &[Token] = &tokens.0;
 
-        while !tokens_to_append.is_empty() {
-            let remaining_in_current = self.current_block.remaining();
-
-            if remaining_in_current == 0 {
+        while !rest.is_empty() {
+            if self.current_block.remaining() == 0 {
                 // Current block is full, commit it first.
                 let new_block = self.commit_current()?;
                 self.blocks.push(new_block);
-                // Continue loop to add tokens to the *new* current_block.
             }
 
-            // Push as many tokens as possible into the current (potentially new) block.
-            let available_tokens = tokens_to_append;
-            tokens_to_append = self.current_block.push_tokens(available_tokens);
+            let take = rest.len().min(self.current_block.remaining());
+            self.current_block.tokens.0.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
 
-            // Check if the current block *became* full after pushing tokens.
+            // If the block became full, commit it now so the next iteration starts with a fresh block.
             if self.current_block.remaining() == 0 {
-                // If it became full AND there are still more tokens to append,
-                // commit it now so the next loop iteration starts with a fresh block.
                 let new_block = self.commit_current()?;
                 self.blocks.push(new_block);
             }
@@ -1949,6 +1961,22 @@ impl TokenBlockSequence {
         self.extend(placeholders)
     }
 
+    /// Like [`Self::push_mm_run`] but stores the caller's token ids at the placeholder slots, so the stored
+    /// token stream matches what [`Self::new_with_mm`] keeps. Hashes are identical either way.
+    fn push_mm_run_with_tokens(
+        &mut self,
+        mm_hash: u64,
+        slots: &[Token],
+    ) -> Result<Option<Range<usize>>, TokenBlockError> {
+        let offset = self.total_tokens();
+        self.mm_runs.push(TokenBlockMmInfo {
+            mm_hash,
+            offset,
+            length: slots.len(),
+        });
+        self.extend(Tokens::from(slots.to_vec()))
+    }
+
     /// Batch-validated extension: appends `tokens` (with embedded multimodal runs in `mm_info`)
     /// to the sequence in a single validated step.
     ///
@@ -1971,7 +1999,7 @@ impl TokenBlockSequence {
                 let real = Tokens::from(tokens[cursor..run.offset].to_vec());
                 self.extend(real)?;
             }
-            self.push_mm_run(run.mm_hash, run.length)?;
+            self.push_mm_run_with_tokens(run.mm_hash, &tokens[run.offset..run.offset + run.length])?;
             cursor = run.offset + run.length;
         }
         if cursor < tokens.len() {

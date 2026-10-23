@@ -20,8 +20,23 @@ Every copied source file keeps its SPDX header.
    builds and tests without peregrine-ng's private git dependencies. Dependency set otherwise identical.
 3. Added, not from upstream: `pgn-tokens/proof/KvIdentity.lean` (Lean proofs about the hash chain and the router's
    overlap score) and `pgn-tokens/tests/kv_identity_laws.rs` (differential tests tying those proofs to the Rust code).
+4. Behaviour changes in `pgn-tokens/src/lib.rs`, each found by review of the first fork PR and covered by
+   `pgn-tokens/tests/fork_fixes.rs`:
+   - `PositionalLineageHash` deserialization rejects mode 3 (upstream accepted any 16 bytes, after which `position()`
+     and formatting hit `unreachable!`). The wire format of valid values is unchanged.
+   - `TokenBlockSequence::extend` walks a slice instead of returning the leftover tokens as a new `Vec` per block
+     (quadratic in batch size). Output is identical; `PartialTokenBlock::push_tokens` is now test-only.
+   - `extend_with_mm` stores the caller's token ids at placeholder slots, as `new_with_mm` does, instead of zeros.
+     Hashes are unchanged; stored token streams now agree between the two constructors. `push_mm_run` still writes
+     zero sentinels, since it has no ids to store.
 
-Upstream's own tests pass unchanged in the fork: 57 in `pgn-tokens`, 20 in `pgn-kv-hashing` (17 integration, 3 serde).
+Known limitation, left as upstream (changing it would change every block hash): the block size is in neither the salt
+nor the PLH, and the 4-byte text encoding and 13-byte multimodal encoding can produce identical buffers across block
+sizes (a 13-token text block `[1, 0, ...]` and a 4-slot multimodal block `[0, 0, 0, 0]` with one placeholder at
+offset 0, `mm_hash` 0). An index that mixes block sizes must put the block size in the salt; the test
+`text_and_mm_blocks_collide_across_block_sizes_unless_salted` shows both the collision and the salted fix.
+
+Upstream's own tests pass unchanged in the fork: 57 in `pgn-tokens` (plus 4 fork regression tests and 4 identity-law tests), 20 in `pgn-kv-hashing` (17 integration, 3 serde).
 
 ## Where the fork goes next
 
