@@ -5,6 +5,7 @@
 //!                              [--max-price-age-days N]
 //!   webtrain-harness report    JOB.yaml --out DIR
 //!   webtrain-harness calibrate DIR [--min-n N]
+//!   webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
 //!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
 //!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
 //!
@@ -17,8 +18,9 @@ use std::time::SystemTime;
 use webtrain_harness::calibrate;
 use webtrain_harness::costmodel::{self, safety_milli, GuardPolicy, SAFETY_FACTOR};
 use webtrain_harness::hash::{hex, sha256};
+use webtrain_harness::mlflow;
 use webtrain_harness::pricing::{today_utc, PriceBook};
-use webtrain_harness::record::{self, operation_id, rfc3339_micros, Prediction, RunRecord};
+use webtrain_harness::record::{self, operation_id, rfc3339_micros, GitRef, Prediction, RunRecord};
 use webtrain_harness::saga::{self, Destination};
 use webtrain_harness::spec::{load_job, Job};
 use webtrain_harness::term::{canonical, TermExt};
@@ -175,6 +177,9 @@ fn execute(
 ) -> Res<(RunRecord, String)> {
     let arm = job.arms.iter().find(|x| x.name == arm_name).ok_or("unknown arm")?;
     let (git_sha, git_dirty) = record::git_info(cwd);
+    let expanded = runner::expand(&arm.command, seed, &|k| std::env::var(k).ok());
+    // Captured before the run, so an input digest is of the file the run was given.
+    let env = record::capture_env(&expanded);
     let op = operation_id(&job.name, &arm.name, seed, git_sha.as_deref());
     // Freeze the prediction BEFORE the arm starts: written to disk first, then embedded in the sealed record.
     let prediction = Prediction { estimate: prediction_est.clone(), frozen_at: rfc3339_micros(SystemTime::now()) };
@@ -185,14 +190,23 @@ fn execute(
     let phase = |p: cost_estimate::Phase| metered.phases.iter().find(|x| x.phase == p).map_or(0.0, |x| x.seconds);
     let log = format!("{}\n--- stderr ---\n{}", res.stdout, res.stderr);
     let mut rec = RunRecord::v2(&job.name, &arm.name, arm.kind.name(), seed);
+    for (k, v) in env {
+        rec.set_env(&k, v);
+    }
+    if let Some(h) = &job.quality.heldout {
+        for (k, v) in h.env_pairs() {
+            rec.set_env(&k, v);
+        }
+    }
     rec.provider = arm.provider.name().to_string();
     rec.cloud = arm.cloud.clone();
     rec.profile = arm.hardware.profile.name().to_string();
     rec.gpu = arm.hardware.gpu.clone();
     rec.gpu_count = i64::from(arm.hardware.count);
     rec.command = res.argv.clone();
-    rec.git_sha = git_sha;
-    rec.git_dirty = git_dirty;
+    if git_sha.is_some() || git_dirty.is_some() {
+        rec.git = vec![GitRef { repo: ".".into(), sha: git_sha, dirty: git_dirty }];
+    }
     rec.started_at = started_at;
     rec.exit_code = res.exit_code;
     rec.in_container_s = res.seconds;
@@ -237,6 +251,7 @@ fn cmd_run(a: &Args) -> Res<i32> {
         );
         return Ok(3);
     }
+    check_heldout(&job)?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     for arm in &sub.arms {
         let planned = est.arms.iter().find(|e| e.arm == arm.name).ok_or("arm lost between plan and run")?;
@@ -289,6 +304,43 @@ fn cmd_calibrate(a: &Args) -> Res<i32> {
     Ok(0)
 }
 
+/// Refuses a run whose held-out file is present here but is not the file the job named. A file that is not on this
+/// machine (an arm on a remote host reads it there) cannot be checked here, and the harness says so.
+fn check_heldout(job: &Job) -> Res<()> {
+    let Some(h) = &job.quality.heldout else { return Ok(()) };
+    match std::fs::read(&h.file) {
+        Ok(bytes) => {
+            let got = hex(&sha256(&bytes));
+            if got != h.sha256 {
+                return Err(format!("heldout.file {}: sha256 is {got}, the job says {}", h.file, h.sha256));
+            }
+            if (bytes.len() as u64) < h.bytes_from_end {
+                return Err(format!("heldout.file {}: has {} bytes, fewer than bytes_from_end {}", h.file, bytes.len(), h.bytes_from_end));
+            }
+            Ok(())
+        }
+        Err(_) => {
+            eprintln!("note: heldout.file {} is not readable here; its sha256 is recorded but not checked on this machine", h.file);
+            Ok(())
+        }
+    }
+}
+
+fn cmd_export_mlflow(a: &Args) -> Res<i32> {
+    let out = Path::new(a.need("out")?);
+    let token = match a.one("token-env") {
+        Some(var) => {
+            Some(std::env::var(var).ok().filter(|v| !v.is_empty()).ok_or(format!("--token-env {var}: the variable is unset or empty"))?)
+        }
+        None => None,
+    };
+    let client = mlflow::Client::new(a.need("tracking-uri")?, token)?;
+    let exp = a.one("experiment").unwrap_or(mlflow::DEFAULT_EXPERIMENT);
+    let sum = mlflow::export_dir(&client, out, exp, |l| println!("{l}"))?;
+    println!("{} exported, {} already there", sum.exported.len(), sum.skipped.len());
+    Ok(0)
+}
+
 fn cmd_envelope(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
     let now = rfc3339_micros(SystemTime::now());
@@ -303,9 +355,9 @@ fn cmd_envelope(a: &Args) -> Res<i32> {
 }
 
 fn real_main(raw: Vec<String>) -> Res<i32> {
-    let (cmd, rest) = raw
-        .split_first()
-        .ok_or("usage: webtrain-harness plan|run|report|calibrate|envelope JOB.yaml|DIR [flags]; see the doc comment in src/main.rs")?;
+    let (cmd, rest) = raw.split_first().ok_or(
+        "usage: webtrain-harness plan|run|report|calibrate|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
+    )?;
     let a = Args::parse(rest, &["yes", "allow-unverified", "explain"])?;
     match cmd.as_str() {
         "plan" => cmd_plan(&a),
@@ -313,6 +365,7 @@ fn real_main(raw: Vec<String>) -> Res<i32> {
         "report" => cmd_report(&a),
         "calibrate" => cmd_calibrate(&a),
         "envelope" => cmd_envelope(&a),
+        "export-mlflow" => cmd_export_mlflow(&a),
         other => Err(format!("unknown command '{other}'")),
     }
 }

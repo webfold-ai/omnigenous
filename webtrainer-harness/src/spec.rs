@@ -7,6 +7,8 @@
 //! name: adapter-vs-lora
 //! budget_usd: 15
 //! quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+//! # optional: the held-out contract all arms score on (recorded into each run; compare refuses mismatches)
+//! #   heldout: {file: data/enwik8, bytes_from_end: 5000000, sha256: "<64 hex digits of the whole file>"}
 //! arms:
 //!   - name: lora-r16
 //!     kind: gradient
@@ -205,6 +207,28 @@ pub struct Quality {
     pub metric: String,
     pub direction: Direction,
     pub tolerance: f64,
+    /// The held-out text every arm must score on. Recorded into each run's env; `compare` refuses a ratio between arms
+    /// whose recorded contracts differ.
+    pub heldout: Option<Heldout>,
+}
+
+/// The held-out contract: which file, how many bytes from its end, and the sha256 of the whole file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heldout {
+    pub file: String,
+    pub bytes_from_end: u64,
+    pub sha256: String,
+}
+
+impl Heldout {
+    /// The `(key, value)` pairs written into a record's env, so two records can be checked for the same contract.
+    pub fn env_pairs(&self) -> Vec<(String, String)> {
+        vec![
+            ("heldout.file".into(), self.file.clone()),
+            ("heldout.bytes_from_end".into(), self.bytes_from_end.to_string()),
+            ("heldout.sha256".into(), self.sha256.clone()),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,6 +276,19 @@ fn nonneg(t: &T, where_: &str) -> Res<f64> {
 
 fn text(t: &T, where_: &str) -> Res<String> {
     t.as_str().map(str::to_string).ok_or_else(|| format!("{where_}: expected a string"))
+}
+
+fn heldout(t: &T) -> Res<Heldout> {
+    only(t, &["file", "bytes_from_end", "sha256"], "heldout")?;
+    let file = text(need(t, "file", "heldout")?, "heldout.file")?;
+    let n = need(t, "bytes_from_end", "heldout")?.as_num_text().and_then(|x| x.parse::<u64>().ok()).filter(|n| *n > 0);
+    let n = n.ok_or("heldout.bytes_from_end: expected a whole number > 0")?;
+    let h = need(t, "sha256", "heldout")?;
+    let sha = h.as_str().or_else(|| h.as_num_text()).unwrap_or("").to_ascii_lowercase();
+    if sha.len() != 64 || !sha.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("heldout.sha256: expected 64 hex digits (the sha256 of the whole file)".into());
+    }
+    Ok(Heldout { file, bytes_from_end: n, sha256: sha })
 }
 
 fn hardware(t: &T, where_: &str) -> Res<Hardware> {
@@ -638,9 +675,9 @@ fn budget(t: &T) -> Res<Money> {
 
 pub fn parse_job(src: &str) -> Res<Job> {
     let t = parse_yaml_text(src)?;
-    only(&t, &["name", "description", "budget_usd", "budget", "quality", "arms"], "job")?;
+    only(&t, &["name", "description", "budget_usd", "budget", "quality", "heldout", "arms"], "job")?;
     let q = need(&t, "quality", "job")?;
-    only(q, &["metric", "direction", "tolerance"], "quality")?;
+    only(q, &["metric", "direction", "tolerance", "heldout"], "quality")?;
     let direction = match need(q, "direction", "quality")?.as_str() {
         Some("lower") => Direction::Lower,
         Some("higher") => Direction::Higher,
@@ -652,6 +689,11 @@ pub fn parse_job(src: &str) -> Res<Job> {
         tolerance: match q.get("tolerance") {
             Some(x) => nonneg(x, "quality.tolerance")?,
             None => 0.0,
+        },
+        heldout: match (q.get("heldout"), t.get("heldout")) {
+            (Some(_), Some(_)) => return Err("heldout: given both under quality and at the top level; give it once".into()),
+            (Some(h), None) | (None, Some(h)) => Some(heldout(h)?),
+            (None, None) => None,
         },
     };
     let arms_t = need(&t, "arms", "job")?.as_arr().filter(|a| !a.is_empty()).ok_or("arms: expected a non-empty list")?;
@@ -886,5 +928,37 @@ arms:
         ] {
             assert!(parse_job(&bad).is_err(), "{bad}");
         }
+    }
+
+    const HELDOUT: &str =
+        "{file: data/enwik8, bytes_from_end: 5000000, sha256: \"2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8\"}";
+
+    fn with_heldout(placement: &str) -> String {
+        let job = "name: j\nbudget_usd: 1\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: fold\n    provider: local\n    cloud: local\n    hardware: {profile: cpu}\n    est_seconds: 1\n    command: [x]\n";
+        match placement {
+            "quality" => job.replace("direction: lower}", &format!("direction: lower, heldout: {HELDOUT}}}")),
+            _ => format!("{job}heldout: {HELDOUT}\n"),
+        }
+    }
+
+    #[test]
+    fn the_heldout_contract_is_optional_strict_and_accepted_under_quality_or_at_the_top() {
+        assert_eq!(parse_job(&with_heldout("none")).unwrap().quality.heldout.unwrap().bytes_from_end, 5_000_000);
+        let h = parse_job(&with_heldout("quality")).unwrap().quality.heldout.unwrap();
+        assert_eq!((h.file.as_str(), h.bytes_from_end), ("data/enwik8", 5_000_000));
+        assert_eq!(h.env_pairs()[1], ("heldout.bytes_from_end".to_string(), "5000000".to_string()));
+        let plain = with_heldout("none").replace(&format!("heldout: {HELDOUT}\n"), "");
+        assert!(parse_job(&plain).unwrap().quality.heldout.is_none());
+        for bad in [
+            with_heldout("quality").replace("bytes_from_end: 5000000", "bytes_from_end: 0"),
+            with_heldout("quality").replace("bytes_from_end: 5000000", "bytes_from_end: 1.5"),
+            with_heldout("quality").replace("sha256: \"2b49", "sha256: \"zz49"),
+            with_heldout("quality").replace(", sha256", ", sha: 1, sha256"),
+            with_heldout("quality").replace("file: data/enwik8, ", ""),
+        ] {
+            assert!(parse_job(&bad).is_err(), "{bad}");
+        }
+        let both = format!("{}heldout: {HELDOUT}\n", with_heldout("quality"));
+        assert!(parse_job(&both).unwrap_err().contains("given both"));
     }
 }

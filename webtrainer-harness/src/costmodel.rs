@@ -412,6 +412,9 @@ pub struct Cmp {
     pub quality_gap: f64,
     pub usd_ratio: Option<f64>,
     pub time_ratio: Option<f64>,
+    /// Set when the two arms recorded different held-out contracts: the quality figures are on different text, so no
+    /// match is claimed and no ratio is printed. The string says why.
+    pub refused: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -462,6 +465,24 @@ pub fn summarize(job: &Job, records: &[RunRecord]) -> Vec<ArmSummary> {
         .collect()
 }
 
+/// The held-out contract the successful runs of one arm recorded in their env, as one string; `Ok(None)` when none of them
+/// recorded one, `Err` when the arm's own runs disagree.
+fn arm_heldout(records: &[RunRecord], arm: &str) -> Result<Option<String>, String> {
+    let mut seen: Vec<Option<String>> = Vec::new();
+    for r in records.iter().filter(|r| r.arm == arm && r.exit_code == 0) {
+        let parts: Vec<&str> = ["heldout.file", "heldout.bytes_from_end", "heldout.sha256"].iter().filter_map(|k| r.env_get(k)).collect();
+        let c = (parts.len() == 3).then(|| format!("{} last {} bytes sha256 {}", parts[0], parts[1], parts[2]));
+        if !seen.contains(&c) {
+            seen.push(c);
+        }
+    }
+    match seen.len() {
+        0 => Ok(None),
+        1 => Ok(seen.remove(0)),
+        _ => Err(format!("arm '{arm}' recorded different held-out contracts across its own runs")),
+    }
+}
+
 fn better(a: f64, b: f64, d: Direction) -> bool {
     match d {
         Direction::Lower => a < b,
@@ -484,11 +505,23 @@ pub fn compare(job: &Job, records: &[RunRecord]) -> Comparison {
     if let Some(b) = best {
         for a in arms.iter().filter(|a| a.kind == Kind::Fold) {
             let (Some(fq), Some(bq)) = (a.quality_mean, b.quality_mean) else { continue };
-            let gap = fq - bq;
-            let matched = match d {
-                Direction::Lower => gap <= job.quality.tolerance,
-                Direction::Higher => -gap <= job.quality.tolerance,
+            let refused = match (arm_heldout(records, &a.name), arm_heldout(records, &b.name)) {
+                (Err(e), _) | (_, Err(e)) => Some(e),
+                (Ok(x), Ok(y)) if x != y => Some(format!(
+                    "arms scored different held-out text: '{}' recorded {}, '{}' recorded {}",
+                    a.name,
+                    x.as_deref().unwrap_or("no held-out contract"),
+                    b.name,
+                    y.as_deref().unwrap_or("no held-out contract")
+                )),
+                _ => None,
             };
+            let gap = fq - bq;
+            let matched = refused.is_none()
+                && match d {
+                    Direction::Lower => gap <= job.quality.tolerance,
+                    Direction::Higher => -gap <= job.quality.tolerance,
+                };
             let ratio = |num: Option<f64>, den: Option<f64>| match (matched, num, den) {
                 (true, Some(n), Some(m)) if n > 0.0 && m > 0.0 => Some(n / m),
                 _ => None,
@@ -500,6 +533,7 @@ pub fn compare(job: &Job, records: &[RunRecord]) -> Comparison {
                 quality_gap: gap,
                 usd_ratio: ratio(b.usd_per_run, a.usd_per_run),
                 time_ratio: ratio(b.seconds_per_run, a.seconds_per_run),
+                refused,
             });
         }
     }
@@ -535,6 +569,10 @@ pub fn render_report(job: &Job, c: &Comparison) -> String {
         ));
     }
     for m in &c.comparisons {
+        if let Some(why) = &m.refused {
+            out.push_str(&format!("{} vs {}: REFUSED, {why}; no ratio reported\n", m.fold_arm, m.baseline_arm));
+            continue;
+        }
         if m.matched_quality {
             let dollars = m.usd_ratio.map_or("not comparable (unpriced or $0)".to_string(), |r| format!("{r:.1}x cheaper"));
             let speed = m.time_ratio.map_or("n/a".to_string(), |r| format!("{r:.1}x faster"));
@@ -670,6 +708,44 @@ arms:
         assert!(c.comparisons.is_empty());
         assert_eq!(c.arms[1].runs, 0);
         assert!(render_report(&job(), &c).contains("no fold-versus-baseline comparison yet"));
+    }
+
+    fn with_heldout(mut rs: Vec<RunRecord>, arm: &str, sha: &str) -> Vec<RunRecord> {
+        for r in rs.iter_mut().filter(|r| r.arm == arm) {
+            for (k, v) in [("heldout.file", "enwik8"), ("heldout.bytes_from_end", "5000000"), ("heldout.sha256", sha)] {
+                r.set_env(k, v);
+            }
+            *r = r.clone().seal("log");
+        }
+        rs
+    }
+
+    #[test]
+    fn a_ratio_is_refused_when_the_arms_scored_different_heldout_text() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        // Same contract on both arms: the ratio stands.
+        let same = with_heldout(with_heldout(records(2.205), "fold", &a), "grad", &a);
+        let c = compare(&job(), &same);
+        assert!(c.comparisons[0].refused.is_none() && c.comparisons[0].usd_ratio.is_some());
+        // Neither arm names one (old records): nothing to refuse.
+        assert!(compare(&job(), &records(2.205)).comparisons[0].refused.is_none());
+        // Different sha256: refused, quality "matched" numerically but no ratio and no claim of a match.
+        let diff = with_heldout(with_heldout(records(2.205), "fold", &a), "grad", &b);
+        let c = compare(&job(), &diff);
+        let m = &c.comparisons[0];
+        assert!(m.refused.as_ref().unwrap().contains("different held-out text"));
+        assert!(!m.matched_quality && m.usd_ratio.is_none() && m.time_ratio.is_none());
+        let text = render_report(&job(), &c);
+        assert!(text.contains("REFUSED") && text.contains("no ratio reported") && !text.contains("cheaper"), "{text}");
+        // One arm recorded a contract and the other did not.
+        let one = with_heldout(records(2.205), "fold", &a);
+        assert!(compare(&job(), &one).comparisons[0].refused.as_ref().unwrap().contains("no held-out contract"));
+        // An arm whose own seeds disagree.
+        let mut mixed = with_heldout(with_heldout(records(2.205), "fold", &a), "grad", &a);
+        mixed[0].set_env("heldout.sha256", b.as_str());
+        mixed[0] = mixed[0].clone().seal("log");
+        assert!(compare(&job(), &mixed).comparisons[0].refused.as_ref().unwrap().contains("across its own runs"));
     }
 
     #[test]

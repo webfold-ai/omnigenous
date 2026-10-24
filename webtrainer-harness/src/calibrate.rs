@@ -67,7 +67,7 @@ impl Metric {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pair {
     pub arm: String,
-    pub seed: i64,
+    pub seed: Option<i64>,
     pub substrate: String,
     pub hardware: String,
     pub time: Option<Obs>,
@@ -255,7 +255,7 @@ pub fn render_prediction_report(records: &[RunRecord], files: &[(String, i64, St
     let mut out = String::new();
     for r in records {
         let Some(p) = &r.prediction else {
-            out.push_str(&format!("{} seed {}: no frozen prediction (schema {})\n", r.arm, r.seed, r.schema));
+            out.push_str(&format!("{} {}: no frozen prediction (schema {})\n", r.arm, crate::record::seed_label(r.seed), r.schema));
             continue;
         };
         let digest = p.digest().unwrap_or_default();
@@ -264,15 +264,15 @@ pub fn render_prediction_report(records: &[RunRecord], files: &[(String, i64, St
         } else {
             "FROZEN AFTER THE RUN STARTED: do not trust"
         };
-        let file = if files.iter().any(|(a, s, d)| *a == r.arm && *s == r.seed && *d == digest) {
+        let file = if files.iter().any(|(a, s, d)| *a == r.arm && Some(*s) == r.seed && *d == digest) {
             "pred file matches"
         } else {
             "no matching .pred file"
         };
         out.push_str(&format!(
-            "{} seed {}: prediction {} at {} ({order}; {file}){}\n",
+            "{} {}: prediction {} at {} ({order}; {file}){}\n",
             r.arm,
-            r.seed,
+            crate::record::seed_label(r.seed),
             &digest[..12.min(digest.len())],
             p.frozen_at,
             if p.estimate.tainted() { "   SYNTHETIC inputs: " } else { "" }
