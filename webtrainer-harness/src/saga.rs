@@ -34,9 +34,9 @@ pub struct Destination<'a> {
 }
 
 pub fn job_template(job: &Job) -> T {
-    obj()
+    let t = obj()
         .with("name", s(&job.name))
-        .with("budget_usd", s(format!("{:.2}", job.budget_usd)))
+        .with("budget", obj().with("asset", s(job.budget.asset.label())).with("minor", s(job.budget.amount.minor().to_string())))
         .with(
             "quality",
             obj().with("metric", s(&job.quality.metric)).with("tolerance", s(format!("{}", job.quality.tolerance))).with(
@@ -63,9 +63,16 @@ pub fn job_template(job: &Job) -> T {
                         .with("profile", s(a.hardware.profile.name()))
                         .with("gpu", a.hardware.gpu.as_deref().map_or(T::Nb, s))
                         .with("gpu_count", i(i64::from(a.hardware.count)))
+                        .with("substrate", a.substrate.map_or(T::Nb, |x| s(x.name())))
                 })
                 .collect()),
-        )
+        );
+    // `budget_usd` stays for a USD budget, as a string with two decimals, so the signed form never depends on float printing.
+    if job.budget.asset.code() == "USD" {
+        t.with("budget_usd", s(format!("{:.2}", job.budget_units())))
+    } else {
+        t
+    }
 }
 
 pub fn to_saga_wire(job: &Job, saga_id: &str, tenant: &str, deployment_ref: &str, dest: &Destination) -> T {

@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RunResult {
     pub exit_code: i64,
     pub stdout: String,
@@ -64,9 +64,15 @@ pub fn ssh_argv(host: &str, argv: &[String], seed: i64) -> Vec<String> {
     ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host, &remote].iter().map(|s| s.to_string()).collect()
 }
 
-fn spawn_and_wait(argv: &[String], seed: i64, cwd: &Path, timeout: Duration) -> RunResult {
+pub fn spawn_and_wait(argv: &[String], seed: i64, cwd: &Path, timeout: Duration) -> RunResult {
     let started = Instant::now();
-    let fail = |code: i64, msg: String| RunResult { exit_code: code, stdout: String::new(), stderr: msg, seconds: started.elapsed().as_secs_f64(), argv: argv.to_vec() };
+    let fail = |code: i64, msg: String| RunResult {
+        exit_code: code,
+        stdout: String::new(),
+        stderr: msg,
+        seconds: started.elapsed().as_secs_f64(),
+        argv: argv.to_vec(),
+    };
     let Some(program) = argv.first() else { return fail(127, "empty command".into()) };
     let mut child = match Command::new(program)
         .args(&argv[1..])

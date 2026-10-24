@@ -1,103 +1,148 @@
 # webtrain-harness
 
-Prices a training run before it starts, meters it after, and compares a fold arm with a gradient arm at matched
-quality. One std-plus-hashtrinity Rust crate, no Python, no serde, no clap.
+Prices a training run before it starts, on any substrate; freezes that prediction; meters the run; and compares a fold arm with a
+gradient arm at matched quality. A few small Rust crates, no Python, no serde, no clap, no async runtime.
 
-It exists to measure one claim: fold training costs far less than gradient training for the same quality. The
-repo's own records have wall-clock ratios and no dollar figures, so this harness records dollars.
+It exists to measure one claim: fold training costs far less than gradient training for the same quality. The repo's own records have
+wall-clock ratios and no dollar figures, so this harness records dollars, and now also records how wrong its prediction was.
+
+The design, every formula with units, every assumption, the sources of every price and what is verified are in
+[`../docs/substrates.md`](../docs/substrates.md). This file is the manual.
 
 ## Use
 
-    webtrain-harness plan     JOB.yaml [--prices FILE] [--out DIR]
-    webtrain-harness run      JOB.yaml --out DIR [--prices FILE] [--arm NAME]... [--yes]
-    webtrain-harness report   JOB.yaml --out DIR
-    webtrain-harness envelope JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL --credentials-ref REF
+    webtrain-harness plan      JOB.yaml [--prices FILE]... [--out DIR] [--allow-unverified] [--max-price-age-days N] [--explain]
+    webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified] [--max-price-age-days N]
+    webtrain-harness report    JOB.yaml --out DIR
+    webtrain-harness calibrate DIR [--min-n N]
+    webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL --credentials-ref REF
 
-* `plan` prints the estimate per arm with its assumptions, then says whether the job is startable.
-* `run` refuses to start when the estimate times 1.5 could exceed the budget left, or when any arm is unpriced. An arm
-  on a paid cloud needs `--yes`. It stops mid-run if the recorded spend reaches the budget.
-* `report` prints dollars, seconds and quality per arm. A ratio is printed only when the fold arm's mean quality is
-  within `quality.tolerance` of the best baseline's. A cheaper run at worse quality is not the same product.
+* `plan` prints, per arm, the estimate with its band, the worst-case bound, its fidelity and whether it is SYNTHETIC; then a comparison for the
+  same job on every substrate in the price book (serverless, rental on-demand and spot, VM, owned, CPU) and on each of the arm's `candidates`,
+  ranked by expected cost with bounds. `--explain` lists every excluded row and why. Then it says whether the job is startable.
+* `run` refuses to start when the worst case could exceed the budget left, when any arm is unpriced, or when a rate is weak or stale. An arm on a
+  paid cloud needs `--yes`. For each run it writes the prediction to a `.pred` file first, then runs, then writes the record. It stops mid-run if the
+  recorded spend reaches the budget.
+* `report` prints dollars, seconds and quality per arm (a ratio only at matched quality), then each run's frozen prediction against what was
+  measured, with the signed error, for time, cost and energy where both exist.
+* `calibrate` summarises prediction error per (substrate, hardware) cell with tcofold's rule. Below the minimum it prints
+  `insufficient evidence (n=..)` and no number.
 * `envelope` renders the job as a signed saga envelope (set `PTYK_SAGA_KEY` to sign).
 
-`jobs/smoke.yaml` runs end to end with no GPU, credits or network. The three `jobs/*_vs_gradient.yaml` and
-`jobs/forecast.yaml` files are the measurements planned in the ecosystem plan (section 4j): they fit inside $15.
+`jobs/smoke.yaml` runs end to end with no GPU, credits or network. `jobs/substrates.yaml` is the multi-substrate comparison:
+
+    webtrain-harness plan jobs/substrates.yaml --prices prices/fetched-2026-10-24.yaml --prices jobs/prices.example.yaml --allow-unverified --explain
+
+The three `jobs/*_vs_gradient.yaml` and `jobs/forecast.yaml` files are the measurements planned in the ecosystem plan (section 4j).
 
 ## Job file
 
-YAML, parsed by hashtrinity's YAML surface, strict: unknown and duplicate keys are rejected. See the module doc in
-`src/spec.rs` for the full shape. An arm is an argv (never a shell string) plus where it runs and what it costs:
+YAML, parsed by hashtrinity's YAML surface, strict: unknown and duplicate keys are rejected. See the module doc in `src/spec.rs`. An arm is an
+argv (never a shell string) plus where it runs and what it costs:
 
 | key | meaning |
 |---|---|
 | `kind` | `fold`, `gradient` or `reference` (a baseline that is neither, such as a naive forecast) |
-| `provider` | `local`, or `ssh` with a `host`. `modal` is accepted and refused (below) |
-| `cloud` | who bills it: the price-book key (`local`, `modal`, `verda`, `runpod`, ...) |
-| `hardware` | `profile` is `cpu`, `vulkan`, `cuda` or `rocm`; `gpu`, `count`, `vcpus`, `spot` |
+| `provider` | `local`, or `ssh` with a `host`. `modal` is accepted and refused (below). This is how the arm is launched, not who bills it |
+| `cloud` | who bills it: the price-book provider (`local`, `modal`, `verda`, `runpod`, `digitalocean`, anything in your price file) |
+| `substrate` | which cost model prices it: `serverless`, `rental`, `vm`, `owned`, `cpu`. Optional: taken from the price book |
+| `hardware` | `profile` is `cpu`, `vulkan`, `cuda` or `rocm`; `gpu`, `count`, `vcpus`, `mem_gb`, `spot` |
 | `est_seconds` or `training` | `est_seconds`, or webtrainer-style `total_steps` and `sec_per_step`, so the run can be priced first |
+| `egress_gb` | data leaving the provider per run; without it, egress is left out and the estimate says so |
+| `preemption` | the spot assumption: `per_hour`, `restart_s`, `lost_work_s`. Without it a labelled default is used |
+| `candidates` | other places the same job could run: `name`, `substrate`, `cloud`, `hardware`, `est_seconds` or `training`. Priced in `plan`, never run |
 | `command` | argv. `{seed}` is replaced by the seed. `${VAR}` is expanded from the harness machine's environment |
 
-An arm prints exactly one final line, `PTYK_METRICS {"bits_per_byte": 2.2, ...}`. The metric named in the job's
-`quality` block must be a key in it. The harness times the process itself.
+The budget is `budget_usd: 15` or `budget: {amount: 15, asset: AUD/6}`, read as exact decimal text into integer minor units. An arm priced in
+another asset than the budget is unpriced (no FX).
+
+An arm prints exactly one final line, `PTYK_METRICS {"bits_per_byte": 2.2, ...}`. The metric named in the job's `quality` block must be a key
+in it. The harness times the process itself.
+
+## Substrates and prices
+
+Five cost models (docs/substrates.md, section 2): serverless per-second, hourly rental on-demand and spot, VM or droplet, owned hardware (a thin
+adapter over tcofold), and plain CPU. A provider the code has never heard of is an entry in a price file:
+
+    providers:
+      - name: matildha
+        substrate: rental
+        sku: H100
+        gpu: H100
+        rate_id: matildha/2026-10-24/H100
+        source: https://example.test/pricing
+        as_of: 2026-10-24
+        confidence: medium          # high | medium | low | unverified; required, no default
+        per_hour: 2.50
+
+Rows are keyed (substrate, provider, sku) and hold integer minor units, `rate_id`, `source`, `as_of` and `confidence`. A rate left out is unknown
+and stays unknown. The guard refuses `low` and `unverified` rates unless `--allow-unverified`, and any rate older than `--max-price-age-days`
+(default 60). The older sections `local_usd_per_hour`, `cpu_usd_per_vcpu_hour` and `gpu_usd_per_hour: {cloud/gpu: usd}` (and `cloud/gpu:spot`)
+still work and count as `medium`.
+
+Built in: Modal and Verda from the repo's own notes (read 2026-10-10; the Verda rows are now stale), and one owned-hardware row imported from
+cost-esg that is `low` confidence. `prices/fetched-2026-10-24.yaml` holds Modal, Verda, RunPod and DigitalOcean prices read from their pages on that
+date, each with its URL. `jobs/prices.example.yaml` holds placeholders marked `unverified`.
 
 ## Providers
 
-`ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda
-instances, a Slurm login node. There is no provider SDK in the crate. `local` runs on this machine.
+`ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda instances, a Slurm login node.
+`local` runs on this machine. Both work as before.
 
-**Modal has no runner.** Modal ships Python, JavaScript and Go SDKs and no Rust one, so the spec accepts
-`provider: modal` and the runner refuses it with that reason. Ways to use Modal credit later: a Rust client for
-Modal's API, or a small non-Python shim that the `ssh`-style runner calls. Neither is built.
-
-## Cost model
-
-`cost = (run seconds + startup + idle) x rate`. Rates live in `src/pricing.rs` with their source and read date
-(Modal and Verda, read 2026-10-10, taken from ptyktos-gpumode `docs/COSTS.md`). A rate that is not known stays
-unknown and blocks the run. Override or add rates with `--prices FILE` (`jobs/prices.example.yaml`).
-
-Metered cost is measured process seconds times the rate, plus the price book's startup and idle assumptions. The
-provider's usage page is the authoritative bill: after the first paid run, compare the two and set `startup_s` on
-the arm. `local_usd_per_hour` amortizes owned hardware; state the figure you used when quoting a ratio.
-
-`costmodel::roofline_ceiling_seconds` reuses the nominal GPU table and the max(memory, compute) form from the
-gpumode hardware model, as a sanity check on an `est_seconds`. It gives a ceiling, not a prediction.
+The execution boundary is the `ProviderRunner` trait in `src/provider.rs` (launch, poll, stop, collect), with `ProcessRunner` for local and ssh,
+a deterministic in-memory `FakeProvider` for tests (scripted timeline, preemption, timeout), and `drive`, the poll loop. **No live client for Modal,
+RunPod or DigitalOcean exists**: there are no credentials here and the platform's outbound HTTP goes through `safe-fetch`. What each would call is
+in docs/substrates.md, section 13. **Modal has no runner:** `provider: modal` is accepted and refused with the reason (Modal documents Python,
+JavaScript and Go SDKs and no public REST API was found).
 
 ## Records
 
-One file per run in the output directory: `ARM.seedN.ID.json` and a `.log`. The record holds the git commit of the
-harness (a run is identified by its commit), hardware, command, seconds, dollars with the rate and its source, the
-metrics, and a content id. The id is the sha256 of the canonical JSON of the body, and `report` refuses a record whose
-id no longer matches its content.
+One file per run in the output directory: `ARM.seedN.ID.json` and a `.log`, plus the `ARM.seedN.DIGEST.pred` written before the run. A schema-2
+record holds the git commit of the harness, hardware, command, seconds, the metered cost as integer minor units with its asset, the rate ids and
+substrate, the operation id, the metrics, the frozen prediction (the estimate's canonical form and its sha256), an optional energy reading, and a
+content id. The id is the sha256 of the canonical JSON of the body, and loading refuses a record whose id no longer matches its content. Schema-1
+records written by the previous build still load and verify.
+
+Metered cost is the same substrate model priced at the measured seconds. The provider's usage page is the authoritative bill: after the first paid
+run, compare the two and set `startup_s` on the arm.
+
+`src/usage.rs` builds, from a record, the usage-event shape (`compute.gpu_seconds`, `compute.cpu_seconds`, `energy.kwh_milli`, `carbon.g_co2e`,
+`network.egress_bytes`, integer quantities, a billable key that survives a retry, and the worst-case cost in minor units). It sends nothing. The
+mapping to OpenMeter and to the payer's spend check is in docs/substrates.md, section 10.
 
 ## Saga
 
-`envelope` maps the job onto the saga wire contract (Tasmanian-Cloud/saga, `crates/saga-envelope`): the job is the
-recipe's rendered template, `plan` is estimate and budget guard, `apply` is run, `verify` is compare. The signature
-(HMAC-SHA256 over the domain separator and the canonical JSON) is checked in a test against an envelope produced by an
-independent TypeScript implementation, the vector saga keeps for itself. **A saga worker will reject these envelopes
-today**: `ProviderKind` has no compute-job variant, and `PROVIDER_KIND` here is a placeholder until one is added.
+`envelope` maps the job onto the saga wire contract (Tasmanian-Cloud/saga, `crates/saga-envelope`): the job is the recipe's rendered template,
+`plan` is estimate and budget guard, `apply` is run, `verify` is compare. The signature (HMAC-SHA256 over the domain separator and the canonical
+JSON) is checked in a test against an envelope produced by an independent TypeScript implementation, the vector saga keeps for itself. **A saga
+worker will reject these envelopes today**: `ProviderKind` has no compute-job variant, and `PROVIDER_KIND` here is a placeholder. The template now
+also carries each arm's `substrate` and the budget as minor units with its asset.
 
 ## Building
 
-The crate has one dependency, hashtrinity (`Table` for every map, the YAML and JSON surfaces, sha256 and hmac). Its
-manifest pulls `apeiron` from `github.com/Ptyktos/apeiron`, which is now served from the `apeiron` branch of
-`Ptyktos/hashtrinity`. Resolve it the way memoryfold's `flake.nix` does (pin the commit as a flake input and patch the
-source), or, outside nix, point the `apeiron` dependency in a local copy of hashtrinity's manifest at a checkout of that
-branch. `cargo test` then runs the 39 tests.
+Three standalone crates side by side, each with its own empty `[workspace]`: `../cost-estimate`, `../compute-catalog` and this one. Dependencies:
+hashtrinity (`Table`, the YAML and JSON surfaces, sha256, hmac) and `tcofold` (the platform's closed-form TCO crate, git, the same pinned revision
+webfold uses). hashtrinity's manifest pulls `apeiron` from `github.com/Ptyktos/apeiron`, which is now served from the `apeiron` branch of
+`Ptyktos/hashtrinity`. Resolve it the way memoryfold's `flake.nix` does (pin the commit as a flake input and patch the source), or, outside nix,
+point the `apeiron` dependency in a local copy of hashtrinity's manifest at a checkout of that branch. In the build used for this work both git
+dependencies resolved directly over the network, with no stub. `../scripts/lean-check.sh` runs format, clippy and tests for all three;
+`rustfmt.toml` here (and in the siblings) sets `max_width = 140, use_small_heuristics = "Max"`.
 
 ## Status
 
-* Verified here: 39 tests pass (38 unit, 1 job-file check) (spec strictness, pricing, budget guard, comparison at matched quality, record
-  tamper detection, the runner's timeout and quoting, sha256 and hmac vectors, the saga signature vector), and the
-  CLI was run end to end on `jobs/smoke.yaml`, plus the paid-arm and over-budget refusals.
-* Not verified: the `ssh` runner against a real host, any real fold or gradient arm, Modal, and every cost figure
-  (they are estimates until a paid run is metered).
-* Not done: nix integration (a flake check and a devShell entry, which need hashtrinity and apeiron as flake inputs as
-  in memoryfold), and the modelfold arm binaries that print `PTYK_METRICS`.
+* Verified here (tests pass): 32 tests in cost-estimate, 38 in compute-catalog, and 80 in this crate (73 unit, 4 CLI, 3 job-file), covering spec
+  strictness, the five substrate models and their properties, the price book and its gate, the budget guard (with hand-run mutation checks), the
+  ranker, the canonical encoding, record sealing and tamper detection, schema-1 compatibility, the frozen prediction, the calibration rule, the usage
+  shape, the provider boundary with its fake, the saga signature vector, and the CLI end to end on `jobs/smoke.yaml`, a gated price file and a stale one.
+* Not verified: the `ssh` runner against a real host, any real fold or gradient arm, Modal, and every cost figure (they are estimates until a paid
+  run is metered and reconciled with an invoice). Every estimate is `uncalibrated` until there are metered runs to calibrate against.
+* Not done: the performance model, the estimator and the energy meter (phase 2; the `Estimator` trait is the hook), live provider clients, the
+  fetcher job, nix integration (a flake check and a devShell entry), and the modelfold arm binaries that print `PTYK_METRICS`.
 
 ## hashtrinity findings made while building this
 
-* The JSON surface writes control characters other than `\n \r \t \b \f` raw, which is invalid JSON and differs from
-  the serde_json form the saga contract signs. The harness writes its own canonical JSON for that reason
-  (`src/term.rs`); the fix belongs in hashtrinity's `push_escaped_json`.
+* The JSON surface writes control characters other than `\n \r \t \b \f` raw, which is invalid JSON and differs from the serde_json form the saga
+  contract signs. The harness writes its own canonical JSON for that reason (`cost_estimate::wire`); the fix belongs in hashtrinity's
+  `push_escaped_json`.
 * `Table::insert_with` calls `f(new, old)`. A closure written `|old, new|` silently keeps the old value.
+* The YAML surface does not read a flow mapping as a list item (`- {a: 1}`); write list items in block form.

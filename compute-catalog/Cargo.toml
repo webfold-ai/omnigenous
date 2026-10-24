@@ -1,0 +1,21 @@
+# Standalone crate with its own empty workspace, like webtrainer-harness. std, hashtrinity (through cost-estimate's
+# wire helpers) and cost-estimate only. Pure functions: no I/O, no clock, no network. The caller supplies "today".
+[workspace]
+
+[package]
+name = "compute-catalog"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+description = "Price rows keyed by (substrate, provider, sku), the five substrate cost models, and a ranker that says why candidates were excluded"
+
+[lib]
+name = "compute_catalog"
+path = "src/lib.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }
+# The platform's own closed-form TCO/valuation crate. The owned-hardware model is a thin adapter over it, not a copy:
+# its EnergyModel and NodeConfig are called, not re-derived. Same pin webfold uses.
+tcofold = { git = "https://github.com/Ptyktos/ai-gateway", rev = "9c4c5cc13a72d11025198173f93279d21be8842f" }

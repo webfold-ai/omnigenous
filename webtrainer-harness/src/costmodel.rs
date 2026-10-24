@@ -1,112 +1,365 @@
 //! Cost model: price a run before it starts, meter it after, compare arms.
 //!
-//! 1. Estimate. seconds x rate, where seconds is `est_seconds` or a webtrainer-style `training` block
-//!    (total_steps x sec_per_step), plus the provider's startup and idle billing. Unknown rates stay unknown.
-//! 2. Guard. [`check_budget`] refuses a job whose estimate, times a safety factor, could exceed the budget left,
-//!    and refuses any job with an unpriced arm.
+//! 1. Estimate. A time [`Estimate`] (what the spec declares, or a later estimator) is priced on the arm's substrate by
+//!    `compute_catalog::price`: serverless, rental, VM, owned or CPU, each a pure function with its formula written in
+//!    docs/substrates.md. Money is integer minor units. Unknown rates stay unknown.
+//! 2. Guard. [`check_budget_with`] refuses a job whose worst-case bound could exceed the budget left, refuses any arm
+//!    that is unpriced, and refuses a rate that is weak (`low`, `unverified`) or stale unless told otherwise. The bound
+//!    is the estimate's own upper end when that end is earned (calibrated or measured); an uncalibrated estimate has
+//!    not earned its band, so the bound falls back to the central cost times [`SAFETY_FACTOR`].
 //! 3. Compare. [`compare`] turns records into dollars, seconds and quality per arm, and says whether a fold arm
 //!    matched the best baseline before reporting any ratio. A cheaper run at worse quality is a different product.
+//! 4. Across substrates. [`compare_substrates`] ranks every price row that could run the same job, with bounds and the
+//!    reason each other row was excluded.
 //!
 //! [`roofline_ceiling_seconds`] reuses the nominal GPU table and the max(memory, compute) form from the
 //! ptyktos-gpumode hardware model. It gives a ceiling for a kernel, not a prediction.
 
-use crate::pricing::{PriceBook, Rate};
+use crate::pricing::PriceBook;
 use crate::record::RunRecord;
-use crate::spec::{Arm, Direction, Job, Kind, Profile};
+use crate::spec::{Arm, Direction, Hardware, Job, Kind, Profile, Training};
 use crate::Res;
+use compute_catalog::{price, rank, worst_case_bound, Gate, PriceRow, Ranking, Request, Shape, SpotAssumption, SpotPolicy};
+use cost_estimate::{Asset, CostBand, Declared, EnergyRecord, Estimate, Estimator, Minor, Query, Subject};
 use hashtrinity::Table;
 
+/// The fallback multiplier for an estimate whose band has not been calibrated.
 pub const SAFETY_FACTOR: f64 = 1.5;
+
+pub fn safety_milli(factor: f64) -> i128 {
+    (factor * 1000.0).round() as i128
+}
 
 #[derive(Clone, Debug)]
 pub struct ArmEstimate {
     pub arm: String,
     pub runs: usize,
+    /// Productive seconds of one run, as declared.
     pub run_seconds: f64,
+    /// Wall seconds of one run including startup, idle and expected restarts (the priced estimate's central value).
     pub billed_seconds: f64,
     pub usd_per_run: Option<f64>,
     pub usd_total: Option<f64>,
-    pub rate: Rate,
+    /// All runs, in minor units. `None` when unpriced.
+    pub cost_total: Option<CostBand>,
+    /// One run, priced (or carrying why it could not be).
+    pub estimate: Estimate,
+    pub row: Option<PriceRow>,
     pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct JobEstimate {
     pub arms: Vec<ArmEstimate>,
+    pub asset: Asset,
     pub usd_total: Option<f64>,
+    pub cost_total: Option<CostBand>,
     pub unpriced: Vec<String>,
 }
 
-pub fn arm_rate(arm: &Arm, prices: &PriceBook) -> Rate {
+/// What the guard checks and how it bounds the cost.
+#[derive(Clone, Debug)]
+pub struct GuardPolicy {
+    pub safety_milli: i128,
+    pub gate: Gate,
+}
+
+impl Default for GuardPolicy {
+    fn default() -> Self {
+        GuardPolicy { safety_milli: safety_milli(SAFETY_FACTOR), gate: Gate::default() }
+    }
+}
+
+fn subject_of(arm: &Arm, hw: &Hardware) -> Subject {
+    Subject {
+        substrate: None,
+        provider: arm.cloud.clone(),
+        sku: hw.gpu.clone().unwrap_or_else(|| "cpu".into()),
+        hardware: hw.gpu.clone().unwrap_or_else(|| "cpu".into()),
+        count: hw.count,
+    }
+}
+
+/// The declared time of a run: `est_seconds`, or `total_steps x sec_per_step`.
+pub fn declared_time(est_seconds: Option<f64>, training: Option<&Training>, subject: Subject) -> Estimate {
+    let q = Query {
+        subject: Some(subject),
+        est_seconds,
+        total_steps: training.map(|t| t.total_steps),
+        sec_per_step: training.map(|t| t.sec_per_step),
+        tokens: None,
+    };
+    // Declared never fails on spec-validated numbers; if it ever does, the estimate below has no duration and prices to unknown.
+    Declared.estimate(&q).unwrap_or_else(|e| {
+        let mut x = Estimate::empty(q.subject.clone().unwrap_or(subject_default()), "declared@0.1.0", cost_estimate::Method::Declared);
+        x.provenance.assumptions.push(format!("duration refused: {e}"));
+        x
+    })
+}
+
+fn subject_default() -> Subject {
+    Subject { substrate: None, provider: String::new(), sku: String::new(), hardware: "cpu".into(), count: 1 }
+}
+
+/// The shape of the hardware an arm asks for.
+pub fn shape_for(arm: &Arm, hw: &Hardware) -> Shape {
+    let mut sh = if hw.profile == Profile::Cpu { Shape::cpu(hw.vcpus) } else { Shape::gpus(hw.count) };
+    sh.vcpus = hw.vcpus;
+    sh.mem_gb = hw.mem_gb;
+    sh.startup_override_s = arm.startup_s;
+    sh.egress_bytes = arm.egress_gb.map(|g| (g * 1e9).round() as u64);
+    sh.spot = hw.spot.then(|| arm.preemption.unwrap_or(SpotAssumption::LABELLED_DEFAULT));
+    sh
+}
+
+fn unpriced(mut time: Estimate, why: &str) -> Estimate {
+    time.provenance.assumptions.push(format!("COST UNKNOWN: {why}"));
+    time
+}
+
+pub fn estimate_arm_in(arm: &Arm, prices: &PriceBook, asset: &Asset) -> ArmEstimate {
     let hw = &arm.hardware;
-    if hw.profile == Profile::Cpu {
-        prices.cpu_rate(&arm.cloud, hw.vcpus, arm.startup_s)
-    } else {
-        prices.gpu_rate(&arm.cloud, hw.gpu.as_deref().unwrap_or(""), hw.count, hw.spot, arm.startup_s)
-    }
-}
-
-fn arm_seconds(arm: &Arm) -> (f64, String) {
-    match (arm.est_seconds, &arm.training) {
-        (Some(s), _) => (s, format!("est_seconds={s} from the spec")),
-        (None, Some(t)) => (t.total_steps as f64 * t.sec_per_step, format!("training: {} steps x {} s/step", t.total_steps, t.sec_per_step)),
-        (None, None) => (0.0, "no time estimate".to_string()),
-    }
-}
-
-pub fn estimate_arm(arm: &Arm, prices: &PriceBook) -> ArmEstimate {
-    let (secs, why) = arm_seconds(arm);
-    let rate = arm_rate(arm, prices);
-    let billed = secs + rate.startup_s + rate.idle_s;
-    let mut notes = vec![why, format!("rate source: {}", rate.source)];
-    if rate.startup_s > 0.0 {
-        notes.push(format!("+{} s startup billed (ESTIMATE until the first metered run)", rate.startup_s));
-    }
-    if rate.idle_s > 0.0 {
-        notes.push(format!("+{} s idle billed", rate.idle_s));
-    }
-    let per_run = rate.usd_per_s.map(|r| billed * r);
+    let time = declared_time(arm.est_seconds, arm.training.as_ref(), subject_of(arm, hw));
+    let run_seconds = time.total_s.map_or(0.0, |b| b.p50);
+    let (estimate, row) = match prices.row_for(arm) {
+        Err(why) => (unpriced(time, &why), None),
+        Ok(row) if row.asset != *asset => {
+            let why = format!("priced in {}, the job budget is in {} (no FX conversion here)", row.asset.label(), asset.label());
+            (unpriced(time, &why), Some(row))
+        }
+        Ok(row) => (price(&row, &time, &shape_for(arm, hw)), Some(row)),
+    };
     let runs = arm.seeds.len();
+    let n = u64::try_from(runs).unwrap_or(u64::MAX);
+    let cost_total = estimate.cost.as_ref().and_then(|c| c.times(n).ok());
+    let mut notes: Vec<String> = estimate.provenance.assumptions.clone();
+    for r in &estimate.provenance.rates {
+        notes.push(format!("rate {} [{}], {}, as of {}", r.rate_id, r.confidence.label(), r.source, r.as_of));
+    }
     ArmEstimate {
         arm: arm.name.clone(),
         runs,
-        run_seconds: secs,
-        billed_seconds: billed,
-        usd_per_run: per_run,
-        usd_total: per_run.map(|p| p * runs as f64),
-        rate,
+        run_seconds,
+        billed_seconds: estimate.total_s.map_or(run_seconds, |b| b.p50),
+        usd_per_run: estimate.cost.as_ref().map(CostBand::p50_units),
+        usd_total: cost_total.as_ref().map(CostBand::p50_units),
+        cost_total,
+        estimate,
+        row,
         notes,
     }
 }
 
-pub fn estimate_job(job: &Job, prices: &PriceBook) -> JobEstimate {
-    let arms: Vec<ArmEstimate> = job.arms.iter().map(|a| estimate_arm(a, prices)).collect();
-    let unpriced: Vec<String> = arms.iter().filter(|a| a.usd_total.is_none()).map(|a| a.arm.clone()).collect();
-    let usd_total = if unpriced.is_empty() { Some(arms.iter().filter_map(|a| a.usd_total).sum()) } else { None };
-    JobEstimate { arms, usd_total, unpriced }
+pub fn estimate_arm(arm: &Arm, prices: &PriceBook) -> ArmEstimate {
+    estimate_arm_in(arm, prices, &Asset::usd_micro())
 }
 
-pub fn check_budget(job: &Job, prices: &PriceBook, spent_usd: f64, safety: f64) -> Res<JobEstimate> {
+pub fn estimate_job(job: &Job, prices: &PriceBook) -> JobEstimate {
+    let asset = job.budget.asset.clone();
+    let arms: Vec<ArmEstimate> = job.arms.iter().map(|a| estimate_arm_in(a, prices, &asset)).collect();
+    let unpriced: Vec<String> = arms.iter().filter(|a| a.cost_total.is_none()).map(|a| a.arm.clone()).collect();
+    let zero = CostBand::new(asset.clone(), Minor::ZERO, Minor::ZERO, Minor::ZERO).ok();
+    let cost_total = match (unpriced.is_empty(), zero) {
+        (true, Some(z)) => arms.iter().filter_map(|a| a.cost_total.clone()).try_fold(z, |acc, c| acc.add(&c).ok()),
+        _ => None,
+    };
+    JobEstimate { arms, usd_total: cost_total.as_ref().map(CostBand::p50_units), cost_total, asset, unpriced }
+}
+
+/// The money to reserve for all runs of one arm, or `None` when unpriced.
+pub fn arm_bound(a: &ArmEstimate, safety_milli: i128) -> Option<Minor> {
+    worst_case_bound(&a.estimate, safety_milli)?.checked_mul_count(i128::try_from(a.runs).ok()?)
+}
+
+fn units(m: Minor, asset: &Asset) -> f64 {
+    m.to_f64_lossy() / asset.unit_f64()
+}
+
+/// The guard. Refuses an unpriced arm, a weak or stale rate, and a worst case that exceeds the budget left.
+pub fn check_budget_with(job: &Job, prices: &PriceBook, spent: Minor, policy: &GuardPolicy) -> Res<JobEstimate> {
     let est = estimate_job(job, prices);
     if !est.unpriced.is_empty() {
-        return Err(format!("cannot price arm(s) {:?}: supply a rate in a price file (--prices)", est.unpriced));
+        let why: Vec<String> = est
+            .arms
+            .iter()
+            .filter(|a| est.unpriced.contains(&a.arm))
+            .map(|a| a.notes.iter().rev().find_map(|n| n.strip_prefix("COST UNKNOWN: ")).unwrap_or("unknown").to_string())
+            .collect();
+        return Err(format!("cannot price arm(s) {:?}: {}; supply a rate in a price file (--prices)", est.unpriced, why.join("; ")));
     }
-    let total = est.usd_total.unwrap_or(0.0);
-    let left = job.budget_usd - spent_usd;
-    if total * safety > left {
+    for a in &est.arms {
+        policy.gate.check_all(&a.estimate.provenance.rates).map_err(|e| format!("arm '{}': {e}", a.arm))?;
+    }
+    let mut bound = Minor::ZERO;
+    for a in &est.arms {
+        let b = arm_bound(a, policy.safety_milli).ok_or_else(|| format!("arm '{}': no worst-case bound", a.arm))?;
+        bound = bound.checked_add(b).ok_or("cost overflow")?;
+    }
+    let left = job.budget.amount.checked_add(Minor::new(-spent.minor())).ok_or("cost overflow")?;
+    if bound > left {
         return Err(format!(
-            "estimate ${total:.2} x safety {safety} = ${:.2} exceeds the ${left:.2} left of the ${:.2} budget",
-            total * safety,
-            job.budget_usd
+            "worst case {:.2} {} exceeds the {:.2} left of the {:.2} budget",
+            units(bound, &est.asset),
+            est.asset.code(),
+            units(left, &est.asset),
+            job.budget_units()
         ));
     }
     Ok(est)
 }
 
-/// Dollars for one run from measured in-container seconds. An approximation of the provider's bill: startup is
-/// whatever the price book assumes, and the provider's usage page is authoritative. Reconcile against it.
-pub fn metered_usd(rate: &Rate, in_container_seconds: f64) -> Option<f64> {
+/// The original signature: spent in whole USD as a float, a safety factor, the default gate (no clock).
+pub fn check_budget(job: &Job, prices: &PriceBook, spent_usd: f64, safety: f64) -> Res<JobEstimate> {
+    let spent = Minor::from_f64_half_even(spent_usd * job.budget.asset.unit_f64())?;
+    check_budget_with(job, prices, spent, &GuardPolicy { safety_milli: safety_milli(safety), gate: Gate::default() })
+}
+
+/// Prices a MEASURED run: the same substrate model with the measured seconds as a point duration, so the metered
+/// figure and the prediction differ only in the duration (and in energy when a meter reading exists). A spot arm is
+/// priced at the spot rate with no extra expected preemptions, because the measured time already contains them.
+pub fn meter_arm(arm: &Arm, prices: &PriceBook, seconds: f64, energy: Option<&EnergyRecord>) -> Estimate {
+    let hw = &arm.hardware;
+    let time = declared_time(Some(seconds.max(f64::MIN_POSITIVE)), None, subject_of(arm, hw));
+    let mut shape = shape_for(arm, hw);
+    shape.spot = hw.spot.then_some(SpotAssumption { preempt_per_h: 0.0, restart_s: 0.0, lost_work_s: 0.0 });
+    shape.energy = energy.cloned();
+    match prices.row_for(arm) {
+        Ok(row) => price(&row, &time, &shape),
+        Err(why) => unpriced(time, &why),
+    }
+}
+
+/// Dollars for one run from measured in-container seconds under a flat rate. Kept for the flat view; the harness meters
+/// through [`meter_arm`].
+pub fn metered_usd(rate: &crate::pricing::Rate, in_container_seconds: f64) -> Option<f64> {
     rate.usd_per_s.map(|r| (in_container_seconds + rate.startup_s + rate.idle_s) * r)
+}
+
+// ---- across substrates ---------------------------------------------------------------------------
+
+/// One priced comparison: the arm itself, or one of its `candidates`.
+pub struct Section {
+    pub name: String,
+    pub what: String,
+    pub ranking: Ranking,
+}
+
+fn describe(hw: &Hardware, secs: f64) -> String {
+    match &hw.gpu {
+        Some(g) => format!("{g} x{}{}, {secs:.0} s", hw.count, if hw.spot { " (spot requested)" } else { "" }),
+        None => format!("cpu{}, {secs:.0} s", hw.vcpus.map_or(String::new(), |v| format!(" {v} vCPU"))),
+    }
+}
+
+/// Ranks every row of the price book that could run the arm, and each of its candidates, across all substrates.
+pub fn compare_substrates(arm: &Arm, job: &Job, prices: &PriceBook, policy: &GuardPolicy) -> Vec<Section> {
+    struct Variant {
+        name: String,
+        hw: Hardware,
+        est: Option<f64>,
+        training: Option<Training>,
+        substrates: Vec<compute_catalog::Substrate>,
+        providers: Vec<String>,
+    }
+    // The arm itself is priced against every substrate in the price book; a candidate may narrow that.
+    let mut variants = vec![Variant {
+        name: arm.name.clone(),
+        hw: arm.hardware.clone(),
+        est: arm.est_seconds,
+        training: arm.training.clone(),
+        substrates: vec![],
+        providers: vec![],
+    }];
+    for c in &arm.candidates {
+        let own = c.est_seconds.is_some() || c.training.is_some();
+        variants.push(Variant {
+            name: c.name.clone(),
+            hw: c.hardware.clone().unwrap_or_else(|| arm.hardware.clone()),
+            est: if own { c.est_seconds } else { arm.est_seconds },
+            training: if own { c.training.clone() } else { arm.training.clone() },
+            substrates: c.substrate.into_iter().collect(),
+            providers: c.cloud.iter().cloned().collect(),
+        });
+    }
+    variants
+        .into_iter()
+        .map(|v| {
+            let Variant { name, hw, est, training, substrates: subs, providers: provs } = v;
+            let mut time = declared_time(est, training.as_ref(), subject_of(arm, &hw));
+            let secs = time.total_s.map_or(0.0, |b| b.p50);
+            time.provenance.assumptions.push(if name == arm.name {
+                "duration as declared by the arm".into()
+            } else {
+                "duration as declared by the candidate, or the arm's if the candidate gives none: NOT rescaled for different hardware"
+                    .into()
+            });
+            let mut shape = shape_for(arm, &hw);
+            shape.spot = None;
+            let req = Request {
+                time,
+                shape,
+                gpu: hw.gpu.clone(),
+                asset: job.budget.asset.clone(),
+                runs: arm.seeds.len().max(1) as u64,
+                deadline_s: None,
+                budget: None,
+                allowed_substrates: subs,
+                allowed_providers: provs,
+                spot: SpotPolicy::Either,
+                spot_assumption: arm.preemption.unwrap_or(SpotAssumption::LABELLED_DEFAULT),
+                residency: None,
+                gate: policy.gate.clone(),
+                safety_milli: policy.safety_milli,
+            };
+            Section { what: describe(&hw, secs), ranking: rank(&req, prices.catalog()), name }
+        })
+        .collect()
+}
+
+fn money_cell(m: Option<Minor>, asset: &Asset) -> String {
+    m.map_or("n/a".to_string(), |x| format!("{:.4}", units(x, asset)))
+}
+
+/// A fixed-width table per section. `explain` lists every excluded row with its reason.
+pub fn render_comparison(sections: &[Section], job: &Job, explain: bool) -> String {
+    let mut out = String::new();
+    let asset = &job.budget.asset;
+    for s in sections {
+        out.push_str(&format!("\ncomparison: {} ({}); money per run in {}, bound is for all runs\n", s.name, s.what, asset.label()));
+        out.push_str(&format!(
+            "{:<4}{:<36}{:>11}{:>11}{:>11}{:>13}{:>9}  {}\n",
+            "#", "substrate/provider/sku", "$/run p50", "lo", "hi", "bound (all)", "wall s", "fidelity | rate"
+        ));
+        for (n, r) in s.ranking.ranked.iter().enumerate() {
+            let c = r.estimate.cost.as_ref();
+            out.push_str(&format!(
+                "{:<4}{:<36}{:>11}{:>11}{:>11}{:>13}{:>9.0}  {} | {}\n",
+                n + 1,
+                format!("{}{}", r.label, if r.spot { " [spot]" } else { "" }),
+                money_cell(c.map(|c| c.p50), asset),
+                money_cell(c.map(|c| c.lo), asset),
+                money_cell(c.map(|c| c.hi), asset),
+                money_cell(Some(r.bound), asset),
+                r.estimate.total_s.map_or(0.0, |b| b.p50),
+                r.estimate.provenance.fidelity.label(),
+                r.estimate.provenance.rates.last().map_or("?".to_string(), |x| format!("{} [{}]", x.rate_id, x.confidence.label())),
+            ));
+        }
+        if s.ranking.ranked.is_empty() {
+            out.push_str("    no priced candidate (all excluded)\n");
+        }
+        out.push_str(&format!(
+            "    {} excluded{}\n",
+            s.ranking.excluded.len(),
+            if explain { ":" } else { " (--explain lists the reasons)" }
+        ));
+        if explain {
+            for e in &s.ranking.excluded {
+                out.push_str(&format!("      - {}{}: {}\n", e.label, if e.spot { " [spot]" } else { "" }, e.reason));
+            }
+        }
+    }
+    out
 }
 
 // ---- roofline ceiling ----------------------------------------------------------------------------
@@ -124,11 +377,8 @@ const HW: [(&str, f64, f64, f64, f64); 6] = [
 /// max(memory time, compute time) plus launch overhead at the given efficiencies. With efficiency 1.0 this is the
 /// physical ceiling. Real kernels reach a fraction of it, so use this to sanity-check an `est_seconds`.
 pub fn roofline_ceiling_seconds(gpu: &str, bytes_moved: f64, flops: f64, fp8: bool, mem_eff: f64, cmp_eff: f64) -> Res<f64> {
-    let (_, hbm, tf16, tf8, launch_us) = HW
-        .iter()
-        .find(|h| h.0 == gpu)
-        .copied()
-        .ok_or_else(|| format!("no nominal figures for '{gpu}'; known: {:?}", HW.map(|h| h.0)))?;
+    let (_, hbm, tf16, tf8, launch_us) =
+        HW.iter().find(|h| h.0 == gpu).copied().ok_or_else(|| format!("no nominal figures for '{gpu}'; known: {:?}", HW.map(|h| h.0)))?;
     let tflops = if fp8 { tf8 } else { tf16 };
     if tflops <= 0.0 {
         return Err(format!("{gpu} has no fp8 figure"));
@@ -341,9 +591,10 @@ arms:
     fn estimate_prices_seconds_times_rate_per_seed() {
         let est = estimate_job(&job(), &PriceBook::default());
         let grad = &est.arms[0];
+        // The unit of account is the micro-dollar: a price is rounded once, half to even, so the float view is within half of one.
         let expected = 1000.0 * (3.93 / 3600.0);
-        assert!((grad.usd_per_run.unwrap() - expected).abs() < 1e-9);
-        assert!((grad.usd_total.unwrap() - 2.0 * expected).abs() < 1e-9);
+        assert!((grad.usd_per_run.unwrap() - expected).abs() < 5e-7);
+        assert!((grad.usd_total.unwrap() - 2.0 * expected).abs() < 1e-6, "two seeds, two roundings");
         assert_eq!(est.arms[1].usd_total, Some(0.0), "local at 0 USD/h is free");
         assert!(est.unpriced.is_empty());
     }
@@ -428,5 +679,228 @@ arms:
         rs[0].metrics = vec![("bits_per_byte".into(), 2.2)];
         let c = compare(&j, &rs);
         assert!(c.comparisons[0].matched_quality, "2.30 is higher than the 2.21 baseline mean");
+    }
+
+    // ---- guard, gate, substrates ----
+
+    use compute_catalog::Gate;
+    use cost_estimate::Fidelity;
+
+    fn policy(allow: bool, today: Option<&str>) -> GuardPolicy {
+        GuardPolicy {
+            safety_milli: safety_milli(SAFETY_FACTOR),
+            gate: Gate { allow_unverified: allow, today: today.map(String::from), max_age_days: 60 },
+        }
+    }
+
+    fn lab_prices(confidence: &str, as_of: &str) -> PriceBook {
+        PriceBook::from_yaml(&format!(
+            "providers:\n  - name: matildha\n    substrate: rental\n    sku: H100\n    gpu: H100\n    rate_id: matildha/1\n    source: https://example.test\n    as_of: {as_of}\n    confidence: {confidence}\n    per_hour: 2\n"
+        ))
+        .unwrap()
+    }
+
+    fn matildha_job() -> Job {
+        parse_job(&JOB.replace("cloud: verda", "cloud: matildha")).unwrap()
+    }
+
+    #[test]
+    fn the_guard_refuses_weak_rates_unless_allowed_and_names_the_rate() {
+        let j = matildha_job();
+        for weak in ["low", "unverified"] {
+            let p = lab_prices(weak, "2026-10-24");
+            let e = check_budget_with(&j, &p, Minor::ZERO, &policy(false, Some("2026-10-24"))).unwrap_err();
+            assert!(e.contains("matildha/1") && e.contains(weak) && e.contains("--allow-unverified"), "{e}");
+            assert!(check_budget_with(&j, &p, Minor::ZERO, &policy(true, Some("2026-10-24"))).is_ok(), "{weak} with --allow-unverified");
+        }
+        assert!(check_budget_with(&j, &lab_prices("medium", "2026-10-24"), Minor::ZERO, &policy(false, Some("2026-10-24"))).is_ok());
+        assert!(check_budget_with(&j, &lab_prices("high", "2026-10-24"), Minor::ZERO, &policy(false, Some("2026-10-24"))).is_ok());
+    }
+
+    #[test]
+    fn the_guard_refuses_stale_rates_even_with_allow_unverified() {
+        let j = matildha_job();
+        let p = lab_prices("high", "2026-01-01");
+        let e = check_budget_with(&j, &p, Minor::ZERO, &policy(false, Some("2026-10-24"))).unwrap_err();
+        assert!(e.contains("days old"), "{e}");
+        assert!(check_budget_with(&j, &p, Minor::ZERO, &policy(true, Some("2026-10-24"))).is_err());
+        assert!(
+            check_budget_with(&j, &p, Minor::ZERO, &policy(false, None)).is_ok(),
+            "no clock, no staleness check (library default only)"
+        );
+    }
+
+    #[test]
+    fn the_guard_refuses_an_unpriced_arm_and_says_why_and_a_foreign_asset() {
+        let p = PriceBook::default();
+        let nowhere = parse_job(&JOB.replace("cloud: verda", "cloud: nowhere")).unwrap();
+        let e = check_budget_with(&nowhere, &p, Minor::ZERO, &policy(false, None)).unwrap_err();
+        assert!(e.contains("cannot price") && e.contains("no rate for nowhere/H100"), "{e}");
+        // The owned-hardware seed is AUD; a USD job cannot use it.
+        let mut own = parse_job(
+            &JOB.replace("hardware: {profile: cuda, gpu: H100}", "hardware: {profile: cpu, vcpus: 4, mem_gb: 8}")
+                .replace("cloud: verda", "cloud: proxmox-tas\n    substrate: owned"),
+        )
+        .unwrap();
+        own.arms.truncate(1);
+        let e = check_budget_with(&own, &p, Minor::ZERO, &policy(true, None)).unwrap_err();
+        assert!(e.contains("AUD/6") && e.contains("no FX"), "{e}");
+        // In an AUD job it prices, and its low confidence is refused until allowed.
+        let mut aud = parse_job(
+            &JOB.replace("budget_usd: 10", "budget: {amount: 10, asset: AUD/6}")
+                .replace("hardware: {profile: cuda, gpu: H100}", "hardware: {profile: cpu, vcpus: 4, mem_gb: 8}")
+                .replace("cloud: verda", "cloud: proxmox-tas\n    substrate: owned"),
+        )
+        .unwrap();
+        aud.arms.truncate(1);
+        let strict = check_budget_with(&aud, &p, Minor::ZERO, &policy(false, None)).unwrap_err();
+        assert!(strict.contains("low") && strict.contains("ue-2026-05-06/proxmox_primary_vcpu"), "{strict}");
+        let e = check_budget_with(&aud, &p, Minor::ZERO, &policy(true, None)).unwrap();
+        assert!(e.arms[0].cost_total.is_some() && e.asset.label() == "AUD/6");
+    }
+
+    #[test]
+    fn the_guard_bound_is_the_central_cost_times_the_factor_when_uncalibrated_and_the_band_when_earned() {
+        let p = PriceBook::default();
+        let mut est = estimate_job(&job(), &p);
+        let a = &mut est.arms[0];
+        let c = a.estimate.cost.clone().unwrap();
+        // Uncalibrated: max(hi, ceil(p50 * 1.5)) per run, two runs.
+        assert_eq!(arm_bound(a, 1500).unwrap().minor(), 2 * (c.p50.minor() * 3 + 1) / 2);
+        // A calibrated band is believed: its hi, which here is above the p50 by 20%.
+        a.estimate.provenance.fidelity = Fidelity::Calibrated { n: 30, mape: 0.1, bias: 0.0 };
+        let widened = cost_estimate::CostBand::new(c.asset.clone(), c.lo, c.p50, Minor::new(c.p50.minor() * 12 / 10)).unwrap();
+        a.estimate.cost = Some(widened.clone());
+        assert_eq!(arm_bound(a, 1500).unwrap().minor(), 2 * widened.hi.minor());
+        // Unknown cost: no bound at all.
+        a.estimate.cost = None;
+        assert_eq!(arm_bound(a, 1500), None);
+    }
+
+    #[test]
+    fn mutation_guard_uses_the_bound_not_the_central_value() {
+        // Budget 10; the verda H100 arm costs about 2.18 for two runs, so the bound 3.27 passes, but a bound of 10 / 1.5
+        // worth would not: pin the exact edge so a guard that compared the central value, or dropped the factor, fails.
+        let p = PriceBook::default();
+        let j = job();
+        let est = estimate_job(&j, &p);
+        let bound = est.arms.iter().map(|a| arm_bound(a, 1500).unwrap().minor()).sum::<i128>();
+        let central = est.cost_total.as_ref().unwrap().p50.minor();
+        assert!(bound > central, "the bound exceeds the central cost");
+        let at = |left: i128| check_budget_with(&j, &p, Minor::new(10_000_000 - left), &policy(false, None));
+        assert!(at(bound).is_ok(), "exactly the bound is enough");
+        assert!(at(bound - 1).is_err(), "one micro-dollar short of the bound is refused");
+        assert!(at(central).is_err(), "the central value alone is not enough: that would ignore the bound");
+        // And spending already recorded counts.
+        assert!(check_budget_with(&j, &p, Minor::new(10_000_000), &policy(false, None)).is_err());
+    }
+
+    #[test]
+    fn mutation_unpriced_arms_never_count_as_free() {
+        let j = parse_job(&JOB.replace("cloud: verda", "cloud: nowhere")).unwrap();
+        let est = estimate_job(&j, &PriceBook::default());
+        assert!(est.cost_total.is_none() && est.usd_total.is_none(), "one unpriced arm makes the total unknown, not the sum of the others");
+        assert_eq!(est.unpriced, vec!["grad".to_string()]);
+        assert_eq!(arm_bound(&est.arms[0], 1500), None);
+    }
+
+    #[test]
+    fn metering_uses_the_same_model_as_the_prediction() {
+        let p = PriceBook::default();
+        let arm = &job().arms[0];
+        let predicted = estimate_arm(arm, &p).estimate.cost.unwrap();
+        let metered = meter_arm(arm, &p, 1000.0, None).cost.unwrap();
+        assert_eq!(predicted.p50, metered.p50, "same duration, same price");
+        let longer = meter_arm(arm, &p, 2000.0, None).cost.unwrap();
+        assert!(longer.p50 > metered.p50);
+        // Modal's cold start and idle tail are in the metered figure, as they always were.
+        let modal = parse_job(&JOB.replace("cloud: verda", "cloud: modal")).unwrap();
+        let m = meter_arm(&modal.arms[0], &p, 100.0, None);
+        assert_eq!(m.cost.unwrap().p50.minor(), (100 + 30 + 2) * 1097);
+        // A spot arm is metered at the spot rate with no extra expected preemptions.
+        let spot =
+            parse_job(&JOB.replace("hardware: {profile: cuda, gpu: H100}", "hardware: {profile: cuda, gpu: H100, spot: true}")).unwrap();
+        let s = meter_arm(&spot.arms[0], &p, 3600.0, None);
+        assert_eq!(s.cost.unwrap().p50.minor(), 1_960_000);
+    }
+
+    #[test]
+    fn a_spot_arm_is_estimated_with_a_labelled_synthetic_preemption_assumption() {
+        let spot =
+            parse_job(&JOB.replace("hardware: {profile: cuda, gpu: H100}", "hardware: {profile: cuda, gpu: H100, spot: true}")).unwrap();
+        let e = estimate_arm(&spot.arms[0], &PriceBook::default());
+        assert!(e.estimate.tainted());
+        assert!(e.notes.iter().any(|n| n.contains("SPOT ASSUMPTION (not sourced)")), "{:?}", e.notes);
+        let on_demand = estimate_arm(&job().arms[0], &PriceBook::default());
+        assert!(
+            e.estimate.cost.as_ref().unwrap().p50 < on_demand.estimate.cost.as_ref().unwrap().p50,
+            "the verda spot price is half; the assumed preemptions do not undo that"
+        );
+        // An explicit preemption block replaces the default.
+        let explicit = parse_job(&JOB.replace(
+            "hardware: {profile: cuda, gpu: H100}",
+            "hardware: {profile: cuda, gpu: H100, spot: true}\n    preemption: {per_hour: 0, restart_s: 0, lost_work_s: 0}",
+        ))
+        .unwrap();
+        let z = estimate_arm(&explicit.arms[0], &PriceBook::default());
+        assert_eq!(
+            z.estimate.cost.unwrap().p50.minor(),
+            1_000_000 * 1_960_000 / 1_000_000 * 1000 / 3600 + 1 - 1,
+            "no preemption: 1000 s at 1.96/h"
+        );
+    }
+
+    #[test]
+    fn plan_compares_every_substrate_in_the_price_book_for_the_same_job() {
+        let p = PriceBook::from_yaml(
+            "providers:
+  - name: lab
+    substrate: owned
+    sku: node
+    gpu: H100
+    gpus: 4
+    rate_id: lab/1
+    source: s
+    as_of: 2026-10-24
+    confidence: medium
+    flat_per_hour: 1.0
+  - name: box
+    substrate: cpu
+    sku: cpu
+    rate_id: box/1
+    source: s
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.05
+",
+        )
+        .unwrap();
+        let j = job();
+        let sections = compare_substrates(&j.arms[0], &j, &p, &policy(false, Some("2026-10-24")));
+        let ranked: Vec<&str> = sections[0].ranking.ranked.iter().map(|r| r.label.as_str()).collect();
+        // The H100 job: owned flat 1.0/h < verda spot < verda on-demand < modal serverless. CPU rows are excluded as cpu-only.
+        assert_eq!(ranked[0], "owned/lab/node");
+        assert!(ranked.contains(&"rental/verda/H100") && ranked.contains(&"serverless/modal/H100"), "{ranked:?}");
+        assert!(sections[0].ranking.excluded.iter().any(|e| e.label == "cpu/box/cpu" && e.reason.contains("cpu-only row")));
+        let text = render_comparison(&sections, &j, true);
+        assert!(text.contains("owned/lab/node") && text.contains("excluded:") && text.contains("cpu-only row"), "{text}");
+    }
+
+    #[test]
+    fn candidates_are_priced_alongside_the_arm_and_never_run() {
+        let j = parse_job(&JOB.replace(
+            "    est_seconds: 1000\n    seeds: [0, 1]\n    command: [./g]",
+            "    est_seconds: 1000\n    seeds: [0, 1]\n    command: [./g]\n    candidates:\n      - name: cpu-fallback\n        substrate: cpu\n        hardware: {profile: cpu, vcpus: 8}\n        est_seconds: 86400",
+        ))
+        .unwrap();
+        let p = PriceBook::from_yaml("providers:\n  - name: box\n    substrate: cpu\n    sku: cpu\n    rate_id: box/1\n    source: s\n    as_of: 2026-10-24\n    confidence: medium\n    per_hour: 0.05\n").unwrap();
+        let sections = compare_substrates(&j.arms[0], &j, &p, &policy(false, Some("2026-10-24")));
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[1].name, "cpu-fallback");
+        let cpu = &sections[1].ranking.ranked;
+        assert!(cpu.iter().any(|r| r.label == "cpu/box/cpu"), "{:?}", sections[1].ranking.excluded);
+        let t = cpu.iter().find(|r| r.label == "cpu/box/cpu").unwrap();
+        assert_eq!(t.estimate.cost.as_ref().unwrap().p50.minor(), 8 * 24 * 50_000, "8 vCPUs for a day at 0.05 per vCPU-hour");
+        assert!(sections[1].what.contains("86400"));
     }
 }

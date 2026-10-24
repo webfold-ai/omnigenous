@@ -1,44 +1,32 @@
-//! Price book. Every rate carries its provenance and read date, so a number in a report traces back to a page.
-//! Prices move: re-read the source before spending. An unknown rate is `None`, never a guess, and the budget
-//! guard refuses to start an arm whose rate is unknown.
+//! Price book. Every row carries a versioned `rate_id`, its source, a read date and a confidence, so a number in a report
+//! traces back to a page. Prices move: re-read the source before spending. An unknown rate is `None`, never a guess,
+//! and the budget guard refuses to start an arm whose rate is unknown, weak or stale.
 //!
-//! Rates live in hashtrinity `Table`s keyed `"cloud/gpu"` (USD per second).
+//! Rows are keyed `(substrate, provider, sku)` and live in a [`compute_catalog::Catalog`]. Money is integer minor units.
+//! Three ways in, all strict:
+//!
+//! * the built-in seed (`compute_catalog::seed`): Modal and Verda from the repo's own cost notes, and the owned-hardware
+//!   row imported from cost-esg;
+//! * a price file's `providers:` list (any provider, any of the five cost models, with confidence and a date);
+//! * the older price-file sections `local_usd_per_hour`, `cpu_usd_per_vcpu_hour` and `gpu_usd_per_hour` (`cloud/gpu`,
+//!   `cloud/gpu:spot`), kept working. They carry no date, so they are stamped with the day the file is read and treated
+//!   as `medium`: the person supplying a rate vouches for it. Use `providers:` to say otherwise.
 
-use crate::term::{only, parse_yaml_text, TermExt};
+use crate::spec::{Arm, Profile};
+use crate::term::{only, parse_yaml_text, TermExt, T};
 use crate::Res;
-use hashtrinity::Table;
+use compute_catalog::seed::{self, SRC_MODAL};
+use compute_catalog::{
+    Catalog, CpuTerms, OwnedBasis, OwnedTerms, PriceRow, Provider, RentalTerms, ServerlessTerms, Substrate, Terms, Unit,
+};
+use cost_estimate::{parse_decimal_minor, Asset, Minor, RateConfidence, RateRef};
+use std::time::SystemTime;
 
-/// Modal, USD per second. SOURCED from modal.com/pricing, read 2026-10-10 (ptyktos-gpumode docs/COSTS.md,
-/// section 2). Default is preemptible; non-preemptible is 3x, region pinning 1.15x to 1.75x.
-const MODAL_PER_S: [(&str, f64); 8] = [
-    ("T4", 0.000164),
-    ("L4", 0.000222),
-    ("A10", 0.000306),
-    ("L40S", 0.000542),
-    ("A100-40GB", 0.000583),
-    ("A100-80GB", 0.000694),
-    ("H100", 0.001097),
-    ("B200", 0.001736),
-];
+pub use compute_catalog::seed::{MODAL_IDLE_S, MODAL_STARTUP_S_DEFAULT};
 
-/// Verda, USD per GPU-hour as (on-demand, spot). SOURCED from verda.com/pricing, read 2026-10-10.
-const VERDA_PER_H: [(&str, f64, f64); 5] = [
-    ("B200", 7.42, 3.71),
-    ("H100", 3.93, 1.96),
-    ("A100-80GB", 1.89, 0.9445),
-    ("A100-40GB", 1.37, 0.6865),
-    ("L40S", 1.62, 0.811),
-];
-
-const SRC_MODAL: &str = "modal.com/pricing, read 2026-10-10 via ptyktos-gpumode docs/COSTS.md (SOURCED)";
-const SRC_VERDA: &str = "verda.com/pricing, read 2026-10-10 via ptyktos-gpumode docs/COSTS.md (SOURCED)";
 const SRC_LOCAL: &str = "marginal cost of owned hardware; set local_usd_per_hour to amortize";
 
-/// Modal bills application load time, and 60 s of idle after the last input unless the container is told
-/// otherwise. This is an ESTIMATE until the first metered run replaces it.
-pub const MODAL_STARTUP_S_DEFAULT: f64 = 30.0;
-pub const MODAL_IDLE_S: f64 = 2.0;
-
+/// A flat view of a row's running rate, for the older code paths and the record's `rate_source`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rate {
     pub usd_per_s: Option<f64>,
@@ -54,127 +42,330 @@ impl Rate {
 }
 
 pub struct PriceBook {
-    pub local_usd_per_hour: f64,
-    /// "cloud" -> USD per vCPU-hour. Not verified for any provider: supply it in a price file.
-    cpu_per_vcpu_hour: Table<String, f64>,
-    /// "cloud/gpu" and "cloud/gpu:spot" -> USD per second.
-    gpu_per_s: Table<String, f64>,
-    /// "cloud/gpu" -> where the number came from.
-    gpu_source: Table<String, String>,
+    local_per_h: Minor,
+    catalog: Catalog,
 }
 
-/// Last write wins. hashtrinity's `insert_with` calls `f(new, old)`.
-fn put<V>(t: &mut Table<String, V>, k: String, v: V) {
-    t.insert_with(k, v, |new, _old| new);
+/// Today's date, `YYYY-MM-DD`, UTC, from the system clock.
+pub fn today_utc() -> String {
+    crate::record::rfc3339_micros(SystemTime::now())[..10].to_string()
+}
+
+fn usd_per_s(per_h: Minor) -> f64 {
+    per_h.to_f64_lossy() / 3600.0 / Asset::usd_micro().unit_f64()
+}
+
+fn file_rate(as_of: &str, what: &str) -> RateRef {
+    RateRef {
+        rate_id: format!("price-file/{as_of}/{what}"),
+        source: format!("price file ({what})"),
+        as_of: as_of.to_string(),
+        confidence: RateConfidence::Medium,
+    }
+}
+
+fn local_cpu_row(per_h: Minor, as_of: &str) -> PriceRow {
+    PriceRow {
+        provider: "local".into(),
+        sku: "cpu".into(),
+        gpu: None,
+        gpus: 0,
+        vcpus: None,
+        unit: Unit::Instance,
+        asset: Asset::usd_micro(),
+        terms: Terms::Cpu(CpuTerms { per_h: Some(per_h), node: None }),
+        rate: RateRef {
+            rate_id: format!("local/{as_of}/flat-hourly"),
+            source: SRC_LOCAL.into(),
+            as_of: as_of.into(),
+            confidence: RateConfidence::Medium,
+        },
+        notes: vec![],
+        region: None,
+        subprocessor: Provider::Local.default_subprocessor(),
+    }
+}
+
+fn local_gpu_row(gpu: &str, per_h: Minor, as_of: &str) -> PriceRow {
+    PriceRow {
+        provider: "local".into(),
+        sku: gpu.into(),
+        gpu: Some(gpu.into()),
+        gpus: 1,
+        vcpus: None,
+        unit: Unit::Gpu,
+        asset: Asset::usd_micro(),
+        terms: Terms::Owned(OwnedTerms { basis: Some(OwnedBasis::Flat { per_h }) }),
+        rate: RateRef {
+            rate_id: format!("local/{as_of}/flat-hourly"),
+            source: SRC_LOCAL.into(),
+            as_of: as_of.into(),
+            confidence: RateConfidence::Medium,
+        },
+        notes: vec!["owned hardware at the flat hourly figure the operator stated; electricity is not added".into()],
+        region: None,
+        subprocessor: Provider::Local.default_subprocessor(),
+    }
 }
 
 impl Default for PriceBook {
     fn default() -> Self {
-        let mut gpu_per_s = Table::new();
-        let mut gpu_source = Table::new();
-        for (g, per_s) in MODAL_PER_S {
-            put(&mut gpu_per_s, format!("modal/{g}"), per_s);
-            put(&mut gpu_source, format!("modal/{g}"), SRC_MODAL.to_string());
-        }
-        for (g, od, spot) in VERDA_PER_H {
-            put(&mut gpu_per_s, format!("verda/{g}"), od / 3600.0);
-            put(&mut gpu_per_s, format!("verda/{g}:spot"), spot / 3600.0);
-            put(&mut gpu_source, format!("verda/{g}"), SRC_VERDA.to_string());
-        }
-        PriceBook { local_usd_per_hour: 0.0, cpu_per_vcpu_hour: Table::new(), gpu_per_s, gpu_source }
+        PriceBook::with_catalog(seed::builtin(), Minor::ZERO, &today_utc())
     }
 }
 
 impl PriceBook {
-    /// Overrides from a YAML price file. Keys: `local_usd_per_hour`, `cpu_usd_per_vcpu_hour` (a map by cloud),
-    /// `gpu_usd_per_hour` (a map keyed `cloud/gpu`, e.g. `runpod/MI300X: 2.39`). Everything else is rejected.
+    fn with_catalog(mut catalog: Catalog, local_per_h: Minor, as_of: &str) -> PriceBook {
+        catalog.insert(local_cpu_row(local_per_h, as_of));
+        PriceBook { local_per_h, catalog }
+    }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    pub fn insert_rows(&mut self, rows: impl IntoIterator<Item = PriceRow>) {
+        self.catalog.extend(rows);
+    }
+
+    /// The amortised hourly cost of the local machine, for display.
+    pub fn local_usd_per_hour(&self) -> f64 {
+        self.local_per_h.to_f64_lossy() / Asset::usd_micro().unit_f64()
+    }
+
+    /// Overrides from a YAML price file. Keys: `providers` (a list of entries, see `compute_catalog::load`),
+    /// `local_usd_per_hour`, `cpu_usd_per_vcpu_hour` (a map by cloud) and `gpu_usd_per_hour` (a map keyed `cloud/gpu`,
+    /// e.g. `runpod/MI300X: 2.39`, or `cloud/gpu:spot`). Everything else is rejected. Amounts are read as exact decimals.
     pub fn from_yaml(src: &str) -> Res<PriceBook> {
+        PriceBook::from_yaml_as_of(src, &today_utc())
+    }
+
+    pub fn from_yaml_as_of(src: &str, as_of: &str) -> Res<PriceBook> {
+        let mut book = PriceBook::with_catalog(seed::builtin(), Minor::ZERO, as_of);
+        book.apply_yaml(src, as_of)?;
+        Ok(book)
+    }
+
+    /// Applies one price file on top of what the book already holds; a row with the same key replaces the earlier one.
+    pub fn apply_yaml(&mut self, src: &str, as_of: &str) -> Res<()> {
         let t = parse_yaml_text(src)?;
-        only(&t, &["local_usd_per_hour", "cpu_usd_per_vcpu_hour", "gpu_usd_per_hour"], "price file")?;
-        let mut book = PriceBook::default();
+        only(&t, &["local_usd_per_hour", "cpu_usd_per_vcpu_hour", "gpu_usd_per_hour", "providers"], "price file")?;
+        let usd = |v: &T, what: &str| -> Res<Minor> {
+            let txt = v.as_num_text().ok_or(format!("{what}: expected a number >= 0"))?;
+            parse_decimal_minor(txt, Asset::usd_micro().scale()).map_err(|e| format!("{what}: {e}"))
+        };
         if let Some(v) = t.get("local_usd_per_hour") {
-            book.local_usd_per_hour = v.as_f64().filter(|x| *x >= 0.0).ok_or("local_usd_per_hour: expected a number >= 0")?;
+            self.local_per_h = usd(v, "local_usd_per_hour")?;
+            self.catalog.insert(local_cpu_row(self.local_per_h, as_of));
         }
         if let Some(m) = t.get("cpu_usd_per_vcpu_hour").and_then(|m| m.as_fields()) {
             for (cloud, v) in m {
-                let r = v.as_f64().filter(|x| *x >= 0.0).ok_or(format!("cpu_usd_per_vcpu_hour.{cloud}: expected a number >= 0"))?;
-                put(&mut book.cpu_per_vcpu_hour, cloud.clone(), r);
+                let per_h = usd(v, &format!("cpu_usd_per_vcpu_hour.{cloud}"))?;
+                let terms = if cloud == "modal" {
+                    Terms::Serverless(ServerlessTerms {
+                        per_h: Some(per_h),
+                        cold_start_s: Some(MODAL_STARTUP_S_DEFAULT),
+                        idle_tail_s: MODAL_IDLE_S,
+                        increment_s: 1.0,
+                        min_billed_s: 0.0,
+                    })
+                } else {
+                    Terms::Cpu(CpuTerms { per_h: Some(per_h), node: None })
+                };
+                self.catalog.insert(PriceRow {
+                    provider: cloud.clone(),
+                    sku: "cpu".into(),
+                    gpu: None,
+                    gpus: 0,
+                    vcpus: None,
+                    unit: Unit::Vcpu,
+                    asset: Asset::usd_micro(),
+                    terms,
+                    rate: file_rate(as_of, &format!("cpu {cloud}")),
+                    notes: vec![],
+                    region: None,
+                    subprocessor: Provider::from_name(cloud).default_subprocessor(),
+                });
             }
         }
         if let Some(m) = t.get("gpu_usd_per_hour").and_then(|m| m.as_fields()) {
             for (key, v) in m {
-                let r = v.as_f64().filter(|x| *x >= 0.0).ok_or(format!("gpu_usd_per_hour.{key}: expected a number >= 0"))?;
-                put(&mut book.gpu_per_s, key.clone(), r / 3600.0);
-                put(&mut book.gpu_source, key.clone(), format!("price file ({key})"));
+                let per_h = usd(v, &format!("gpu_usd_per_hour.{key}"))?;
+                self.set_gpu_rate(key, per_h, as_of)?;
             }
         }
-        Ok(book)
+        if let Some(p) = t.get("providers") {
+            let rows = compute_catalog::load::parse_providers(p, "providers")?;
+            self.catalog.extend(rows);
+        }
+        Ok(())
+    }
+
+    fn set_gpu_rate(&mut self, key: &str, per_h: Minor, as_of: &str) -> Res<()> {
+        let (base, spot) = key.strip_suffix(":spot").map_or((key, false), |b| (b, true));
+        let (cloud, gpu) = base.split_once('/').ok_or(format!("gpu_usd_per_hour.{key}: expected cloud/gpu"))?;
+        let rate = file_rate(as_of, base);
+        let existing = self.catalog.by_provider_sku(cloud, gpu).next().cloned();
+        let row = match existing {
+            Some(mut r) => {
+                match &mut r.terms {
+                    Terms::Serverless(t) if !spot => t.per_h = Some(per_h),
+                    Terms::Rental(t) => {
+                        if spot {
+                            t.spot_per_h = Some(per_h)
+                        } else {
+                            t.on_demand_per_h = Some(per_h)
+                        }
+                    }
+                    _ => return self.new_rental(cloud, gpu, spot, per_h, rate),
+                }
+                r.rate = rate;
+                r
+            }
+            None => return self.new_rental(cloud, gpu, spot, per_h, rate),
+        };
+        self.catalog.insert(row);
+        Ok(())
+    }
+
+    fn new_rental(&mut self, cloud: &str, gpu: &str, spot: bool, per_h: Minor, rate: RateRef) -> Res<()> {
+        self.catalog.insert(PriceRow {
+            provider: cloud.into(),
+            sku: gpu.into(),
+            gpu: Some(gpu.into()),
+            gpus: 1,
+            vcpus: None,
+            unit: Unit::Gpu,
+            asset: Asset::usd_micro(),
+            terms: Terms::Rental(RentalTerms {
+                on_demand_per_h: (!spot).then_some(per_h),
+                spot_per_h: spot.then_some(per_h),
+                startup_s: None,
+                idle_s: 0.0,
+                increment_s: None,
+                min_billed_s: 0.0,
+            }),
+            rate,
+            notes: vec![],
+            region: None,
+            subprocessor: Provider::from_name(cloud).default_subprocessor(),
+        });
+        Ok(())
     }
 
     pub fn from_file(path: Option<&str>) -> Res<PriceBook> {
         match path {
             None => Ok(PriceBook::default()),
-            Some(p) => {
-                let src = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
-                PriceBook::from_yaml(&src).map_err(|e| format!("{p}: {e}"))
-            }
+            Some(p) => PriceBook::from_files(&[p]),
         }
     }
+
+    /// Several files in order; a later file replaces rows with the same key.
+    pub fn from_files(paths: &[&str]) -> Res<PriceBook> {
+        let mut book = PriceBook::default();
+        let day = today_utc();
+        for p in paths {
+            let src = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
+            book.apply_yaml(&src, &day).map_err(|e| format!("{p}: {e}"))?;
+        }
+        Ok(book)
+    }
+
+    /// The substrate an arm is priced on: its own `substrate:`, else whatever the price book holds for its
+    /// (cloud, hardware), else the usual one for that kind of arm.
+    pub fn substrate_for(&self, arm: &Arm) -> Substrate {
+        if let Some(s) = arm.substrate {
+            return s;
+        }
+        let hw = &arm.hardware;
+        let sku = hw.gpu.as_deref().unwrap_or("cpu");
+        if arm.cloud == "local" {
+            return if hw.profile == Profile::Cpu { Substrate::Cpu } else { Substrate::Owned };
+        }
+        Substrate::ALL.into_iter().find(|s| self.catalog.get(*s, &arm.cloud, sku).is_some()).unwrap_or(if hw.profile == Profile::Cpu {
+            Substrate::Cpu
+        } else {
+            Substrate::Rental
+        })
+    }
+
+    /// The row that prices an arm, or the reason there is none.
+    pub fn row_for(&self, arm: &Arm) -> Result<PriceRow, String> {
+        self.row_for_parts(&arm.cloud, arm.hardware.gpu.as_deref(), self.substrate_for(arm))
+    }
+
+    pub fn row_for_parts(&self, cloud: &str, gpu: Option<&str>, sub: Substrate) -> Result<PriceRow, String> {
+        let sku = gpu.unwrap_or("cpu");
+        if let Some(r) = self.catalog.get(sub, cloud, sku) {
+            return Ok(r.clone());
+        }
+        if cloud == "local" {
+            let d = today_utc();
+            return match (sub, gpu) {
+                (Substrate::Cpu, None) => Ok(local_cpu_row(self.local_per_h, &d)),
+                (Substrate::Owned, Some(g)) => Ok(local_gpu_row(g, self.local_per_h, &d)),
+                _ => Err(format!("no local rate for substrate {} with {sku}", sub.name())),
+            };
+        }
+        Err(format!(
+            "no rate for {cloud}/{sku} on substrate {}: add gpu_usd_per_hour: {{{cloud}/{sku}: <usd per hour>}} or a providers: entry to a price file (--prices)",
+            sub.name()
+        ))
+    }
+
+    // ---- the flat view -------------------------------------------------------------------------------
 
     pub fn gpu_rate(&self, cloud: &str, gpu: &str, count: u32, spot: bool, startup_s: Option<f64>) -> Rate {
         if cloud == "local" {
             return Rate {
-                usd_per_s: Some(self.local_usd_per_hour * f64::from(count) / 3600.0),
+                usd_per_s: Some(usd_per_s(self.local_per_h) * f64::from(count)),
                 source: SRC_LOCAL.to_string(),
                 startup_s: 0.0,
                 idle_s: 0.0,
             };
         }
-        let base = format!("{cloud}/{gpu}");
-        let key = if spot { format!("{base}:spot") } else { base.clone() };
-        let Some(per_s) = self.gpu_per_s.get(&key).or_else(|| if spot { None } else { self.gpu_per_s.get(&base) }) else {
-            return Rate::unknown(format!("no rate for {key}: add gpu_usd_per_hour: {{{base}: <usd per hour>}} to a price file"));
+        let Some(row) = self.catalog.by_provider_sku(cloud, gpu).next() else {
+            return Rate::unknown(format!(
+                "no rate for {cloud}/{gpu}: add gpu_usd_per_hour: {{{cloud}/{gpu}: <usd per hour>}} to a price file"
+            ));
         };
-        let source = self.gpu_source.get(&base).cloned().unwrap_or_else(|| format!("price file ({base})"));
-        let (startup, idle) = if cloud == "modal" {
-            (startup_s.unwrap_or(MODAL_STARTUP_S_DEFAULT), MODAL_IDLE_S)
-        } else {
-            (startup_s.unwrap_or(0.0), 0.0)
-        };
-        Rate { usd_per_s: Some(per_s * f64::from(count)), source, startup_s: startup, idle_s: idle }
+        self.flat(row, f64::from(count), spot, startup_s)
     }
 
     pub fn cpu_rate(&self, cloud: &str, vcpus: Option<u32>, startup_s: Option<f64>) -> Rate {
         if cloud == "local" {
-            return Rate {
-                usd_per_s: Some(self.local_usd_per_hour / 3600.0),
-                source: SRC_LOCAL.to_string(),
-                startup_s: 0.0,
-                idle_s: 0.0,
-            };
+            return Rate { usd_per_s: Some(usd_per_s(self.local_per_h)), source: SRC_LOCAL.to_string(), startup_s: 0.0, idle_s: 0.0 };
         }
-        match (self.cpu_per_vcpu_hour.get(&cloud.to_string()), vcpus) {
-            (Some(per_h), Some(v)) => {
-                let (startup, idle) = if cloud == "modal" {
-                    (startup_s.unwrap_or(MODAL_STARTUP_S_DEFAULT), MODAL_IDLE_S)
-                } else {
-                    (startup_s.unwrap_or(0.0), 0.0)
-                };
-                Rate {
-                    usd_per_s: Some(per_h * f64::from(v) / 3600.0),
-                    source: format!("price file (cpu {cloud})"),
-                    startup_s: startup,
-                    idle_s: idle,
-                }
-            }
+        match (self.catalog.by_provider_sku(cloud, "cpu").next(), vcpus) {
+            (Some(row), Some(v)) => self.flat(row, f64::from(v), false, startup_s),
             _ => Rate::unknown(format!("no cpu rate for {cloud}: set cpu_usd_per_vcpu_hour.{cloud} and hardware.vcpus")),
         }
     }
+
+    fn flat(&self, row: &PriceRow, qty: f64, spot: bool, startup_s: Option<f64>) -> Rate {
+        let (per_h, startup, idle) = match &row.terms {
+            Terms::Serverless(t) if !spot => (t.per_h, startup_s.or(t.cold_start_s).unwrap_or(0.0), t.idle_tail_s),
+            Terms::Rental(t) => (if spot { t.spot_per_h } else { t.on_demand_per_h }, startup_s.or(t.startup_s).unwrap_or(0.0), t.idle_s),
+            Terms::Vm(t) if !spot => (t.per_h, startup_s.or(t.provision_s).unwrap_or(0.0), 0.0),
+            Terms::Cpu(t) if !spot => (t.per_h, startup_s.unwrap_or(0.0), 0.0),
+            _ => (None, 0.0, 0.0),
+        };
+        match per_h {
+            Some(p) => Rate { usd_per_s: Some(usd_per_s(p) * qty), source: row.rate.source.clone(), startup_s: startup, idle_s: idle },
+            None => Rate::unknown(format!("no {}rate for {}", if spot { "spot " } else { "" }, row.label())),
+        }
+    }
+}
+
+/// Where the built-in Modal figures came from, for the report.
+pub fn modal_source() -> &'static str {
+    SRC_MODAL
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spec::parse_job;
 
     #[test]
     fn builtin_modal_and_verda_rates_match_the_sourced_table() {
@@ -212,5 +403,96 @@ mod tests {
     fn price_file_rejects_unknown_keys_and_negative_rates() {
         assert!(PriceBook::from_yaml("surprise: 1\n").is_err());
         assert!(PriceBook::from_yaml("local_usd_per_hour: -1\n").is_err());
+        assert!(PriceBook::from_yaml("gpu_usd_per_hour:\n  runpod/H100: 1e2\n").is_err(), "no exponents in money");
+        assert!(PriceBook::from_yaml("gpu_usd_per_hour:\n  runpod/H100: 1.0000001\n").is_err(), "no silent rounding of a price");
+    }
+
+    #[test]
+    fn spot_keys_extend_or_create_rental_rows() {
+        let p = PriceBook::from_yaml("gpu_usd_per_hour:\n  verda/H100:spot: 1.5\n  newco/L4:spot: 0.3\n").unwrap();
+        assert!((p.gpu_rate("verda", "H100", 1, true, None).usd_per_s.unwrap() * 3600.0 - 1.5).abs() < 1e-9);
+        assert!((p.gpu_rate("verda", "H100", 1, false, None).usd_per_s.unwrap() * 3600.0 - 3.93).abs() < 1e-9, "on-demand untouched");
+        assert!(p.gpu_rate("newco", "L4", 1, false, None).usd_per_s.is_none(), "a spot-only row has no on-demand price");
+        assert!(p.gpu_rate("newco", "L4", 1, true, None).usd_per_s.is_some());
+    }
+
+    #[test]
+    fn rows_are_keyed_by_substrate_provider_sku_and_carry_provenance() {
+        let p = PriceBook::default();
+        let m = p.catalog().get(Substrate::Serverless, "modal", "H100").unwrap();
+        assert_eq!(
+            (m.rate.rate_id.as_str(), m.rate.as_of.as_str(), m.rate.confidence),
+            ("modal/2026-10-10/H100", "2026-10-10", RateConfidence::Medium)
+        );
+        assert!(m.rate.source.contains("modal.com/pricing"));
+        assert!(p.catalog().get(Substrate::Rental, "modal", "H100").is_none(), "the key includes the substrate");
+        let legacy = PriceBook::from_yaml("gpu_usd_per_hour:\n  runpod/MI300X: 2.39\n").unwrap();
+        let r = legacy.catalog().get(Substrate::Rental, "runpod", "MI300X").unwrap();
+        assert_eq!(r.rate.confidence, RateConfidence::Medium);
+        assert!(r.rate.rate_id.starts_with("price-file/"));
+    }
+
+    const PROVIDERS: &str = "\
+providers:
+  - name: matildha
+    substrate: rental
+    sku: H100
+    gpu: H100
+    rate_id: matildha/2026-10-24/H100
+    source: https://example.test/pricing
+    as_of: 2026-10-24
+    confidence: unverified
+    per_hour: 2.50
+";
+
+    const ARM: &str = "\
+name: j
+budget_usd: 10
+quality: {metric: m, direction: lower}
+arms:
+  - name: a
+    kind: gradient
+    provider: ssh
+    host: h
+    cloud: matildha
+    hardware: {profile: cuda, gpu: H100}
+    est_seconds: 3600
+    command: [x]
+";
+
+    #[test]
+    fn an_arbitrary_provider_is_a_price_entry_and_the_arm_finds_its_row() {
+        let p = PriceBook::from_yaml(PROVIDERS).unwrap();
+        let job = parse_job(ARM).unwrap();
+        let row = p.row_for(&job.arms[0]).unwrap();
+        assert_eq!((row.provider.as_str(), row.substrate()), ("matildha", Substrate::Rental));
+        assert_eq!(row.rate.confidence, RateConfidence::Unverified);
+        assert!(PriceBook::default().row_for(&job.arms[0]).unwrap_err().contains("no rate for matildha/H100"));
+    }
+
+    #[test]
+    fn local_rows_follow_local_usd_per_hour() {
+        let p = PriceBook::from_yaml("local_usd_per_hour: 0.25\n").unwrap();
+        assert!((p.local_usd_per_hour() - 0.25).abs() < 1e-12);
+        let job = parse_job(
+            &ARM.replace("provider: ssh\n    host: h\n    cloud: matildha", "provider: local")
+                .replace("cuda, gpu: H100", "cuda, gpu: A100-80GB"),
+        )
+        .unwrap();
+        let row = p.row_for(&job.arms[0]).unwrap();
+        assert_eq!(row.substrate(), Substrate::Owned);
+        let cpu = parse_job(
+            &ARM.replace("provider: ssh\n    host: h\n    cloud: matildha", "provider: local")
+                .replace("{profile: cuda, gpu: H100}", "{profile: cpu}"),
+        )
+        .unwrap();
+        assert_eq!(p.row_for(&cpu.arms[0]).unwrap().substrate(), Substrate::Cpu);
+    }
+
+    #[test]
+    fn the_shipped_example_and_fetched_price_files_load() {
+        let dir = format!("{}/jobs", env!("CARGO_MANIFEST_DIR"));
+        let p = PriceBook::from_file(Some(&format!("{dir}/prices.example.yaml"))).unwrap();
+        assert!(p.catalog().len() > PriceBook::default().catalog().len());
     }
 }

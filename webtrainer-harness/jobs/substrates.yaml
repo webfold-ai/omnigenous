@@ -1,0 +1,33 @@
+# One job priced on every substrate in the price book. `plan` ranks the arm's own hardware across serverless, rental, VM,
+# owned and CPU rows, and each `candidate` the same way, with the reason every other row was excluded.
+#   webtrain-harness plan jobs/substrates.yaml --prices prices/fetched-2026-10-24.yaml --prices jobs/prices.example.yaml --allow-unverified --explain
+# Nothing here runs a candidate; only the arm itself would run, and only after the guard allows it.
+name: substrates
+description: the same small training job priced on every kind of substrate
+budget_usd: 25
+quality: {metric: bits_per_byte, direction: lower, tolerance: 0.01}
+arms:
+  - name: gradient-h100
+    kind: gradient
+    provider: ssh
+    host: root@203.0.113.7
+    cloud: modal
+    substrate: serverless
+    hardware: {profile: cuda, gpu: H100, count: 1}
+    est_seconds: 7200
+    egress_gb: 1
+    seeds: [0]
+    command: [./gradient-arm, --seed, "{seed}"]
+    candidates:
+      - name: spot-and-hourly
+        hardware: {profile: cuda, gpu: H100, count: 1}
+      - name: cpu-fallback
+        substrate: cpu
+        hardware: {profile: cpu, vcpus: 16, mem_gb: 64}
+        est_seconds: 172800
+  - name: fold-cpu
+    kind: fold
+    hardware: {profile: cpu, vcpus: 8, mem_gb: 32}
+    est_seconds: 900
+    seeds: [0, 1]
+    command: [./fold-arm, --seed, "{seed}"]
