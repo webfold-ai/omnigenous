@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Fork of the core algorithm of dynamo-mocker / aisimulate-core (a vLLM-style scheduler, KV block pool and polynomial
+# timing model). See ../UPSTREAM.md for what was copied, what was rewritten and what was left out.
+# Standalone crate with its own workspace. Its only dependency is the sibling pgn-kv-score (itself dependency-free).
+[workspace]
+
+[package]
+name = "pgn-mocker"
+description = "Deterministic simulated inference engines and a routing cluster, for testing schedulers and cost models without GPUs (fork of dynamo-mocker's core)"
+version = "0.1.0"
+edition = "2024"
+authors = ["NVIDIA Inc. <sw-dl-dynamo@nvidia.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/ai-dynamo/dynamo.git"
+
+[dependencies]
+pgn-kv-score = { path = "../pgn-kv-score" }
