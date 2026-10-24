@@ -37,14 +37,19 @@ Read from `lib/kv-router/src/indexer`; nothing was run.
 * **An open correctness note in upstream's own code.** A `TODO(CORRECTNESS)` in `remove.rs` says a mid-edge removal can leave
   stale descendants that are later reused as store parents or reactivated. Any fork of this path must fix or carry it.
 
+## Done (tier 1b, first pass)
+
+* `pgn-kv-score` (28 tests, no dependencies): the cost function and selection, with `proof/Scoring.lean` (determinism of lowest-key tie-breaking, monotone in overlap and in load, winner and loser stability; no `sorry`, standard axioms).
+* `pgn-mocker` (21 tests): deterministic engines and a routing cluster producing per-request TTFT, ITL, finish time and KV hit rate under round robin, least loaded or the `pgn-kv-score` policy.
+
 ## Tier 1b: the router and the simulator
 
 | Item | Upstream | Mode | Notes |
 |---|---|---|---|
 | Indexer event semantics | `lib/kv-router/src/indexer` (21k lines) | read (see above), model the cutoff semantics, then decide | Presence semantics with ordered delivery and gap recovery. Prove the cutoff model; consider counts only if ordered delivery is not available (for example cross-site). |
-| Scoring and selection | `lib/kv-router/src/scheduling` (18.5k) | fork the pure cost function | Strip tokio and zmq; keep the cost model. |
+| Scoring and selection | `lib/kv-router/src/scheduling` (18.5k) | DONE for the cost function and selection: `pgn-kv-score` | Cost function, softmax and argmin selection, tie-breaking, tier-weighted overlap and shared-cache credit. NOT done: filters and taints, the policy queue (DRR, deadlines), plugins, overload rejection. |
 | Sequence tracking | `lib/kv-router/src/sequences` (9.8k) | fork after the indexer | |
-| Mocker (simulated engines) | `lib/mocker` (34k) | fork | Lets schedulers and cost models be tested with no GPUs. Depends on `aisimulate-core`, published separately: audit it before lifting. |
+| Mocker (simulated engines) | `lib/mocker` (34k) over `aisimulate-core` (196k, crates.io) | DONE for the vLLM-style core: `pgn-mocker` | Audited: the mocker is an adapter, the engine is aisimulate-core. Forked the scheduler pass, block pool with LRU prefix cache, polynomial timing; added a routing cluster. NOT done: SGLang and TRT-LLM policies, offload tiers, disaggregation, performance-database timing, speculative decoding, trace replay. Not validated against upstream outputs. |
 | Cache-aware radix router | PrimeIntellect-ai/router (Rust, Apache-2.0, 53k lines) | compare with the above | A second, independent implementation of the same idea; the two can be diffed for behaviour. |
 
 Dependencies to remove over time, in this order: the async runtime in the pure paths, then serde in hot types, then the
@@ -67,6 +72,6 @@ derive-builder and derive-getters crates. Each removal gets the existing tests a
 ## Order of work
 
 1. ~~Lean model of the indexer's cutoff semantics~~ done: `pgn-tokens/proof/IndexerCutoff.lean` (receiver state equals the sequential state under any loss, duplication or reordering of genuine events; dump recovery cannot fork; in-order arrival of the missing ids reaches the log end; one-chain cutoff is prefix-closed, removals commute, store and removal at one position do not). Not done: the tree of chains, and a differential test against the Rust indexer.
-2. Fork the pure scoring function and the mocker; wire the mocker into the cost harness as a simulated engine.
+2. ~~Fork the pure scoring function and the mocker~~ done (`pgn-kv-score` with `proof/Scoring.lean`, `pgn-mocker`; see UPSTREAM.md). Not done: wiring `pgn-mocker` into the cost harness (it exposes `Cluster::run(requests) -> SimReport`), a differential test against upstream outputs, and a Lean model of the credit decay and the decode branch.
 3. Quorum state machine with proofs.
 4. Provider adapters (ssh, Prime Intellect) behind the control plane.
