@@ -20,9 +20,9 @@ numbers (graph size, hypothesis counts, wet-lab outcomes, 48.9 percent wrong fas
 | Role in the loop | Component in the stack | What it really is today | Gap |
 |---|---|---|---|
 | Corpus processing (DataTrove's role) | `corpusforge` (PR webfold-ai/corpusforge#11), `webfold` | corpusforge: hash-set dedup, rank/world-size sharding with completion markers, MinHash clustering (library); webfold: real HTML/document to Markdown converter | quality filters, language ID, tokenized shard output; MinHash not wired into the CLI; the coreset is still quadratic |
-| Evidence store (immutable, timestamped, provenance) | `memoryfold` (fsynced append-only journal), `sangdb-core` (MVCC relational and key-value, changelog, workflow replay) | both real; memoryfold's self-improvement loop (RRSI) has `unimplemented!()` at `src/auto/rrsi/driver.rs:388,549` | no schema for claims; see below |
-| Temporal knowledge graph (Graphiti's role) | none | no repo is a temporal graph. hashtrinity has a graph face (edge table), and sangdb can hold bitemporal rows | build as a table design: claim, source, valid time, ingest time, status. Do not claim it exists |
-| Hypothesis prediction (Hakken's role) | none | nothing in the stack predicts links over a temporal graph | start with a plain baseline before anything learned: count-based link prediction over timestamped triples, evaluated on a frozen time split |
+| Evidence store (immutable, timestamped, provenance) | `memoryfold` (fsynced append-only journal with global ids, recorded ADD/SUPERSEDE/NOOP per record, session and turn coordinate, `source_id`, entities, metadata, replay of the recorded decision), `sangdb-core` (MVCC relational and key-value, changelog, workflow replay) | both real; this already is the evidence store and the supersession history. memoryfold's self-improvement loop (RRSI) has `unimplemented!()` at `src/auto/rrsi/driver.rs:388,549` | claim semantics on top: added as `src/claims.rs` (memoryfold PR Ptyktos/memoryfold#10) |
+| Temporal knowledge graph (Graphiti's role) | memoryfold records (entities, session/turn time, supersede chain, `source_id`, metadata) plus the claim keys in `claims.rs`; hashtrinity's graph face; sangdb for queries | the minor form exists: timestamped, attributable assertions with history kept. What was missing was only the claim keys and the promotion rule, now added | no separate ingest-time versus valid-time index beyond `claim.valid_time` and the journal sequence; no graph query layer beyond entity postings |
+| Hypothesis prediction (Hakken's role) | `LinkIndex` in `claims.rs`: exact count fold of `(subject, relation) -> object`, merge and unlearn exact, time-split `evaluate` against a relation-only baseline | the count baseline exists and is tested on synthetic planted structure only; it is not a learned temporal-graph predictor and nothing here shows it is competitive with one | run `evaluate` on a real timestamped triple set; only then decide whether a learned model is worth building |
 | Typed decisions (route, rank, escalate) | `verdict` and `verdict-serve` over `modelfold::auto`, `caretaker` as policy gate | verdict: fixed-config classifier with Act/Review/Escalate; verdict-serve: HTTP `/decide` and `/distill`; caretaker: real merge-policy daemon | verdict-serve's quality number is the inner model's accuracy on a positional tail split, and its ridge is fit on in-sample features; no aggregate of Certain/Flagged/Deopt rates. Measure calibration on real triage before it gates anything expensive |
 | Execution and agent harness | `ptyktos-coding-agent`, `agent-evals` (99-benchmark harness), `lore-runner` on sangdb workflows, `saga` | all partial: the agent CLI has memory and checkpoints, saga is deploy-only | no experiment runner that ties them together; webtrain-harness is the closest |
 | Experiment runs, cost and quality records | `webtrain-harness` (webtrainer#1), modelfold `examples/fold_scale.rs` | real harness; the arms exist as code but have not run on a real host; every dollar is an estimate | metered runs |
@@ -71,13 +71,27 @@ decisions need tracing. None of them replaces the harness's matched-quality rule
 1. Metered runs of `fold_scale` (8M bytes first) against a competent gradient byte model on the same held-out text; the PR for
    `fold_scale` needs CI to build it first.
 2. An MLflow exporter in `webtrain-harness` (about 100 lines of HTTP, no SDK).
-3. A claim ledger table and the four-state promotion rule, with a test that an agent-authored record cannot raise `status`.
+3. Done in minor form: `claims.rs` (promotion rule with an exhaustive test and a core-Lean check that an agent conclusion never raises a status). Remaining: make the writers call `promote` and nothing else, and wire `claim.*` metadata into the MCP tools.
 4. verdict-serve: aggregate Certain/Flagged/Deopt rates, selective accuracy, DualEngine's own holdout, shuffled split, out-of-fold
    ridge features. Then decide whether its confidence may gate anything.
 5. corpusforge: wire MinHash into the CLI, add quality filters and a tokenized shard writer.
-6. Only after 1 to 5 give numbers: a link-prediction baseline over timestamped claims, evaluated on a frozen time split, with the
+6. Run `LinkIndex::evaluate` on a real timestamped triple set (frozen time split, unseen-triple subset reported separately), then decide on a learned predictor, with the
    LLM-pretraining leakage caveat stated.
 
 Ablation to run once the pieces exist, measuring cost per independently validated finding, unsupported-claim rate, and
 reproducibility rate: retrieval only; plus persistent evidence; plus typed routing; plus the predictor; plus compiled
 procedures. Report each layer's effect on the next-experiment decision, not on paper throughput.
+
+## Existing eval and bench repos, and the record format
+
+Read by a survey agent (clones, nothing built). Most useful as provenance models: `webfold-bench` (commit shas, dirty counts, rustc,
+CPU, fixture and binary hashes, CI95, published-versus-reproduced verdicts), `sangdb-bench` competitive lane (paired
+`.provenance.json` with fixture sha256 and exact-parity checks), `ptyktos-qa` (claims graded MEASURED or ASSERTED, tests that guard the
+wording), `agent-evals` (one binary, `METRICS_REPORT` JSON with phase timings, `cost_usd_micros` and peak RSS). Weak: `spbench` and
+`ptyktos-experiments` do not build from a clean checkout; `sangdb-bench`'s first result family is hollow (null commit, memory 0, p95
+and p99 copied from the mean); `hashtrinity-bench` writes stdout only; several READMEs cite result files that are not in the repo.
+
+The harness `RunRecord` maps without loss from agent-evals, spbench, superdocuments-bench and the gpumode Modal log. It cannot hold, and
+a schema v2 (bump `SCHEMA_VERSION`, since the content id covers the body) would need: per-item rows in a table keyed by record id; string
+fields for grades, verdicts and signal classes (metrics are numeric only); a list of git shas instead of one (multi-repo provenance);
+and an environment map (CPU, RAM, rustc, torch, input hashes) with `seed` nullable.
