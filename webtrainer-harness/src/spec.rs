@@ -27,6 +27,7 @@
 //! `budget_usd: 15` or `budget: {amount: 15, asset: AUD/6}`; money is read as exact decimal text into minor units.
 
 use crate::term::{only, parse_yaml_text, TermExt, T};
+use crate::transport::{valid_fingerprint, SshAuth};
 use crate::Res;
 use compute_catalog::{SpotAssumption, Substrate};
 use cost_estimate::{parse_decimal_minor, Asset, Money};
@@ -120,12 +121,29 @@ pub struct Candidate {
     pub training: Option<Training>,
 }
 
+/// How an `ssh` arm connects (see [`crate::transport`]). `host` on the arm is `[user@]host`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SshOpts {
+    pub port: u16,
+    /// From `user:` or the `user@` in `host`. Priced runs need neither; running needs one (the runner says so).
+    pub user: Option<String>,
+    pub auth: SshAuth,
+    /// `SHA256:...` fingerprint of the server host key.
+    pub host_key_sha256: Option<String>,
+    /// Warpgate bastion: the target name, sent as the username `user:target`.
+    pub warpgate_target: Option<String>,
+    /// Accept an unpinned host key (logged in the run record). Off unless the spec says so.
+    pub insecure_accept_any_host_key: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arm {
     pub name: String,
     pub kind: Kind,
     pub provider: Provider,
     pub host: Option<String>,
+    /// `Some` exactly when the provider is ssh.
+    pub ssh: Option<SshOpts>,
     /// Who bills the run: the key into the price book ("local", "modal", "verda", "runpod", ...).
     pub cloud: String,
     pub hardware: Hardware,
@@ -305,6 +323,76 @@ fn preemption(t: &T, where_: &str) -> Res<SpotAssumption> {
     Ok(SpotAssumption { preempt_per_h: g("per_hour")?, restart_s: g("restart_s")?, lost_work_s: g("lost_work_s")? })
 }
 
+/// `host` is `[user@]host`: the part before the last `@`, if any, and the rest.
+pub fn host_parts(host: &str) -> (Option<&str>, &str) {
+    match host.rsplit_once('@') {
+        Some((u, h)) => (Some(u), h),
+        None => (None, host),
+    }
+}
+
+fn ssh_opts(t: &T, host: &str, where_: &str) -> Res<SshOpts> {
+    let (host_user, bare) = host_parts(host);
+    if bare.is_empty() || host_user == Some("") {
+        return Err(format!("{where_}.host: expected [user@]host"));
+    }
+    let user = match (t.get("user"), host_user) {
+        (Some(_), Some(_)) => return Err(format!("{where_}: give the user in 'user' or as user@host, not both")),
+        (Some(u), None) => Some(text(u, &format!("{where_}.user"))?),
+        (None, Some(u)) => Some(u.to_string()),
+        (None, None) => None,
+    };
+    let port = match t.get("port") {
+        None => 22,
+        Some(p) => {
+            let n = pos(p, &format!("{where_}.port"))?;
+            if n.fract() != 0.0 || n > 65535.0 {
+                return Err(format!("{where_}.port: expected an integer from 1 to 65535"));
+            }
+            n as u16
+        }
+    };
+    let w = format!("{where_}.auth");
+    let auth = match t.get("auth") {
+        None => SshAuth::Agent,
+        Some(a) if a.as_str() == Some("agent") => SshAuth::Agent,
+        Some(a) if a.as_str().is_some() => {
+            return Err(format!("{w}: {:?} is not 'agent', {{key_file: PATH}} or {{password_env: VAR}}", a.as_str().unwrap_or_default()))
+        }
+        Some(a) => {
+            only(a, &["key_file", "passphrase_env", "password_env"], &w)?;
+            match (a.get("key_file"), a.get("password_env")) {
+                (Some(k), None) => SshAuth::KeyFile {
+                    path: text(k, &format!("{w}.key_file"))?,
+                    passphrase_env: a.get("passphrase_env").map(|p| text(p, &format!("{w}.passphrase_env"))).transpose()?,
+                },
+                (None, Some(p)) if a.get("passphrase_env").is_none() => SshAuth::PasswordEnv(text(p, &format!("{w}.password_env"))?),
+                (None, Some(_)) => return Err(format!("{w}: 'passphrase_env' goes with 'key_file', not 'password_env'")),
+                (Some(_), Some(_)) => return Err(format!("{w}: give key_file or password_env, not both")),
+                (None, None) => return Err(format!("{w}: expected 'agent', {{key_file: PATH}} or {{password_env: VAR}}")),
+            }
+        }
+    };
+    let host_key_sha256 = t.get("host_key_sha256").map(|h| text(h, &format!("{where_}.host_key_sha256"))).transpose()?;
+    if let Some(h) = &host_key_sha256 {
+        if !valid_fingerprint(h) {
+            return Err(format!("{where_}.host_key_sha256: {h:?} is not an OpenSSH SHA-256 fingerprint (SHA256: and 43 base64 characters; `ssh-keygen -lf`)"));
+        }
+    }
+    let warpgate_target = t.get("warpgate_target").map(|h| text(h, &format!("{where_}.warpgate_target"))).transpose()?;
+    if warpgate_target.as_deref().is_some_and(|w| w.is_empty()) {
+        return Err(format!("{where_}.warpgate_target: must not be empty"));
+    }
+    let insecure_accept_any_host_key = match t.get("insecure_accept_any_host_key") {
+        Some(b) => b.as_bool().ok_or_else(|| format!("{where_}.insecure_accept_any_host_key: expected true or false"))?,
+        None => false,
+    };
+    if host_key_sha256.is_some() && insecure_accept_any_host_key {
+        return Err(format!("{where_}: 'insecure_accept_any_host_key' contradicts 'host_key_sha256'; give one"));
+    }
+    Ok(SshOpts { port, user, auth, host_key_sha256, warpgate_target, insecure_accept_any_host_key })
+}
+
 fn arm(t: &T, where_: &str) -> Res<Arm> {
     only(
         t,
@@ -313,6 +401,12 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             "kind",
             "provider",
             "host",
+            "port",
+            "user",
+            "auth",
+            "host_key_sha256",
+            "warpgate_target",
+            "insecure_accept_any_host_key",
             "cloud",
             "hardware",
             "command",
@@ -347,6 +441,12 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
     }
     if provider != Provider::Ssh && host.is_some() {
         return Err(format!("{where_}: 'host' only applies to provider ssh"));
+    }
+    let ssh = if provider == Provider::Ssh { Some(ssh_opts(t, host.as_deref().unwrap_or_default(), where_)?) } else { None };
+    for k in ["port", "user", "auth", "host_key_sha256", "warpgate_target", "insecure_accept_any_host_key"] {
+        if provider != Provider::Ssh && t.get(k).is_some() {
+            return Err(format!("{where_}: '{k}' only applies to provider ssh"));
+        }
     }
     let cloud = match t.get("cloud") {
         Some(c) => text(c, &format!("{where_}.cloud"))?,
@@ -404,6 +504,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         kind,
         provider,
         host,
+        ssh,
         cloud,
         hardware: hardware(need(t, "hardware", where_)?, &format!("{where_}.hardware"))?,
         command,
@@ -505,6 +606,7 @@ arms:
     kind: gradient
     provider: ssh
     host: root@h
+
     cloud: runpod
     hardware: {profile: cuda, gpu: H100, count: 2}
     est_seconds: 300
@@ -543,6 +645,38 @@ arms:
         assert!(err(&OK.replace("count: 2", "count: 2, bogus: 1")).contains("unknown key 'bogus'"));
     }
 
+    #[test]
+    fn ssh_connection_keys_are_strict() {
+        let pin = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
+        let with = |extra: &str| OK.replace("    host: root@h\n", &format!("    host: root@h\n{extra}"));
+        let j = parse_job(&with(&format!(
+            "    port: 2222\n    host_key_sha256: {pin}\n    warpgate_target: gpu-box\n    auth: {{key_file: /k, passphrase_env: P}}\n"
+        )))
+        .unwrap();
+        let o = j.arms[0].ssh.clone().unwrap();
+        assert_eq!(
+            (o.port, o.user.as_deref(), o.host_key_sha256.as_deref(), o.warpgate_target.as_deref()),
+            (2222, Some("root"), Some(pin), Some("gpu-box"))
+        );
+        assert_eq!(o.auth, SshAuth::KeyFile { path: "/k".into(), passphrase_env: Some("P".into()) });
+        assert_eq!(parse_job(OK).unwrap().arms[0].ssh.clone().unwrap().auth, SshAuth::Agent);
+        assert_eq!(
+            parse_job(&with("    auth: {password_env: PW}\n")).unwrap().arms[0].ssh.clone().unwrap().auth,
+            SshAuth::PasswordEnv("PW".into())
+        );
+        assert!(parse_job(OK).unwrap().arms[1].ssh.is_none());
+        assert!(err(&with("    auth: {key_file: /k, bogus: 1}\n")).contains("unknown key 'bogus'"));
+        assert!(err(&with("    auth: {key_file: /k, password_env: P}\n")).contains("not both"));
+        assert!(err(&with("    auth: {passphrase_env: P}\n")).contains("expected 'agent'"));
+        assert!(err(&with("    auth: telnet\n")).contains("not 'agent'"));
+        assert!(err(&with("    port: 70000\n")).contains("1 to 65535"));
+        assert!(err(&with("    user: bob\n")).contains("not both"));
+        assert!(err(&with("    host_key_sha256: nope\n")).contains("not an OpenSSH SHA-256 fingerprint"));
+        assert!(err(&with(&format!("    host_key_sha256: {pin}\n    insecure_accept_any_host_key: true\n"))).contains("contradicts"));
+        assert!(err(&with("    insecure_accept_any_host_key: maybe\n")).contains("true or false"));
+        assert!(err(&OK.replace("    hardware: {profile: cpu, vcpus: 8}", "    port: 22\n    hardware: {profile: cpu, vcpus: 8}"))
+            .contains("only applies to provider ssh"));
+    }
     #[test]
     fn rejects_unpriceable_and_inconsistent_arms() {
         assert!(err(&OK.replace("    est_seconds: 300\n", "")).contains("est_seconds"));

@@ -89,6 +89,33 @@ date, each with its URL. `jobs/prices.example.yaml` holds placeholders marked `u
 `ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda instances, a Slurm login node.
 `local` runs on this machine. Both work as before.
 
+**How ssh runs.** The `ssh` provider does not spawn the `ssh` binary. `src/transport.rs` defines the `Transport` trait (`exec(target, command, env, timeout)`)
+and `RusshTransport`, an in-process client on [russh](https://crates.io/crates/russh) (pure Rust, driven by a current-thread tokio runtime). Each run is one
+connection and one command; stdout and stderr are captured separately; a timeout stops the remote command and reports exit code 124; a connect, host key or
+authentication failure reports 255. `PTYK_SEED` is exported remotely before the command, whose arguments are quoted for the remote shell. The arm keys:
+
+```yaml
+provider: ssh
+host: root@203.0.113.7          # [user@]host; or give `user:` separately (not both)
+port: 22                        # default 22
+auth: agent                     # default: every identity of $SSH_AUTH_SOCK; or {key_file: ~/.ssh/id_ed25519, passphrase_env: KEY_PASS}
+                                # or {password_env: SSH_PASSWORD}: secrets are read from the named environment variable, never from the spec
+host_key_sha256: "SHA256:..."   # the server's key fingerprint, see below
+warpgate_target: gpu-box        # optional, see below
+```
+
+**Host keys are pinned, never trusted blindly.** Set `host_key_sha256` to the fingerprint `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints on the
+server (or `ssh-keyscan -t ed25519 HOST | ssh-keygen -lf -`, checked against what the provider's console shows). A server presenting any other key is refused
+before authentication, and the error names both fingerprints. With no pin the run is refused, and the error prints the fingerprint the server presented so you
+can pin it. The only way around it is an explicit `insecure_accept_any_host_key: true`, which cannot be combined with a pin; the run's stderr (and so its
+log) then begins with `WARNING: ssh host key NOT verified` and the fingerprint that was presented. Pricing a job (`plan`) needs neither.
+
+**Through a Warpgate bastion.** [Warpgate](https://github.com/warp-tech/warpgate) is an SSH bastion that picks the target from the username, `user:target`
+(`ssh user:target@bastion -p PORT`). Point `host`/`port` at the bastion, set `warpgate_target` to the target's name in Warpgate, and the username sent is
+`user:target`; no other client code is involved. `user` is then your Warpgate user, `auth` is how you log in to Warpgate (key or password), and
+`host_key_sha256` is the bastion's own host key. Warpgate's targets behind it are checked by Warpgate, not by this harness. Tested here against an in-process
+russh server that records the username it receives; not against a live Warpgate.
+
 The execution boundary is the `ProviderRunner` trait in `src/provider.rs` (launch, poll, stop, collect), with `ProcessRunner` for local and ssh,
 a deterministic in-memory `FakeProvider` for tests (scripted timeline, preemption, timeout), and `drive`, the poll loop. **No live client for Modal,
 RunPod or DigitalOcean exists**: there are no credentials here and the platform's outbound HTTP goes through `safe-fetch`. What each would call is

@@ -13,7 +13,8 @@
 //!
 //! What each live client would need is in docs/substrates.md, "Provider clients: what each would call".
 
-use crate::runner::{ssh_argv, RunResult};
+use crate::runner::{run_over_transport, RunResult};
+use crate::transport::{RusshTransport, SshTarget};
 use crate::Res;
 use std::path::PathBuf;
 
@@ -67,13 +68,21 @@ pub trait ProviderRunner {
 
 pub struct ProcessRunner {
     cwd: PathBuf,
+    /// The ssh target for launches with a `host` (see [`ProcessRunner::with_ssh`]).
+    ssh: Option<(SshTarget, bool)>,
     done: Vec<(RunHandle, RunResult)>,
     next: u64,
 }
 
 impl ProcessRunner {
     pub fn new(cwd: PathBuf) -> ProcessRunner {
-        ProcessRunner { cwd, done: vec![], next: 0 }
+        ProcessRunner { cwd, ssh: None, done: vec![], next: 0 }
+    }
+
+    /// Launches with a `host` run over ssh on this target (its host is replaced by the spec's `[user@]host`); `insecure` accepts an unpinned host key.
+    pub fn with_ssh(mut self, target: SshTarget, insecure: bool) -> ProcessRunner {
+        self.ssh = Some((target, insecure));
+        self
     }
 }
 
@@ -83,12 +92,25 @@ impl ProviderRunner for ProcessRunner {
     }
 
     fn launch(&mut self, spec: &LaunchSpec) -> Res<RunHandle> {
-        let argv = match &spec.host {
-            Some(h) => ssh_argv(h, &spec.argv, spec.seed),
-            None => spec.argv.clone(),
+        let timeout = std::time::Duration::from_secs(spec.timeout_s);
+        let res = match &spec.host {
+            Some(h) => {
+                let (base, insecure) =
+                    self.ssh.as_ref().ok_or("a launch with a host needs ProcessRunner::with_ssh (user, auth, host key)")?;
+                let (user, host) = crate::spec::host_parts(h);
+                let mut target = base.clone();
+                target.host = host.to_string();
+                if let Some(u) = user {
+                    target.user = u.to_string();
+                }
+                run_over_transport(&RusshTransport::new(*insecure), &target, &spec.argv, spec.seed, timeout)
+            }
+            None => {
+                let mut r = crate::runner::spawn_and_wait(&spec.argv, spec.seed, &self.cwd, timeout);
+                r.argv = spec.argv.clone();
+                r
+            }
         };
-        let mut res = crate::runner::spawn_and_wait(&argv, spec.seed, &self.cwd, std::time::Duration::from_secs(spec.timeout_s));
-        res.argv = spec.argv.clone();
         self.next += 1;
         let h = RunHandle(format!("process-{}", self.next));
         self.done.push((h.clone(), res));
