@@ -10,16 +10,20 @@
 //! sha256 and hmac ([`hash`]). [`saga`] signs the job as a saga envelope in the wire contract of
 //! Tasmanian-Cloud/saga (crates/saga-envelope), checked against a vector from an independent producer.
 
+pub mod calibrate;
 pub mod costmodel;
 pub mod hash;
 pub mod pricing;
+pub mod provider;
 pub mod record;
 pub mod runner;
 pub mod saga;
 pub mod spec;
 pub mod term;
+pub mod usage;
 
 /// Error type for the whole crate: a message that names what is wrong and where.
 pub type Res<T> = Result<T, String>;
 
-pub const SCHEMA_VERSION: i64 = 1;
+/// 2: dollars as integer minor units with an asset, a frozen prediction, an operation id. Schema 1 records still load.
+pub const SCHEMA_VERSION: i64 = 2;

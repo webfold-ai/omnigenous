@@ -1,19 +1,24 @@
-//! webtrain-harness: plan, run, report, envelope.
+//! webtrain-harness: plan, run, report, calibrate, envelope.
 //!
-//!   webtrain-harness plan     JOB.yaml [--prices FILE] [--out DIR]
-//!   webtrain-harness run      JOB.yaml --out DIR [--prices FILE] [--arm NAME]... [--yes]
-//!   webtrain-harness report   JOB.yaml --out DIR
-//!   webtrain-harness envelope JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
-//!                             --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
+//!   webtrain-harness plan      JOB.yaml [--prices FILE]... [--out DIR] [--allow-unverified] [--max-price-age-days N] [--explain]
+//!   webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified]
+//!                              [--max-price-age-days N]
+//!   webtrain-harness report    JOB.yaml --out DIR
+//!   webtrain-harness calibrate DIR [--min-n N]
+//!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
+//!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
 //!
 //! Exit codes: 0 ok, 2 refused or invalid input, 3 needs --yes to spend on a paid cloud, 4 budget exhausted mid-run.
 
+use compute_catalog::Gate;
+use cost_estimate::{Minor, Money};
 use std::path::Path;
 use std::time::SystemTime;
-use webtrain_harness::costmodel::{self, SAFETY_FACTOR};
+use webtrain_harness::calibrate;
+use webtrain_harness::costmodel::{self, safety_milli, GuardPolicy, SAFETY_FACTOR};
 use webtrain_harness::hash::{hex, sha256};
-use webtrain_harness::pricing::PriceBook;
-use webtrain_harness::record::{self, rfc3339_micros, RunRecord};
+use webtrain_harness::pricing::{today_utc, PriceBook};
+use webtrain_harness::record::{self, operation_id, rfc3339_micros, Prediction, RunRecord};
 use webtrain_harness::saga::{self, Destination};
 use webtrain_harness::spec::{load_job, Job};
 use webtrain_harness::term::{canonical, TermExt};
@@ -60,31 +65,96 @@ impl Args {
     }
 }
 
-fn spent(out: &Path) -> Res<f64> {
-    if !out.exists() {
-        return Ok(0.0);
+fn prices_from(a: &Args) -> Res<PriceBook> {
+    let files = a.all("prices");
+    if files.is_empty() {
+        Ok(PriceBook::default())
+    } else {
+        PriceBook::from_files(&files)
     }
-    Ok(record::load_records(out)?.iter().filter_map(|r| r.usd_metered).sum())
+}
+
+fn policy_from(a: &Args) -> Res<GuardPolicy> {
+    let max_age = match a.one("max-price-age-days") {
+        Some(v) => v.parse::<i64>().ok().filter(|d| *d >= 0).ok_or("--max-price-age-days: expected a whole number of days >= 0")?,
+        None => compute_catalog::gate::DEFAULT_MAX_AGE_DAYS,
+    };
+    Ok(GuardPolicy {
+        safety_milli: safety_milli(SAFETY_FACTOR),
+        gate: Gate { allow_unverified: a.has("allow-unverified"), today: Some(today_utc()), max_age_days: max_age },
+    })
+}
+
+/// Money already spent in this output directory, in the job's asset. Records in another asset are not added (no FX).
+fn spent(out: &Path, job: &Job) -> Res<Minor> {
+    if !out.exists() {
+        return Ok(Minor::ZERO);
+    }
+    let mut total = Minor::ZERO;
+    for r in record::load_records(out)? {
+        if let Some(m) = r.metered_money().filter(|m| m.asset == job.budget.asset) {
+            total = total.checked_add(m.amount).ok_or("spend overflow")?;
+        }
+    }
+    Ok(total)
+}
+
+fn dollars(m: Option<Minor>, asset: &cost_estimate::Asset) -> String {
+    m.map_or("unpriced".to_string(), |x| format!("{:.4}", x.to_f64_lossy() / asset.unit_f64()))
 }
 
 fn cmd_plan(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
-    let prices = PriceBook::from_file(a.one("prices"))?;
+    let prices = prices_from(a)?;
+    let policy = policy_from(a)?;
     let est = costmodel::estimate_job(&job, &prices);
-    println!("job: {}   budget: ${:.2}   safety factor: {SAFETY_FACTOR}", job.name, job.budget_usd);
-    println!("{:<18}{:<10}{:>5}{:>10}{:>10}{:>10}{:>10}", "arm", "kind", "runs", "sec/run", "billed s", "$/run", "$ total");
+    let asset = &job.budget.asset;
+    println!(
+        "job: {}   budget: {:.2} {}   fallback safety factor: {SAFETY_FACTOR}   prices checked {} (limit {} days)",
+        job.name,
+        job.budget_units(),
+        asset.label(),
+        policy.gate.today.as_deref().unwrap_or("?"),
+        policy.gate.max_age_days
+    );
+    println!(
+        "{:<18}{:<10}{:<11}{:>5}{:>9}{:>10}{:>10}{:>10}{:>11}  fidelity",
+        "arm", "kind", "substrate", "runs", "wall s", "$/run", "lo", "hi", "bound all"
+    );
     for e in &est.arms {
         let kind = job.arms.iter().find(|x| x.name == e.arm).map_or("", |x| x.kind.name());
-        let f = |v: Option<f64>| v.map_or("unpriced".to_string(), |x| format!("{x:.4}"));
-        println!("{:<18}{:<10}{:>5}{:>10.1}{:>10.1}{:>10}{:>10}", e.arm, kind, e.runs, e.run_seconds, e.billed_seconds, f(e.usd_per_run), f(e.usd_total));
+        let c = e.estimate.cost.as_ref();
+        let bound = costmodel::arm_bound(e, policy.safety_milli);
+        println!(
+            "{:<18}{:<10}{:<11}{:>5}{:>9.1}{:>10}{:>10}{:>10}{:>11}  {}{}",
+            e.arm,
+            kind,
+            e.estimate.subject.substrate.as_deref().unwrap_or("-"),
+            e.runs,
+            e.billed_seconds,
+            dollars(c.map(|c| c.p50), asset),
+            dollars(c.map(|c| c.lo), asset),
+            dollars(c.map(|c| c.hi), asset),
+            dollars(bound, asset),
+            e.estimate.provenance.fidelity.label(),
+            if e.estimate.tainted() { "  SYNTHETIC" } else { "" }
+        );
         for n in &e.notes {
             println!("    - {n}");
         }
     }
-    let already = a.one("out").map_or(Ok(0.0), |o| spent(Path::new(o)))?;
-    match costmodel::check_budget(&job, &prices, already, SAFETY_FACTOR) {
+    let already = a.one("out").map_or(Ok(Minor::ZERO), |o| spent(Path::new(o), &job))?;
+    for arm in &job.arms {
+        let sections = costmodel::compare_substrates(arm, &job, &prices, &policy);
+        print!("{}", costmodel::render_comparison(&sections, &job, a.has("explain")));
+    }
+    match costmodel::check_budget_with(&job, &prices, already, &policy) {
         Ok(e) => {
-            println!("\nestimate ${:.2}; within budget after the safety factor", e.usd_total.unwrap_or(0.0));
+            println!(
+                "\nestimate {} {}; worst case within budget after the bound",
+                dollars(e.cost_total.as_ref().map(|c| c.p50), asset),
+                asset.code()
+            );
             Ok(0)
         }
         Err(e) => {
@@ -94,46 +164,56 @@ fn cmd_plan(a: &Args) -> Res<i32> {
     }
 }
 
-fn execute(job: &Job, arm_name: &str, seed: i64, prices: &PriceBook, cwd: &Path) -> Res<(RunRecord, String)> {
+fn execute(
+    job: &Job,
+    arm_name: &str,
+    seed: i64,
+    prices: &PriceBook,
+    cwd: &Path,
+    out: &Path,
+    prediction_est: &cost_estimate::Estimate,
+) -> Res<(RunRecord, String)> {
     let arm = job.arms.iter().find(|x| x.name == arm_name).ok_or("unknown arm")?;
+    let (git_sha, git_dirty) = record::git_info(cwd);
+    let op = operation_id(&job.name, &arm.name, seed, git_sha.as_deref());
+    // Freeze the prediction BEFORE the arm starts: written to disk first, then embedded in the sealed record.
+    let prediction = Prediction { estimate: prediction_est.clone(), frozen_at: rfc3339_micros(SystemTime::now()) };
+    record::write_prediction(out, &arm.name, seed, &op, &prediction)?;
     let started_at = rfc3339_micros(SystemTime::now());
     let res = runner::run(arm, seed, cwd)?;
-    let rate = costmodel::arm_rate(arm, prices);
-    let (git_sha, git_dirty) = record::git_info(cwd);
+    let metered = costmodel::meter_arm(arm, prices, res.seconds, None);
+    let phase = |p: cost_estimate::Phase| metered.phases.iter().find(|x| x.phase == p).map_or(0.0, |x| x.seconds);
     let log = format!("{}\n--- stderr ---\n{}", res.stdout, res.stderr);
-    let rec = RunRecord {
-        job: job.name.clone(),
-        arm: arm.name.clone(),
-        kind: arm.kind.name().to_string(),
-        seed,
-        provider: arm.provider.name().to_string(),
-        cloud: arm.cloud.clone(),
-        profile: arm.hardware.profile.name().to_string(),
-        gpu: arm.hardware.gpu.clone(),
-        gpu_count: i64::from(arm.hardware.count),
-        command: res.argv.clone(),
-        git_sha,
-        git_dirty,
-        started_at,
-        exit_code: res.exit_code,
-        in_container_s: res.seconds,
-        client_elapsed_s: res.seconds,
-        usd_metered: costmodel::metered_usd(&rate, res.seconds),
-        usd_per_s: rate.usd_per_s,
-        startup_s: rate.startup_s,
-        idle_s: rate.idle_s,
-        rate_source: rate.source.clone(),
-        metrics: record::parse_metrics(&res.stdout),
-        log_sha256: String::new(),
-        id: String::new(),
-    }
-    .seal(&log);
-    Ok((rec, log))
+    let mut rec = RunRecord::v2(&job.name, &arm.name, arm.kind.name(), seed);
+    rec.provider = arm.provider.name().to_string();
+    rec.cloud = arm.cloud.clone();
+    rec.profile = arm.hardware.profile.name().to_string();
+    rec.gpu = arm.hardware.gpu.clone();
+    rec.gpu_count = i64::from(arm.hardware.count);
+    rec.command = res.argv.clone();
+    rec.git_sha = git_sha;
+    rec.git_dirty = git_dirty;
+    rec.started_at = started_at;
+    rec.exit_code = res.exit_code;
+    rec.in_container_s = res.seconds;
+    rec.client_elapsed_s = res.seconds;
+    rec.startup_s = phase(cost_estimate::Phase::Startup);
+    rec.idle_s = phase(cost_estimate::Phase::Idle);
+    rec.rate_source = metered.provenance.rates.iter().map(|r| r.source.clone()).collect::<Vec<_>>().join("; ");
+    rec.rate_ids = metered.provenance.rates.iter().map(|r| r.rate_id.clone()).collect();
+    rec.metrics = record::parse_metrics(&res.stdout);
+    rec.operation_id = Some(op);
+    rec.substrate = metered.subject.substrate.clone();
+    rec.prediction = Some(prediction);
+    let asset = metered.cost.as_ref().map(|c| c.asset.clone());
+    rec.set_metered(metered.cost.as_ref().zip(asset).map(|(c, asset)| Money { asset, amount: c.p50 }));
+    Ok((rec.seal(&log), log))
 }
 
 fn cmd_run(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
-    let prices = PriceBook::from_file(a.one("prices"))?;
+    let prices = prices_from(a)?;
+    let policy = policy_from(a)?;
     let out = Path::new(a.need("out")?);
     let chosen = a.all("arm");
     let arms: Vec<_> = job.arms.iter().filter(|x| chosen.is_empty() || chosen.contains(&x.name.as_str())).cloned().collect();
@@ -141,7 +221,7 @@ fn cmd_run(a: &Args) -> Res<i32> {
         return Err(format!("no arm matches {chosen:?}"));
     }
     let sub = Job { arms, ..job.clone() };
-    let est = match costmodel::check_budget(&sub, &prices, spent(out)?, SAFETY_FACTOR) {
+    let est = match costmodel::check_budget_with(&sub, &prices, spent(out, &job)?, &policy) {
         Ok(e) => e,
         Err(e) => {
             eprintln!("refusing to start: {e}");
@@ -150,24 +230,33 @@ fn cmd_run(a: &Args) -> Res<i32> {
     };
     let paid: Vec<&str> = sub.arms.iter().filter(|x| x.cloud != "local").map(|x| x.name.as_str()).collect();
     if !paid.is_empty() && !a.has("yes") {
-        println!("arm(s) {paid:?} run on a paid cloud; estimate ${:.2}. Re-run with --yes to spend it.", est.usd_total.unwrap_or(0.0));
+        println!(
+            "arm(s) {paid:?} run on a paid cloud; estimate {} {}. Re-run with --yes to spend it.",
+            dollars(est.cost_total.as_ref().map(|c| c.p50), &job.budget.asset),
+            job.budget.asset.code()
+        );
         return Ok(3);
     }
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     for arm in &sub.arms {
+        let planned = est.arms.iter().find(|e| e.arm == arm.name).ok_or("arm lost between plan and run")?;
         for &seed in &arm.seeds {
-            if spent(out)? >= job.budget_usd {
+            if spent(out, &job)? >= job.budget.amount {
                 eprintln!("budget exhausted; stopping");
                 return Ok(4);
             }
-            let (rec, log) = execute(&job, &arm.name, seed, &prices, &cwd)?;
+            let (rec, log) = execute(&job, &arm.name, seed, &prices, &cwd, out, &planned.estimate)?;
             let path = record::write_record(out, &rec, &log)?;
             println!(
-                "{} seed {seed}: exit {}  {:.1}s  ${}  -> {}",
+                "{} seed {seed}: exit {}  {:.1}s  {}  -> {}",
                 arm.name,
                 rec.exit_code,
                 rec.in_container_s,
-                rec.usd_metered.map_or("n/a".to_string(), |u| format!("{u:.4}")),
+                rec.metered.as_ref().map_or("n/a".to_string(), |m| format!(
+                    "{:.4} {}",
+                    m.amount.to_f64_lossy() / m.asset.unit_f64(),
+                    m.asset.code()
+                )),
                 path.file_name().and_then(|n| n.to_str()).unwrap_or("")
             );
             if rec.exit_code != 0 {
@@ -180,8 +269,23 @@ fn cmd_run(a: &Args) -> Res<i32> {
 
 fn cmd_report(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
-    let recs = record::load_records(Path::new(a.need("out")?))?;
+    let out = Path::new(a.need("out")?);
+    let recs = record::load_records(out)?;
     print!("{}", costmodel::render_report(&job, &costmodel::compare(&job, &recs)));
+    println!("\nprediction versus measurement (error = predicted - measured; positive means the prediction was too high)");
+    print!("{}", calibrate::render_prediction_report(&recs, &record::load_prediction_digests(out)?));
+    Ok(0)
+}
+
+fn cmd_calibrate(a: &Args) -> Res<i32> {
+    let dir = a.pos.first().ok_or("a directory of records is required")?;
+    let min_n = match a.one("min-n") {
+        Some(v) => v.parse::<usize>().map_err(|_| "--min-n: expected a whole number")?,
+        None => tcofold::calibration::MIN_SAMPLE,
+    };
+    let recs = record::load_records(Path::new(dir))?;
+    let cells = calibrate::calibrate(&recs, min_n)?;
+    print!("{}", calibrate::render_calibration(&cells, recs.len(), min_n));
     Ok(0)
 }
 
@@ -199,12 +303,15 @@ fn cmd_envelope(a: &Args) -> Res<i32> {
 }
 
 fn real_main(raw: Vec<String>) -> Res<i32> {
-    let (cmd, rest) = raw.split_first().ok_or("usage: webtrain-harness plan|run|report|envelope JOB.yaml [flags]; see the doc comment in src/main.rs")?;
-    let a = Args::parse(rest, &["yes"])?;
+    let (cmd, rest) = raw
+        .split_first()
+        .ok_or("usage: webtrain-harness plan|run|report|calibrate|envelope JOB.yaml|DIR [flags]; see the doc comment in src/main.rs")?;
+    let a = Args::parse(rest, &["yes", "allow-unverified", "explain"])?;
     match cmd.as_str() {
         "plan" => cmd_plan(&a),
         "run" => cmd_run(&a),
         "report" => cmd_report(&a),
+        "calibrate" => cmd_calibrate(&a),
         "envelope" => cmd_envelope(&a),
         other => Err(format!("unknown command '{other}'")),
     }

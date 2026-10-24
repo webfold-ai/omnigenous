@@ -18,9 +18,16 @@
 //!     seeds: [0, 1, 2]
 //!     command: [./gradient-arm, --seed, "{seed}"]
 //! ```
+//!
+//! Additive keys on an arm: `substrate` (serverless, rental, vm, owned or cpu: which cost model prices it; inferred
+//! from the price book when omitted), `egress_gb`, `preemption` (the spot assumption), `hardware.mem_gb`, and
+//! `candidates`: other places the same job could run, priced side by side in `plan` (never run). The budget is
+//! `budget_usd: 15` or `budget: {amount: 15, asset: AUD/6}`; money is read as exact decimal text into minor units.
 
 use crate::term::{only, parse_yaml_text, TermExt, T};
 use crate::Res;
+use compute_catalog::{SpotAssumption, Substrate};
+use cost_estimate::{parse_decimal_minor, Asset, Money};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
@@ -89,6 +96,8 @@ pub struct Hardware {
     pub gpu: Option<String>,
     pub count: u32,
     pub vcpus: Option<u32>,
+    /// Memory in GB. Needed only by the owned-hardware chargeback, which bills CPU and memory (cost-esg).
+    pub mem_gb: Option<f64>,
     pub spot: bool,
 }
 
@@ -96,6 +105,17 @@ pub struct Hardware {
 pub struct Training {
     pub total_steps: u64,
     pub sec_per_step: f64,
+}
+
+/// Another place the same job could run, priced in `plan` and never executed. Omitted keys take the arm's values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Candidate {
+    pub name: String,
+    pub substrate: Option<Substrate>,
+    pub cloud: Option<String>,
+    pub hardware: Option<Hardware>,
+    pub est_seconds: Option<f64>,
+    pub training: Option<Training>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +133,13 @@ pub struct Arm {
     pub training: Option<Training>,
     pub timeout_s: u64,
     pub startup_s: Option<f64>,
+    /// Which cost model prices the arm. `None` = whatever the price book holds for (cloud, hardware).
+    pub substrate: Option<Substrate>,
+    /// Bytes leaving the provider per run, in GB (10^9). `None` = not stated, and egress is then not in the estimate.
+    pub egress_gb: Option<f64>,
+    /// The spot preemption assumption. `None` with `hardware.spot` uses the labelled default.
+    pub preemption: Option<SpotAssumption>,
+    pub candidates: Vec<Candidate>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,9 +153,17 @@ pub struct Quality {
 pub struct Job {
     pub name: String,
     pub description: String,
-    pub budget_usd: f64,
+    /// The money available, in one asset (USD/6 for `budget_usd`).
+    pub budget: Money,
     pub quality: Quality,
     pub arms: Vec<Arm>,
+}
+
+impl Job {
+    /// The budget in whole units of its asset, for display. Never feed it back into money.
+    pub fn budget_units(&self) -> f64 {
+        self.budget.amount.to_f64_lossy() / self.budget.asset.unit_f64()
+    }
 }
 
 fn need<'a>(t: &'a T, key: &str, where_: &str) -> Res<&'a T> {
@@ -162,7 +197,7 @@ fn text(t: &T, where_: &str) -> Res<String> {
 }
 
 fn hardware(t: &T, where_: &str) -> Res<Hardware> {
-    only(t, &["profile", "gpu", "count", "vcpus", "spot"], where_)?;
+    only(t, &["profile", "gpu", "count", "vcpus", "mem_gb", "spot"], where_)?;
     let profile = match need(t, "profile", where_)?.as_str() {
         Some("cpu") => Profile::Cpu,
         Some("vulkan") => Profile::Vulkan,
@@ -181,18 +216,79 @@ fn hardware(t: &T, where_: &str) -> Res<Hardware> {
         None => 1,
     };
     let vcpus = t.get("vcpus").map(|v| pos(v, &format!("{where_}.vcpus")).map(|x| x as u32)).transpose()?;
+    let mem_gb = t.get("mem_gb").map(|v| pos(v, &format!("{where_}.mem_gb"))).transpose()?;
     let spot = match t.get("spot") {
         Some(s) => s.as_bool().ok_or_else(|| format!("{where_}.spot: expected true or false"))?,
         None => false,
     };
-    Ok(Hardware { profile, gpu, count, vcpus, spot })
+    Ok(Hardware { profile, gpu, count, vcpus, mem_gb, spot })
+}
+
+fn training(t: &T, where_: &str) -> Res<Option<Training>> {
+    match t.get("training") {
+        None => Ok(None),
+        Some(tr) => {
+            let w = format!("{where_}.training");
+            only(tr, &["total_steps", "sec_per_step"], &w)?;
+            Ok(Some(Training {
+                total_steps: pos(need(tr, "total_steps", &w)?, &format!("{w}.total_steps"))? as u64,
+                sec_per_step: pos(need(tr, "sec_per_step", &w)?, &format!("{w}.sec_per_step"))?,
+            }))
+        }
+    }
+}
+
+fn substrate_of(t: &T, where_: &str) -> Res<Option<Substrate>> {
+    t.get("substrate")
+        .map(|v| {
+            Substrate::parse(v.as_str().ok_or_else(|| format!("{where_}.substrate: expected a string"))?)
+                .map_err(|e| format!("{where_}.substrate: {e}"))
+        })
+        .transpose()
+}
+
+fn candidate(t: &T, where_: &str, n: usize) -> Res<Candidate> {
+    only(t, &["name", "substrate", "cloud", "hardware", "est_seconds", "training"], where_)?;
+    Ok(Candidate {
+        name: match t.get("name") {
+            Some(x) => text(x, &format!("{where_}.name"))?,
+            None => format!("candidate-{}", n + 1),
+        },
+        substrate: substrate_of(t, where_)?,
+        cloud: t.get("cloud").map(|c| text(c, &format!("{where_}.cloud"))).transpose()?,
+        hardware: t.get("hardware").map(|h| hardware(h, &format!("{where_}.hardware"))).transpose()?,
+        est_seconds: t.get("est_seconds").map(|e| pos(e, &format!("{where_}.est_seconds"))).transpose()?,
+        training: training(t, where_)?,
+    })
+}
+
+fn preemption(t: &T, where_: &str) -> Res<SpotAssumption> {
+    only(t, &["per_hour", "restart_s", "lost_work_s"], where_)?;
+    let g = |k: &str| nonneg(need(t, k, where_)?, &format!("{where_}.{k}"));
+    Ok(SpotAssumption { preempt_per_h: g("per_hour")?, restart_s: g("restart_s")?, lost_work_s: g("lost_work_s")? })
 }
 
 fn arm(t: &T, where_: &str) -> Res<Arm> {
     only(
         t,
-        &["name", "kind", "provider", "host", "cloud", "hardware", "command", "seeds", "est_seconds", "training",
-          "timeout_s", "startup_s"],
+        &[
+            "name",
+            "kind",
+            "provider",
+            "host",
+            "cloud",
+            "hardware",
+            "command",
+            "seeds",
+            "est_seconds",
+            "training",
+            "timeout_s",
+            "startup_s",
+            "substrate",
+            "egress_gb",
+            "preemption",
+            "candidates",
+        ],
         where_,
     )?;
     let name = text(need(t, "name", where_)?, &format!("{where_}.name"))?;
@@ -243,17 +339,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             .map(|x| x.as_i64().ok_or_else(|| format!("{where_}.seeds: expected integers")))
             .collect::<Res<_>>()?,
     };
-    let training = match t.get("training") {
-        None => None,
-        Some(tr) => {
-            let w = format!("{where_}.training");
-            only(tr, &["total_steps", "sec_per_step"], &w)?;
-            Some(Training {
-                total_steps: pos(need(tr, "total_steps", &w)?, &format!("{w}.total_steps"))? as u64,
-                sec_per_step: pos(need(tr, "sec_per_step", &w)?, &format!("{w}.sec_per_step"))?,
-            })
-        }
-    };
+    let training = training(t, where_)?;
     let est_seconds = t.get("est_seconds").map(|e| pos(e, &format!("{where_}.est_seconds"))).transpose()?;
     if est_seconds.is_none() && training.is_none() {
         return Err(format!("{where_}: give 'est_seconds' or a 'training' block so the run can be priced first"));
@@ -263,6 +349,19 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         None => 3600,
     };
     let startup_s = t.get("startup_s").map(|x| nonneg(x, &format!("{where_}.startup_s"))).transpose()?;
+    let egress_gb = t.get("egress_gb").map(|x| nonneg(x, &format!("{where_}.egress_gb"))).transpose()?;
+    let preemption = t.get("preemption").map(|p| preemption(p, &format!("{where_}.preemption"))).transpose()?;
+    let candidates = match t.get("candidates") {
+        None => vec![],
+        Some(c) => c
+            .as_arr()
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| format!("{where_}.candidates: expected a non-empty list"))?
+            .iter()
+            .enumerate()
+            .map(|(n, c)| candidate(c, &format!("{where_}.candidates[{n}]"), n))
+            .collect::<Res<Vec<_>>>()?,
+    };
     Ok(Arm {
         name,
         kind,
@@ -276,6 +375,10 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         training,
         timeout_s,
         startup_s,
+        substrate: substrate_of(t, where_)?,
+        egress_gb,
+        preemption,
+        candidates,
     })
 }
 
@@ -290,9 +393,26 @@ fn c_to_string(t: &T) -> Option<String> {
     }
 }
 
+/// `budget_usd: 15` (USD/6) or `budget: {amount: 15, asset: AUD/6}`. Read as exact decimal text, never through a float.
+fn budget(t: &T) -> Res<Money> {
+    let (amount, asset, w) = match (t.get("budget_usd"), t.get("budget")) {
+        (Some(_), Some(_)) => return Err("job: give budget_usd or budget, not both".into()),
+        (None, None) => return Err("job: missing required key 'budget_usd' (or 'budget')".into()),
+        (Some(u), None) => (u, Asset::usd_micro(), "budget_usd"),
+        (None, Some(b)) => {
+            only(b, &["amount", "asset"], "budget")?;
+            (need(b, "amount", "budget")?, Asset::parse(&text(need(b, "asset", "budget")?, "budget.asset")?)?, "budget.amount")
+        }
+    };
+    pos(amount, w)?;
+    let txt = amount.as_num_text().ok_or_else(|| format!("{w}: expected a plain decimal number"))?;
+    let minor = parse_decimal_minor(txt, asset.scale()).map_err(|e| format!("{w}: {e}"))?;
+    Ok(Money { asset, amount: minor })
+}
+
 pub fn parse_job(src: &str) -> Res<Job> {
     let t = parse_yaml_text(src)?;
-    only(&t, &["name", "description", "budget_usd", "quality", "arms"], "job")?;
+    only(&t, &["name", "description", "budget_usd", "budget", "quality", "arms"], "job")?;
     let q = need(&t, "quality", "job")?;
     only(q, &["metric", "direction", "tolerance"], "quality")?;
     let direction = match need(q, "direction", "quality")?.as_str() {
@@ -308,10 +428,7 @@ pub fn parse_job(src: &str) -> Res<Job> {
             None => 0.0,
         },
     };
-    let arms_t = need(&t, "arms", "job")?
-        .as_arr()
-        .filter(|a| !a.is_empty())
-        .ok_or("arms: expected a non-empty list")?;
+    let arms_t = need(&t, "arms", "job")?.as_arr().filter(|a| !a.is_empty()).ok_or("arms: expected a non-empty list")?;
     let arms: Vec<Arm> = arms_t.iter().enumerate().map(|(n, a)| arm(a, &format!("arms[{n}]"))).collect::<Res<_>>()?;
     for (n, a) in arms.iter().enumerate() {
         if arms[..n].iter().any(|p| p.name == a.name) {
@@ -321,7 +438,7 @@ pub fn parse_job(src: &str) -> Res<Job> {
     Ok(Job {
         name: text(need(&t, "name", "job")?, "name")?,
         description: t.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string(),
-        budget_usd: pos(need(&t, "budget_usd", "job")?, "budget_usd")?,
+        budget: budget(&t)?,
         quality,
         arms,
     })
@@ -335,6 +452,7 @@ pub fn load_job(path: &str) -> Res<Job> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compute_catalog::Substrate;
 
     const OK: &str = "\
 name: t
@@ -393,5 +511,60 @@ arms:
         assert!(err(&OK.replace("name: f\n", "name: g\n")).contains("duplicate name"));
         assert!(err(&OK.replace("budget_usd: 15", "budget_usd: 0")).contains("must be > 0"));
         assert!(err(&OK.replace("kind: fold", "kind: magic")).contains("kind"));
+    }
+
+    #[test]
+    fn substrate_candidates_egress_preemption_and_memory_are_additive_and_strict() {
+        let src = OK.replace(
+            "    est_seconds: 300\n",
+            "    est_seconds: 300\n    substrate: rental\n    egress_gb: 2.5\n    preemption: {per_hour: 0.2, restart_s: 60, lost_work_s: 120}\n    candidates:\n      - name: cheap-cpu\n        substrate: cpu\n        cloud: box\n        hardware: {profile: cpu, vcpus: 16, mem_gb: 64}\n        est_seconds: 7200\n      - hardware: {profile: cuda, gpu: A100-80GB}\n",
+        );
+        let j = parse_job(&src).unwrap();
+        let a = &j.arms[0];
+        assert_eq!(a.substrate, Some(Substrate::Rental));
+        assert_eq!(a.egress_gb, Some(2.5));
+        assert_eq!(a.preemption, Some(SpotAssumption { preempt_per_h: 0.2, restart_s: 60.0, lost_work_s: 120.0 }));
+        assert_eq!(a.candidates.len(), 2);
+        assert_eq!(
+            (a.candidates[0].name.as_str(), a.candidates[0].substrate, a.candidates[0].cloud.as_deref()),
+            ("cheap-cpu", Some(Substrate::Cpu), Some("box"))
+        );
+        assert_eq!(a.candidates[0].hardware.as_ref().unwrap().mem_gb, Some(64.0));
+        assert_eq!(a.candidates[1].name, "candidate-2", "an unnamed candidate gets a stable name");
+        // Arms without the new keys parse as before.
+        assert_eq!(parse_job(OK).unwrap().arms[1].candidates, vec![]);
+        assert_eq!(parse_job(OK).unwrap().arms[0].substrate, None);
+        // Strictness holds inside the new blocks.
+        for bad in [
+            src.replace("substrate: rental", "substrate: cloud"),
+            src.replace("per_hour: 0.2", "per_hour: 0.2, surprise: 1"),
+            src.replace("restart_s: 60, ", ""),
+            src.replace("name: cheap-cpu", "name: cheap-cpu\n        typo: 1"),
+            src.replace("candidates:\n", "candidates: []\n").replace("      - name: cheap-cpu", "#").replace("        substrate: cpu\n        cloud: box\n        hardware: {profile: cpu, vcpus: 16, mem_gb: 64}\n        est_seconds: 7200\n      - hardware: {profile: cuda, gpu: A100-80GB}\n", ""),
+            src.replace("egress_gb: 2.5", "egress_gb: -1"),
+        ] {
+            assert!(parse_job(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn budgets_are_exact_minor_units_in_one_asset() {
+        let j = parse_job(OK).unwrap();
+        assert_eq!((j.budget.amount.minor(), j.budget.asset.label()), (15_000_000, "USD/6".to_string()));
+        let d = parse_job(&OK.replace("budget_usd: 15", "budget_usd: 12.345678")).unwrap();
+        assert_eq!(d.budget.amount.minor(), 12_345_678);
+        let aud = parse_job(&OK.replace("budget_usd: 15", "budget: {amount: 99.5, asset: AUD/6}")).unwrap();
+        assert_eq!((aud.budget.amount.minor(), aud.budget.asset.label()), (99_500_000, "AUD/6".to_string()));
+        assert!((aud.budget_units() - 99.5).abs() < 1e-12);
+        for bad in [
+            OK.replace("budget_usd: 15", "budget_usd: 1.0000001"),
+            OK.replace("budget_usd: 15", "budget_usd: 1e1"),
+            OK.replace("budget_usd: 15", "budget_usd: 15\nbudget: {amount: 1, asset: USD/6}"),
+            OK.replace("budget_usd: 15\n", ""),
+            OK.replace("budget_usd: 15", "budget: {amount: 5, asset: usd}"),
+            OK.replace("budget_usd: 15", "budget: {amount: 5}"),
+        ] {
+            assert!(parse_job(&bad).is_err(), "{bad}");
+        }
     }
 }

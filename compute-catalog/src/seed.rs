@@ -100,7 +100,7 @@ pub fn verda_row(gpu: &str, on_demand: i128, spot: i128) -> PriceRow {
 pub fn proxmox_cost_esg_row() -> PriceRow {
     PriceRow {
         provider: "proxmox-tas".into(),
-        sku: "vm".into(),
+        sku: "cpu".into(),
         gpu: None,
         gpus: 0,
         vcpus: None,

@@ -1,16 +1,64 @@
-# Price overrides; pass with --prices. These replace or add to the built-in Modal and Verda rates
-# (read 2026-10-10, ptyktos-gpumode docs/COSTS.md). Re-read the provider pages before spending.
+# Price overrides and additions; pass with --prices (repeatable; later wins). The built-in seed holds Modal and Verda from
+# the repo's own notes (read 2026-10-10) and one owned-hardware row imported from cost-esg. Provider prices read from the
+# providers' pages on 2026-10-24 are in ../prices/fetched-2026-10-24.yaml.
+#
+# THESE ENTRIES ARE EXAMPLES, NOT DATA. Every figure below is a placeholder marked `unverified`, which the budget guard
+# refuses unless you pass --allow-unverified. Replace each with your own number and a real source and date, and raise its
+# confidence only when you have earned it.
 
-# Amortized cost of the machine that runs `cloud: local` arms, USD per hour. 0 means marginal cost only.
-# Say which figure you used when you quote a ratio.
+# The older sections still work. They carry no date, so they are stamped with the day the file is read and treated as `medium`:
+# the person supplying a rate vouches for it.
 local_usd_per_hour: 0.05
 
-# USD per vCPU-hour by cloud. Not verified for any provider, so a CPU arm on a paid cloud stays
-# unpriced until you fill it in.
-cpu_usd_per_vcpu_hour:
-  runpod: 0.0
+# Any further provider is an entry here, not code. `substrate` picks the cost model: serverless, rental, vm, owned or cpu.
+providers:
+  # A GPU rental from a provider this crate has never heard of ("matildha" is a stand-in name).
+  - name: matildha
+    substrate: rental
+    sku: H100
+    gpu: H100
+    rate_id: example/matildha-H100
+    source: EXAMPLE placeholder, not a quote
+    as_of: 2026-10-24
+    confidence: unverified
+    per_hour: 2.50
+    spot_per_hour: 1.20
+    startup_s: 90
+    increment_s: 60
 
-# USD per GPU-hour, keyed cloud/gpu. Add `:spot` for a spot price. Figures below are examples, not verified.
-gpu_usd_per_hour:
-  runpod/MI300X: 2.39
-  digitalocean/MI300X: 2.59
+  # A Proxmox node you own, priced by tcofold's closed form: purchase, depreciation, maintenance, power and busy fraction.
+  # tcofold's parameter names say AUD; the units here are those of `asset`. Replace every number with your own.
+  - name: proxmox-lab
+    substrate: owned
+    sku: node
+    gpu: A100-80GB
+    gpus: 4
+    asset: AUD/6
+    region: au-tas
+    rate_id: example/proxmox-lab-node
+    source: EXAMPLE placeholder, not a quote
+    as_of: 2026-10-24
+    confidence: unverified
+    notes: ["SYNTHETIC: every node parameter below is a placeholder"]
+    tco:
+      purchase: 24000
+      salvage_floor: 1500
+      maintenance_per_year: 400
+      elec_per_kwh: 0.2389
+      kg_co2_per_kwh: 0.10
+      horizon_years: 4
+      depreciation_rate: 0.20
+      busy_fraction: 0.30
+      idle_w: 350
+      load_w: 1800
+      pue: 1.3
+
+  # A plain CPU box you reach over ssh, at a flat per-vCPU-hour figure.
+  - name: ssh-box
+    substrate: cpu
+    sku: cpu
+    rate_id: example/ssh-box
+    source: EXAMPLE placeholder, not a quote
+    as_of: 2026-10-24
+    confidence: unverified
+    per_hour: 0.02

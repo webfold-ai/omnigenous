@@ -1,0 +1,942 @@
+# Provider prices read from the providers' public pages on 2026-10-24, by fetching each URL (a person-run read, not a
+# scheduled job: the platform's fetchers go through safe-fetch in hosting-runtime, which this crate does not do).
+# Pass with --prices; later files and entries replace earlier ones with the same (substrate, provider, sku).
+#
+# confidence: `high` only where this reading agrees with an independent earlier one (Modal, which matches the repo's own
+# 2026-10-10 notes). Everything else is `medium`: one reading, not cross-checked. Page text reached this file through a
+# summarising fetch, so verify a figure against the page before a large spend.
+#
+# subprocessor: none of these providers is registered with the platform. GPU clouds default to not-yet-approved and
+# others to unknown, and a residency-required request denies both. region is not stated by these pages.
+#
+# DRIFT FOUND: the built-in Verda rows (read 2026-10-10 from ptyktos-gpumode docs/COSTS.md) are stale. The page now lists
+# H100 SXM5 at 4.515 on-demand / 2.258 spot where the built-in rows say 3.93 / 1.96, and A100 80GB at 2.128 / 1.064 where
+# they say 1.89 / 0.9445. Modal's figures are unchanged.
+providers:
+  # ---- Modal: serverless, billed per second, GPU rates per GPU-second. https://modal.com/pricing
+  - name: modal
+    substrate: serverless
+    sku: H100
+    gpu: H100
+    rate_id: modal/2026-10-24/H100
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.001097
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: A100-80GB
+    gpu: A100-80GB
+    rate_id: modal/2026-10-24/A100-80GB
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000694
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: A100-40GB
+    gpu: A100-40GB
+    rate_id: modal/2026-10-24/A100-40GB
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000583
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: B200
+    gpu: B200
+    rate_id: modal/2026-10-24/B200
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.001736
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: B300
+    gpu: B300
+    rate_id: modal/2026-10-24/B300
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.001972
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: H200
+    gpu: H200
+    rate_id: modal/2026-10-24/H200
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.001261
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: RTX-PRO-6000
+    gpu: RTX-PRO-6000
+    rate_id: modal/2026-10-24/RTX-PRO-6000
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000842
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: L40S
+    gpu: L40S
+    rate_id: modal/2026-10-24/L40S
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000542
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: A10
+    gpu: A10
+    rate_id: modal/2026-10-24/A10
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000306
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: L4
+    gpu: L4
+    rate_id: modal/2026-10-24/L4
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000222
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  - name: modal
+    substrate: serverless
+    sku: T4
+    gpu: T4
+    rate_id: modal/2026-10-24/T4
+    source: https://modal.com/pricing
+    as_of: 2026-10-24
+    confidence: high
+    per_second: 0.000164
+    cold_start_s: 30
+    idle_tail_s: 2
+    increment_s: 1
+    notes: ["SYNTHETIC: cold start 30 s and idle tail 2 s are estimates, not on the page (the page says application load time and 60 s of idle by default are billed)"]
+  # ---- Verda: hourly rental, on-demand and spot, per GPU-hour. https://verda.com/pricing (billing granularity not stated)
+  - name: verda
+    substrate: rental
+    sku: H100
+    gpu: H100
+    rate_id: verda/2026-10-24/H100
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 4.515
+    spot_per_hour: 2.258
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: A100-80GB
+    gpu: A100-80GB
+    rate_id: verda/2026-10-24/A100-80GB
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.128
+    spot_per_hour: 1.064
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: A100-40GB
+    gpu: A100-40GB
+    rate_id: verda/2026-10-24/A100-40GB
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.561
+    spot_per_hour: 0.7805
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: B200
+    gpu: B200
+    rate_id: verda/2026-10-24/B200
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 8.355
+    spot_per_hour: 4.178
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: B300
+    gpu: B300
+    rate_id: verda/2026-10-24/B300
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 10.69
+    spot_per_hour: 5.345
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: GB300
+    gpu: GB300
+    rate_id: verda/2026-10-24/GB300
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 12.29
+    spot_per_hour: 6.147
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: H200
+    gpu: H200
+    rate_id: verda/2026-10-24/H200
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 5.888
+    spot_per_hour: 2.944
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: V100
+    gpu: V100
+    rate_id: verda/2026-10-24/V100
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.23
+    spot_per_hour: 0.115
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: RTX-PRO-6000
+    gpu: RTX-PRO-6000
+    rate_id: verda/2026-10-24/RTX-PRO-6000
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.492
+    spot_per_hour: 1.246
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: L40S
+    gpu: L40S
+    rate_id: verda/2026-10-24/L40S
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.809
+    spot_per_hour: 0.9045
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: RTX-6000-Ada
+    gpu: RTX-6000-Ada
+    rate_id: verda/2026-10-24/RTX-6000-Ada
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.411
+    spot_per_hour: 0.7055
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  - name: verda
+    substrate: rental
+    sku: RTX-A6000
+    gpu: RTX-A6000
+    rate_id: verda/2026-10-24/RTX-A6000
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.788
+    spot_per_hour: 0.394
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]
+  # ---- RunPod pods: hourly rental per GPU-hour, Secure Cloud as `runpod` and Community Cloud as `runpod-community`.
+  # https://www.runpod.io/pricing . No spot price is listed on the page (the API has an `interruptible` option; its price is not shown).
+  # The page offers a per-hour / per-second toggle and states no increment or minimum. Secure vs Community was read from the page's
+  # structured data by the summarising fetch: check before relying on the split. Names follow the page, hyphenated.
+  - name: runpod
+    substrate: rental
+    sku: B300
+    gpu: B300
+    rate_id: runpod/2026-10-24/B300
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 8.99
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: B300
+    gpu: B300
+    rate_id: runpod-community/2026-10-24/B300
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 6.94
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: H200
+    gpu: H200
+    rate_id: runpod/2026-10-24/H200
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 5.29
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: H200
+    gpu: H200
+    rate_id: runpod-community/2026-10-24/H200
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 3.59
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: B200
+    gpu: B200
+    rate_id: runpod/2026-10-24/B200
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 7.99
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: B200
+    gpu: B200
+    rate_id: runpod-community/2026-10-24/B200
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 5.98
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-PRO-6000
+    gpu: RTX-PRO-6000
+    rate_id: runpod/2026-10-24/RTX-PRO-6000
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.49
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-PRO-6000
+    gpu: RTX-PRO-6000
+    rate_id: runpod-community/2026-10-24/RTX-PRO-6000
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.69
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: H100-NVL
+    gpu: H100-NVL
+    rate_id: runpod/2026-10-24/H100-NVL
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 3.19
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: H100-NVL
+    gpu: H100-NVL
+    rate_id: runpod-community/2026-10-24/H100-NVL
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.59
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: H100-PCIe
+    gpu: H100-PCIe
+    rate_id: runpod/2026-10-24/H100-PCIe
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.89
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: H100-PCIe
+    gpu: H100-PCIe
+    rate_id: runpod-community/2026-10-24/H100-PCIe
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.99
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: H100-SXM
+    gpu: H100-SXM
+    rate_id: runpod/2026-10-24/H100-SXM
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 3.99
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: H100-SXM
+    gpu: H100-SXM
+    rate_id: runpod-community/2026-10-24/H100-SXM
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.69
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: A100-PCIe
+    gpu: A100-PCIe
+    rate_id: runpod/2026-10-24/A100-PCIe
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.79
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: A100-PCIe
+    gpu: A100-PCIe
+    rate_id: runpod-community/2026-10-24/A100-PCIe
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.19
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: A100-SXM
+    gpu: A100-SXM
+    rate_id: runpod/2026-10-24/A100-SXM
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.79
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: A100-SXM
+    gpu: A100-SXM
+    rate_id: runpod-community/2026-10-24/A100-SXM
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.39
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: L40S
+    gpu: L40S
+    rate_id: runpod/2026-10-24/L40S
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.09
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: L40S
+    gpu: L40S
+    rate_id: runpod-community/2026-10-24/L40S
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.79
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-6000-Ada
+    gpu: RTX-6000-Ada
+    rate_id: runpod/2026-10-24/RTX-6000-Ada
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.99
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-6000-Ada
+    gpu: RTX-6000-Ada
+    rate_id: runpod-community/2026-10-24/RTX-6000-Ada
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.74
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: A40
+    gpu: A40
+    rate_id: runpod/2026-10-24/A40
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.59
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: A40
+    gpu: A40
+    rate_id: runpod-community/2026-10-24/A40
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.35
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: L40
+    gpu: L40
+    rate_id: runpod/2026-10-24/L40
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.82
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: L40
+    gpu: L40
+    rate_id: runpod-community/2026-10-24/L40
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.69
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-A6000
+    gpu: RTX-A6000
+    rate_id: runpod/2026-10-24/RTX-A6000
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.59
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-A6000
+    gpu: RTX-A6000
+    rate_id: runpod-community/2026-10-24/RTX-A6000
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.33
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-5090
+    gpu: RTX-5090
+    rate_id: runpod/2026-10-24/RTX-5090
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.19
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-5090
+    gpu: RTX-5090
+    rate_id: runpod-community/2026-10-24/RTX-5090
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.69
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: L4
+    gpu: L4
+    rate_id: runpod/2026-10-24/L4
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.59
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: L4
+    gpu: L4
+    rate_id: runpod-community/2026-10-24/L4
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.44
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-3090
+    gpu: RTX-3090
+    rate_id: runpod/2026-10-24/RTX-3090
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.5
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-3090
+    gpu: RTX-3090
+    rate_id: runpod-community/2026-10-24/RTX-3090
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.22
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-4090
+    gpu: RTX-4090
+    rate_id: runpod/2026-10-24/RTX-4090
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.89
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-4090
+    gpu: RTX-4090
+    rate_id: runpod-community/2026-10-24/RTX-4090
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.34
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod
+    substrate: rental
+    sku: RTX-A5000
+    gpu: RTX-A5000
+    rate_id: runpod/2026-10-24/RTX-A5000
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.27
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  - name: runpod-community
+    substrate: rental
+    sku: RTX-A5000
+    gpu: RTX-A5000
+    rate_id: runpod-community/2026-10-24/RTX-A5000
+    source: https://www.runpod.io/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.16
+    notes: ["SYNTHETIC: startup time and the billing increment are not on the page"]
+  # ---- DigitalOcean: VM (droplet) substrate. Billed per second with a minimum charge of 60 seconds or $0.01, whichever is
+  # higher; outbound transfer beyond the team's pooled allowance is $0.01 per GiB (the pool is not modelled, so egress is priced at
+  # the overage rate: an upper figure). Inbound is free. https://docs.digitalocean.com/products/droplets/details/pricing/ ,
+  # https://docs.digitalocean.com/products/billing/bandwidth/ , https://www.digitalocean.com/pricing/droplets
+  # `sku` values are descriptive names, not API size slugs.
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-h100x1
+    gpu: H100
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-h100x1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 4.41
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-h100x8
+    gpu: H100
+    gpus: 8
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-h100x8
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 35.28
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-h200x1
+    gpu: H200
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-h200x1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 4.47
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-h200x8
+    gpu: H200
+    gpus: 8
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-h200x8
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 35.76
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-mi300x1
+    gpu: MI300X
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-mi300x1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 2.59
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-mi300x8
+    gpu: MI300X
+    gpus: 8
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-mi300x8
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 20.72
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-mi325x1
+    gpu: MI325X
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-mi325x1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 3.80
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-mi325x8
+    gpu: MI325X
+    gpus: 8
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-mi325x8
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 30.40
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-l40sx1
+    gpu: L40S
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-l40sx1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.57
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-rtx4000x1
+    gpu: RTX-4000
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-rtx4000x1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.76
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: gpu-rtx6000x1
+    gpu: RTX-6000
+    gpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/gpu-rtx6000x1
+    source: https://docs.digitalocean.com/products/droplets/details/pricing/
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 1.57
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: basic-1vcpu-512mib
+    vcpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/basic-1vcpu-512mib
+    source: https://www.digitalocean.com/pricing/droplets
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.00595
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: basic-1vcpu-1gib
+    vcpus: 1
+    unit: instance
+    rate_id: digitalocean/2026-10-24/basic-1vcpu-1gib
+    source: https://www.digitalocean.com/pricing/droplets
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.00893
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: cpu-optimized-2vcpu-4gib
+    vcpus: 2
+    unit: instance
+    rate_id: digitalocean/2026-10-24/cpu-optimized-2vcpu-4gib
+    source: https://www.digitalocean.com/pricing/droplets
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.0625
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: general-purpose-2vcpu-8gib
+    vcpus: 2
+    unit: instance
+    rate_id: digitalocean/2026-10-24/general-purpose-2vcpu-8gib
+    source: https://www.digitalocean.com/pricing/droplets
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.09375
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: memory-optimized-2vcpu-16gib
+    vcpus: 2
+    unit: instance
+    rate_id: digitalocean/2026-10-24/memory-optimized-2vcpu-16gib
+    source: https://www.digitalocean.com/pricing/droplets
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.125
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
+  - name: digitalocean
+    substrate: vm
+    sku: storage-optimized-2vcpu-16gib
+    vcpus: 2
+    unit: instance
+    rate_id: digitalocean/2026-10-24/storage-optimized-2vcpu-16gib
+    source: https://www.digitalocean.com/pricing/droplets
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 0.19494
+    min_billed_s: 60
+    min_charge: 0.01
+    egress_per_gib: 0.01
+    notes: ["SYNTHETIC: provisioning time is not on the page"]
