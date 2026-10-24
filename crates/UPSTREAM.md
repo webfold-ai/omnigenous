@@ -19,7 +19,9 @@ Every copied source file keeps its SPDX header.
    dependencies replaced by the versions upstream's root manifest pins, and an empty `[workspace]` table added so each
    builds and tests without peregrine-ng's private git dependencies. Dependency set otherwise identical.
 3. Added, not from upstream: `pgn-tokens/proof/KvIdentity.lean` (Lean proofs about the hash chain and the router's
-   overlap score) and `pgn-tokens/tests/kv_identity_laws.rs` (differential tests tying those proofs to the Rust code).
+   overlap score), `pgn-tokens/proof/IndexerCutoff.lean` (ordered delivery, gap recovery and prefix-closed removal; a model of
+   upstream's indexer read from source, not linked to the Rust code), and `pgn-tokens/tests/kv_identity_laws.rs` (differential tests
+   tying the identity proofs to the Rust code).
 4. Behaviour changes in `pgn-tokens/src/lib.rs`, each found by review of the first fork PR and covered by
    `pgn-tokens/tests/fork_fixes.rs`:
    - `PositionalLineageHash` deserialization rejects mode 3 (upstream accepted any 16 bytes, after which `position()`

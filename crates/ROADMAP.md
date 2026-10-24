@@ -66,7 +66,7 @@ derive-builder and derive-getters crates. Each removal gets the existing tests a
 
 ## Order of work
 
-1. Write the Lean model of the indexer's cutoff semantics (prefix-closed removal, ordered events with gap detection) and prove that replay after a gap converges to the same state.
+1. ~~Lean model of the indexer's cutoff semantics~~ done: `pgn-tokens/proof/IndexerCutoff.lean` (receiver state equals the sequential state under any loss, duplication or reordering of genuine events; dump recovery cannot fork; in-order arrival of the missing ids reaches the log end; one-chain cutoff is prefix-closed, removals commute, store and removal at one position do not). Not done: the tree of chains, and a differential test against the Rust indexer.
 2. Fork the pure scoring function and the mocker; wire the mocker into the cost harness as a simulated engine.
 3. Quorum state machine with proofs.
 4. Provider adapters (ssh, Prime Intellect) behind the control plane.
