@@ -18,6 +18,7 @@
 pub mod calibrate;
 pub mod costmodel;
 pub mod hash;
+pub mod mlflow;
 pub mod pricing;
 pub mod provider;
 pub mod record;
@@ -30,5 +31,6 @@ pub mod usage;
 /// Error type for the whole crate: a message that names what is wrong and where.
 pub type Res<T> = Result<T, String>;
 
-/// 2: dollars as integer minor units with an asset, a frozen prediction, an operation id. Schema 1 records still load.
-pub const SCHEMA_VERSION: i64 = 2;
+/// 3: per-item table digest, string labels, a list of git repositories, an env map, a nullable seed. 2: dollars as integer
+/// minor units with an asset, a frozen prediction, an operation id. Schema 1 and 2 records still load and verify.
+pub const SCHEMA_VERSION: i64 = 3;
