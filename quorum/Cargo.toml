@@ -1,0 +1,15 @@
+# Standalone crate with its own empty workspace, like webtrainer-harness. std only: no dependencies, no async,
+# no I/O, no clock, no network.
+[workspace]
+
+[package]
+name = "quorum"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+description = "A torchft-style training-group quorum (join, leave, ready, commit, form, heal source) that mirrors proof/Quorum.lean, with a replica state machine and a seeded in-memory simulator"
+
+[lib]
+name = "quorum"
+path = "src/lib.rs"
