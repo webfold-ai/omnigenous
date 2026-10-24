@@ -73,6 +73,10 @@ pub enum Provider {
     Local,
     /// Any machine reachable over ssh: a RunPod pod, a DigitalOcean droplet, a Verda instance, a Slurm login node.
     Ssh,
+    /// A Slurm cluster reached through its login node over ssh: sbatch, squeue, sacct (providers::slurm).
+    Slurm,
+    /// A Prime Intellect pod created over their REST API and run over ssh, always terminated (providers::primeintellect).
+    PrimeIntellect,
     /// Named so a spec can say it, but there is no runner: Modal has no Rust SDK (docs: README).
     Modal,
 }
@@ -82,6 +86,8 @@ impl Provider {
         match self {
             Provider::Local => "local",
             Provider::Ssh => "ssh",
+            Provider::Slurm => "slurm",
+            Provider::PrimeIntellect => "primeintellect",
             Provider::Modal => "modal",
         }
     }
@@ -136,14 +142,48 @@ pub struct SshOpts {
     pub insecure_accept_any_host_key: bool,
 }
 
+/// The `slurm:` block of a slurm arm. Everything but `partition` has a default taken from the arm (`hardware`, `timeout_s`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlurmOpts {
+    pub partition: String,
+    /// Default `gpu:<gpu>:<count>` from `hardware`; the AMD form is written by the spec, e.g. `gpu:mi300x:1`.
+    pub gres: Option<String>,
+    pub time_limit: Option<String>,
+    pub cpus: Option<u32>,
+    pub mem: Option<String>,
+    pub account: Option<String>,
+    pub poll_s: Option<f64>,
+}
+
+/// The `primeintellect:` block of a primeintellect arm. The API key is never in the spec: `api_key_env` names the variable.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrimeOpts {
+    pub api_key_env: String,
+    /// The API's gpu type spelling (`H100_80GB`); default `hardware.gpu`.
+    pub gpu_type: Option<String>,
+    pub image: Option<String>,
+    pub disk_gb: Option<u32>,
+    pub data_center: Option<String>,
+    pub provider: Option<String>,
+    pub max_price_hr: Option<f64>,
+    pub ready_timeout_s: Option<f64>,
+    pub auth: SshAuth,
+    pub host_key_sha256: Option<String>,
+    pub insecure_accept_any_host_key: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arm {
     pub name: String,
     pub kind: Kind,
     pub provider: Provider,
     pub host: Option<String>,
-    /// `Some` exactly when the provider is ssh.
+    /// `Some` when the provider is ssh or slurm (the login node).
     pub ssh: Option<SshOpts>,
+    /// `Some` exactly when the provider is slurm.
+    pub slurm: Option<SlurmOpts>,
+    /// `Some` exactly when the provider is primeintellect.
+    pub prime: Option<PrimeOpts>,
     /// Who bills the run: the key into the price book ("local", "modal", "verda", "runpod", ...).
     pub cloud: String,
     pub hardware: Hardware,
@@ -393,6 +433,64 @@ fn ssh_opts(t: &T, host: &str, where_: &str) -> Res<SshOpts> {
     Ok(SshOpts { port, user, auth, host_key_sha256, warpgate_target, insecure_accept_any_host_key })
 }
 
+fn ident(t: &T, where_: &str) -> Res<String> {
+    let v = text(t, where_)?;
+    if v.is_empty() {
+        return Err(format!("{where_}: must not be empty"));
+    }
+    Ok(v)
+}
+
+fn slurm_opts(t: &T, where_: &str) -> Res<SlurmOpts> {
+    only(t, &["partition", "gres", "time_limit", "cpus", "mem", "account", "poll_s"], where_)?;
+    let opt = |k: &str| t.get(k).map(|v| ident(v, &format!("{where_}.{k}"))).transpose();
+    Ok(SlurmOpts {
+        partition: ident(need(t, "partition", where_)?, &format!("{where_}.partition"))?,
+        gres: opt("gres")?,
+        time_limit: opt("time_limit")?,
+        cpus: t.get("cpus").map(|v| pos(v, &format!("{where_}.cpus")).map(|x| x as u32)).transpose()?,
+        mem: opt("mem")?,
+        account: opt("account")?,
+        poll_s: t.get("poll_s").map(|v| pos(v, &format!("{where_}.poll_s"))).transpose()?,
+    })
+}
+
+fn prime_opts(t: &T, where_: &str) -> Res<PrimeOpts> {
+    only(
+        t,
+        &[
+            "api_key_env",
+            "gpu_type",
+            "image",
+            "disk_gb",
+            "data_center",
+            "provider",
+            "max_price_hr",
+            "ready_timeout_s",
+            "auth",
+            "host_key_sha256",
+            "insecure_accept_any_host_key",
+        ],
+        where_,
+    )?;
+    // The pod's user, host and port come from the API, so only the authentication half of the ssh options applies.
+    let ssh = ssh_opts(t, "pod@pod", where_)?;
+    let opt = |k: &str| t.get(k).map(|v| ident(v, &format!("{where_}.{k}"))).transpose();
+    Ok(PrimeOpts {
+        api_key_env: ident(need(t, "api_key_env", where_)?, &format!("{where_}.api_key_env"))?,
+        gpu_type: opt("gpu_type")?,
+        image: opt("image")?,
+        disk_gb: t.get("disk_gb").map(|v| pos(v, &format!("{where_}.disk_gb")).map(|x| x as u32)).transpose()?,
+        data_center: opt("data_center")?,
+        provider: opt("provider")?,
+        max_price_hr: t.get("max_price_hr").map(|v| pos(v, &format!("{where_}.max_price_hr"))).transpose()?,
+        ready_timeout_s: t.get("ready_timeout_s").map(|v| pos(v, &format!("{where_}.ready_timeout_s"))).transpose()?,
+        auth: ssh.auth,
+        host_key_sha256: ssh.host_key_sha256,
+        insecure_accept_any_host_key: ssh.insecure_accept_any_host_key,
+    })
+}
+
 fn arm(t: &T, where_: &str) -> Res<Arm> {
     only(
         t,
@@ -407,6 +505,8 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             "host_key_sha256",
             "warpgate_target",
             "insecure_accept_any_host_key",
+            "slurm",
+            "primeintellect",
             "cloud",
             "hardware",
             "command",
@@ -433,19 +533,22 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         None | Some(Some("local")) => Provider::Local,
         Some(Some("ssh")) => Provider::Ssh,
         Some(Some("modal")) => Provider::Modal,
-        Some(other) => return Err(format!("{where_}.provider: {other:?} is not one of local, ssh, modal")),
+        Some(Some("slurm")) => Provider::Slurm,
+        Some(Some("primeintellect")) => Provider::PrimeIntellect,
+        Some(other) => return Err(format!("{where_}.provider: {other:?} is not one of local, ssh, slurm, primeintellect, modal")),
     };
     let host = t.get("host").map(|h| text(h, &format!("{where_}.host"))).transpose()?;
-    if provider == Provider::Ssh && host.is_none() {
-        return Err(format!("{where_}: provider ssh needs a 'host'"));
+    let over_ssh = matches!(provider, Provider::Ssh | Provider::Slurm);
+    if over_ssh && host.is_none() {
+        return Err(format!("{where_}: provider {} needs a 'host'", provider.name()));
     }
-    if provider != Provider::Ssh && host.is_some() {
-        return Err(format!("{where_}: 'host' only applies to provider ssh"));
+    if !over_ssh && host.is_some() {
+        return Err(format!("{where_}: 'host' only applies to provider ssh or slurm"));
     }
-    let ssh = if provider == Provider::Ssh { Some(ssh_opts(t, host.as_deref().unwrap_or_default(), where_)?) } else { None };
+    let ssh = if over_ssh { Some(ssh_opts(t, host.as_deref().unwrap_or_default(), where_)?) } else { None };
     for k in ["port", "user", "auth", "host_key_sha256", "warpgate_target", "insecure_accept_any_host_key"] {
-        if provider != Provider::Ssh && t.get(k).is_some() {
-            return Err(format!("{where_}: '{k}' only applies to provider ssh"));
+        if !over_ssh && t.get(k).is_some() {
+            return Err(format!("{where_}: '{k}' only applies to provider ssh or slurm"));
         }
     }
     let cloud = match t.get("cloud") {
@@ -453,8 +556,28 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         None => match provider {
             Provider::Local => "local".to_string(),
             Provider::Modal => "modal".to_string(),
-            Provider::Ssh => return Err(format!("{where_}: provider ssh needs a 'cloud' (who bills it: runpod, verda, ...)")),
+            Provider::PrimeIntellect => "primeintellect".to_string(),
+            Provider::Ssh | Provider::Slurm => {
+                return Err(format!(
+                    "{where_}: provider {} needs a 'cloud' (who bills it: runpod, verda, a cluster name ...)",
+                    provider.name()
+                ))
+            }
         },
+    };
+    let slurm = match (provider, t.get("slurm")) {
+        (Provider::Slurm, Some(b)) => Some(slurm_opts(b, &format!("{where_}.slurm"))?),
+        (Provider::Slurm, None) => return Err(format!("{where_}: provider slurm needs a 'slurm' block (at least a partition)")),
+        (_, Some(_)) => return Err(format!("{where_}: 'slurm' only applies to provider slurm")),
+        (_, None) => None,
+    };
+    let prime = match (provider, t.get("primeintellect")) {
+        (Provider::PrimeIntellect, Some(b)) => Some(prime_opts(b, &format!("{where_}.primeintellect"))?),
+        (Provider::PrimeIntellect, None) => {
+            return Err(format!("{where_}: provider primeintellect needs a 'primeintellect' block (at least api_key_env)"))
+        }
+        (_, Some(_)) => return Err(format!("{where_}: 'primeintellect' only applies to provider primeintellect")),
+        (_, None) => None,
     };
     let command: Vec<String> = need(t, "command", where_)?
         .as_arr()
@@ -505,6 +628,8 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         provider,
         host,
         ssh,
+        slurm,
+        prime,
         cloud,
         hardware: hardware(need(t, "hardware", where_)?, &format!("{where_}.hardware"))?,
         command,
@@ -721,6 +846,67 @@ arms:
         ] {
             assert!(parse_job(&bad).is_err(), "{bad}");
         }
+    }
+
+    const SLURM: &str = "name: t\nbudget_usd: 5\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: fold\n    provider: slurm\n    host: me@login.hpc\n    cloud: hpc\n    host_key_sha256: \"SHA256:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"\n    slurm: {partition: gpu, gres: \"gpu:mi300x:1\", cpus: 4}\n    hardware: {profile: rocm, gpu: MI300X}\n    est_seconds: 60\n    command: [x]\n";
+    const PRIME: &str = "name: t\nbudget_usd: 5\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: gradient\n    provider: primeintellect\n    primeintellect: {api_key_env: PI_KEY, gpu_type: H100_80GB, disk_gb: 100, insecure_accept_any_host_key: true, auth: {key_file: /k}}\n    hardware: {profile: cuda, gpu: H100}\n    est_seconds: 60\n    command: [x]\n";
+
+    #[test]
+    fn slurm_and_primeintellect_arms_parse_and_stay_strict() {
+        let s = parse_job(SLURM).unwrap();
+        let a = &s.arms[0];
+        assert_eq!((a.provider, a.cloud.as_str()), (Provider::Slurm, "hpc"));
+        assert_eq!(a.ssh.as_ref().unwrap().user.as_deref(), Some("me"));
+        assert_eq!(a.slurm.as_ref().unwrap().gres.as_deref(), Some("gpu:mi300x:1"));
+        assert_eq!(a.slurm.as_ref().unwrap().cpus, Some(4));
+        assert!(a.prime.is_none());
+        let p = parse_job(PRIME).unwrap();
+        let a = &p.arms[0];
+        assert_eq!((a.provider, a.cloud.as_str()), (Provider::PrimeIntellect, "primeintellect"));
+        let o = a.prime.as_ref().unwrap();
+        assert_eq!((o.api_key_env.as_str(), o.gpu_type.as_deref(), o.disk_gb), ("PI_KEY", Some("H100_80GB"), Some(100)));
+        assert_eq!(o.auth, SshAuth::KeyFile { path: "/k".into(), passphrase_env: None });
+        assert!(o.insecure_accept_any_host_key && a.host.is_none() && a.ssh.is_none() && a.slurm.is_none());
+        for bad in [
+            SLURM.replace("partition: gpu, ", "partition: \"\", "),
+            SLURM.replace("slurm: {partition: gpu, gres: \"gpu:mi300x:1\", cpus: 4}", "slurm: {gres: x}"),
+            SLURM.replace("cpus: 4", "cpus: 4, typo: 1"),
+            SLURM.replace("    slurm: {partition: gpu, gres: \"gpu:mi300x:1\", cpus: 4}\n", ""),
+            SLURM.replace("    host: me@login.hpc\n", ""),
+            SLURM.replace("    cloud: hpc\n", ""),
+            SLURM.replace("provider: slurm", "provider: ssh"),
+            PRIME.replace("api_key_env: PI_KEY, ", ""),
+            PRIME.replace("disk_gb: 100", "disk_gb: 100, bogus: 1"),
+            PRIME.replace("disk_gb: 100", "disk_gb: 100, user: root"),
+            PRIME.replace("    provider: primeintellect\n", "    provider: primeintellect\n    host: h\n"),
+            PRIME.replace("    provider: primeintellect\n", "    provider: primeintellect\n    user: root\n"),
+            PRIME.replace("disk_gb: 100", "disk_gb: 0"),
+            PRIME.replace("provider: primeintellect", "provider: local"),
+            PRIME.replace(
+                "insecure_accept_any_host_key: true",
+                "insecure_accept_any_host_key: true, host_key_sha256: \"SHA256:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"",
+            ),
+        ] {
+            assert!(parse_job(&bad).is_err(), "{bad}");
+        }
+        assert!(parse_job(&PRIME.replace("provider: primeintellect", "provider: nope")).unwrap_err().contains("slurm, primeintellect"));
+    }
+
+    #[test]
+    fn arm_defaults_for_slurm_and_pod_come_from_hardware_and_timeout() {
+        let a = parse_job(SLURM).unwrap().arms[0].clone();
+        let j = crate::providers::slurm::job_for_arm(&a, &["x".to_string()], 4).unwrap();
+        assert_eq!(
+            (j.gres.as_deref(), j.cpus, j.time_limit.as_str(), j.name.as_str(), j.seed),
+            (Some("gpu:mi300x:1"), 4, "01:00:00", "a", 4)
+        );
+        let mut b = a.clone();
+        b.slurm.as_mut().unwrap().gres = None;
+        b.hardware.count = 2;
+        assert_eq!(crate::providers::slurm::job_for_arm(&b, &[], 0).unwrap().gres.as_deref(), Some("gpu:MI300X:2"));
+        let p = parse_job(PRIME).unwrap().arms[0].clone();
+        let (c, env) = crate::providers::primeintellect::config_for_arm(&p).unwrap();
+        assert_eq!((c.gpu_type.as_str(), c.gpu_count, c.disk_gb, env.as_str()), ("H100_80GB", 1, Some(100), "PI_KEY"));
     }
 
     #[test]

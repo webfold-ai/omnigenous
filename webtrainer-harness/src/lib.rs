@@ -21,6 +21,7 @@ pub mod hash;
 pub mod mlflow;
 pub mod pricing;
 pub mod provider;
+pub mod providers;
 pub mod record;
 pub mod runner;
 pub mod saga;

@@ -108,6 +108,41 @@ fn local_gpu_row(gpu: &str, per_h: Minor, as_of: &str) -> PriceRow {
     }
 }
 
+/// A Prime Intellect pod billed per minute, from the `priceHr` the API returned for it (`price_text` is the API's decimal text, read
+/// exactly). One row per GPU model, per pod (so `gpus` is the pod's count and the rate is for the whole pod, which is how the API
+/// prices it). `increment_s: 60` is the per-minute billing: the rental model rounds the billed time up to whole minutes. The 60 s increment
+/// is the brief's statement, not something read from Prime Intellect's docs (docs/PROVIDERS.md); `source` says where the price came from.
+pub fn primeintellect_row(gpu: &str, gpus: u32, price_text: &str, as_of: &str, source: &str) -> Res<PriceRow> {
+    let per_h =
+        parse_decimal_minor(price_text, Asset::usd_micro().scale()).map_err(|e| format!("primeintellect price '{price_text}': {e}"))?;
+    Ok(PriceRow {
+        provider: "primeintellect".into(),
+        sku: gpu.into(),
+        gpu: Some(gpu.into()),
+        gpus,
+        vcpus: None,
+        unit: Unit::Instance,
+        asset: Asset::usd_micro(),
+        terms: Terms::Rental(RentalTerms {
+            on_demand_per_h: Some(per_h),
+            spot_per_h: None,
+            startup_s: None,
+            idle_s: 0.0,
+            increment_s: Some(60.0),
+            min_billed_s: 60.0,
+        }),
+        rate: RateRef {
+            rate_id: format!("primeintellect/{as_of}/{gpu}x{gpus}"),
+            source: source.into(),
+            as_of: as_of.into(),
+            confidence: RateConfidence::Medium,
+        },
+        notes: vec!["per-minute billing assumed from the task statement; the pod price is the API's priceHr for the whole pod".into()],
+        region: None,
+        subprocessor: Provider::from_name("primeintellect").default_subprocessor(),
+    })
+}
+
 impl Default for PriceBook {
     fn default() -> Self {
         PriceBook::with_catalog(seed::builtin(), Minor::ZERO, &today_utc())
@@ -414,6 +449,23 @@ mod tests {
         assert!((p.gpu_rate("verda", "H100", 1, false, None).usd_per_s.unwrap() * 3600.0 - 3.93).abs() < 1e-9, "on-demand untouched");
         assert!(p.gpu_rate("newco", "L4", 1, false, None).usd_per_s.is_none(), "a spot-only row has no on-demand price");
         assert!(p.gpu_rate("newco", "L4", 1, true, None).usd_per_s.is_some());
+    }
+
+    #[test]
+    fn a_primeintellect_pod_row_bills_whole_minutes_for_the_whole_pod() {
+        let row = primeintellect_row("H100_80GB", 2, "4.8", "2026-10-24", "primeintellect API priceHr for pod x").unwrap();
+        match &row.terms {
+            Terms::Rental(t) => {
+                assert_eq!((t.increment_s, t.min_billed_s, t.on_demand_per_h), (Some(60.0), 60.0, Some(Minor::new(4_800_000))))
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(primeintellect_row("H100", 1, "2.4000001", "2026-10-24", "s").is_err(), "no silent rounding of a price");
+        let mut book = PriceBook::default();
+        book.insert_rows([row]);
+        let found = book.catalog().get(Substrate::Rental, "primeintellect", "H100_80GB").unwrap();
+        assert_eq!((found.unit, found.gpus), (Unit::Instance, 2));
+        assert!(found.rate.source.contains("priceHr"));
     }
 
     #[test]
