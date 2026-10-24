@@ -1,14 +1,19 @@
 //! webtrain-harness: price a run before it starts, meter it after, compare arms at matched quality.
 //!
 //! A job is a YAML file with two or more arms, usually one `fold` arm and one `gradient` arm, that run the
-//! same task. [`costmodel::check_budget`] refuses a job whose estimate could exceed the budget. [`runner`]
-//! executes each arm and [`record`] writes one content-addressed result per run. [`costmodel::compare`] then
-//! reports dollars and quality per arm, and reports a ratio only when the fold arm matched the best
-//! baseline's quality.
+//! same task. Each arm is priced on a substrate (serverless, rental, VM, owned or CPU) by [`costmodel`], through
+//! the shared `cost_estimate::Estimate` and the rows of [`pricing`]; [`costmodel::check_budget_with`] refuses a job whose
+//! worst-case bound could exceed the budget, whose rates are weak or stale, or which has an unpriced arm. [`runner`]
+//! executes each arm after the prediction has been written to disk, and [`record`] writes one content-addressed result per
+//! run with that prediction inside its sealed body. [`calibrate`] sets prediction against measurement with tcofold's rule,
+//! [`usage`] shapes a finished run as usage events, and [`provider`] is the boundary a live provider client would
+//! implement. [`costmodel::compare`] reports dollars and quality per arm, and reports a ratio only when the fold arm
+//! matched the best baseline's quality.
 //!
 //! Built on hashtrinity: `Table` for every map, its YAML and JSON surfaces over one term ([`term`]), its
 //! sha256 and hmac ([`hash`]). [`saga`] signs the job as a saga envelope in the wire contract of
 //! Tasmanian-Cloud/saga (crates/saga-envelope), checked against a vector from an independent producer.
+//! Nothing here posts money, writes a balance or sends a meter: see docs/substrates.md, "Money stack integration".
 
 pub mod calibrate;
 pub mod costmodel;
