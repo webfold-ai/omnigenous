@@ -129,3 +129,88 @@ fn plan_prints_a_comparison_across_substrates_with_reasons() {
     // The owned Proxmox example serves an A100, so the H100 job says so rather than silently dropping it.
     assert!(t.contains("owned/proxmox-lab/node") && t.contains("serves A100-80GB, the job needs H100"), "{t}");
 }
+
+const ABC_SHA: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+fn heldout_job(d: &std::path::Path, sha: &str) -> PathBuf {
+    let data = d.join("heldout.txt");
+    std::fs::write(&data, "abc").unwrap();
+    let job = d.join("job.yaml");
+    std::fs::write(
+        &job,
+        format!(
+            "name: h\nbudget_usd: 1\nquality: {{metric: m, direction: lower, tolerance: 0.5, heldout: {{file: {}, bytes_from_end: 2, sha256: \"{sha}\"}}}}\narms:\n  - name: g\n    kind: gradient\n    hardware: {{profile: cpu}}\n    est_seconds: 1\n    command: [sh, -c, \"echo PTYK_METRICS '{{\\\"m\\\": 2.0}}'\", x, {}]\n  - name: f\n    kind: fold\n    hardware: {{profile: cpu}}\n    est_seconds: 1\n    command: [sh, -c, \"echo PTYK_METRICS '{{\\\"m\\\": 2.0}}'\"]\n",
+            data.display(),
+            data.display()
+        ),
+    )
+    .unwrap();
+    job
+}
+
+#[test]
+fn run_records_schema_3_env_and_the_heldout_contract_and_refuses_a_wrong_heldout_file() {
+    let d = scratch("heldout");
+    let job = heldout_job(&d, ABC_SHA);
+    let out = d.join("out");
+    let o = bin().args(["run", job.to_str().unwrap(), "--out", out.to_str().unwrap()]).output().unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let json: Vec<PathBuf> =
+        std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    assert_eq!(json.len(), 2);
+    for p in &json {
+        let t = std::fs::read_to_string(p).unwrap();
+        assert!(t.contains("\"schema\":3") && t.contains("\"heldout.sha256\":\"ba7816bf"), "{t}");
+        assert!(t.contains("\"harness.version\"") && t.contains("\"seed\":0"), "{t}");
+        if p.file_name().unwrap().to_string_lossy().starts_with("g.") {
+            assert!(
+                t.contains(&format!("\"input.sha256:{}/heldout.txt\":\"{ABC_SHA}\"", d.display())),
+                "an input file named in argv is digested: {t}"
+            );
+        }
+    }
+    let r = bin().args(["report", job.to_str().unwrap(), "--out", out.to_str().unwrap()]).output().unwrap();
+    assert!(r.status.success() && text(&r).contains("matches"), "{}", text(&r));
+    // A job whose sha256 does not match the file on disk never starts.
+    let bad = heldout_job(&d, &"0".repeat(64));
+    let out2 = d.join("out2");
+    let o = bin().args(["run", bad.to_str().unwrap(), "--out", out2.to_str().unwrap()]).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("heldout.file") && text(&o).contains("sha256 is"), "{}", text(&o));
+    assert!(!out2.exists() || std::fs::read_dir(&out2).unwrap().all(|e| !e.unwrap().path().to_string_lossy().ends_with(".json")));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn export_mlflow_reports_a_refused_connection_and_a_missing_flag() {
+    let d = scratch("mlflow");
+    let out = d.join("out");
+    let run = bin().args(["run", &format!("{}/jobs/smoke.yaml", root()), "--out", out.to_str().unwrap()]).output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let o = bin()
+        .args(["export-mlflow", "--out", out.to_str().unwrap(), "--tracking-uri", &format!("http://127.0.0.1:{port}")])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("connect"), "{}", text(&o));
+    let o = bin().args(["export-mlflow", "--out", out.to_str().unwrap()]).output().unwrap();
+    assert!(text(&o).contains("--tracking-uri is required"), "{}", text(&o));
+    let o = bin()
+        .args([
+            "export-mlflow",
+            "--out",
+            out.to_str().unwrap(),
+            "--tracking-uri",
+            "http://127.0.0.1:1",
+            "--token-env",
+            "WEBTRAIN_NO_SUCH_VAR",
+        ])
+        .output()
+        .unwrap();
+    assert!(text(&o).contains("WEBTRAIN_NO_SUCH_VAR"), "{}", text(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -15,6 +15,7 @@ The design, every formula with units, every assumption, the sources of every pri
     webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified] [--max-price-age-days N]
     webtrain-harness report    JOB.yaml --out DIR
     webtrain-harness calibrate DIR [--min-n N]
+    webtrain-harness export-mlflow --out DIR --tracking-uri URL [--experiment NAME] [--token-env VAR]
     webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL --credentials-ref REF
 
 * `plan` prints, per arm, the estimate with its band, the worst-case bound, its fidelity and whether it is SYNTHETIC; then a comparison for the
@@ -27,6 +28,7 @@ The design, every formula with units, every assumption, the sources of every pri
   measured, with the signed error, for time, cost and energy where both exist.
 * `calibrate` summarises prediction error per (substrate, hardware) cell with tcofold's rule. Below the minimum it prints
   `insufficient evidence (n=..)` and no number.
+* `export-mlflow` sends the records to an MLflow tracking server (section "MLflow").
 * `envelope` renders the job as a signed saga envelope (set `PTYK_SAGA_KEY` to sign).
 
 `jobs/smoke.yaml` runs end to end with no GPU, credits or network. `jobs/substrates.yaml` is the multi-substrate comparison:
@@ -136,6 +138,43 @@ run, compare the two and set `startup_s` on the arm.
 `src/usage.rs` builds, from a record, the usage-event shape (`compute.gpu_seconds`, `compute.cpu_seconds`, `energy.kwh_milli`, `carbon.g_co2e`,
 `network.egress_bytes`, integer quantities, a billable key that survives a retry, and the worst-case cost in minor units). It sends nothing. The
 mapping to OpenMeter and to the payer's spend check is in docs/substrates.md, section 10.
+
+### Schema 3 (the second-generation record)
+
+New runs are written as schema 3 (full field list, the v1/v2 loading rules and the wire form in `docs/RECORD-V2.md`). On top of schema 2 a record
+can carry: `items`, the sha256 and row count of a per-item table kept in `ARM.seedN.ID12.items.jsonl` beside it (per-item rows live in their own
+file, keyed by the record id in the file name, and loading refuses a record whose table is missing, edited or the wrong length); `labels`, an
+ordered list of name/value strings for grades, verdicts and signal classes; `git`, a list of `{repo, sha, dirty}`; `env`, a map of strings (cpu
+model, cores, RAM, kernel, `rustc --version`, harness version, and `input.sha256:<arg>` for every argv argument that is an existing file of at most
+256 MiB, hashed before the run; larger files read `skipped:N bytes`); and a nullable `seed`. Schema 1 and 2 records still load and verify against
+their own old ids. The content id covers the whole body, so a schema-3 id differs from any earlier one.
+
+The `quality` block can name the held-out contract: `heldout: {file, bytes_from_end, sha256}` (sha256 of the whole file). `run` refuses to start
+when the file is readable here and its sha256 differs; the three values are written into every record's `env` as `heldout.file`,
+`heldout.bytes_from_end` and `heldout.sha256`. `report` refuses a ratio between two arms whose recorded contracts differ (or where only one
+recorded one) and prints why: `REFUSED, arms scored different held-out text ...; no ratio reported`.
+
+## MLflow
+
+    webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
+
+Sends every record in DIR to an MLflow tracking server over its REST API (no MLflow client, no Python, no extra dependency). `http://` goes over a
+plain TCP socket; `https://` goes through the `curl` binary (the body in a temp file, the token in curl's stdin config, never on the command line).
+`--token-env` names an environment variable holding a bearer token. The experiment defaults to `webtrain-harness` and is created if missing.
+
+Per record: `runs/create` (start time in ms), `runs/log-batch` in chunks within MLflow's limits (1000 metrics, 100 params, 100 tags, 1000 in
+all), `runs/update` (FINISHED, or FAILED for a non-zero exit, with the end time). Metrics are `usd_metered`, `in_container_s`,
+`client_elapsed_s`, `idle_s`, `startup_s`, `usd_per_s` when present, and every `PTYK_METRICS` key. Params are `arm`, `kind`, `seed`, `provider`,
+`cloud`, `profile`, `gpu`, `gpu_count`, `rate_source`, `command` (cut to MLflow's 6000-character limit; the full command is then in the
+`command_full` tag, itself cut to 8000) and `label.NAME` for each label. Tags are `git_sha`, `git_dirty`, `record_id` (the content id),
+`log_sha256`, `job`, `schema`, `mlflow.runName`, `items_sha256`, `env.KEY` for each env entry, and `webtrain_export`. Keys MLflow would refuse
+are rewritten with `_`. The per-item table is not uploaded (artifact upload is a separate API); its digest is a tag.
+
+Re-running does not duplicate: before each record `runs/search` looks for `tags.record_id = '<id>' and tags.webtrain_export = 'complete'` and skips
+a hit. A run is created with `webtrain_export = partial` and flipped to `complete` after the last batch, so a run that failed half-way (it is
+marked FAILED) is exported again. An HTTP 4xx/5xx or a refused connection stops the export with the status, MLflow's `error_code` and message.
+Tested against an in-process mock server, not against a real MLflow server; the field names and limits were read from MLflow's source
+(`mlflow/protos/service.proto`, `server/handlers.py`, `utils/validation.py`).
 
 ## Saga
 

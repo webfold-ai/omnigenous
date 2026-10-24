@@ -570,3 +570,552 @@ pub fn export_dir(c: &Client, dir: &Path, experiment_name: &str, mut say: impl F
     }
     Ok(sum)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::tests::sample;
+    use crate::record::{write_record, GitRef};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Debug)]
+    struct Req {
+        method: String,
+        target: String,
+        headers: Vec<(String, String)>,
+        body: String,
+    }
+
+    impl Req {
+        fn header(&self, k: &str) -> Option<&str> {
+            self.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str())
+        }
+        fn json(&self) -> T {
+            parse_json(&self.body).unwrap()
+        }
+    }
+
+    /// `(status, body, chunked)` for one request; the second argument is the 0-based index of the request.
+    type Handler = Box<dyn Fn(&Req, usize) -> (u16, String) + Send>;
+
+    struct Mock {
+        port: u16,
+        reqs: Arc<Mutex<Vec<Req>>>,
+    }
+
+    impl Mock {
+        fn start(handler: Handler, chunked: bool) -> Mock {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let reqs: Arc<Mutex<Vec<Req>>> = Arc::default();
+            let seen = reqs.clone();
+            std::thread::spawn(move || {
+                for conn in l.incoming() {
+                    let Ok(mut sock) = conn else { continue };
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let head_end = loop {
+                        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break p;
+                        }
+                        match sock.read(&mut chunk) {
+                            Ok(0) | Err(_) => break usize::MAX,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                    };
+                    if head_end == usize::MAX {
+                        continue;
+                    }
+                    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+                    let mut lines = head.split("\r\n");
+                    let mut first = lines.next().unwrap().split(' ');
+                    let (method, target) = (first.next().unwrap().to_string(), first.next().unwrap().to_string());
+                    assert_eq!(first.next(), Some("HTTP/1.1"));
+                    let headers: Vec<(String, String)> =
+                        lines.filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect();
+                    let len = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).map_or(0, |(_, v)| v.parse().unwrap());
+                    while buf.len() < head_end + 4 + len {
+                        let n = sock.read(&mut chunk).unwrap();
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                    let body = String::from_utf8(buf[head_end + 4..head_end + 4 + len].to_vec()).unwrap();
+                    let req = Req { method, target, headers, body };
+                    let idx = {
+                        let mut g = seen.lock().unwrap();
+                        g.push(req.clone());
+                        g.len() - 1
+                    };
+                    let (status, out) = handler(&req, idx);
+                    let resp = if chunked {
+                        let (a, b) = out.split_at(out.len() / 2);
+                        format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{a}\r\n{:x}\r\n{b}\r\n0\r\n\r\n", a.len(), b.len())
+                    } else {
+                        format!(
+                            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                            out.len()
+                        )
+                    };
+                    let _ = sock.write_all(resp.as_bytes());
+                }
+            });
+            Mock { port, reqs }
+        }
+        fn uri(&self) -> String {
+            format!("http://127.0.0.1:{}", self.port)
+        }
+        fn requests(&self) -> Vec<Req> {
+            self.reqs.lock().unwrap().clone()
+        }
+    }
+
+    const NO_EXP: &str = r#"{"error_code":"RESOURCE_DOES_NOT_EXIST","message":"Could not find experiment with name 'exp'"}"#;
+
+    /// A well-behaved MLflow: no experiment yet, no run exported yet, run ids r0, r1, ...
+    fn server(extra: impl Fn(&Req) -> Option<(u16, String)> + Send + 'static) -> Handler {
+        let runs = Arc::new(Mutex::new(0usize));
+        Box::new(move |r, _| {
+            if let Some(x) = extra(r) {
+                return x;
+            }
+            let path = r.target.split('?').next().unwrap().to_string();
+            match path.as_str() {
+                "/api/2.0/mlflow/experiments/get-by-name" => (404, NO_EXP.into()),
+                "/api/2.0/mlflow/experiments/create" => (200, r#"{"experiment_id":"7"}"#.into()),
+                "/api/2.0/mlflow/runs/search" => (200, "{}".into()),
+                "/api/2.0/mlflow/runs/create" => {
+                    let mut n = runs.lock().unwrap();
+                    *n += 1;
+                    (200, format!(r#"{{"run":{{"info":{{"run_id":"r{}","experiment_id":"7"}}}}}}"#, *n - 1))
+                }
+                "/api/2.0/mlflow/runs/log-batch" => (200, "{}".into()),
+                "/api/2.0/mlflow/runs/update" => (200, r#"{"run_info":{}}"#.into()),
+                other => (404, format!(r#"{{"error_code":"ENDPOINT_NOT_FOUND","message":"{other}"}}"#)),
+            }
+        })
+    }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("webtrain-mlflow-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn two_records(dir: &Path) -> (RunRecord, RunRecord) {
+        let mut a = sample("grad", "gradient", 0, 100.0, Some(1.0), 2.2);
+        a.set_env("cpu.model", "Test CPU");
+        let a = a.seal("log");
+        let mut b = sample("fold", "fold", 1, 10.0, Some(0.02), 2.25);
+        b.exit_code = 1;
+        let b = b.seal("log");
+        write_record(dir, &a, "log").unwrap();
+        write_record(dir, &b, "log").unwrap();
+        (a, b)
+    }
+
+    fn client(m: &Mock, token: Option<&str>) -> Client {
+        Client::new(&m.uri(), token.map(str::to_string)).unwrap()
+    }
+
+    fn paths(reqs: &[Req]) -> Vec<String> {
+        reqs.iter().map(|r| format!("{} {}", r.method, r.target.replace("/api/2.0/mlflow/", ""))).collect()
+    }
+
+    fn field<'a>(t: &'a T, k: &str) -> &'a T {
+        t.get(k).unwrap_or_else(|| panic!("no {k} in {}", canonical(t)))
+    }
+
+    #[test]
+    fn exports_every_record_with_exact_paths_methods_headers_and_bodies() {
+        let dir = scratch("flow");
+        let (a, b) = two_records(&dir);
+        let m = Mock::start(server(|_| None), false);
+        let c = client(&m, Some("s3cret"));
+        let mut lines = Vec::new();
+        let sum = export_dir(&c, &dir, "exp", |l| lines.push(l.to_string())).unwrap();
+        assert_eq!(sum.exported.len(), 2);
+        assert!(sum.skipped.is_empty());
+        let reqs = m.requests();
+        assert_eq!(
+            paths(&reqs),
+            [
+                "GET experiments/get-by-name?experiment_name=exp",
+                "POST experiments/create",
+                // load_records sorts by file name: fold.* then grad.*
+                "POST runs/search",
+                "POST runs/create",
+                "POST runs/log-batch",
+                "POST runs/log-batch",
+                "POST runs/update",
+                "POST runs/search",
+                "POST runs/create",
+                "POST runs/log-batch",
+                "POST runs/log-batch",
+                "POST runs/update",
+            ]
+        );
+        // headers
+        for r in &reqs {
+            assert_eq!(r.header("Authorization"), Some("Bearer s3cret"));
+            assert_eq!(r.header("Connection"), Some("close"));
+            assert_eq!(r.header("Host"), Some(format!("127.0.0.1:{}", m.port).as_str()));
+            if r.method == "POST" {
+                assert_eq!(r.header("Content-Type"), Some("application/json"));
+                assert_eq!(r.header("Content-Length"), Some(r.body.len().to_string().as_str()));
+            } else {
+                assert!(r.header("Content-Length").is_none() && r.body.is_empty());
+            }
+        }
+        // exact bodies
+        assert_eq!(reqs[1].body, r#"{"name":"exp"}"#);
+        assert_eq!(
+            reqs[2].body,
+            format!(
+                r#"{{"experiment_ids":["7"],"filter":"tags.record_id = '{}' and tags.webtrain_export = 'complete'","max_results":1}}"#,
+                b.id
+            )
+        );
+        assert_eq!(
+            reqs[3].body,
+            format!(
+                r#"{{"experiment_id":"7","start_time":1792713600000,"tags":[{{"key":"mlflow.runName","value":"fold.seed1"}},{{"key":"record_id","value":"{}"}},{{"key":"webtrain_export","value":"partial"}}]}}"#,
+                b.id
+            )
+        );
+        assert_eq!(reqs[6].body, r#"{"end_time":1792713610000,"run_id":"r0","status":"FAILED"}"#, "exit code 1 is FAILED");
+        assert_eq!(reqs[11].body, r#"{"end_time":1792713700000,"run_id":"r1","status":"FINISHED"}"#);
+        // the log-batch of the successful grad record
+        let t = reqs[9].json();
+        assert_eq!(field(&t, "run_id").as_str(), Some("r1"));
+        let metrics: Vec<(String, f64, i64, i64)> = field(&t, "metrics")
+            .as_arr()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                (
+                    field(x, "key").as_str().unwrap().to_string(),
+                    field(x, "value").as_f64().unwrap(),
+                    field(x, "timestamp").as_i64().unwrap(),
+                    field(x, "step").as_i64().unwrap(),
+                )
+            })
+            .collect();
+        let names: Vec<&str> = metrics.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(names, ["usd_metered", "in_container_s", "client_elapsed_s", "idle_s", "startup_s", "bits_per_byte"]);
+        assert_eq!(metrics[0].1, 1.0);
+        assert!(metrics.iter().all(|x| x.2 == 1792713700000 && x.3 == 0));
+        let kvs = |k: &str| -> Vec<(String, String)> {
+            field(&t, k)
+                .as_arr()
+                .unwrap()
+                .iter()
+                .map(|x| (field(x, "key").as_str().unwrap().to_string(), field(x, "value").as_str().unwrap().to_string()))
+                .collect()
+        };
+        let params = kvs("params");
+        for (k, v) in [
+            ("arm", "grad"),
+            ("kind", "gradient"),
+            ("seed", "0"),
+            ("provider", "local"),
+            ("cloud", "local"),
+            ("profile", "cpu"),
+            ("gpu_count", "1"),
+            ("rate_source", "test"),
+            ("command", "./x --seed 0"),
+        ] {
+            assert!(params.contains(&(k.to_string(), v.to_string())), "param {k}={v} in {params:?}");
+        }
+        let tags = kvs("tags");
+        for (k, v) in [
+            ("record_id", a.id.as_str()),
+            ("git_sha", "abc"),
+            ("git_dirty", "false"),
+            ("log_sha256", a.log_sha256.as_str()),
+            ("job", "j"),
+            ("env.cpu.model", "Test CPU"),
+        ] {
+            assert!(tags.contains(&(k.to_string(), v.to_string())), "tag {k}={v} in {tags:?}");
+        }
+        assert_eq!(field(&reqs[10].json(), "tags").as_arr().unwrap().len(), 1);
+        assert_eq!(
+            canonical(&reqs[10].json()),
+            r#"{"metrics":[],"params":[],"run_id":"r1","tags":[{"key":"webtrain_export","value":"complete"}]}"#
+        );
+        assert!(lines.iter().any(|l| l.contains("exported as run r1")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_record_already_exported_is_skipped_and_rerunning_does_not_duplicate() {
+        let dir = scratch("skip");
+        let (_a, b) = two_records(&dir);
+        let bid = b.id.clone();
+        let m = Mock::start(
+            server(move |r| {
+                (r.target.ends_with("runs/search") && r.body.contains(&bid))
+                    .then(|| (200, r#"{"runs":[{"info":{"run_id":"old"}}]}"#.to_string()))
+            }),
+            false,
+        );
+        let c = client(&m, None);
+        let sum = export_dir(&c, &dir, "exp", |_| {}).unwrap();
+        assert_eq!(sum.skipped, vec![b.id.clone()]);
+        assert_eq!(sum.exported.len(), 1);
+        let reqs = m.requests();
+        assert_eq!(reqs.iter().filter(|r| r.target.ends_with("runs/create")).count(), 1, "only the other record is created");
+        assert!(reqs.iter().all(|r| r.header("Authorization").is_none()), "no token flag, no header");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_existing_experiment_is_reused_and_a_create_race_is_resolved() {
+        let m = Mock::start(
+            server(|r| {
+                r.target.contains("get-by-name").then(|| (200, r#"{"experiment":{"experiment_id":"42","name":"exp"}}"#.to_string()))
+            }),
+            true,
+        );
+        assert_eq!(experiment_id(&client(&m, None), "exp").unwrap(), "42", "also through a chunked response");
+        assert_eq!(paths(&m.requests()), ["GET experiments/get-by-name?experiment_name=exp"]);
+        // get 404, create says ALREADY_EXISTS, the second get finds it.
+        let seen = Arc::new(Mutex::new(0));
+        let m = Mock::start(
+            server(move |r| {
+                let mut n = seen.lock().unwrap();
+                if r.target.contains("get-by-name") {
+                    *n += 1;
+                    return Some(if *n == 1 {
+                        (404, NO_EXP.to_string())
+                    } else {
+                        (200, r#"{"experiment":{"experiment_id":"9"}}"#.to_string())
+                    });
+                }
+                r.target
+                    .ends_with("experiments/create")
+                    .then(|| (400, r#"{"error_code":"RESOURCE_ALREADY_EXISTS","message":"exists"}"#.to_string()))
+            }),
+            false,
+        );
+        assert_eq!(experiment_id(&client(&m, None), "exp").unwrap(), "9");
+        // names with spaces and unicode are percent-encoded.
+        assert_eq!(percent_encode("a b/é"), "a%20b%2F%C3%A9");
+    }
+
+    #[test]
+    fn log_batches_respect_every_mlflow_limit() {
+        let metrics: Vec<(String, f64)> = (0..2500).map(|n| (format!("m{n}"), n as f64)).collect();
+        let params: Vec<(String, String)> = (0..250).map(|n| (format!("p{n}"), "v".into())).collect();
+        let tags: Vec<(String, String)> = (0..130).map(|n| (format!("t{n}"), "v".into())).collect();
+        let bs = batches(&metrics, &params, &tags);
+        let shape: Vec<(usize, usize, usize)> = bs.iter().map(|x| (x.metrics.len(), x.params.len(), x.tags.len())).collect();
+        assert_eq!(shape, [(800, 100, 100), (870, 100, 30), (830, 50, 0)]);
+        assert!(bs.iter().all(|x| x.metrics.len() <= 1000
+            && x.params.len() <= 100
+            && x.tags.len() <= 100
+            && x.metrics.len() + x.params.len() + x.tags.len() <= 1000));
+        // nothing lost, nothing repeated, order kept
+        let all: Vec<&str> = bs.iter().flat_map(|x| x.metrics.iter().map(|m| m.0.as_str())).collect();
+        assert_eq!(all.len(), 2500);
+        assert!(all.iter().enumerate().all(|(n, k)| *k == format!("m{n}")));
+        // exactly at and just over the metric limit
+        let only = |n: usize| batches(&metrics[..n], &[], &[]).iter().map(|x| x.metrics.len()).collect::<Vec<_>>();
+        assert_eq!(only(1000), [1000]);
+        assert_eq!(only(1001), [1000, 1]);
+        assert_eq!(only(2500), [1000, 1000, 500]);
+        assert!(batches(&[], &[], &[]).is_empty());
+        let p = |n: usize| batches(&[], &params[..n], &[]).iter().map(|x| x.params.len()).collect::<Vec<_>>();
+        assert_eq!((p(100), p(101)), (vec![100], vec![100, 1]));
+        // 1000 metrics next to 1 tag: the total limit pushes one metric into a second call.
+        let split: Vec<(usize, usize)> =
+            batches(&metrics[..1000], &[], &tags[..1]).iter().map(|x| (x.metrics.len(), x.tags.len())).collect();
+        assert_eq!(split, [(999, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn a_record_with_many_metrics_is_sent_in_several_log_batch_calls() {
+        let dir = scratch("many");
+        let mut r = sample("grad", "gradient", 0, 1.0, Some(0.5), 2.0);
+        r.metrics = (0..1500).map(|n| (format!("k{n}"), n as f64)).collect();
+        write_record(&dir, &r.seal("log"), "log").unwrap();
+        let m = Mock::start(server(|_| None), false);
+        export_dir(&client(&m, None), &dir, "exp", |_| {}).unwrap();
+        let sizes: Vec<(usize, usize, usize)> = m
+            .requests()
+            .iter()
+            .filter(|r| r.target.ends_with("log-batch"))
+            .map(|r| {
+                let t = r.json();
+                (
+                    field(&t, "metrics").as_arr().unwrap().len(),
+                    field(&t, "params").as_arr().unwrap().len(),
+                    field(&t, "tags").as_arr().unwrap().len(),
+                )
+            })
+            .collect();
+        // 5 fixed metrics + 1500: the first call is full (1000 entities), the second carries the rest, the third the marker.
+        assert_eq!(sizes.len(), 3);
+        assert_eq!(sizes[0].0 + sizes[0].1 + sizes[0].2, 1000);
+        assert_eq!(sizes[0].0 + sizes[1].0, 1505, "all 5 + 1500 metrics arrive: {sizes:?}");
+        assert_eq!(sizes[2], (0, 0, 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_errors_and_a_dead_server_are_reported_not_swallowed() {
+        let dir = scratch("err");
+        two_records(&dir);
+        // 4xx on experiment creation.
+        let m = Mock::start(
+            server(|r| {
+                r.target
+                    .ends_with("experiments/create")
+                    .then(|| (400, r#"{"error_code":"INVALID_PARAMETER_VALUE","message":"bad name"}"#.to_string()))
+            }),
+            false,
+        );
+        let e = export_dir(&client(&m, None), &dir, "exp", |_| {}).unwrap_err();
+        assert!(e.contains("experiments/create") && e.contains("HTTP 400 INVALID_PARAMETER_VALUE: bad name"), "{e}");
+        // 403 from the get: an auth failure is not "experiment missing".
+        let m = Mock::start(
+            server(|r| r.target.contains("get-by-name").then(|| (403, r#"{"error_code":"PERMISSION_DENIED","message":"no"}"#.to_string()))),
+            false,
+        );
+        assert!(export_dir(&client(&m, None), &dir, "exp", |_| {}).unwrap_err().contains("HTTP 403"));
+        // 5xx in the middle of a run: the run is marked FAILED, the error names it, and the export stops.
+        let m = Mock::start(server(|r| r.target.ends_with("log-batch").then(|| (500, "internal error, not json".to_string()))), false);
+        let e = export_dir(&client(&m, None), &dir, "exp", |_| {}).unwrap_err();
+        assert!(e.contains("run r0 left incomplete") && e.contains("HTTP 500") && e.contains("internal error"), "{e}");
+        let reqs = m.requests();
+        let last = reqs.last().unwrap();
+        assert!(last.target.ends_with("runs/update") && last.body.contains("FAILED"), "{:?}", paths(&reqs));
+        assert_eq!(reqs.iter().filter(|r| r.target.ends_with("runs/create")).count(), 1, "stops at the first failure");
+        // Connection refused.
+        let dead = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let c = Client::new(&format!("http://127.0.0.1:{dead}"), None).unwrap();
+        let e = c.call("GET", "experiments/get-by-name", Some("experiment_name=x"), None).unwrap_err();
+        assert!(e.status.is_none() && e.message.contains("connect"), "{e}");
+        assert!(export_dir(&c, &dir, "exp", |_| {}).unwrap_err().contains("connect"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tampered_record_directory_is_refused_before_any_request() {
+        let dir = scratch("tamper");
+        let (a, _) = two_records(&dir);
+        let p = dir.join(format!("{}.json", crate::record::file_stem(&a)));
+        std::fs::write(&p, std::fs::read_to_string(&p).unwrap().replace("\"metered\":\"1000000\"", "\"metered\":\"1\"")).unwrap();
+        let m = Mock::start(server(|_| None), false);
+        let e = export_dir(&client(&m, None), &dir, "exp", |_| {}).unwrap_err();
+        assert!(e.contains("id does not match"), "{e}");
+        assert!(m.requests().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_curl_path_sends_the_same_requests_and_keeps_the_token_off_the_command_line() {
+        if Command::new("curl").arg("--version").output().is_err() {
+            eprintln!("curl is not installed: skipping");
+            return;
+        }
+        let m = Mock::start(server(|_| None), false);
+        let mut c = client(&m, Some("tok\"en"));
+        c.force_curl = true;
+        let t = c.call("POST", "experiments/create", None, Some(&obj().with("name", s("é \"x\"")))).unwrap();
+        assert_eq!(field(&t, "experiment_id").as_str(), Some("7"));
+        let e = c.call("GET", "experiments/get-by-name", Some("experiment_name=exp"), None).unwrap_err();
+        assert_eq!((e.status, e.code.as_str()), (Some(404), "RESOURCE_DOES_NOT_EXIST"));
+        let reqs = m.requests();
+        assert_eq!(paths(&reqs), ["POST experiments/create", "GET experiments/get-by-name?experiment_name=exp"]);
+        assert_eq!(reqs[0].body, "{\"name\":\"é \\\"x\\\"\"}");
+        assert_eq!(reqs[0].header("Authorization"), Some("Bearer tok\"en"));
+        assert_eq!(reqs[0].header("Content-Type"), Some("application/json"));
+        // The argv itself: body by file, headers and token by stdin config.
+        let (argv, cfg) =
+            curl_argv("POST", "https://h:5000/api/2.0/mlflow/runs/create", Some(Path::new("/tmp/b.json")), Some("T0KEN"), false);
+        assert!(argv.iter().all(|a| !a.contains("T0KEN")) && cfg.contains("Authorization: Bearer T0KEN"));
+        assert!(argv.windows(2).any(|w| w == ["--data-binary", "@/tmp/b.json"]) && argv.last().unwrap().starts_with("https://h:5000/"));
+        assert!(!argv.contains(&"--noproxy".to_string()));
+    }
+
+    #[test]
+    fn uris_parse_and_bad_ones_are_refused() {
+        let e = parse_uri("http://127.0.0.1:5000").unwrap();
+        assert_eq!((e.https, e.host.as_str(), e.port, e.base.as_str()), (false, "127.0.0.1", 5000, ""));
+        let e = parse_uri("https://mlflow.example.org/prefix/").unwrap();
+        assert_eq!((e.https, e.host.as_str(), e.port, e.base.as_str()), (true, "mlflow.example.org", 443, "/prefix"));
+        assert_eq!(parse_uri("http://h").unwrap().port, 80);
+        for bad in ["ftp://h", "h:5000", "http://", "http://user:pw@h:1", "http://h:99999"] {
+            assert!(parse_uri(bad).is_err(), "{bad}");
+        }
+        let m = Mock::start(server(|r| r.target.starts_with("/pre/api/2.0/mlflow/runs/search").then(|| (200, "{}".to_string()))), false);
+        let c = Client::new(&format!("{}/pre/", m.uri()), None).unwrap();
+        c.call("POST", "runs/search", None, Some(&obj())).unwrap();
+        assert_eq!(m.requests()[0].target, "/pre/api/2.0/mlflow/runs/search");
+    }
+
+    #[test]
+    fn rfc3339_converts_to_milliseconds_and_keys_are_cleaned() {
+        assert_eq!(rfc3339_to_ms("2001-09-09T01:46:40.123456Z"), Some(1_000_000_000_123));
+        assert_eq!(rfc3339_to_ms("1970-01-01T00:00:00.000000Z"), Some(0));
+        assert_eq!(rfc3339_to_ms("2000-02-29T00:00:00Z"), Some(951_782_400_000));
+        assert_eq!(rfc3339_to_ms("2026-10-23T00:00:00.000000Z"), Some(1_792_713_600_000));
+        assert_eq!(rfc3339_to_ms("yesterday"), None);
+        assert_eq!(rfc3339_to_ms("2026-13-01T00:00:00Z"), None);
+        // and it is the inverse of what the harness writes
+        let t = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 987_654_000);
+        assert_eq!(rfc3339_to_ms(&crate::record::rfc3339_micros(t)), Some(1_700_000_000_987));
+        assert_eq!(clean_key("a b/c:d.e-f_g"), "a b/c:d.e-f_g");
+        assert_eq!(clean_key("loss[0]=é?"), "loss_0__é_");
+        assert_eq!(clean_key(&"k".repeat(400)).len(), 250);
+    }
+
+    #[test]
+    fn payload_maps_labels_git_list_items_long_commands_and_missing_seed() {
+        let mut r = RunRecord::current("job", "arm", "fold", None);
+        r.provider = "local".into();
+        r.started_at = "2026-10-23T00:00:00.000000Z".into();
+        r.in_container_s = 2.0;
+        r.client_elapsed_s = 3.0;
+        r.git = vec![
+            GitRef { repo: ".".into(), sha: Some("aaa".into()), dirty: Some(false) },
+            GitRef { repo: "fold lib".into(), sha: Some("bbb".into()), dirty: Some(true) },
+        ];
+        r.labels = vec![("verdict".into(), "pass".into())];
+        r.command = vec!["./run".into(), "x".repeat(7000), "it's".into()];
+        r.metrics = vec![("nan".into(), f64::NAN), ("bad key[1]".into(), 1.5)];
+        r.set_items("{\"i\":0}\n").unwrap();
+        let r = r.seal("log");
+        let p = payload(&r);
+        assert_eq!(p.end_ms - p.start_ms, 3000);
+        assert!(p.finished);
+        let names: Vec<&str> = p.metrics.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(names, ["in_container_s", "client_elapsed_s", "idle_s", "startup_s", "bad key_1_"], "no usd, no NaN");
+        assert!(!p.params.iter().any(|x| x.0 == "seed" || x.0 == "gpu"));
+        assert!(p.params.contains(&("label.verdict".to_string(), "pass".to_string())));
+        let cmd = &p.params.iter().find(|x| x.0 == "command").unwrap().1;
+        assert_eq!(cmd.chars().count(), MAX_PARAM_VALUE_CHARS, "truncated to MLflow's param limit");
+        let full = &p.tags.iter().find(|x| x.0 == "command_full").unwrap().1;
+        assert!(
+            full.chars().count() <= MAX_TAG_VALUE_CHARS && full.starts_with("./run xxxx"),
+            "the full command goes to a tag, itself capped"
+        );
+        let tag = |k: &str| p.tags.iter().find(|x| x.0 == k).map(|x| x.1.as_str());
+        assert_eq!(tag("git_sha"), Some("aaa"));
+        assert_eq!(tag("git_dirty"), Some("true"));
+        assert_eq!(tag("git.fold lib.sha"), Some("bbb"));
+        assert_eq!(tag("mlflow.runName"), Some("arm.noseed"));
+        assert_eq!(tag("items_rows"), Some("1"));
+        assert_eq!(tag("record_id"), Some(r.id.as_str()));
+        // a short command keeps its shell quoting and has no command_full tag
+        let mut s2 = sample("a", "fold", 0, 1.0, None, 2.0);
+        s2.command = vec!["./x".into(), "it's".into()];
+        let p2 = payload(&s2.seal("log"));
+        assert_eq!(p2.params.iter().find(|x| x.0 == "command").unwrap().1, "./x 'it'\\''s'");
+        assert!(!p2.tags.iter().any(|x| x.0 == "command_full"));
+        assert!(!p2.metrics.iter().any(|x| x.0 == "usd_metered"));
+    }
+}
