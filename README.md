@@ -14,6 +14,32 @@ inference/serving engine extracted from bedrock. It is not published (`publish =
   forwards to modelfold's `gpu` feature. It is off by default.
 - There is no `src/bin`. The crate builds only as a library.
 
+## Serving a fold-trained count model
+
+A `CountLM` (the byte-level Kneser-Ney count model, `src/countlm.rs`) is served by its own backend,
+`serve::CountLmModel`, not by `Engine`. A model directory holds `countlm.seed` (what `CountLM::save`
+writes; modelfold-written seeds load unchanged) and an optional `config.json` (`{"name": "...", "order": N}`;
+`order` must match the seed). The tokenizer is the 256 bytes, so there is no `tokenizer.json`.
+`Backend::open(dir, ...)` picks the count model when `countlm.seed` is present and `Engine::load`
+otherwise; `Engine::load` itself refuses a count-model directory by name.
+
+```sh
+cargo run --release --example countlm_serve -- train corpus.txt ./tiny 8
+cargo run --release --example countlm_serve -- serve ./tiny 127.0.0.1:8080
+
+curl -s localhost:8080/v1/models
+curl -s localhost:8080/v1/completions -d '{"prompt":"the quick ","max_tokens":64,"temperature":0.8,"top_p":0.95,"seed":7}'
+curl -sN localhost:8080/v1/completions -d '{"prompt":"the quick ","max_tokens":64,"stream":true,"seed":7}'
+curl -s localhost:8080/v1/countlm/score -d '{"text":"held-out text to score"}'   # bits per byte
+curl -s localhost:8080/v1/chat/completions -d '{}'                                # 400: no chat template
+```
+
+`max_tokens` and `usage` count bytes; the same `seed` replays the same bytes (sampling is
+`temperature`, then `top_p`, then a SplitMix64 draw; `temperature: 0` is greedy). `/v1/countlm/score`
+returns exactly `Reader::bits_per_byte` of the text (the first byte has no context and is not scored).
+`n != 1`, `stop`, `echo` and `logprobs` are rejected with a 400 rather than ignored. The count server is
+a separate listener (`serve_countlm`); it does not share a port with the neural `serve`.
+
 ## Features
 
 Declared in `Cargo.toml`:

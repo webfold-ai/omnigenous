@@ -200,6 +200,11 @@ impl Engine {
 
     pub fn load(dir: &str, prec: Precision, ncalib: usize) -> Engine {
         Self::refuse_fatal_flags();
+        assert!(
+            !crate::serve::CountLmModel::is_dir(dir),
+            "{dir} holds a countlm.seed: it is a byte count model, not a checkpoint — open it with \
+`Backend::open` / `CountLmModel::load` and serve it with `serve_countlm`"
+        );
         // **The detection arms below are attached to F16/Q8/Q4/Q2 ONLY.** `Precision::Tern3` — the
         // DEFAULT carrier of `gpu_decode_bench` — fell straight past them into `load_model_tern3`,
         // which reads `config.json` and the `self_attn.*` names a delta-net stack does not have. On

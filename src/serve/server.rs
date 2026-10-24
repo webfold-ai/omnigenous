@@ -964,7 +964,9 @@ fn chat_prompt_with(req: &SyntaxTerm, nothink: bool, dialect: ChatDialect) -> St
 // ── HTTP + JSON plumbing ────────────────────────────────────────────────────────────────────────
 
 /// Read one HTTP/1.1 request: method, path, and body (by `Content-Length`). `None` on empty/closed.
-fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<(String, String, String)>> {
+pub(super) fn read_request<R: Read>(
+    stream: &mut R,
+) -> std::io::Result<Option<(String, String, String)>> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let head_end = loop {
@@ -1012,7 +1014,7 @@ fn find_crlf2(b: &[u8]) -> Option<usize> {
     b.windows(4).position(|w| w == b"\r\n\r\n")
 }
 
-fn respond(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
+pub(super) fn respond<W: Write>(stream: &mut W, status: &str, body: &str) -> std::io::Result<()> {
     let resp = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -1044,7 +1046,7 @@ fn stream_delta(full: &str, sent: usize) -> Option<&str> {
 /// and a 27B reply that dies at token 300 would read as a short answer. The terminal `0\r\n\r\n`
 /// makes "finished" a fact on the wire. `X-Accel-Buffering` is for the reverse proxy case, which
 /// otherwise buffers the whole stream and hands it over as one body.
-fn sse_open(stream: &mut TcpStream) -> std::io::Result<()> {
+pub(super) fn sse_open<W: Write>(stream: &mut W) -> std::io::Result<()> {
     stream.write_all(
         b"HTTP/1.1 200 OK\r\n\
           Content-Type: text/event-stream\r\n\
@@ -1058,7 +1060,7 @@ fn sse_open(stream: &mut TcpStream) -> std::io::Result<()> {
 
 /// One `data: …` event, as one HTTP chunk, flushed — the token is on the wire before the next
 /// forward pass begins rather than at the end of the reply.
-fn sse_frame(stream: &mut TcpStream, payload: &str) -> std::io::Result<()> {
+pub(super) fn sse_frame<W: Write>(stream: &mut W, payload: &str) -> std::io::Result<()> {
     let ev = format!("data: {payload}\n\n");
     stream.write_all(format!("{:x}\r\n", ev.len()).as_bytes())?;
     stream.write_all(ev.as_bytes())?;
@@ -1066,7 +1068,7 @@ fn sse_frame(stream: &mut TcpStream, payload: &str) -> std::io::Result<()> {
     stream.flush()
 }
 
-fn sse_close(stream: &mut TcpStream) -> std::io::Result<()> {
+pub(super) fn sse_close<W: Write>(stream: &mut W) -> std::io::Result<()> {
     stream.write_all(b"0\r\n\r\n")?;
     stream.flush()
 }
@@ -1077,7 +1079,7 @@ fn sse_close(stream: &mut TcpStream) -> std::io::Result<()> {
 /// which is what makes the two arms' text identical); `finish` is the literal `null` or a quoted
 /// reason; `tail` appends top-level fields (the usage object on the last frame).
 #[allow(clippy::too_many_arguments)]
-fn chunk_json(
+pub(super) fn chunk_json(
     id: &str,
     created: u64,
     model: &str,
@@ -1107,7 +1109,7 @@ fn chunk_json(
 }
 
 /// JSON-escape a string for a response body (control chars → `\uXXXX`; UTF-8 passes through).
-fn esc(s: &str) -> String {
+pub(super) fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 8);
     for c in s.chars() {
         match c {
@@ -1123,7 +1125,7 @@ fn esc(s: &str) -> String {
     o
 }
 
-fn field<'a>(t: &'a SyntaxTerm, k: &str) -> Option<&'a SyntaxTerm> {
+pub(super) fn field<'a>(t: &'a SyntaxTerm, k: &str) -> Option<&'a SyntaxTerm> {
     match t {
         SyntaxTerm::Bu(v) => v.iter().find(|(kk, _)| kk == k).map(|(_, x)| x),
         _ => None,
@@ -1179,19 +1181,19 @@ fn envn(k: &str) -> Option<usize> {
 /// way resolved to a different session than the one the client named. It was mostly benign only
 /// because most prose fails the `from_utf8` and falls through, which describes luck, not a guard.
 /// `tests::non_ascii_request_strings_survive_parse_surface_unchanged` pins it.
-fn jstr(t: &SyntaxTerm, k: &str) -> Option<String> {
+pub(super) fn jstr(t: &SyntaxTerm, k: &str) -> Option<String> {
     match field(t, k) {
         Some(SyntaxTerm::B(Atom::Str(s))) => Some(s.clone()),
         _ => None,
     }
 }
-fn jnum(t: &SyntaxTerm, k: &str) -> Option<f64> {
+pub(super) fn jnum(t: &SyntaxTerm, k: &str) -> Option<f64> {
     match field(t, k) {
         Some(SyntaxTerm::B(Atom::Num(s))) => s.parse().ok(),
         _ => None,
     }
 }
-fn jbool(t: &SyntaxTerm, k: &str) -> Option<bool> {
+pub(super) fn jbool(t: &SyntaxTerm, k: &str) -> Option<bool> {
     match field(t, k) {
         Some(SyntaxTerm::B(Atom::Bool(b))) => Some(*b),
         _ => None,
