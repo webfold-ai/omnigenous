@@ -16,3 +16,6 @@ path = "src/lib.rs"
 
 [dependencies]
 cost-estimate = { path = "../cost-estimate" }
+# The platform's own closed-form TCO/valuation crate. The owned-hardware model is a thin adapter over it, not a copy:
+# its EnergyModel and NodeConfig are called, not re-derived. Same pin webfold uses.
+tcofold = { git = "https://github.com/Ptyktos/ai-gateway", rev = "9c4c5cc13a72d11025198173f93279d21be8842f" }

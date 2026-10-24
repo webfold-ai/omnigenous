@@ -2,7 +2,7 @@
 //!
 //! An [`Estimate`] says how long a run takes, what it costs, how much energy it draws and whether it fits, each as a
 //! [`Band`] or an `Option` (unknown stays `None`, never zero), and carries its own [`Provenance`]: who produced it,
-//! how far to trust it ([`Confidence`]), which versioned rates priced it ([`RateRef`]) and what was assumed.
+//! how far to trust it ([`Fidelity`]), which versioned rates priced it ([`RateRef`]) and what was assumed.
 //!
 //! Money is integer minor units with an explicit [`Asset`] ([`Minor`], [`CostBand`]), the same semantics as
 //! `payments_amount::Cents` (see `docs/substrates.md`, "Money stack integration"). Floats exist only inside the time,
@@ -25,7 +25,7 @@ pub mod wire;
 pub use band::Band;
 pub use energy::EnergyRecord;
 pub use estimate::{
-    Confidence, Energy, EnergyBasis, Estimate, Feasibility, MemComponent, MemEstimate, MemTier, Method, Phase, PhaseTime, Provenance,
+    Energy, EnergyBasis, Estimate, Feasibility, Fidelity, MemComponent, MemEstimate, MemTier, Method, Phase, PhaseTime, Provenance,
     Subject, ESTIMATE_SCHEMA,
 };
 pub use estimator::{Declared, Estimator, FixedEstimator, Query};

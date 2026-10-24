@@ -179,9 +179,10 @@ impl Method {
     }
 }
 
-/// How far to trust the bands.
+/// How far to trust the bands. Named `Fidelity` because `confidence` already means high/medium/low on a RATE
+/// (payments' entitlement-derive, and [`crate::RateConfidence`]); this is about the estimate, not its inputs.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Confidence {
+pub enum Fidelity {
     /// Nobody has compared this estimator with a measurement. The bands are assumptions.
     Uncalibrated,
     /// Compared with `n` measurements: mean absolute percentage error and mean signed relative error (measured over
@@ -191,18 +192,18 @@ pub enum Confidence {
     Measured,
 }
 
-impl Confidence {
+impl Fidelity {
     pub fn label(&self) -> String {
         match self {
-            Confidence::Uncalibrated => "uncalibrated".into(),
-            Confidence::Calibrated { n, mape, bias } => format!("calibrated(n={n}, mape={:.1}%, bias={:+.1}%)", mape * 100.0, bias * 100.0),
-            Confidence::Measured => "measured".into(),
+            Fidelity::Uncalibrated => "uncalibrated".into(),
+            Fidelity::Calibrated { n, mape, bias } => format!("calibrated(n={n}, mape={:.1}%, bias={:+.1}%)", mape * 100.0, bias * 100.0),
+            Fidelity::Measured => "measured".into(),
         }
     }
 
     /// True when the upper bound may be used for a guard without a safety factor on top.
     pub fn bound_is_earned(&self) -> bool {
-        !matches!(self, Confidence::Uncalibrated)
+        !matches!(self, Fidelity::Uncalibrated)
     }
 }
 
@@ -211,7 +212,7 @@ pub struct Provenance {
     /// `declared@0.1.0`, `harness-substrate@0.1.0`, a later `llm-perf-model@...`.
     pub estimator: String,
     pub method: Method,
-    pub confidence: Confidence,
+    pub fidelity: Fidelity,
     /// sha256 of whatever inputs the estimator hashed, if it did.
     pub inputs_sha: Option<String>,
     pub calibration_id: Option<String>,
@@ -219,6 +220,9 @@ pub struct Provenance {
     pub rates: Vec<RateRef>,
     /// Every assumption, in words. An estimate with an unstated assumption is a bug.
     pub assumptions: Vec<String>,
+    /// The inputs that are NAMED PLACEHOLDERS rather than measurements or sourced figures, tcofold's convention
+    /// (`tainted`): whatever shows this estimate must label it SYNTHETIC while the list is non-empty.
+    pub synthetic: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -261,11 +265,12 @@ impl Estimate {
             provenance: Provenance {
                 estimator: estimator.to_string(),
                 method,
-                confidence: Confidence::Uncalibrated,
+                fidelity: Fidelity::Uncalibrated,
                 inputs_sha: None,
                 calibration_id: None,
                 rates: vec![],
                 assumptions: vec![],
+                synthetic: vec![],
             },
         }
     }
@@ -293,12 +298,17 @@ impl Estimate {
                 k.check()?;
             }
         }
-        if let Confidence::Calibrated { mape, bias, .. } = &self.provenance.confidence {
+        if let Fidelity::Calibrated { mape, bias, .. } = &self.provenance.fidelity {
             if !(mape.is_finite() && *mape >= 0.0 && bias.is_finite()) {
-                return Err("calibrated confidence: mape must be finite and >= 0, bias finite".into());
+                return Err("calibrated fidelity: mape must be finite and >= 0, bias finite".into());
             }
         }
         Ok(())
+    }
+
+    /// True while any input is a named placeholder (tcofold's `tainted`). Display it as SYNTHETIC.
+    pub fn tainted(&self) -> bool {
+        !self.provenance.synthetic.is_empty()
     }
 
     /// Cost lines whose rates are not trusted to price a spend. Empty means every rate may price.
@@ -363,12 +373,12 @@ impl Estimate {
                 .with("kg_co2e", e.kg_co2e.map_or(T::Nb, |b| band_term(&b)))
                 .with("basis", s(if e.basis == EnergyBasis::Measured { "measured" } else { "modelled" })),
         };
-        let conf = match &self.provenance.confidence {
-            Confidence::Uncalibrated => obj().with("kind", s("uncalibrated")),
-            Confidence::Calibrated { n, mape, bias } => {
+        let fid = match &self.provenance.fidelity {
+            Fidelity::Uncalibrated => obj().with("kind", s("uncalibrated")),
+            Fidelity::Calibrated { n, mape, bias } => {
                 obj().with("kind", s("calibrated")).with("n", crate::wire::i(i64::from(*n))).with("mape", f(*mape)).with("bias", f(*bias))
             }
-            Confidence::Measured => obj().with("kind", s("measured")),
+            Fidelity::Measured => obj().with("kind", s("measured")),
         };
         let p = &self.provenance;
         Ok(obj()
@@ -397,11 +407,12 @@ impl Estimate {
                 obj()
                     .with("estimator", s(&p.estimator))
                     .with("method", s(p.method.label()))
-                    .with("confidence", conf)
+                    .with("fidelity", fid)
                     .with("inputs_sha", opt_s(p.inputs_sha.as_deref()))
                     .with("calibration_id", opt_s(p.calibration_id.as_deref()))
                     .with("rates", arr(p.rates.iter().map(|r| r.to_term()).collect()))
-                    .with("assumptions", arr(p.assumptions.iter().map(s).collect())),
+                    .with("assumptions", arr(p.assumptions.iter().map(s).collect()))
+                    .with("synthetic", arr(p.synthetic.iter().map(s).collect())),
             ))
     }
 
@@ -560,22 +571,22 @@ impl Estimate {
             }
         };
         let pv = need("provenance")?;
-        only(pv, &["estimator", "method", "confidence", "inputs_sha", "calibration_id", "rates", "assumptions"], "provenance")?;
-        let cf = pv.get("confidence").ok_or("provenance: missing confidence")?;
-        let confidence = match st(cf, "kind")?.as_str() {
-            "uncalibrated" => Confidence::Uncalibrated,
-            "measured" => Confidence::Measured,
-            "calibrated" => Confidence::Calibrated {
-                n: cf.get("n").and_then(|v| v.as_u64()).and_then(|x| u32::try_from(x).ok()).ok_or("confidence: bad n")?,
-                mape: cf.get("mape").and_then(|v| v.as_f64()).ok_or("confidence: bad mape")?,
-                bias: cf.get("bias").and_then(|v| v.as_f64()).ok_or("confidence: bad bias")?,
+        only(pv, &["estimator", "method", "fidelity", "inputs_sha", "calibration_id", "rates", "assumptions", "synthetic"], "provenance")?;
+        let cf = pv.get("fidelity").ok_or("provenance: missing fidelity")?;
+        let fidelity = match st(cf, "kind")?.as_str() {
+            "uncalibrated" => Fidelity::Uncalibrated,
+            "measured" => Fidelity::Measured,
+            "calibrated" => Fidelity::Calibrated {
+                n: cf.get("n").and_then(|v| v.as_u64()).and_then(|x| u32::try_from(x).ok()).ok_or("fidelity: bad n")?,
+                mape: cf.get("mape").and_then(|v| v.as_f64()).ok_or("fidelity: bad mape")?,
+                bias: cf.get("bias").and_then(|v| v.as_f64()).ok_or("fidelity: bad bias")?,
             },
-            other => return Err(format!("confidence kind '{other}' is not known")),
+            other => return Err(format!("fidelity kind '{other}' is not known")),
         };
         let provenance = Provenance {
             estimator: st(pv, "estimator")?,
             method: Method::parse(&st(pv, "method")?)?,
-            confidence,
+            fidelity,
             inputs_sha: pv.get("inputs_sha").and_then(|v| v.as_str()).map(str::to_string),
             calibration_id: pv.get("calibration_id").and_then(|v| v.as_str()).map(str::to_string),
             rates: pv
@@ -585,6 +596,13 @@ impl Estimate {
                 .iter()
                 .map(RateRef::from_term)
                 .collect::<Res<Vec<_>>>()?,
+            synthetic: pv
+                .get("synthetic")
+                .and_then(|v| v.as_arr())
+                .ok_or("provenance: missing synthetic")?
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect(),
             assumptions: pv
                 .get("assumptions")
                 .and_then(|v| v.as_arr())
@@ -666,7 +684,7 @@ pub(crate) mod tests {
             kg_co2e: Some(Band::new(0.05, 0.06, 0.08).unwrap()),
             basis: EnergyBasis::Modelled,
         });
-        e.provenance.confidence = Confidence::Calibrated { n: 25, mape: 0.12, bias: -0.03 };
+        e.provenance.fidelity = Fidelity::Calibrated { n: 25, mape: 0.12, bias: -0.03 };
         e.provenance.inputs_sha = Some("ab".repeat(32));
         e.provenance.calibration_id = Some("cal-1".into());
         e.provenance.rates = vec![RateRef {
@@ -675,6 +693,7 @@ pub(crate) mod tests {
             as_of: "2026-10-24".into(),
             confidence: crate::RateConfidence::High,
         }];
+        e.provenance.synthetic = vec!["spot preemption rate".into()];
         e.provenance.assumptions = vec!["a \"quoted\" assumption\nwith a newline".into(), "second".into()];
         e
     }
@@ -709,7 +728,7 @@ pub(crate) mod tests {
             "t",
             Method::Declared,
         );
-        let want = r#"{"cost":null,"energy":null,"feasibility":{"reason":null,"state":"unknown"},"lines":[],"mem":null,"mfu":null,"phases":[],"provenance":{"assumptions":[],"calibration_id":null,"confidence":{"kind":"uncalibrated"},"estimator":"t","inputs_sha":null,"method":"declared","rates":[]},"schema":1,"step_s":null,"subject":{"count":1,"hardware":"cpu","provider":"p","sku":"s","substrate":null},"tokens_per_s":null,"total_s":null}"#;
+        let want = r#"{"cost":null,"energy":null,"feasibility":{"reason":null,"state":"unknown"},"lines":[],"mem":null,"mfu":null,"phases":[],"provenance":{"assumptions":[],"calibration_id":null,"estimator":"t","fidelity":{"kind":"uncalibrated"},"inputs_sha":null,"method":"declared","rates":[],"synthetic":[]},"schema":1,"step_s":null,"subject":{"count":1,"hardware":"cpu","provider":"p","sku":"s","substrate":null},"tokens_per_s":null,"total_s":null}"#;
         assert_eq!(e.canonical_json().unwrap(), want);
         assert_eq!(e.digest().unwrap(), sha256_hex(want.as_bytes()));
         assert_eq!(full().digest().unwrap(), full().digest().unwrap());
@@ -756,6 +775,15 @@ pub(crate) mod tests {
         let mut unknown = m;
         unknown.tiers[0].capacity_bytes = None;
         assert_eq!(unknown.fits(), None, "unknown capacity is not a fit");
+    }
+
+    #[test]
+    fn synthetic_inputs_taint_the_estimate() {
+        let mut e = full();
+        assert!(e.tainted());
+        e.provenance.synthetic.clear();
+        assert!(!e.tainted());
+        assert_ne!(e.digest().unwrap(), full().digest().unwrap(), "the synthetic list is part of the frozen bytes");
     }
 
     #[test]

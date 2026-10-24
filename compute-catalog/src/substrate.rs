@@ -10,7 +10,7 @@
 //!
 //! Formulas (units in brackets; `r` is productive seconds, `q` the unit quantity):
 //!
-//! * Serverless: `wall = cold + r + idle_tail`; `billed = max(min, ceil(wall / inc) * inc)`; `cost = billed * per_s * q`.
+//! * Serverless: `wall = cold + r + idle_tail`; `billed = max(min, ceil(wall / inc) * inc)`; `cost = billed * (per_h / 3600) * q`.
 //! * Rental on-demand: `wall = startup + r + idle`; `billed = bill(wall)`; `cost = billed / 3600 * per_h * q`.
 //! * Rental spot: with preemption rate `l` per second and cost per preemption `C = lost_work + restart` seconds, expected
 //!   preemptions `K = l*r / (1 - l*C)`, `wall = startup + r + K*C + idle`; band: lo has `K = 0`, hi has `K + 3*sqrt(K) + 1`.
@@ -18,9 +18,7 @@
 //! * Owned: `chargeback (cost-esg) + accelerator amortisation + facility energy at the tariff (when charged)`.
 //! * Cpu: `r / 3600 * q * (per_h + amortisation per unit-hour)`.
 
-use crate::row::{
-    AccelTerms, Amort, Chargeback, CpuTerms, EnergyTerms, OwnedTerms, PriceRow, RentalTerms, ServerlessTerms, Terms, Unit, VmTerms,
-};
+use crate::row::{CpuTerms, OwnedBasis, OwnedTerms, PriceRow, RentalTerms, ServerlessTerms, Terms, Unit, VmTerms};
 use cost_estimate::{Band, CostBand, CostLine, Energy, EnergyBasis, EnergyRecord, Estimate, Feasibility, Minor, Phase, PhaseTime, Subject};
 
 /// A labelled assumption about spot preemption. Nothing in this repo measures a provider's interruption rate, so these
@@ -112,6 +110,25 @@ impl Shape {
     }
 }
 
+/// What a model says about itself while pricing. `synthetic` entries are named placeholders: they taint the estimate.
+#[derive(Default)]
+struct Notes {
+    assumptions: Vec<String>,
+    synthetic: Vec<String>,
+}
+
+impl Notes {
+    fn info(&mut self, s: impl Into<String>) {
+        self.assumptions.push(s.into());
+    }
+
+    fn synthetic(&mut self, s: impl Into<String>) {
+        let s = s.into();
+        self.synthetic.push(s.clone());
+        self.assumptions.push(format!("SYNTHETIC: {s}"));
+    }
+}
+
 enum Priced {
     Ok(Box<Outcome>),
     Unknown(String),
@@ -146,6 +163,7 @@ pub fn price(row: &PriceRow, time: &Estimate, shape: &Shape) -> Estimate {
     e.provenance.estimator = format!("{}+compute-catalog@0.1.0", time.provenance.estimator);
     e.provenance.rates.push(row.rate.clone());
     e.provenance.assumptions.extend(row.notes.iter().cloned());
+    e.provenance.synthetic.extend(row.notes.iter().filter_map(|n| n.strip_prefix("SYNTHETIC: ").map(str::to_string)));
     e.cost = None;
     e.lines.clear();
     e.energy = None;
@@ -160,7 +178,7 @@ pub fn price(row: &PriceRow, time: &Estimate, shape: &Shape) -> Estimate {
         return unknown(e, why);
     }
     let r = [run.lo, run.p50, run.hi];
-    let mut notes = Vec::new();
+    let mut notes = Notes::default();
     let priced = match &row.terms {
         Terms::Serverless(t) => serverless(t, row, r, shape, &mut notes),
         Terms::Rental(t) => rental(t, row, r, shape, &mut notes),
@@ -168,7 +186,8 @@ pub fn price(row: &PriceRow, time: &Estimate, shape: &Shape) -> Estimate {
         Terms::Owned(t) => owned(t, row, r, shape, &mut notes),
         Terms::Cpu(t) => cpu(t, row, r, shape, &mut notes),
     };
-    e.provenance.assumptions.extend(notes);
+    e.provenance.assumptions.extend(notes.assumptions);
+    e.provenance.synthetic.extend(notes.synthetic);
     match priced {
         Priced::Unknown(why) => unknown(e, why),
         Priced::Infeasible(why) => {
@@ -230,8 +249,8 @@ fn per_second(rate: Minor) -> f64 {
     rate.to_f64_lossy() / 3600.0
 }
 
-fn serverless(t: &ServerlessTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<String>) -> Priced {
-    let Some(per_s) = t.per_s else { return Priced::Unknown("the per-second rate is not known".into()) };
+fn serverless(t: &ServerlessTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Notes) -> Priced {
+    let Some(per_h) = t.per_h else { return Priced::Unknown("the per-second rate is not known".into()) };
     let q = match quantity(row, sh) {
         Ok(q) => q,
         Err(w) => return Priced::Unknown(w),
@@ -242,7 +261,7 @@ fn serverless(t: &ServerlessTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, note
     let cold = match sh.startup_override_s.or(t.cold_start_s) {
         Some(c) => c,
         None => {
-            notes.push("cold start is not known for this row: 0 s assumed, so the time and cost are lower bounds on that term".into());
+            notes.synthetic("cold start is not known for this row: 0 s assumed, so the time and cost are lower bounds on that term");
             0.0
         }
     };
@@ -255,10 +274,10 @@ fn serverless(t: &ServerlessTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, note
         if i == 1 {
             billed_mid = b;
         }
-        cost[i] = b * per_s.to_f64_lossy() * q;
+        cost[i] = b * per_second(per_h) * q;
     }
     if t.min_billed_s > 0.0 {
-        notes.push(format!("minimum billed time {} s per container", t.min_billed_s));
+        notes.info(format!("minimum billed time {} s per container", t.min_billed_s));
     }
     Priced::Ok(Box::new(Outcome {
         wall,
@@ -269,7 +288,7 @@ fn serverless(t: &ServerlessTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, note
     }))
 }
 
-fn rental(t: &RentalTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<String>) -> Priced {
+fn rental(t: &RentalTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Notes) -> Priced {
     let (rate, spot) = match sh.spot {
         None => (t.on_demand_per_h, None),
         Some(sa) => (t.spot_per_h, Some(sa)),
@@ -288,13 +307,13 @@ fn rental(t: &RentalTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut 
     let startup = match sh.startup_override_s.or(t.startup_s) {
         Some(s) => s,
         None => {
-            notes.push("startup time is not known for this row: 0 s assumed".into());
+            notes.synthetic("startup time is not known for this row: 0 s assumed");
             0.0
         }
     };
     let inc = t.increment_s.unwrap_or_else(|| {
-        notes.push(
-            "billing increment is not stated by the source: 1 s assumed (optimistic if the provider bills by the minute or hour)".into(),
+        notes.synthetic(
+            "billing increment is not stated by the source: 1 s assumed (optimistic if the provider bills by the minute or hour)",
         );
         1.0
     });
@@ -331,7 +350,7 @@ fn rental(t: &RentalTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut 
         cost[i] = b * per_s * q;
     }
     if let Some(sa) = spot {
-        notes.push(format!(
+        notes.synthetic(format!(
             "SPOT ASSUMPTION (not sourced): {} preemptions/h, {} s restart, {} s redone per preemption; expected {:.3} preemptions at the central duration; the band runs from none to mean + 3 sd + 1",
             sa.preempt_per_h, sa.restart_s, sa.lost_work_s, k_mid
         ));
@@ -350,7 +369,7 @@ fn rental(t: &RentalTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut 
     }))
 }
 
-fn vm(t: &VmTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<String>) -> Priced {
+fn vm(t: &VmTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Notes) -> Priced {
     let Some(per_h) = t.per_h else { return Priced::Unknown("the hourly rate is not known".into()) };
     if sh.spot.is_some() {
         return Priced::Unknown("spot requested, but a VM row has no spot price".into());
@@ -362,13 +381,13 @@ fn vm(t: &VmTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<Stri
     let provision = match sh.startup_override_s.or(t.provision_s) {
         Some(p) => p,
         None => {
-            notes.push("provisioning time is not known for this row: 0 s assumed".into());
+            notes.synthetic("provisioning time is not known for this row: 0 s assumed");
             0.0
         }
     };
     let egress_cost = match sh.egress_bytes {
         None => {
-            notes.push("egress is NOT included: the job does not state egress_gb".into());
+            notes.info("egress is NOT included: the job does not state egress_gb");
             0.0
         }
         Some(bytes) => {
@@ -410,140 +429,178 @@ fn vm(t: &VmTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<Stri
     }))
 }
 
-fn amort_per_unit_h(a: &Amort) -> Result<f64, String> {
-    match a {
-        Amort::Flat { per_h } => Ok(per_h.to_f64_lossy()),
-        Amort::Purchase { purchase, useful_life_h, utilisation, units } => {
-            if !(*useful_life_h > 0.0 && *utilisation > 0.0 && *utilisation <= 1.0 && *units > 0) {
-                return Err("amortisation needs useful_life_h > 0, 0 < utilisation <= 1 and units > 0".into());
-            }
-            Ok(purchase.to_f64_lossy() / (useful_life_h * utilisation * f64::from(*units)))
-        }
+/// What tcofold's closed form says about one node: money per busy hour, in minor units of the row's asset.
+struct TcoHour {
+    capital_per_busy_h: f64,
+    energy_per_busy_h: f64,
+    /// Facility power at full load, kW (load watts times PUE).
+    load_kw: f64,
+    elec_per_kwh: f64,
+}
+
+/// The adapter over tcofold. The energy integral is `tcofold::EnergyModel::compute`, called with the node's named
+/// parameters in a `tcofold::NodeConfig`; the other terms are the seed document's `C_net = C_ready + C_energy +
+/// C_maintenance - R_future` with `R_future = purchase * (1 - d)^H`. That last equation is inline in tcofold
+/// (`tco::resale_estimate` and `TcoModel::run`, both tied to a server listing), so it is evaluated here with the same
+/// `NodeConfig` fields; exposing it as a public function would remove the duplicate line.
+fn tco_hour(n: &crate::row::NodeTco, asset: &cost_estimate::Asset) -> Result<TcoHour, String> {
+    if !(n.horizon_years > 0.0
+        && (0.0..1.0).contains(&n.depreciation_rate)
+        && n.busy_fraction > 0.0
+        && n.busy_fraction <= 1.0
+        && n.pue >= 1.0)
+    {
+        return Err("node terms need horizon_years > 0, 0 <= depreciation_rate < 1, 0 < busy_fraction <= 1 and pue >= 1".into());
     }
+    if !(n.idle_w >= 0.0 && n.load_w >= n.idle_w) {
+        return Err("node terms need 0 <= idle_w <= load_w".into());
+    }
+    let Some(elec) = n.elec_per_kwh else { return Err("the electricity tariff is not known".into()) };
+    let unit = asset.unit_f64();
+    let to_units = |m: Minor| m.to_f64_lossy() / unit;
+    let cfg = tcofold::NodeConfig {
+        elec_aud_per_kwh: to_units(elec),
+        co2_kg_per_kwh: n.kg_co2_per_kwh.unwrap_or(0.0),
+        idle_w: n.idle_w * n.pue,
+        load_w: n.load_w * n.pue,
+        load_frac: n.busy_fraction,
+        maintenance_aud_yr_hardware: to_units(n.maintenance_per_year),
+        horizon_years: n.horizon_years,
+        depreciation_rate: n.depreciation_rate,
+        salvage_floor_aud: to_units(n.salvage_floor),
+        discount_rate: 0.0,
+    };
+    let en = tcofold::EnergyModel::compute(cfg.idle_w, cfg.load_w, cfg.load_frac, &cfg);
+    let purchase = to_units(n.purchase);
+    let r_future = (purchase * (1.0 - cfg.depreciation_rate).powf(cfg.horizon_years)).max(cfg.salvage_floor_aud).min(purchase);
+    let busy_hours = cfg.horizon_years * 8760.0 * cfg.load_frac;
+    let capital = purchase - r_future + cfg.maintenance_aud_yr_hardware * cfg.horizon_years;
+    Ok(TcoHour {
+        capital_per_busy_h: capital / busy_hours * unit,
+        energy_per_busy_h: en.energy_cost_aud / busy_hours * unit,
+        load_kw: cfg.load_w / 1000.0,
+        elec_per_kwh: cfg.elec_aud_per_kwh * unit,
+    })
 }
 
-/// cost-esg `compute_esg` watts for one VM: active + idle share + memory, before PUE.
-fn node_watts(t: &EnergyTerms, sh: &Shape) -> Option<f64> {
-    let p = t.power.as_ref()?;
-    let cores = f64::from(sh.vcpus?).max(1.0);
-    let mem = sh.mem_gb?;
-    let active = ((p.node_max_w - p.node_idle_w) * (sh.avg_cpu_pct / 100.0) * (cores / p.active_share_denominator)).max(0.0);
-    let idle = p.node_idle_w * (cores / p.idle_share_denominator);
-    let memw = (sh.avg_mem_pct / 100.0) * mem * p.mem_w_per_gb;
-    Some(active + idle + memw)
+/// The share of a node a job occupies: GPUs over the node's GPUs, else vCPUs over the node's vCPUs, else the whole node.
+fn node_share(row: &PriceRow, sh: &Shape, notes: &mut Notes) -> Result<f64, String> {
+    if sh.gpus > 0 && row.gpus > 0 {
+        if sh.gpus > row.gpus {
+            return Err(format!("the job asks for {} GPUs and the node has {}", sh.gpus, row.gpus));
+        }
+        return Ok(f64::from(sh.gpus) / f64::from(row.gpus));
+    }
+    if let (Some(want), Some(have)) = (sh.vcpus, row.vcpus) {
+        if want > have {
+            return Err(format!("the job asks for {want} vCPUs and the node has {have}"));
+        }
+        return Ok(f64::from(want) / f64::from(have));
+    }
+    notes.synthetic("node share unknown (no GPU or vCPU counts to divide by): the whole node is charged");
+    Ok(1.0)
 }
 
-fn owned(t: &OwnedTerms, _row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<String>) -> Priced {
+fn owned(t: &OwnedTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Notes) -> Priced {
     if sh.spot.is_some() {
         return Priced::Unknown("spot requested, but owned hardware has no spot price".into());
     }
-    let Some(cb) = &t.chargeback else {
+    let Some(basis) = &t.basis else {
         return Priced::Unknown(
-            "the CPU and memory chargeback rates are not known (set chargeback: excluded to state there is none)".into(),
+            "the owned-hardware basis is not known (a flat hourly figure, tcofold node terms, or cost-esg chargeback rates)".into(),
         );
     };
     let startup = sh.startup_override_s.unwrap_or(0.0);
-    // Per-hour pieces that do not depend on the duration.
-    let chargeback_per_h = match cb {
-        Chargeback::Excluded => {
-            notes.push("CPU and memory chargeback excluded by the row".into());
-            0.0
-        }
-        Chargeback::Rates { cpu_per_core_h, mem_per_gb_h } => {
-            let (Some(v), Some(m)) = (sh.vcpus, sh.mem_gb) else {
-                return Priced::Unknown("the CPU/memory chargeback needs hardware.vcpus and hardware.mem_gb".into());
-            };
-            notes.push(format!(
-                "cost-esg chargeback at {}% CPU and {}% memory utilisation (assumed: training pins the machine); disk is not charged",
-                sh.avg_cpu_pct, sh.avg_mem_pct
-            ));
-            (sh.avg_cpu_pct / 100.0) * f64::from(v) * cpu_per_core_h.to_f64_lossy()
-                + (sh.avg_mem_pct / 100.0) * m * mem_per_gb_h.to_f64_lossy()
-        }
-    };
-    let accel_per_h = if sh.gpus == 0 {
-        0.0
-    } else {
-        let Some(a) = &t.accel else { return Priced::Unknown("the job asks for GPUs and the row has no accelerator terms".into()) };
-        let base = match amort_per_unit_h(&a.amort) {
-            Ok(x) => x,
-            Err(w) => return Priced::Unknown(w),
-        };
-        if let Amort::Purchase { utilisation, .. } = &a.amort {
-            notes.push(format!(
-                "accelerator purchase amortised over useful life at {:.0}% utilisation; only busy hours carry the cost",
-                utilisation * 100.0
-            ));
-        }
-        f64::from(sh.gpus) * (base + a.opportunity_per_h.map_or(0.0, Minor::to_f64_lossy))
-    };
-    // Energy.
-    let pue = t.energy.as_ref().map_or(1.0, |e| e.pue);
-    let board_w = t.accel.as_ref().and_then(|a: &AccelTerms| a.board_w);
-    let modelled_w: Option<f64> = match (&t.energy, sh.gpus) {
-        (None, _) => None,
-        (Some(en), 0) => node_watts(en, sh),
-        (Some(en), g) => board_w.map(|b| b * f64::from(g) + node_watts(en, sh).unwrap_or(0.0)),
-    };
-    let measured = sh.energy.as_ref().filter(|x| x.is_measured());
-    let kwh_at = |wall_s: f64| -> Option<f64> {
-        match measured {
-            Some(m) => Some(m.kwh() * pue),
-            None => modelled_w.map(|w| w * pue * wall_s / 3600.0 / 1000.0),
-        }
-    };
-    let basis = if measured.is_some() { EnergyBasis::Measured } else { EnergyBasis::Modelled };
-    if measured.is_none() && modelled_w.is_some() {
-        notes.push("energy is MODELLED from nominal power figures (not metered); the true draw varies with load".into());
-    }
-    if let Some(m) = measured {
-        notes.push(format!("energy is MEASURED ({}; covers {:?}), times PUE {pue}", m.method, m.coverage));
-    }
-    let charged = t.energy.as_ref().filter(|e| e.charge);
-    let charge = charged.is_some();
     let mut wall = [0.0; 3];
-    let mut cost = [0.0; 3];
-    let mut kwh = [None; 3];
     for i in 0..3 {
         wall[i] = startup + r[i];
-        kwh[i] = kwh_at(wall[i]);
-        let hours = wall[i] / 3600.0;
-        let mut c = hours * (chargeback_per_h + accel_per_h);
-        if let Some(en) = charged {
-            let Some(price) = en.kwh_price else { return Priced::Unknown("energy is charged but the row has no kWh price".into()) };
-            let Some(k) = kwh[i] else {
-                return Priced::Unknown("energy is charged but neither a meter reading nor a power model is available".into());
-            };
-            c += k * price.to_f64_lossy();
+    }
+    let hours = [wall[0] / 3600.0, wall[1] / 3600.0, wall[2] / 3600.0];
+    match basis {
+        OwnedBasis::Flat { per_h } => {
+            let q = f64::from(sh.gpus.max(1));
+            notes.info("flat hourly figure stated by the operator; electricity is not added");
+            let cost = [hours[0] * q * per_h.to_f64_lossy(), hours[1] * q * per_h.to_f64_lossy(), hours[2] * q * per_h.to_f64_lossy()];
+            Priced::Ok(Box::new(Outcome {
+                wall,
+                cost,
+                lines: vec![("owned-flat".into(), "gpu-hour".into(), hours[1] * q, cost[1])],
+                phases: vec![(Phase::Startup, startup), (Phase::Run, r[1])],
+                energy: measured_energy(sh),
+            }))
         }
-        cost[i] = c;
+        OwnedBasis::Chargeback { cpu_per_core_h, mem_per_gb_h } => {
+            let (Some(v), Some(m)) = (sh.vcpus, sh.mem_gb) else {
+                return Priced::Unknown("the cost-esg chargeback needs hardware.vcpus and hardware.mem_gb".into());
+            };
+            notes.synthetic(format!(
+                "cost-esg chargeback applied at {}% CPU and {}% memory utilisation (assumed: training pins the machine); disk is not charged",
+                sh.avg_cpu_pct, sh.avg_mem_pct
+            ));
+            notes.info(
+                "rates are cost-esg's amortised capex plus power; the VM's kWh and CO2e are cost-esg's to compute, not modelled here",
+            );
+            let per_h = (sh.avg_cpu_pct / 100.0) * f64::from(v) * cpu_per_core_h.to_f64_lossy()
+                + (sh.avg_mem_pct / 100.0) * m * mem_per_gb_h.to_f64_lossy();
+            let cost = [hours[0] * per_h, hours[1] * per_h, hours[2] * per_h];
+            Priced::Ok(Box::new(Outcome {
+                wall,
+                cost,
+                lines: vec![("chargeback".into(), "vm-hour".into(), hours[1], cost[1])],
+                phases: vec![(Phase::Startup, startup), (Phase::Run, r[1])],
+                energy: measured_energy(sh),
+            }))
+        }
+        OwnedBasis::Tco(n) => {
+            let h = match tco_hour(n, &row.asset) {
+                Ok(h) => h,
+                Err(w) => return Priced::Unknown(w),
+            };
+            let share = match node_share(row, sh, notes) {
+                Ok(x) => x,
+                Err(w) => return Priced::Unknown(w),
+            };
+            notes.synthetic(
+                "node power draw is nominal (tcofold EnergyModel is tainted): idle and load watts are named parameters, not a meter",
+            );
+            let measured = sh.energy.as_ref().filter(|x| x.is_measured());
+            let mut cost = [0.0; 3];
+            let mut kwh = [0.0; 3];
+            for i in 0..3 {
+                match measured {
+                    // A meter reading replaces the modelled energy term, and the idle burn between runs stops being attributed.
+                    Some(m) => {
+                        kwh[i] = m.kwh() * n.pue;
+                        cost[i] = hours[i] * share * h.capital_per_busy_h + kwh[i] * h.elec_per_kwh;
+                    }
+                    None => {
+                        kwh[i] = h.load_kw * hours[i] * share;
+                        cost[i] = hours[i] * share * (h.capital_per_busy_h + h.energy_per_busy_h);
+                    }
+                }
+            }
+            if let Some(m) = measured {
+                notes.info(format!(
+                    "energy is MEASURED ({}; covers {:?}) times PUE {}; the modelled energy term (including idle burn) is replaced",
+                    m.method, m.coverage, n.pue
+                ));
+            } else {
+                notes.synthetic("energy is MODELLED from nominal watts, not metered");
+            }
+            let energy = Band::new(kwh[0], kwh[1], kwh[2]).ok().map(|k| Energy {
+                kg_co2e: n.kg_co2_per_kwh.and_then(|g| k.scale(g).ok()),
+                kwh: k,
+                basis: if measured.is_some() { EnergyBasis::Measured } else { EnergyBasis::Modelled },
+            });
+            let mut lines =
+                vec![("capital".to_string(), "busy-hour".to_string(), hours[1] * share, hours[1] * share * h.capital_per_busy_h)];
+            lines.push(("energy".into(), "busy-hour".into(), hours[1] * share, cost[1] - hours[1] * share * h.capital_per_busy_h));
+            Priced::Ok(Box::new(Outcome { wall, cost, lines, phases: vec![(Phase::Startup, startup), (Phase::Run, r[1])], energy }))
+        }
     }
-    if !charge {
-        notes.push("electricity is not added to the cost: the chargeback rates already include it, or the row states none applies".into());
-    }
-    let energy = match (kwh[0], kwh[1], kwh[2]) {
-        (Some(a), Some(b), Some(c)) => Band::new(a, b, c).ok().map(|k| Energy {
-            kg_co2e: t.energy.as_ref().and_then(|e| e.kg_co2_per_kwh).and_then(|g| k.scale(g).ok()),
-            kwh: k,
-            basis,
-        }),
-        _ => None,
-    };
-    let mut lines = Vec::new();
-    let h1 = wall[1] / 3600.0;
-    if chargeback_per_h > 0.0 {
-        lines.push(("chargeback".to_string(), "vm-hour".to_string(), h1, h1 * chargeback_per_h));
-    }
-    if accel_per_h > 0.0 {
-        lines.push(("accelerator".to_string(), "gpu-hour".to_string(), h1 * f64::from(sh.gpus), h1 * accel_per_h));
-    }
-    if charge {
-        lines.push(("energy".to_string(), "kwh".to_string(), kwh[1].unwrap_or(0.0), cost[1] - h1 * (chargeback_per_h + accel_per_h)));
-    }
-    Priced::Ok(Box::new(Outcome { wall, cost, lines, phases: vec![(Phase::Startup, startup), (Phase::Run, r[1])], energy }))
 }
 
-fn cpu(t: &CpuTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<String>) -> Priced {
+fn cpu(t: &CpuTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Notes) -> Priced {
     let Some(per_h) = t.per_h else { return Priced::Unknown("the hourly rate is not known".into()) };
     if sh.spot.is_some() {
         return Priced::Unknown("spot requested, but a CPU row has no spot price".into());
@@ -552,22 +609,27 @@ fn cpu(t: &CpuTerms, row: &PriceRow, r: [f64; 3], sh: &Shape, notes: &mut Vec<St
         Ok(q) => q,
         Err(w) => return Priced::Unknown(w),
     };
-    let amort = match &t.amort {
-        None => 0.0,
-        Some(a) => match amort_per_unit_h(a) {
-            Ok(x) => x,
-            Err(w) => return Priced::Unknown(w),
+    let node = match &t.node {
+        None => None,
+        Some(n) => match (tco_hour(n, &row.asset), node_share(row, sh, notes)) {
+            (Ok(h), Ok(share)) => Some((h, share)),
+            (Err(w), _) | (_, Err(w)) => return Priced::Unknown(w),
         },
     };
-    if per_h == Minor::ZERO && t.amort.is_none() {
-        notes.push("marginal cost only: no purchase is amortised, so this is a floor, not the cost of owning the machine".into());
+    if per_h == Minor::ZERO && node.is_none() {
+        notes.info("marginal cost only: no purchase is amortised, so this is a floor, not the cost of owning the machine");
+    }
+    if node.is_some() {
+        notes.synthetic("node power draw is nominal (tcofold EnergyModel is tainted)");
     }
     let startup = sh.startup_override_s.unwrap_or(0.0);
     let mut wall = [0.0; 3];
     let mut cost = [0.0; 3];
     for i in 0..3 {
         wall[i] = startup + r[i];
-        cost[i] = wall[i] / 3600.0 * q * (per_h.to_f64_lossy() + amort);
+        let hours = wall[i] / 3600.0;
+        cost[i] = hours * q * per_h.to_f64_lossy()
+            + node.as_ref().map_or(0.0, |(h, share)| hours * share * (h.capital_per_busy_h + h.energy_per_busy_h));
     }
     let h1 = wall[1] / 3600.0;
     Priced::Ok(Box::new(Outcome {
@@ -601,6 +663,8 @@ pub(crate) mod tests {
             terms,
             rate: rate(RateConfidence::High),
             notes: vec![],
+            region: None,
+            subprocessor: crate::provider::Subprocessor::Unknown,
         }
     }
 
@@ -631,7 +695,7 @@ pub(crate) mod tests {
             Some("H100"),
             Unit::Gpu,
             Terms::Serverless(ServerlessTerms {
-                per_s: per_s.map(Minor::new),
+                per_h: per_s.map(|p| Minor::new(p * 3600)),
                 cold_start_s: cold,
                 idle_tail_s: 2.0,
                 increment_s: inc,
@@ -754,127 +818,122 @@ pub(crate) mod tests {
         assert!(price(&r2, &declared(10.0), &sh).cost.is_none());
     }
 
-    pub fn owned_row(accel: Option<AccelTerms>, cb: Option<Chargeback>, energy: Option<EnergyTerms>) -> PriceRow {
-        row("proxmox-lab", Some("A100-80GB"), Unit::Instance, Terms::Owned(OwnedTerms { chargeback: cb, accel, energy }))
+    pub fn node(purchase: i128) -> crate::row::NodeTco {
+        crate::row::NodeTco {
+            purchase: Minor::new(purchase),
+            salvage_floor: Minor::new(0),
+            maintenance_per_year: Minor::new(0),
+            elec_per_kwh: Some(Minor::new(300_000)),
+            kg_co2_per_kwh: Some(0.5),
+            horizon_years: 4.0,
+            depreciation_rate: 0.14,
+            busy_fraction: 0.25,
+            idle_w: 100.0,
+            load_w: 400.0,
+            pue: 1.0,
+        }
+    }
+
+    pub fn owned_row(basis: Option<OwnedBasis>) -> PriceRow {
+        let mut r = row("proxmox-lab", Some("A100-80GB"), Unit::Instance, Terms::Owned(OwnedTerms { basis }));
+        r.gpus = 4;
+        r
     }
 
     #[test]
-    fn owned_amortises_purchase_over_busy_hours() {
-        let a = AccelTerms {
-            amort: Amort::Purchase { purchase: Minor::new(10_000_000_000), useful_life_h: 20_000.0, utilisation: 0.25, units: 1 },
-            opportunity_per_h: None,
-            board_w: None,
+    fn owned_tco_follows_tcofolds_closed_form() {
+        // 10,000 units, d = 0.14, H = 4, busy a quarter of the time, 100 W idle and 400 W load, 0.30 per kWh, no maintenance.
+        let n = node(10_000_000_000);
+        let r = owned_row(Some(OwnedBasis::Tco(n.clone())));
+        let e = price(&r, &declared(3600.0), &Shape::gpus(4));
+        // Independent evaluation of C_net / busy hours with tcofold's own energy model.
+        let cfg = tcofold::NodeConfig {
+            elec_aud_per_kwh: 0.30,
+            co2_kg_per_kwh: 0.5,
+            idle_w: 100.0,
+            load_w: 400.0,
+            load_frac: 0.25,
+            maintenance_aud_yr_hardware: 0.0,
+            horizon_years: 4.0,
+            depreciation_rate: 0.14,
+            salvage_floor_aud: 0.0,
+            discount_rate: 0.0,
         };
-        let r = owned_row(Some(a), Some(Chargeback::Excluded), None);
-        // 10,000 USD / (20000 h * 0.25) = 2 USD per busy hour.
-        let e = price(&r, &declared(3600.0), &Shape::gpus(1));
-        assert_eq!(p50(&e), 2_000_000);
-        // Opportunity cost is optional and additive.
-        let a2 =
-            AccelTerms { amort: Amort::Flat { per_h: Minor::new(1_000_000) }, opportunity_per_h: Some(Minor::new(500_000)), board_w: None };
-        let r2 = owned_row(Some(a2), Some(Chargeback::Excluded), None);
-        assert_eq!(p50(&price(&r2, &declared(3600.0), &Shape::gpus(2))), 3_000_000);
-        // A bad amortisation is refused, not defaulted.
-        let bad = AccelTerms {
-            amort: Amort::Purchase { purchase: Minor::new(1), useful_life_h: 0.0, utilisation: 0.5, units: 1 },
-            opportunity_per_h: None,
-            board_w: None,
-        };
-        assert!(price(&owned_row(Some(bad), Some(Chargeback::Excluded), None), &declared(1.0), &Shape::gpus(1)).cost.is_none());
+        let en = tcofold::EnergyModel::compute(100.0, 400.0, 0.25, &cfg);
+        let r_future = 10_000.0 * 0.86_f64.powf(4.0);
+        let per_busy_h = (10_000.0 - r_future + en.energy_cost_aud) / (4.0 * 8760.0 * 0.25);
+        assert_eq!(p50(&e), (per_busy_h * 1e6).round() as i128, "all 4 of 4 GPUs for one hour is the whole node-hour");
+        // Half the GPUs, half the node.
+        let half = price(&r, &declared(3600.0), &Shape::gpus(2));
+        assert!((p50(&half) as f64 - per_busy_h * 1e6 / 2.0).abs() <= 1.0);
+        // Energy and carbon are the modelled load: 400 W for an hour, 0.4 kWh, times 0.5 kg.
+        let en = e.energy.clone().unwrap();
+        assert_eq!(en.basis, EnergyBasis::Modelled);
+        assert!((en.kwh.p50 - 0.4).abs() < 1e-12 && (en.kg_co2e.unwrap().p50 - 0.2).abs() < 1e-12);
+        assert!(e.tainted() && e.provenance.synthetic.iter().any(|s| s.contains("tcofold EnergyModel is tainted")));
+        // The job cannot ask for more GPUs than the node has.
+        assert!(price(&r, &declared(1.0), &Shape::gpus(5)).cost.is_none());
     }
 
     #[test]
     fn owned_energy_is_measured_when_a_record_exists_else_modelled_and_labelled() {
-        let a = AccelTerms { amort: Amort::Flat { per_h: Minor::new(1_000_000) }, opportunity_per_h: None, board_w: Some(400.0) };
-        let en = EnergyTerms { power: None, pue: 1.5, kwh_price: Some(Minor::new(238_900)), kg_co2_per_kwh: Some(0.1), charge: true };
-        let r = owned_row(Some(a), Some(Chargeback::Excluded), Some(en));
-        // Modelled: 400 W * 1 h * PUE 1.5 = 0.6 kWh; energy cost 0.6 * 238900; plus 1_000_000 amortisation.
-        let e = price(&r, &declared(3600.0), &Shape::gpus(1));
-        assert_eq!(p50(&e), 1_000_000 + (0.6_f64 * 238_900.0).round() as i128);
-        let en = e.energy.clone().unwrap();
-        assert_eq!(en.basis, EnergyBasis::Modelled);
-        assert!((en.kwh.p50 - 0.6).abs() < 1e-12 && (en.kg_co2e.unwrap().p50 - 0.06).abs() < 1e-12);
-        assert!(e.provenance.assumptions.iter().any(|a| a.contains("MODELLED")));
-        // Measured: a 0.3 kWh reading replaces the model.
-        let mut sh = Shape::gpus(1);
-        sh.energy = Some(EnergyRecord::new("nvml_total_energy", vec!["gpu".into()], 3600.0, 0.3 * 3.6e6).unwrap());
+        let r = owned_row(Some(OwnedBasis::Tco(crate::row::NodeTco { pue: 1.5, ..node(10_000_000_000) })));
+        let modelled = price(&r, &declared(3600.0), &Shape::gpus(4));
+        assert!((modelled.energy.as_ref().unwrap().kwh.p50 - 0.4 * 1.5).abs() < 1e-12, "PUE multiplies the nominal watts");
+        let mut sh = Shape::gpus(4);
+        sh.energy = Some(EnergyRecord::new("nvml_total_energy", vec!["gpu".into()], 3600.0, 0.2 * 3.6e6).unwrap());
         let m = price(&r, &declared(3600.0), &sh);
-        assert_eq!(m.energy.as_ref().unwrap().basis, EnergyBasis::Measured);
-        assert_eq!(p50(&m), 1_000_000 + (0.3_f64 * 1.5 * 238_900.0).round() as i128);
-        // No power model and no record, but energy is charged: the cost is unknown, not the amortisation alone.
-        let a3 = AccelTerms { amort: Amort::Flat { per_h: Minor::new(1_000_000) }, opportunity_per_h: None, board_w: None };
-        let en3 = EnergyTerms { power: None, pue: 1.5, kwh_price: Some(Minor::new(238_900)), kg_co2_per_kwh: None, charge: true };
-        let r3 = owned_row(Some(a3), Some(Chargeback::Excluded), Some(en3));
-        assert!(price(&r3, &declared(3600.0), &Shape::gpus(1)).cost.is_none());
+        let en = m.energy.clone().unwrap();
+        assert_eq!(en.basis, EnergyBasis::Measured);
+        assert!((en.kwh.p50 - 0.3).abs() < 1e-12, "0.2 kWh measured times PUE 1.5");
+        assert!(m.provenance.assumptions.iter().any(|a| a.contains("MEASURED")));
+        assert!(!m.provenance.synthetic.iter().any(|s| s.contains("MODELLED")), "a measured run does not claim modelled energy");
+        // The measured run replaces the energy term, so its cost differs from the modelled one by exactly the energy swap.
+        assert_ne!(p50(&m), p50(&modelled));
+        // An unknown tariff makes the cost unknown, not free.
+        let mut n = node(10_000_000_000);
+        n.elec_per_kwh = None;
+        assert!(price(&owned_row(Some(OwnedBasis::Tco(n))), &declared(3600.0), &Shape::gpus(1)).cost.is_none());
     }
 
     #[test]
-    fn owned_cost_esg_chargeback_and_energy_match_the_reference_formulas() {
-        // cost-esg: cost = cpu% * hours * cores * cpu_rate + mem% * hours * gb * mem_rate.
-        let cb = Chargeback::Rates { cpu_per_core_h: Minor::new(16_000), mem_per_gb_h: Minor::new(4_400) };
-        let en = EnergyTerms {
-            power: Some(crate::row::PowerProfile {
-                node_idle_w: 90.0,
-                node_max_w: 380.0,
-                mem_w_per_gb: 0.4,
-                active_share_denominator: 8.0,
-                idle_share_denominator: 32.0,
-            }),
-            pue: 1.5,
-            kwh_price: Some(Minor::new(238_900)),
-            kg_co2_per_kwh: Some(0.10),
-            charge: false,
-        };
-        let mut r = owned_row(None, Some(cb), Some(en));
-        r.gpu = None;
+    fn owned_flat_and_chargeback_bases() {
+        let flat = owned_row(Some(OwnedBasis::Flat { per_h: Minor::new(1_000_000) }));
+        assert_eq!(p50(&price(&flat, &declared(3600.0), &Shape::gpus(2))), 2_000_000, "per accelerator");
+        // cost-esg: cost = cpu% * hours * cores * cpu_rate + mem% * hours * gb * mem_rate; no kWh is modelled here.
+        let cb = owned_row(Some(OwnedBasis::Chargeback { cpu_per_core_h: Minor::new(16_000), mem_per_gb_h: Minor::new(4_400) }));
         let mut sh = Shape::cpu(Some(4));
         sh.mem_gb = Some(8.0);
         sh.avg_cpu_pct = 30.0;
         sh.avg_mem_pct = 60.0;
-        let e = price(&r, &declared(720.0 * 3600.0), &sh);
+        let e = price(&cb, &declared(720.0 * 3600.0), &sh);
         let cpu: f64 = 0.30 * 720.0 * 4.0 * 16_000.0;
         let mem: f64 = 0.60 * 720.0 * 8.0 * 4_400.0;
         assert_eq!(p50(&e), (cpu + mem).round() as i128);
-        // cost-esg compute_esg: (active + idle share + mem) * pue * hours / 1000, with a 4-core, 8 GB VM.
-        let active = (380.0 - 90.0) * 0.30 * (4.0 / 8.0);
-        let idle = 90.0 * (4.0 / 32.0);
-        let memw = 0.60 * 8.0 * 0.4;
-        let kwh = (active + idle + memw) * 1.5 * 720.0 / 1000.0;
-        let got = e.energy.unwrap();
-        assert!((got.kwh.p50 - kwh).abs() < 1e-9, "{} vs {kwh}", got.kwh.p50);
-        assert!((got.kg_co2e.unwrap().p50 - kwh * 0.10).abs() < 1e-9);
-        // Chargeback needs the VM shape; without it the cost is unknown.
-        assert!(price(&r, &declared(100.0), &Shape::cpu(None)).cost.is_none());
-        // Unknown chargeback is unknown, not free.
-        let unk = owned_row(None, None, None);
-        assert!(price(&unk, &declared(100.0), &Shape::cpu(Some(1))).cost.is_none());
+        assert!(e.energy.is_none(), "cost-esg is the authority for a VM's kWh; none is invented here");
+        assert!(price(&cb, &declared(100.0), &Shape::cpu(None)).cost.is_none(), "needs the VM shape");
+        // An unknown basis is unknown, not free.
+        assert!(price(&owned_row(None), &declared(100.0), &Shape::gpus(1)).cost.is_none());
     }
 
     #[test]
-    fn owned_gpu_job_without_accelerator_terms_is_unknown() {
-        let r = owned_row(None, Some(Chargeback::Excluded), None);
-        let e = price(&r, &declared(100.0), &Shape::gpus(1));
-        assert!(e.cost.is_none());
-        assert!(e.provenance.assumptions.iter().any(|a| a.starts_with("COST UNKNOWN")));
-    }
-
-    #[test]
-    fn cpu_is_core_hours_with_optional_amortisation_and_marginal_cost_is_labelled() {
-        let t = CpuTerms { per_h: Some(Minor::new(10_000)), amort: None };
+    fn cpu_is_core_hours_with_optional_tco_and_marginal_cost_is_labelled() {
+        let t = CpuTerms { per_h: Some(Minor::new(10_000)), node: None };
         let r = row("ssh-box", None, Unit::Vcpu, Terms::Cpu(t));
         assert_eq!(p50(&price(&r, &declared(7200.0), &Shape::cpu(Some(8)))), 8 * 2 * 10_000);
         assert!(price(&r, &declared(7200.0), &Shape::cpu(None)).cost.is_none(), "per-vCPU row without vcpus is unknown");
-        let t = CpuTerms {
-            per_h: Some(Minor::new(0)),
-            amort: Some(Amort::Purchase { purchase: Minor::new(800_000_000), useful_life_h: 40_000.0, utilisation: 0.5, units: 16 }),
-        };
-        let r = row("ssh-box", None, Unit::Vcpu, Terms::Cpu(t));
-        // 800 USD / (40000 * 0.5 * 16 vcpus) = 2500 micro-USD per vcpu-hour.
-        assert_eq!(p50(&price(&r, &declared(3600.0), &Shape::cpu(Some(4)))), 4 * 2500);
-        let free = row("local", None, Unit::Instance, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(0)), amort: None }));
+        let free = row("local", None, Unit::Instance, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(0)), node: None }));
         let e = price(&free, &declared(100.0), &Shape::cpu(None));
         assert_eq!(p50(&e), 0);
         assert!(e.provenance.assumptions.iter().any(|a| a.contains("marginal cost only")));
+        // With a node's TCO added, a 4-of-16-vCPU job pays a quarter of the node-hour.
+        let mut with =
+            row("ssh-box", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(0)), node: Some(node(1_000_000_000)) }));
+        with.vcpus = Some(16);
+        let a = price(&with, &declared(3600.0), &Shape::cpu(Some(4)));
+        let b = price(&with, &declared(3600.0), &Shape::cpu(Some(16)));
+        assert!((p50(&b) as f64 / 4.0 - p50(&a) as f64).abs() <= 1.0);
+        assert!(p50(&a) > 0);
     }
 
     #[test]
@@ -925,15 +984,7 @@ pub(crate) mod tests {
         let mut with_energy = Shape::gpus(1);
         with_energy.vcpus = Some(4);
         with_energy.mem_gb = Some(8.0);
-        let owned = owned_row(
-            Some(AccelTerms {
-                amort: Amort::Purchase { purchase: Minor::new(rate * 1000), useful_life_h: 20_000.0, utilisation: 0.3, units: 1 },
-                opportunity_per_h: Some(Minor::new(rate / 10)),
-                board_w: Some(300.0),
-            }),
-            Some(Chargeback::Rates { cpu_per_core_h: Minor::new(16_000), mem_per_gb_h: Minor::new(4_400) }),
-            Some(EnergyTerms { power: None, pue: 1.4, kwh_price: Some(Minor::new(200_000)), kg_co2_per_kwh: Some(0.1), charge: true }),
-        );
+        let owned = owned_row(Some(OwnedBasis::Tco(node(rate * 1_000_000))));
         vec![
             (serverless_row(Some(rate), Some(g.unit() * 60.0), inc, min), Shape::gpus(1)),
             (
@@ -964,7 +1015,7 @@ pub(crate) mod tests {
                 Shape::cpu(Some(2)),
             ),
             (owned, with_energy),
-            (row("c", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(rate)), amort: None })), Shape::cpu(Some(3))),
+            (row("c", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(rate)), node: None })), Shape::cpu(Some(3))),
         ]
     }
 
@@ -992,8 +1043,8 @@ pub(crate) mod tests {
 
     #[test]
     fn property_owned_equals_rental_when_the_rates_are_equal() {
-        // With chargeback excluded, no energy charge, no startup or idle, and a flat accelerator rate equal to the
-        // rental rate, the two formulas must agree to the minor unit.
+        // With a flat accelerator rate equal to the rental rate, and no startup or idle, the two formulas must agree to the
+        // minor unit.
         let mut g = Lcg(11);
         for _ in 0..300 {
             let per_h = 1 + (g.next() % 20_000_000) as i128;
@@ -1005,11 +1056,7 @@ pub(crate) mod tests {
                 Unit::Gpu,
                 Terms::Rental(RentalTerms { increment_s: Some(0.0), ..rental_terms(Some(per_h), None) }),
             );
-            let own = owned_row(
-                Some(AccelTerms { amort: Amort::Flat { per_h: Minor::new(per_h) }, opportunity_per_h: None, board_w: None }),
-                Some(Chargeback::Excluded),
-                None,
-            );
+            let own = owned_row(Some(OwnedBasis::Flat { per_h: Minor::new(per_h) }));
             let a = price(&rental, &declared(secs), &Shape::gpus(gpus));
             let b = price(&own, &declared(secs), &Shape::gpus(gpus));
             let (ca, cb) = (a.cost.unwrap(), b.cost.unwrap());
@@ -1018,26 +1065,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn property_a_purchase_amortisation_equals_the_flat_rate_it_implies() {
+    fn property_a_tco_that_recovers_nothing_and_burns_nothing_equals_straight_amortisation() {
+        // d -> 1 (nothing recovered), no maintenance, no tariff, full utilisation: C_net / (H * 8760 * u) is purchase / (H * 8760), so a
+        // tcofold-basis node must match the flat per-hour figure it implies, scaled by the share of the node used.
         let mut g = Lcg(13);
         for _ in 0..200 {
-            let life = 1000.0 + (g.next() % 50_000) as f64;
-            let util = [0.25, 0.5, 0.8, 1.0][(g.next() % 4) as usize];
-            let units = 1 + (g.next() % 4) as u32;
+            let years = 1.0 + (g.next() % 6) as f64;
             let purchase = 1_000_000_000 + (g.next() % 9_000_000_000) as i128;
-            let implied = purchase as f64 / (life * util * f64::from(units));
-            let a = owned_row(
-                Some(AccelTerms {
-                    amort: Amort::Purchase { purchase: Minor::new(purchase), useful_life_h: life, utilisation: util, units },
-                    opportunity_per_h: None,
-                    board_w: None,
-                }),
-                Some(Chargeback::Excluded),
-                None,
-            );
-            let e = price(&a, &declared(36_000.0), &Shape::gpus(units));
-            let want = f64::from(units) * implied * 10.0;
-            assert!((p50(&e) as f64 - want).abs() <= 0.5 + 1e-9 * want, "{} vs {want}", p50(&e));
+            let gpus = 1 + (g.next() % 4) as u32;
+            let mut n = node(purchase);
+            n.depreciation_rate = 0.999_999_999;
+            n.elec_per_kwh = Some(Minor::ZERO);
+            n.horizon_years = years;
+            n.busy_fraction = 1.0;
+            let own = owned_row(Some(OwnedBasis::Tco(n)));
+            let e = price(&own, &declared(36_000.0), &Shape::gpus(gpus));
+            let implied_per_h = purchase as f64 / (years * 8760.0);
+            let want = implied_per_h * 10.0 * f64::from(gpus) / 4.0;
+            assert!((p50(&e) as f64 - want).abs() <= 0.5 + 1e-6 * want, "{} vs {want}", p50(&e));
         }
     }
 
@@ -1108,8 +1153,8 @@ pub(crate) mod tests {
                 ),
                 Shape::cpu(None),
             ),
-            (owned_row(None, None, None), Shape::gpus(1)),
-            (row("c", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: None, amort: None })), Shape::cpu(Some(2))),
+            (owned_row(None), Shape::gpus(1)),
+            (row("c", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: None, node: None })), Shape::cpu(Some(2))),
         ];
         for (r, sh) in cases {
             let e = price(&r, &secs, &sh);

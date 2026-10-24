@@ -14,6 +14,7 @@
 pub mod catalog;
 pub mod gate;
 pub mod load;
+pub mod provider;
 pub mod rank;
 pub mod row;
 pub mod seed;
@@ -22,9 +23,7 @@ pub mod substrate;
 pub use catalog::Catalog;
 pub use cost_estimate::Res;
 pub use gate::{days_between, Gate};
-pub use rank::{rank, worst_case_bound, Excluded, Ranked, Ranking, Request, SpotPolicy};
-pub use row::{
-    AccelTerms, Amort, Chargeback, CpuTerms, EnergyTerms, OwnedTerms, PowerProfile, PriceRow, RentalTerms, ServerlessTerms, Substrate,
-    Terms, Unit, VmTerms,
-};
+pub use provider::{Provider, Subprocessor};
+pub use rank::{rank, worst_case_bound, Excluded, Ranked, Ranking, Request, Residency, SpotPolicy};
+pub use row::{CpuTerms, NodeTco, OwnedBasis, OwnedTerms, PriceRow, RentalTerms, ServerlessTerms, Substrate, Terms, Unit, VmTerms};
 pub use substrate::{price, Shape, SpotAssumption};

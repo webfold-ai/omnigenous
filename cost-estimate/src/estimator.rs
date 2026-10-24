@@ -5,7 +5,7 @@
 //! An estimator never sees money: it returns time, memory and energy. Pricing is a separate stage that fills `cost`.
 
 use crate::band::Band;
-use crate::estimate::{Confidence, Estimate, Feasibility, Method, Phase, PhaseTime, Subject};
+use crate::estimate::{Estimate, Feasibility, Fidelity, Method, Phase, PhaseTime, Subject};
 use crate::Res;
 
 /// What is asked. Only what the caller knows is `Some`.
@@ -28,7 +28,7 @@ fn subject_of(q: &Query) -> Subject {
 }
 
 /// A hand-typed duration: `est_seconds`, or `total_steps x sec_per_step`. The band has no spread because no spread is
-/// known; `Confidence::Uncalibrated` tells the guard to add its safety factor. No time given means no time claimed.
+/// known; `Fidelity::Uncalibrated` tells the guard to add its safety factor. No time given means no time claimed.
 pub struct Declared;
 
 impl Estimator for Declared {
@@ -73,7 +73,7 @@ impl Estimator for FixedEstimator {
 
     fn estimate(&self, q: &Query) -> Res<Estimate> {
         let mut e = Estimate::empty(subject_of(q), &self.name, Method::Heuristic);
-        e.provenance.confidence = Confidence::Uncalibrated;
+        e.provenance.fidelity = Fidelity::Uncalibrated;
         e.provenance.assumptions.push("fixed test double: step time is a constant, not a model".into());
         e.mfu = self.mfu;
         if !self.feasible {
@@ -100,7 +100,7 @@ mod tests {
         let a = Declared.estimate(&Query { est_seconds: Some(300.0), ..Query::default() }).unwrap();
         assert_eq!(a.total_s, Some(Band::point(300.0).unwrap()));
         assert_eq!(a.provenance.method, Method::Declared);
-        assert_eq!(a.provenance.confidence, Confidence::Uncalibrated);
+        assert_eq!(a.provenance.fidelity, Fidelity::Uncalibrated);
         let b = Declared.estimate(&Query { total_steps: Some(500), sec_per_step: Some(2.0), ..Query::default() }).unwrap();
         assert_eq!(b.total_s.unwrap().p50, 1000.0);
         assert_eq!(b.step_s.unwrap().p50, 2.0);

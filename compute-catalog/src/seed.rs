@@ -3,6 +3,7 @@
 //! was fetched. Nothing here is invented, and a figure that was not confirmed is not `High`.
 
 use crate::catalog::Catalog;
+use crate::provider::Provider;
 use crate::row::*;
 use cost_estimate::{Asset, Minor, RateConfidence, RateRef};
 
@@ -41,7 +42,7 @@ pub fn modal_row(gpu: &str, per_s: i128) -> PriceRow {
         unit: Unit::Gpu,
         asset: Asset::usd_micro(),
         terms: Terms::Serverless(ServerlessTerms {
-            per_s: Some(Minor::new(per_s)),
+            per_h: Some(Minor::new(per_s * 3600)),
             cold_start_s: Some(MODAL_STARTUP_S_DEFAULT),
             idle_tail_s: MODAL_IDLE_S,
             increment_s: 1.0,
@@ -53,8 +54,10 @@ pub fn modal_row(gpu: &str, per_s: i128) -> PriceRow {
             as_of: SEED_AS_OF.into(),
             confidence: RateConfidence::Medium,
         },
+        region: None,
+        subprocessor: Provider::Modal.default_subprocessor(),
         notes: vec![
-            format!("cold start {MODAL_STARTUP_S_DEFAULT} s and idle tail {MODAL_IDLE_S} s are ESTIMATES until the first metered run"),
+            format!("SYNTHETIC: cold start {MODAL_STARTUP_S_DEFAULT} s and idle tail {MODAL_IDLE_S} s are ESTIMATES until the first metered run"),
             "Modal's default is preemptible; non-preemptible is 3x and region pinning 1.15x to 1.75x (not modelled)".into(),
         ],
     }
@@ -83,7 +86,9 @@ pub fn verda_row(gpu: &str, on_demand: i128, spot: i128) -> PriceRow {
             as_of: SEED_AS_OF.into(),
             confidence: RateConfidence::Medium,
         },
-        notes: vec!["startup 0 s is an assumption, not a measurement".into()],
+        region: None,
+        subprocessor: Provider::Verda.default_subprocessor(),
+        notes: vec!["SYNTHETIC: startup 0 s is an assumption, not a measurement".into()],
     }
 }
 
@@ -101,28 +106,21 @@ pub fn proxmox_cost_esg_row() -> PriceRow {
         vcpus: None,
         unit: Unit::Instance,
         asset: Asset::new("AUD", 6).unwrap_or_else(|_| Asset::usd_micro()),
-        terms: Terms::Owned(OwnedTerms {
-            chargeback: Some(Chargeback::Rates { cpu_per_core_h: Minor::new(16_000), mem_per_gb_h: Minor::new(4_400) }),
-            accel: None,
-            energy: Some(EnergyTerms {
-                power: Some(PowerProfile { node_idle_w: 90.0, node_max_w: 380.0, mem_w_per_gb: 0.4, active_share_denominator: 8.0, idle_share_denominator: 32.0 }),
-                pue: 1.5,
-                kwh_price: Some(Minor::new(238_900)),
-                kg_co2_per_kwh: Some(0.10),
-                charge: false,
-            }),
-        }),
+        terms: Terms::Owned(OwnedTerms { basis: Some(OwnedBasis::Chargeback { cpu_per_core_h: Minor::new(16_000), mem_per_gb_h: Minor::new(4_400) }) }),
         rate: RateRef {
             rate_id: "ue-2026-05-06/proxmox_primary_vcpu+proxmox_primary_gib_ram".into(),
             source: "cost-esg regions/launceston_tas.rs (launceston_aurora) from unit-economics-cli costs.csv @05acde8; electricity from an Aurora Energy bill, Jan to Apr 2026; PegaProx power profile defaults".into(),
             as_of: "2026-10-04".into(),
             confidence: RateConfidence::Low,
         },
+        region: None,
+        subprocessor: Provider::Proxmox.default_subprocessor(),
         notes: vec![
             "AUD, not USD: a USD job cannot use this row (no FX conversion here)".into(),
             "the authoritative owned-hardware rates are cost-esg's; this row only carries them as data".into(),
-            "no accelerator terms: a GPU job on this row has an unknown cost until a price file adds them".into(),
+            "no accelerator terms: a GPU job on this row has an unknown cost until a price file adds a tcofold node or a flat rate".into(),
             "electricity is not added: the chargeback rates already include power (fixture note: amortised capex + power)".into(),
+            "kWh and CO2e of a VM are cost-esg's to compute (launceston_aurora: 0.2389 AUD/kWh, 0.10 kg CO2e/kWh); this row carries only the cost rates".into(),
         ],
     }
 }

@@ -19,6 +19,15 @@ pub enum SpotPolicy {
     Either,
 }
 
+/// A residency rule as an INPUT filter. The platform decides residency (deny by default, an `au-*` region allow-list, no
+/// GPU-cloud entries yet) and placement (`placement.rs`: no scheduler, a refusal is never overridden); this ranker runs
+/// after those hard filters and can only narrow what they allowed. It never admits a row they refused.
+#[derive(Clone, Debug)]
+pub struct Residency {
+    /// A row's region must start with one of these (`au-`). A row with no stated region is denied.
+    pub region_prefixes: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Request {
     /// A time estimate whose `total_s` is the productive seconds of one run.
@@ -37,6 +46,8 @@ pub struct Request {
     pub allowed_substrates: Vec<Substrate>,
     /// Empty means any.
     pub allowed_providers: Vec<String>,
+    /// `Some` = residency is required: only self-operated or approved subprocessors in an allowed region qualify.
+    pub residency: Option<Residency>,
     pub spot: SpotPolicy,
     pub spot_assumption: SpotAssumption,
     pub gate: Gate,
@@ -77,7 +88,7 @@ pub struct Ranking {
 /// guard), rounded up.
 pub fn worst_case_bound(e: &Estimate, safety_milli: i128) -> Option<Minor> {
     let c = e.cost.as_ref()?;
-    if e.provenance.confidence.bound_is_earned() {
+    if e.provenance.fidelity.bound_is_earned() {
         return Some(c.hi);
     }
     let scaled = c.p50.minor().checked_mul(safety_milli)?;
@@ -126,6 +137,26 @@ pub fn rank(req: &Request, catalog: &Catalog) -> Ranking {
         if !req.allowed_providers.is_empty() && !req.allowed_providers.contains(&row.provider) {
             exclude(false, format!("provider {} is not allowed for this request", row.provider));
             continue;
+        }
+        if let Some(res) = &req.residency {
+            if !row.subprocessor.may_hold_data() {
+                exclude(
+                    false,
+                    format!("residency: provider {} is {} as a subprocessor (deny by default)", row.provider, row.subprocessor.label()),
+                );
+                continue;
+            }
+            match &row.region {
+                None => {
+                    exclude(false, "residency: the row states no region (deny by default)".into());
+                    continue;
+                }
+                Some(r) if !res.region_prefixes.iter().any(|p| r.starts_with(p.as_str())) => {
+                    exclude(false, format!("residency: region {r} is outside the allowed regions {:?}", res.region_prefixes));
+                    continue;
+                }
+                Some(_) => {}
+            }
         }
         if row.asset != req.asset {
             exclude(false, format!("priced in {}, the request is in {} (no FX conversion here)", row.asset.label(), req.asset.label()));
@@ -207,7 +238,7 @@ mod tests {
     use super::*;
     use crate::row::{CpuTerms, RentalTerms, ServerlessTerms, Terms, VmTerms};
     use crate::substrate::tests::{declared, rate, rental_terms, row};
-    use cost_estimate::{Confidence, RateConfidence};
+    use cost_estimate::{Fidelity, RateConfidence};
 
     fn catalog() -> Catalog {
         let mut c = Catalog::new();
@@ -217,7 +248,7 @@ mod tests {
             Some("H100"),
             Unit::Gpu,
             Terms::Serverless(ServerlessTerms {
-                per_s: Some(Minor::new(1000)),
+                per_h: Some(Minor::new(1000 * 3600)),
                 cold_start_s: Some(30.0),
                 idle_tail_s: 0.0,
                 increment_s: 1.0,
@@ -234,7 +265,7 @@ mod tests {
         c.insert(cheap);
         // A different accelerator, a CPU box, and an AUD row.
         c.insert(row("zeta", Some("L4"), Unit::Gpu, Terms::Rental(rental_terms(Some(500_000), None))));
-        c.insert(row("eta", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(20_000)), amort: None })));
+        c.insert(row("eta", None, Unit::Vcpu, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(20_000)), node: None })));
         let mut aud = row("theta", Some("H100"), Unit::Gpu, Terms::Rental(rental_terms(Some(10), None)));
         aud.asset = Asset::new("AUD", 6).unwrap();
         c.insert(aud);
@@ -257,7 +288,7 @@ mod tests {
 
     fn request(gpu: Option<&str>) -> Request {
         let mut time = declared(3600.0);
-        time.provenance.confidence = Confidence::Uncalibrated;
+        time.provenance.fidelity = Fidelity::Uncalibrated;
         Request {
             time,
             shape: if gpu.is_some() { Shape::gpus(1) } else { Shape::cpu(Some(4)) },
@@ -268,6 +299,7 @@ mod tests {
             budget: None,
             allowed_substrates: vec![],
             allowed_providers: vec![],
+            residency: None,
             spot: SpotPolicy::Either,
             spot_assumption: SpotAssumption { preempt_per_h: 0.0, restart_s: 0.0, lost_work_s: 0.0 },
             gate: Gate::default(),
@@ -349,6 +381,37 @@ mod tests {
     }
 
     #[test]
+    fn residency_is_deny_by_default_and_only_narrows() {
+        let mut c = catalog();
+        let mut home = row("lab", Some("H100"), Unit::Instance, Terms::Rental(rental_terms(Some(9_000_000), None)));
+        home.gpus = 1;
+        home.region = Some("au-tas".into());
+        home.subprocessor = crate::provider::Subprocessor::SelfOperated;
+        c.insert(home);
+        let mut q = request(Some("H100"));
+        q.residency = Some(Residency { region_prefixes: vec!["au-".into()] });
+        let r = rank(&q, &c);
+        assert_eq!(names(&r), ["rental/lab/H100"]);
+        assert!(reason(&r, "rental/beta/H100").starts_with("residency: provider beta is unknown as a subprocessor"));
+        // A GPU cloud that is not yet approved is denied even in an allowed region.
+        let mut modal_like = row("modal", Some("H100"), Unit::Gpu, Terms::Rental(rental_terms(Some(1_000_000), None)));
+        modal_like.region = Some("au-syd".into());
+        modal_like.subprocessor = crate::provider::Provider::Modal.default_subprocessor();
+        c.insert(modal_like);
+        assert!(reason(&rank(&q, &c), "rental/modal/H100").contains("not-yet-approved"));
+        // An approved subprocessor with no stated region is denied; with a wrong region too.
+        let mut a = row("approved-co", Some("H100"), Unit::Gpu, Terms::Rental(rental_terms(Some(1_000_000), None)));
+        a.subprocessor = crate::provider::Subprocessor::Approved;
+        c.insert(a.clone());
+        assert!(reason(&rank(&q, &c), "rental/approved-co/H100").contains("states no region"));
+        a.region = Some("us-east".into());
+        c.insert(a);
+        assert!(reason(&rank(&q, &c), "rental/approved-co/H100").contains("outside the allowed regions"));
+        // Without a residency rule the same rows are ranked.
+        assert!(rank(&request(Some("H100")), &c).ranked.iter().any(|x| x.label == "rental/approved-co/H100"));
+    }
+
+    #[test]
     fn spot_policy_controls_the_variants() {
         let mut q = request(Some("H100"));
         q.spot = SpotPolicy::No;
@@ -362,7 +425,7 @@ mod tests {
     #[test]
     fn a_calibrated_estimate_uses_its_own_upper_bound() {
         let mut q = request(Some("H100"));
-        q.time.provenance.confidence = Confidence::Calibrated { n: 30, mape: 0.1, bias: 0.0 };
+        q.time.provenance.fidelity = Fidelity::Calibrated { n: 30, mape: 0.1, bias: 0.0 };
         q.time.total_s = Some(cost_estimate::Band::new(3000.0, 3600.0, 3960.0).unwrap());
         let r = rank(&q, &catalog());
         let b = r.ranked.iter().find(|x| x.label == "rental/beta/H100" && !x.spot).unwrap();
@@ -376,7 +439,7 @@ mod tests {
         assert_eq!(names(&r), ["vm/iota/cpu", "cpu/eta/cpu"]);
         assert_eq!(reason(&r, "rental/beta/H100"), "has an accelerator (H100), the job is cpu-only");
         let mut c = catalog();
-        let mut small = row("kappa", None, Unit::Instance, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(1)), amort: None }));
+        let mut small = row("kappa", None, Unit::Instance, Terms::Cpu(CpuTerms { per_h: Some(Minor::new(1)), node: None }));
         small.vcpus = Some(2);
         c.insert(small);
         assert_eq!(reason(&rank(&request(None), &c), "cpu/kappa/cpu"), "offers 2 vCPUs, the job needs 4");
@@ -414,7 +477,7 @@ mod tests {
         let r = row("x", Some("H100"), Unit::Gpu, Terms::Rental(rental_terms(Some(1_000_001), None)));
         let mut e2 = price(&r, &e, &Shape::gpus(1));
         assert_eq!(worst_case_bound(&e2, 1500).unwrap().minor(), 1_500_002, "1,000,001 * 1.5 = 1,500,001.5 rounds UP");
-        e2.provenance.confidence = Confidence::Measured;
+        e2.provenance.fidelity = Fidelity::Measured;
         assert_eq!(worst_case_bound(&e2, 1500).unwrap().minor(), 1_000_001, "an earned bound is the band's upper end");
         e.cost = None;
         assert_eq!(worst_case_bound(&e, 1500), None);

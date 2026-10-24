@@ -1,5 +1,6 @@
 //! Price rows. Money is [`Minor`] in the row's [`Asset`]; every rate that may be unknown is an `Option`.
 
+use crate::provider::Subprocessor;
 use cost_estimate::{Asset, Minor, RateRef, Res};
 
 /// The five cost models. A substrate is how the hardware is paid for, not who owns the logo.
@@ -65,8 +66,9 @@ impl Unit {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerlessTerms {
-    /// Minor units per unit-second while a container runs.
-    pub per_s: Option<Minor>,
+    /// Minor units per unit-HOUR while a container runs. Providers quote this per second and bill per second; the rate
+    /// is stored x3600 so it stays an exact integer at any scale (0.001097 USD/s is 3,949,200 micro-USD/h).
+    pub per_h: Option<Minor>,
     /// Container start and application load, billed. `None` = not known.
     pub cold_start_s: Option<f64>,
     /// Billed after the last input before the container scales to zero.
@@ -100,75 +102,54 @@ pub struct VmTerms {
     pub free_egress_gib: f64,
 }
 
-/// Purchase cost spread over useful life and utilisation, or a flat hourly figure the operator states.
+/// The inputs of tcofold's closed-form TCO for one node, with money as minor units of the row's asset. Field for field
+/// these are `tcofold::NodeConfig` plus the purchase price and a PUE. tcofold's names say AUD; the model passes units
+/// of the row's asset through unchanged (there is no FX), so a USD row gives USD.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Amort {
-    /// Minor units per unit-hour, all-in (the legacy `local_usd_per_hour`).
-    Flat { per_h: Minor },
-    /// `purchase / (useful_life_h * utilisation * units)` per unit-hour. Only busy hours carry the cost, so a node that
-    /// is busy a quarter of the time costs four times as much per busy hour.
-    Purchase { purchase: Minor, useful_life_h: f64, utilisation: f64, units: u32 },
-}
-
-/// cost-esg `PowerProfile` (hosting-runtime/crates/cost-esg), field for field except `pue`, which is
-/// [`EnergyTerms::pue`] here so it exists in one place.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PowerProfile {
-    pub node_idle_w: f64,
-    pub node_max_w: f64,
-    pub mem_w_per_gb: f64,
-    pub active_share_denominator: f64,
-    pub idle_share_denominator: f64,
-}
-
-/// cost-esg `CostRates`: the chargeback for the CPU and memory a VM holds. cost-esg's rates are amortised capex plus power.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Chargeback {
-    /// The operator states that no CPU or memory charge applies to this row.
-    Excluded,
-    Rates {
-        cpu_per_core_h: Minor,
-        mem_per_gb_h: Minor,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct AccelTerms {
-    pub amort: Amort,
-    /// Extra hourly cost of not renting the box out, per accelerator. Optional; `None` is "not claimed".
-    pub opportunity_per_h: Option<Minor>,
-    /// Board power per accelerator at the load this job produces, watts. `None` = unknown.
-    pub board_w: Option<f64>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct EnergyTerms {
-    /// cost-esg's node power profile. `None` = no model for the node's CPU and memory draw.
-    pub power: Option<PowerProfile>,
-    /// PUE applied to every IT-energy figure, measured or modelled. Must be >= 1.
-    pub pue: f64,
-    pub kwh_price: Option<Minor>,
+pub struct NodeTco {
+    pub purchase: Minor,
+    pub salvage_floor: Minor,
+    pub maintenance_per_year: Minor,
+    /// Tariff per kWh. `None` = unknown, and then the cost is unknown.
+    pub elec_per_kwh: Option<Minor>,
     pub kg_co2_per_kwh: Option<f64>,
-    /// True: bill facility energy at `kwh_price` (the other rates do not include power). False: report kWh and CO2e
-    /// only, because the chargeback rates already include power (the unit-economics fixtures say so: "amortised capex +
-    /// power").
-    pub charge: bool,
+    /// H: years over which the purchase is depreciated and the energy is summed.
+    pub horizon_years: f64,
+    /// d: annual depreciation, `R_future = purchase * (1 - d)^H`, floored at `salvage_floor`.
+    pub depreciation_rate: f64,
+    /// u: fraction of all hours the node is busy. Idle burn is carried by the busy hours, as in tcofold.
+    pub busy_fraction: f64,
+    pub idle_w: f64,
+    pub load_w: f64,
+    /// Applied to both power figures before they reach tcofold, which has no PUE of its own.
+    pub pue: f64,
+}
+
+/// How an owned node's hour is priced.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OwnedBasis {
+    /// An all-in hourly figure the operator states, per accelerator (or per node for a CPU-only job). Electricity is
+    /// not added. This is the older `local_usd_per_hour`.
+    Flat { per_h: Minor },
+    /// tcofold's closed form: `C_net / (H * 8760 * u)` per busy hour, shared by accelerators or vCPUs.
+    Tco(NodeTco),
+    /// cost-esg's chargeback rates (the unit-economics fixtures), imported as data: amortised capex plus power per
+    /// core-hour and per GiB-hour. No power model rides along: cost-esg is the authority for a VM's kWh.
+    Chargeback { cpu_per_core_h: Minor, mem_per_gb_h: Minor },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwnedTerms {
     /// `None` = unknown, and then the cost is unknown.
-    pub chargeback: Option<Chargeback>,
-    /// `None` = no accelerator terms; a job that asks for GPUs then has an unknown cost.
-    pub accel: Option<AccelTerms>,
-    pub energy: Option<EnergyTerms>,
+    pub basis: Option<OwnedBasis>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CpuTerms {
     /// Minor units per unit-hour. `Some(0)` is the stated marginal cost of a machine you already own.
     pub per_h: Option<Minor>,
-    pub amort: Option<Amort>,
+    /// Optional: add the node's tcofold TCO, shared by vCPUs.
+    pub node: Option<NodeTco>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -207,8 +188,12 @@ pub struct PriceRow {
     pub terms: Terms,
     /// rate_id, source, as_of, confidence.
     pub rate: RateRef,
-    /// Caveats that must travel with every estimate priced from this row.
+    /// Caveats that must travel with every estimate priced from this row. A note that starts with `SYNTHETIC:` names a
+    /// placeholder input and taints every estimate priced from the row.
     pub notes: Vec<String>,
+    /// Where the hardware is, as a region id (`au-...`). `None` = not stated, which residency treats as denied.
+    pub region: Option<String>,
+    pub subprocessor: Subprocessor,
 }
 
 impl PriceRow {

@@ -1,7 +1,7 @@
 //! [`Band`]: a quantity with a central value and bounds. Invariants: finite, non-negative, `lo <= p50 <= hi`.
 //!
 //! A band is not a statistical interval until it is calibrated. Its meaning is stated by the estimate's
-//! [`crate::Confidence`]: for `Uncalibrated` it is a stated assumption, nothing more.
+//! [`crate::Fidelity`]: for `Uncalibrated` it is a stated assumption, nothing more.
 
 use crate::Res;
 
