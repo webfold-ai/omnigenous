@@ -1,0 +1,25 @@
+# Scaling rung 2 (see docs/SCALING.md): 100M bytes, same file and split for both arms.
+# est_seconds are straight-line extrapolations of the 8M-byte job (1704 s gradient, 65 s fold), NOT measurements:
+# the gradient arm may be cheaper or dearer, and a real run replaces them. The budget is above $15 on purpose, so
+# `plan` shows the cost; a run still needs --yes and a metered first rung.
+name: scaling-100m
+description: matched-quality dollars at 100M bytes, CountLM versus a gradient byte model
+budget_usd: 60
+quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+arms:
+  - name: gradient-bytes
+    kind: gradient
+    provider: ssh
+    host: root@GPU_HOST
+    cloud: runpod
+    hardware: {profile: cuda, gpu: H100, count: 1}
+    est_seconds: 21300
+    seeds: [0]
+    timeout_s: 43200
+    command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "100000000", --data, "${C4_TXT}"]
+  - name: countlm
+    kind: fold
+    hardware: {profile: cpu, vcpus: 8}
+    est_seconds: 120
+    seeds: [0]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "100000000", --data, "${C4_TXT}", --order, "6", --held-bytes, "4000000", --check-merge, "4"]

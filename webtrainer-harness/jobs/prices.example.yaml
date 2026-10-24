@@ -1,0 +1,16 @@
+# Price overrides; pass with --prices. These replace or add to the built-in Modal and Verda rates
+# (read 2026-10-10, ptyktos-gpumode docs/COSTS.md). Re-read the provider pages before spending.
+
+# Amortized cost of the machine that runs `cloud: local` arms, USD per hour. 0 means marginal cost only.
+# Say which figure you used when you quote a ratio.
+local_usd_per_hour: 0.05
+
+# USD per vCPU-hour by cloud. Not verified for any provider, so a CPU arm on a paid cloud stays
+# unpriced until you fill it in.
+cpu_usd_per_vcpu_hour:
+  runpod: 0.0
+
+# USD per GPU-hour, keyed cloud/gpu. Add `:spot` for a spot price. Figures below are examples, not verified.
+gpu_usd_per_hour:
+  runpod/MI300X: 2.39
+  digitalocean/MI300X: 2.59

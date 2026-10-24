@@ -1,0 +1,31 @@
+# Measurement 1: FoldAdapter versus a gradient LoRA baseline on a small domain text, 3 seeds, same split.
+#
+# Edit host, cloud and gpu to the machine you will use. Run times are PLANNING ESTIMATES taken from the
+# quoted baseline (about 300 s per LoRA run, hardware not stated in the file it came from): the first metered
+# run replaces them. The gradient arm is a command you supply (webtrainer's centralized client is the Rust option,
+# built from this repo); the fold arm is the modelfold adapter binary. Both must read the same DOMAIN_TXT with the
+# same 95/5 byte split and print one PTYK_METRICS line with bits_per_byte on the held-out part.
+#
+#   webtrain-harness plan jobs/adapter_vs_gradient.yaml --prices jobs/prices.example.yaml
+#   webtrain-harness run  jobs/adapter_vs_gradient.yaml --prices jobs/prices.example.yaml --out results/adapter --yes
+name: adapter-vs-gradient
+description: matched-quality dollars, FoldAdapter versus a gradient LoRA baseline on one domain text
+budget_usd: 15
+quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+arms:
+  - name: gradient-lora
+    kind: gradient
+    provider: ssh
+    host: root@GPU_HOST
+    cloud: runpod
+    hardware: {profile: cuda, gpu: H100, count: 1}
+    est_seconds: 300
+    seeds: [0, 1, 2]
+    timeout_s: 1800
+    command: ["${GRADIENT_ADAPTER_BIN}", --seed, "{seed}", --data, "${DOMAIN_TXT}"]
+  - name: fold-adapter
+    kind: fold
+    hardware: {profile: cpu, vcpus: 8}
+    est_seconds: 60
+    seeds: [0, 1, 2]
+    command: ["${FOLD_ADAPTER_BIN}", --seed, "{seed}", --data, "${DOMAIN_TXT}"]

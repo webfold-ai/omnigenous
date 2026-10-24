@@ -1,0 +1,25 @@
+# Measurement 3: castfold forecasting against a published baseline and a seasonal-naive baseline, 30-config subset.
+# CPU only. The naive arm is mandatory: the authors' own forecasting results show naive baselines beating published
+# models, so a comparison without one is not a comparison. `reference` arms run for comparison and never count as
+# fold. The metric is geometric-mean MASE (lower is better). The published-baseline arm only reads numbers, so its
+# cost is the cost of reading a file.
+name: forecast-subset30
+description: castfold versus a published baseline and a seasonal-naive baseline, 30 configs
+budget_usd: 5
+quality: {metric: mase_geomean, direction: lower, tolerance: 0.0}
+arms:
+  - name: seasonal-naive
+    kind: reference
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 60
+    command: ["${FORECAST_BIN}", naive, --configs, "${CONFIG_LIST}"]
+  - name: published-baseline
+    kind: reference
+    hardware: {profile: cpu, vcpus: 1}
+    est_seconds: 5
+    command: ["${FORECAST_BIN}", published, --csv, "${PUBLISHED_CSV}", --configs, "${CONFIG_LIST}"]
+  - name: castfold
+    kind: fold
+    hardware: {profile: cpu, vcpus: 8}
+    est_seconds: 1300
+    command: ["${FORECAST_BIN}", castfold, --configs, "${CONFIG_LIST}"]
