@@ -31,3 +31,9 @@ hashtrinity = { git = "https://github.com/Ptyktos/hashtrinity", rev = "21ca871bf
 # The platform's closed-form TCO crate: the calibration rule (MIN_SAMPLE, the confidence half-width, refit_decision) is
 # its, not a copy. Same pin webfold uses.
 tcofold = { git = "https://github.com/Ptyktos/ai-gateway", rev = "9c4c5cc13a72d11025198173f93279d21be8842f" }
+# The ssh provider: russh (pure-Rust SSH client) driven from a current-thread tokio runtime inside the blocking Transport::exec.
+russh = { version = "0.61", default-features = false, features = ["ring", "rsa", "flate2"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "net"] }
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "time", "net", "process", "io-util", "macros"] }

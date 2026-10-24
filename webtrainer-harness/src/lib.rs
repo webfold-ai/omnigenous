@@ -25,6 +25,7 @@ pub mod runner;
 pub mod saga;
 pub mod spec;
 pub mod term;
+pub mod transport;
 pub mod usage;
 
 /// Error type for the whole crate: a message that names what is wrong and where.

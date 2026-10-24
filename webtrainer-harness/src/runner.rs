@@ -1,11 +1,12 @@
 //! Runs one arm for one seed. No shell: the command is an argv. `local` runs it here, `ssh` runs it on any
-//! machine you can reach with ssh, which covers a RunPod pod (including the AMD ones), a DigitalOcean droplet,
+//! machine you can reach with ssh (in-process, through [`crate::transport`]; no `ssh` binary), which covers a RunPod pod (including the AMD ones), a DigitalOcean droplet,
 //! a Verda instance or a Slurm login node without a provider SDK. `modal` has no runner (no Rust SDK).
 //!
 //! `{seed}` in an argument is replaced by the seed. `${VAR}` is expanded from the environment of the machine
 //! that runs the harness, before the command is sent, so a spec can say `${FOLD_BIN}`.
 
-use crate::spec::{Arm, Provider};
+use crate::spec::{host_parts, Arm, Provider};
+use crate::transport::{RusshTransport, SshTarget, Transport, TIMEOUT_EXIT_CODE};
 use crate::Res;
 use std::io::Read;
 use std::path::Path;
@@ -58,10 +59,46 @@ pub fn shell_quote(a: &str) -> String {
     }
 }
 
-/// The argv that runs `argv` on `host` with `PTYK_SEED` set remotely.
-pub fn ssh_argv(host: &str, argv: &[String], seed: i64) -> Vec<String> {
-    let remote = format!("PTYK_SEED={seed} {}", argv.iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" "));
-    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host, &remote].iter().map(|s| s.to_string()).collect()
+/// The remote command line for `argv`: each argument quoted for the remote shell.
+pub fn remote_command(argv: &[String]) -> String {
+    argv.iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ")
+}
+
+/// The ssh target of an ssh arm. `host` is `[user@]host`; a priced-only spec may omit user and host key, running it may not.
+pub fn ssh_target(arm: &Arm) -> Res<SshTarget> {
+    let host = arm.host.as_deref().ok_or("ssh arm without a host")?;
+    let o = arm.ssh.as_ref().ok_or("ssh arm without ssh options")?;
+    let user = o.user.clone().ok_or_else(|| format!("arm {}: running over ssh needs a user: 'user' or host: user@host", arm.name))?;
+    if o.host_key_sha256.is_none() && !o.insecure_accept_any_host_key {
+        return Err(format!(
+            "arm {}: running over ssh needs 'host_key_sha256' (the server's `ssh-keygen -lf` fingerprint) or an explicit 'insecure_accept_any_host_key: true'",
+            arm.name
+        ));
+    }
+    Ok(SshTarget {
+        host: host_parts(host).1.to_string(),
+        port: o.port,
+        user,
+        auth: o.auth.clone(),
+        host_key_sha256: o.host_key_sha256.clone(),
+        warpgate_target: o.warpgate_target.clone(),
+    })
+}
+
+/// Runs `argv` on `target` through `transport` with `PTYK_SEED` set remotely. A transport failure (connect, host key,
+/// authentication) is exit code 255, as `ssh` reports it; a timeout is 124 with `timeout` on stderr, as for a local run.
+pub fn run_over_transport(transport: &dyn Transport, target: &SshTarget, argv: &[String], seed: i64, timeout: Duration) -> RunResult {
+    let env = vec![("PTYK_SEED".to_string(), seed.to_string())];
+    match transport.exec(target, &remote_command(argv), &env, timeout) {
+        Ok(o) => {
+            let mut stderr = o.stderr;
+            if o.exit_code == TIMEOUT_EXIT_CODE {
+                stderr.push_str("\ntimeout\n");
+            }
+            RunResult { exit_code: o.exit_code, stdout: o.stdout, stderr, seconds: o.seconds, argv: argv.to_vec() }
+        }
+        Err(e) => RunResult { exit_code: 255, stdout: String::new(), stderr: format!("ssh: {e}"), seconds: 0.0, argv: argv.to_vec() },
+    }
 }
 
 pub fn spawn_and_wait(argv: &[String], seed: i64, cwd: &Path, timeout: Duration) -> RunResult {
@@ -121,10 +158,9 @@ pub fn run(arm: &Arm, seed: i64, cwd: &Path) -> Res<RunResult> {
     match arm.provider {
         Provider::Local => Ok(spawn_and_wait(&argv, seed, cwd, timeout)),
         Provider::Ssh => {
-            let host = arm.host.as_deref().ok_or("ssh arm without a host")?;
-            let mut r = spawn_and_wait(&ssh_argv(host, &argv, seed), seed, cwd, timeout);
-            r.argv = argv;
-            Ok(r)
+            let target = ssh_target(arm)?;
+            let insecure = arm.ssh.as_ref().is_some_and(|o| o.insecure_accept_any_host_key);
+            Ok(run_over_transport(&RusshTransport::new(insecure), &target, &argv, seed, timeout))
         }
         Provider::Modal => Err("provider modal has no runner: Modal has no Rust SDK. Run this arm over ssh on a GPU host instead".into()),
     }
@@ -153,11 +189,81 @@ mod tests {
         assert_eq!(shell_quote("a;rm -rf /"), "'a;rm -rf /'");
     }
 
+    use crate::transport::{ExecOutput, SshAuth};
+    use std::cell::RefCell;
+
+    struct Fake {
+        reply: Result<ExecOutput, String>,
+        seen: RefCell<Vec<(String, Vec<(String, String)>, Duration)>>,
+    }
+
+    impl Transport for Fake {
+        fn exec(&self, _: &SshTarget, command: &str, env: &[(String, String)], timeout: Duration) -> Result<ExecOutput, String> {
+            self.seen.borrow_mut().push((command.to_string(), env.to_vec(), timeout));
+            self.reply.clone()
+        }
+    }
+
+    fn target() -> SshTarget {
+        SshTarget { host: "h".into(), port: 22, user: "root".into(), auth: SshAuth::Agent, host_key_sha256: None, warpgate_target: None }
+    }
+
     #[test]
-    fn ssh_argv_sets_the_seed_remotely_and_quotes() {
-        let v = ssh_argv("root@h", &["./arm".to_string(), "a b".to_string()], 3);
-        assert_eq!(&v[..6], ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "root@h"]);
-        assert_eq!(v[6], "PTYK_SEED=3 ./arm 'a b'");
+    fn ssh_runs_the_quoted_command_with_the_seed_in_the_remote_environment() {
+        let ok = ExecOutput { exit_code: 3, stdout: "o".into(), stderr: "e".into(), seconds: 1.5 };
+        let f = Fake { reply: Ok(ok), seen: RefCell::new(vec![]) };
+        let argv = ["./arm".to_string(), "a b".to_string()];
+        let r = run_over_transport(&f, &target(), &argv, 3, Duration::from_secs(9));
+        assert_eq!((r.exit_code, r.stdout.as_str(), r.stderr.as_str(), r.seconds, &r.argv[..]), (3, "o", "e", 1.5, &argv[..]));
+        let seen = f.seen.borrow();
+        assert_eq!(seen[0].0, "./arm 'a b'");
+        assert_eq!(seen[0].1, vec![("PTYK_SEED".to_string(), "3".to_string())]);
+        assert_eq!(seen[0].2, Duration::from_secs(9));
+    }
+
+    #[test]
+    fn ssh_timeout_is_124_with_the_timeout_note_and_transport_failure_is_255() {
+        let t = ExecOutput { exit_code: 124, stdout: String::new(), stderr: "x".into(), seconds: 2.0 };
+        let r = run_over_transport(
+            &Fake { reply: Ok(t), seen: RefCell::new(vec![]) },
+            &target(),
+            &["x".to_string()],
+            0,
+            Duration::from_secs(1),
+        );
+        assert_eq!(r.exit_code, 124);
+        assert!(r.stderr.ends_with("\ntimeout\n"));
+        let r = run_over_transport(
+            &Fake { reply: Err("host key mismatch".into()), seen: RefCell::new(vec![]) },
+            &target(),
+            &["x".to_string()],
+            0,
+            Duration::from_secs(1),
+        );
+        assert_eq!((r.exit_code, r.stderr.as_str()), (255, "ssh: host key mismatch"));
+    }
+
+    #[test]
+    fn running_over_ssh_needs_a_user_and_a_pinned_or_explicitly_insecure_host_key() {
+        let job = |extra: &str, host: &str| {
+            crate::spec::parse_job(&format!(
+                "name: j\nbudget_usd: 1\nquality: {{metric: m, direction: lower}}\narms:\n  - name: a\n    kind: fold\n    provider: ssh\n    host: {host}\n    cloud: c\n{extra}    hardware: {{profile: cpu}}\n    est_seconds: 1\n    command: [x]\n"
+            ))
+            .unwrap()
+        };
+        let pin = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
+        let a = job("", "h");
+        assert!(ssh_target(&a.arms[0]).unwrap_err().contains("needs a user"));
+        let a = job("", "root@h");
+        assert!(ssh_target(&a.arms[0]).unwrap_err().contains("host_key_sha256"));
+        let a = job(&format!("    host_key_sha256: {pin}\n    port: 2222\n    warpgate_target: box\n"), "root@h");
+        let t = ssh_target(&a.arms[0]).unwrap();
+        assert_eq!(
+            (t.host.as_str(), t.port, t.user.as_str(), t.warpgate_target.as_deref(), t.host_key_sha256.as_deref()),
+            ("h", 2222, "root", Some("box"), Some(pin))
+        );
+        let a = job("    insecure_accept_any_host_key: true\n    user: bob\n", "h");
+        assert_eq!(ssh_target(&a.arms[0]).unwrap().user, "bob");
     }
 
     fn sh(script: &str) -> Vec<String> {
