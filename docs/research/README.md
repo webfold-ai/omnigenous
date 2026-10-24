@@ -13,3 +13,14 @@ unverified in a report is unverified.
 
 Proposed order: shared `Estimate` type, price catalog, performance model and estimator, energy meter, calibration
 loop, then the compute-job saga kind with preemption recovery.
+
+## Platform review (what already exists)
+
+| Report | Covers |
+|---|---|
+| [platform-docs.md](platform-docs.md) | Tasmanian Cloud RFCs and docs, hosting-runtime: RFC 0030, residency, metering, placement |
+| [orchestration-layer.md](orchestration-layer.md) | saga, lore-runner, Galvanize and the compute-job runner plan |
+| [fleet-and-planes.md](fleet-and-planes.md) | fleet, service planes, autoscaling, idle shutdown, budgets |
+
+These supersede the build order in the four upstream reports where they disagree. The cost model builds on `tcofold`
+(Ptyktos/ai-gateway), not beside it.
