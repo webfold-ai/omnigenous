@@ -162,6 +162,35 @@ pub fn run(arm: &Arm, seed: i64, cwd: &Path) -> Res<RunResult> {
             let insecure = arm.ssh.as_ref().is_some_and(|o| o.insecure_accept_any_host_key);
             Ok(run_over_transport(&RusshTransport::new(insecure), &target, &argv, seed, timeout))
         }
+        Provider::Slurm => {
+            let target = ssh_target(arm)?;
+            let insecure = arm.ssh.as_ref().is_some_and(|o| o.insecure_accept_any_host_key);
+            let job = crate::providers::slurm::job_for_arm(arm, &argv, seed)?;
+            let out = crate::providers::slurm::run_slurm(
+                &RusshTransport::new(insecure),
+                &target,
+                &job,
+                &crate::providers::slurm::config_for_arm(arm),
+                &crate::providers::SystemClock::new(),
+            )?;
+            Ok(out.run)
+        }
+        Provider::PrimeIntellect => {
+            let (cfg, key_env) = crate::providers::primeintellect::config_for_arm(arm)?;
+            let key = std::env::var(&key_env).map_err(|_| format!("arm {}: the API key variable {key_env} is not set", arm.name))?;
+            let insecure = arm.prime.as_ref().is_some_and(|o| o.insecure_accept_any_host_key);
+            let out = crate::providers::primeintellect::run_pod(
+                &crate::providers::CurlHttp,
+                &RusshTransport::new(insecure),
+                &crate::providers::SystemClock::new(),
+                &key,
+                &cfg,
+                &argv,
+                seed,
+                timeout,
+            );
+            Ok(out.run)
+        }
         Provider::Modal => Err("provider modal has no runner: Modal has no Rust SDK. Run this arm over ssh on a GPU host instead".into()),
     }
 }
