@@ -11,9 +11,33 @@ procedures compiled into cheaper guarded paths. The point that matters most is a
 "suggested", "supported", "tested" and "established", and keeping agent memory ("the agent concluded X") apart from
 evidence ("this source says X, in this context, at this time").
 
-Warning: the write-up this is based on cites the wrong projects for several of its claims (the Hakken and Auto descriptions
-link to unrelated repositories, including datatrove). I have not read the Hakken paper, Jev or Auto's code, so none of their
-numbers (graph size, hypothesis counts, wet-lab outcomes, 48.9 percent wrong fast-path answers) are checked here.
+Source check (a research agent read the primary sources on 2026-10-24; quotes and URLs are in its report, summarised here). The pasted
+write-up's citations were scrambled. Correct attributions: **Hakken** is arXiv 2609.04494 (Sony AI, cs.LG, September 2026), code release
+github.com/SonyResearch/HakkenOSS (a reduced open version trained only on PubTator3, not the proprietary-data model). **Auto** is
+github.com/RightNow-AI/auto and arXiv 2607.04542. arXiv 2609.04494 is not a Jev paper; no Jev paper was found, only
+docs.typesafe.ai. datatrove is unrelated to Hakken and Auto.
+
+Verified against the sources: Hakken's graph (254,806 entities, 7,127,960 triples, 23 relation types after cleaning); 1,543,297
+above-threshold aging hypotheses over 1,386 expert-chosen genes, three advanced by biologists, two with confirmatory evidence (first
+round); at the 2020 cutoff the LLM model has a slightly higher macro F1 (50.98 to 51.16) and lower weighted F1 (77.97 to 73.73) and mean
+nDCG (92.19 to 90.30) than its predecessor; the authors state residual temporal leakage from LLM pretraining cannot be fully excluded.
+Imprecise in the write-up: PHELInE is surrogate-based perturbation influence over multi-hop paths (not "support estimates"), and the
+LLM text branch is combined with the graph branch in a label-wise ensemble. Auto: the record, compile (typed IR, extract, distill, verify
+against a three-valued contract), guarded tier-1 with deopt to tier-0 pipeline is as described; its own README says the benchmarks are
+"realistic but synthetic" and free-text generation is "the honest residue"; the 48.9 percent silently wrong tier-1 answers (133 of 272) was
+a deliberately loose guard on a novelty stream; its guards are lexical (trigram Jaccard) with split-conformal calibration. Jev: state
+plus typed questions (Choice, Score, and a true/false 'Noul'), results as typed values and distributions, confidence for some
+question types; hosted, so nothing to reuse in code. Prime Agent and OpenResearch claims hold (OpenResearch lists Claude Code, Codex,
+OpenCode, Cursor and Antigravity as native agents, not Prime Agent).
+
+Hakken's temporal evaluation protocol, which `LinkIndex::evaluate` should follow (not yet done: the current `evaluate` is a plain
+time split without these parts): each triple carries the publication year of its source; for a cutoff t, instances first observed on
+or before t train, instances first observed after t are the evaluation positives (a triple seen before t is never a test positive);
+the task is multi-label over relation types for each (subject, object) pair, with unobserved cells treated as negatives for metrics
+but as unlabeled (positive-unlabeled) in training; metrics are macro and weighted F1 with per-label thresholds calibrated on a
+validation sample, and mean nDCG over k in {1,3,5,10}; a back-test over disjoint windows (t, t+2], (t+2, t+4], ... reports recall per
+window, with a null baseline that resamples the model's own score distribution; precision is declared ill-defined for this setting.
+Its rule baselines include Common Neighbors plus Preferential Attachment.
 
 ## Mapping onto what exists
 
