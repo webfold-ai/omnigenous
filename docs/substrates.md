@@ -284,7 +284,7 @@ Test counts at the time of writing: `cost-estimate` 32, `compute-catalog` 38, `w
 
 Mutation checks, run by hand (each mutation applied to the source, the crate's tests run, the mutation reverted). "Killed" means a test failed.
 
-| Area | Mutation | First failing test |
+| Area | Mutation | A test that covers it (not necessarily the first to fail) |
 |---|---|---|
 | Guard | bound taken from the central cost instead of the worst-case bound | `mutation_guard_uses_the_bound_not_the_central_value`, others |
 | Guard | a job exactly one minor unit over budget is allowed | same test, edge pinned to one micro-dollar |
