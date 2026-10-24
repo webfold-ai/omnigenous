@@ -21,6 +21,6 @@ arms:
   - name: countlm
     kind: fold
     hardware: {profile: cpu, vcpus: 8}
-    est_seconds: 65
+    est_seconds: 30
     seeds: [0]
-    command: ["${COUNTLM_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${C4_TXT}", --order, "8"]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${C4_TXT}", --order, "6", --held-bytes, "4000000", --check-merge, "4"]

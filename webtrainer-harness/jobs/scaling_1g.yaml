@@ -1,4 +1,7 @@
 # Scaling rung 3 (see docs/SCALING.md): 1G bytes, same file and split for both arms.
+# MEMORY: the count reader costs about 150 bytes per token at order 6 (STATE-ARCHIVE.md in the fold repo, L3634), so 1G bytes
+# needs a host with roughly 150 GB of RAM or a pruned reader; fold_scale holds the training bytes as u32 as well (4 bytes per byte).
+# The gradient arm must score on the same held-out text: the last 4000000 bytes of the file.
 # est_seconds are straight-line extrapolations of the 8M-byte job (1704 s gradient, 65 s fold), NOT measurements:
 # the gradient arm may be cheaper or dearer, and a real run replaces them. The budget is above $15 on purpose, so
 # `plan` shows the cost; a run still needs --yes and a metered first rung.
@@ -19,7 +22,7 @@ arms:
     command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${C4_TXT}"]
   - name: countlm
     kind: fold
-    hardware: {profile: cpu, vcpus: 8}
-    est_seconds: 8200
+    hardware: {profile: cpu, vcpus: 32}
+    est_seconds: 1500
     seeds: [0]
-    command: ["${COUNTLM_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${C4_TXT}", --order, "8"]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${C4_TXT}", --order, "6", --held-bytes, "4000000", --check-merge, "4"]
