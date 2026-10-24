@@ -1,0 +1,3 @@
+target/
+# Resolved where hashtrinity is reachable; see webtrainer-harness/README.md, Building.
+Cargo.lock

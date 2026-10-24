@@ -1,0 +1,18 @@
+# Standalone crate with its own empty workspace, like webtrainer-harness. std, hashtrinity (through cost-estimate's
+# wire helpers) and cost-estimate only. Pure functions: no I/O, no clock, no network. The caller supplies "today".
+[workspace]
+
+[package]
+name = "compute-catalog"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+description = "Price rows keyed by (substrate, provider, sku), the five substrate cost models, and a ranker that says why candidates were excluded"
+
+[lib]
+name = "compute_catalog"
+path = "src/lib.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }
