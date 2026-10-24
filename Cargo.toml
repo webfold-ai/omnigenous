@@ -17,4 +17,4 @@ default = []
 gpu = ["modelfold/gpu"]
 
 [workspace]
-exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing"]
+exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing", "crates/pgn-kv-score", "crates/pgn-mocker"]

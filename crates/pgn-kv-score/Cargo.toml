@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Hard fork of the worker-scoring and selection code in dynamo-kv-router (ai-dynamo/dynamo, lib/kv-router).
+# See ../UPSTREAM.md for the commit and for what was copied versus rewritten.
+# Standalone crate with its own workspace and no dependencies at all (no async runtime, no network, no serde).
+[workspace]
+
+[package]
+name = "pgn-kv-score"
+description = "Pure KV-aware worker scoring and selection: data in, scores and a selected worker out (fork of dynamo-kv-router's cost function)"
+version = "0.1.0"
+edition = "2024"
+authors = ["NVIDIA Inc. <sw-dl-dynamo@nvidia.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/ai-dynamo/dynamo.git"
+
+[dependencies]
