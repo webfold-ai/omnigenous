@@ -359,7 +359,8 @@ mod tests {
 
     /// Slow-downs (the T->S arcs of the cut, Perseus Appendix E: "we always take such slowdown opportunity") are rare in random
     /// DAGs, about 1 in 1,000, so the random test above barely exercises them. These three DAGs were found by a search over
-    /// 40,000 random ones (4 to 7 operations) as cases where a step must lengthen some computation while shortening
+    /// 40,000 random ones (4 to 7 operations; the last three, where the slowed computation was strictly inside its range,
+    /// from 150,000 more) as cases where a step must lengthen some computation while shortening
     /// others; they are pinned here with their exact parameters. Each is checked to contain a slow-down step and to match the
     /// brute-force optimum at every point.
     #[test]
@@ -377,6 +378,19 @@ mod tests {
             (
                 vec![(0, 4), (1, 2), (1, 3), (1, 4), (2, 4)],
                 vec![(4, 8, 164.35, -0.73), (2, 7, 115.43, -0.73), (2, 4, 85.56, -0.18), (3, 6, 137.94, -0.2), (3, 6, 64.85, -0.83)],
+            ),
+            // slow-downs of a computation that was strictly inside its range (not at its fastest option):
+            (
+                vec![(0, 3), (1, 2), (1, 4), (2, 3)],
+                vec![(3, 9, 182.21, -1.0), (2, 8, 5.44, -0.17), (2, 6, 5.9, -0.68), (3, 7, 34.1, -0.14), (4, 8, 85.67, -0.69)],
+            ),
+            (
+                vec![(0, 2), (0, 4), (1, 3), (2, 3)],
+                vec![(3, 7, 22.75, -0.59), (3, 7, 46.84, -0.41), (2, 5, 10.87, -0.8), (2, 5, 30.03, -0.99), (2, 7, 181.44, -0.55)],
+            ),
+            (
+                vec![(0, 2), (0, 3), (1, 4), (2, 4)],
+                vec![(2, 6, 3.85, -0.86), (2, 6, 41.49, -0.12), (2, 7, 2.57, -0.32), (2, 6, 76.88, -0.2), (2, 6, 7.26, -0.28)],
             ),
         ];
         for (deps, params) in cases {
