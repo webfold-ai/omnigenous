@@ -1,0 +1,29 @@
+# A training job priced from a model and a token count, not from a typed sec_per_step.
+#   webtrain-harness plan examples/perf/job.yaml --prices examples/perf/prices.yaml --max-price-age-days 400
+# `training.perf` calls llm-perf-model (Calculon) for the best 8-GPU strategy at global batch 32, and, because a `dte`
+# block is present, webtrainer-estimator (ICICLE) on the same step; the two are reconciled and the step time and step
+# count derived from the result. Relative paths are read from this directory. models/llemma-7b-shape.json is a Calculon
+# application file at the width and depth of the Llemma-7B column of arXiv:2509.22832 Table IV (32 blocks, hidden 4096,
+# 32 heads, seq 4096, 4d MLP as webtrainer-estimator models it): a shape for the example, not any real checkpoint.
+name: perf-llemma-shape
+description: 1.6e9 tokens on 8 H100, priced by the performance models
+budget_usd: 2000
+quality: {metric: loss, direction: lower, tolerance: 0.0}
+arms:
+  - name: gradient-8xh100
+    kind: gradient
+    provider: ssh
+    host: root@GPU_HOST
+    cloud: verda
+    hardware: {profile: cuda, gpu: H100, count: 8}
+    seeds: [0]
+    training:
+      tokens: 1.6e9
+      perf:
+        model: models/llemma-7b-shape.json
+        system: h100_sxm
+        strategy: auto
+        global_batch: 32
+        dtype: bfloat16
+        dte: {arch: llemma-7b, pp: 1, mp: 1, dp: 8, micro_batch: 1, micro_batches: 4, gpu: h100-sxm, fabric: nvlink-ib}
+    command: ["${TRAIN_BIN}", --seed, "{seed}"]

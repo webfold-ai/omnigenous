@@ -1,0 +1,16 @@
+# The one row this example needs, copied from ../../prices/fetched-2026-10-24.yaml (verda H100 on-demand, read from
+# https://verda.com/pricing on 2026-10-24, confidence medium). Dated, so `plan` refuses it after 60 days unless
+# --max-price-age-days is raised: the example is a plan, never a run.
+providers:
+  - name: verda
+    substrate: rental
+    sku: H100
+    gpu: H100
+    rate_id: verda/2026-10-24/H100
+    source: https://verda.com/pricing
+    as_of: 2026-10-24
+    confidence: medium
+    per_hour: 4.515
+    spot_per_hour: 2.258
+    startup_s: 0
+    notes: ["SYNTHETIC: startup 0 s and the billing increment are not on the page"]

@@ -340,6 +340,65 @@ pub fn parse_metrics(stdout: &str) -> Vec<(String, f64)> {
     found
 }
 
+/// The prefix of the energy line an arm (or `energy-bracket`) prints next to `PTYK_METRICS`. The same string as
+/// `energy_meter::record::ENERGY_LINE_PREFIX`; a test checks the two agree.
+pub const ENERGY_PREFIX: &str = "PTYK_ENERGY ";
+
+/// What a `PTYK_ENERGY {json}` line said, validated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParsedEnergy {
+    pub record: EnergyRecord,
+    /// `exclusive_device` or `shared_unattributed` (a shared device's energy is the device's, not the job's), as printed.
+    pub attribution: Option<String>,
+    /// Why this reading is weaker than a clean meter reading, in words. Empty for a clean one.
+    pub caveats: Vec<String>,
+}
+
+/// The method labels a meter can honestly print (`energy_meter::device::Method`, `docs/research/zeus.md` 6.3), plus
+/// `model` (a value no meter produced) and `none`. Combinations are `+`-joined. Anything else is refused, so an arm
+/// cannot make a reading "measured" by inventing a method name.
+const METHODS: [&str; 7] = ["nvml_total_energy", "nvml_power_integral", "amdsmi_energy", "rapl_energy_uj", "ipmi_dcmi", "model", "none"];
+
+/// The last `PTYK_ENERGY {json}` line of an arm's stdout as an [`EnergyRecord`], or `Ok(None)` when there is none.
+///
+/// Honesty rules: `method` and `coverage` are carried exactly as printed and never upgraded; a `model` or `none` record
+/// is kept (so the report can say the arm printed one) but [`EnergyRecord::is_measured`] is false for it, so no pricing,
+/// usage event or calibration counts it as measured; a measured method with an empty `coverage`, a negative or
+/// non-finite joule figure, or an unknown method is an error, not a reading. A shared-device attribution is a caveat.
+pub fn parse_energy(stdout: &str) -> Res<Option<ParsedEnergy>> {
+    let Some(rest) = stdout.lines().rev().find_map(|l| l.strip_prefix(ENERGY_PREFIX)) else { return Ok(None) };
+    let t = parse_json(rest).map_err(|e| format!("PTYK_ENERGY line is not JSON: {e}"))?;
+    let method = t.get("method").and_then(|v| v.as_str()).ok_or("PTYK_ENERGY: missing string 'method'")?;
+    if method.is_empty() || !method.split('+').all(|m| METHODS.contains(&m)) {
+        return Err(format!("PTYK_ENERGY: method '{method}' is not a known meter ({METHODS:?}, joined with '+')"));
+    }
+    let coverage: Vec<String> = t
+        .get("coverage")
+        .and_then(|v| v.as_arr())
+        .ok_or("PTYK_ENERGY: missing list 'coverage'")?
+        .iter()
+        .map(|x| x.as_str().map(str::to_string).ok_or("PTYK_ENERGY: coverage items must be strings"))
+        .collect::<Result<_, _>>()?;
+    let wall_s = t.get("window").and_then(|w| w.get("wall_s")).and_then(|v| v.as_f64()).ok_or("PTYK_ENERGY: missing window.wall_s")?;
+    let joules = t.get("total_joules").and_then(|v| v.as_f64()).ok_or("PTYK_ENERGY: missing total_joules")?;
+    let record = EnergyRecord::new(method, coverage, wall_s, joules).map_err(|e| format!("PTYK_ENERGY: {e}"))?;
+    let mut caveats = Vec::new();
+    if record.is_measured() && record.coverage.is_empty() {
+        return Err("PTYK_ENERGY: a measured reading must say what it covered (coverage is empty)".into());
+    }
+    if !record.is_measured() {
+        caveats.push(format!("method '{method}' is not a meter reading: it does not count as measured energy"));
+    }
+    let attribution = t.get("attribution").and_then(|v| v.as_str()).map(str::to_string);
+    if attribution.as_deref() == Some("shared_unattributed") {
+        caveats.push("a measured device is shared: the figure is the device's energy, not this job's alone".into());
+    }
+    if let Some(notes) = t.get("notes").and_then(|v| v.as_arr()) {
+        caveats.extend(notes.iter().filter_map(|n| n.as_str()).map(|n| format!("meter note: {n}")));
+    }
+    Ok(Some(ParsedEnergy { record, attribution, caveats }))
+}
+
 pub fn write_record(dir: &Path, rec: &RunRecord, log: &str) -> Res<PathBuf> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let stem = format!("{}.seed{}.{}", rec.arm, rec.seed, &rec.id[..12]);

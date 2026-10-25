@@ -24,6 +24,8 @@
 //! `candidates`: other places the same job could run, priced side by side in `plan` (never run). The budget is
 //! `budget_usd: 15` or `budget: {amount: 15, asset: AUD/6}`; money is read as exact decimal text into minor units.
 
+use crate::perf::parse::{parse_perf, parse_tokens};
+pub use crate::perf::PerfSpec;
 use crate::term::{only, parse_yaml_text, TermExt, T};
 use crate::Res;
 use compute_catalog::{SpotAssumption, Substrate};
@@ -131,6 +133,9 @@ pub struct Arm {
     pub seeds: Vec<i64>,
     pub est_seconds: Option<f64>,
     pub training: Option<Training>,
+    /// `training: {tokens, perf: {...}}`: the step time and step count come from the performance models at `plan` time.
+    /// Exclusive with `training` above and with `est_seconds`.
+    pub perf: Option<PerfSpec>,
     pub timeout_s: u64,
     pub startup_s: Option<f64>,
     /// Which cost model prices the arm. `None` = whatever the price book holds for (cloud, hardware).
@@ -166,7 +171,7 @@ impl Job {
     }
 }
 
-fn need<'a>(t: &'a T, key: &str, where_: &str) -> Res<&'a T> {
+pub(crate) fn need<'a>(t: &'a T, key: &str, where_: &str) -> Res<&'a T> {
     t.get(key).ok_or_else(|| format!("{where_}: missing required key '{key}'"))
 }
 
@@ -174,7 +179,7 @@ fn num(t: &T, where_: &str) -> Res<f64> {
     t.as_f64().ok_or_else(|| format!("{where_}: expected a number"))
 }
 
-fn pos(t: &T, where_: &str) -> Res<f64> {
+pub(crate) fn pos(t: &T, where_: &str) -> Res<f64> {
     let v = num(t, where_)?;
     if v > 0.0 {
         Ok(v)
@@ -192,7 +197,7 @@ fn nonneg(t: &T, where_: &str) -> Res<f64> {
     }
 }
 
-fn text(t: &T, where_: &str) -> Res<String> {
+pub(crate) fn text(t: &T, where_: &str) -> Res<String> {
     t.as_str().map(str::to_string).ok_or_else(|| format!("{where_}: expected a string"))
 }
 
@@ -236,6 +241,23 @@ fn training(t: &T, where_: &str) -> Res<Option<Training>> {
             }))
         }
     }
+}
+
+/// An arm's `training` block: the hand-typed `{total_steps, sec_per_step}`, or `{tokens, perf: {...}}`. Never both, and
+/// a `perf` block's outputs (`total_steps`, `sec_per_step`) cannot also be typed.
+fn arm_training(t: &T, where_: &str) -> Res<(Option<Training>, Option<PerfSpec>)> {
+    let Some(tr) = t.get("training") else { return Ok((None, None)) };
+    let w = format!("{where_}.training");
+    if tr.get("perf").is_none() && tr.get("tokens").is_none() {
+        return Ok((training(t, where_)?, None));
+    }
+    only(tr, &["tokens", "perf", "total_steps", "sec_per_step"], &w)?;
+    if tr.get("total_steps").is_some() || tr.get("sec_per_step").is_some() {
+        return Err(format!("{w}: 'perf' derives total_steps and sec_per_step; do not type them as well"));
+    }
+    let tokens = parse_tokens(need(tr, "tokens", &w)?, &format!("{w}.tokens"))?;
+    let perf = parse_perf(need(tr, "perf", &w)?, tokens, &format!("{w}.perf"))?;
+    Ok((None, Some(perf)))
 }
 
 fn substrate_of(t: &T, where_: &str) -> Res<Option<Substrate>> {
@@ -339,10 +361,13 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             .map(|x| x.as_i64().ok_or_else(|| format!("{where_}.seeds: expected integers")))
             .collect::<Res<_>>()?,
     };
-    let training = training(t, where_)?;
+    let (training, perf) = arm_training(t, where_)?;
     let est_seconds = t.get("est_seconds").map(|e| pos(e, &format!("{where_}.est_seconds"))).transpose()?;
-    if est_seconds.is_none() && training.is_none() {
+    if est_seconds.is_none() && training.is_none() && perf.is_none() {
         return Err(format!("{where_}: give 'est_seconds' or a 'training' block so the run can be priced first"));
+    }
+    if est_seconds.is_some() && perf.is_some() {
+        return Err(format!("{where_}: 'est_seconds' and 'training.perf' both give the duration; keep one"));
     }
     let timeout_s = match t.get("timeout_s") {
         Some(x) => pos(x, &format!("{where_}.timeout_s"))? as u64,
@@ -373,6 +398,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         seeds,
         est_seconds,
         training,
+        perf,
         timeout_s,
         startup_s,
         substrate: substrate_of(t, where_)?,
@@ -446,7 +472,13 @@ pub fn parse_job(src: &str) -> Res<Job> {
 
 pub fn load_job(path: &str) -> Res<Job> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    parse_job(&src).map_err(|e| format!("{path}: {e}"))
+    let mut job = parse_job(&src).map_err(|e| format!("{path}: {e}"))?;
+    // Relative model, system, strategy and calibration paths in a `perf` block are read from the job file's directory.
+    let dir = std::path::Path::new(path).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    for p in job.arms.iter_mut().filter_map(|a| a.perf.as_mut()) {
+        p.base_dir = dir.clone();
+    }
+    Ok(job)
 }
 
 #[cfg(test)]
