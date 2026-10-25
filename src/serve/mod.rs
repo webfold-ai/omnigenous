@@ -19,6 +19,8 @@
 // Dense ported host machinery (safetensors reader, the f64 reference forward); its many pub fields
 // are self-describing — exempt from the crate's missing_docs lint, as hashtrinity does for `runtime`.
 /// The GGUF reader + the PQ2_0 ternary dequantizer (the fork-only ggml type 142).
+/// Serving a fold-trained byte count model (`countlm.seed`) through the OpenAI-shaped routes.
+pub mod countlm_serve;
 pub mod gguf;
 /// ggml's i-quant codebooks, GENERATED from `ggml-common.h` by `scripts/gen-ggml-tables.py`.
 pub mod gguf_tables;
@@ -39,6 +41,7 @@ pub mod server;
 /// callers: `bedrock::serve::tokenizer::…` / `bedrock::serve::Tokenizer` still resolve.
 pub use modelfold::tokenizer;
 
+pub use countlm_serve::{serve_countlm, Backend, CountLmModel};
 pub use merge::{fold_merge, MergeReport, Stage};
 pub use model::*;
 pub use poskey::{PosKey, Track};

@@ -10,4 +10,11 @@ modelfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/modelfold.git", 
 rayon = "1.12"
 libc = "0.2"
 
+[features]
+default = []
+# The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve).
+# Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
+gpu = ["modelfold/gpu"]
+
 [workspace]
+exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing", "crates/pgn-kv-score", "crates/pgn-mocker"]

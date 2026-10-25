@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Hard fork of dynamo-tokens (ai-dynamo/dynamo, lib/tokens). See ../UPSTREAM.md for the commit and the changes.
+# Standalone crate with its own workspace, so it builds and tests without peregrine-ng's private git dependencies.
+[workspace]
+
+[package]
+name = "pgn-tokens"
+description = "Token management tools: block hashing and the positional lineage hash (fork of dynamo-tokens)"
+version = "0.1.0"
+edition = "2024"
+authors = ["NVIDIA Inc. <sw-dl-dynamo@nvidia.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/ai-dynamo/dynamo.git"
+
+[dependencies]
+dashmap = { version = "6.1" }
+derive-getters = { version = "0.5" }
+rustc-hash = "2"
+serde = { version = "1", features = ["derive", "rc"] }
+thiserror = { version = "2.0.17" }
+uuid = { version = "1.18.1", features = ["v4", "serde"] }
+xxhash-rust = { version = "0.8", features = ["xxh3", "const_xxh3"] }
+bs58 = "0.5"
+
+bytemuck = "1.22"
+
+[dev-dependencies]
+itertools = "0.14"
+rmp-serde = { version = "1" }
+serde_json = { version = "1" }

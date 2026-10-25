@@ -325,6 +325,11 @@ impl CountLM {
         }
         let order = payload[7] as usize;
         let n = u64::from_le_bytes(payload[8..16].try_into().unwrap()) as usize;
+        // A truncated or hostile seed must be an `Err`, not an out-of-bounds panic (the server
+        // loads these from disk): the entry table is exactly `n` 19-byte records.
+        if n.checked_mul(19).and_then(|b| b.checked_add(16)) != Some(payload.len()) {
+            return Err(err("entry table does not match the declared entry count"));
+        }
         let mut lm = CountLM::with_capacity(order, n);
         let mut off = 16;
         for _ in 0..n {

@@ -1,36 +1,82 @@
 # peregrine-ng
 
-peregrine-ng extracted from fold monorepo. Ptyktos primitives underneath.
+peregrine-ng is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serve`). It is the
+inference/serving engine extracted from bedrock. It is not published (`publish = false`).
 
-## What it is
+## What is here
 
-peregrine-ng is part of the Ptyktos substrate — a Rust-native stack extracted from
-the Ptyktos fold monorepo and now published as a stand-alone crate.
+- `src/serve`: generation and an OpenAI-compatible HTTP server. `src/serve/server.rs` serves
+  `GET /health`, `GET /v1/models`, `POST /v1/completions` and `POST /v1/chat/completions`.
+- Model loaders: safetensors (`src/serve/model/loaders.rs`, `src/serve/model/shards.rs`) and
+  GGUF (`src/serve/gguf.rs`).
+- `src/countlm.rs`: the byte-level count model.
+- Vulkan/SPIR-V GPU decode path (`src/serve/gpu.rs`), behind the `gpu` Cargo feature. The feature
+  forwards to modelfold's `gpu` feature. It is off by default.
+- There is no `src/bin`. The crate builds only as a library.
 
-## Build
+## Serving a fold-trained count model
+
+A `CountLM` (the byte-level Kneser-Ney count model, `src/countlm.rs`) is served by its own backend,
+`serve::CountLmModel`, not by `Engine`. A model directory holds `countlm.seed` (what `CountLM::save`
+writes; modelfold-written seeds load unchanged) and an optional `config.json` (`{"name": "...", "order": N}`;
+`order` must match the seed). The tokenizer is the 256 bytes, so there is no `tokenizer.json`.
+`Backend::open(dir, ...)` picks the count model when `countlm.seed` is present and `Engine::load`
+otherwise; `Engine::load` itself refuses a count-model directory by name.
 
 ```sh
-cargo build --release
+cargo run --release --example countlm_serve -- train corpus.txt ./tiny 8
+cargo run --release --example countlm_serve -- serve ./tiny 127.0.0.1:8080
+
+curl -s localhost:8080/v1/models
+curl -s localhost:8080/v1/completions -d '{"prompt":"the quick ","max_tokens":64,"temperature":0.8,"top_p":0.95,"seed":7}'
+curl -sN localhost:8080/v1/completions -d '{"prompt":"the quick ","max_tokens":64,"stream":true,"seed":7}'
+curl -s localhost:8080/v1/countlm/score -d '{"text":"held-out text to score"}'   # bits per byte
+curl -s localhost:8080/v1/chat/completions -d '{}'                                # 400: no chat template
 ```
 
-## Surfaces
+`max_tokens` and `usage` count bytes; the same `seed` replays the same bytes (sampling is
+`temperature`, then `top_p`, then a SplitMix64 draw; `temperature: 0` is greedy). `/v1/countlm/score`
+returns exactly `Reader::bits_per_byte` of the text (the first byte has no context and is not scored).
+`n != 1`, `stop`, `echo` and `logprobs` are rejected with a 400 rather than ignored. The count server is
+a separate listener (`serve_countlm`); it does not share a port with the neural `serve`.
 
-| Surface | Where |
-|---|---|
-| Crate root | `src/lib.rs` |
-| Binary (if any) | `src/bin/<bin>` |
+## Features
 
-## Integration
-
-Pin via Cargo:
+Declared in `Cargo.toml`:
 
 ```toml
-[dependencies]
-peregrine-ng = { path = "../peregrine-ng" }
+[features]
+default = []
+gpu = ["modelfold/gpu"]
 ```
 
-Ptyktos substrate: crates.io: `peregrine-ng`
+Enable the GPU path with `cargo build --release --features gpu`.
+
+## Dependencies
+
+Dependencies are git dependencies on a GitLab host, not crates.io. From `Cargo.toml`:
+
+```toml
+hashtrinity = { git = "https://gitlab.tas.twn.network/twn/ptyktos/hashtrinity.git", branch = "main", ... }
+modelfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/modelfold.git", branch = "main" }
+```
+
+A build needs network access to that host. I have not built the crate off-network, so this
+README makes no claim about the exact failure.
+
+## Vendored crates (Dynamo fork)
+
+`crates/pgn-tokens` and `crates/pgn-kv-hashing` are hard forks of NVIDIA Dynamo's `dynamo-tokens`
+and `dynamo-kv-hashing`, under Apache-2.0 (`crates/LICENSE.dynamo`). Provenance and the list of
+changes are in `crates/UPSTREAM.md`. Planned work and what is proved are in `crates/ROADMAP.md`.
+They are excluded from the workspace:
+
+```toml
+[workspace]
+exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing"]
+```
 
 ## License
 
-SPDX: `MIT`. Ptyktos substrate (fold-extracted).
+No license file or `license` field is present in this repository. The vendored crates carry
+their upstream Apache-2.0 notice.
