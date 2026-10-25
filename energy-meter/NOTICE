@@ -1,0 +1,19 @@
+energy-meter
+Copyright (c) the webtrainer authors.
+
+This crate contains a Rust port, modified, of parts of the following Apache-2.0 work.
+
+Zeus / zeusd
+  Source:    https://github.com/ml-energy/zeus (zeusd/ directory, and zeus/ Python modules for behaviour)
+  Licence:   Apache License 2.0
+  Copyright: the Zeus authors (ml-energy)
+  Paper:     Jie You, Jae-Won Chung, Mosharaf Chowdhury. "Zeus: Understanding and Optimizing GPU Energy Consumption of
+             DNN Training". USENIX NSDI 2023.
+
+  Ported, modified (std only, no tokio, no nvml-wrapper, no libloading, no serde):
+    zeusd/src/devices/cpu/rapl.rs            RAPL read path, wraparound compensation, container path, tests
+    zeusd/src/devices/gpu/nvml.rs            NVML calls (re-expressed as dlopen of libnvidia-ml.so.1), instant power field
+    zeusd/src/devices/gpu/amdsmi/{ffi,mod}.rs AMD SMI ABI 24/25/26 structs, library probing, version floors,
+                                             call serialisation rule, energy-counter validation
+    zeus/monitor/power.py                    counter update-period inference
+  Changes are marked "Rust port, modified" in the file headers.

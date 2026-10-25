@@ -1,0 +1,31 @@
+# Standalone crate with its own empty workspace, like cost-estimate: it needs neither the root workspace's lock
+# nor solana, libtorch or iroh. std plus cost-estimate (which carries hashtrinity) only.
+# Licence: our own code is MIT OR Apache-2.0; the lifted/ported logic from ICICLE-ai/distributed_training_estimator_of_LLM
+# is MIT (see NOTICE), which is compatible with that dual licence as long as NOTICE ships with the crate.
+[workspace]
+
+[package]
+name = "webtrainer-estimator"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+description = "Rust port of the ICICLE distributed-training time estimator (operator regressors, collective model, 3D-parallel timeline) plus memory model, calibration loop and reconciliation, returning cost_estimate::Estimate"
+include = ["src/**", "tests/**", "NOTICE", "Cargo.toml"]
+
+[lib]
+name = "webtrainer_estimator"
+path = "src/lib.rs"
+
+[[bin]]
+name = "webtrainer-estimator"
+path = "src/bin/webtrainer-estimator.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }
+
+# The tree learners train on thousands of rows inside tests; unoptimised builds make that needlessly slow.
+[profile.test]
+opt-level = 2
+[profile.dev]
+opt-level = 1

@@ -1,0 +1,23 @@
+placement
+Copyright the webtrainer authors. Licensed under the Apache License, Version 2.0.
+
+This crate is a Rust port, modified, of ideas, algorithms and constants from SkyPilot
+(https://github.com/skypilot-org/skypilot), licensed under the Apache License, Version 2.0, read at commit
+f73b735cb1c062f2d95531d9327803362a5ca084 (2026-10-23). The upstream repository carries no NOTICE file and no per-file
+copyright headers; its LICENSE is the unmodified Apache-2.0 text.
+
+What was taken, and from where (no Python source is copied; the code is a reimplementation, the constants are facts):
+  sky/optimizer.py            chain DP recurrence, the cost/time model of the ILP, egress edges, 1 hour default runtime
+  sky/clouds/aws.py:702       AWS egress tier constants (kept with an upstream quirk, see src/egress.rs)
+  sky/clouds/gcp.py:409       GCP egress tier constants
+  sky/jobs/recovery_strategy.py  FAILOVER and EAGER_NEXT_REGION semantics, RETRY_INIT_GAP_SECONDS = 60, _MAX_RETRY_CNT = 240
+  sky/jobs/controller.py, state.py, utils.py, README.md   managed-job status diagram, preemption detection, transient window
+  sky/utils/common_utils.py   Backoff (initial, 1.6 multiplier, 5x cap, 0.4 jitter)
+  sky/skylet/autostop_lib.py, events.py, constants.py   autostop wait_for modes, 60 s timer interval, time units
+  sky/utils/schemas.py        task and resources field names
+
+Changes: ported to Rust; the ILP is replaced by an exact branch and bound; prices come from compute-catalog rather than
+from SkyPilot's hosted catalog; money is integer micro-USD; clocks, randomness and I/O are arguments, not ambient.
+
+NOT used: SkyPilot's separate price catalog (skypilot-catalog), which has no licence file. It is not read, copied or
+bundled; the seed prices come from compute-catalog.

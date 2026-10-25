@@ -1,0 +1,16 @@
+refresh:
+  provider: verda
+  method: api
+  source: https://example.test/instance-types
+  as_of: 2026-10-24
+providers:
+  - name: verda
+    substrate: rental
+    sku: H100
+    gpu: H100
+    rate_id: verda/2026-10-24/H100
+    source: https://example.test/instance-types
+    as_of: 2026-10-24
+    confidence: high
+    per_hour: 5.2
+    spot_per_hour: 2.6

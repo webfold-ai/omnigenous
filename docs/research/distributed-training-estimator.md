@@ -277,3 +277,9 @@ A cell that fails stays at the old rule (`max(p90, 1.5 x p50)`); a cell that pas
 9. **Dependence on facts I did not verify:** `deploy-api` ability model, `lore-runner` job API, `metering-ingest` to RunRecord mapping, saga `ProviderKind` extension timing (README says a worker rejects the envelope today), margin `spend_rule` compile fix. `modelfold` `boost`/`ridgefold`/`guardfold` API shapes were seen only by directory listing and headers, not exercised.
 10. **Formulas marked [from knowledge]** (ZeRO byte counts, Korthikanti activation memory, Narayanan FLOPs, FSDP comm volume, GPU datasheet numbers) must each be re-checked against the primary source and encoded with a test before use; none was re-read in this task.
 11. **Execution hygiene.** Nothing from upstream was executed or imported. The shallow clone and the extracted paper text were deleted after reading.
+
+## 6. Implementation notes (crate `webtrainer-estimator`, added after building it)
+
+- Correction to 2.3: upstream's ring-step features (`layer_input_to_predictor_input.allreduce_*`) are never used. `rebuild_nccl_model` trains on the raw `shape` column (and `nodes`, `GPUsPerNode` for pooled files). The ring structure lives only in our analytic prior.
+- Re-verified from the paper text (arXiv PDF): Table IV presets, Eq. 3-7, Table VIII (Llemma-7B 4-2-2 Perlmutter minimum 9.57 s). ZeRO Table 1 (7.5B/128B/1T rows) and Korthikanti Eq. 1/2/4/5 were read from the arXiv PDFs and are now test vectors, so the "[from knowledge]" flags in 3 #10 are discharged for those formulas; FSDP comm volume and GPU datasheet numbers are still unverified.
+- Measured: with the shipped A100 sample files, our re-implemented learners give 9.409 s for Llemma-7B 4-2-2 versus upstream's 9.465 s (-0.6%) and the paper's measured minimum 9.57 s (-1.7%); this is one configuration, in-distribution.
