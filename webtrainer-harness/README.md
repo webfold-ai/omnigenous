@@ -88,8 +88,8 @@ date, each with its URL. `jobs/prices.example.yaml` holds placeholders marked `u
 
 ## Providers
 
-`ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda instances, a Slurm login node.
-`local` runs on this machine. Both work as before.
+`ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda instances, a Slurm login node. `slurm` submits to that login node with sbatch; `k8s` applies a Job with kubectl on a host that has it
+(DOKS, a bare cluster, a KAI-Scheduler cluster; docs/PROVIDERS.md). `local` runs on this machine. `local` and `ssh` work as before.
 
 **How ssh runs.** The `ssh` provider does not spawn the `ssh` binary. `src/transport.rs` defines the `Transport` trait (`exec(target, command, env, timeout)`)
 and `RusshTransport`, an in-process client on [russh](https://crates.io/crates/russh) (pure Rust, driven by a current-thread tokio runtime). Each run is one

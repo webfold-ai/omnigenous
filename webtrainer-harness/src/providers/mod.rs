@@ -1,11 +1,12 @@
-//! Live provider clients that need no SDK: [`slurm`] (sbatch, squeue and sacct over a [`crate::transport::Transport`]) and
-//! [`primeintellect`] (a pod over the Prime Intellect REST API, then the arm over the same transport). What each one verified
+//! Live provider clients that need no SDK: [`slurm`] (sbatch, squeue and sacct over a [`crate::transport::Transport`]), [`k8s`] (a batch/v1 Job through
+//! kubectl over the same transport) and [`primeintellect`] (a pod over the Prime Intellect REST API, then the arm over the same transport). What each one verified
 //! against its source and what it inferred is in docs/PROVIDERS.md. Modal has no client here, and the reason is in that file.
 //!
 //! HTTPS goes through the `curl` binary, spawned with an argv (never a shell string). Secrets (the API key) are passed to curl
 //! on stdin as a config file, so they never appear in the process list or in an argv a log could capture. The seam is
 //! [`HttpClient`]; tests use a scripted fake.
 
+pub mod k8s;
 pub mod primeintellect;
 pub mod slurm;
 

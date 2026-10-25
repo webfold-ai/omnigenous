@@ -71,10 +71,12 @@ impl Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
     Local,
-    /// Any machine reachable over ssh: a RunPod pod, a DigitalOcean droplet, a Verda instance, a Slurm login node.
+    /// Any machine reachable over ssh: a RunPod pod, a DigitalOcean droplet, a Verda instance, a Slurm login node, a kubectl host.
     Ssh,
     /// A Slurm cluster reached through its login node over ssh: sbatch, squeue, sacct (providers::slurm).
     Slurm,
+    /// A Kubernetes cluster reached through a host that has kubectl configured, over ssh: a batch/v1 Job (providers::k8s).
+    K8s,
     /// A Prime Intellect pod created over their REST API and run over ssh, always terminated (providers::primeintellect).
     PrimeIntellect,
     /// Named so a spec can say it, but there is no runner: Modal has no Rust SDK (docs: README).
@@ -87,6 +89,7 @@ impl Provider {
             Provider::Local => "local",
             Provider::Ssh => "ssh",
             Provider::Slurm => "slurm",
+            Provider::K8s => "k8s",
             Provider::PrimeIntellect => "primeintellect",
             Provider::Modal => "modal",
         }
@@ -155,6 +158,43 @@ pub struct SlurmOpts {
     pub poll_s: Option<f64>,
 }
 
+/// One entry of `k8s.tolerations`: the fields of a Kubernetes toleration, all optional here, checked when the Job is rendered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct K8sToleration {
+    pub key: Option<String>,
+    /// `Exists` or `Equal` (the cluster's default is Equal).
+    pub operator: Option<String>,
+    pub value: Option<String>,
+    pub effect: Option<String>,
+}
+
+/// The `k8s:` block of a k8s arm. Only `image` is required; `cpu` and `memory` default from `hardware`, the cluster-side deadline from
+/// `timeout_s`. `gpus` is 0 unless given. Values are checked when the Job is rendered (providers::k8s).
+#[derive(Clone, Debug, PartialEq)]
+pub struct K8sOpts {
+    /// Default `default`.
+    pub namespace: Option<String>,
+    pub image: String,
+    /// `nvidia` (resource `nvidia.com/gpu`, the default) or `amd` (`amd.com/gpu`).
+    pub gpu_vendor: Option<String>,
+    pub gpus: Option<u32>,
+    pub cpu: Option<String>,
+    pub memory: Option<String>,
+    pub node_selector: Vec<(String, String)>,
+    pub tolerations: Vec<K8sToleration>,
+    /// `default`, `kai`, or a scheduler's own name (`spec.schedulerName`).
+    pub scheduler: Option<String>,
+    /// The KAI queue (`kai.scheduler/queue` label); required with `scheduler: kai`.
+    pub queue: Option<String>,
+    pub priority_class: Option<String>,
+    pub preemptible: Option<bool>,
+    /// Recorded in an annotation only: KAI's min-guaranteed-runtime is not enforced from here.
+    pub min_runtime_s: Option<u64>,
+    pub backoff_limit: Option<u32>,
+    pub ttl_after_finished: Option<u64>,
+    pub poll_s: Option<f64>,
+}
+
 /// The `primeintellect:` block of a primeintellect arm. The API key is never in the spec: `api_key_env` names the variable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrimeOpts {
@@ -178,10 +218,12 @@ pub struct Arm {
     pub kind: Kind,
     pub provider: Provider,
     pub host: Option<String>,
-    /// `Some` when the provider is ssh or slurm (the login node).
+    /// `Some` when the provider is ssh, slurm or k8s (the login node, or the host with kubectl).
     pub ssh: Option<SshOpts>,
     /// `Some` exactly when the provider is slurm.
     pub slurm: Option<SlurmOpts>,
+    /// `Some` exactly when the provider is k8s.
+    pub k8s: Option<K8sOpts>,
     /// `Some` exactly when the provider is primeintellect.
     pub prime: Option<PrimeOpts>,
     /// Who bills the run: the key into the price book ("local", "modal", "verda", "runpod", ...).
@@ -455,6 +497,127 @@ fn slurm_opts(t: &T, where_: &str) -> Res<SlurmOpts> {
     })
 }
 
+/// A scalar the spec may write as a string or a bare number (`cpu: 4`, `value: 8`), as its text.
+fn scalar_text(t: &T, where_: &str) -> Res<String> {
+    let v = t.as_str().or_else(|| t.as_num_text()).ok_or_else(|| format!("{where_}: expected a string or a number"))?;
+    if v.is_empty() {
+        return Err(format!("{where_}: must not be empty"));
+    }
+    Ok(v.to_string())
+}
+
+fn whole(t: &T, where_: &str) -> Res<u64> {
+    let v = pos(t, where_)?;
+    if v.fract() != 0.0 {
+        return Err(format!("{where_}: expected a whole number"));
+    }
+    Ok(v as u64)
+}
+
+fn k8s_opts(t: &T, where_: &str) -> Res<K8sOpts> {
+    only(
+        t,
+        &[
+            "namespace",
+            "image",
+            "gpu_vendor",
+            "gpus",
+            "cpu",
+            "memory",
+            "node_selector",
+            "tolerations",
+            "scheduler",
+            "queue",
+            "priority_class",
+            "preemptible",
+            "min_runtime_s",
+            "backoff_limit",
+            "ttl_after_finished",
+            "poll_s",
+        ],
+        where_,
+    )?;
+    let opt = |k: &str| t.get(k).map(|v| ident(v, &format!("{where_}.{k}"))).transpose();
+    let scalar = |k: &str| t.get(k).map(|v| scalar_text(v, &format!("{where_}.{k}"))).transpose();
+    let gpu_vendor = opt("gpu_vendor")?;
+    if let Some(v) = &gpu_vendor {
+        if !["nvidia", "amd"].contains(&v.as_str()) {
+            return Err(format!("{where_}.gpu_vendor: {v:?} is not one of nvidia, amd"));
+        }
+    }
+    let mut node_selector: Vec<(String, String)> = vec![];
+    if let Some(n) = t.get("node_selector") {
+        let w = format!("{where_}.node_selector");
+        for (k, v) in n.as_fields().ok_or_else(|| format!("{w}: expected a mapping of label to value"))? {
+            if node_selector.iter().any(|(p, _)| p == k) {
+                return Err(format!("{w}: duplicate key '{k}'"));
+            }
+            // An empty value is a legal label value, so it is not refused here as `scalar_text` would.
+            let val = match v.as_str() {
+                Some(x) => x.to_string(),
+                None => scalar_text(v, &format!("{w}.{k}"))?,
+            };
+            node_selector.push((k.clone(), val));
+        }
+    }
+    let mut tolerations = vec![];
+    if let Some(l) = t.get("tolerations") {
+        let w = format!("{where_}.tolerations");
+        for (n, e) in l.as_arr().filter(|a| !a.is_empty()).ok_or_else(|| format!("{w}: expected a non-empty list"))?.iter().enumerate() {
+            let w = format!("{w}[{n}]");
+            only(e, &["key", "operator", "value", "effect"], &w)?;
+            let f = |k: &str| e.get(k).map(|v| scalar_text(v, &format!("{w}.{k}"))).transpose();
+            tolerations.push(K8sToleration { key: f("key")?, operator: f("operator")?, value: f("value")?, effect: f("effect")? });
+        }
+    }
+    Ok(K8sOpts {
+        namespace: opt("namespace")?,
+        image: ident(need(t, "image", where_)?, &format!("{where_}.image"))?,
+        gpu_vendor,
+        gpus: t
+            .get("gpus")
+            .map(|v| {
+                nonneg(v, &format!("{where_}.gpus")).and_then(|x| {
+                    if x.fract() == 0.0 {
+                        Ok(x as u32)
+                    } else {
+                        Err(format!("{where_}.gpus: expected a whole number"))
+                    }
+                })
+            })
+            .transpose()?,
+        cpu: scalar("cpu")?,
+        memory: scalar("memory")?,
+        node_selector,
+        tolerations,
+        scheduler: opt("scheduler")?,
+        queue: opt("queue")?,
+        priority_class: opt("priority_class")?,
+        preemptible: t
+            .get("preemptible")
+            .map(|v| v.as_bool().ok_or_else(|| format!("{where_}.preemptible: expected true or false")))
+            .transpose()?,
+        min_runtime_s: t.get("min_runtime_s").map(|v| whole(v, &format!("{where_}.min_runtime_s"))).transpose()?,
+        backoff_limit: t
+            .get("backoff_limit")
+            .map(|v| {
+                nonneg(v, &format!("{where_}.backoff_limit")).and_then(|x| {
+                    if x.fract() == 0.0 {
+                        Ok(x as u32)
+                    } else {
+                        Err(format!("{where_}.backoff_limit: expected a whole number"))
+                    }
+                })
+            })
+            .transpose()?,
+        ttl_after_finished: t
+            .get("ttl_after_finished")
+            .map(|v| nonneg(v, &format!("{where_}.ttl_after_finished")).map(|x| x as u64))
+            .transpose()?,
+        poll_s: t.get("poll_s").map(|v| pos(v, &format!("{where_}.poll_s"))).transpose()?,
+    })
+}
+
 fn prime_opts(t: &T, where_: &str) -> Res<PrimeOpts> {
     only(
         t,
@@ -506,6 +669,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             "warpgate_target",
             "insecure_accept_any_host_key",
             "slurm",
+            "k8s",
             "primeintellect",
             "cloud",
             "hardware",
@@ -534,21 +698,22 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         Some(Some("ssh")) => Provider::Ssh,
         Some(Some("modal")) => Provider::Modal,
         Some(Some("slurm")) => Provider::Slurm,
+        Some(Some("k8s")) => Provider::K8s,
         Some(Some("primeintellect")) => Provider::PrimeIntellect,
-        Some(other) => return Err(format!("{where_}.provider: {other:?} is not one of local, ssh, slurm, primeintellect, modal")),
+        Some(other) => return Err(format!("{where_}.provider: {other:?} is not one of local, ssh, slurm, k8s, primeintellect, modal")),
     };
     let host = t.get("host").map(|h| text(h, &format!("{where_}.host"))).transpose()?;
-    let over_ssh = matches!(provider, Provider::Ssh | Provider::Slurm);
+    let over_ssh = matches!(provider, Provider::Ssh | Provider::Slurm | Provider::K8s);
     if over_ssh && host.is_none() {
         return Err(format!("{where_}: provider {} needs a 'host'", provider.name()));
     }
     if !over_ssh && host.is_some() {
-        return Err(format!("{where_}: 'host' only applies to provider ssh or slurm"));
+        return Err(format!("{where_}: 'host' only applies to provider ssh, slurm or k8s"));
     }
     let ssh = if over_ssh { Some(ssh_opts(t, host.as_deref().unwrap_or_default(), where_)?) } else { None };
     for k in ["port", "user", "auth", "host_key_sha256", "warpgate_target", "insecure_accept_any_host_key"] {
         if !over_ssh && t.get(k).is_some() {
-            return Err(format!("{where_}: '{k}' only applies to provider ssh or slurm"));
+            return Err(format!("{where_}: '{k}' only applies to provider ssh, slurm or k8s"));
         }
     }
     let cloud = match t.get("cloud") {
@@ -557,7 +722,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             Provider::Local => "local".to_string(),
             Provider::Modal => "modal".to_string(),
             Provider::PrimeIntellect => "primeintellect".to_string(),
-            Provider::Ssh | Provider::Slurm => {
+            Provider::Ssh | Provider::Slurm | Provider::K8s => {
                 return Err(format!(
                     "{where_}: provider {} needs a 'cloud' (who bills it: runpod, verda, a cluster name ...)",
                     provider.name()
@@ -569,6 +734,12 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         (Provider::Slurm, Some(b)) => Some(slurm_opts(b, &format!("{where_}.slurm"))?),
         (Provider::Slurm, None) => return Err(format!("{where_}: provider slurm needs a 'slurm' block (at least a partition)")),
         (_, Some(_)) => return Err(format!("{where_}: 'slurm' only applies to provider slurm")),
+        (_, None) => None,
+    };
+    let k8s = match (provider, t.get("k8s")) {
+        (Provider::K8s, Some(b)) => Some(k8s_opts(b, &format!("{where_}.k8s"))?),
+        (Provider::K8s, None) => return Err(format!("{where_}: provider k8s needs a 'k8s' block (at least an image)")),
+        (_, Some(_)) => return Err(format!("{where_}: 'k8s' only applies to provider k8s")),
         (_, None) => None,
     };
     let prime = match (provider, t.get("primeintellect")) {
@@ -629,6 +800,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         host,
         ssh,
         slurm,
+        k8s,
         prime,
         cloud,
         hardware: hardware(need(t, "hardware", where_)?, &format!("{where_}.hardware"))?,
@@ -889,7 +1061,7 @@ arms:
         ] {
             assert!(parse_job(&bad).is_err(), "{bad}");
         }
-        assert!(parse_job(&PRIME.replace("provider: primeintellect", "provider: nope")).unwrap_err().contains("slurm, primeintellect"));
+        assert!(parse_job(&PRIME.replace("provider: primeintellect", "provider: nope")).unwrap_err().contains("k8s, primeintellect"));
     }
 
     #[test]
@@ -907,6 +1079,118 @@ arms:
         let p = parse_job(PRIME).unwrap().arms[0].clone();
         let (c, env) = crate::providers::primeintellect::config_for_arm(&p).unwrap();
         assert_eq!((c.gpu_type.as_str(), c.gpu_count, c.disk_gb, env.as_str()), ("H100_80GB", 1, Some(100), "PI_KEY"));
+    }
+
+    const K8S: &str = "name: t\nbudget_usd: 5\nquality: {metric: m, direction: lower}\narms:\n  - name: Fold Arm\n    kind: fold\n    provider: k8s\n    host: me@bastion\n    warpgate_target: k8s-admin\n    cloud: doks\n    host_key_sha256: \"SHA256:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"\n    k8s:\n      namespace: ml\n      image: ghcr.io/acme/fold:1.2\n      gpu_vendor: amd\n      gpus: 2\n      cpu: 8\n      memory: 64Gi\n      node_selector: {gpu.product: mi300x, count: 8}\n      tolerations: [{key: amd.com/gpu, operator: Exists, effect: NoSchedule}]\n      scheduler: kai\n      queue: team-a\n      priority_class: train\n      preemptible: true\n      min_runtime_s: 300\n      backoff_limit: 1\n      ttl_after_finished: 600\n      poll_s: 5\n    hardware: {profile: rocm, gpu: MI300X, count: 2, vcpus: 4, mem_gb: 32}\n    est_seconds: 60\n    timeout_s: 900\n    command: [x]\n";
+
+    #[test]
+    fn k8s_arms_parse_and_stay_strict() {
+        let j = parse_job(K8S).unwrap();
+        let a = &j.arms[0];
+        assert_eq!((a.provider, a.cloud.as_str(), a.provider.name()), (Provider::K8s, "doks", "k8s"));
+        let s = a.ssh.as_ref().unwrap();
+        assert_eq!((s.user.as_deref(), s.warpgate_target.as_deref()), (Some("me"), Some("k8s-admin")));
+        let o = a.k8s.as_ref().unwrap();
+        assert_eq!(
+            (o.namespace.as_deref(), o.image.as_str(), o.gpu_vendor.as_deref(), o.gpus),
+            (Some("ml"), "ghcr.io/acme/fold:1.2", Some("amd"), Some(2))
+        );
+        assert_eq!((o.cpu.as_deref(), o.memory.as_deref()), (Some("8"), Some("64Gi")), "a bare number is read as its text");
+        assert_eq!(o.node_selector, vec![("gpu.product".to_string(), "mi300x".to_string()), ("count".to_string(), "8".to_string())]);
+        assert_eq!(
+            o.tolerations,
+            vec![K8sToleration {
+                key: Some("amd.com/gpu".into()),
+                operator: Some("Exists".into()),
+                value: None,
+                effect: Some("NoSchedule".into())
+            }]
+        );
+        assert_eq!(
+            (o.scheduler.as_deref(), o.queue.as_deref(), o.priority_class.as_deref(), o.preemptible),
+            (Some("kai"), Some("team-a"), Some("train"), Some(true))
+        );
+        assert_eq!((o.min_runtime_s, o.backoff_limit, o.ttl_after_finished, o.poll_s), (Some(300), Some(1), Some(600), Some(5.0)));
+        assert!(a.slurm.is_none() && a.prime.is_none());
+        let minimal = K8S.lines().filter(|l| !l.starts_with("      ") || l.contains("image:")).collect::<Vec<_>>().join("\n") + "\n";
+        let m = parse_job(&minimal).unwrap().arms[0].k8s.clone().unwrap();
+        assert_eq!((m.namespace, m.gpus, m.scheduler, m.node_selector.len(), m.tolerations.len()), (None, None, None, 0, 0));
+        for bad in [
+            K8S.replace("      image: ghcr.io/acme/fold:1.2\n", ""),
+            K8S.replace("image: ghcr.io/acme/fold:1.2", "image: \"\""),
+            K8S.replace("gpu_vendor: amd", "gpu_vendor: intel"),
+            K8S.replace("gpus: 2", "gpus: 1.5"),
+            K8S.replace("gpus: 2", "gpus: -1"),
+            K8S.replace("preemptible: true", "preemptible: maybe"),
+            K8S.replace("min_runtime_s: 300", "min_runtime_s: 0"),
+            K8S.replace("poll_s: 5", "poll_s: 0"),
+            K8S.replace("poll_s: 5", "poll_s: 5\n      typo: 1"),
+            K8S.replace("effect: NoSchedule", "effect: NoSchedule, bogus: 1"),
+            K8S.replace("tolerations: [{key: amd.com/gpu, operator: Exists, effect: NoSchedule}]", "tolerations: []"),
+            K8S.replace("node_selector: {gpu.product: mi300x, count: 8}", "node_selector: [a]"),
+            K8S.replace("node_selector: {gpu.product: mi300x, count: 8}", "node_selector: {a: x, a: y}"),
+            K8S.replace("    host: me@bastion\n", ""),
+            K8S.replace("    cloud: doks\n", ""),
+            K8S.replace("provider: k8s", "provider: ssh"),
+            K8S.replace("provider: k8s", "provider: slurm"),
+            K8S.replace("provider: k8s", "provider: local")
+                .replace("    host: me@bastion\n    warpgate_target: k8s-admin\n", "")
+                .replace("    host_key_sha256: \"SHA256:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"\n", ""),
+            SLURM.replace("provider: slurm", "provider: slurm\n    k8s: {image: x}"),
+            PRIME.replace("provider: primeintellect", "provider: primeintellect\n    k8s: {image: x}"),
+        ] {
+            assert!(parse_job(&bad).is_err(), "{bad}");
+        }
+        // The k8s block is only for provider k8s, with a message that says so; the block is mandatory for it.
+        assert!(parse_job(&SLURM.replace("provider: slurm", "provider: slurm\n    k8s: {image: x}"))
+            .unwrap_err()
+            .contains("'k8s' only applies to provider k8s"));
+        assert!(parse_job(
+            &K8S.replace("provider: k8s", "provider: local").replace("    host: me@bastion\n    warpgate_target: k8s-admin\n", "")
+        )
+        .is_err());
+        let no_block: String = K8S.lines().filter(|l| !l.starts_with("      ") && l.trim() != "k8s:").collect::<Vec<_>>().join("\n") + "\n";
+        assert!(parse_job(&no_block).unwrap_err().contains("needs a 'k8s' block"));
+    }
+
+    #[test]
+    fn arm_defaults_for_k8s_come_from_hardware_and_timeout() {
+        let a = parse_job(K8S).unwrap().arms[0].clone();
+        let j = crate::providers::k8s::job_for_arm(&a, &["x".to_string()], 4).unwrap();
+        assert_eq!(
+            (
+                j.name.as_str(),
+                j.namespace.as_str(),
+                j.gpus,
+                j.gpu_vendor.resource_key(),
+                j.cpu.as_deref(),
+                j.memory.as_deref(),
+                j.active_deadline_s,
+                j.backoff_limit
+            ),
+            ("fold-arm-s4", "ml", 2, "amd.com/gpu", Some("8"), Some("64Gi"), Some(900), 1)
+        );
+        assert_eq!(crate::providers::k8s::config_for_arm(&a).poll_s, 5.0);
+        assert_eq!(crate::providers::k8s::config_for_arm(&a).harness_timeout_s, 900.0);
+        let mut b = a.clone();
+        {
+            let o = b.k8s.as_mut().unwrap();
+            (o.namespace, o.gpus, o.gpu_vendor, o.cpu, o.memory, o.poll_s) = (None, None, None, None, None, None);
+        }
+        let j = crate::providers::k8s::job_for_arm(&b, &[], 0).unwrap();
+        assert_eq!(
+            (j.namespace.as_str(), j.gpus, j.gpu_vendor.resource_key(), j.cpu.as_deref(), j.memory.as_deref()),
+            ("default", 0, "nvidia.com/gpu", Some("4"), Some("32G")),
+            "gpus is not taken from hardware.count"
+        );
+        assert_eq!(crate::providers::k8s::config_for_arm(&b).poll_s, 15.0);
+        // The whole chain: spec to manifest.
+        let m = crate::providers::k8s::render_manifest(&crate::providers::k8s::job_for_arm(&a, &["x".to_string()], 4).unwrap()).unwrap();
+        assert!(
+            m.contains("\"schedulerName\":\"kai-scheduler\"")
+                && m.contains("\"kai.scheduler/queue\":\"team-a\"")
+                && m.contains("\"amd.com/gpu\":\"2\"")
+        );
     }
 
     #[test]

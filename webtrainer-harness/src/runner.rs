@@ -1,6 +1,6 @@
 //! Runs one arm for one seed. No shell: the command is an argv. `local` runs it here, `ssh` runs it on any
 //! machine you can reach with ssh (in-process, through [`crate::transport`]; no `ssh` binary), which covers a RunPod pod (including the AMD ones), a DigitalOcean droplet,
-//! a Verda instance or a Slurm login node without a provider SDK. `modal` has no runner (no Rust SDK).
+//! a Verda instance, a Slurm login node or a kubectl host without a provider SDK. `modal` has no runner (no Rust SDK).
 //!
 //! `{seed}` in an argument is replaced by the seed. `${VAR}` is expanded from the environment of the machine
 //! that runs the harness, before the command is sent, so a spec can say `${FOLD_BIN}`.
@@ -171,6 +171,19 @@ pub fn run(arm: &Arm, seed: i64, cwd: &Path) -> Res<RunResult> {
                 &target,
                 &job,
                 &crate::providers::slurm::config_for_arm(arm),
+                &crate::providers::SystemClock::new(),
+            )?;
+            Ok(out.run)
+        }
+        Provider::K8s => {
+            let target = ssh_target(arm)?;
+            let insecure = arm.ssh.as_ref().is_some_and(|o| o.insecure_accept_any_host_key);
+            let job = crate::providers::k8s::job_for_arm(arm, &argv, seed)?;
+            let out = crate::providers::k8s::run_k8s(
+                &RusshTransport::new(insecure),
+                &target,
+                &job,
+                &crate::providers::k8s::config_for_arm(arm),
                 &crate::providers::SystemClock::new(),
             )?;
             Ok(out.run)
