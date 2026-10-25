@@ -1,0 +1,124 @@
+# CI for the standalone cost-stack crates (each has its own empty [workspace]; none is a member of the root workspace).
+#
+# PRIVATE DEPENDENCIES: every crate here reaches Ptyktos/hashtrinity (private) through cost-estimate, and compute-catalog,
+# placement and webtrainer-harness also reach Ptyktos/ai-gateway (tcofold, private, a different organisation from
+# webfold-ai). The default GITHUB_TOKEN of this repository cannot read another organisation's private repositories, and
+# the repository vendors no copy of either, so these jobs REQUIRE the secret CARGO_SUBSTRATE_TOKEN (a read-only token
+# with contents:read on Ptyktos/hashtrinity and Ptyktos/ai-gateway). Without it the `check` jobs are skipped and the
+# `notice` job says so loudly. Nothing here is faked: no secret, no verification.
+name: cost-stack
+
+on:
+  pull_request:
+    paths:
+      - "cost-estimate/**"
+      - "compute-catalog/**"
+      - "webtrainer-harness/**"
+      - "llm-perf-model/**"
+      - "webtrainer-estimator/**"
+      - "energy-meter/**"
+      - "zeus-opt/**"
+      - "energy-sched/**"
+      - "placement/**"
+      - ".github/workflows/cost-stack.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cost-estimate/**"
+      - "compute-catalog/**"
+      - "webtrainer-harness/**"
+      - "llm-perf-model/**"
+      - "webtrainer-estimator/**"
+      - "energy-meter/**"
+      - "zeus-opt/**"
+      - "energy-sched/**"
+      - "placement/**"
+      - ".github/workflows/cost-stack.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cost-stack-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+jobs:
+  preflight:
+    name: preflight (is CARGO_SUBSTRATE_TOKEN available?)
+    runs-on: ubuntu-latest
+    outputs:
+      have_token: ${{ steps.probe.outputs.have_token }}
+    steps:
+      - id: probe
+        env:
+          CARGO_SUBSTRATE_TOKEN: ${{ secrets.CARGO_SUBSTRATE_TOKEN }}
+        run: |
+          if [ -n "$CARGO_SUBSTRATE_TOKEN" ]; then
+            echo "have_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "have_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  notice:
+    name: SKIPPED, requires CARGO_SUBSTRATE_TOKEN
+    needs: preflight
+    if: needs.preflight.outputs.have_token != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          msg="cost-stack checks were NOT run: the crates depend on private repositories (Ptyktos/hashtrinity for all nine; also Ptyktos/ai-gateway for compute-catalog, placement and webtrainer-harness) and the secret CARGO_SUBSTRATE_TOKEN is not set. This run verifies nothing."
+          echo "::warning title=cost-stack skipped::$msg"
+          {
+            echo "## cost-stack: SKIPPED"
+            echo
+            echo "$msg"
+            echo
+            echo "Add a read-only token (contents:read on Ptyktos/hashtrinity and Ptyktos/ai-gateway) as the repository secret CARGO_SUBSTRATE_TOKEN."
+            echo "Crates: cost-estimate, compute-catalog, webtrainer-harness, llm-perf-model, webtrainer-estimator, energy-meter, zeus-opt, energy-sched, placement."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  check:
+    name: check (${{ matrix.crate }})
+    needs: preflight
+    if: needs.preflight.outputs.have_token == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - cost-estimate
+          - compute-catalog
+          - webtrainer-harness
+          - llm-perf-model
+          - webtrainer-estimator
+          - energy-meter
+          - zeus-opt
+          - energy-sched
+          - placement
+    steps:
+      - uses: actions/checkout@v4
+      - name: Let cargo's git CLI read the private Ptyktos repositories
+        env:
+          CARGO_SUBSTRATE_TOKEN: ${{ secrets.CARGO_SUBSTRATE_TOKEN }}
+        run: |
+          echo "::add-mask::$CARGO_SUBSTRATE_TOKEN"
+          git config --global url."https://x-access-token:${CARGO_SUBSTRATE_TOKEN}@github.com/Ptyktos/".insteadOf "https://github.com/Ptyktos/"
+      - uses: dtolnay/rust-toolchain@1.87.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ matrix.crate }}
+      - name: cargo fmt --check
+        working-directory: ${{ matrix.crate }}
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: ${{ matrix.crate }}
+        run: cargo clippy --all-targets -- -D warnings
+      - name: cargo test
+        working-directory: ${{ matrix.crate }}
+        run: cargo test
