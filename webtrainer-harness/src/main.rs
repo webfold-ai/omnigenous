@@ -131,7 +131,19 @@ fn execute(
     record::write_prediction(out, &arm.name, seed, &op, &prediction)?;
     let started_at = rfc3339_micros(SystemTime::now());
     let res = runner::run(arm, seed, cwd)?;
-    let metered = costmodel::meter_arm(arm, prices, res.seconds, None);
+    // An arm (or `energy-bracket` wrapped around it) may print `PTYK_ENERGY {json}`. A malformed line is reported and
+    // dropped: the run is still recorded, with no energy claim, rather than with a guessed one.
+    let energy = match record::parse_energy(&res.stdout) {
+        Ok(e) => e,
+        Err(why) => {
+            eprintln!("  {}: ignoring the energy line: {why}", arm.name);
+            None
+        }
+    };
+    for c in energy.iter().flat_map(|e| &e.caveats) {
+        eprintln!("  {}: energy: {c}", arm.name);
+    }
+    let metered = costmodel::meter_arm(arm, prices, res.seconds, energy.as_ref().map(|e| &e.record));
     let phase = |p: cost_estimate::Phase| metered.phases.iter().find(|x| x.phase == p).map_or(0.0, |x| x.seconds);
     let log = format!("{}\n--- stderr ---\n{}", res.stdout, res.stderr);
     let mut rec = RunRecord::v2(&job.name, &arm.name, arm.kind.name(), seed);
@@ -152,6 +164,13 @@ fn execute(
     rec.rate_source = metered.provenance.rates.iter().map(|r| r.source.clone()).collect::<Vec<_>>().join("; ");
     rec.rate_ids = metered.provenance.rates.iter().map(|r| r.rate_id.clone()).collect();
     rec.metrics = record::parse_metrics(&res.stdout);
+    if let Some(e) = energy {
+        // The PUE is derived from what the substrate model applied (metered kWh over the meter's own kWh), so the report
+        // compares the prediction's facility kWh with a facility figure; 1.0 where the model applies none.
+        rec.energy_pue =
+            metered.energy.as_ref().filter(|_| e.record.is_measured() && e.record.kwh() > 0.0).map(|m| m.kwh.p50 / e.record.kwh());
+        rec.energy = Some(e.record);
+    }
     rec.operation_id = Some(op);
     rec.substrate = metered.subject.substrate.clone();
     rec.prediction = Some(prediction);

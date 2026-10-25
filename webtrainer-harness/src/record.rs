@@ -356,8 +356,10 @@ pub struct ParsedEnergy {
 
 /// The method labels a meter can honestly print (`energy_meter::device::Method`, `docs/research/zeus.md` 6.3), plus
 /// `model` (a value no meter produced) and `none`. Combinations are `+`-joined. Anything else is refused, so an arm
-/// cannot make a reading "measured" by inventing a method name.
-const METHODS: [&str; 7] = ["nvml_total_energy", "nvml_power_integral", "amdsmi_energy", "rapl_energy_uj", "ipmi_dcmi", "model", "none"];
+/// cannot make a reading "measured" by inventing a method name; `fake_device`, the meter crate's test double,
+/// is not in the list for the same reason.
+const METHODS: [&str; 8] =
+    ["nvml_total_energy", "nvml_power_integral", "amdsmi_energy", "amdsmi_power_integral", "rapl_energy_uj", "ipmi_dcmi", "model", "none"];
 
 /// The last `PTYK_ENERGY {json}` line of an arm's stdout as an [`EnergyRecord`], or `Ok(None)` when there is none.
 ///

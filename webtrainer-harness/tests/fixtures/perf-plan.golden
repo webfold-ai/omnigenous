@@ -1,0 +1,38 @@
+job: perf-llemma-shape   budget: 2000.00 USD/6   fallback safety factor: 1.5   prices checked 2026-10-24 (limit 60 days)
+arm               kind      substrate   runs   wall s     $/run        lo        hi  bound all  confidence
+gradient-8xh100   gradient  rental         1  20931.8  210.0177  210.0177  420.0355   420.0355  Uncalibrated  SYNTHETIC
+    step time: p50 1.714598 s [lo 1.714598, hi 3.429196] by llm-perf-model@0.1.0; 1600000000 tokens requested; Uncalibrated
+    - strategy: tp2 pp1 dp4 ppint1 gbs32 mbs1 bfloat16 recompute=none comm=rs_ag tp_overlap=ring dp_overlap=1 shard=1 redo=0 off(w0a0o0) nets(0,0,0) flash=0 fused=1 sync=sync
+    - binding resource: memory-bandwidth
+    - uncalibrated analytic band: lo = p50, hi = 2 * p50 (a stated assumption, not a measured bias)
+    - analytic times are lower bounds: no dataloader stall, checkpoint writes, evaluation, startup, stragglers, failures or restarts
+    - efficiency tables are the system file's (upstream's are hand-set for A100 on Selene) unless a calibration is attached
+    - mfu is useful FLOPs (forward, backward, optimizer; not recompute) over the matrix-engine peak, per rank
+    - model has no vocabulary: embedding, LM head and loss are not modelled (Calculon's convention)
+    - perf block: 1600000000 tokens / (global_batch 32 x seq 4096) = 12208 steps (rounded up); sec_per_step = step_s.p50 = 1.714598; strategy auto-searched over 8 GPU(s); cross-checked against webtrainer-estimator-dte@0.1.0 (primary: llm-perf-model@0.1.0; step_s.p50 max/min 1.328x, limit 1.5)
+    - perf files: model models/llemma-7b-shape.json, system h100_sxm (not cross-checked against the arm's gpu 'H100')
+    - SYNTHETIC: startup 0 s and the billing increment are not on the page
+    - SYNTHETIC: billing increment is not stated by the source: 1 s assumed (optimistic if the provider bills by the minute or hour)
+    - rate verda/2026-10-24/H100 [medium], https://verda.com/pricing, as of 2026-10-24
+
+comparison: gradient-8xh100 (H100 x8, 20932 s); money per run in USD/6, bound is for all runs
+#   substrate/provider/sku                $/run p50         lo         hi  bound (all)   wall s  confidence | rate
+1   rental/verda/H100 [spot]               106.2715   105.0321   221.5098     221.5098    21179  Uncalibrated | verda/2026-10-24/H100 [medium]
+2   serverless/modal/H100                  183.9801   183.9801   367.6793     367.6793    20964  Uncalibrated | modal/2026-10-10/H100 [medium]
+3   rental/verda/H100                      210.0177   210.0177   420.0355     420.0355    20932  Uncalibrated | verda/2026-10-24/H100 [medium]
+    13 excluded:
+      - serverless/modal/T4: serves T4, the job needs H100
+      - serverless/modal/L4: serves L4, the job needs H100
+      - serverless/modal/A10: serves A10, the job needs H100
+      - serverless/modal/L40S: serves L40S, the job needs H100
+      - serverless/modal/A100-40GB: serves A100-40GB, the job needs H100
+      - serverless/modal/A100-80GB: serves A100-80GB, the job needs H100
+      - serverless/modal/B200: serves B200, the job needs H100
+      - rental/verda/B200: serves B200, the job needs H100
+      - rental/verda/A100-80GB: serves A100-80GB, the job needs H100
+      - rental/verda/A100-40GB: serves A100-40GB, the job needs H100
+      - rental/verda/L40S: serves L40S, the job needs H100
+      - owned/proxmox-tas/cpu: priced in AUD/6, the request is in USD/6 (no FX conversion here)
+      - cpu/local/cpu: cpu-only row, the job needs H100
+
+estimate 210.0177 USD; worst case within budget after the bound

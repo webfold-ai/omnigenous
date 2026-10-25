@@ -47,7 +47,7 @@ argv (never a shell string) plus where it runs and what it costs:
 | `cloud` | who bills it: the price-book provider (`local`, `modal`, `verda`, `runpod`, `digitalocean`, anything in your price file) |
 | `substrate` | which cost model prices it: `serverless`, `rental`, `vm`, `owned`, `cpu`. Optional: taken from the price book |
 | `hardware` | `profile` is `cpu`, `vulkan`, `cuda` or `rocm`; `gpu`, `count`, `vcpus`, `mem_gb`, `spot` |
-| `est_seconds` or `training` | `est_seconds`, or webtrainer-style `total_steps` and `sec_per_step`, so the run can be priced first |
+| `est_seconds` or `training` | `est_seconds`, webtrainer-style `total_steps` and `sec_per_step`, or `training: {tokens, perf: {...}}` (below), so the run can be priced first |
 | `egress_gb` | data leaving the provider per run; without it, egress is left out and the estimate says so |
 | `preemption` | the spot assumption: `per_hour`, `restart_s`, `lost_work_s`. Without it a labelled default is used |
 | `candidates` | other places the same job could run: `name`, `substrate`, `cloud`, `hardware`, `est_seconds` or `training`. Priced in `plan`, never run |
@@ -55,6 +55,36 @@ argv (never a shell string) plus where it runs and what it costs:
 
 The budget is `budget_usd: 15` or `budget: {amount: 15, asset: AUD/6}`, read as exact decimal text into integer minor units. An arm priced in
 another asset than the budget is unpriced (no FX).
+
+### `training.perf`: a duration from the performance models
+
+    training:
+      tokens: 1.6e9
+      perf: {model: models/m.json, system: h100_sxm, strategy: auto, global_batch: 32, dtype: bfloat16,
+             dte: {arch: llemma-7b, pp: 1, mp: 1, dp: 8, micro_batch: 1, micro_batches: 4, gpu: h100-sxm, fabric: nvlink-ib}}
+
+Instead of typing `sec_per_step`, give the tokens and a model. At `plan` time (never in `run`'s hot path) `llm-perf-model` (the Calculon port)
+searches the best strategy for `hardware.count` GPUs at `global_batch` (`strategy: explicit` + `strategy_file` uses one execution file instead),
+`total_steps = ceil(tokens / (global_batch * seq))` and `sec_per_step = step_s.p50`. With a `dte` sub-block `webtrainer-estimator` (the ICICLE
+port) prices the same step and the two are reconciled by that crate's rule: `max/min > 1.5` on `step_s.p50` warns and the larger `hi` survives.
+The reconciled band reaches the cost band, and the guard bounds the arm by its `usd.hi` (an uncalibrated analytic band is `lo = p50`, `hi = 2 x p50`, a
+stated assumption of `llm-perf-model`; `SAFETY_FACTOR` x p50 is still the floor for an uncalibrated bound and the whole bound for a typed duration).
+Optional `calibration: file.json` attaches a fitted `llm-perf-model` calibration, which makes the estimate Calibrated. Paths are relative to the
+job file; `system: NAME` reads `systems/NAME.json` beside it. `total_steps`/`sec_per_step` cannot be typed beside `perf`. A perf block that cannot answer
+(missing file, no feasible strategy, estimators pricing different steps) leaves the arm unpriced and the guard refuses it with the reason.
+`examples/perf/` is a runnable plan: `webtrain-harness plan examples/perf/job.yaml --prices examples/perf/prices.yaml --max-price-age-days 400`.
+The system file's name is not checked against the arm's `gpu`, and the example model is a shape, not a checkpoint.
+
+`plan` and `report` print the confidence of every estimate: Uncalibrated, Calibrated (n, held-out MAPE and bias) or Measured, and `report` prints the
+residual (metered minus estimate, and relative to the estimate) beside the signed error.
+
+### Energy
+
+An arm, or `energy-bracket` wrapped around it, may print `PTYK_ENERGY {json}` after `PTYK_METRICS`. `run` parses the last such line into the record's
+`energy` (`cost_estimate::EnergyRecord`), exactly as printed: method and coverage are never upgraded. Unknown method names, an empty coverage on a
+measured method, negative joules and non-JSON are refused (the run is still recorded, without energy); `model` and `none` are kept but never count
+as measured, so no price, usage event or calibration treats them as a reading. A shared-device attribution is printed as a caveat. The measured
+energy goes into the metered estimate (the substrate model) and `report`; the PUE is derived from the model, 1.0 where none applies.
 
 An arm prints exactly one final line, `PTYK_METRICS {"bits_per_byte": 2.2, ...}`. The metric named in the job's `quality` block must be a key
 in it. The harness times the process itself.
@@ -128,6 +158,14 @@ point the `apeiron` dependency in a local copy of hashtrinity's manifest at a ch
 dependencies resolved directly over the network, with no stub. `../scripts/lean-check.sh` runs format, clippy and tests for all three;
 `rustfmt.toml` here (and in the siblings) sets `max_width = 140, use_small_heuristics = "Max"`.
 
+## Licences
+
+This crate is `MIT OR Apache-2.0`. It path-depends on `llm-perf-model`, which is **Apache-2.0 only** (a modified Rust port of calculon-ai/calculon,
+with its NOTICE), and `webtrainer-estimator` (`MIT OR Apache-2.0`, ported logic MIT, with its NOTICE). Depending on an Apache-2.0-only crate is
+compatible with this crate's dual licence, but a built `webtrain-harness` contains Apache-2.0-only code: ship it under Apache-2.0 terms with both
+NOTICE files. `energy-meter` (Apache-2.0 only, a port of zeusd) is a dev-dependency only, used by tests as the real producer of `PTYK_ENERGY`;
+nothing from it is linked into the library or the binary.
+
 ## Status
 
 * Verified here (tests pass): 32 tests in cost-estimate, 38 in compute-catalog, and 80 in this crate (73 unit, 4 CLI, 3 job-file), covering spec
@@ -136,7 +174,11 @@ dependencies resolved directly over the network, with no stub. `../scripts/lean-
   shape, the provider boundary with its fake, the saga signature vector, and the CLI end to end on `jobs/smoke.yaml`, a gated price file and a stale one.
 * Not verified: the `ssh` runner against a real host, any real fold or gradient arm, Modal, and every cost figure (they are estimates until a paid
   run is metered and reconciled with an invoice). Every estimate is `uncalibrated` until there are metered runs to calibrate against.
-* Not done: the performance model, the estimator and the energy meter (phase 2; the `Estimator` trait is the hook), live provider clients, the
+* Added with `training.perf` and `PTYK_ENERGY` (tests in `tests/perf.rs`, `tests/energy.rs`, a golden `plan` in `tests/fixtures/perf-plan.golden`):
+  every estimate beyond a typed duration is `Uncalibrated` here, because no metered run on paid hardware exists to calibrate against. The golden
+  holds floats printed to six places and was blessed on one machine; a different CPU or libm could change the last digit.
+* Not done: a harness subcommand that fits the performance models' calibrations from records (the crates have the fitting, the CLI does not yet),
+  wrapping an arm in `energy-bracket` from the spec, a power-cap sweep, live provider clients, the
   fetcher job, nix integration (a flake check and a devShell entry), and the modelfold arm binaries that print `PTYK_METRICS`.
 
 ## hashtrinity findings made while building this

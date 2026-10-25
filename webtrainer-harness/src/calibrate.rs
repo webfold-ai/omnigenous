@@ -9,6 +9,7 @@
 //! Caveat that no number here removes: the runs of one arm differ only in seed, so they are not independent samples.
 //! `n` counts runs; the number of distinct arms in the cell is printed beside it.
 
+use crate::perf::render::confidence;
 use crate::record::RunRecord;
 use cost_estimate::Estimate;
 use tcofold::calibration::{refit_decision, FamilyCalibration, Refit, MIN_SAMPLE};
@@ -31,6 +32,12 @@ impl Obs {
     /// `(predicted - actual) / actual`; `None` when the measurement is not positive, because a ratio to zero says nothing.
     pub fn relative(&self) -> Option<f64> {
         (self.actual > 0.0).then(|| self.error() / self.actual)
+    }
+
+    /// `(actual - predicted) / predicted`: the metered-versus-estimate residual, relative to the estimate. `None` when the
+    /// estimate is not positive.
+    pub fn residual(&self) -> Option<f64> {
+        (self.predicted > 0.0).then(|| (self.actual - self.predicted) / self.predicted)
     }
 
     pub fn covered(&self) -> bool {
@@ -270,11 +277,12 @@ pub fn render_prediction_report(records: &[RunRecord], files: &[(String, i64, St
             "no matching .pred file"
         };
         out.push_str(&format!(
-            "{} seed {}: prediction {} at {} ({order}; {file}){}\n",
+            "{} seed {}: prediction {} at {} ({order}; {file}) confidence {}{}\n",
             r.arm,
             r.seed,
             &digest[..12.min(digest.len())],
             p.frozen_at,
+            confidence(&p.estimate.provenance.fidelity),
             if p.estimate.tainted() { "   SYNTHETIC inputs: " } else { "" }
         ));
         if p.estimate.tainted() {
@@ -286,13 +294,15 @@ pub fn render_prediction_report(records: &[RunRecord], files: &[(String, i64, St
         };
         let line = |name: &str, o: &Obs, unit: &str, scale: f64| {
             format!(
-                "      {name:<7} predicted {:.4} [{:.4}, {:.4}] {unit}   measured {:.4} {unit}   error {:+.4} ({})   {}\n",
+                "      {name:<7} predicted {:.4} [{:.4}, {:.4}] {unit}   measured {:.4} {unit}   error {:+.4} ({})   residual (metered - estimate) {:+.4} ({})   {}\n",
                 money_units(o.predicted, scale),
                 money_units(o.lo, scale),
                 money_units(o.hi, scale),
                 money_units(o.actual, scale),
                 money_units(o.error(), scale),
                 o.relative().map_or("n/a".to_string(), |x| format!("{:+.1}%", x * 100.0)),
+                money_units(-o.error(), scale),
+                o.residual().map_or("n/a".to_string(), |x| format!("{:+.1}%", x * 100.0)),
                 if o.covered() { "inside band" } else { "OUTSIDE band" }
             )
         };
@@ -304,6 +314,17 @@ pub fn render_prediction_report(records: &[RunRecord], files: &[(String, i64, St
         }
         if let Some(o) = &pr.energy {
             out.push_str(&line("energy", o, "kWh", 1.0));
+        }
+        match &r.energy {
+            Some(e) if e.is_measured() => out.push_str(&format!(
+                "      actuals: Measured (clock for time; meter {} covering {:?} for energy)\n",
+                e.method, e.coverage
+            )),
+            Some(e) => out.push_str(&format!(
+                "      actuals: Measured clock for time; the arm printed energy method '{}', which is not a meter reading, so energy stays unmeasured\n",
+                e.method
+            )),
+            None => out.push_str("      actuals: Measured clock for time; no energy meter reading\n"),
         }
         if pr.time.is_none() && pr.cost.is_none() && pr.energy.is_none() {
             out.push_str("      nothing to compare (the estimate or the measurement is unknown)\n");

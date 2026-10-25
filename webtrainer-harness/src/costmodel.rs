@@ -317,7 +317,11 @@ pub fn compare_substrates(arm: &Arm, job: &Job, prices: &PriceBook, policy: &Gua
             };
             let secs = time.total_s.map_or(0.0, |b| b.p50);
             time.provenance.assumptions.push(if name == arm.name {
-                if arm.perf.is_some() { "duration from the arm's perf block".into() } else { "duration as declared by the arm".into() }
+                if arm.perf.is_some() {
+                    "duration from the arm's perf block".into()
+                } else {
+                    "duration as declared by the arm".into()
+                }
             } else {
                 "duration as declared by the candidate, or the arm's if the candidate gives none: NOT rescaled for different hardware"
                     .into()
@@ -538,7 +542,7 @@ pub fn compare(job: &Job, records: &[RunRecord]) -> Comparison {
 pub fn render_report(job: &Job, c: &Comparison) -> String {
     let fx = |x: Option<f64>, p: usize| x.map_or("n/a".to_string(), |v| format!("{v:.p$}"));
     let mut out = format!(
-        "job: {}   metric: {} ({} is better)\n{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}\n",
+        "job: {}   metric: {} ({} is better)\n{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}  {}\n",
         job.name,
         c.metric,
         if c.direction == Direction::Lower { "lower" } else { "higher" },
@@ -548,11 +552,12 @@ pub fn render_report(job: &Job, c: &Comparison) -> String {
         "quality",
         "sec/run",
         "$/run",
-        "$ total"
+        "$ total",
+        "confidence"
     );
     for a in &c.arms {
         out.push_str(&format!(
-            "{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}{}\n",
+            "{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}  {}\n",
             a.name,
             a.kind.name(),
             a.runs,
@@ -560,7 +565,16 @@ pub fn render_report(job: &Job, c: &Comparison) -> String {
             fx(a.seconds_per_run, 1),
             fx(a.usd_per_run, 4),
             fx(a.usd_total, 4),
-            if a.unpriced { "  (unpriced)" } else { "" }
+            if a.runs == 0 {
+                "no runs".to_string()
+            } else {
+                format!(
+                    "{} (clock, n={}){}",
+                    perf::render::confidence(&cost_estimate::Fidelity::Measured),
+                    a.runs,
+                    if a.unpriced { ", unpriced" } else { "" }
+                )
+            }
         ));
     }
     for m in &c.comparisons {
