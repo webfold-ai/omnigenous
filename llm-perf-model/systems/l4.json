@@ -1,0 +1,28 @@
+{
+  "_source": "OURS, seeded from webtrainer-harness costmodel.rs HW table (L4: 300 GB/s, 60 TFLOPS fp16, 120 fp8). The table's 60 TFLOPS looks low against NVIDIA's published 121 TFLOPS dense fp16 for L4 [UNVERIFIED either way]; the table's figure is kept for consistency. 24 GiB; PCIe between GPUs on one host; 100 Gb/s Ethernet between hosts. Efficiency curves COPIED from upstream, not measured.",
+  "matrix": {
+    "float8": {"tflops": 120, "gflops_efficiency": [[128, 0.95], [16, 0.9], [1, 0.6], [0, 0.1]]},
+    "float16": {"tflops": 60, "gflops_efficiency": [[128, 0.95], [16, 0.9], [1, 0.6], [0, 0.1]]},
+    "bfloat16": {"tflops": 60, "gflops_efficiency": [[128, 0.95], [16, 0.9], [1, 0.6], [0, 0.1]]}
+  },
+  "vector": {
+    "float8": {"tflops": 30, "gflops_efficiency": [[16, 0.95], [1, 0.5], [0, 0.1]]},
+    "float16": {"tflops": 30, "gflops_efficiency": [[16, 0.95], [1, 0.5], [0, 0.1]]},
+    "bfloat16": {"tflops": 30, "gflops_efficiency": [[16, 0.95], [1, 0.5], [0, 0.1]]}
+  },
+  "mem1": {"GiB": 24, "GBps": 300, "MB_efficiency": [[100, 0.90], [10, 0.75], [1, 0.6], [0, 0.3]]},
+  "mem2": {"GiB": 0, "GBps": 16, "MB_efficiency": [[100, 0.95], [10, 0.9], [1, 0.7], [0, 0.3]]},
+  "processing_mode": "no_overlap",
+  "networks": [
+    {
+      "bandwidth": 16, "efficiency": 0.7, "size": 8, "latency": 0.00002,
+      "ops": {"p2p": [1.0, null], "reduce_scatter": [1.0, -1], "all_gather": [1.0, -1], "all_reduce": [2.0, -1]},
+      "must_be_filled": false, "processor_usage": 0.15
+    },
+    {
+      "bandwidth": 12.5, "efficiency": 0.8, "size": 65536, "latency": 0.00005,
+      "ops": {"p2p": [1.0, null], "reduce_scatter": [1.0, -1], "all_gather": [1.0, -1], "all_reduce": [2.0, -1]},
+      "must_be_filled": false, "processor_usage": 0.02
+    }
+  ]
+}

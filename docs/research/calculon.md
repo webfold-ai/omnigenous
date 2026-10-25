@@ -361,3 +361,6 @@ Calculon's accuracy depends entirely on its efficiency tables and network factor
 - The SkyPilot `set_time_estimator` shape and the DTE repo (owned by the other agents).
 - Inference/ MoE capability in arXiv 2506.15006 (summary only).
 - The file lengths quoted for upstream (`llm.py` 2388, `layers.py` 940) come from `wc -l` on the clone. The "over a third is stats plumbing" figure is my estimate from the outline.
+
+## 7. Implementation status (llm-perf-model, 2026-10-25)
+`llm-perf-model/` implements P1 and P2 except FSDP, Level-1 only when identifiable, and no harness `perf:` hook. Measured errors against the arXiv 2205.05198 targets (upstream never executed): Table 5 batch time mean 3.65 percent, max 8.87 percent (530B seqsel); Figure 1 activations max 8.74 percent; Figure 1 parameters+optimizer 5.6 to 10.8 percent low; Figure 7 selective-only about 15 percent low and full-recompute 10 to 30 percent high. Upstream bug not copied: the recompute accumulators add a running forward prefix sum. WAN sync (local SGD, Distro) and the vocabulary terms use this crate's own constants and are UNVERIFIED against a real run. Not done: MoE, inference/KV cache, FSDP, harness hook.

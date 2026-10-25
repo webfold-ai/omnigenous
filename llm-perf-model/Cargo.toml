@@ -1,0 +1,24 @@
+# Standalone crate with its own empty workspace, like cost-estimate and webtrainer-harness. std plus cost-estimate (which
+# brings hashtrinity for the JSON surface). No serde, no clap, no rayon: the search parallelises with std::thread::scope.
+#
+# Apache-2.0 ONLY (not MIT OR Apache-2.0): this crate is a Rust port, modified, of calculon-ai/calculon (Apache-2.0), see NOTICE.
+[workspace]
+
+[package]
+name = "llm-perf-model"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+description = "Analytical LLM training performance model (Rust port of Calculon, modified) with vocab, GQA, SwiGLU, WAN sync policies, search and calibration"
+
+[lib]
+name = "llm_perf_model"
+path = "src/lib.rs"
+
+[[bin]]
+name = "llm-perf"
+path = "src/bin/llm-perf.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }

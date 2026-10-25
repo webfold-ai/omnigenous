@@ -1,0 +1,41 @@
+energy-sched
+Copyright (c) the webtrainer authors.
+
+This crate contains Rust ports, modified, of parts of the following Apache-2.0 works. Apache-2.0 section 4(b): the files
+that carry ported code say "Rust port, modified" in their headers and name the upstream file and commit they were read at.
+
+lowtime (Phillips-Dessouky time-cost trade-off solver; the solver behind Perseus)
+  Source:    https://github.com/ml-energy/lowtime  (commit adf48b6bec599d63c98d358235d963b1f56e1638, read 2026-10-24)
+  Licence:   Apache License 2.0
+  Copyright: (C) 2023 Jae-Won Chung <jwnchung@umich.edu> and the lowtime authors
+  Paper:     Jae-Won Chung, Yile Gu, Insu Jang, Luoxi Meng, Nikhil Bansal, Mosharaf Chowdhury. "Reducing Energy Bloat in
+             Large Model Training" (Perseus). SOSP 2024, arXiv:2312.06902.
+  Ported, modified (std only; true infinities instead of the 10000.0 stand-in; deterministic BTree-free index graphs;
+  no networkx, no pathfinding crate, no scipy):
+    src/phillips_dessouky.rs, lowtime/solver.py   iteration, capacity annotation, lower-bound max flow, min cut,
+                                                  duration reduction
+    lowtime/graph_utils.py                        AON to AOA conversion, earliest/latest times, critical DAG
+    lowtime/operation.py                          candidate (Pareto) options, quantisation, knob lookup
+    lowtime/cost_model.py                         exponential cost model a*exp(b*t)+c (re-fitted without scipy)
+    lowtime/perseus/schedule.py                   Synchronous1F1B instruction order
+    lowtime/perseus/instruction.py                forward_dep / backward_dep rules
+
+zeus (pipeline_frequency client, Perseus server scheduler contract)
+  Source:    https://github.com/ml-energy/zeus (commit 5202270e8721a1b323befea600391595353841d9, read 2026-10-24)
+  Licence:   Apache License 2.0
+  Copyright: the Zeus authors (ml-energy)
+  Read for the frequency-schedule contract (per-instruction frequency list); no code is ported from it.
+
+ML.ENERGY Benchmark
+  Source:    https://github.com/ml-energy/benchmark (commit c1d6557fbf7c7c495749b0fcf649f71774eabde9, read 2026-10-24)
+  Licence:   Apache License 2.0
+  Copyright: the ML.ENERGY Benchmark authors
+  Paper:     Jae-Won Chung et al. "The ML.ENERGY Benchmark". NeurIPS 2025 D&B, arXiv:2505.06371.
+  Ported, modified:
+    mlenergy/benchmark/llm/benchmark.py  RequestTracker steady-state window rule; steady-state energy per token and per
+                                         generation (lines ~210-290 and ~895-960)
+    mlenergy/benchmark/llm/prometheus.py calculate_steady_state_stats (gauge averaging inside the window)
+
+Chase (arXiv:2303.02508) has no public code that could be found (github.com/ml-energy/chase does not exist or is private
+as of 2026-10-24); the controller and forecaster are written from the paper's equations only. "Where Do the Joules Go?"
+(arXiv:2601.22076) publishes no code; the diagnosis module is written from the paper's text and Figure 10.
