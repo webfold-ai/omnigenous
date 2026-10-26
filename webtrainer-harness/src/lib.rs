@@ -6,7 +6,8 @@
 //! worst-case bound could exceed the budget, whose rates are weak or stale, or which has an unpriced arm. [`runner`]
 //! executes each arm after the prediction has been written to disk, and [`record`] writes one content-addressed result per
 //! run with that prediction inside its sealed body. [`calibrate`] sets prediction against measurement with tcofold's rule,
-//! [`usage`] shapes a finished run as usage events, and [`provider`] is the boundary a live provider client would
+//! [`usage`] shapes a finished run as usage events, [`laws`] reads the records back through Amdahl, Gustafson, the USL, Jevons,
+//! Hofstadter, Parkinson and the critical path, and [`provider`] is the boundary a live provider client would
 //! implement. [`costmodel::compare`] reports dollars and quality per arm, and reports a ratio only when the fold arm
 //! matched the best baseline's quality.
 //!
@@ -18,6 +19,7 @@
 pub mod calibrate;
 pub mod costmodel;
 pub mod hash;
+pub mod laws;
 pub mod mlflow;
 pub mod pricing;
 pub mod provider;

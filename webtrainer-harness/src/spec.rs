@@ -242,6 +242,9 @@ pub struct Arm {
     /// The spot preemption assumption. `None` with `hardware.spot` uses the labelled default.
     pub preemption: Option<SpotAssumption>,
     pub candidates: Vec<Candidate>,
+    /// Arms that must finish before this one starts. Read by `laws path` (critical path); `run` executes arms in the listed
+    /// order, which is why an arm may only need arms listed before it.
+    pub needs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -683,6 +686,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             "egress_gb",
             "preemption",
             "candidates",
+            "needs",
         ],
         where_,
     )?;
@@ -793,6 +797,19 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             .map(|(n, c)| candidate(c, &format!("{where_}.candidates[{n}]"), n))
             .collect::<Res<Vec<_>>>()?,
     };
+    let needs: Vec<String> = match t.get("needs") {
+        None => vec![],
+        Some(n) => n
+            .as_arr()
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| format!("{where_}.needs: expected a non-empty list of arm names"))?
+            .iter()
+            .map(|x| text(x, &format!("{where_}.needs")))
+            .collect::<Res<_>>()?,
+    };
+    if let Some(i) = (0..needs.len()).find(|&i| needs[..i].contains(&needs[i])) {
+        return Err(format!("{where_}.needs: '{}' is listed twice", needs[i]));
+    }
     Ok(Arm {
         name,
         kind,
@@ -814,6 +831,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         egress_gb,
         preemption,
         candidates,
+        needs,
     })
 }
 
@@ -873,6 +891,15 @@ pub fn parse_job(src: &str) -> Res<Job> {
     for (n, a) in arms.iter().enumerate() {
         if arms[..n].iter().any(|p| p.name == a.name) {
             return Err(format!("arms: duplicate name '{}'", a.name));
+        }
+    }
+    // `needs`: every name is an arm, no arm needs itself, no cycle, and (because `run` goes in listed order) only earlier arms.
+    let names: Vec<String> = arms.iter().map(|a| a.name.clone()).collect();
+    let needs: Vec<Vec<String>> = arms.iter().map(|a| a.needs.clone()).collect();
+    crate::laws::topo_order(&names, &needs).map_err(|e| format!("arms: needs: {e}"))?;
+    for (n, a) in arms.iter().enumerate() {
+        if let Some(late) = a.needs.iter().find(|d| names[n..].contains(d)) {
+            return Err(format!("arms[{n}].needs: '{late}' is listed after '{}'; list an arm after the arms it needs", a.name));
         }
     }
     Ok(Job {
@@ -1020,7 +1047,33 @@ arms:
         }
     }
 
-    const SLURM: &str = "name: t\nbudget_usd: 5\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: fold\n    provider: slurm\n    host: me@login.hpc\n    cloud: hpc\n    host_key_sha256: \"SHA256:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"\n    slurm: {partition: gpu, gres: \"gpu:mi300x:1\", cpus: 4}\n    hardware: {profile: rocm, gpu: MI300X}\n    est_seconds: 60\n    command: [x]\n";
+    #[test]
+    fn needs_is_optional_strict_acyclic_and_only_looks_backwards() {
+        let j = parse_job(&OK.replace("    command: [./f]\n", "    command: [./f]\n    needs: [g]\n")).unwrap();
+        assert_eq!((j.arms[0].needs.clone(), j.arms[1].needs.clone()), (vec![], vec!["g".to_string()]));
+        assert_eq!(parse_job(OK).unwrap().arms[1].needs, Vec::<String>::new(), "absent means no dependency");
+        let with = |extra: &str| OK.replace("    command: [./f]\n", &format!("    command: [./f]\n    {extra}\n"));
+        for (bad, why) in [
+            (with("needs: [nope]"), "not defined"),
+            (with("needs: [f]"), "needs itself"),
+            (with("needs: [g, g]"), "listed twice"),
+            (with("needs: []"), "non-empty"),
+            (with("needs: g"), "non-empty"),
+            (with("needs: [1]"), "needs"),
+            (OK.replace("    cloud: runpod\n", "    cloud: runpod\n    needs: [f]\n"), "listed after"),
+            (with("needz: [g]"), "needz"),
+        ] {
+            let e = parse_job(&bad).unwrap_err();
+            assert!(e.contains(why), "{e} should mention {why}");
+        }
+        // A cycle needs a forward edge to close, so it is refused as such first.
+        let cyc = OK
+            .replace("    cloud: runpod\n", "    cloud: runpod\n    needs: [f]\n")
+            .replace("    command: [./f]\n", "    command: [./f]\n    needs: [g]\n");
+        assert!(parse_job(&cyc).unwrap_err().contains("cycle"));
+    }
+
+    const SLURM: &str ="name: t\nbudget_usd: 5\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: fold\n    provider: slurm\n    host: me@login.hpc\n    cloud: hpc\n    host_key_sha256: \"SHA256:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"\n    slurm: {partition: gpu, gres: \"gpu:mi300x:1\", cpus: 4}\n    hardware: {profile: rocm, gpu: MI300X}\n    est_seconds: 60\n    command: [x]\n";
     const PRIME: &str = "name: t\nbudget_usd: 5\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: gradient\n    provider: primeintellect\n    primeintellect: {api_key_env: PI_KEY, gpu_type: H100_80GB, disk_gb: 100, insecure_accept_any_host_key: true, auth: {key_file: /k}}\n    hardware: {profile: cuda, gpu: H100}\n    est_seconds: 60\n    command: [x]\n";
 
     #[test]

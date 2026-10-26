@@ -214,3 +214,47 @@ fn export_mlflow_reports_a_refused_connection_and_a_missing_flag() {
     assert!(text(&o).contains("WEBTRAIN_NO_SUCH_VAR"), "{}", text(&o));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn laws_path_reads_needs_and_scaling_refuses_three_points_and_fits_six() {
+    let d = scratch("laws");
+    let job = d.join("dag.yaml");
+    let arm = |n: &str, s: u32, needs: &str| {
+        format!(
+            "  - name: {n}\n    kind: fold\n    hardware: {{profile: cpu, count: 1}}\n    est_seconds: {s}\n    command: [./x]\n{needs}"
+        )
+    };
+    let spec = format!(
+        "name: dag\nbudget_usd: 5\nquality: {{metric: bpb, direction: lower}}\narms:\n{}{}{}{}",
+        arm("a", 3, ""),
+        arm("b", 2, "    needs: [a]\n"),
+        arm("c", 4, "    needs: [a]\n"),
+        arm("d", 1, "    needs: [b, c]\n")
+    );
+    std::fs::write(&job, &spec).unwrap();
+    let o = bin().args(["laws", "path", job.to_str().unwrap(), "--workers", "2"]).output().unwrap();
+    let t = text(&o);
+    assert!(
+        o.status.success()
+            && t.contains("a -> c -> d")
+            && t.contains("serial fraction of the DAG s = L / W = 0.8000")
+            && t.contains("= 9.0 s (Graham)"),
+        "{t}"
+    );
+    std::fs::write(&job, spec.replace("needs: [a]\n  - name: c", "needs: [d]\n  - name: c")).unwrap();
+    let o = bin().args(["laws", "path", job.to_str().unwrap()]).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("cycle") || text(&o).contains("listed after"), "{}", text(&o));
+    let o = bin().args(["laws", "scaling", "--points", "1:100,2:55,4:32"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert!(text(&o).contains("need at least 4") && !text(&o).contains("serial fraction s ="), "{}", text(&o));
+    let o = bin().args(["laws", "scaling", "--points", "1:100,2:55,4:32.5,8:21,16:15.6,32:12.4", "--serial", "0.1"]).output().unwrap();
+    let t = text(&o);
+    assert!(
+        o.status.success() && t.contains("amdahl: serial fraction s = ") && t.contains("gustafson with the stated serial fraction"),
+        "{t}"
+    );
+    let o = bin().args(["laws", "energy", "--points", "1:100,2:55,4:32.5,8:21,16:15.6,32:12.4"]).output().unwrap();
+    assert!(text(&o).contains("no money column") && text(&o).contains("no joules column"), "{}", text(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}

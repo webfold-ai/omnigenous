@@ -135,7 +135,7 @@ pub struct CellReport {
     pub stats: Vec<(Metric, usize, Option<MetricStats>)>,
 }
 
-fn stats(metric: Metric, cell: &str, obs: &[Obs]) -> MetricStats {
+pub fn stats(metric: Metric, cell: &str, obs: &[Obs]) -> MetricStats {
     let usable: Vec<&Obs> = obs.iter().filter(|o| o.relative().is_some()).collect();
     let n = usable.len();
     let nf = n.max(1) as f64;
@@ -201,7 +201,7 @@ pub fn calibrate(records: &[RunRecord], min_n: usize) -> Result<Vec<CellReport>,
         .collect())
 }
 
-fn decision_text(d: &Refit, unit: &str) -> String {
+pub fn decision_text(d: &Refit, unit: &str) -> String {
     match d {
         Refit::NotReady { n } => format!("not ready (n={n})"),
         Refit::NoChange { reason } => format!("no change: {reason}"),

@@ -1,10 +1,15 @@
-//! webtrain-harness: plan, run, report, calibrate, envelope.
+//! webtrain-harness: plan, run, report, calibrate, laws, envelope.
 //!
 //!   webtrain-harness plan      JOB.yaml [--prices FILE]... [--out DIR] [--allow-unverified] [--max-price-age-days N] [--explain]
 //!   webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified]
 //!                              [--max-price-age-days N]
 //!   webtrain-harness report    JOB.yaml --out DIR
 //!   webtrain-harness calibrate DIR [--min-n N]
+//!   webtrain-harness laws      scaling|energy (--points W:S,... | --log FILE | --records DIR [--job NAME]) [--serial S] [--watts-per-worker W]
+//!                              [--base-watts W] [--pue X] [--usd-per-worker-hour D] [--fixed-usd-per-hour D] [--extend W,...]
+//!   webtrain-harness laws      jevons DIR [--period day|month] [--per-metric NAME]
+//!   webtrain-harness laws      planning DIR [--spec JOB.yaml]
+//!   webtrain-harness laws      path JOB.yaml [--workers P]
 //!   webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
 //!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
 //!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
@@ -18,6 +23,7 @@ use std::time::SystemTime;
 use webtrain_harness::calibrate;
 use webtrain_harness::costmodel::{self, safety_milli, GuardPolicy, SAFETY_FACTOR};
 use webtrain_harness::hash::{hex, sha256};
+use webtrain_harness::laws;
 use webtrain_harness::mlflow;
 use webtrain_harness::pricing::{today_utc, PriceBook};
 use webtrain_harness::record::{self, operation_id, rfc3339_micros, GitRef, Prediction, RunRecord};
@@ -304,6 +310,115 @@ fn cmd_calibrate(a: &Args) -> Res<i32> {
     Ok(0)
 }
 
+fn flag_f64(a: &Args, name: &str) -> Res<Option<f64>> {
+    a.one(name)
+        .map(|v| v.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).ok_or(format!("--{name}: expected a number >= 0, got '{v}'")))
+        .transpose()
+}
+
+/// The (workers, seconds) points of one job, from `--points 1:100,2:55`, `--log FILE` (the `### workers=K` scaling log), or
+/// `--records DIR` (successful runs that carry a `workers` label or a GPU count); and the records, when that is the source.
+fn scaling_points(a: &Args) -> Res<(Vec<(u32, f64)>, Vec<RunRecord>)> {
+    match (a.one("points"), a.one("log"), a.one("records")) {
+        (Some(p), None, None) => {
+            let pts = p
+                .split(',')
+                .map(|x| {
+                    let (w, s) = x.split_once(':').ok_or(format!("--points: '{x}' is not WORKERS:SECONDS"))?;
+                    Ok((
+                        w.trim().parse::<u32>().map_err(|_| format!("--points: '{w}' is not a worker count"))?,
+                        s.trim().parse::<f64>().map_err(|_| format!("--points: '{s}' is not seconds"))?,
+                    ))
+                })
+                .collect::<Res<Vec<_>>>()?;
+            Ok((pts, vec![]))
+        }
+        (None, Some(f), None) => {
+            let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+            Ok((laws::parse_scaling_log(&text, a.one("seconds-key").unwrap_or("train_seconds"))?, vec![]))
+        }
+        (None, None, Some(d)) => {
+            let recs = record::load_records(Path::new(d))?;
+            Ok((laws::points_from_records(&recs, a.one("job")), recs))
+        }
+        _ => Err("give exactly one of --points W:S,W:S,..., --log FILE or --records DIR".into()),
+    }
+}
+
+fn cmd_laws(a: &Args) -> Res<i32> {
+    let what = a.pos.first().map(String::as_str).ok_or("laws needs one of: scaling, energy, jevons, planning, path")?;
+    let dir = || a.pos.get(1).map(Path::new).ok_or("a directory of records is required");
+    match what {
+        "scaling" => {
+            let (pts, _) = scaling_points(a)?;
+            let serial = flag_f64(a, "serial")?;
+            print!("{}", laws::render_scaling(&laws::fit_scaling(&pts)?, serial)?);
+        }
+        "energy" => {
+            let (pts, recs) = scaling_points(a)?;
+            let sc = laws::fit_scaling(&pts)?;
+            let (mut power, mut price) = (laws::power_from_records(&recs), laws::price_from_records(&recs));
+            if let Some(w) = flag_f64(a, "watts-per-worker")? {
+                power = Some(laws::PowerModel {
+                    watts_per_worker: w,
+                    base_watts: 0.0,
+                    pue: 1.0,
+                    source: "stated on the command line, not measured".into(),
+                });
+            }
+            if let Some(p) = power.as_mut() {
+                p.base_watts = flag_f64(a, "base-watts")?.unwrap_or(p.base_watts);
+                p.pue = flag_f64(a, "pue")?.filter(|x| *x >= 1.0).unwrap_or(p.pue);
+            }
+            if let Some(h) = flag_f64(a, "usd-per-worker-hour")? {
+                price = Some(laws::PriceModel {
+                    per_worker_s: h / 3600.0,
+                    fixed_s: 0.0,
+                    unit: "USD".into(),
+                    source: "stated on the command line".into(),
+                });
+            }
+            if let Some(p) = price.as_mut() {
+                p.fixed_s = flag_f64(a, "fixed-usd-per-hour")?.map_or(p.fixed_s, |h| h / 3600.0);
+            }
+            let extend = a
+                .one("extend")
+                .map(|v| {
+                    v.split(',')
+                        .map(|x| x.trim().parse::<u32>().ok().filter(|w| *w >= 1).ok_or(format!("--extend: '{x}' is not a worker count")))
+                        .collect::<Res<Vec<_>>>()
+                })
+                .transpose()?
+                .unwrap_or_default();
+            let t = laws::tradeoff(&sc, power.as_ref(), price.as_ref(), &extend)?;
+            print!("{}", laws::render_tradeoff(&t, power.as_ref(), price.as_ref()));
+        }
+        "jevons" => {
+            let width = match a.one("period").unwrap_or("day") {
+                "day" => laws::Width::Day,
+                "month" => laws::Width::Month,
+                other => return Err(format!("--period: '{other}' is not day or month")),
+            };
+            let per = a.one("per-metric").map_or(laws::Per::Run, |m| laws::Per::Metric(m.to_string()));
+            print!("{}", laws::render_jevons(&laws::ledger(&record::load_records(dir()?)?, width, &per), &per));
+        }
+        "planning" => {
+            let job = a.one("spec").map(load_job).transpose()?;
+            print!("{}", laws::render_planning(&record::load_records(dir()?)?, job.as_ref()));
+        }
+        "path" => {
+            let job = load_job(a.pos.get(1).ok_or("a job file is required")?)?;
+            let workers = a
+                .one("workers")
+                .map(|v| v.parse::<u32>().ok().filter(|w| *w >= 1).ok_or(format!("--workers: expected a whole number >= 1, got '{v}'")))
+                .transpose()?;
+            print!("{}", laws::render_cpm(&laws::cpm(&laws::tasks_of(&job))?, workers)?);
+        }
+        other => return Err(format!("laws: unknown subcommand '{other}' (scaling, energy, jevons, planning, path)")),
+    }
+    Ok(0)
+}
+
 /// Refuses a run whose held-out file is present here but is not the file the job named. A file that is not on this
 /// machine (an arm on a remote host reads it there) cannot be checked here, and the harness says so.
 fn check_heldout(job: &Job) -> Res<()> {
@@ -356,7 +471,7 @@ fn cmd_envelope(a: &Args) -> Res<i32> {
 
 fn real_main(raw: Vec<String>) -> Res<i32> {
     let (cmd, rest) = raw.split_first().ok_or(
-        "usage: webtrain-harness plan|run|report|calibrate|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
+        "usage: webtrain-harness plan|run|report|calibrate|laws|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
     )?;
     let a = Args::parse(rest, &["yes", "allow-unverified", "explain"])?;
     match cmd.as_str() {
@@ -364,6 +479,7 @@ fn real_main(raw: Vec<String>) -> Res<i32> {
         "run" => cmd_run(&a),
         "report" => cmd_report(&a),
         "calibrate" => cmd_calibrate(&a),
+        "laws" => cmd_laws(&a),
         "envelope" => cmd_envelope(&a),
         "export-mlflow" => cmd_export_mlflow(&a),
         other => Err(format!("unknown command '{other}'")),
