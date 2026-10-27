@@ -1,4 +1,4 @@
-//! webtrain-harness: plan, run, report, calibrate, laws, envelope.
+//! webtrain-harness: plan, run, report, calibrate, laws, energy, envelope.
 //!
 //!   webtrain-harness plan      JOB.yaml [--prices FILE]... [--out DIR] [--allow-unverified] [--max-price-age-days N] [--explain]
 //!   webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified]
@@ -10,6 +10,7 @@
 //!   webtrain-harness laws      jevons DIR [--period day|month] [--per-metric NAME]
 //!   webtrain-harness laws      planning DIR [--spec JOB.yaml]
 //!   webtrain-harness laws      path JOB.yaml [--workers P]
+//!   webtrain-harness energy    probe          (which energy sources work on this host; local and ssh arms are bracketed by them on their own)
 //!   webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
 //!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
 //!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
@@ -191,8 +192,11 @@ fn execute(
     let prediction = Prediction { estimate: prediction_est.clone(), frozen_at: rfc3339_micros(SystemTime::now()) };
     record::write_prediction(out, &arm.name, seed, &op, &prediction)?;
     let started_at = rfc3339_micros(SystemTime::now());
-    let res = runner::run(arm, seed, cwd)?;
-    let metered = costmodel::meter_arm(arm, prices, res.seconds, None);
+    let (res, energy) = runner::run_metered(arm, seed, cwd)?;
+    for n in &energy.notes {
+        eprintln!("energy: {n}");
+    }
+    let metered = costmodel::meter_arm(arm, prices, res.seconds, energy.record.as_ref());
     let phase = |p: cost_estimate::Phase| metered.phases.iter().find(|x| x.phase == p).map_or(0.0, |x| x.seconds);
     let log = format!("{}\n--- stderr ---\n{}", res.stdout, res.stderr);
     let mut rec = RunRecord::v2(&job.name, &arm.name, arm.kind.name(), seed);
@@ -225,6 +229,10 @@ fn execute(
     rec.operation_id = Some(op);
     rec.substrate = metered.subject.substrate.clone();
     rec.prediction = Some(prediction);
+    rec.energy = energy.record;
+    if let Some(k) = energy.kind {
+        rec.set_env("energy_kind", k);
+    }
     let asset = metered.cost.as_ref().map(|c| c.asset.clone());
     rec.set_metered(metered.cost.as_ref().zip(asset).map(|(c, asset)| Money { asset, amount: c.p50 }));
     Ok((rec.seal(&log), log))
@@ -286,6 +294,16 @@ fn cmd_run(a: &Args) -> Res<i32> {
         }
     }
     Ok(0)
+}
+
+fn cmd_energy(a: &Args) -> Res<i32> {
+    match a.pos.first().map(String::as_str) {
+        Some("probe") => {
+            print!("{}", webtrain_harness::energy::render_probe(webtrain_harness::energy::local_groups()));
+            Ok(0)
+        }
+        _ => Err("energy needs a subcommand: probe".into()),
+    }
 }
 
 fn cmd_report(a: &Args) -> Res<i32> {
@@ -471,7 +489,7 @@ fn cmd_envelope(a: &Args) -> Res<i32> {
 
 fn real_main(raw: Vec<String>) -> Res<i32> {
     let (cmd, rest) = raw.split_first().ok_or(
-        "usage: webtrain-harness plan|run|report|calibrate|laws|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
+        "usage: webtrain-harness plan|run|report|calibrate|laws|energy|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
     )?;
     let a = Args::parse(rest, &["yes", "allow-unverified", "explain"])?;
     match cmd.as_str() {
@@ -480,6 +498,7 @@ fn real_main(raw: Vec<String>) -> Res<i32> {
         "report" => cmd_report(&a),
         "calibrate" => cmd_calibrate(&a),
         "laws" => cmd_laws(&a),
+        "energy" => cmd_energy(&a),
         "envelope" => cmd_envelope(&a),
         "export-mlflow" => cmd_export_mlflow(&a),
         other => Err(format!("unknown command '{other}'")),

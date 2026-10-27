@@ -5,6 +5,7 @@
 //! `{seed}` in an argument is replaced by the seed. `${VAR}` is expanded from the environment of the machine
 //! that runs the harness, before the command is sent, so a spec can say `${FOLD_BIN}`.
 
+use crate::energy;
 use crate::spec::{host_parts, Arm, Provider};
 use crate::transport::{RusshTransport, SshTarget, Transport, TIMEOUT_EXIT_CODE};
 use crate::Res;
@@ -205,6 +206,26 @@ pub fn run(arm: &Arm, seed: i64, cwd: &Path) -> Res<RunResult> {
             Ok(out.run)
         }
         Provider::Modal => Err("provider modal has no runner: Modal has no Rust SDK. Run this arm over ssh on a GPU host instead".into()),
+    }
+}
+
+/// [`run`] with the arm bracketed by the energy sources of the machine it runs on: this host for `local`, the remote host
+/// through the transport for `ssh`. Any other provider has no bracket (the arm runs where this process cannot read a
+/// counter), so its outcome has no record. See [`crate::energy`].
+pub fn run_metered(arm: &Arm, seed: i64, cwd: &Path) -> Res<(RunResult, energy::Outcome)> {
+    let none = |why: &str| energy::Outcome { record: None, kind: None, notes: vec![why.to_string()] };
+    match arm.provider {
+        Provider::Local => {
+            let (r, o) = energy::bracket(energy::local_groups(), || run(arm, seed, cwd));
+            Ok((r?, o))
+        }
+        Provider::Ssh => {
+            let target = ssh_target(arm)?;
+            let insecure = arm.ssh.as_ref().is_some_and(|o| o.insecure_accept_any_host_key);
+            let (r, o) = energy::bracket(energy::remote_groups(RusshTransport::new(insecure), target), || run(arm, seed, cwd));
+            Ok((r?, o))
+        }
+        _ => Ok((run(arm, seed, cwd)?, none("provider has no energy bracket"))),
     }
 }
 
