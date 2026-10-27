@@ -99,18 +99,54 @@ cost falls. Therefore:
    periods. It is not a verdict and is not called a law (`laws jevons` does this).
 4. Energy is only ever a measured reading. A modelled energy figure is labelled modelled, never summed with readings.
 
-## 4. Parkinson, Zawinski, the Peter and Dilbert principles, the law of triviality
+## 4. Parkinson, the law of triviality, and Zawinski, Peter, Dilbert for swarms, routers and MoE
+
+Parkinson and triviality first, since they bind the harness itself:
 
 * Parkinson (work expands to fill the time or budget): the harness reports the distribution of `actual / budget` over
   finished runs; a run's budget is a hard cap with an always-terminate guard, so the cap binds. A default `timeout_s` that
   nobody chose is indistinguishable from a chosen one, and the report says so.
 * Law of triviality: effort is allocated by share of measured cost. Phase seconds (item 1 of section 1) and the critical
-  path decide what is worth discussing; hash-function and format details that are a small share of the path are not.
-* Zawinski (programs expand until they can read mail), Peter principle, Dilbert principle: these are statements about
-  organizations and software scope, not about scaling or energy. We do not derive an obligation from them. The only
-  design consequence we draw is the narrow one: the harness core stays small (providers are adapters behind one trait,
-  `provider.rs`), and anything provider-specific is an adapter.
+  path decide what is worth discussing; details that are a small share of the path are not.
 
+Zawinski, Peter and Dilbert apply when the "organization" is a swarm of agents, a router over workers, or a mixture of
+experts. These are heuristics about selection and scope, labelled Standard; the obligations below are ours.
+
+* **Peter principle (promotion to the level of incompetence).** In a swarm or router, a worker that succeeds is given more and
+  harder work until it fails. The failure mode is load and difficulty concentrating on whatever won recently. (MoE has the
+  same shape: a router that favours the currently best expert starves the rest, standard "expert collapse"; we have not
+  measured it.) Structural defences already in our code, each proved about a model defined in its file, not about the Rust:
+  - `memoryfold` `proof/ClaimPromotion.lean`: promotion moves one step at a time (`step_le_one`), an agent's own
+    conclusion never moves a claim (`agent_noop`), and `established` needs an unbroken chain of evidence
+    (`established_needs_chain`); a contradiction demotes. An agent cannot promote itself, and a promotion is earned at
+    the next level, not inherited from the previous one.
+  - `peregrine-ng` `pgn-kv-score` `proof/Scoring.lean`: the router's cost is monotone in a worker's load
+    (`cost_mono_load`) and in overlap (`cost_mono_overlap`), so a worker that attracts work pays for it. Whether this prevents
+    concentration under real traffic is not shown.
+  Obligations: (a) promoting an arm, worker or expert to harder work requires held-out evidence at the harder level,
+  stratified by difficulty, never the average over the easy cases it was promoted on; (b) every router or promotion rule has a
+  demotion rule with its trigger written down; (c) per-worker load share is a lifecycle meter (a Gini or max-share over the
+  period), because concentration is the early symptom.
+* **Dilbert principle (promoting the least competent to management).** The coordinator, router or planner is the part
+  of a swarm that is not doing the work, so it is where weak components accumulate unnoticed. Two measurable consequences:
+  the coordinator is the serial fraction of the swarm, since its decisions are on the critical path (the Amdahl term of
+  section 1 applied to agents: coordinator seconds, tokens and joules as a share of the total), and its competence is the
+  quality of its routing, which is measurable as regret against the best fixed assignment on a held-out task set.
+  Obligations: (a) the coordinator's overhead share (time, tokens, joules, dollars) is a first-class meter, reported next to
+  the workers' share; (b) the router is evaluated as a model of its own, with regret and its confusion between workers, on a
+  held-out set, before it is trusted with the workers' output; (c) where a router can be replaced by an exact rule it is (the KV
+  router's score is a total order over candidates, `select_total`, `select_eq_of_same_members`, so equal inputs choose the same
+  worker whatever order they are listed in).
+* **Zawinski's law (software expands until it can read mail).** In an agent system this is capability and tool creep: each
+  added tool, MCP surface or agent role is free to add and charged to everyone afterwards (context tokens for its description,
+  another meter, another way to fail). Obligations: (a) a new capability enters through a manifest entry that names its
+  budget line, its meter and the eval that guards it; none is added without all three; (b) the manifest size and the
+  context cost of the tool descriptions are metered, and growth in them over a period is reported next to the Jevons
+  observation (section 3); (c) the harness core stays small, with providers as adapters behind one trait (`provider.rs`).
+
+What this adds to the monitor (section 6): alarm 7 (load concentration across workers or experts), alarm 8 (coordinator
+overhead share above its stated band), alarm 9 (a promotion without held-out evidence at the new level), and alarm 10
+(capability manifest growth without a matching eval).
 ## 5. Lifecycle accounting: what is metered at each stage
 
 | Stage | Meter (physical units, measured only) | Source today |
@@ -143,6 +179,12 @@ Alarms, each with the minimum evidence it needs before it may fire:
    from the reference path beyond f64 rounding (the scaling-limits change was accepted on bit-identical results).
 6. **Quality**: held-out bits per byte versus the previous record of the same arm on the same `heldout` contract; refuse to
    compare across contracts (already enforced by `compare`).
+7. **Load concentration** (Peter): max-share or Gini of work across workers, arms or experts over the period above its stated
+   band. Needs per-worker counts, which no meter provides yet.
+8. **Coordinator overhead** (Dilbert): the coordinator's share of time, tokens, joules and dollars above its stated band.
+9. **Unearned promotion** (Peter): a promotion of an arm, worker or claim without held-out evidence at the new level.
+10. **Capability creep** (Zawinski): growth of the capability manifest or of the tool-description context cost without a matching
+   eval and budget line.
 
 Open items before any of this is a result rather than a design: a measured energy reading source on a host (none exists
 here), phase-level seconds in the fold metrics, a matched-quality gradient arm, a replicated idle-box scaling measurement
