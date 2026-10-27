@@ -8,7 +8,7 @@
 //! budget_usd: 15
 //! quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
 //! # optional: the held-out contract all arms score on (recorded into each run; compare refuses mismatches)
-//! #   heldout: {file: data/enwik8, bytes_from_end: 5000000, sha256: "<64 hex digits of the whole file>"}
+//! #   heldout: {file: data/enwik8, bytes_from_end: 4000000, sha256: "<64 hex digits of the whole file>"}
 //! arms:
 //!   - name: lora-r16
 //!     kind: gradient
@@ -20,6 +20,9 @@
 //!     seeds: [0, 1, 2]
 //!     command: [./gradient-arm, --seed, "{seed}"]
 //! ```
+//!
+//! Providers (`provider:`, default `local`): `local`, `ssh`, `slurm`, `k8s`, `primeintellect` and `modal`. `modal` is accepted and refused at
+//! run time (no runner exists, see docs/PROVIDERS.md); the other five have runners, none of which has run against a live account.
 //!
 //! Additive keys on an arm: `substrate` (serverless, rental, vm, owned or cpu: which cost model prices it; inferred
 //! from the price book when omitted), `egress_gb`, `preemption` (the spot assumption), `hardware.mem_gb`, and
@@ -1268,7 +1271,7 @@ arms:
     }
 
     const HELDOUT: &str =
-        "{file: data/enwik8, bytes_from_end: 5000000, sha256: \"2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8\"}";
+        "{file: data/enwik8, bytes_from_end: 4000000, sha256: \"2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8\"}";
 
     fn with_heldout(placement: &str) -> String {
         let job = "name: j\nbudget_usd: 1\nquality: {metric: m, direction: lower}\narms:\n  - name: a\n    kind: fold\n    provider: local\n    cloud: local\n    hardware: {profile: cpu}\n    est_seconds: 1\n    command: [x]\n";
@@ -1280,15 +1283,15 @@ arms:
 
     #[test]
     fn the_heldout_contract_is_optional_strict_and_accepted_under_quality_or_at_the_top() {
-        assert_eq!(parse_job(&with_heldout("none")).unwrap().quality.heldout.unwrap().bytes_from_end, 5_000_000);
+        assert_eq!(parse_job(&with_heldout("none")).unwrap().quality.heldout.unwrap().bytes_from_end, 4_000_000);
         let h = parse_job(&with_heldout("quality")).unwrap().quality.heldout.unwrap();
-        assert_eq!((h.file.as_str(), h.bytes_from_end), ("data/enwik8", 5_000_000));
-        assert_eq!(h.env_pairs()[1], ("heldout.bytes_from_end".to_string(), "5000000".to_string()));
+        assert_eq!((h.file.as_str(), h.bytes_from_end), ("data/enwik8", 4_000_000));
+        assert_eq!(h.env_pairs()[1], ("heldout.bytes_from_end".to_string(), "4000000".to_string()));
         let plain = with_heldout("none").replace(&format!("heldout: {HELDOUT}\n"), "");
         assert!(parse_job(&plain).unwrap().quality.heldout.is_none());
         for bad in [
-            with_heldout("quality").replace("bytes_from_end: 5000000", "bytes_from_end: 0"),
-            with_heldout("quality").replace("bytes_from_end: 5000000", "bytes_from_end: 1.5"),
+            with_heldout("quality").replace("bytes_from_end: 4000000", "bytes_from_end: 0"),
+            with_heldout("quality").replace("bytes_from_end: 4000000", "bytes_from_end: 1.5"),
             with_heldout("quality").replace("sha256: \"2b49", "sha256: \"zz49"),
             with_heldout("quality").replace(", sha256", ", sha: 1, sha256"),
             with_heldout("quality").replace("file: data/enwik8, ", ""),

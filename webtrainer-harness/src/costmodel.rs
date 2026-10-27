@@ -712,7 +712,7 @@ arms:
 
     fn with_heldout(mut rs: Vec<RunRecord>, arm: &str, sha: &str) -> Vec<RunRecord> {
         for r in rs.iter_mut().filter(|r| r.arm == arm) {
-            for (k, v) in [("heldout.file", "enwik8"), ("heldout.bytes_from_end", "5000000"), ("heldout.sha256", sha)] {
+            for (k, v) in [("heldout.file", "enwik8"), ("heldout.bytes_from_end", "4000000"), ("heldout.sha256", sha)] {
                 r.set_env(k, v);
             }
             *r = r.clone().seal("log");
@@ -769,10 +769,16 @@ arms:
         }
     }
 
+    /// The book is read "on" 2026-10-24, the day the policies below pin as today. `from_yaml` would stamp the implicit local
+    /// rows (the fold arm is priced from one) with the real clock, and the gate refuses a rate dated after today, so the test
+    /// passed only on 2026-10-24 itself.
     fn lab_prices(confidence: &str, as_of: &str) -> PriceBook {
-        PriceBook::from_yaml(&format!(
+        PriceBook::from_yaml_as_of(
+            &format!(
             "providers:\n  - name: matildha\n    substrate: rental\n    sku: H100\n    gpu: H100\n    rate_id: matildha/1\n    source: https://example.test\n    as_of: {as_of}\n    confidence: {confidence}\n    per_hour: 2\n"
-        ))
+            ),
+            "2026-10-24",
+        )
         .unwrap()
     }
 

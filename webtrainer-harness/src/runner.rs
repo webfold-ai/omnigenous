@@ -1,6 +1,7 @@
 //! Runs one arm for one seed. No shell: the command is an argv. `local` runs it here, `ssh` runs it on any
 //! machine you can reach with ssh (in-process, through [`crate::transport`]; no `ssh` binary), which covers a RunPod pod (including the AMD ones), a DigitalOcean droplet,
-//! a Verda instance, a Slurm login node or a kubectl host without a provider SDK. `modal` has no runner (no Rust SDK).
+//! a Verda instance, a Slurm login node or a kubectl host without a provider SDK. `slurm`, `k8s` and `primeintellect` have their own
+//! runners in [`crate::providers`]. `modal` has no runner (no Rust SDK). None of them has run against a live account (docs/PROVIDERS.md).
 //!
 //! `{seed}` in an argument is replaced by the seed. `${VAR}` is expanded from the environment of the machine
 //! that runs the harness, before the command is sent, so a spec can say `${FOLD_BIN}`.

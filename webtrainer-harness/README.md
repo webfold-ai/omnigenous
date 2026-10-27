@@ -45,7 +45,7 @@ argv (never a shell string) plus where it runs and what it costs:
 | key | meaning |
 |---|---|
 | `kind` | `fold`, `gradient` or `reference` (a baseline that is neither, such as a naive forecast) |
-| `provider` | `local`, or `ssh` with a `host`. `modal` is accepted and refused (below). This is how the arm is launched, not who bills it |
+| `provider` | `local` (default), `ssh`, `slurm` or `k8s` (each with a `host`), `primeintellect` (its own block, no `host`), or `modal`, which is accepted and refused (below). This is how the arm is launched, not who bills it |
 | `cloud` | who bills it: the price-book provider (`local`, `modal`, `verda`, `runpod`, `digitalocean`, anything in your price file) |
 | `substrate` | which cost model prices it: `serverless`, `rental`, `vm`, `owned`, `cpu`. Optional: taken from the price book |
 | `hardware` | `profile` is `cpu`, `vulkan`, `cuda` or `rocm`; `gpu`, `count`, `vcpus`, `mem_gb`, `spot` |
@@ -88,8 +88,9 @@ date, each with its URL. `jobs/prices.example.yaml` holds placeholders marked `u
 
 ## Providers
 
-`ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda instances, a Slurm login node. `slurm` submits to that login node with sbatch; `k8s` applies a Job with kubectl on a host that has it
-(DOKS, a bare cluster, a KAI-Scheduler cluster; docs/PROVIDERS.md). `local` runs on this machine. `local` and `ssh` work as before.
+Six values of `provider`: `local` runs on this machine. `ssh` covers every cloud that gives you a shell: RunPod pods (including the AMD ones), DigitalOcean droplets, Verda instances, a Slurm login node. `slurm` submits to that login node with sbatch; `k8s` applies a Job with kubectl on a host that has it
+(DOKS, a bare cluster, a KAI-Scheduler cluster); `primeintellect` creates a pod over the Prime Intellect REST API, runs the arm on it over ssh and always terminates it (docs/PROVIDERS.md has the spec, flow and what is verified). `modal` has no runner (below).
+**Status: none of the five runners has run against a live account or cluster.** `ssh` and `local` run real processes in tests (an in-process russh server, local argv); `slurm`, `k8s` and `primeintellect` are tested against scripted fakes only, and only an unauthenticated probe of the Prime Intellect HTTPS API was made live.
 
 **How ssh runs.** The `ssh` provider does not spawn the `ssh` binary. `src/transport.rs` defines the `Transport` trait (`exec(target, command, env, timeout)`)
 and `RusshTransport`, an in-process client on [russh](https://crates.io/crates/russh) (pure Rust, driven by a current-thread tokio runtime). Each run is one
@@ -118,7 +119,7 @@ log) then begins with `WARNING: ssh host key NOT verified` and the fingerprint t
 `host_key_sha256` is the bastion's own host key. Warpgate's targets behind it are checked by Warpgate, not by this harness. Tested here against an in-process
 russh server that records the username it receives; not against a live Warpgate.
 
-The execution boundary is the `ProviderRunner` trait in `src/provider.rs` (launch, poll, stop, collect), with `ProcessRunner` for local and ssh,
+The execution boundary is the `ProviderRunner` trait in `src/provider.rs` (launch, poll, stop, collect), with `ProcessRunner` for local and ssh (`slurm`, `k8s` and `primeintellect` are run functions in `src/providers/`, outside the trait),
 a deterministic in-memory `FakeProvider` for tests (scripted timeline, preemption, timeout), and `drive`, the poll loop. **No live client for Modal,
 RunPod or DigitalOcean exists**: there are no credentials here and the platform's outbound HTTP goes through `safe-fetch`. What each would call is
 in docs/substrates.md, section 13. **Modal has no runner:** `provider: modal` is accepted and refused with the reason (Modal documents Python,
@@ -181,7 +182,7 @@ Tested against an in-process mock server, not against a real MLflow server; the 
 `envelope` maps the job onto the saga wire contract (Tasmanian-Cloud/saga, `crates/saga-envelope`): the job is the recipe's rendered template,
 `plan` is estimate and budget guard, `apply` is run, `verify` is compare. The signature (HMAC-SHA256 over the domain separator and the canonical
 JSON) is checked in a test against an envelope produced by an independent TypeScript implementation, the vector saga keeps for itself. **A saga
-worker will reject these envelopes today**: `ProviderKind` has no compute-job variant, and `PROVIDER_KIND` here is a placeholder. The template now
+worker will reject these envelopes today**: `ProviderKind` has no compute-job variant. Its `Other(String)` variant is what an unnamed kind is on the wire, the object `{"other":"compute-job"}` (not the bare string, which does not deserialise), and that is what `provider_kind_wire` emits; the worker's `parse_provider_kind` cannot map `Other(_)` to a runner binary, so it still answers `UnmappedProviderKind` until saga adds a `ComputeJob` variant. The optional `customer_id`, `service_plan_id`, `provider_account_id` and `authz` fields are carried when the caller supplies them (`--customer-id`, `--service-plan-id`, `--provider-account-id`, `--authz-decision-id`, `--authz-obligations`; UUIDs in lowercase hyphenated form) and left out otherwise, as the contract does; `authz` is the decision deploy-api's gate wrote and the worker rechecks, so the harness never makes one up. Checked against the platform sources, not against a running worker. The template now
 also carries each arm's `substrate` and the budget as minor units with its asset.
 
 ## Building
@@ -200,7 +201,7 @@ dependencies resolved directly over the network, with no stub. `../scripts/lean-
   strictness, the five substrate models and their properties, the price book and its gate, the budget guard (with hand-run mutation checks), the
   ranker, the canonical encoding, record sealing and tamper detection, schema-1 compatibility, the frozen prediction, the calibration rule, the usage
   shape, the provider boundary with its fake, the saga signature vector, and the CLI end to end on `jobs/smoke.yaml`, a gated price file and a stale one.
-* Not verified: the `ssh` runner against a real host, any real fold or gradient arm, Modal, and every cost figure (they are estimates until a paid
+* Not verified: the `ssh`, `slurm`, `k8s` and `primeintellect` runners against a real host, cluster or account, any real fold or gradient arm, Modal (no runner), and every cost figure (they are estimates until a paid
   run is metered and reconciled with an invoice). Every estimate is `uncalibrated` until there are metered runs to calibrate against.
 * Not done: the performance model, the estimator and the energy meter (phase 2; the `Estimator` trait is the hook), live provider clients, the
   fetcher job, nix integration (a flake check and a devShell entry), and the modelfold arm binaries that print `PTYK_METRICS`.

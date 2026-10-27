@@ -14,6 +14,8 @@
 //!   webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
 //!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
 //!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
+//!                              [--customer-id UUID] [--service-plan-id UUID] [--provider-account-id UUID]
+//!                              [--authz-decision-id ID [--authz-obligations JSON_ARRAY]]
 //!
 //! Exit codes: 0 ok, 2 refused or invalid input, 3 needs --yes to spend on a paid cloud, 4 budget exhausted mid-run.
 
@@ -479,7 +481,21 @@ fn cmd_envelope(a: &Args) -> Res<i32> {
     let now = rfc3339_micros(SystemTime::now());
     let saga_id = format!("ptyk-{}", &hex(&sha256(format!("{}{now}", job.name).as_bytes()))[..16]);
     let dest = Destination { name: a.need("destination")?, endpoint: a.need("endpoint")?, credentials_ref: a.need("credentials-ref")? };
-    let wire = saga::to_saga_wire(&job, &saga_id, a.need("tenant")?, a.need("deployment-ref")?, &dest);
+    let obligations = match a.one("authz-obligations") {
+        Some(_) if a.one("authz-decision-id").is_none() => return Err("--authz-obligations needs --authz-decision-id".into()),
+        Some(j) => match webtrain_harness::term::parse_json(j)? {
+            t if t.as_arr().is_some_and(|v| v.iter().all(|o| o.as_fields().is_some())) => t.as_arr().unwrap_or_default().to_vec(),
+            _ => return Err("--authz-obligations: expected a JSON array of objects".into()),
+        },
+        None => vec![],
+    };
+    let who = saga::Identity {
+        customer_id: a.one("customer-id"),
+        service_plan_id: a.one("service-plan-id"),
+        provider_account_id: a.one("provider-account-id"),
+        authz: a.one("authz-decision-id").map(|d| saga::Authz { decision_id: d.to_string(), obligations }),
+    };
+    let wire = saga::to_saga_wire_with(&job, &saga_id, a.need("tenant")?, a.need("deployment-ref")?, &dest, &who)?;
     match std::env::var("PTYK_SAGA_KEY") {
         Ok(k) if !k.is_empty() => println!("{}", canonical(&saga::sign_envelope(k.as_bytes(), wire)?)),
         _ => println!("{}", canonical(&webtrain_harness::term::obj().with("unsigned", webtrain_harness::term::b(true)).with("saga", wire))),
