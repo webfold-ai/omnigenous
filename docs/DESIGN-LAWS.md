@@ -48,11 +48,16 @@ What our structure says:
   pairwise `b·N(N-1)` term has no source in the accumulate phase. Data-parallel gradient training synchronizes every step
   (standard: an all-reduce of the gradients per optimizer step, `K·N/B` of them); we do not model or measure that here, it is an
   assumption about the comparison, not a result.
-* Measured (docs/LAWS.md, `scal/threads.log`): the streaming count-model fold on a 16 MB prefix reaches about 2.0x on 4
+* Measured (docs/LAWS.md, `scal/threads.log`): the streaming count-model fold on a 16 MB prefix reached about 2.0x on 4
   cores, Amdahl `s` between 0.3 and 0.5 on a noisy shared box. That serial part is NOT the Gram solve (a count model has no
-  solve). The proof gives no account of it; the candidates are the single reader that cuts the stream into chunks, the
-  freeze, and the table merge. Until a phase breakdown is measured it is unattributed. Amdahl says that making the
-  parallel part faster cannot help; attack the measured serial phase first.
+  solve). A phase breakdown has since been measured (`ptyktos/modelfold` PR 6, `docs/SERIAL-PART.md`, n=3, same shared box,
+  core 0 probably contended on the 1-core rows): at 4 cores `train+freeze` is 5.04 s, speedup 2.8x, Amdahl `s` about 0.15.
+  Per phase: partition 2.5x, accumulate 4.2x, link 4.2x, and freeze 1.05x. The freeze (`into_reader`, one thread) is about
+  87% of the serial excess; partition imbalance is most of the rest, and reading the file is 0.14% of the total with a warm cache.
+  The two runs disagree on `s` (0.15 against 0.3 to 0.5) and neither is a clean idle-box measurement, so the figure is not pinned
+  down. Only the phase breakdown attributes the serial part, and it says: the freeze, not the Gram solve and not the reader.
+  Making the parallel phases faster cannot help;
+  parallelising the freeze (not done: it needs an argument that `Lane::build` is order-insensitive) is the next lever.
 
 Obligations on the harness:
 
