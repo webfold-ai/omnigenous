@@ -1,17 +1,23 @@
-# Measurement 1: FoldAdapter versus a gradient LoRA baseline on a small domain text, 3 seeds, same split.
+# Measurement 1: FoldAdapter versus a gradient LoRA baseline, 3 seeds, same file and same held-out text.
 #
-# Edit host, cloud and gpu to the machine you will use. Run times are PLANNING ESTIMATES taken from the
-# quoted baseline (about 300 s per LoRA run, hardware not stated in the file it came from): the first metered
-# run replaces them. The gradient arm is a command you supply (webtrainer's centralized client is the Rust option,
-# built from this repo); the fold arm is the modelfold adapter binary. Both must read the same DOMAIN_TXT with the
-# same 95/5 byte split and print one PTYK_METRICS line with bits_per_byte on the held-out part.
+# DATA: ENWIK8 is the path of the 100,000,000-byte enwik8 file, the same data variable and the same held-out contract as the
+# byte jobs in this directory: train on the first --bytes bytes (1,000,000 here, the smallest rung of modelfold
+# docs/GRADIENT-BASELINE.md) and score on the LAST 4,000,000 bytes. Both adapter binaries must accept --bytes and --held-bytes and
+# print one PTYK_METRICS line with bits_per_byte on that held-out part. (An earlier version of this file used a DOMAIN_TXT with a
+# 95/5 split, a contract that could not be declared with a sha256; a domain text needs its own `heldout:` block and its own file.)
+#
+# est_seconds are PLANNING ESTIMATES, NOT MEASUREMENTS: about 300 s per LoRA run is quoted from a baseline whose hardware is not
+# stated; 60 s for the fold adapter is a guess. No measurement of either binary on this contract exists. The first metered run
+# replaces them. The gradient arm is a command you supply (webtrainer's centralized client is the Rust option, built from this
+# repo); the fold arm is the modelfold adapter binary. Edit host, cloud and gpu to the machine you will use.
 #
 #   webtrain-harness plan jobs/adapter_vs_gradient.yaml --prices jobs/prices.example.yaml
 #   webtrain-harness run  jobs/adapter_vs_gradient.yaml --prices jobs/prices.example.yaml --out results/adapter --yes
 name: adapter-vs-gradient
-description: matched-quality dollars, FoldAdapter versus a gradient LoRA baseline on one domain text
+description: matched-quality dollars, FoldAdapter versus a gradient LoRA baseline on 1M bytes of enwik8
 budget_usd: 15
 quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+heldout: {file: data/enwik8, bytes_from_end: 4000000, sha256: "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8"}
 arms:
   - name: gradient-lora
     kind: gradient
@@ -19,13 +25,13 @@ arms:
     host: root@GPU_HOST
     cloud: runpod
     hardware: {profile: cuda, gpu: H100, count: 1}
-    est_seconds: 300
+    est_seconds: 300 # quoted, not measured
     seeds: [0, 1, 2]
     timeout_s: 1800
-    command: ["${GRADIENT_ADAPTER_BIN}", --seed, "{seed}", --data, "${DOMAIN_TXT}"]
+    command: ["${GRADIENT_ADAPTER_BIN}", --seed, "{seed}", --bytes, "1000000", --data, "${ENWIK8}", --held-bytes, "4000000"]
   - name: fold-adapter
     kind: fold
     hardware: {profile: cpu, vcpus: 8}
-    est_seconds: 60
+    est_seconds: 60 # a guess, not measured
     seeds: [0, 1, 2]
-    command: ["${FOLD_ADAPTER_BIN}", --seed, "{seed}", --data, "${DOMAIN_TXT}"]
+    command: ["${FOLD_ADAPTER_BIN}", --seed, "{seed}", --bytes, "1000000", --data, "${ENWIK8}", --held-bytes, "4000000"]

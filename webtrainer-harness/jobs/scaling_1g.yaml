@@ -1,28 +1,36 @@
-# Scaling rung 3 (see docs/SCALING.md): 1G bytes, same file and split for both arms.
+# Scaling rung 3 (see docs/SCALING.md): 1G bytes, same held-out contract as the other rungs.
+#
+# BLOCKED ON DATA: ENWIK8 is 100,000,000 bytes, so it cannot supply 1,000,000,000 training bytes plus the 4,000,000 held-out ones
+# (fold_scale refuses --bytes + --held-bytes > file size). This file keeps the same declared contract as the other rungs so the
+# rungs stay comparable, but a run needs a corpus of at least 1,004,000,000 bytes whose LAST 4,000,000 bytes are the enwik8 held-out
+# text, or a new contract for every rung. Whoever picks the corpus replaces ENWIK8 and the heldout block together (file and
+# sha256 of the whole new file); nothing has been run against it.
 # MEMORY: the count reader costs about 150 bytes per token at order 6 (STATE-ARCHIVE.md in the fold repo, L3634), so 1G bytes
 # needs a host with roughly 150 GB of RAM or a pruned reader; fold_scale holds the training bytes as u32 as well (4 bytes per byte).
-# The gradient arm must score on the same held-out text: the last 4000000 bytes of the file.
-# est_seconds are straight-line extrapolations of the 8M-byte job (1704 s gradient, 65 s fold), NOT measurements:
-# the gradient arm may be cheaper or dearer, and a real run replaces them. The budget is above $15 on purpose, so
-# `plan` shows the cost; a run still needs --yes and a metered first rung.
+# Measured peak RSS at 90M bytes was 1.81 GiB (modelfold docs/SCALING-LIMITS.md), about 20 bytes per input byte on the streamed path.
+#
+# est_seconds are EXTRAPOLATIONS, not measurements: countlm 450 s is linear in bytes from the measured 90M point (40.4 s), 11x beyond
+# anything measured; gradient 36000 s is a chosen wall-clock budget (--budget-seconds), not a convergence estimate.
+# Both arms are priced at the owned-box marginal rate (cloud: local), so `plan` shows about $0; price the box with local_usd_per_hour or a providers: entry before reading a dollar figure from it.
 name: scaling-1g
-description: matched-quality dollars at 1G bytes, CountLM versus a gradient byte model
+description: matched-quality dollars at 1G bytes, CountLM versus a gradient byte model (blocked on a corpus of that size)
 budget_usd: 300
 quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+heldout: {file: data/enwik8, bytes_from_end: 4000000, sha256: "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8"}
 arms:
   - name: gradient-bytes
     kind: gradient
     provider: ssh
-    host: root@GPU_HOST
-    cloud: runpod
-    hardware: {profile: cuda, gpu: H100, count: 1}
-    est_seconds: 213000
+    host: root@CPU_HOST
+    cloud: local
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 36000 # chosen budget, not measured
     seeds: [0]
-    timeout_s: 259200
-    command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${C4_TXT}"]
+    timeout_s: 108000
+    command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${ENWIK8}", --held-bytes, "4000000", --budget-seconds, "36000", --layers, "2", --embd, "128", --heads, "4", --lr, "1e-2"]
   - name: countlm
     kind: fold
     hardware: {profile: cpu, vcpus: 32}
-    est_seconds: 1500
+    est_seconds: 450 # EXTRAPOLATED from the measured 90M point (40.4 s on 4 vCPU), linear in bytes
     seeds: [0]
-    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${C4_TXT}", --order, "6", --held-bytes, "4000000", --check-merge, "4"]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "1000000000", --data, "${ENWIK8}", --order, "6", --held-bytes, "4000000", --check-merge, "4"]

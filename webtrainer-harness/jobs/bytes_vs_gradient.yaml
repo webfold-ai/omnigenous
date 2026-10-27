@@ -1,26 +1,34 @@
 # Measurement 2: CountLM versus a small gradient byte model at one data size (8M bytes), 1 seed.
-# Copy the file and change the sizes for the other two points (0.5M and 18M). The quoted baseline times were
-# 22 s at 100k bytes, 1704 s at 8M and 3785 s at 18M (hardware not stated). Both arms must use the same file and
-# the same split, and the gradient arm should print its parameter count in its metrics so a ratio can say what it
-# compared against.
+#
+# DATA: ENWIK8 is the path of the 100,000,000-byte enwik8 file (the same file as heldout.file below). Both arms train on the
+# first --bytes bytes and score on the LAST 4,000,000 bytes (fold_scale and gradient_bytes both default to --held-bytes
+# 4000000; it is passed explicitly here so the command and the contract below cannot drift apart). The sha256 is of the whole file.
+#
+# est_seconds are MEASURED (modelfold docs/GRADIENT-BASELINE.md, 4 vCPU Xeon @ 2.1 GHz, shared box, x86-64-v3 build):
+#   countlm  8M bytes, order 6: 2.94 s train + 1.00 s freeze = 3.94 s (held-out scoring, single threaded, not included); 2.129 bpb
+#   gradient 8M bytes, 2x128 transformer (0.476M params), lr 1e-2: stops at its wall-clock budget, 600.0-600.1 s over 3 seeds; 2.311 bpb
+# The same doc has the 1M point: CountLM 0.40 s (+0.18 freeze) 2.436 bpb; transformer 300 s (--budget-seconds 300) 2.670 bpb.
+# The gradient binary is CPU code (hand-written backprop), so the arm is a CPU arm: those 600 s were not measured on a GPU.
+# --check-merge is left out: the measured fold_scale command did not use it, and it adds an unmeasured second fold.
 name: bytes-vs-gradient-8m
-description: matched-quality dollars, CountLM versus a small gradient byte model, 8M bytes
+description: matched-quality dollars, CountLM versus a small gradient byte model, 8M bytes of enwik8
 budget_usd: 15
 quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+heldout: {file: data/enwik8, bytes_from_end: 4000000, sha256: "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8"}
 arms:
   - name: gradient-bytes
     kind: gradient
     provider: ssh
-    host: root@GPU_HOST
-    cloud: runpod
-    hardware: {profile: cuda, gpu: H100, count: 1}
-    est_seconds: 1704
+    host: root@CPU_HOST
+    cloud: local
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 600 # measured (a fixed wall-clock budget, not an estimate of convergence)
     seeds: [0]
-    timeout_s: 3600
-    command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${C4_TXT}"]
+    timeout_s: 1800
+    command: ["${GRADIENT_BYTES_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${ENWIK8}", --held-bytes, "4000000", --budget-seconds, "600", --layers, "2", --embd, "128", --heads, "4", --lr, "1e-2"]
   - name: countlm
     kind: fold
-    hardware: {profile: cpu, vcpus: 8}
-    est_seconds: 30
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 3.94 # measured: 2.94 s train + 1.00 s freeze
     seeds: [0]
-    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${C4_TXT}", --order, "6", --held-bytes, "4000000", --check-merge, "4"]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${ENWIK8}", --order, "6", --held-bytes, "4000000"]

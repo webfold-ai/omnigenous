@@ -1,4 +1,17 @@
-# Providers: Slurm, Kubernetes, Prime Intellect, Modal
+# Providers: local, ssh, Slurm, Kubernetes, Prime Intellect, Modal
+
+Six values of `provider` (the same list as the error in `src/spec.rs` and the sentence in README.md). `local` and `ssh` are described in README.md and `src/transport.rs`; this file covers the other four.
+
+| `provider` | Runs the arm | Needs in the spec | Status |
+|---|---|---|---|
+| `local` | on the harness machine | nothing | runs real processes in tests; not a real fold or gradient arm |
+| `ssh` | on any host reachable over ssh (in-process russh) | `host`, `cloud` | tested against an in-process ssh server; not against a real host |
+| `slurm` | sbatch on a login node, over ssh | `host`, `cloud`, `slurm:` (a partition) | scripted fakes only |
+| `k8s` | a batch/v1 Job via kubectl on an ssh host | `host`, `cloud`, `k8s:` (an image) | scripted fakes only |
+| `primeintellect` | a pod created over the Prime Intellect REST API, run over ssh, always terminated | `primeintellect:` (an `api_key_env`); no `host`; `cloud` defaults to `primeintellect` | scripted fakes only; the HTTPS endpoint was probed without a key |
+| `modal` | nothing: accepted by the spec, refused at run time (no Rust SDK, finding below) | `cloud` defaults to `modal` | no runner |
+
+**None of them has run against a live account, cluster or paid host.**
 
 Code: `src/providers/` (`mod.rs`: `HttpClient`, `CurlHttp`, `Clock`; `slurm.rs`; `k8s.rs`; `primeintellect.rs`). Remote commands go through
 `transport::Transport` (russh, in-process), HTTPS goes through the `curl` binary behind `HttpClient`. No Python, no new dependency.

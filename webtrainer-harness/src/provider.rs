@@ -4,8 +4,9 @@
 //! are no credentials in this repository, and in the platform outbound HTTP goes through `safe-fetch` in a hosting-runtime
 //! job, never from this crate. What exists:
 //!
-//! * [`ProcessRunner`]: `local` and `ssh`, the two providers that work today. It runs the argv to completion at launch
-//!   (the process is synchronous), so `poll` reports a terminal state at once.
+//! * [`ProcessRunner`]: `local` and `ssh`, the two providers that go through this trait. It runs the argv to completion at launch
+//!   (the process is synchronous), so `poll` reports a terminal state at once. `slurm`, `k8s` and `primeintellect` are not behind
+//!   this trait: each is a run function in [`crate::providers`] called from [`crate::runner`], tested against fakes only.
 //! * [`FakeProvider`]: a deterministic in-memory runner with a scripted timeline, including preemption, so the control flow
 //!   around a provider (poll loop, timeout and stop, preemption) is tested without a network. It has no clock: time passes
 //!   by polls.

@@ -49,7 +49,7 @@ Its rule baselines include Common Neighbors plus Preferential Attachment.
 | Hypothesis prediction (Hakken's role) | `LinkIndex` in `claims.rs`: exact count fold of `(subject, relation) -> object`, merge and unlearn exact, time-split `evaluate` against a relation-only baseline | the count baseline exists and is tested on synthetic planted structure only; it is not a learned temporal-graph predictor and nothing here shows it is competitive with one | run `evaluate` on a real timestamped triple set; only then decide whether a learned model is worth building |
 | Typed decisions (route, rank, escalate) | `verdict` and `verdict-serve` over `modelfold::auto`, `caretaker` as policy gate | verdict: fixed-config classifier with Act/Review/Escalate; verdict-serve: HTTP `/decide` and `/distill`; caretaker: real merge-policy daemon | verdict-serve's quality number is the inner model's accuracy on a positional tail split, and its ridge is fit on in-sample features; no aggregate of Certain/Flagged/Deopt rates. Measure calibration on real triage before it gates anything expensive |
 | Execution and agent harness | `ptyktos-coding-agent`, `agent-evals` (99-benchmark harness), `lore-runner` on sangdb workflows, `saga` | all partial: the agent CLI has memory and checkpoints, saga is deploy-only | no experiment runner that ties them together; webtrain-harness is the closest |
-| Experiment runs, cost and quality records | `webtrain-harness` (webtrainer#1), modelfold `examples/fold_scale.rs` | real harness; the arms exist as code but have not run on a real host; every dollar is an estimate | metered runs |
+| Experiment runs, cost and quality records | `webtrain-harness` (webtrainer#1), modelfold `examples/fold_scale.rs` | real harness; the arms exist as code but have not run on a real host; every dollar is an estimate. Providers: `local`, `ssh`, `slurm`, `k8s`, `primeintellect` have runners and `modal` is named and refused; none has run against a live account or cluster (webtrainer-harness/docs/PROVIDERS.md) | metered runs |
 | Compiled procedures (Auto's role) | `modelfold::auto` (autofold: tree model, ridge, DualEngine with guard and deopt), `corpusforge adapt` (Auto trace JSONL to witness rows) | real for classification-shaped procedures | no measured selective accuracy (accuracy of Certain-only answers) |
 | Promotion gates and invariants | `ptyktos-evals` (PASS/DRIFT/FAIL thresholds, mostly config), harness matched-quality rule, Lean files | thresholds exist as config; proofs below | a claim ledger that enforces the policy |
 
@@ -94,7 +94,7 @@ decisions need tracing. None of them replaces the harness's matched-quality rule
 
 1. Metered runs of `fold_scale` (8M bytes first) against a competent gradient byte model on the same held-out text; the PR for
    `fold_scale` needs CI to build it first.
-2. An MLflow exporter in `webtrain-harness` (about 100 lines of HTTP, no SDK).
+2. Done: the MLflow exporter (`webtrain-harness export-mlflow`, REST only, no SDK). Not yet run against a live MLflow server.
 3. Done in minor form: `claims.rs` (promotion rule with an exhaustive test and a core-Lean check that an agent conclusion never raises a status). Remaining: make the writers call `promote` and nothing else, and wire `claim.*` metadata into the MCP tools.
 4. verdict-serve: aggregate Certain/Flagged/Deopt rates, selective accuracy, DualEngine's own holdout, shuffled split, out-of-fold
    ridge features. Then decide whether its confidence may gate anything.
