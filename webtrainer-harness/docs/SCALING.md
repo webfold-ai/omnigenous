@@ -52,7 +52,7 @@ The harness enforces the dollars and the matched-quality rule; the job files are
 | `adapter_vs_gradient.yaml` | 300 s LoRA, 60 s fold adapter | quoted / guessed, unmeasured |
 
 The old straight-line extrapolations of a quoted 1704 s gradient run (21,300 s and 213,000 s) are gone. A separate estimate from 6ND FLOPs at
-40 percent utilisation puts a 100M GPU gradient run far cheaper (single-digit dollars). The first metered run decides which is right. The byte-job arms are priced at the owned-box marginal rate (`cloud: local`), so `plan` shows about $0 for them until the box is priced.until the budget is raised.
+40 percent utilisation puts a 100M GPU gradient run far cheaper (single-digit dollars). The first metered run decides which is right. The byte-job arms are priced at the owned-box marginal rate (`cloud: local`), so `plan` shows about $0 for them until the box is priced.
 
 Missing pieces before any rung runs: the `countlm` and gradient-bytes binaries that print `PTYK_METRICS`, a baseline that is competent rather than 1500 steps (the 2x128 byte transformer of modelfold `docs/GRADIENT-BASELINE.md` is the competent small one; `fold_scale` and `gradient_bytes` now exist and print `PTYK_METRICS`).
 
