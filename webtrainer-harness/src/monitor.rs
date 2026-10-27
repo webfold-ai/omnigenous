@@ -759,8 +759,8 @@ fn check_merge_of(r: &RunRecord) -> Option<u64> {
 }
 
 /// `merge_exact` as the run reported it: a numeric metric (nonzero is true) or a label "true"/"false". `fold_scale` prints
-/// it as a JSON boolean, which `record::parse_metrics` does not keep (it keeps numbers), so a record made today carries it
-/// only if the arm also reports it as a number or the harness labels it.
+/// it as a JSON boolean, which `record::parse_metrics` keeps as 1 or 0, so a record made after that change carries it;
+/// an older record carries it only if the arm also reported it as a number or the harness labelled it.
 fn merge_exact_of(r: &RunRecord) -> Option<bool> {
     r.metric("merge_exact").map(|v| v != 0.0).or_else(|| r.label("merge_exact").and_then(|v| v.parse().ok()))
 }
@@ -792,7 +792,7 @@ pub fn exactness(records: &[RunRecord]) -> Alarm {
             } else if yes > 0 {
                 Outcome::quiet(judged)
             } else {
-                Outcome::need("merge_exact in the record (numeric metric or label): fold_scale prints a JSON boolean that record::parse_metrics drops")
+                Outcome::need("merge_exact in the record (numeric metric or label): a record made before parse_metrics kept JSON booleans (as 1 or 0) does not have it")
             },
         ));
     }
@@ -2188,7 +2188,7 @@ mod tests {
         assert!(fired(&a) && evidence(&a).contains("1 of 2 run(s): seed 1"), "{:?}", a.outcome);
         assert!(quiet(&exactness(&[gated(0, Some(1.0))])));
         let none = exactness(&[gated(0, None)]);
-        assert!(insufficient(&none).unwrap().contains("parse_metrics drops"), "{none:?}");
+        assert!(insufficient(&none).unwrap().contains("before parse_metrics kept"), "{none:?}");
         let not_asked = RunRecord::v2("j", "fold", "fold", 0).seal("log");
         assert!(insufficient(&exactness(&[not_asked])).unwrap().contains("--check-merge"));
         // The gate was not requested (one shard): a false value does not count against a run that never asked.

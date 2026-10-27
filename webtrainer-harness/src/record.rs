@@ -481,7 +481,8 @@ impl RunRecord {
     }
 }
 
-/// The last `PTYK_METRICS {json}` line wins; non-numeric values are ignored. Arms print exactly one, at the end.
+/// The last `PTYK_METRICS {json}` line wins. Numbers are kept as they are and a JSON boolean is kept as 1 (true) or 0 (false), so a
+/// flag such as `merge_exact` reaches the record and the monitor; strings and other values are ignored. Arms print exactly one, at the end.
 pub fn parse_metrics(stdout: &str) -> Vec<(String, f64)> {
     let mut found = Vec::new();
     for line in stdout.lines() {
@@ -492,6 +493,7 @@ pub fn parse_metrics(stdout: &str) -> Vec<(String, f64)> {
                         .iter()
                         .filter_map(|(k, v)| match v {
                             T::B(Atom::Num(_)) => v.as_f64().map(|x| (k.clone(), x)),
+                            T::B(Atom::Bool(b)) => Some((k.clone(), if *b { 1.0 } else { 0.0 })),
                             _ => None,
                         })
                         .collect();
@@ -816,6 +818,8 @@ pub(crate) mod tests {
         let out = "noise\nPTYK_METRICS {\"x\": 1}\nmore\nPTYK_METRICS {\"bits_per_byte\": 2.2, \"model\": \"q\", \"n\": 7}\n";
         let m = parse_metrics(out);
         assert_eq!(m, vec![("bits_per_byte".to_string(), 2.2), ("n".to_string(), 7.0)]);
+        let b = parse_metrics("PTYK_METRICS {\"merge_exact\": true, \"frozen\": false, \"model\": \"q\"}");
+        assert_eq!(b, vec![("merge_exact".to_string(), 1.0), ("frozen".to_string(), 0.0)]);
         assert!(parse_metrics("nothing here").is_empty());
         assert!(parse_metrics("PTYK_METRICS not json").is_empty());
     }
