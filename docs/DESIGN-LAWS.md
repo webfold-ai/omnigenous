@@ -1,7 +1,7 @@
 # Design basis: scaling and planning laws for webtrain and modelfold
 
 Status: design. Part 1 (this file) fixes what each law means for our system, what it obliges the harness to enforce, and
-what we do not claim. Part 2 (a lifecycle monitor over the meters we already have) is specified at the end and is not built. `webtrainer-harness`
+what we do not claim. Part 2 (a lifecycle monitor over the meters we already have) is specified at the end and built as `webtrain-harness monitor` (`webtrainer-harness/docs/MONITOR.md`). `webtrainer-harness`
 `docs/LAWS.md` documents the measurement tool (`laws` subcommand); it fits curves and it is not this design.
 
 Sources of fact used here, and their grade:
@@ -168,12 +168,14 @@ one alarm path. Grade: **[R]** read in the checkout, **[U]** not run here (no GP
 | data prep: CPU-seconds, bytes | `corpusforge` CLI | not yet in records |
 | serve: requests, tokens, joules per token | `peregrine-ng` `countlm_serve` | no meter yet |
 
-## 6. Part 2: lifecycle monitor (specified, not built)
+## 6. Part 2: lifecycle monitor (all ten alarms built)
 
 Goal: per-run and per-period tracking of performance, energy and cost for webtrain + modelfold across Modal, RunPod, Kubernetes,
 docker and the rest, with the laws used only as alarm definitions. It is a thin layer over the sources in section 5: harness
 records and `PTYK_METRICS` in, the existing OTLP/Prometheus/Grafana stack and the usage-event path (`usage.rs`) out. It adds no
 second metrics system.
+
+All ten are implemented in `webtrainer-harness/src/monitor.rs` as pure functions returning Fired{evidence, noise_judged_against}, Quiet or InsufficientEvidence{need}, run by `monitor check` (exit 0 quiet, 2 fired, 3 insufficient under `--strict`). Tested on synthetic fixtures of known answers only; none has run on real data. Input formats are in `MONITOR.md`: baseline JSON (alarms 1, 2, 6, 10), the router-trace NDJSON (7, 8), the promotions NDJSON (9), the capability manifest YAML (10); alarms 3, 4, 5 read records (and `--spec` for 3 and 4). Export: `monitor export` writes Prometheus textfile, OTLP JSON and usage-event text; nothing is sent.
 
 Alarms, each with the minimum evidence it needs before it may fire:
 
@@ -198,7 +200,9 @@ Alarms, each with the minimum evidence it needs before it may fire:
 10. **Capability creep** (Zawinski): growth of the capability manifest or of the tool-description context cost without a
     matching eval and budget line.
 
-Open items before any of this is a result rather than a design: write the NVML window reading into `RunRecord.energy` and run it on
+Inputs with no producer yet: the router trace (no exporter turns `pgn-kv-score` snapshots and router decisions into the NDJSON; the decision-side worker time, tokens, joules and dollars have no source), the promotions log (nothing writes one), the capability manifest (none exists), the `merge_exact` result in records (`fold_scale` prints it as a JSON boolean that `record::parse_metrics` drops), measured energy for the Jevons energy series and alarm 8 joules (no GPU host run), and the stated bands for alarms 7 and 8 (a policy nobody has chosen). The `pgn-mocker` replay against the best fixed assignment, and the "speedup at a worker count" form of alarm 1, are not built.
+
+Open items before any of this is a result rather than a design (the monitor code exists; the data does not): write the NVML window reading into `RunRecord.energy` and run it on
 a GPU host (none here), phase-level seconds in the fold metrics, push harness records into the existing OTLP path, a
 matched-quality gradient arm, a replicated idle-box scaling measurement with at least 5 replicates per worker count, real (not
 synthetic) records for the Jevons, Hofstadter and Parkinson reports, and one live run of each provider adapter.
