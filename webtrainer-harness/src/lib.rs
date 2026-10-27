@@ -18,6 +18,7 @@
 
 pub mod calibrate;
 pub mod costmodel;
+pub mod energy;
 pub mod hash;
 pub mod laws;
 pub mod mlflow;
