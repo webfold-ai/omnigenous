@@ -1,4 +1,4 @@
-//! webtrain-harness: plan, run, report, calibrate, laws, envelope.
+//! webtrain-harness: plan, run, report, calibrate, laws, monitor, envelope.
 //!
 //!   webtrain-harness plan      JOB.yaml [--prices FILE]... [--out DIR] [--allow-unverified] [--max-price-age-days N] [--explain]
 //!   webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified]
@@ -10,11 +10,16 @@
 //!   webtrain-harness laws      jevons DIR [--period day|month] [--per-metric NAME]
 //!   webtrain-harness laws      planning DIR [--spec JOB.yaml]
 //!   webtrain-harness laws      path JOB.yaml [--workers P]
+//!   webtrain-harness monitor   check --records DIR [--baseline FILE] [--router-trace FILE] [--spec JOB.yaml] [--manifest FILE]
+//!                              [--promotions FILE] [--max-share X] [--max-gini X] [--coordinator-share X] [--out DIR] [--strict]
+//!   webtrain-harness monitor   baseline --records DIR --out FILE [--manifest FILE] [--spec JOB.yaml]
+//!   webtrain-harness monitor   export --records DIR --format prometheus|otlp-json|usage [--tenant T]
 //!   webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
 //!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
 //!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
 //!
 //! Exit codes: 0 ok, 2 refused or invalid input, 3 needs --yes to spend on a paid cloud, 4 budget exhausted mid-run.
+//! `monitor` has its own (docs/MONITOR.md): check exits 0 quiet, 2 an alarm fired, 3 only insufficient evidence under --strict, 1 unreadable input.
 
 use compute_catalog::Gate;
 use cost_estimate::{Minor, Money};
@@ -25,6 +30,7 @@ use webtrain_harness::costmodel::{self, safety_milli, GuardPolicy, SAFETY_FACTOR
 use webtrain_harness::hash::{hex, sha256};
 use webtrain_harness::laws;
 use webtrain_harness::mlflow;
+use webtrain_harness::monitor;
 use webtrain_harness::pricing::{today_utc, PriceBook};
 use webtrain_harness::record::{self, operation_id, rfc3339_micros, GitRef, Prediction, RunRecord};
 use webtrain_harness::saga::{self, Destination};
@@ -456,6 +462,16 @@ fn cmd_export_mlflow(a: &Args) -> Res<i32> {
     Ok(0)
 }
 
+/// Exit code 1, not the crate's usual 2, for an unreadable input: under `monitor check` 2 means an alarm fired.
+fn cmd_monitor(a: &Args) -> Res<i32> {
+    let sub = a.pos.first().map(String::as_str).ok_or("monitor needs one of: check, baseline, export")?;
+    let flag = |k: &str| a.one(k).map(str::to_string);
+    Ok(monitor::run(sub, &flag, &|k| a.has(k)).unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        1
+    }))
+}
+
 fn cmd_envelope(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
     let now = rfc3339_micros(SystemTime::now());
@@ -471,15 +487,16 @@ fn cmd_envelope(a: &Args) -> Res<i32> {
 
 fn real_main(raw: Vec<String>) -> Res<i32> {
     let (cmd, rest) = raw.split_first().ok_or(
-        "usage: webtrain-harness plan|run|report|calibrate|laws|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
+        "usage: webtrain-harness plan|run|report|calibrate|laws|monitor|envelope|export-mlflow JOB.yaml|DIR [flags]; see the doc comment in src/main.rs",
     )?;
-    let a = Args::parse(rest, &["yes", "allow-unverified", "explain"])?;
+    let a = Args::parse(rest, &["yes", "allow-unverified", "explain", "strict"])?;
     match cmd.as_str() {
         "plan" => cmd_plan(&a),
         "run" => cmd_run(&a),
         "report" => cmd_report(&a),
         "calibrate" => cmd_calibrate(&a),
         "laws" => cmd_laws(&a),
+        "monitor" => cmd_monitor(&a),
         "envelope" => cmd_envelope(&a),
         "export-mlflow" => cmd_export_mlflow(&a),
         other => Err(format!("unknown command '{other}'")),

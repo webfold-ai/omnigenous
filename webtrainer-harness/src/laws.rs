@@ -38,9 +38,9 @@ const SSE_RATIO: f64 = 2.0;
 /// An Amdahl residual rms below this is float noise on an exact fit, not a lack of fit the USL could repair.
 const EXACT: f64 = 1e-6;
 /// Two-sided 95% normal quantile, the one tcofold's half-width uses.
-const Z95: f64 = 1.96;
+pub const Z95: f64 = 1.96;
 
-const NOT_INDEPENDENT: &str =
+pub const NOT_INDEPENDENT: &str =
     "runs of one job on one machine differ only in seed or timing; they are not independent samples, so intervals understate the truth about other jobs or machines";
 
 /// SplitMix64: a fixed, dependency-free generator, so a bootstrap interval is the same on every machine.
@@ -59,12 +59,12 @@ impl Rng {
     }
 }
 
-fn mean(x: &[f64]) -> f64 {
+pub(crate) fn mean(x: &[f64]) -> f64 {
     x.iter().sum::<f64>() / x.len().max(1) as f64
 }
 
 /// Sample standard deviation; 0 for fewer than two values.
-fn sd(x: &[f64]) -> f64 {
+pub(crate) fn sd(x: &[f64]) -> f64 {
     if x.len() < 2 {
         return 0.0;
     }
@@ -741,7 +741,7 @@ pub fn signature(periods: &[String], unit: &[f64], total: &[f64]) -> Option<Sign
     Some(Signature { periods: periods.to_vec(), unit: unit.to_vec(), total: total.to_vec(), pairs, flagged })
 }
 
-fn series(l: &Ledger, get: &dyn Fn(&Period) -> Option<f64>) -> (Vec<String>, Vec<f64>, Vec<f64>) {
+pub(crate) fn series(l: &Ledger, get: &dyn Fn(&Period) -> Option<f64>) -> (Vec<String>, Vec<f64>, Vec<f64>) {
     let rows: Vec<(&Period, f64)> = l.periods.iter().filter(|p| p.units > 0.0).filter_map(|p| get(p).map(|t| (p, t))).collect();
     (
         rows.iter().map(|(p, _)| p.label.clone()).collect(),
