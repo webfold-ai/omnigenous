@@ -833,6 +833,25 @@ mod tests {
             .expect("truncated seed must be refused");
         assert!(e.to_string().contains("entry"), "{e}");
 
+        // a stored key that is not canonical (context wider than its order) is refused at load
+        let mut payload = b"HTCLM01".to_vec();
+        payload.push(4);
+        payload.extend_from_slice(&1u64.to_le_bytes());
+        payload.push(2); // order-2 context …
+        payload.extend_from_slice(&0x01_0000u64.to_le_bytes()); // … packed into 3 bytes
+        payload.extend_from_slice(&(b'x' as u16).to_le_bytes());
+        payload.extend_from_slice(&3i64.to_le_bytes());
+        let nc = TempDir::new("noncanon");
+        std::fs::write(
+            format!("{}/{SEED_FILE}", nc.path()),
+            hashtrinity::codec::compress(&payload),
+        )
+        .unwrap();
+        let e = CountLmModel::load(nc.path())
+            .err()
+            .expect("non-canonical seed must be refused");
+        assert!(e.to_string().contains("non-canonical"), "{e}");
+
         // config order disagreeing with the seed, and a malformed config
         let (_, _, d) = trained(5, "cfg");
         std::fs::write(format!("{}/{CONFIG_FILE}", d.path()), r#"{"order":9}"#).unwrap();
