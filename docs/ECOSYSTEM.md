@@ -94,7 +94,7 @@ decisions need tracing. None of them replaces the harness's matched-quality rule
 
 1. Metered runs of `fold_scale` (8M bytes first) against a competent gradient byte model on the same held-out text; the PR for
    `fold_scale` needs CI to build it first.
-2. An MLflow exporter in `webtrain-harness` (about 100 lines of HTTP, no SDK).
+2. Done: the MLflow exporter (`webtrain-harness export-mlflow`, REST only, no SDK). Not yet run against a live MLflow server.
 3. Done in minor form: `claims.rs` (promotion rule with an exhaustive test and a core-Lean check that an agent conclusion never raises a status). Remaining: make the writers call `promote` and nothing else, and wire `claim.*` metadata into the MCP tools.
 4. verdict-serve: aggregate Certain/Flagged/Deopt rates, selective accuracy, DualEngine's own holdout, shuffled split, out-of-fold
    ridge features. Then decide whether its confidence may gate anything.
