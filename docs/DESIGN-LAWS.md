@@ -1,7 +1,7 @@
 # Design basis: scaling and planning laws for webtrain and modelfold
 
 Status: design. Part 1 (this file) fixes what each law means for our system, what it obliges the harness to enforce, and
-what we do not claim. Part 2 (a lifecycle monitor) is specified at the end and is not built. `webtrainer-harness`
+what we do not claim. Part 2 (a lifecycle monitor over the meters we already have) is specified at the end and is not built. `webtrainer-harness`
 `docs/LAWS.md` documents the measurement tool (`laws` subcommand); it fits curves and it is not this design.
 
 Sources of fact used here, and their grade:
@@ -147,23 +147,33 @@ experts. These are heuristics about selection and scope, labelled Standard; the 
 What this adds to the monitor (section 6): alarm 7 (load concentration across workers or experts), alarm 8 (coordinator
 overhead share above its stated band), alarm 9 (a promotion without held-out evidence at the new level), and alarm 10
 (capability manifest growth without a matching eval).
-## 5. Lifecycle accounting: what is metered at each stage
+## 5. Lifecycle accounting: what is metered at each stage, and where it already lives
 
-| Stage | Meter (physical units, measured only) | Source today |
+The meters are mostly not new. What we forked and built already carries them; the work is wiring them into one record and
+one alarm path. Grade: **[R]** read in the checkout, **[U]** not run here (no GPU, no cluster, no credentials on this box).
+
+| Stage / quantity | Existing source | State |
 |---|---|---|
-| data prep (dedup, quality, tokenize) | CPU-seconds, bytes read and written | `corpusforge` CLI, not yet in records |
-| fold (accumulate) | seconds by phase, peak RSS, bytes per input byte | `fold_scale` PTYK_METRICS (train, freeze, peak RSS) |
-| merge / freeze | seconds, table bytes | same |
-| evaluate | bits per byte on the stated held-out contract, scored bytes | `heldout` record key, schema 3 |
-| serve | requests, tokens, joules per token | `peregrine-ng` CountLM serving, no meter yet |
-| unlearn / refold | rows removed, seconds, exactness flag (`merge_exact`) | `fold_scale --check-merge` |
-| every stage | dollars (metered), joules (measured readings), kg CO2e if a grid factor is stated | `usage.rs` (never zero when unknown) |
+| per-worker load: active requests, active prefill tokens, active decode blocks, blocks a request would add | `pgn-kv-score` `types.rs` (the Dynamo-derived router's worker snapshot) [R] | exists in the router; not yet exported as a period series |
+| router decision quality, offline | `pgn-mocker` `cluster.rs` (`Cluster`, `SimReport`, `Summary`): replay a request trace through N engines under a policy [R] | exists; the regret-against-best-assignment comparison is a use of it, not yet written |
+| training run telemetry: connection latency, run events, coordinator and client state | webtrainer `shared/metrics` (OpenTelemetry instruments, iroh metric groups), `shared/event-sourcing`, `shared/coordinator`, and the `telemetry/` stack (OTLP collector, Prometheus, Loki, Grafana dashboards) [R] | exists for the Psyche runs; harness records are not yet pushed into it |
+| measured GPU energy | modelfold `src/gpu/vulkan.rs` `nvml` (`nvmlDeviceGetTotalEnergyConsumption`) and `examples/energy_bracket.rs` (the window technique); `docs/research/zeus.md` recommends adopting `zeusd` for AMD SMI and RAPL as well [R] | exists as an example and a plan; nothing writes it into `RunRecord.energy` [U on GPU] |
+| energy and carbon model (a model, never summed with readings) | `hosting-runtime` `cost-esg`, `cost-estimate/src/energy.rs`, `RunRecord.energy` and `energy_pue` [R] | exists |
+| prices, substrates, ranking | `compute-catalog` (`catalog`, `rank`, `substrate`, `gate`), `cost-estimate` (`band`, `estimator`, `usage`) [R] | exists |
+| place a job on Modal, RunPod, Prime Intellect, Slurm, Kubernetes (incl. Run:ai/KAI), plain ssh, local | harness `providers/{slurm,primeintellect,k8s}.rs`, `provider.rs` (`ProcessRunner`, russh over Warpgate), `docker/` entrypoints; Modal has no Rust SDK, see `docs/PROVIDERS.md` [R] | one trait, `ProviderRunner`; none run against a live account [U] |
+| idle autostop, TTL, quotas, audit | `tas-devenv-gateway` `lifecycle.rs` (`reconcile_once`) in hosting-runtime (`docs/research/fleet-and-planes.md`) [R, earlier research] | exists for dev environments, not wired to harness runs |
+| a long, cost-bearing job's phases, compensation, idempotency key | saga executor (`docs/research/orchestration-layer.md`) [R, earlier research]; harness `saga.rs` envelope | partial: that research lists two concrete envelope defects |
+| fold seconds, peak RSS, table bytes, bits per byte, exactness | `fold_scale` `PTYK_METRICS`; `heldout` key in schema 3 | exists; phase seconds beyond train and freeze are missing |
+| unlearn and refold: rows removed, exactness | `fold_scale --check-merge`; proved `unfold_merge` | exists |
+| data prep: CPU-seconds, bytes | `corpusforge` CLI | not yet in records |
+| serve: requests, tokens, joules per token | `peregrine-ng` `countlm_serve` | no meter yet |
 
 ## 6. Part 2: lifecycle monitor (specified, not built)
 
-Goal: per-run and per-period tracking of performance, energy and cost for webtrain + modelfold, with the laws used only as
-alarm definitions. Inputs: harness records, `PTYK_METRICS` lines, serving counters. Output: a time series store (the
-platform's, via the usage-event path in `usage.rs`; this repo only builds the events) and alarms.
+Goal: per-run and per-period tracking of performance, energy and cost for webtrain + modelfold across Modal, RunPod, Kubernetes,
+docker and the rest, with the laws used only as alarm definitions. It is a thin layer over the sources in section 5: harness
+records and `PTYK_METRICS` in, the existing OTLP/Prometheus/Grafana stack and the usage-event path (`usage.rs`) out. It adds no
+second metrics system.
 
 Alarms, each with the minimum evidence it needs before it may fire:
 
@@ -177,16 +187,18 @@ Alarms, each with the minimum evidence it needs before it may fire:
    others shown.
 5. **Exactness**: any fold or merge arm whose `merge_exact` is false when it was requested, or whose bits per byte differs
    from the reference path beyond f64 rounding (the scaling-limits change was accepted on bit-identical results).
-6. **Quality**: held-out bits per byte versus the previous record of the same arm on the same `heldout` contract; refuse to
-   compare across contracts (already enforced by `compare`).
+6. **Quality**: held-out bits per byte versus the previous record of the same arm on the same `heldout` contract; refuse
+   to compare across contracts (already enforced by `compare`).
 7. **Load concentration** (Peter): max-share or Gini of work across workers, arms or experts over the period above its stated
-   band. Needs per-worker counts, which no meter provides yet.
-8. **Coordinator overhead** (Dilbert): the coordinator's share of time, tokens, joules and dollars above its stated band.
-9. **Unearned promotion** (Peter): a promotion of an arm, worker or claim without held-out evidence at the new level.
-10. **Capability creep** (Zawinski): growth of the capability manifest or of the tool-description context cost without a matching
-   eval and budget line.
+   band. Input: the router's per-worker snapshot (`pgn-kv-score` types), sampled per period.
+8. **Coordinator overhead** (Dilbert): the coordinator's share of time, tokens, joules and dollars above its stated band. Input:
+   the same traces, with `pgn-mocker` replaying them to price the router against the best fixed assignment.
+9. **Unearned promotion** (Peter): a promotion of an arm, worker or claim without held-out evidence at the new level. The claim
+   case is already structural (`ClaimPromotion.lean`); arms and workers need the same rule.
+10. **Capability creep** (Zawinski): growth of the capability manifest or of the tool-description context cost without a
+    matching eval and budget line.
 
-Open items before any of this is a result rather than a design: a measured energy reading source on a host (none exists
-here), phase-level seconds in the fold metrics, a matched-quality gradient arm, a replicated idle-box scaling measurement
-with at least 5 replicates per worker count, and real (not synthetic) records for the Jevons, Hofstadter and Parkinson
-reports.
+Open items before any of this is a result rather than a design: write the NVML window reading into `RunRecord.energy` and run it on
+a GPU host (none here), phase-level seconds in the fold metrics, push harness records into the existing OTLP path, a
+matched-quality gradient arm, a replicated idle-box scaling measurement with at least 5 replicates per worker count, real (not
+synthetic) records for the Jevons, Hofstadter and Parkinson reports, and one live run of each provider adapter.
