@@ -1,0 +1,13 @@
+{
+  "format": "webtrain-promotion-candidate/1",
+  "checkpoint": "ckpt-example-0042",
+  "from": "exported",
+  "to": "deployed",
+  "gates_sha256": "6762e326cd14706fa455dce4cd53d994774c42de0370decfb613e34a727a4f97",
+  "lineage": {
+    "data_manifest_sha256": "0353fe8f2937b4236007d4a788df5d8bd988ae6bd81a1472b467027ebf894e0b",
+    "tokenizer_sha256": "06d653e677349133c2e43a0bba69c27c8e8163d06958966f1670c3dac85a2928",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "toolchain_digest": "EXAMPLE-toolchain-digest-not-a-real-nix-store-hash"
+  }
+}

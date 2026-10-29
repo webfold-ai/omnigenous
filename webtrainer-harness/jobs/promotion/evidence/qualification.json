@@ -1,0 +1,1 @@
+{"commit":"0123456789abcdef0123456789abcdef01234567","dirty":false,"checks":[{"id":"merge_exact","passed":true},{"id":"loss_finite","passed":true},{"id":"tokenizer_roundtrip","passed":true},{"id":"resume_matches_straight_through","passed":true}]}
