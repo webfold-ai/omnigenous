@@ -17,7 +17,7 @@ fn every_shipped_job_file_parses_and_prices_to_a_known_arm_or_says_why_not() {
         assert!(job.arms.iter().any(|a| a.kind == webtrain_harness::spec::Kind::Fold), "{name} has no fold arm");
         seen += 1;
     }
-    assert_eq!(seen, 7, "expected smoke, adapter, bytes, forecast, the two scaling job files and the substrates demo");
+    assert_eq!(seen, 13, "expected smoke, adapter, bytes, forecast, the two scaling job files, the substrates demo and the six ladder slices");
 }
 
 #[test]

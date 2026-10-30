@@ -1,0 +1,42 @@
+# Data ladder slice: climbmix_pooled. ClimbMix pooled sample (all 20 clusters at the card's mix, gvlassis/ClimbMix shard 0 of each), document-level split.
+# Built by corpusforge's `slice` command; docs/LADDER.md says how, what each manifest field means, and what leaks or could leak.
+#
+# DATA: LADDER is the directory that holds the built slices. The file every arm reads is $LADDER/climbmix_pooled/combined.bin: the train bytes
+# of the largest rung followed by the held-out file. fold_scale trains on the first --bytes bytes and scores the LAST --held-bytes bytes of that
+# same file, so every rung is scored on the same held-out text and no train byte can reach it (the rungs are byte prefixes of the file;
+# the sha256s of every rung, the held-out file and this file are in the slice's manifest.json). heldout.file below is that same file as it is
+# expected under data/ (link or copy $LADDER to data/ladder); the sha256 is of the whole file.
+#
+# est_seconds are MEASURED, order 6, train seconds + freeze seconds, from the runs in docs/LADDER.md (4 vCPU shared box, run under the
+# measure lock; held-out scoring time is not included). The orders 4 and 8 rows of the same table use the same command with --order 4 / 8.
+# Transformer arms are not in this file: the gradient-side agent adds them with the same heldout block and the same --bytes.
+name: ladder-climbmix-pooled
+description: CountLM data-size ladder on the climbmix_pooled slice, order 6, one arm per rung
+budget_usd: 5
+quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
+heldout: {file: data/ladder/climbmix_pooled/combined.bin, bytes_from_end: 4000000, sha256: "093b41e9709754ad655c982a05276e34ddd2239dfe9b8e714192b45bf13c775e"}
+arms:
+  - name: countlm-o6-1m
+    kind: fold
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 0.5 # measured: train + freeze, order 6, 1000000 train bytes
+    seeds: [0]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "1000000", --data, "${LADDER}/climbmix_pooled/combined.bin", --order, "6", --held-bytes, "4000000"]
+  - name: countlm-o6-8m
+    kind: fold
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 3.5 # measured: train + freeze, order 6, 8000000 train bytes
+    seeds: [0]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "8000000", --data, "${LADDER}/climbmix_pooled/combined.bin", --order, "6", --held-bytes, "4000000"]
+  - name: countlm-o6-32m
+    kind: fold
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 17.0 # measured: train + freeze, order 6, 32000000 train bytes
+    seeds: [0]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "32000000", --data, "${LADDER}/climbmix_pooled/combined.bin", --order, "6", --held-bytes, "4000000"]
+  - name: countlm-o6-128m
+    kind: fold
+    hardware: {profile: cpu, vcpus: 4}
+    est_seconds: 71.0 # measured: train + freeze, order 6, 128000000 train bytes
+    seeds: [0]
+    command: ["${FOLD_SCALE_BIN}", --seed, "{seed}", --bytes, "128000000", --data, "${LADDER}/climbmix_pooled/combined.bin", --order, "6", --held-bytes, "4000000"]
