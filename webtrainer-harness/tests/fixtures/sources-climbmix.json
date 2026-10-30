@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "source": "huggingface",
+  "id": "hf:gvlassis/ClimbMix",
+  "kind": "dataset",
+  "title": "ClimbMix",
+  "description": "Hand-written test fixture in the shape of corpusforge's schema-1 record. Not the output of a live resolve; the file list is a three-file stand-in whose two hashed files are tiny strings written by the tests.",
+  "url": "https://huggingface.co/datasets/gvlassis/ClimbMix",
+  "licence": {"raw": "odc-by", "spdx": "ODC-By-1.0", "class": "open"},
+  "access": {"gated": false, "auth_required": false, "terms_acceptance": false},
+  "revision": "15905979e830dc1a9dc91ce2587a9c2b8fa62424",
+  "size_bytes": 1048607,
+  "files": [
+    {"path": "README.md", "size": 19, "sha256": "7d8d8a31a033ef01763985a7b0538b1db1332e66f07fc028cfe01f503b6b67bd"},
+    {"path": "data/shard_00.txt", "size": 12, "sha256": "47b1651df528fe3a06bfd9658431dc1ef309488f1d781774b36346fa758cef21"},
+    {"path": "data/shard_01.txt", "size": 1048576, "sha256": null}
+  ],
+  "formats": ["text"],
+  "modalities": ["text"],
+  "languages": ["en"],
+  "tags": ["pretraining", "climbmix"],
+  "downloads": 1200,
+  "likes": 14,
+  "updated_at": "2026-10-02T09:15:00.000000Z",
+  "retrieved_at": "2026-10-28T12:00:00.000000Z",
+  "discovered_via": "resolve",
+  "provenance": {
+    "query": "gvlassis/ClimbMix",
+    "endpoint": "https://huggingface.co/api/datasets/gvlassis/ClimbMix/revision/15905979e830dc1a9dc91ce2587a9c2b8fa62424",
+    "http_status": 200,
+    "response_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

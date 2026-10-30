@@ -7,6 +7,23 @@ pub fn hex(bytes: &[u8]) -> String {
     hashtrinity::hex::encode(bytes)
 }
 
+/// The sha256 of a file as lowercase hex, and its length in bytes, read in 1 MiB blocks so a dataset shard is never held in memory.
+pub fn sha256_file(path: &std::path::Path) -> std::io::Result<(String, u64)> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = hashtrinity::crypto::Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut n = 0u64;
+    loop {
+        let k = f.read(&mut buf)?;
+        if k == 0 {
+            return Ok((hex(&h.finalize()), n));
+        }
+        h.update(&buf[..k]);
+        n += k as u64;
+    }
+}
+
 /// Equality that does not stop at the first differing byte; false when the lengths differ.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
@@ -24,6 +41,16 @@ mod tests {
             hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
+    }
+
+    #[test]
+    fn a_streamed_file_digest_equals_the_one_shot_digest_across_block_boundaries() {
+        let path = std::env::temp_dir().join(format!("webtrain-hash-file-{}", std::process::id()));
+        let body: Vec<u8> = (0..(3 << 20) + 17).map(|n| (n % 251) as u8).collect();
+        std::fs::write(&path, &body).unwrap();
+        assert_eq!(sha256_file(&path).unwrap(), (hex(&sha256(&body)), body.len() as u64));
+        let _ = std::fs::remove_file(&path);
+        assert!(sha256_file(&path).is_err());
     }
 
     #[test]

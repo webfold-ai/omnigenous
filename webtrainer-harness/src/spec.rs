@@ -9,6 +9,8 @@
 //! quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
 //! # optional: the held-out contract all arms score on (recorded into each run; compare refuses mismatches)
 //! #   heldout: {file: data/enwik8, bytes_from_end: 4000000, sha256: "<64 hex digits of the whole file>"}
+//! # optional: the dataset the arms read (also per arm; `run` refuses a ref without a 40-hex revision; docs/DATASETS.md)
+//! #   dataset: {ref: "hf:gvlassis/ClimbMix", revision: "<40 hex>", sources: sources.json}
 //! arms:
 //!   - name: lora-r16
 //!     kind: gradient
@@ -29,6 +31,7 @@
 //! `candidates`: other places the same job could run, priced side by side in `plan` (never run). The budget is
 //! `budget_usd: 15` or `budget: {amount: 15, asset: AUD/6}`; money is read as exact decimal text into minor units.
 
+use crate::dataset::{self, Dataset};
 use crate::term::{only, parse_yaml_text, TermExt, T};
 use crate::transport::{valid_fingerprint, SshAuth};
 use crate::Res;
@@ -248,6 +251,8 @@ pub struct Arm {
     /// Arms that must finish before this one starts. Read by `laws path` (critical path); `run` executes arms in the listed
     /// order, which is why an arm may only need arms listed before it.
     pub needs: Vec<String>,
+    /// The arm's own dataset, which replaces the job's (see [`Job::dataset_for`]).
+    pub dataset: Option<Dataset>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -286,6 +291,8 @@ pub struct Job {
     /// The money available, in one asset (USD/6 for `budget_usd`).
     pub budget: Money,
     pub quality: Quality,
+    /// The dataset every arm reads unless it names its own. Pins and checks: [`crate::dataset`], docs/DATASETS.md.
+    pub dataset: Option<Dataset>,
     pub arms: Vec<Arm>,
 }
 
@@ -293,6 +300,11 @@ impl Job {
     /// The budget in whole units of its asset, for display. Never feed it back into money.
     pub fn budget_units(&self) -> f64 {
         self.budget.amount.to_f64_lossy() / self.budget.asset.unit_f64()
+    }
+
+    /// The dataset an arm reads: its own block, else the job's.
+    pub fn dataset_for<'a>(&'a self, arm: &'a Arm) -> Option<&'a Dataset> {
+        arm.dataset.as_ref().or(self.dataset.as_ref())
     }
 }
 
@@ -690,6 +702,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
             "preemption",
             "candidates",
             "needs",
+            "dataset",
         ],
         where_,
     )?;
@@ -835,6 +848,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
         preemption,
         candidates,
         needs,
+        dataset: t.get("dataset").map(|d| dataset::parse_block(d, &format!("{where_}.dataset"))).transpose()?,
     })
 }
 
@@ -868,7 +882,7 @@ fn budget(t: &T) -> Res<Money> {
 
 pub fn parse_job(src: &str) -> Res<Job> {
     let t = parse_yaml_text(src)?;
-    only(&t, &["name", "description", "budget_usd", "budget", "quality", "heldout", "arms"], "job")?;
+    only(&t, &["name", "description", "budget_usd", "budget", "quality", "heldout", "dataset", "arms"], "job")?;
     let q = need(&t, "quality", "job")?;
     only(q, &["metric", "direction", "tolerance", "heldout"], "quality")?;
     let direction = match need(q, "direction", "quality")?.as_str() {
@@ -910,6 +924,7 @@ pub fn parse_job(src: &str) -> Res<Job> {
         description: t.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string(),
         budget: budget(&t)?,
         quality,
+        dataset: t.get("dataset").map(|d| dataset::parse_block(d, "dataset")).transpose()?,
         arms,
     })
 }
@@ -970,6 +985,27 @@ arms:
         assert!(err(&format!("{OK}extra: 1\n")).contains("unknown key 'extra'"));
         assert!(err(&OK.replace("est_seconds: 300", "est_seconds: 300\n    typo: 1")).contains("unknown key 'typo'"));
         assert!(err(&OK.replace("count: 2", "count: 2, bogus: 1")).contains("unknown key 'bogus'"));
+    }
+
+    #[test]
+    fn the_dataset_block_goes_on_the_job_or_an_arm_is_strict_and_the_arm_one_wins() {
+        let rev = "15905979e830dc1a9dc91ce2587a9c2b8fa62424";
+        let job_level = OK.replace("arms:\n", &format!("dataset: {{ref: \"hf:a/b\", revision: {rev}}}\narms:\n"));
+        let j = parse_job(&job_level).unwrap();
+        assert!(j.arms.iter().all(|a| j.dataset_for(a).map(|d| d.id()) == Some("hf:a/b".to_string())));
+        let arm_level = job_level.replace(
+            "    kind: fold\n",
+            &format!("    kind: fold\n    dataset: {{local: {{file: data/x, sha256: \"{}\"}}}}\n", "ab".repeat(32)),
+        );
+        let j = parse_job(&arm_level).unwrap();
+        assert_eq!(j.dataset_for(&j.arms[1]).map(|d| d.id()), Some("local:data/x".to_string()));
+        assert_eq!(j.dataset_for(&j.arms[0]).map(|d| d.id()), Some("hf:a/b".to_string()));
+        assert!(parse_job(OK).unwrap().dataset.is_none() && parse_job(OK).unwrap().arms[0].dataset.is_none());
+        assert!(err(&job_level.replace("revision:", "revison:")).contains("unknown key 'revison'"));
+        assert!(err(&job_level.replace(rev, "main")).contains("not a 40-hex commit sha"));
+        assert!(err(&OK.replace("    kind: fold\n", "    kind: fold\n    dataset: {revision: abc}\n"))
+            .contains("arms[1].dataset: missing required key 'ref'"));
+        assert!(err(&format!("{OK}dataset: {{ref: hf:a/b}}\ndataset: {{ref: hf:c/d}}\n")).contains("duplicate key 'dataset'"));
     }
 
     #[test]

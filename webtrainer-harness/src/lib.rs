@@ -12,6 +12,7 @@
 //! matched the best baseline's quality.
 //! [`monitor`] runs ten lifecycle alarms over the same records and exports them as Prometheus text, OTLP JSON and usage events.
 //! [`promote`] advances a checkpoint through release stages only when gates declared before the evidence was read pass.
+//! [`dataset`] pins the data a job reads (a hub ref at a commit, checked against the `sources.json` corpusforge resolved) and seals it into each record.
 //!
 //! Built on hashtrinity: `Table` for every map, its YAML and JSON surfaces over one term ([`term`]), its
 //! sha256 and hmac ([`hash`]). [`saga`] signs the job as a saga envelope in the wire contract of
@@ -20,6 +21,7 @@
 
 pub mod calibrate;
 pub mod costmodel;
+pub mod dataset;
 pub mod energy;
 pub mod hash;
 pub mod laws;
