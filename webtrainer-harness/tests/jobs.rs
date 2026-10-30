@@ -17,7 +17,10 @@ fn every_shipped_job_file_parses_and_prices_to_a_known_arm_or_says_why_not() {
         assert!(job.arms.iter().any(|a| a.kind == webtrain_harness::spec::Kind::Fold), "{name} has no fold arm");
         seen += 1;
     }
-    assert_eq!(seen, 13, "expected smoke, adapter, bytes, forecast, the two scaling job files, the substrates demo and the six ladder slices");
+    assert_eq!(
+        seen, 13,
+        "expected smoke, adapter, bytes, forecast, the two scaling job files, the substrates demo and the six ladder slices"
+    );
 }
 
 #[test]
@@ -61,4 +64,31 @@ fn the_fetched_prices_replace_the_stale_builtin_verda_rows() {
     assert!(
         matches!(&do_row.terms, compute_catalog::Terms::Vm(t) if t.min_charge == Some(cost_estimate::Minor::new(10_000)) && t.egress_per_gib == Some(cost_estimate::Minor::new(10_000)) && t.min_billed_s == 60.0)
     );
+}
+
+#[test]
+fn the_hub_and_enwik8_jobs_carry_their_dataset_pins() {
+    let dir = format!("{}/jobs", env!("CARGO_MANIFEST_DIR"));
+    let pin = |name: &str| {
+        let job = load_job(&format!("{dir}/{name}.yaml")).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let d = job.dataset.unwrap_or_else(|| panic!("{name} has no dataset block"));
+        (d.id(), d.revision().map(str::to_string))
+    };
+    let climbmix = ("hf:gvlassis/ClimbMix".to_string(), Some("15905979e830dc1a9dc91ce2587a9c2b8fa62424".to_string()));
+    for name in ["ladder_climbmix_c3", "ladder_climbmix_c11", "ladder_climbmix_pooled"] {
+        assert_eq!(pin(name), climbmix, "{name}");
+    }
+    assert_eq!(
+        pin("ladder_rust_ghcode"),
+        ("hf:codeparrot/github-code-clean".to_string(), Some("c48d40f9e70f0196f8236901ee35807f7d6c44c0".to_string()))
+    );
+    let enwik8 = Some("2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8".to_string());
+    for (name, file) in [
+        ("ladder_enwik8", "data/ladder/enwik8/combined.bin"),
+        ("adapter_vs_gradient", "data/enwik8"),
+        ("bytes_vs_gradient", "data/enwik8"),
+        ("scaling_100m", "data/enwik8"),
+    ] {
+        assert_eq!(pin(name), (format!("local:{file}"), enwik8.clone()), "{name}");
+    }
 }
