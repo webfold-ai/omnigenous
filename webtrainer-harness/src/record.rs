@@ -4,6 +4,7 @@
 //! hardware. The record id is the sha256 of the canonical JSON of the record body, so a record cannot be edited
 //! without changing its id, and [`load_records`] refuses one whose id no longer matches.
 
+use crate::dataset::DatasetProv;
 use crate::hash::{hex, sha256};
 use crate::term::{arr, b, canonical, f, i, obj, opt_f, opt_s, parse_json, s, TermExt, T};
 use crate::{Res, SCHEMA_VERSION};
@@ -129,6 +130,10 @@ pub struct RunRecord {
     pub env: Vec<(String, String)>,
     /// Digest and row count of the per-item table that sits beside the record, if the run produced one.
     pub items: Option<ItemsRef>,
+    // ---- additive, still schema 3 ----
+    /// The dataset the run was entitled to read (`dataset:` in the job). Sealed into the body only when present, so a record
+    /// written before this field existed keeps the id it had; see docs/DATASETS.md.
+    pub dataset: Option<DatasetProv>,
 }
 
 /// Schemas 1 and 2 hold one `{sha, dirty}` object (an empty list when both are null); schema 3 holds a list.
@@ -204,6 +209,7 @@ impl RunRecord {
             labels: vec![],
             env: vec![],
             items: None,
+            dataset: None,
         }
     }
 
@@ -335,9 +341,15 @@ impl RunRecord {
         if self.schema == SCHEMA_V2 {
             return v2;
         }
-        v2.with("labels", arr(self.labels.iter().map(|(k, v)| obj().with("name", s(k)).with("value", s(v))).collect()))
+        let v3 = v2
+            .with("labels", arr(self.labels.iter().map(|(k, v)| obj().with("name", s(k)).with("value", s(v))).collect()))
             .with("env", T::Bu(self.env.iter().map(|(k, v)| (k.clone(), s(v))).collect()))
-            .with("items", self.items.as_ref().map_or(T::Nb, |x| obj().with("sha256", s(&x.sha256)).with("rows", i(x.rows))))
+            .with("items", self.items.as_ref().map_or(T::Nb, |x| obj().with("sha256", s(&x.sha256)).with("rows", i(x.rows))));
+        // Additive: no `dataset` key at all when there is none, so a record without one hashes exactly as it did before the field.
+        match &self.dataset {
+            Some(d) => v3.with("dataset", d.to_term()),
+            None => v3,
+        }
     }
 
     fn compute_id(&self) -> String {
@@ -417,6 +429,7 @@ impl RunRecord {
             labels: vec![],
             env: vec![],
             items: None,
+            dataset: None,
         };
         if schema == SCHEMA_V1 {
             r.usd_metered = nested("usd", "metered").and_then(|v| v.as_f64());
@@ -463,6 +476,10 @@ impl RunRecord {
                 sha256: x.get("sha256").and_then(|v| v.as_str()).ok_or("record: items.sha256 missing")?.to_string(),
                 rows: x.get("rows").and_then(|v| v.as_i64()).ok_or("record: items.rows missing")?,
             }),
+        };
+        r.dataset = match t.get("dataset") {
+            None => None,
+            Some(d) => Some(DatasetProv::from_term(d)?),
         };
         Ok(r)
     }
@@ -940,6 +957,63 @@ pub(crate) mod tests {
     }
 
     const V3_GOLDEN: &str = r#"{"arm":"a","cloud":"","command":[],"energy":null,"env":{"kernel":"6.1"},"exit_code":0,"git":[{"dirty":false,"repo":".","sha":"abc"}],"hardware":{"count":1,"gpu":null,"profile":""},"id":"c4e11e4984a49574d5596d8b998fb6525f71366cec800926149104d774f90891","items":{"rows":1,"sha256":"84e565a30726aafc1dedb7a71488b988eec00a76c4a8c5d2da88f9ceacf6875b"},"job":"j","kind":"fold","labels":[{"name":"verdict","value":"pass"}],"log_sha256":"836ff184e7b41b1e13cb5fd89fa1de98dbbab99e9d2918913ff43b86a5c7c213","metrics":{},"operation_id":null,"prediction":null,"provider":"","rate_ids":[],"region":null,"schema":3,"seconds":{"client_elapsed":0,"in_container":0},"seed":1,"started_at":"2026-10-23T00:00:00.000000Z","substrate":null,"usd":{"asset":null,"basis":"the substrate model priced at the measured in-container seconds; reconcile with the provider's usage page","idle_s":0,"metered":null,"rate_source":"","startup_s":0}}"#;
+
+    fn prov() -> DatasetProv {
+        DatasetProv {
+            id: "hf:gvlassis/ClimbMix".into(),
+            revision: "15905979e830dc1a9dc91ce2587a9c2b8fa62424".into(),
+            source: Some("huggingface".into()),
+            licence: Some(("odc-by".into(), "open".into())),
+            access: Some("gated=false auth_required=false".into()),
+            files_sha256: Some("a".repeat(64)),
+            sources_sha256: Some("b".repeat(64)),
+            retrieved_at: Some("2026-10-28T12:00:00.000000Z".into()),
+        }
+    }
+
+    #[test]
+    fn a_schema_3_record_written_before_the_dataset_field_keeps_its_id_and_bytes() {
+        // V3_GOLDEN is the wire form of a schema-3 record from before `dataset` existed: it must still load, verify against the
+        // id it carries, and re-encode to the same bytes, with no `dataset` key invented.
+        let old = RunRecord::from_term(&parse_json(V3_GOLDEN).unwrap()).unwrap();
+        assert!(old.dataset.is_none() && old.verify(), "an additive field must not move an existing id");
+        assert_eq!(old.id, "c4e11e4984a49574d5596d8b998fb6525f71366cec800926149104d774f90891");
+        assert_eq!(canonical(&old.to_term()), V3_GOLDEN);
+        assert!(!V3_GOLDEN.contains("\"dataset\""));
+        // The same facts with a dataset are a different record, and the field is covered by the id.
+        let mut with = old.clone();
+        with.dataset = Some(prov());
+        let with = with.seal("log");
+        assert_ne!(with.id, old.id);
+        assert!(with.verify());
+        let text = canonical(&with.to_term());
+        assert!(text.contains("\"dataset\":{\"access\":\"gated=false auth_required=false\",\"files_sha256\":"));
+        let back = RunRecord::from_term(&parse_json(&text).unwrap()).unwrap();
+        assert_eq!(back, with);
+        assert!(back.verify());
+        let mut moved = with.clone();
+        moved.dataset.as_mut().unwrap().revision = "c".repeat(40);
+        assert!(!moved.verify(), "editing the revision after the run breaks the id");
+        // A `dataset: null` that was not sealed is refused as an edit, and so is an unknown key inside the block.
+        assert!(load_dataset_edit(&old, "\"dataset\":null,").is_err());
+        assert!(RunRecord::from_term(&parse_json(&text.replace("\"access\"", "\"acess\"")).unwrap()).unwrap_err().contains("unknown key"));
+        // Schemas 1 and 2 never carried it, whatever the struct holds.
+        for fixture in [V1_FIXTURE, V2_FIXTURE] {
+            let mut r = RunRecord::from_term(&parse_json(fixture).unwrap()).unwrap();
+            r.dataset = Some(prov());
+            assert!(r.verify() && canonical(&r.to_term()) == fixture, "a legacy body is re-encoded exactly as written");
+        }
+    }
+
+    fn load_dataset_edit(r: &RunRecord, extra: &str) -> Res<bool> {
+        let text = canonical(&r.to_term()).replacen('{', &format!("{{{extra}"), 1);
+        let rec = RunRecord::from_term(&parse_json(&text)?)?;
+        if rec.verify() {
+            Ok(true)
+        } else {
+            Err("id does not match the content".into())
+        }
+    }
 
     #[test]
     fn the_items_table_is_sealed_written_beside_the_record_and_tamper_checked() {

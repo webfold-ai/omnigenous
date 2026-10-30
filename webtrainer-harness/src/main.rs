@@ -1,4 +1,4 @@
-//! webtrain-harness: plan, run, report, calibrate, laws, energy, monitor, envelope.
+//! webtrain-harness: plan, run, report, calibrate|laws|energy|monitor|promote|datasets|envelope|export-mlflow JOB, laws, energy, monitor, envelope.
 //!
 //!   webtrain-harness plan      JOB.yaml [--prices FILE]... [--out DIR] [--allow-unverified] [--max-price-age-days N] [--explain]
 //!   webtrain-harness run       JOB.yaml --out DIR [--prices FILE]... [--arm NAME]... [--yes] [--allow-unverified]
@@ -17,6 +17,8 @@
 //!   webtrain-harness monitor   export --records DIR --format prometheus|otlp-json|usage [--tenant T]
 //!   webtrain-harness promote   check|decide --gates gates.yaml --candidate cand.json --evidence-dir DIR [--out DIR] [--exceptions FILE]
 //!   webtrain-harness promote   history --dir DIR [--checkpoint NAME] [--expect-head ID]
+//!   webtrain-harness datasets  show SOURCES.json
+//!   webtrain-harness datasets  verify SOURCES.json --data-dir DIR     (local only: re-hashes the files the record names)
 //!   webtrain-harness export-mlflow --out DIR --tracking-uri http://HOST:PORT [--experiment NAME] [--token-env VAR]
 //!   webtrain-harness envelope  JOB.yaml --tenant T --deployment-ref R --destination NAME --endpoint URL
 //!                              --credentials-ref REF        (signs when PTYK_SAGA_KEY is set)
@@ -26,6 +28,7 @@
 //! Exit codes: 0 ok, 2 refused or invalid input, 3 needs --yes to spend on a paid cloud, 4 budget exhausted mid-run.
 //! `monitor` has its own (docs/MONITOR.md): check exits 0 quiet, 2 an alarm fired, 3 only insufficient evidence under --strict, 1 unreadable input.
 //! `promote` has its own (docs/PROMOTION.md): check and decide exit 0 advance, 2 hold, 3 demote, 1 refused input.
+//! `datasets` the same (docs/DATASETS.md): verify exits 0 all files match, 2 a file is missing or wrong, 1 refused input. `plan` exits 2 when a dataset pin contradicts its sources.json; `run` also refuses an unpinned ref.
 
 use compute_catalog::Gate;
 use cost_estimate::{Minor, Money};
@@ -33,6 +36,7 @@ use std::path::Path;
 use std::time::SystemTime;
 use webtrain_harness::calibrate;
 use webtrain_harness::costmodel::{self, safety_milli, GuardPolicy, SAFETY_FACTOR};
+use webtrain_harness::dataset::{self, DatasetProv};
 use webtrain_harness::hash::{hex, sha256};
 use webtrain_harness::laws;
 use webtrain_harness::mlflow;
@@ -130,6 +134,7 @@ fn cmd_plan(a: &Args) -> Res<i32> {
     let policy = policy_from(a)?;
     let est = costmodel::estimate_job(&job, &prices);
     let asset = &job.budget.asset;
+    let data = dataset::check_job(&job, false);
     println!(
         "job: {}   budget: {:.2} {}   fallback safety factor: {SAFETY_FACTOR}   prices checked {} (limit {} days)",
         job.name,
@@ -138,6 +143,9 @@ fn cmd_plan(a: &Args) -> Res<i32> {
         policy.gate.today.as_deref().unwrap_or("?"),
         policy.gate.max_age_days
     );
+    for l in &data.lines {
+        println!("{l}");
+    }
     println!(
         "{:<18}{:<10}{:<11}{:>5}{:>9}{:>10}{:>10}{:>10}{:>11}  fidelity",
         "arm", "kind", "substrate", "runs", "wall s", "$/run", "lo", "hi", "bound all"
@@ -176,7 +184,7 @@ fn cmd_plan(a: &Args) -> Res<i32> {
                 dollars(e.cost_total.as_ref().map(|c| c.p50), asset),
                 asset.code()
             );
-            Ok(0)
+            Ok(if data.refused { 2 } else { 0 })
         }
         Err(e) => {
             println!("\nNOT STARTABLE: {e}");
@@ -193,6 +201,7 @@ fn execute(
     cwd: &Path,
     out: &Path,
     prediction_est: &cost_estimate::Estimate,
+    dataset: Option<&DatasetProv>,
 ) -> Res<(RunRecord, String)> {
     let arm = job.arms.iter().find(|x| x.name == arm_name).ok_or("unknown arm")?;
     let (git_sha, git_dirty) = record::git_info(cwd);
@@ -241,6 +250,7 @@ fn execute(
     rec.operation_id = Some(op);
     rec.substrate = metered.subject.substrate.clone();
     rec.prediction = Some(prediction);
+    rec.dataset = dataset.cloned();
     rec.energy = energy.record;
     if let Some(k) = energy.kind {
         rec.set_env("energy_kind", k);
@@ -261,6 +271,15 @@ fn cmd_run(a: &Args) -> Res<i32> {
         return Err(format!("no arm matches {chosen:?}"));
     }
     let sub = Job { arms, ..job.clone() };
+    // Before anything is priced or written: a dataset that is not pinned, or does not match its sources.json, stops the run.
+    let data = dataset::check_job(&sub, true);
+    for l in &data.lines {
+        eprintln!("{l}");
+    }
+    if data.refused {
+        eprintln!("refusing to start: a dataset is unpinned or does not verify (docs/DATASETS.md)");
+        return Ok(2);
+    }
     let est = match costmodel::check_budget_with(&sub, &prices, spent(out, &job)?, &policy) {
         Ok(e) => e,
         Err(e) => {
@@ -286,7 +305,8 @@ fn cmd_run(a: &Args) -> Res<i32> {
                 eprintln!("budget exhausted; stopping");
                 return Ok(4);
             }
-            let (rec, log) = execute(&job, &arm.name, seed, &prices, &cwd, out, &planned.estimate)?;
+            let prov = data.provs.iter().find(|(a, _)| *a == arm.name).map(|(_, p)| p);
+            let (rec, log) = execute(&job, &arm.name, seed, &prices, &cwd, out, &planned.estimate, prov)?;
             let path = record::write_record(out, &rec, &log)?;
             println!(
                 "{} seed {seed}: exit {}  {:.1}s  {}  -> {}",
@@ -506,6 +526,16 @@ fn cmd_promote(a: &Args) -> Res<i32> {
     }))
 }
 
+/// `datasets show|verify`: the resolved record of a dataset, summarised or re-hashed against local files. Exit codes as `promote`.
+fn cmd_datasets(a: &Args) -> Res<i32> {
+    let sub = a.pos.first().map(String::as_str).ok_or("datasets needs one of: show, verify")?;
+    let flag = |k: &str| a.one(k).map(str::to_string);
+    Ok(dataset::run(sub, &a.pos[1..], &flag).unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        1
+    }))
+}
+
 fn cmd_envelope(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
     let now = rfc3339_micros(SystemTime::now());
@@ -547,6 +577,7 @@ fn real_main(raw: Vec<String>) -> Res<i32> {
         "energy" => cmd_energy(&a),
         "monitor" => cmd_monitor(&a),
         "promote" => cmd_promote(&a),
+        "datasets" => cmd_datasets(&a),
         "envelope" => cmd_envelope(&a),
         "export-mlflow" => cmd_export_mlflow(&a),
         other => Err(format!("unknown command '{other}'")),

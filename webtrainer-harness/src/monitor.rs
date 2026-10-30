@@ -1696,6 +1696,21 @@ pub fn record_families(records: &[RunRecord]) -> Vec<Family> {
             let help = "A numeric metric the arm reported (PTYK_METRICS), named by the metric label.";
             push(&mut fams, ("webtrain_run_metric", help, Kind::Gauge, ""), ml, *v, ts);
         }
+        // The dataset provenance as an info gauge (value 1, the facts in the labels), only for a run whose record carries one.
+        if let Some(d) = &r.dataset {
+            let mut dl = l.clone();
+            dl.push(("dataset_ref".into(), d.id.clone()));
+            dl.push(("dataset_revision".into(), d.revision.clone()));
+            for (k, v) in [
+                ("licence_class", d.licence.as_ref().map(|(_, c)| c.as_str())),
+                ("dataset_source", d.source.as_deref()),
+                ("sources_sha256", d.sources_sha256.as_deref()),
+            ] {
+                dl.extend(v.map(|v| (k.to_string(), v.to_string())));
+            }
+            let help = "The dataset a run was entitled to read, as labels (ref, pinned revision, licence class, source, sources.json hash); always 1.";
+            push(&mut fams, ("webtrain_run_dataset_info", help, Kind::Gauge, ""), dl, 1.0, ts);
+        }
         let outcome = if r.exit_code == 0 { "ok" } else { "failed" };
         let ol = vec![("job".to_string(), r.job.clone()), ("arm".to_string(), r.arm.clone()), ("outcome".to_string(), outcome.to_string())];
         let seen = fams.iter_mut().find(|f| f.name == "webtrain_runs_total").and_then(|f| f.samples.iter_mut().find(|x| x.labels == ol));
@@ -2725,6 +2740,30 @@ webtrain_demo_total{outcome=\"x\"} +Inf
                 && alarms.contains("webtrain_monitor_alarm_evaluated{alarm=\"7\",name=\"load_concentration\"} 0"),
             "{alarms}"
         );
+    }
+
+    #[test]
+    fn dataset_provenance_is_an_info_gauge_in_prometheus_and_otlp_and_absent_without_it() {
+        let mut recs = export_records();
+        assert!(!render_prometheus(&record_families(&recs)).unwrap().contains("webtrain_run_dataset_info"), "no dataset, no sample");
+        recs[0].dataset = Some(crate::dataset::DatasetProv {
+            id: "hf:gvlassis/ClimbMix".into(),
+            revision: "15905979e830dc1a9dc91ce2587a9c2b8fa62424".into(),
+            source: Some("huggingface".into()),
+            licence: Some(("odc-by".into(), "open".into())),
+            access: None,
+            files_sha256: None,
+            sources_sha256: Some("e".repeat(64)),
+            retrieved_at: None,
+        });
+        recs[0] = recs[0].clone().seal("log");
+        let text = render_prometheus(&record_families(&recs)).unwrap();
+        assert!(validate_prometheus(&text).is_ok(), "{text}");
+        let want = format!("webtrain_run_dataset_info{{job=\"job \\\"x\\\"\",arm=\"fold\",seed=\"3\",cloud=\"local\",hardware=\"cpu\",dataset_ref=\"hf:gvlassis/ClimbMix\",dataset_revision=\"15905979e830dc1a9dc91ce2587a9c2b8fa62424\",licence_class=\"open\",dataset_source=\"huggingface\",sources_sha256=\"{}\"}} 1", "e".repeat(64));
+        assert!(text.contains(&want), "missing {want}\n{text}");
+        assert_eq!(text.matches("webtrain_run_dataset_info{").count(), 1, "the second record has none");
+        let otlp = render_otlp(&record_families(&recs), 5);
+        assert!(otlp.contains("webtrain_run_dataset_info") && otlp.contains("15905979e830dc1a9dc91ce2587a9c2b8fa62424"), "{otlp}");
     }
 
     #[test]

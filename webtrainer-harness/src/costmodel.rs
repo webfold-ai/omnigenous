@@ -483,6 +483,23 @@ fn arm_heldout(records: &[RunRecord], arm: &str) -> Result<Option<String>, Strin
     }
 }
 
+/// The dataset (`ref@revision`) the successful runs of one arm recorded; `Ok(None)` when none of them recorded one, `Err` when the
+/// arm's own runs disagree.
+fn arm_dataset(records: &[RunRecord], arm: &str) -> Result<Option<String>, String> {
+    let mut seen: Vec<Option<String>> = Vec::new();
+    for r in records.iter().filter(|r| r.arm == arm && r.exit_code == 0) {
+        let k = r.dataset.as_ref().map(|d| d.key());
+        if !seen.contains(&k) {
+            seen.push(k);
+        }
+    }
+    match seen.len() {
+        0 => Ok(None),
+        1 => Ok(seen.remove(0)),
+        _ => Err(format!("arm '{arm}' recorded different dataset revisions across its own runs")),
+    }
+}
+
 fn better(a: f64, b: f64, d: Direction) -> bool {
     match d {
         Direction::Lower => a < b,
@@ -516,6 +533,17 @@ pub fn compare(job: &Job, records: &[RunRecord]) -> Comparison {
                 )),
                 _ => None,
             };
+            let refused = refused.or_else(|| match (arm_dataset(records, &a.name), arm_dataset(records, &b.name)) {
+                (Err(e), _) | (_, Err(e)) => Some(e),
+                (Ok(x), Ok(y)) if x != y => Some(format!(
+                    "arms read different dataset revisions: '{}' recorded {}, '{}' recorded {}",
+                    a.name,
+                    x.as_deref().unwrap_or("no dataset provenance"),
+                    b.name,
+                    y.as_deref().unwrap_or("no dataset provenance")
+                )),
+                _ => None,
+            });
             let gap = fq - bq;
             let matched = refused.is_none()
                 && match d {
@@ -744,6 +772,54 @@ arms:
         // An arm whose own seeds disagree.
         let mut mixed = with_heldout(with_heldout(records(2.205), "fold", &a), "grad", &a);
         mixed[0].set_env("heldout.sha256", b.as_str());
+        mixed[0] = mixed[0].clone().seal("log");
+        assert!(compare(&job(), &mixed).comparisons[0].refused.as_ref().unwrap().contains("across its own runs"));
+    }
+
+    fn with_dataset(mut rs: Vec<RunRecord>, arm: &str, revision: &str) -> Vec<RunRecord> {
+        for r in rs.iter_mut().filter(|r| r.arm == arm) {
+            r.dataset = Some(crate::dataset::DatasetProv {
+                id: "hf:gvlassis/ClimbMix".into(),
+                revision: revision.into(),
+                source: None,
+                licence: None,
+                access: None,
+                files_sha256: None,
+                sources_sha256: None,
+                retrieved_at: None,
+            });
+            *r = r.clone().seal("log");
+        }
+        rs
+    }
+
+    #[test]
+    fn a_ratio_is_refused_when_the_arms_read_different_dataset_revisions() {
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let same = with_dataset(with_dataset(records(2.205), "fold", &a), "grad", &a);
+        let c = compare(&job(), &same);
+        assert!(c.comparisons[0].refused.is_none() && c.comparisons[0].usd_ratio.is_some());
+        // Old records name no dataset on either arm: nothing to refuse.
+        assert!(compare(&job(), &records(2.205)).comparisons[0].refused.is_none());
+        let diff = with_dataset(with_dataset(records(2.205), "fold", &a), "grad", &b);
+        let c = compare(&job(), &diff);
+        let m = &c.comparisons[0];
+        let why = m.refused.as_ref().unwrap();
+        assert!(
+            why.contains("different dataset revisions")
+                && why.contains(&format!("hf:gvlassis/ClimbMix@{a}"))
+                && why.contains(&format!("@{b}")),
+            "{why}"
+        );
+        assert!(!m.matched_quality && m.usd_ratio.is_none() && m.time_ratio.is_none());
+        let text = render_report(&job(), &c);
+        assert!(text.contains("REFUSED") && text.contains("no ratio reported") && !text.contains("cheaper"), "{text}");
+        // One arm with provenance and one without is a difference too.
+        let one = with_dataset(records(2.205), "fold", &a);
+        assert!(compare(&job(), &one).comparisons[0].refused.as_ref().unwrap().contains("no dataset provenance"));
+        // An arm whose own seeds disagree.
+        let mut mixed = with_dataset(with_dataset(records(2.205), "fold", &a), "grad", &a);
+        mixed[0].dataset.as_mut().unwrap().revision = b.clone();
         mixed[0] = mixed[0].clone().seal("log");
         assert!(compare(&job(), &mixed).comparisons[0].refused.as_ref().unwrap().contains("across its own runs"));
     }
