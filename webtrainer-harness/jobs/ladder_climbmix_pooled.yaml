@@ -15,6 +15,8 @@ description: CountLM data-size ladder on the climbmix_pooled slice, order 6, one
 budget_usd: 5
 quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
 heldout: {file: data/ladder/climbmix_pooled/combined.bin, bytes_from_end: 4000000, sha256: "093b41e9709754ad655c982a05276e34ddd2239dfe9b8e714192b45bf13c775e"}
+# Pinned to the hub commit the slice was built from (docs/DATASETS.md); no sources.json here: none was resolved, so `plan`/`run` take the pin as declared.
+dataset: {ref: "hf:gvlassis/ClimbMix", revision: "15905979e830dc1a9dc91ce2587a9c2b8fa62424"}
 arms:
   - name: countlm-o6-1m
     kind: fold

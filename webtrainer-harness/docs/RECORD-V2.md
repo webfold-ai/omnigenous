@@ -59,3 +59,9 @@ Read from `handlers.py` / `validation.py`: a missing experiment is HTTP 404 with
 `Authorization: Bearer` header. Inferred, not read from source: that the filter `tags.record_id = '..' and tags.webtrain_export = 'complete'`
 matches on a real server's SQL and file stores (the grammar is documented in `SearchRuns.filter`, the test is a mock), and that a server answers an
 empty search with `{}` (protobuf JSON omits empty repeated fields; the exporter also accepts `{"runs":[]}`).
+
+## `dataset`, an additive field of schema 3
+
+`dataset` is `{ref, revision, source, licence:{raw,class}, access, files_sha256, sources_sha256, retrieved_at}` and names the data a run was entitled to read (docs/DATASETS.md).
+It is not a schema bump: the key is written into the sealed body only when the record has a dataset, so every schema-3 record written before it keeps its id and
+re-encodes to the same bytes (tested against the golden v3 body); a record with a dataset is a different record and its id covers the field. Schemas 1 and 2 never carry it.

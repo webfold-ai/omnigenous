@@ -15,6 +15,8 @@ description: CountLM data-size ladder on the rust_ghcode slice, order 6, one arm
 budget_usd: 5
 quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
 heldout: {file: data/ladder/rust_ghcode/combined.bin, bytes_from_end: 4000000, sha256: "27d80d065d4471a1b737e28825fe957c7239ef8d263a3a77b0b3df69e9538ce1"}
+# Pinned to the hub commit the slice was built from (docs/DATASETS.md); no sources.json here: none was resolved, so `plan`/`run` take the pin as declared.
+dataset: {ref: "hf:codeparrot/github-code-clean", revision: "c48d40f9e70f0196f8236901ee35807f7d6c44c0"}
 arms:
   - name: countlm-o6-1m
     kind: fold

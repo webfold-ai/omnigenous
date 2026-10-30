@@ -15,6 +15,8 @@ description: CountLM data-size ladder on the enwik8 slice, order 6, one arm per 
 budget_usd: 5
 quality: {metric: bits_per_byte, direction: lower, tolerance: 0.0}
 heldout: {file: data/ladder/enwik8/combined.bin, bytes_from_end: 4000000, sha256: "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8"}
+# enwik8 has no hub id: the dataset is the local file, named by its sha256 (the whole 100,000,000-byte file; docs/DATASETS.md). `run` re-hashes it when it is here.
+dataset: {local: {file: data/ladder/enwik8/combined.bin, sha256: "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8"}}
 arms:
   - name: countlm-o6-1m
     kind: fold
