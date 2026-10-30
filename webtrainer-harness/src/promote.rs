@@ -260,6 +260,10 @@ fn is_hex64(x: &str) -> bool {
     x.len() == 64 && x.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+fn is_hex40(x: &str) -> bool {
+    x.len() == 40 && x.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
 /// Groups `(key, value)` pairs by key, keeping first-seen order.
 fn group<K: PartialEq, V>(items: impl IntoIterator<Item = (K, V)>) -> Vec<(K, Vec<V>)> {
     let mut out: Vec<(K, Vec<V>)> = Vec::new();
@@ -504,6 +508,16 @@ pub struct Lineage {
     pub tokenizer_sha256: Option<String>,
     pub commit: Option<String>,
     pub toolchain_digest: Option<String>,
+    /// The dataset the checkpoint was trained on: the ref, the commit that pins it and the sha256 of the `sources.json` that was
+    /// checked against that pin (docs/DATASETS.md). Each is optional in the file, for the same reason as the rest.
+    pub dataset: LineageDataset,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct LineageDataset {
+    pub id: Option<String>,
+    pub revision: Option<String>,
+    pub sources_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -540,7 +554,7 @@ pub fn parse_candidate(text: &str) -> Res<Candidate> {
     }
     let mut lineage = Lineage::default();
     if let Some(l) = t.get("lineage").filter(|v| **v != T::Nb) {
-        only(l, &["data_manifest_sha256", "tokenizer_sha256", "commit", "toolchain_digest"], "candidate lineage")?;
+        only(l, &["data_manifest_sha256", "tokenizer_sha256", "commit", "toolchain_digest", "dataset"], "candidate lineage")?;
         let opt = |k: &str| {
             l.get(k)
                 .filter(|v| **v != T::Nb)
@@ -551,6 +565,19 @@ pub fn parse_candidate(text: &str) -> Res<Candidate> {
             tokenizer_sha256: opt("tokenizer_sha256").transpose()?,
             commit: opt("commit").transpose()?,
             toolchain_digest: opt("toolchain_digest").transpose()?,
+            dataset: match l.get("dataset").filter(|v| **v != T::Nb) {
+                None => LineageDataset::default(),
+                Some(d) => {
+                    only(d, &["ref", "revision", "sources_sha256"], "candidate lineage dataset")?;
+                    let opt = |k: &str| {
+                        d.get(k)
+                            .filter(|v| **v != T::Nb)
+                            .map(|v| v.as_str().map(str::to_string).ok_or(format!("candidate lineage dataset: '{k}' must be a string")))
+                            .transpose()
+                    };
+                    LineageDataset { id: opt("ref")?, revision: opt("revision")?, sources_sha256: opt("sources_sha256")? }
+                }
+            },
         };
     }
     Ok(Candidate { checkpoint, from: str_of(&t, "from", w)?, to: str_of(&t, "to", w)?, gates_sha256, lineage })
@@ -651,6 +678,10 @@ pub struct Ceilings {
 pub struct LineageSpec {
     pub expect_tokenizer_sha256: Option<String>,
     pub expect_data_manifest_sha256: Option<String>,
+    /// Whether the candidate must name its dataset (default true: a checkpoint whose data cannot be named has no lineage).
+    pub require_dataset: bool,
+    /// The dataset revision the gate expects: a 40-hex commit, or a 64-hex file hash for a `local:` dataset.
+    pub expect_dataset_revision: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -894,10 +925,27 @@ fn parse_gate(t: &T, w: &str) -> Res<GateDef> {
             Spec::Resource(c)
         }
         "lineage" => {
-            allow(&["expect_tokenizer_sha256", "expect_data_manifest_sha256"])?;
+            allow(&["expect_tokenizer_sha256", "expect_data_manifest_sha256", "require_dataset", "expect_dataset_revision"])?;
+            let expect_dataset_revision = match t.get("expect_dataset_revision") {
+                None | Some(T::Nb) => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .or_else(|| v.as_num_text())
+                        .map(str::to_string)
+                        .ok_or(format!("{w}: 'expect_dataset_revision' must be a string"))?,
+                ),
+            };
+            if expect_dataset_revision.as_deref().is_some_and(|r| !(is_hex64(r) || is_hex40(r))) {
+                return Err(format!("{w}: 'expect_dataset_revision' must be 40 or 64 lowercase hex digits"));
+            }
             Spec::Lineage(LineageSpec {
                 expect_tokenizer_sha256: opt_hex(t, "expect_tokenizer_sha256", &w)?,
                 expect_data_manifest_sha256: opt_hex(t, "expect_data_manifest_sha256", &w)?,
+                require_dataset: match t.get("require_dataset") {
+                    None => true,
+                    Some(v) => v.as_bool().ok_or(format!("{w}: 'require_dataset' must be true or false"))?,
+                },
+                expect_dataset_revision,
             })
         }
         other => return Err(format!("{w}: unknown kind '{other}'")),
@@ -1288,8 +1336,10 @@ pub fn resource(spec: &Ceilings, r: &Resources) -> Graded {
     }
 }
 
-/// Lineage: the candidate names its data manifest hash, tokenizer hash, commit and toolchain digest. A missing name is
-/// Insufficient; a malformed hash, or one that differs from a hash the gate expects, is a Fail.
+/// Lineage: the candidate names its data manifest hash, tokenizer hash, commit and toolchain digest, and (unless the gate says
+/// `require_dataset: false`) its dataset: the ref, the pinned revision and the sha256 of the `sources.json` that was checked against
+/// that pin (a `local:` dataset has no sources file, so its revision is the 64-hex hash of the file and no sources hash is needed).
+/// A missing name is Insufficient; a malformed hash, or one that differs from a hash the gate expects, is a Fail.
 pub fn lineage(spec: &LineageSpec, l: &Lineage) -> Graded {
     let named: [(&str, &Option<String>, bool); 4] = [
         ("data_manifest_sha256", &l.data_manifest_sha256, true),
@@ -1297,8 +1347,19 @@ pub fn lineage(spec: &LineageSpec, l: &Lineage) -> Graded {
         ("commit", &l.commit, false),
         ("toolchain_digest", &l.toolchain_digest, false),
     ];
-    let missing: Vec<&str> =
-        named.iter().filter(|(_, v, _)| v.as_ref().map_or(true, |x| x.trim().is_empty())).map(|(k, _, _)| *k).collect();
+    let blank = |v: &Option<String>| v.as_ref().map_or(true, |x| x.trim().is_empty());
+    let d = &l.dataset;
+    let local = d.id.as_deref().is_some_and(|x| x.starts_with("local:"));
+    let mut missing: Vec<&str> = named.iter().filter(|(_, v, _)| blank(v)).map(|(k, _, _)| *k).collect();
+    if spec.require_dataset {
+        for (k, v, needed) in
+            [("dataset.ref", &d.id, true), ("dataset.revision", &d.revision, true), ("dataset.sources_sha256", &d.sources_sha256, !local)]
+        {
+            if needed && blank(v) {
+                missing.push(k);
+            }
+        }
+    }
     if !missing.is_empty() {
         return Graded::need(format!("the candidate record's lineage to name: {}", missing.join(", ")));
     }
@@ -1313,6 +1374,25 @@ pub fn lineage(spec: &LineageSpec, l: &Lineage) -> Graded {
     {
         bad.push(format!("commit '{c}' is not 40 lowercase hex digits"));
     }
+    if let Some(r) = d.id.as_deref().filter(|r| !matches!(r.split_once(':'), Some((p, n)) if !p.is_empty() && !n.is_empty())) {
+        bad.push(format!("dataset.ref '{r}' is not a record id such as hf:owner/name"));
+    }
+    if let Some(r) = d.revision.as_deref().filter(|r| !r.trim().is_empty()) {
+        if !(if local { is_hex64(r) } else { is_hex40(r) }) {
+            bad.push(format!(
+                "dataset.revision '{r}' is not {} lowercase hex digits",
+                if local { "64 (the sha256 of the file)" } else { "40 (a commit sha, not a branch or tag)" }
+            ));
+        }
+    }
+    if let Some(h) = d.sources_sha256.as_deref().filter(|h| !h.trim().is_empty() && !is_hex64(h)) {
+        bad.push(format!("dataset.sources_sha256 '{h}' is not 64 lowercase hex digits"));
+    }
+    if let Some(w) = &spec.expect_dataset_revision {
+        if d.revision.as_ref() != Some(w) {
+            bad.push(format!("dataset.revision differs from the {w} the gate expects"));
+        }
+    }
     for (k, want, got) in [
         ("tokenizer_sha256", &spec.expect_tokenizer_sha256, &l.tokenizer_sha256),
         ("data_manifest_sha256", &spec.expect_data_manifest_sha256, &l.data_manifest_sha256),
@@ -1323,7 +1403,9 @@ pub fn lineage(spec: &LineageSpec, l: &Lineage) -> Graded {
             }
         }
     }
-    let judged = "a rule over the candidate record's four lineage fields, no noise".to_string();
+    let judged =
+        "a rule over the candidate record's lineage fields (four names, and the dataset ref, revision and sources.json hash), no noise"
+            .to_string();
     if bad.is_empty() {
         Graded::pass(judged, Signal::Pass)
     } else {
@@ -2632,12 +2714,22 @@ mod tests {
 
     #[test]
     fn lineage_names_four_things_and_refuses_malformed_hashes() {
-        let spec = LineageSpec { expect_tokenizer_sha256: None, expect_data_manifest_sha256: None };
+        let spec = LineageSpec {
+            expect_tokenizer_sha256: None,
+            expect_data_manifest_sha256: None,
+            require_dataset: true,
+            expect_dataset_revision: None,
+        };
         let full = Lineage {
             data_manifest_sha256: Some("a".repeat(64)),
             tokenizer_sha256: Some("b".repeat(64)),
             commit: Some("c".repeat(40)),
             toolchain_digest: Some("nix:xyz".into()),
+            dataset: LineageDataset {
+                id: Some("hf:gvlassis/ClimbMix".into()),
+                revision: Some("1".repeat(40)),
+                sources_sha256: Some("e".repeat(64)),
+            },
         };
         assert!(is_pass(&lineage(&spec, &full)));
         let gap = lineage(&spec, &Lineage { toolchain_digest: None, ..full.clone() });
@@ -2645,8 +2737,115 @@ mod tests {
         assert!(is_need(&lineage(&spec, &Lineage::default())));
         assert!(is_fail(&lineage(&spec, &Lineage { tokenizer_sha256: Some("nothex".into()), ..full.clone() })));
         assert!(is_fail(&lineage(&spec, &Lineage { commit: Some("main".into()), ..full.clone() })));
-        let pinned = LineageSpec { expect_tokenizer_sha256: Some("d".repeat(64)), expect_data_manifest_sha256: None };
+        let pinned = LineageSpec { expect_tokenizer_sha256: Some("d".repeat(64)), ..spec.clone() };
         assert!(is_fail(&lineage(&pinned, &full)), "a tokenizer other than the expected one");
+    }
+
+    fn lineage_with_dataset() -> (LineageSpec, Lineage) {
+        let spec = LineageSpec {
+            expect_tokenizer_sha256: None,
+            expect_data_manifest_sha256: None,
+            require_dataset: true,
+            expect_dataset_revision: None,
+        };
+        let l = Lineage {
+            data_manifest_sha256: Some("a".repeat(64)),
+            tokenizer_sha256: Some("b".repeat(64)),
+            commit: Some("c".repeat(40)),
+            toolchain_digest: Some("nix:xyz".into()),
+            dataset: LineageDataset {
+                id: Some("hf:gvlassis/ClimbMix".into()),
+                revision: Some("15905979e830dc1a9dc91ce2587a9c2b8fa62424".into()),
+                sources_sha256: Some("e".repeat(64)),
+            },
+        };
+        (spec, l)
+    }
+
+    #[test]
+    fn lineage_needs_the_dataset_ref_revision_and_sources_hash_and_only_that_gate_changes() {
+        let (spec, full) = lineage_with_dataset();
+        assert!(is_pass(&lineage(&spec, &full)));
+        // Each missing name is Insufficient and is named; the four older names still come first.
+        for (gap, name) in [
+            (LineageDataset { id: None, ..full.dataset.clone() }, "dataset.ref"),
+            (LineageDataset { revision: None, ..full.dataset.clone() }, "dataset.revision"),
+            (LineageDataset { sources_sha256: Some("  ".into()), ..full.dataset.clone() }, "dataset.sources_sha256"),
+        ] {
+            let g = lineage(&spec, &Lineage { dataset: gap, ..full.clone() });
+            assert!(matches!(&g.gate, Gate::Insufficient { need } if need.contains(name)), "{name}: {g:?}");
+        }
+        let none = lineage(&spec, &Lineage { dataset: LineageDataset::default(), ..full.clone() });
+        assert!(
+            matches!(&none.gate, Gate::Insufficient { need } if need.contains("dataset.ref, dataset.revision, dataset.sources_sha256")),
+            "{none:?}"
+        );
+        let both = lineage(&spec, &Lineage { toolchain_digest: None, dataset: LineageDataset::default(), ..full.clone() });
+        assert!(matches!(&both.gate, Gate::Insufficient { need } if need.contains("toolchain_digest, dataset.ref")), "{both:?}");
+        // Malformed is a Fail: a branch is not a pin, a bad hash is not a hash, a ref needs its prefix.
+        let fails = |d: LineageDataset| is_fail(&lineage(&spec, &Lineage { dataset: d, ..full.clone() }));
+        assert!(fails(LineageDataset { revision: Some("main".into()), ..full.dataset.clone() }));
+        assert!(fails(LineageDataset { revision: Some("A".repeat(40)), ..full.dataset.clone() }), "uppercase is not canonical");
+        assert!(fails(LineageDataset { sources_sha256: Some("nothex".into()), ..full.dataset.clone() }));
+        assert!(fails(LineageDataset { id: Some("ClimbMix".into()), ..full.dataset.clone() }));
+        // A gate may expect one revision.
+        let want = LineageSpec { expect_dataset_revision: full.dataset.revision.clone(), ..spec.clone() };
+        assert!(is_pass(&lineage(&want, &full)));
+        let other = LineageSpec { expect_dataset_revision: Some("2".repeat(40)), ..spec.clone() };
+        assert!(is_fail(&lineage(&other, &full)));
+        // A local file has no sources.json: its revision is the 64-hex file hash and no sources hash is asked for.
+        let local = LineageDataset { id: Some("local:data/enwik8".into()), revision: Some("f".repeat(64)), sources_sha256: None };
+        assert!(is_pass(&lineage(&spec, &Lineage { dataset: local.clone(), ..full.clone() })));
+        assert!(fails(LineageDataset { revision: Some("f".repeat(40)), ..local }));
+        // A gates file may waive the requirement (nothing else about the gate moves); a present but malformed one still fails.
+        let waived = LineageSpec { require_dataset: false, ..spec.clone() };
+        assert!(is_pass(&lineage(&waived, &Lineage { dataset: LineageDataset::default(), ..full.clone() })));
+        assert!(is_fail(&lineage(
+            &waived,
+            &Lineage { dataset: LineageDataset { revision: Some("main".into()), ..full.dataset.clone() }, ..full.clone() }
+        )));
+    }
+
+    #[test]
+    fn a_candidate_names_its_dataset_strictly_and_the_gates_file_may_waive_or_pin_it() {
+        let text = include_str!("../jobs/promotion/cand-base-to-sft.json");
+        let c = parse_candidate(text).unwrap();
+        assert_eq!(c.lineage.dataset.id.as_deref(), Some("hf:gvlassis/ClimbMix"));
+        assert_eq!(c.lineage.dataset.revision.as_deref().map(str::len), Some(40));
+        let fixture = include_str!("../tests/fixtures/sources-climbmix.json");
+        assert_eq!(
+            c.lineage.dataset.sources_sha256,
+            Some(hex(&sha256(fixture.as_bytes()))),
+            "re-hash the fixture into the example candidates"
+        );
+        assert!(is_pass(&lineage(&lineage_with_dataset().0, &c.lineage)), "the example candidate carries a complete lineage");
+        assert!(parse_candidate(&text.replace("\"sources_sha256\"", "\"sources_hash\""))
+            .unwrap_err()
+            .contains("unknown key 'sources_hash'"));
+        assert!(parse_candidate(&text.replace("\"revision\": \"15905979e830dc1a9dc91ce2587a9c2b8fa62424\"", "\"revision\": 7"))
+            .unwrap_err()
+            .contains("'revision' must be a string"));
+        // A candidate from before the field loads and is judged Insufficient (not Fail, and not silently Pass).
+        let mut lines: Vec<&str> = text.lines().collect();
+        let at = lines.iter().position(|l| l.contains("\"dataset\": {")).unwrap();
+        lines.drain(at..at + 5);
+        let before = lines[at - 1].trim_end_matches(',').to_string();
+        lines[at - 1] = &before;
+        let old = parse_candidate(&lines.join("\n")).unwrap();
+        assert_eq!(old.lineage.dataset, LineageDataset::default());
+        assert!(is_need(&lineage(&lineage_with_dataset().0, &old.lineage)));
+        // The gates file: the default requires it; `require_dataset: false` and `expect_dataset_revision` are the only new keys.
+        let one = |extra: &str| GATES.replace("        kind: lineage\n", &format!("        kind: lineage\n{extra}"));
+        let parsed = |g: &str| match &parse_gates(g).unwrap().transitions[0].gates.iter().find(|d| d.id == "lineage").unwrap().spec {
+            Spec::Lineage(l) => l.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert!(parsed(GATES).require_dataset);
+        assert!(!parsed(&one("        require_dataset: false\n")).require_dataset);
+        let rev = "1".repeat(40);
+        assert_eq!(parsed(&one(&format!("        expect_dataset_revision: {rev}\n"))).expect_dataset_revision, Some(rev));
+        assert!(parse_gates(&one("        require_dataset: maybe\n")).unwrap_err().contains("true or false"));
+        assert!(parse_gates(&one("        expect_dataset_revision: main\n")).unwrap_err().contains("40 or 64 lowercase hex"));
     }
 
     // ---- the gates file ----

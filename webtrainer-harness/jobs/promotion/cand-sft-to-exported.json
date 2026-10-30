@@ -8,6 +8,11 @@
     "data_manifest_sha256": "0353fe8f2937b4236007d4a788df5d8bd988ae6bd81a1472b467027ebf894e0b",
     "tokenizer_sha256": "06d653e677349133c2e43a0bba69c27c8e8163d06958966f1670c3dac85a2928",
     "commit": "0123456789abcdef0123456789abcdef01234567",
-    "toolchain_digest": "EXAMPLE-toolchain-digest-not-a-real-nix-store-hash"
+    "toolchain_digest": "EXAMPLE-toolchain-digest-not-a-real-nix-store-hash",
+    "dataset": {
+      "ref": "hf:gvlassis/ClimbMix",
+      "revision": "15905979e830dc1a9dc91ce2587a9c2b8fa62424",
+      "sources_sha256": "08de4091d66c4fea140f4d7eda6547952a37bd6ca16ef3a1d3acf3397b977316"
+    }
   }
 }

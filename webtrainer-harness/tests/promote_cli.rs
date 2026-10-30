@@ -252,3 +252,36 @@ fn unknown_subcommands_and_missing_flags_exit_1() {
     assert!(t.contains("--out DIR is required"), "{t}");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_candidate_that_does_not_name_its_dataset_is_held_at_the_lineage_gate() {
+    let d = scratch("nodata");
+    let ev = evidence_copy(&d);
+    // The example candidate with its `lineage.dataset` block cut out: a candidate from before the field existed.
+    let text = std::fs::read_to_string(cand("base-to-sft")).unwrap();
+    let mut lines: Vec<&str> = text.lines().collect();
+    let at = lines.iter().position(|l| l.contains("\"dataset\": {")).unwrap();
+    lines.drain(at..at + 5);
+    let before = lines[at - 1].trim_end_matches(',').to_string();
+    lines[at - 1] = &before;
+    let old = d.join("cand-old.json");
+    std::fs::write(&old, lines.join("\n")).unwrap();
+    let args = |c: &str| {
+        let (g, e) = (gates(), ev.to_str().unwrap().to_string());
+        run(&["check", "--gates", &g, "--candidate", c, "--evidence-dir", &e])
+    };
+    let (code, t) = args(old.to_str().unwrap());
+    assert_eq!(code, 2, "an insufficient gate holds: {t}");
+    assert!(t.contains("lineage [lineage]") && t.contains("dataset.ref, dataset.revision, dataset.sources_sha256"), "{t}");
+    // With the block back, the same gates advance it.
+    let (code, t) = args(&cand("base-to-sft"));
+    assert_eq!(code, 0, "{t}");
+    // A branch name where the commit belongs is a Fail, not a pass: the gate holds and says why.
+    let bad = text.replace("15905979e830dc1a9dc91ce2587a9c2b8fa62424", "main");
+    let path = d.join("cand-bad.json");
+    std::fs::write(&path, bad).unwrap();
+    let (code, t) = args(path.to_str().unwrap());
+    assert_eq!(code, 2, "{t}");
+    assert!(t.contains("dataset.revision 'main' is not 40"), "{t}");
+    let _ = std::fs::remove_dir_all(&d);
+}
