@@ -1,0 +1,26 @@
+# Standalone crate with its own empty workspace, like cost-estimate: building it needs neither the root workspace's lock
+# nor solana, libtorch or iroh. std only; the one dependency is the sibling `cost-estimate` crate (which brings
+# hashtrinity at the same pin), so a measurement can become a `cost_estimate::EnergyRecord`.
+#
+# Licence: Apache-2.0 only, not "MIT OR Apache-2.0" like cost-estimate. The device layer is a Rust port, modified, of
+# zeusd (github.com/ml-energy/zeus, Apache-2.0); see NOTICE.
+[workspace]
+
+[package]
+name = "energy-meter"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+description = "GPU and CPU energy measurement: NVML and AMD SMI via dlopen, RAPL powercap, wrap-safe counters, measurement windows, EnergyRecord production, lease-scoped tenant views"
+
+[lib]
+name = "energy_meter"
+path = "src/lib.rs"
+
+[[bin]]
+name = "energy-bracket"
+path = "src/bin/energy-bracket.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }

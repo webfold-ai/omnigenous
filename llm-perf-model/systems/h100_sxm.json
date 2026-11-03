@@ -1,0 +1,28 @@
+{
+  "_source": "OURS, seeded from webtrainer-harness costmodel.rs HW table (H100: 3350 GB/s HBM, 989 TFLOPS dense bf16, 1979 fp8) and upstream h100_80g_nvl8.json for the shapes. Efficiency curves are COPIED from upstream's A100/H100 files, not measured: UNVERIFIED until calibrated against RunRecords.",
+  "matrix": {
+    "float8": {"tflops": 1979, "gflops_efficiency": [[128, 0.95], [16, 0.9], [1, 0.6], [0, 0.1]]},
+    "float16": {"tflops": 989, "gflops_efficiency": [[128, 0.95], [16, 0.9], [1, 0.6], [0, 0.1]]},
+    "bfloat16": {"tflops": 989, "gflops_efficiency": [[128, 0.95], [16, 0.9], [1, 0.6], [0, 0.1]]}
+  },
+  "vector": {
+    "float8": {"tflops": 120, "gflops_efficiency": [[16, 0.95], [1, 0.5], [0, 0.1]]},
+    "float16": {"tflops": 120, "gflops_efficiency": [[16, 0.95], [1, 0.5], [0, 0.1]]},
+    "bfloat16": {"tflops": 120, "gflops_efficiency": [[16, 0.95], [1, 0.5], [0, 0.1]]}
+  },
+  "mem1": {"GiB": 80, "GBps": 3350, "MB_efficiency": [[100, 0.90], [10, 0.75], [1, 0.6], [0, 0.3]]},
+  "mem2": {"GiB": 0, "GBps": 450, "MB_efficiency": [[100, 0.95], [10, 0.9], [1, 0.7], [0, 0.3]]},
+  "processing_mode": "no_overlap",
+  "networks": [
+    {
+      "bandwidth": 450, "efficiency": 0.65, "size": 8, "latency": 0.00001,
+      "ops": {"p2p": [1.0, null], "reduce_scatter": [1.0, 0], "all_gather": [1.0, 0], "all_reduce": [2.0, -1]},
+      "must_be_filled": false, "processor_usage": 0.15
+    },
+    {
+      "bandwidth": 50, "efficiency": 0.9, "size": 65536, "latency": 0.00002,
+      "ops": {"p2p": [1.0, null], "reduce_scatter": [1.0, 0], "all_gather": [1.0, 0], "all_reduce": [1.0, 0]},
+      "must_be_filled": false, "processor_usage": 0.02
+    }
+  ]
+}

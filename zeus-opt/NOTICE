@@ -1,0 +1,21 @@
+zeus-opt
+Copyright (c) the webtrainer authors.
+
+This crate contains a Rust port, modified, of parts of the following Apache-2.0 work.
+
+Zeus
+  Source:    https://github.com/ml-energy/zeus
+  Licence:   Apache License 2.0
+  Copyright: the Zeus authors (ml-energy)
+  Paper:     Jie You, Jae-Won Chung, Mosharaf Chowdhury. "Zeus: Understanding and Optimizing GPU Energy Consumption of
+             DNN Training". USENIX NSDI 2023 (arXiv:2208.06102).
+
+  Ported, modified (std only; no pydantic, numpy, FastAPI, SQLAlchemy; own RNG; no database; sans-IO state machines):
+    zeus/utils/metric.py::zeus_cost                         src/cost.rs
+    zeus/optimizer/power_limit.py                           src/power_limit.rs
+    zeus/optimizer/batch_size/server/{explorer,mab}.py      src/pruning.rs, src/bandit.rs
+    zeus/optimizer/batch_size/{common.py,server/optimizer.py,server/services/service.py}   src/batch_size.rs
+  Test data: tests/profile_data/{A40+resnet18+gpu0.csv, V100+resnet18+gpu0,1.csv} from the Zeus repository
+  (Apache-2.0), embedded in src/power_limit.rs tests. The pruning sequences in src/pruning.rs tests are the cases of
+  tests/optimizer/batch_size/test_explorer.py.
+  Changes are marked "Rust port, modified" in the file headers.

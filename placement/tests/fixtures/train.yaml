@@ -1,0 +1,30 @@
+# Two-stage pipeline: a data prep stage, then training. Offline fixture for the CLI tests.
+name: pipeline
+tasks:
+  - name: prep
+    est_seconds: 1800
+    inputs:
+      s3://corpus/raw: 200
+    outputs:
+      s3://corpus/clean: 50
+    resources:
+      accelerators: L4
+      cloud: modal
+      autostop: 5
+    run: python prep.py
+  - name: train
+    num_nodes: 2
+    est_seconds: 7200
+    resources:
+      accelerators: H100
+      use_spot: true
+      job_recovery:
+        strategy: EAGER_NEXT_REGION
+        max_restarts_on_errors: 1
+      autostop:
+        idle_minutes: 10
+        down: true
+    file_mounts:
+      /ckpt: s3://corpus/ckpt
+    setup: pip install -r requirements.txt
+    run: python train.py

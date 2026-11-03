@@ -17,6 +17,7 @@ use std::time::SystemTime;
 use webtrain_harness::calibrate;
 use webtrain_harness::costmodel::{self, safety_milli, GuardPolicy, SAFETY_FACTOR};
 use webtrain_harness::hash::{hex, sha256};
+use webtrain_harness::perf;
 use webtrain_harness::pricing::{today_utc, PriceBook};
 use webtrain_harness::record::{self, operation_id, rfc3339_micros, Prediction, RunRecord};
 use webtrain_harness::saga::{self, Destination};
@@ -107,61 +108,10 @@ fn cmd_plan(a: &Args) -> Res<i32> {
     let job = load_job(a.spec()?)?;
     let prices = prices_from(a)?;
     let policy = policy_from(a)?;
-    let est = costmodel::estimate_job(&job, &prices);
-    let asset = &job.budget.asset;
-    println!(
-        "job: {}   budget: {:.2} {}   fallback safety factor: {SAFETY_FACTOR}   prices checked {} (limit {} days)",
-        job.name,
-        job.budget_units(),
-        asset.label(),
-        policy.gate.today.as_deref().unwrap_or("?"),
-        policy.gate.max_age_days
-    );
-    println!(
-        "{:<18}{:<10}{:<11}{:>5}{:>9}{:>10}{:>10}{:>10}{:>11}  fidelity",
-        "arm", "kind", "substrate", "runs", "wall s", "$/run", "lo", "hi", "bound all"
-    );
-    for e in &est.arms {
-        let kind = job.arms.iter().find(|x| x.name == e.arm).map_or("", |x| x.kind.name());
-        let c = e.estimate.cost.as_ref();
-        let bound = costmodel::arm_bound(e, policy.safety_milli);
-        println!(
-            "{:<18}{:<10}{:<11}{:>5}{:>9.1}{:>10}{:>10}{:>10}{:>11}  {}{}",
-            e.arm,
-            kind,
-            e.estimate.subject.substrate.as_deref().unwrap_or("-"),
-            e.runs,
-            e.billed_seconds,
-            dollars(c.map(|c| c.p50), asset),
-            dollars(c.map(|c| c.lo), asset),
-            dollars(c.map(|c| c.hi), asset),
-            dollars(bound, asset),
-            e.estimate.provenance.fidelity.label(),
-            if e.estimate.tainted() { "  SYNTHETIC" } else { "" }
-        );
-        for n in &e.notes {
-            println!("    - {n}");
-        }
-    }
     let already = a.one("out").map_or(Ok(Minor::ZERO), |o| spent(Path::new(o), &job))?;
-    for arm in &job.arms {
-        let sections = costmodel::compare_substrates(arm, &job, &prices, &policy);
-        print!("{}", costmodel::render_comparison(&sections, &job, a.has("explain")));
-    }
-    match costmodel::check_budget_with(&job, &prices, already, &policy) {
-        Ok(e) => {
-            println!(
-                "\nestimate {} {}; worst case within budget after the bound",
-                dollars(e.cost_total.as_ref().map(|c| c.p50), asset),
-                asset.code()
-            );
-            Ok(0)
-        }
-        Err(e) => {
-            println!("\nNOT STARTABLE: {e}");
-            Ok(2)
-        }
-    }
+    let (text, code) = perf::render::plan_text(&job, &prices, &policy, already, a.has("explain"));
+    print!("{text}");
+    Ok(code)
 }
 
 fn execute(
@@ -181,7 +131,19 @@ fn execute(
     record::write_prediction(out, &arm.name, seed, &op, &prediction)?;
     let started_at = rfc3339_micros(SystemTime::now());
     let res = runner::run(arm, seed, cwd)?;
-    let metered = costmodel::meter_arm(arm, prices, res.seconds, None);
+    // An arm (or `energy-bracket` wrapped around it) may print `PTYK_ENERGY {json}`. A malformed line is reported and
+    // dropped: the run is still recorded, with no energy claim, rather than with a guessed one.
+    let energy = match record::parse_energy(&res.stdout) {
+        Ok(e) => e,
+        Err(why) => {
+            eprintln!("  {}: ignoring the energy line: {why}", arm.name);
+            None
+        }
+    };
+    for c in energy.iter().flat_map(|e| &e.caveats) {
+        eprintln!("  {}: energy: {c}", arm.name);
+    }
+    let metered = costmodel::meter_arm(arm, prices, res.seconds, energy.as_ref().map(|e| &e.record));
     let phase = |p: cost_estimate::Phase| metered.phases.iter().find(|x| x.phase == p).map_or(0.0, |x| x.seconds);
     let log = format!("{}\n--- stderr ---\n{}", res.stdout, res.stderr);
     let mut rec = RunRecord::v2(&job.name, &arm.name, arm.kind.name(), seed);
@@ -202,6 +164,13 @@ fn execute(
     rec.rate_source = metered.provenance.rates.iter().map(|r| r.source.clone()).collect::<Vec<_>>().join("; ");
     rec.rate_ids = metered.provenance.rates.iter().map(|r| r.rate_id.clone()).collect();
     rec.metrics = record::parse_metrics(&res.stdout);
+    if let Some(e) = energy {
+        // The PUE is derived from what the substrate model applied (metered kWh over the meter's own kWh), so the report
+        // compares the prediction's facility kWh with a facility figure; 1.0 where the model applies none.
+        rec.energy_pue =
+            metered.energy.as_ref().filter(|_| e.record.is_measured() && e.record.kwh() > 0.0).map(|m| m.kwh.p50 / e.record.kwh());
+        rec.energy = Some(e.record);
+    }
     rec.operation_id = Some(op);
     rec.substrate = metered.subject.substrate.clone();
     rec.prediction = Some(prediction);

@@ -1,0 +1,31 @@
+# Standalone crate with its own empty workspace, like cost-estimate and energy-meter: building it needs neither the root
+# workspace's lock nor solana, libtorch or iroh. std only; the one dependency is the sibling `cost-estimate` crate (which
+# brings hashtrinity at the same pin: its term helpers read the CLI's JSON input and write the canonical JSON output, and
+# its Energy / EnergyRecord / Band are what the results are expressed in).
+#
+# Name: `energy-sched` (lib `energy_sched`). The brief allowed the name to be adjusted; it holds the energy *scheduling*
+# and accounting algorithms of Perseus, Chase and the ML.ENERGY papers, as opposed to `energy-meter`, which reads meters.
+#
+# Licence: Apache-2.0 only, not "MIT OR Apache-2.0" like cost-estimate. The Phillips-Dessouky solver, the exponential
+# cost model, the pipeline schedule and the steady-state accounting are Rust ports, modified, of Apache-2.0 sources
+# (ml-energy/lowtime, ml-energy/zeus, ml-energy/benchmark); see NOTICE.
+[workspace]
+
+[package]
+name = "energy-sched"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+description = "Perseus time-energy frontier (Phillips-Dessouky min-cut), Chase carbon-aware power-limit control, and ML.ENERGY inference energy accounting and diagnosis, as pure deterministic functions over cost_estimate types"
+
+[lib]
+name = "energy_sched"
+path = "src/lib.rs"
+
+[[bin]]
+name = "energy-sched"
+path = "src/bin/energy-sched.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }

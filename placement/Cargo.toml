@@ -1,0 +1,26 @@
+# Standalone crate with its own empty workspace, like cost-estimate and compute-catalog. std plus cost-estimate (which
+# carries hashtrinity's YAML and JSON surfaces) plus compute-catalog by path. No serde, no clap, no async runtime.
+#
+# Licence: Apache-2.0 ONLY (not "MIT OR Apache-2.0" like its siblings), because parts of this crate are a Rust port of
+# SkyPilot (Apache-2.0) code and constants. See NOTICE.
+[workspace]
+
+[package]
+name = "placement"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+description = "SkyPilot-style task placement: a task DAG, a cost or time optimizer over compute-catalog candidates, managed-job recovery, autostop, and price-refresh records"
+
+[lib]
+name = "placement"
+path = "src/lib.rs"
+
+[[bin]]
+name = "placement"
+path = "src/main.rs"
+
+[dependencies]
+cost-estimate = { path = "../cost-estimate" }
+compute-catalog = { path = "../compute-catalog" }

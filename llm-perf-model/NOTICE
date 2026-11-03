@@ -1,0 +1,27 @@
+llm-perf-model
+Copyright 2026 the webtrainer authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by others and is a Rust port, modified, of:
+
+  Calculon - Co-design for large scale parallel applications
+  Copyright 2022 Michael Isaev, Nic McDonald
+  All rights reserved.
+  (verbatim upstream NOTICE; the grant in upstream's LICENSE and its Apache-2.0 file headers governs)
+
+  Source: https://github.com/calculon-ai/calculon, commit caa4b11f8fe1fee3ba57adaacb7590d7deabd053
+  Paper:  M. Isaev, N. McDonald, L. Dennison, R. Vuduc, "Calculon: a Methodology and Tool for High-Level Co-Design of
+          Systems and Large Language Models", SC '23, doi 10.1145/3581784.3607102.
+
+Lifted (port, modified): calculon/{system,processor,memory,network}.py -> src/system.rs; calculon/llm/layers.py -> src/layers.rs;
+llm.py (_build_*_block, _compute_block_stats) -> src/block.rs; llm.py (compile, _compute_batch_stats, memory and sanity checks,
+total time) -> src/assemble.rs; optimal_execution.py -> src/plan/search.rs; validation.py -> src/validation.rs.
+Copied unmodified as data: upstream/models/*.json, upstream/systems/*.json, upstream/validation/seqsel/**/*.json (upstream
+NOTICE kept as upstream/NOTICE.calculon).
+
+Modifications are marked in the header of each lifted file. New work (not from Calculon): src/model.rs (vocabulary, GQA, SwiGLU),
+the RMSNorm/SiLU/RoPE/FlashAttention/embedding/cross-entropy layers, src/sync_policy.rs, src/plan/calibrate.rs,
+src/plan/estimator.rs, systems/*.json (ours).
+
+The published validation targets in src/validation.rs are transcribed from S. Korthikanti et al., "Reducing Activation
+Recomputation in Large Transformer Models", arXiv 2205.05198 (Figure 1, Figure 7, Table 5), through upstream's validation.py.
+tests/fixtures/hf/*.config.json are HuggingFace model configurations used as test inputs.

@@ -15,6 +15,7 @@
 //! [`roofline_ceiling_seconds`] reuses the nominal GPU table and the max(memory, compute) form from the
 //! ptyktos-gpumode hardware model. It gives a ceiling for a kernel, not a prediction.
 
+use crate::perf;
 use crate::pricing::PriceBook;
 use crate::record::RunRecord;
 use crate::spec::{Arm, Direction, Hardware, Job, Kind, Profile, Training};
@@ -117,11 +118,29 @@ fn unpriced(mut time: Estimate, why: &str) -> Estimate {
     time
 }
 
+/// The time of one run on `hw`: the performance models' reconciled estimate when the arm has a `training.perf` block
+/// (the second value is then the refusal, if the models could not answer), else the hand-typed duration.
+pub fn arm_time(arm: &Arm, hw: &Hardware) -> (Estimate, Option<String>) {
+    match &arm.perf {
+        None => (declared_time(arm.est_seconds, arm.training.as_ref(), subject_of(arm, hw)), None),
+        Some(p) => match perf::resolve(p, hw, subject_of(arm, hw)) {
+            Ok(plan) => (plan.estimate, None),
+            Err(why) => {
+                // No duration is claimed: the arm prices to unknown and the guard refuses it, with this reason.
+                let mut t = declared_time(None, None, subject_of(arm, hw));
+                t.provenance.assumptions.push(format!("perf block refused: {why}"));
+                (t, Some(why))
+            }
+        },
+    }
+}
+
 pub fn estimate_arm_in(arm: &Arm, prices: &PriceBook, asset: &Asset) -> ArmEstimate {
     let hw = &arm.hardware;
-    let time = declared_time(arm.est_seconds, arm.training.as_ref(), subject_of(arm, hw));
+    let (time, perf_err) = arm_time(arm, hw);
     let run_seconds = time.total_s.map_or(0.0, |b| b.p50);
     let (estimate, row) = match prices.row_for(arm) {
+        _ if perf_err.is_some() => (unpriced(time, &format!("perf block: {}", perf_err.unwrap_or_default())), None),
         Err(why) => (unpriced(time, &why), None),
         Ok(row) if row.asset != *asset => {
             let why = format!("priced in {}, the job budget is in {} (no FX conversion here)", row.asset.label(), asset.label());
@@ -258,6 +277,8 @@ pub fn compare_substrates(arm: &Arm, job: &Job, prices: &PriceBook, policy: &Gua
         hw: Hardware,
         est: Option<f64>,
         training: Option<Training>,
+        /// The performance models' time for this arm's `perf` block, when it has one and no candidate gives its own.
+        perf_time: Option<Estimate>,
         substrates: Vec<compute_catalog::Substrate>,
         providers: Vec<String>,
     }
@@ -267,6 +288,7 @@ pub fn compare_substrates(arm: &Arm, job: &Job, prices: &PriceBook, policy: &Gua
         hw: arm.hardware.clone(),
         est: arm.est_seconds,
         training: arm.training.clone(),
+        perf_time: arm.perf.as_ref().map(|_| arm_time(arm, &arm.hardware).0),
         substrates: vec![],
         providers: vec![],
     }];
@@ -277,6 +299,7 @@ pub fn compare_substrates(arm: &Arm, job: &Job, prices: &PriceBook, policy: &Gua
             hw: c.hardware.clone().unwrap_or_else(|| arm.hardware.clone()),
             est: if own { c.est_seconds } else { arm.est_seconds },
             training: if own { c.training.clone() } else { arm.training.clone() },
+            perf_time: if own { None } else { arm.perf.as_ref().map(|_| arm_time(arm, &arm.hardware).0) },
             substrates: c.substrate.into_iter().collect(),
             providers: c.cloud.iter().cloned().collect(),
         });
@@ -284,11 +307,21 @@ pub fn compare_substrates(arm: &Arm, job: &Job, prices: &PriceBook, policy: &Gua
     variants
         .into_iter()
         .map(|v| {
-            let Variant { name, hw, est, training, substrates: subs, providers: provs } = v;
-            let mut time = declared_time(est, training.as_ref(), subject_of(arm, &hw));
+            let Variant { name, hw, est, training, perf_time, substrates: subs, providers: provs } = v;
+            let mut time = match perf_time {
+                Some(mut t) => {
+                    t.subject = subject_of(arm, &hw);
+                    t
+                }
+                None => declared_time(est, training.as_ref(), subject_of(arm, &hw)),
+            };
             let secs = time.total_s.map_or(0.0, |b| b.p50);
             time.provenance.assumptions.push(if name == arm.name {
-                "duration as declared by the arm".into()
+                if arm.perf.is_some() {
+                    "duration from the arm's perf block".into()
+                } else {
+                    "duration as declared by the arm".into()
+                }
             } else {
                 "duration as declared by the candidate, or the arm's if the candidate gives none: NOT rescaled for different hardware"
                     .into()
@@ -328,7 +361,7 @@ pub fn render_comparison(sections: &[Section], job: &Job, explain: bool) -> Stri
         out.push_str(&format!("\ncomparison: {} ({}); money per run in {}, bound is for all runs\n", s.name, s.what, asset.label()));
         out.push_str(&format!(
             "{:<4}{:<36}{:>11}{:>11}{:>11}{:>13}{:>9}  {}\n",
-            "#", "substrate/provider/sku", "$/run p50", "lo", "hi", "bound (all)", "wall s", "fidelity | rate"
+            "#", "substrate/provider/sku", "$/run p50", "lo", "hi", "bound (all)", "wall s", "confidence | rate"
         ));
         for (n, r) in s.ranking.ranked.iter().enumerate() {
             let c = r.estimate.cost.as_ref();
@@ -341,7 +374,7 @@ pub fn render_comparison(sections: &[Section], job: &Job, explain: bool) -> Stri
                 money_cell(c.map(|c| c.hi), asset),
                 money_cell(Some(r.bound), asset),
                 r.estimate.total_s.map_or(0.0, |b| b.p50),
-                r.estimate.provenance.fidelity.label(),
+                perf::render::confidence(&r.estimate.provenance.fidelity),
                 r.estimate.provenance.rates.last().map_or("?".to_string(), |x| format!("{} [{}]", x.rate_id, x.confidence.label())),
             ));
         }
@@ -509,7 +542,7 @@ pub fn compare(job: &Job, records: &[RunRecord]) -> Comparison {
 pub fn render_report(job: &Job, c: &Comparison) -> String {
     let fx = |x: Option<f64>, p: usize| x.map_or("n/a".to_string(), |v| format!("{v:.p$}"));
     let mut out = format!(
-        "job: {}   metric: {} ({} is better)\n{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}\n",
+        "job: {}   metric: {} ({} is better)\n{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}  {}\n",
         job.name,
         c.metric,
         if c.direction == Direction::Lower { "lower" } else { "higher" },
@@ -519,11 +552,12 @@ pub fn render_report(job: &Job, c: &Comparison) -> String {
         "quality",
         "sec/run",
         "$/run",
-        "$ total"
+        "$ total",
+        "confidence"
     );
     for a in &c.arms {
         out.push_str(&format!(
-            "{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}{}\n",
+            "{:<18}{:<10}{:>5}{:>12}{:>11}{:>11}{:>11}  {}\n",
             a.name,
             a.kind.name(),
             a.runs,
@@ -531,7 +565,16 @@ pub fn render_report(job: &Job, c: &Comparison) -> String {
             fx(a.seconds_per_run, 1),
             fx(a.usd_per_run, 4),
             fx(a.usd_total, 4),
-            if a.unpriced { "  (unpriced)" } else { "" }
+            if a.runs == 0 {
+                "no runs".to_string()
+            } else {
+                format!(
+                    "{} (clock, n={}){}",
+                    perf::render::confidence(&cost_estimate::Fidelity::Measured),
+                    a.runs,
+                    if a.unpriced { ", unpriced" } else { "" }
+                )
+            }
         ));
     }
     for m in &c.comparisons {
@@ -694,9 +737,11 @@ arms:
     }
 
     fn lab_prices(confidence: &str, as_of: &str) -> PriceBook {
-        PriceBook::from_yaml(&format!(
+        // The pinned date, not the clock: the built-in local rate is stamped with `as_of`, and the guard tests pin
+        // `Gate::today` to 2026-10-24, so a clock-dated stamp would read as "after today" on any other day.
+        PriceBook::from_yaml_as_of(&format!(
             "providers:\n  - name: matildha\n    substrate: rental\n    sku: H100\n    gpu: H100\n    rate_id: matildha/1\n    source: https://example.test\n    as_of: {as_of}\n    confidence: {confidence}\n    per_hour: 2\n"
-        ))
+        ), "2026-10-24")
         .unwrap()
     }
 

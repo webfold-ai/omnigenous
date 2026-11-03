@@ -18,6 +18,7 @@
 pub mod calibrate;
 pub mod costmodel;
 pub mod hash;
+pub mod perf;
 pub mod pricing;
 pub mod provider;
 pub mod record;
