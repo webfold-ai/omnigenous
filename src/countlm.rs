@@ -120,7 +120,7 @@ const KN_MAX: usize = 8;
 fn bump(mut old: Vec<(u16, i32)>, new: Vec<(u16, i32)>) -> Vec<(u16, i32)> {
     for (b, c) in new {
         match old.iter_mut().find(|(bb, _)| *bb == b) {
-            Some(e) => e.1 += c,
+            Some(e) => e.1 = e.1.saturating_add(c),
             None => old.push((b, c)),
         }
     }
@@ -223,6 +223,10 @@ impl CountLM {
     /// The group over ℤ: shards trained independently combine bit-for-bit.
     pub fn merge(&mut self, other: &CountLM) {
         assert_eq!(self.order, other.order, "orders must match");
+        assert!(
+            self.canon == other.canon,
+            "canonicalizers must match: the same packed key names different contexts under different `g`, so the sum would corrupt the counts"
+        );
         for (&k, &c) in other.flat.iter() {
             self.flat.add(k, c);
         }
@@ -236,6 +240,10 @@ impl CountLM {
     /// surviving observations alone. `signature` and `save` already read 0 as absent.
     pub fn unfold(&mut self, other: &CountLM) {
         assert_eq!(self.order, other.order, "orders must match");
+        assert!(
+            self.canon == other.canon,
+            "canonicalizers must match: the same packed key names different contexts under different `g`, so the subtraction would corrupt the counts"
+        );
         for (&k, &c) in other.flat.iter() {
             self.flat.add(k, -c);
         }
@@ -337,6 +345,14 @@ impl CountLM {
             let p = u64::from_le_bytes(payload[off + 1..off + 9].try_into().unwrap());
             let b = u16::from_le_bytes(payload[off + 9..off + 11].try_into().unwrap());
             let c = i64::from_le_bytes(payload[off + 11..off + 19].try_into().unwrap());
+            // Canonical form of a stored key: the order is in 1..=order, and a context of at most
+            // 8 bytes is packed losslessly into `8*o` bits (the high bytes are zero) — the
+            // precondition `drop_oldest`/the KN continuation lane rely on. Anything else names no
+            // context this model could have folded, so the seed is rejected rather than served.
+            if o == 0 || o as usize > order || (o < 8 && (p >> (8 * u32::from(o))) != 0) || b > 255
+            {
+                return Err(err("non-canonical key in entry table"));
+            }
             lm.flat.add((o, p, b), c);
             off += 19;
         }
@@ -407,7 +423,13 @@ impl CountLM {
                 4 => n4 += 1,
                 _ => {}
             }
-            dist.insert_with((o, p), vec![(b, c as i32)], bump);
+            // Saturates at i32::MAX rather than wrapping: a count past 2^31 must not turn negative
+            // (a negative value is read as "not an observation" everywhere else in this freeze).
+            dist.insert_with(
+                (o, p),
+                vec![(b, i32::try_from(c).unwrap_or(i32::MAX))],
+                bump,
+            );
             if o == 1 {
                 uni[b as usize] += 1;
             } else if (o as usize) <= KN_MAX {
@@ -876,7 +898,7 @@ impl ResonanceLane {
             if let Some(t) = self.tab.get(&bk) {
                 for &(b, c) in t {
                     match merged.iter_mut().find(|(bb, _)| *bb == b) {
-                        Some(e) => e.1 += c,
+                        Some(e) => e.1 = e.1.saturating_add(c),
                         None => merged.push((b, c)),
                     }
                 }
@@ -1001,6 +1023,83 @@ mod tests {
         );
         m.unfold(&b);
         assert_eq!(m.signature(), a.signature(), "⊖B must revert to A exactly");
+    }
+
+    /// A count past i32::MAX saturates in the frozen read instead of wrapping to a negative (which
+    /// the read would then discard as "not an observation").
+    #[test]
+    fn reader_saturates_counts_past_i32() {
+        let mut lm = CountLM::new(1);
+        lm.flat.add((1, 0, b'x' as u16), i32::MAX as i64 + 5);
+        let r = lm.reader();
+        assert_eq!(
+            r.dist.get(&(1u8, 0u64)),
+            Some(&vec![(b'x' as u16, i32::MAX)]),
+            "an over-range count must clamp to i32::MAX"
+        );
+    }
+
+    /// The sparse accumulate saturates rather than wrapping (release) or panicking (debug).
+    #[test]
+    fn bump_saturates_at_i32_max() {
+        let out = bump(vec![(7, i32::MAX - 1)], vec![(7, 5), (8, 1)]);
+        assert_eq!(out, vec![(7, i32::MAX), (8, 1)]);
+    }
+
+    /// Merging models keyed under different canonicalizers must be refused: the same packed key
+    /// names different contexts, so the sum would corrupt the counts.
+    #[test]
+    #[should_panic(expected = "canonicalizers must match")]
+    fn merge_rejects_mismatched_canon() {
+        let mut g = CANON_IDENTITY;
+        g[b'a' as usize] = b'b';
+        let mut a = CountLM::with_canon(4, g);
+        a.merge(&CountLM::new(4));
+    }
+
+    #[test]
+    #[should_panic(expected = "canonicalizers must match")]
+    fn unfold_rejects_mismatched_canon() {
+        let mut g = CANON_IDENTITY;
+        g[b'a' as usize] = b'b';
+        let mut a = CountLM::with_canon(4, g);
+        a.unfold(&CountLM::new(4));
+    }
+
+    /// Matching non-identity canonicalizers still merge and unfold exactly.
+    #[test]
+    fn merge_unfold_exact_with_matching_canon() {
+        let mut g = CANON_IDENTITY;
+        g[b'a' as usize] = b'b';
+        let (mut a, mut b) = (CountLM::with_canon(4, g), CountLM::with_canon(4, g));
+        a.fold(b"abracadabra abracadabra");
+        b.fold(b"the cat sat on the mat");
+        let before = a.signature();
+        a.merge(&b);
+        a.unfold(&b);
+        assert_eq!(a.signature(), before);
+    }
+
+    /// A stored key that is not in canonical form is refused at load, not served.
+    #[test]
+    fn seed_rejects_non_canonical_keys() {
+        let seed = |o: u8, p: u64, b: u16| {
+            let mut lm = CountLM::new(4);
+            lm.flat.add((o, p, b), 3);
+            lm.seed_bytes()
+        };
+        assert!(CountLM::from_seed_bytes(&seed(2, 0x0102, b'x' as u16)).is_ok());
+        for (o, p, b) in [
+            (2u8, 0x01_0000u64, b'x' as u16), // context wider than its order
+            (0, 0, b'x' as u16),              // order 0
+            (5, 0, b'x' as u16),              // order above the model's
+            (2, 0x0102, 300),                 // label outside the byte alphabet
+        ] {
+            let e = CountLM::from_seed_bytes(&seed(o, p, b))
+                .err()
+                .expect("rejected");
+            assert!(e.to_string().contains("non-canonical"), "{e}");
+        }
     }
 
     /// The `.seed` collapse round-trips losslessly and compresses (the lossless face of `x=B/U`).
