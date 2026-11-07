@@ -1,7 +1,7 @@
 # Standalone crate with its own empty workspace, like cost-estimate and compute-catalog. std plus cost-estimate (which
 # carries hashtrinity's YAML and JSON surfaces) plus compute-catalog by path. No serde, no clap, no async runtime.
 #
-# Licence: Apache-2.0 ONLY (not "MIT OR Apache-2.0" like its siblings), because parts of this crate are a Rust port of
+# Licence: Apache-2.0. Parts of this crate are a Rust port of
 # SkyPilot (Apache-2.0) code and constants. See NOTICE.
 [workspace]
 

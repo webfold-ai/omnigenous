@@ -7,7 +7,7 @@ name = "compute-catalog"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 description = "Price rows keyed by (substrate, provider, sku), the five substrate cost models, and a ranker that says why candidates were excluded"
 
 [lib]

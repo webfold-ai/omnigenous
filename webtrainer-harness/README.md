@@ -160,10 +160,9 @@ dependencies resolved directly over the network, with no stub. `../scripts/lean-
 
 ## Licences
 
-This crate is `MIT OR Apache-2.0`. It path-depends on `llm-perf-model`, which is **Apache-2.0 only** (a modified Rust port of calculon-ai/calculon,
-with its NOTICE), and `webtrainer-estimator` (`MIT OR Apache-2.0`, ported logic MIT, with its NOTICE). Depending on an Apache-2.0-only crate is
-compatible with this crate's dual licence, but a built `webtrain-harness` contains Apache-2.0-only code: ship it under Apache-2.0 terms with both
-NOTICE files. `energy-meter` (Apache-2.0 only, a port of zeusd) is a dev-dependency only, used by tests as the real producer of `PTYK_ENERGY`;
+This crate is `Apache-2.0`. It path-depends on `llm-perf-model` (a modified Rust port of calculon-ai/calculon, Apache-2.0, with its NOTICE) and
+`webtrainer-estimator` (ported logic MIT upstream, with its NOTICE). A built `webtrain-harness` contains both ports: ship it with both
+NOTICE files. `energy-meter` (a port of zeusd) is a dev-dependency only, used by tests as the real producer of `PTYK_ENERGY`;
 nothing from it is linked into the library or the binary.
 
 ## Status
