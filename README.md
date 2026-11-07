@@ -78,5 +78,5 @@ exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing"]
 
 ## License
 
-No license file or `license` field is present in this repository. The vendored crates carry
-their upstream Apache-2.0 notice.
+Apache-2.0. See [LICENSE](LICENSE). The vendored Dynamo forks under `crates/` carry their
+upstream NVIDIA Apache-2.0 notices (`crates/LICENSE.dynamo`), which are retained.
