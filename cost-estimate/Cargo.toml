@@ -8,7 +8,7 @@ name = "cost-estimate"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 description = "One Estimate type for training cost, time, memory, energy and their provenance, with integer minor-unit money and a deterministic canonical encoding"
 
 [lib]

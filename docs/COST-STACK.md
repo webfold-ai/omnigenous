@@ -49,11 +49,11 @@ empty `[workspace]` (none is a member of the root workspace, so none needs solan
 
 | Crate | Role | Licence | Tests (all passed) | Needs private git deps |
 |---|---|---|---|---|
-| `cost-estimate` | `Estimate`, `Band`, `Money`, `Provenance`, `EnergyRecord`, `Estimator`, canonical JSON and digest | MIT OR Apache-2.0 | 32 | hashtrinity |
-| `compute-catalog` | price catalog, rank, gate | MIT OR Apache-2.0 | 38 | hashtrinity, tcofold |
-| `webtrainer-harness` | spec, budget guard, plan, run, record, calibrate, saga envelope | MIT OR Apache-2.0 | 80 (73 unit, 4 CLI, 3 job-file) | hashtrinity, tcofold |
+| `cost-estimate` | `Estimate`, `Band`, `Money`, `Provenance`, `EnergyRecord`, `Estimator`, canonical JSON and digest | Apache-2.0 | 32 | hashtrinity |
+| `compute-catalog` | price catalog, rank, gate | Apache-2.0 | 38 | hashtrinity, tcofold |
+| `webtrainer-harness` | spec, budget guard, plan, run, record, calibrate, saga envelope | Apache-2.0 | 80 (73 unit, 4 CLI, 3 job-file) | hashtrinity, tcofold |
 | `llm-perf-model` | Calculon port: analytic step time and memory, search | Apache-2.0 | 69 (38 unit, 5 closed-form, 8 golden, 15 invariants, 3 systems) | hashtrinity |
-| `webtrainer-estimator` | DTE port: learned operator and collective models, reconcile | MIT OR Apache-2.0 | 59 (52 unit, 3 bin, 4 parity) | hashtrinity |
+| `webtrainer-estimator` | DTE port: learned operator and collective models, reconcile | Apache-2.0 | 59 (52 unit, 3 bin, 4 parity) | hashtrinity |
 | `energy-meter` | NVML and AMD SMI via dlopen, RAPL, `energy-bracket` | Apache-2.0 | 83 (81 unit, 2 end-to-end) | hashtrinity |
 | `zeus-opt` | Zeus: cost metric, power-limit selection, bandit, recurring-job state machine | Apache-2.0 | 73 (64 unit, 9 paper-behaviour) | hashtrinity |
 | `energy-sched` | Perseus frontier, Chase controller, ML.ENERGY accounting and diagnosis | Apache-2.0 | 103 (95 unit, 5 golden, 3 property) | hashtrinity |
@@ -61,7 +61,7 @@ empty `[workspace]` (none is a member of the root workspace, so none needs solan
 
 Total 605. The three tcofold crates were tested with `--config 'patch."https://github.com/Ptyktos/ai-gateway".tcofold.path="/home/user/ai-gateway/tcofold"'`
 (checkout at the pinned rev 9c4c5cc). `webtrainer-harness` was being edited by another change while this was measured; re-measure before quoting its count.
-The Apache-2.0-only crates carry a `NOTICE` for the upstream code they port. Crates declared MIT OR Apache-2.0 contain no ported Apache code.
+Every crate is Apache-2.0. The crates that port upstream code carry a `NOTICE` for it: `webtrainer-estimator` ports MIT-licensed code, and `llm-perf-model`, `energy-meter`, `zeus-opt`, `energy-sched` and `placement` port Apache-2.0 code.
 
 ## Verified and not
 

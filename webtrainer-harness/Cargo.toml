@@ -9,7 +9,7 @@ name = "webtrain-harness"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 description = "Prices a training run before it starts on any substrate, freezes the prediction, meters it after, and compares fold and gradient arms at matched quality"
 
 [lib]
@@ -25,10 +25,9 @@ path = "src/main.rs"
 cost-estimate = { path = "../cost-estimate" }
 compute-catalog = { path = "../compute-catalog" }
 # The performance models behind the `training.perf` block. Both are std + cost-estimate only, like this crate.
-# llm-perf-model is Apache-2.0 ONLY (a modified Rust port of calculon-ai/calculon): depending on it is compatible with this
-# crate's `MIT OR Apache-2.0`, but a built webtrain-harness binary contains Apache-2.0-only code, so it is distributed
-# under Apache-2.0 terms with that crate's NOTICE (see README, "Licences"). webtrainer-estimator is MIT OR Apache-2.0
-# (its ported logic is MIT, see its NOTICE).
+# llm-perf-model is a modified Rust port of calculon-ai/calculon (Apache-2.0) and ships with its NOTICE; a built
+# webtrain-harness binary contains that port, so it is distributed with that crate's NOTICE (see README, "Licences").
+# webtrainer-estimator ports logic that is MIT upstream (see its NOTICE).
 llm-perf-model = { path = "../llm-perf-model" }
 webtrainer-estimator = { path = "../webtrainer-estimator" }
 # hex and base64 are needed by hashtrinity's crypto module whatever else is off (caretaker enables the same pair).

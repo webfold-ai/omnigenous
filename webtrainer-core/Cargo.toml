@@ -2,7 +2,7 @@
 name = "webtrainer-core"
 version = "0.1.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 description = "The order-free integer-grid gradient exchange (Song.WebTrainer/Song.Boost/Song.BoostKernel) that lets untrusted peers merge training updates with no membership consensus -- the primitive `nousnet`'s Solana coordinator existed to work around."
 keywords = ["gradient-boosting", "distributed-training", "trinity", "fold"]
 categories = ["algorithms", "data-structures"]

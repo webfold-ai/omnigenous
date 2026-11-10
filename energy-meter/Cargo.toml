@@ -2,7 +2,7 @@
 # nor solana, libtorch or iroh. std only; the one dependency is the sibling `cost-estimate` crate (which brings
 # hashtrinity at the same pin), so a measurement can become a `cost_estimate::EnergyRecord`.
 #
-# Licence: Apache-2.0 only, not "MIT OR Apache-2.0" like cost-estimate. The device layer is a Rust port, modified, of
+# Licence: Apache-2.0. The device layer is a Rust port, modified, of
 # zeusd (github.com/ml-energy/zeus, Apache-2.0); see NOTICE.
 [workspace]
 
