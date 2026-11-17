@@ -223,6 +223,400 @@ fn u_to_f64(n: u64) -> f64 {
     n as f64
 }
 
+// ── Multi-Shard Integer-Grid Gram Monoid & Closed-Form Ridge Readout ─────────────────────────
+
+/// Order-free integer-grid sufficient statistics `(G = X_qᵀ X_q, B = X_qᵀ Y_q, rows)` for a
+/// distributed training shard (`Sanguine.TrainingCollapse.gram_stack`).
+///
+/// Unlike `DisTrO` / `DiLoCo` float gradient averaging (`mean(A ++ B) != mean(A) + mean(B)`),
+/// two [`GramShard`]s merge by exact `i64` addition in any arrival order and can unfold/evict a
+/// poisoned or retracted shard in `O(d²)` without re-scanning remaining peers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GramShard {
+    /// Feature dimension `d`.
+    pub d: usize,
+    /// Target/output dimension `out_dim`.
+    pub out_dim: usize,
+    /// Number of rows accumulated in this shard.
+    pub rows: u64,
+    /// Quantization grid bound `nmax` used when encoding `X` and `Y`.
+    pub nmax: u32,
+    /// Exact integer Gram matrix `G = X_qᵀ X_q` (`d × d` row-major).
+    pub g: Vec<i64>,
+    /// Exact integer right-hand side `B = X_qᵀ Y_q` (`d × out_dim` row-major).
+    pub b: Vec<i64>,
+}
+
+impl GramShard {
+    /// An empty accumulator for `(d, out_dim)` at quantization grid `nmax`.
+    #[must_use]
+    pub fn zeros(d: usize, out_dim: usize, nmax: u32) -> Self {
+        Self {
+            d,
+            out_dim,
+            rows: 0,
+            nmax,
+            g: vec![0_i64; d * d],
+            b: vec![0_i64; d * out_dim],
+        }
+    }
+
+    /// Quantize `x` (`rows × d`) and `y` (`rows × out_dim`) directly onto the shared integer grid
+    /// (`scale = nmax / 4.0`, no coarse codebook collapse) and fold into an exact integer
+    /// [`GramShard`], matching `apeiron::learn::gram::gram_fold_i8`.
+    #[must_use]
+    pub fn from_direct_int_grid(
+        x: &[f64],
+        y: &[f64],
+        rows: usize,
+        d: usize,
+        out_dim: usize,
+        nmax: u32,
+    ) -> Self {
+        let scale = f64::from(nmax) / 16.0;
+        let xq: Vec<i64> = x.iter().map(|&v| q_code(v, scale, nmax)).collect();
+        let yq: Vec<i64> = y.iter().map(|&v| q_code(v, scale, nmax)).collect();
+        Self::from_quantized_codes(&xq, &yq, rows, d, out_dim, nmax)
+    }
+
+    /// Quantize `x` (`rows × d`) through a data-fit `k`-level Lloyd codebook (`lloyd_fit` +
+    /// `cb_assign`) and `y` (`rows × out_dim`) onto the shared fixed-point grid (`scale = nmax / 4.0`)
+    /// and fold into an exact integer [`GramShard`]. Because `X_q` and `Y_q` share the grid scale,
+    /// `B / U = (X_qᵀ X_q)⁻¹ (X_qᵀ Y_q)` is homogeneous of degree 0 and merges across shards with
+    /// zero scale drift.
+    #[must_use]
+    pub fn from_lloyd_quant(
+        x: &[f64],
+        y: &[f64],
+        rows: usize,
+        d: usize,
+        out_dim: usize,
+        k: usize,
+        nmax: u32,
+    ) -> Self {
+        let scale = f64::from(nmax) / 16.0;
+        let cx = lloyd_fit(x, k, 12);
+        let cxi: Vec<i64> = cx.iter().map(|&v| q_code(v, scale, nmax)).collect();
+        let xq: Vec<i64> = x.iter().map(|&v| cxi[cb_assign(v, &cx)]).collect();
+        let yq: Vec<i64> = y.iter().map(|&v| q_code(v, scale, nmax)).collect();
+
+        Self::from_quantized_codes(&xq, &yq, rows, d, out_dim, nmax)
+    }
+
+    /// Quantize `x` through a `k`-level uniformly spaced codebook on `[min(x), max(x)]` (0 Lloyd
+    /// iterations — the uniform quantizer baseline that [`Self::from_lloyd_quant`] beats on skewed /
+    /// multimodal activations) onto the same shared fixed-point grid (`scale = nmax / 4.0`).
+    #[must_use]
+    pub fn from_uniform_quant(
+        x: &[f64],
+        y: &[f64],
+        rows: usize,
+        d: usize,
+        out_dim: usize,
+        k: usize,
+        nmax: u32,
+    ) -> Self {
+        let scale = f64::from(nmax) / 16.0;
+        let cu = lloyd_fit(x, k, 0);
+        let cui: Vec<i64> = cu.iter().map(|&v| q_code(v, scale, nmax)).collect();
+        let xq: Vec<i64> = x.iter().map(|&v| cui[cb_assign(v, &cu)]).collect();
+        let yq: Vec<i64> = y.iter().map(|&v| q_code(v, scale, nmax)).collect();
+        Self::from_quantized_codes(&xq, &yq, rows, d, out_dim, nmax)
+    }
+
+    /// Fold pre-quantized integer codes `xq` (`rows × d`) and `yq` (`rows × out_dim`) into `(G, B)`.
+    #[must_use]
+    pub fn from_quantized_codes(
+        xq: &[i64],
+        yq: &[i64],
+        rows: usize,
+        d: usize,
+        out_dim: usize,
+        nmax: u32,
+    ) -> Self {
+        let mut g = vec![0_i64; d * d];
+        let mut b = vec![0_i64; d * out_dim];
+        for r in 0..rows {
+            let xr = &xq[r * d..(r + 1) * d];
+            let yr = &yq[r * out_dim..(r + 1) * out_dim];
+            for i in 0..d {
+                let xi = xr[i];
+                let gi = &mut g[i * d..(i + 1) * d];
+                for j in 0..d {
+                    gi[j] += xi * xr[j];
+                }
+                let bi = &mut b[i * out_dim..(i + 1) * out_dim];
+                for c in 0..out_dim {
+                    bi[c] += xi * yr[c];
+                }
+            }
+        }
+        Self {
+            d,
+            out_dim,
+            rows: rows as u64,
+            nmax,
+            g,
+            b,
+        }
+    }
+
+    /// Order-free monoid merge (`Sanguine.TrainingCollapse.gram_stack`): componentwise `i64`
+    /// addition of `(G, B, rows)`. Bit-exact regardless of peer arrival order.
+    pub fn merge(&mut self, other: &Self) {
+        assert_eq!((self.d, self.out_dim), (other.d, other.out_dim));
+        self.rows += other.rows;
+        for (a, &x) in self.g.iter_mut().zip(&other.g) {
+            *a += x;
+        }
+        for (a, &x) in self.b.iter_mut().zip(&other.b) {
+            *a += x;
+        }
+    }
+
+    /// Group inverse of [`Self::merge`] (`stage_removal_exact`): subtract a retracted or Byzantine
+    /// peer's shard in `O(d²)` with zero re-scan of the remaining peers.
+    pub fn unfold(&mut self, other: &Self) {
+        assert_eq!((self.d, self.out_dim), (other.d, other.out_dim));
+        self.rows = self.rows.saturating_sub(other.rows);
+        for (a, &x) in self.g.iter_mut().zip(&other.g) {
+            *a -= x;
+        }
+        for (a, &x) in self.b.iter_mut().zip(&other.b) {
+            *a -= x;
+        }
+    }
+
+    /// Spectral cone fraction `Σ_{k < top_r} λ_k² / ‖G‖_F²` (`REG-3`) via deflated power iteration.
+    #[must_use]
+    pub fn cone_fraction(&self, top_r: usize) -> f64 {
+        let d = self.d;
+        if d == 0 {
+            return 0.0;
+        }
+        let scale = (self.rows.max(1) as f64) * f64::from(self.nmax.max(1)).powi(2);
+        let mut m: Vec<f64> = self.g.iter().map(|&v| (v as f64) / scale).collect();
+        let frob_sq: f64 = m.iter().map(|&v| v * v).sum();
+        if frob_sq <= 1e-30 {
+            return 0.0;
+        }
+        let mut top_sq = 0.0_f64;
+        let r_use = top_r.min(d);
+        for mode in 0..r_use {
+            let mut v = vec![0.0_f64; d];
+            v[mode] = 1.0;
+            for _ in 0..24 {
+                let mut mv = vec![0.0_f64; d];
+                for i in 0..d {
+                    let mut s = 0.0;
+                    for j in 0..d {
+                        s += m[i * d + j] * v[j];
+                    }
+                    mv[i] = s;
+                }
+                let norm = mv.iter().map(|x| x * x).sum::<f64>().sqrt();
+                if norm <= 1e-15 {
+                    break;
+                }
+                for x in &mut mv {
+                    *x /= norm;
+                }
+                v = mv;
+            }
+            let mut lam = 0.0_f64;
+            for i in 0..d {
+                for j in 0..d {
+                    lam += v[i] * m[i * d + j] * v[j];
+                }
+            }
+            if lam > 0.0 {
+                top_sq += lam * lam;
+                for i in 0..d {
+                    for j in 0..d {
+                        m[i * d + j] -= lam * v[i] * v[j];
+                    }
+                }
+            }
+        }
+        (top_sq / frob_sq).clamp(0.0, 1.0)
+    }
+
+    /// Closed-form SPD Cholesky ridge solve `(G/rows + λI)⁻¹ (B/rows)` (`FACE-3`, `ridgeHead_unique`).
+    /// Returns row-major weights `[d, out_dim]`.
+    #[must_use]
+    pub fn solve_ridge(&self, lambda: f64) -> Vec<f64> {
+        let d = self.d;
+        let k = self.out_dim;
+        let scale = (self.rows.max(1) as f64) * f64::from(self.nmax.max(1)).powi(2);
+        let mut a = vec![0.0_f64; d * d];
+        for (idx, &v) in self.g.iter().enumerate() {
+            a[idx] = (v as f64) / scale;
+        }
+        let lam = lambda.max(1e-8);
+        for i in 0..d {
+            a[i * d + i] += lam;
+        }
+
+        // Cholesky factor A = L · Lᵀ
+        let mut l = vec![0.0_f64; d * d];
+        for i in 0..d {
+            for j in 0..=i {
+                let mut sum = a[i * d + j];
+                for p in 0..j {
+                    sum -= l[i * d + p] * l[j * d + p];
+                }
+                if i == j {
+                    l[i * d + j] = sum.max(1e-12).sqrt();
+                } else {
+                    l[i * d + j] = sum / l[j * d + j];
+                }
+            }
+        }
+
+        // Forward + backward substitution for each output column
+        let mut w = vec![0.0_f64; d * k];
+        for col in 0..k {
+            let mut y = vec![0.0_f64; d];
+            for i in 0..d {
+                let mut sum = (self.b[i * k + col] as f64) / scale;
+                for p in 0..i {
+                    sum -= l[i * d + p] * y[p];
+                }
+                y[i] = sum / l[i * d + i];
+            }
+            for i in (0..d).rev() {
+                let mut sum = y[i];
+                for p in (i + 1)..d {
+                    sum -= l[p * d + i] * w[p * k + col];
+                }
+                w[i * k + col] = sum / l[i * d + i];
+            }
+        }
+        w
+    }
+}
+
+// ── Durable `iotadb` (RESP Face) Exactly-Once Dedup & Integer-Grid Ledger ────────────────────
+
+/// Outcome of submitting a peer's `(g, h)` bucket contribution to [`RespLedger`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmitOutcome {
+    /// First time this `(run_id, peer_step_id, bucket)` was seen; added into `iotadb` and returned
+    /// the new accumulated `(Σg, Σh)`.
+    Applied(GH),
+    /// Duplicate gossip delivery detected via `SETNX`; ignored without double-counting.
+    DuplicateIgnored,
+}
+
+/// Zero-dependency RESP client for `iotadb` (`sangdb-server`), implementing `Song.WebTrainer`
+/// Proof 7's application-layer durable deduplication (`SETNX`) and order-free integer-grid
+/// accumulation (`HINCRBY`).
+pub struct RespLedger {
+    addr: String,
+}
+
+impl RespLedger {
+    /// Connect to an `iotadb` RESP endpoint (e.g. `"127.0.0.1:38179"`).
+    #[must_use]
+    pub fn new(addr: impl Into<String>) -> Self {
+        Self { addr: addr.into() }
+    }
+
+    fn cmd_int(&self, args: &[&str]) -> std::io::Result<i64> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpStream;
+
+        let mut stream = TcpStream::connect(&self.addr)?;
+        let mut payload = format!("*{}\r\n", args.len());
+        for a in args {
+            payload.push_str(&format!("${}\r\n{a}\r\n", a.len()));
+        }
+        stream.write_all(payload.as_bytes())?;
+        stream.flush()?;
+
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+        if trimmed == "+OK" {
+            Ok(1)
+        } else if let Some(rest) = trimmed.strip_prefix(':') {
+            rest.parse::<i64>()
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        } else if trimmed.starts_with('$') {
+            if trimmed == "$-1" {
+                return Ok(0);
+            }
+            let mut val = String::new();
+            reader.read_line(&mut val)?;
+            val.trim_end_matches(&['\r', '\n'][..])
+                .parse::<i64>()
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unexpected RESP reply: {trimmed}"),
+            ))
+        }
+    }
+
+    /// Submit one peer's quantized `(g, h)` bucket to `iotadb` with atomic `SET ... NX` deduplication.
+    pub fn submit_gh(
+        &self,
+        run_id: &str,
+        peer_step_id: &str,
+        bucket: usize,
+        gh: GH,
+    ) -> std::io::Result<SubmitOutcome> {
+        let seen_key = format!("wt:{run_id}:seen:{peer_step_id}:{bucket}");
+        let inserted = self.cmd_int(&["SET", &seen_key, "1", "NX"])?;
+        if inserted == 0 {
+            return Ok(SubmitOutcome::DuplicateIgnored);
+        }
+        let g_key = format!("wt:{run_id}:g");
+        let h_key = format!("wt:{run_id}:h");
+        let b_str = bucket.to_string();
+        let g_str = gh.0.to_string();
+        let h_str = gh.1.to_string();
+        let new_g = self.cmd_int(&["HINCRBY", &g_key, &b_str, &g_str])?;
+        let new_h = self.cmd_int(&["HINCRBY", &h_key, &b_str, &h_str])?;
+        Ok(SubmitOutcome::Applied((new_g, new_h)))
+    }
+
+    /// Evict / unlearn a previously applied peer contribution via `hist_subtract` on `iotadb`.
+    pub fn revoke_gh(
+        &self,
+        run_id: &str,
+        peer_step_id: &str,
+        bucket: usize,
+        gh: GH,
+    ) -> std::io::Result<Option<GH>> {
+        let seen_key = format!("wt:{run_id}:seen:{peer_step_id}:{bucket}");
+        let removed = self.cmd_int(&["DEL", &seen_key])?;
+        if removed == 0 {
+            return Ok(None);
+        }
+        let g_key = format!("wt:{run_id}:g");
+        let h_key = format!("wt:{run_id}:h");
+        let b_str = bucket.to_string();
+        let neg_g = (-gh.0).to_string();
+        let neg_h = (-gh.1).to_string();
+        let new_g = self.cmd_int(&["HINCRBY", &g_key, &b_str, &neg_g])?;
+        let new_h = self.cmd_int(&["HINCRBY", &h_key, &b_str, &neg_h])?;
+        Ok(Some((new_g, new_h)))
+    }
+
+    /// Read the current accumulated `(Σg, Σh)` bucket from `iotadb`.
+    pub fn read_gh(&self, run_id: &str, bucket: usize) -> std::io::Result<GH> {
+        let g_key = format!("wt:{run_id}:g");
+        let h_key = format!("wt:{run_id}:h");
+        let b_str = bucket.to_string();
+        let g = self.cmd_int(&["HGET", &g_key, &b_str])?;
+        let h = self.cmd_int(&["HGET", &h_key, &b_str])?;
+        Ok((g, h))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,4 +729,24 @@ mod tests {
         assert_eq!(step(1), 128);
         assert_eq!(step(8), 1);
     }
+
+    #[test]
+    fn gram_shard_merges_order_free_and_unfolds_poisoned_peer() {
+        let s1 = GramShard::from_quantized_codes(&[10, -20, 30, 40], &[15, 25], 2, 2, 1, 127);
+        let s2 = GramShard::from_quantized_codes(&[-5, 12, 8, -16], &[-3, 9], 2, 2, 1, 127);
+        let poison = GramShard::from_quantized_codes(&[127, 127, -127, -127], &[-127, 127], 2, 2, 1, 127);
+
+        let mut a = GramShard::zeros(2, 1, 127);
+        a.merge(&s1);
+        a.merge(&poison);
+        a.merge(&s2);
+        a.unfold(&poison);
+
+        let mut b = GramShard::zeros(2, 1, 127);
+        b.merge(&s2);
+        b.merge(&s1);
+
+        assert_eq!(a, b, "order-free merge + exact unfold must be bit-identical");
+    }
 }
+
