@@ -401,7 +401,7 @@ impl Engine {
         // summing per-window votes across every offset of the question is `insertWith(+)` — the
         // same fold `vote_counts` runs one level down, so the two compose as one commutative
         // monoid rather than two hash tables talking through a Vec.
-        let mut tally: hashtrinity::CoordMap<u32, i32> = hashtrinity::CoordMap::coordinate();
+        let mut tally: apeiron::map::hashtrinity::CoordMap<u32, i32> = apeiron::map::hashtrinity::CoordMap::coordinate();
         for i in 0..=u.len().saturating_sub(w) {
             let Some(v) = lane.vote_counts(&u[i..i + w]) else {
                 continue;

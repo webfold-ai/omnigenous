@@ -47,7 +47,7 @@ pub fn mem_report(m: &Model, label: &str) {
     // `.find()` — the longhand form did a linear scan per (Proj, face), i.e. ~2 400 of them at 0.5B
     // (98 projections × 12 faces) and 8× that at 8B. `AGENTS.md` § *The rule*: "counter / accumulate →
     // `Table::add` / `count`". Load-time only, so this is a correctness-of-idiom fix, not a hot path.
-    let mut faces: hashtrinity::Table<&'static str, i64> = hashtrinity::Table::new();
+    let mut faces: apeiron::map::hashtrinity::Table<&'static str, i64> = apeiron::map::hashtrinity::Table::new();
     let mut add = |p: &Proj| {
         for (n, b) in p.face_bytes() {
             faces.add(n, b as i64);

@@ -32,8 +32,8 @@ use crate::serve::server::{
     chunk_json, esc, field, jbool, jnum, jstr, read_request, respond, sse_close, sse_frame,
     sse_open,
 };
-use hashtrinity::codec::syntax::{Atom, SyntaxTerm};
-use hashtrinity::codec::{parse_surface, Surface};
+use wirefold::codec::syntax::{Atom, SyntaxTerm};
+use wirefold::codec::{parse_surface, Surface};
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::Path;
@@ -825,7 +825,7 @@ mod tests {
         let t = TempDir::new("trunc");
         std::fs::write(
             format!("{}/{SEED_FILE}", t.path()),
-            hashtrinity::codec::compress(&payload),
+            wirefold::codec::compress(&payload),
         )
         .unwrap();
         let e = CountLmModel::load(t.path())
@@ -844,7 +844,7 @@ mod tests {
         let nc = TempDir::new("noncanon");
         std::fs::write(
             format!("{}/{SEED_FILE}", nc.path()),
-            hashtrinity::codec::compress(&payload),
+            wirefold::codec::compress(&payload),
         )
         .unwrap();
         let e = CountLmModel::load(nc.path())

@@ -21,7 +21,7 @@
 //! statistic this module reports (code histogram, zero fraction, scales, byte arithmetic) is
 //! invariant to it; only a forward pass against the fork can settle the permutation itself.
 
-use hashtrinity::Table;
+use apeiron::map::hashtrinity::Table;
 use rayon::prelude::*;
 use std::io::{Read, Seek, SeekFrom};
 

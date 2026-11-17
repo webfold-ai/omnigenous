@@ -30,7 +30,7 @@ pub fn kv_cap() -> usize {
 /// but the index is 32768`. **The panic is the LUCKY case.** When the undersized buffer happens to be
 /// long enough for the mis-strided index — which depends only on `nkv·hd` and how far the cap moved —
 /// there is no panic and the read lands on ANOTHER POSITION'S key. That is a wrong-answer mode with
-/// no symptom, the same shape as `hashtrinity::par`'s stale-snapshot TOCTOU: **a run that COMPLETES
+/// no symptom, the same shape as `apeiron::map::hashtrinity::par`'s stale-snapshot TOCTOU: **a run that COMPLETES
 /// is not evidence it was clean.**
 ///
 /// So a grow after the first state exists is a hard error naming the consequence, not a silent

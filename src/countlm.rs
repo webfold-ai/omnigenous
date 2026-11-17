@@ -1,4 +1,4 @@
-//! `CountLM` — the fold-model: a byte language model whose entire state IS a [`hashtrinity::Table`].
+//! `CountLM` — the fold-model: a byte language model whose entire state IS a [`apeiron::map::hashtrinity::Table`].
 //!
 //! The Table's CPU face is a hashmap; its GPU face (`crate::serve::gpu`) is quantized compute; this is its
 //! **learning** face. Training is the count/accumulate merge over the suffix filtration (one pass,
@@ -26,18 +26,18 @@
 //! Ported verbatim from `modelfold::countlm` (2026-08-19) so [`crate::runtime::fold_corpus`] and
 //! `crate::techdocs::learn` — both compiled unconditionally under `native` — stop pulling
 //! the full `modelfold` crate for what is, aside from `hashtrinity`, a zero-import unit (see the
-//! `grep -n "^use "` this port was checked against: only `hashtrinity::Table`, no `crate::` code
+//! `grep -n "^use "` this port was checked against: only `apeiron::map::hashtrinity::Table`, no `crate::` code
 //! dependency — the three `crate::serve::gpu` / `crate::train::...` mentions above are doc-comment prose,
 //! not code). The upstream `#[cfg(feature = "codec")]` gates on the `.seed` `save`/`load`/
 //! `seed_bytes`/`from_seed_bytes`/`seed_len` methods are dropped here rather than reintroduced as
 //! a new bedrock feature: they toggled *modelfold's own* `codec = []` feature (on by `default`),
-//! which only ever wrapped `hashtrinity::codec::compress`/`decompress` — and bedrock's own
+//! which only ever wrapped `wirefold::codec::compress`/`decompress` — and bedrock's own
 //! `hashtrinity` dependency already carries hashtrinity's `codec` feature unconditionally (see
 //! `Cargo.toml`). Gating this copy on a second, bedrock-local `codec` flag would just be a flag
 //! that is always on; [`crate::techdocs`]'s `learn` module calls `from_seed_bytes`/`seed_bytes`
 //! ungated, so those paths need to compile unconditionally under `native` regardless.
 
-use hashtrinity::Table;
+use apeiron::map::hashtrinity::Table;
 
 /// The flat count state: `(order, packed-context, byte) → occurrence count`. The suffix filtration
 /// as one Table; the fold is [`Table::add`] on the `Copy` key (foldhash, no `String`, no per-token
@@ -277,7 +277,7 @@ impl CountLM {
     /// Serialize the trained counts to the `.seed` **collapse** — the `x=B/U` operation
     /// (`theory/SEED_SPEC.md`: one primitive, three faces — this is the *lossless* face, the exact
     /// residual entropy-coded; quantization is the *lossy* face of the same collapse). The counts
-    /// (as integer columns) go through [`hashtrinity::codec`]'s context-mixing coder, so the `.seed` is
+    /// (as integer columns) go through [`wirefold::codec`]'s context-mixing coder, so the `.seed` is
     /// compressed, not a raw dump. Requires the `codec` feature (the collapse itself). Layout:
     /// `HTCLM01` magic + order + `(order, packed-ctx, byte, count)` entries, then `codec::compress`.
     pub fn save(&self, path: &str) -> std::io::Result<()> {
@@ -303,7 +303,7 @@ impl CountLM {
             payload.extend_from_slice(&b.to_le_bytes());
             payload.extend_from_slice(&c.to_le_bytes());
         }
-        hashtrinity::codec::compress(&payload)
+        wirefold::codec::compress(&payload)
     }
 
     /// The model's **true code length**: the compressed `.seed` size in bytes. This is the exact
@@ -327,7 +327,7 @@ impl CountLM {
     /// has the bytes and no path to give.
     pub fn from_seed_bytes(bytes: &[u8]) -> std::io::Result<CountLM> {
         let err = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
-        let payload = hashtrinity::codec::decompress(bytes);
+        let payload = wirefold::codec::decompress(bytes);
         if payload.len() < 16 || &payload[..7] != b"HTCLM01" {
             return Err(err("bad magic (not a HTCLM01 .seed)"));
         }

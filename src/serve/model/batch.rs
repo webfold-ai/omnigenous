@@ -172,11 +172,11 @@ fn cpu_prefill_batched_core(
     let anch = cold
         .as_ref()
         .and_then(|ix| ColdAnchor::for_span(c, ix.block, pos0 + n - 1));
-    let pool = hashtrinity::par::Pool::global();
+    let pool = apeiron::map::hashtrinity::par::Pool::global();
     for (l, lw) in m.layers.iter().enumerate() {
         assert_eq!(lw.qkv.m, qkvm, "ragged qkv width across layers");
         // ── pre-norm (per position, independent) ──
-        let (hp, xr) = (hashtrinity::par::SendPtr(h.as_mut_ptr()), &x);
+        let (hp, xr) = (apeiron::map::hashtrinity::par::SendPtr(h.as_mut_ptr()), &x);
         pool.dispatch(n, |i| {
             // SAFETY: task i writes only h[i*hid..(i+1)*hid]; the barrier orders it before the read.
             let o = unsafe { std::slice::from_raw_parts_mut(hp.add(i * hid), hid) };
@@ -185,7 +185,7 @@ fn cpu_prefill_batched_core(
         // ── QKV over the batch ──
         let hrefs: Vec<&[f64]> = (0..n).map(|i| &h[i * hid..(i + 1) * hid]).collect();
         proj_into(&mut off, &lw.qkv, &hrefs, &mut proj32[..n * qkvm]);
-        let qp = hashtrinity::par::SendPtr(qkvs.as_mut_ptr());
+        let qp = apeiron::map::hashtrinity::par::SendPtr(qkvs.as_mut_ptr());
         let p32 = &proj32;
         pool.dispatch(n, |i| {
             // SAFETY: task i owns qkvs[i*qkvm..(i+1)*qkvm].
@@ -221,7 +221,7 @@ fn cpu_prefill_batched_core(
         }
         // ── attention: (position, head) is the task grid, so the long tail of the causal triangle
         // spreads over the pool instead of one position's heads at a time ──
-        let aptr = hashtrinity::par::SendPtr(att.as_mut_ptr());
+        let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
         let stx: &CpuState = st;
         let qr = &qkvs;
         let coldr = cold.as_ref();
@@ -240,8 +240,8 @@ fn cpu_prefill_batched_core(
         // ── o-projection + residual ──
         let arefs: Vec<&[f64]> = (0..n).map(|i| &att[i * qn..(i + 1) * qn]).collect();
         proj_into(&mut off, &lw.o, &arefs, &mut proj32[..n * hid]);
-        let xp = hashtrinity::par::SendPtr(x.as_mut_ptr());
-        let (p32, hp2) = (&proj32, hashtrinity::par::SendPtr(h.as_mut_ptr()));
+        let xp = apeiron::map::hashtrinity::par::SendPtr(x.as_mut_ptr());
+        let (p32, hp2) = (&proj32, apeiron::map::hashtrinity::par::SendPtr(h.as_mut_ptr()));
         pool.dispatch(n, |i| {
             // SAFETY: task i owns x[i*hid..] and h[i*hid..].
             let xi = unsafe { std::slice::from_raw_parts_mut(xp.add(i * hid), hid) };
@@ -283,7 +283,7 @@ fn cpu_prefill_batched_core(
         // ── SwiGLU MLP ──
         let h2refs: Vec<&[f64]> = (0..n).map(|i| &h[i * hid..(i + 1) * hid]).collect();
         proj_into(&mut off, &lw.gateup, &h2refs, &mut proj32[..n * 2 * dff]);
-        let (ap, p32b) = (hashtrinity::par::SendPtr(acts.as_mut_ptr()), &proj32);
+        let (ap, p32b) = (apeiron::map::hashtrinity::par::SendPtr(acts.as_mut_ptr()), &proj32);
         pool.dispatch(n, |i| {
             // SAFETY: task i owns acts[i*dff..(i+1)*dff].
             let a = unsafe { std::slice::from_raw_parts_mut(ap.add(i * dff), dff) };
@@ -295,7 +295,7 @@ fn cpu_prefill_batched_core(
         });
         let drefs: Vec<&[f64]> = (0..n).map(|i| &acts[i * dff..(i + 1) * dff]).collect();
         proj_into(&mut off, &lw.down, &drefs, &mut proj32[..n * hid]);
-        let (xp2, p32c) = (hashtrinity::par::SendPtr(x.as_mut_ptr()), &proj32);
+        let (xp2, p32c) = (apeiron::map::hashtrinity::par::SendPtr(x.as_mut_ptr()), &proj32);
         pool.dispatch(n, |i| {
             // SAFETY: task i owns x[i*hid..(i+1)*hid].
             let xi = unsafe { std::slice::from_raw_parts_mut(xp2.add(i * hid), hid) };

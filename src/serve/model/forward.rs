@@ -173,9 +173,9 @@ struct Head {
     k: [f32; SWEEP_HD_MAX],
     v: [f32; SWEEP_HD_MAX],
 }
-unsafe impl hashtrinity::codec::web::Pod for Head {}
+unsafe impl wirefold::codec::web::Pod for Head {}
 
-/// **Prefill forward as a Web sweep** — the attention layer is `hashtrinity::codec::web::Wire::sweep`
+/// **Prefill forward as a Web sweep** — the attention layer is `wirefold::codec::web::Wire::sweep`
 /// (the proven edge-reading couple, `Web.sweep`), not a hand-rolled loop: each position reads its
 /// causal neighbourhood `0..=i` and the merge is `softmax(scale·q·k)·v`. Everything else (RMSNorm,
 /// projections, RoPE, SwiGLU) matches `cpu_hidden`. Returns per-position logits for `toks`. This is
@@ -196,7 +196,7 @@ unsafe impl hashtrinity::codec::web::Pod for Head {}
 /// (o → residual → norm → gateup → SwiGLU → down) preserves the data dependencies exactly; nothing
 /// crosses a position boundary.
 pub fn cpu_prefill_web(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
-    use hashtrinity::codec::web::{pack, Wire};
+    use wirefold::codec::web::{pack, Wire};
     let c = &m.cfg;
     let (hd, group) = (c.hd, c.nh / c.nkv);
     let (qn, kn) = (c.nh * hd, c.nkv * hd);

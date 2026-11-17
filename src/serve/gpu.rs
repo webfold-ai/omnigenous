@@ -3700,7 +3700,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
             per_layer <= STAGE_CAP,
             "seed_kv: one layer outgrows the staging window"
         );
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let mut l0 = 0usize;
         while l0 < layers {
             let mut l1 = l0;
@@ -3709,7 +3709,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
             }
             let group = l1 - l0;
             // ── pack this group's layers into the staging window, disjoint slices in parallel ──
-            let sp = hashtrinity::par::SendPtr(self.stage_ptr);
+            let sp = apeiron::map::hashtrinity::par::SendPtr(self.stage_ptr);
             let (kcs, kss, vcs, vss) = (&st.kc, &st.ks, &st.vc, &st.vs);
             pool.dispatch(group, |gi| {
                 let l = l0 + gi;
@@ -3861,7 +3861,7 @@ pub fn cloze_gpu_on() -> bool {
 // GpuPrefill — the PROJECTIONS of a batched prefill chunk, on the device
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 
-use hashtrinity::Table;
+use apeiron::map::hashtrinity::Table;
 use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 use modelfold::simt::{
     gemv_dp4a_batch_bytes, gemv_dp4a_batch_rt_bytes, gemv_dp4a_sb_bytes, gemv_dp4a_sb_pb_bytes,
@@ -4318,12 +4318,12 @@ impl GpuPrefill {
         let mut sc = vec![1f32; bp * blocks];
         let mut sm = vec![0f32; bp * blocks];
         {
-            let pool = hashtrinity::par::Pool::global();
+            let pool = apeiron::map::hashtrinity::par::Pool::global();
             let nt = pool.width().min(b).max(1);
             let (qp, sp, mp) = (
-                hashtrinity::par::SendPtr(xq.as_mut_ptr()),
-                hashtrinity::par::SendPtr(sc.as_mut_ptr()),
-                hashtrinity::par::SendPtr(sm.as_mut_ptr()),
+                apeiron::map::hashtrinity::par::SendPtr(xq.as_mut_ptr()),
+                apeiron::map::hashtrinity::par::SendPtr(sc.as_mut_ptr()),
+                apeiron::map::hashtrinity::par::SendPtr(sm.as_mut_ptr()),
             );
             pool.dispatch(nt, |t| {
                 let mut i = t;
@@ -5508,14 +5508,14 @@ impl GpuPrefillStack {
 
         // ── ONE readback: the hidden, the logits, the chunk's KV ────────────────────────────────
         let t1 = std::time::Instant::now();
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let mut hs: Vec<Vec<f64>> = (0..n).map(|_| vec![0f64; hidden]).collect();
         {
             // THREADED, not one memcpy. At b = 640 the logit slab alone is 371 MiB and a single-lane
             // copy out of the mapped readback buffer measured 2.9 GB/s — 135 ms, two thirds of the
             // whole chunk once the stack itself is resident. The copy is embarrassingly parallel
             // (disjoint position rows), so it goes to the pool like every other row-parallel stage.
-            let hp = hashtrinity::par::SendPtr(hs.as_mut_ptr());
+            let hp = apeiron::map::hashtrinity::par::SendPtr(hs.as_mut_ptr());
             let src = self.hout_ptr as usize;
             let nt = pool.width().min(n).max(1);
             pool.dispatch(nt, |t| {
@@ -5546,7 +5546,7 @@ impl GpuPrefillStack {
         if let Some(l) = logits.as_deref_mut() {
             let vocab = self.vocab;
             let src = self.logits_ptr as usize;
-            let lp = hashtrinity::par::SendPtr(l.as_mut_ptr());
+            let lp = apeiron::map::hashtrinity::par::SendPtr(l.as_mut_ptr());
             let nt = pool.width().min(n).max(1);
             pool.dispatch(nt, |t| {
                 let mut i = t;
@@ -5584,10 +5584,10 @@ impl GpuPrefillStack {
             .collect();
         let kvo = &kvo;
         let (kcp, vcp, ksp, vsp) = (
-            hashtrinity::par::SendPtr(st.kc.as_mut_ptr()),
-            hashtrinity::par::SendPtr(st.vc.as_mut_ptr()),
-            hashtrinity::par::SendPtr(st.ks.as_mut_ptr()),
-            hashtrinity::par::SendPtr(st.vs.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(st.kc.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(st.vc.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(st.ks.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(st.vs.as_mut_ptr()),
         );
         // ── THE FOLD'S BOUNDS, DERIVED FROM THE SAME SOURCES AS THE POINTERS, REFUSED BY NAME ──
         // 2026-08-06, the 8B settling matrix's second run: this loop panicked at
@@ -5694,11 +5694,11 @@ impl GpuPrefillStack {
                 // one owned block per (layer, buffer): the compacted f32 data + its regions —
                 // built pool-parallel over layers (the i8→f32 compaction is ~40% of the call and
                 // embarrassingly layer-disjoint, the same shape as the fold-back below)
-                let pool = hashtrinity::par::Pool::global();
+                let pool = apeiron::map::hashtrinity::par::Pool::global();
                 let nl = l1 - l0;
                 let mut hold: Vec<(Vec<f32>, Vec<(u64, u64, u64)>)> =
                     (0..nl * 4).map(|_| (Vec::new(), Vec::new())).collect();
-                let hp = hashtrinity::par::SendPtr(hold.as_mut_ptr());
+                let hp = apeiron::map::hashtrinity::par::SendPtr(hold.as_mut_ptr());
                 pool.dispatch(nl, |li| {
                     let l = l0 + li;
                     // K: row-major `(h·hd+d)·tmax + pos` — one region per (head, dim) row

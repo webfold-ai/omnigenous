@@ -1,7 +1,7 @@
 //! tern3 (de)serialisation and the packed-ternary safetensors loader — no f32 materialisation.
 
 use super::*;
-use hashtrinity::Table;
+use apeiron::map::hashtrinity::Table;
 
 /// Serialize a packed ternary Model to disk (words/dm/chart). One-time save, instant load.
 pub fn save_tern3(m: &Model, path: &str) -> std::io::Result<()> {

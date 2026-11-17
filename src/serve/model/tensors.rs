@@ -1,6 +1,6 @@
 //! The safetensors reader and the f16/bf16 load-time numerics — the bytes-to-tensors seam.
 
-use hashtrinity::Table;
+use apeiron::map::hashtrinity::Table;
 
 // ── tiny scanners (no serde): config.json fields + the safetensors header ──────────────────────
 

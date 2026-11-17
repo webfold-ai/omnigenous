@@ -82,7 +82,7 @@ pub fn spinor_fold(ent: &[(Option<usize>, f32, f32)], beta: f32, top: usize) -> 
     // without knowing the max in advance; here the entries are already materialized, so the max
     // is one cheap scan away and the rescale was never needed. Taking it first makes the
     // accumulator WRITE-ONLY — pure `insert_with`, no `values_mut`, no `clear` — which is why
-    // `hashtrinity::Table` deliberately exposes no mutable iteration: `insert_with` is *the one
+    // `apeiron::map::hashtrinity::Table` deliberately exposes no mutable iteration: `insert_with` is *the one
     // mutator*, and a fold that needs to reach back into its own accumulator is not yet a fold.
     //
     // Exact, not approximate: `docs/NULLCELL-DERIVATION.md` §2 — the rescale is a BOOST (`N = 1`), and
@@ -99,7 +99,7 @@ pub fn spinor_fold(ent: &[(Option<usize>, f32, f32)], beta: f32, top: usize) -> 
     if !m.is_finite() {
         return Vec::new();
     }
-    let mut acc: hashtrinity::CoordMap<usize, u64> = hashtrinity::CoordMap::coordinate();
+    let mut acc: apeiron::map::hashtrinity::CoordMap<usize, u64> = apeiron::map::hashtrinity::CoordMap::coordinate();
     let mut ssum = 0u64;
     for &(n, c, h) in ent {
         let Some(nxt) = n else { continue };
@@ -132,7 +132,7 @@ pub fn spinor_fold(ent: &[(Option<usize>, f32, f32)], beta: f32, top: usize) -> 
 /// Split out of [`Engine::generate_spinor`]'s loop so the SAME contraction runs on the carried
 /// emission path (`SUBTRACTION IS THE LAW`: one carry, two call sites, no second rule to drift).
 pub fn spinor_carry(
-    carry: &mut hashtrinity::CoordMap<usize, f32>,
+    carry: &mut apeiron::map::hashtrinity::CoordMap<usize, f32>,
     read: &[(usize, f32)],
     lam: f32,
 ) {
@@ -156,7 +156,7 @@ pub fn spinor_carry(
 /// cannot fire. That is the whole claim the lane exists to test.
 pub fn spinor_mix(
     logits: &[f32],
-    carry: &hashtrinity::CoordMap<usize, f32>,
+    carry: &apeiron::map::hashtrinity::CoordMap<usize, f32>,
     alpha: f32,
 ) -> Vec<f32> {
     let mx = logits.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
@@ -406,7 +406,7 @@ impl Engine {
         let mut st = self.fresh_decode_state(p);
         // the contracting carry is `insert_with(t, (1-lam)*v, |new, old| lam*old + new)` — the
         // decay lives in the COMBINER, which is what makes it a fold rather than a read-modify-write.
-        let mut carry: hashtrinity::CoordMap<usize, f32> = hashtrinity::CoordMap::coordinate();
+        let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
         let mut out = Vec::new();
         let mut pos = 0usize;
         let (mut logits, _) = self.prefill(&mut st, prompt);
@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn the_boost_never_lands_on_the_null_cone() {
         let logits = [3.0f32, -40.0, 0.5, -100.0];
-        let mut carry: hashtrinity::CoordMap<usize, f32> = hashtrinity::CoordMap::coordinate();
+        let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
         // a read that puts ALL its mass on one continuation — the most projection-shaped input there is
         spinor_carry(&mut carry, &[(1usize, 1.0f32)], 0.0);
         let m = spinor_mix(&logits, &carry, 0.35);
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn the_spinor_carry_ramps_to_the_read_and_never_past_it() {
         let read = [(5usize, 0.8f32)];
-        let mut c: hashtrinity::CoordMap<usize, f32> = hashtrinity::CoordMap::coordinate();
+        let mut c: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
         let (lam, mut prev) = (0.9f32, 0.0f32);
         for k in 1..=64 {
             spinor_carry(&mut c, &read, lam);

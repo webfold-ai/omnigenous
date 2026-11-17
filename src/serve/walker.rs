@@ -880,7 +880,7 @@ impl Engine {
                 if gs.is_empty() {
                     return true;
                 }
-                use hashtrinity::FoldExt;
+                use apeiron::map::hashtrinity::FoldExt;
                 let seen = gram4(ev).into_iter().set_by(|g| g);
                 let dup = gs.iter().filter(|g| seen.has(g)).count();
                 (dup as f64) < 0.5 * gs.len() as f64

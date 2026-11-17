@@ -369,10 +369,10 @@ pub fn cpu_hidden_with(
         let mut att = vec![0f64; qn];
         // heads in parallel on the persistent pool (disjoint att slices; the KV was written
         // above) — the attention was the sequential section otherwise, starved at depth.
-        let aptr = hashtrinity::par::SendPtr(att.as_mut_ptr());
+        let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
         let stx: &CpuState = st;
         let qkvr: &[f64] = &qkv;
-        hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
+        apeiron::map::hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
             // SAFETY: head hh writes only att[hh*hd..(hh+1)*hd] — disjoint; barrier orders reads.
             let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * c.hd), c.hd) };
             attn_head_into(
