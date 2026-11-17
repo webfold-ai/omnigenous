@@ -488,14 +488,14 @@ pub fn reuse_split(carried_toks: usize, prompt_len: usize) -> (usize, usize) {
 /// carry, and the tie-break is the recency prior the cache already assumes elsewhere (the sink and
 /// recent-window anchors): at equal decayed score, keep the later token.
 pub fn evict_topk(
-    res: hashtrinity::CoordMap<usize, f64>,
+    res: apeiron::map::hashtrinity::CoordMap<usize, f64>,
     keep: usize,
-) -> hashtrinity::CoordMap<usize, f64> {
+) -> apeiron::map::hashtrinity::CoordMap<usize, f64> {
     if res.len() <= keep {
         return res;
     }
     if keep == 0 {
-        return hashtrinity::CoordMap::coordinate();
+        return apeiron::map::hashtrinity::CoordMap::coordinate();
     }
     // `select_nth_unstable_by`, not a full sort. The survivors go straight back into a map, so their
     // relative order is not observable — only the SET is, and under a total order the top-`keep` set

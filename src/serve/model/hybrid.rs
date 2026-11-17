@@ -362,12 +362,12 @@ fn attn_step_cold(
     // uses: the seal is the only writer of the ball index, so past it `cd` is read-only and every
     // head gathers at once.
     let mut att = vec![0f64; nh * hd];
-    let aptr = hashtrinity::par::SendPtr(att.as_mut_ptr());
+    let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
     let (stx, mut ixr) = cd.split();
     cold_seal_range(cfg_attn, stx, &mut ixr, li, pos, 1);
     let (stx, ixr) = (&*stx, &ixr);
     let qr = &q;
-    hashtrinity::par::Pool::global().dispatch(nh, |hh| {
+    apeiron::map::hashtrinity::par::Pool::global().dispatch(nh, |hh| {
         // SAFETY: head hh owns att[hh*hd..(hh+1)*hd] — disjoint across tasks.
         let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * hd), hd) };
         cold_attn_head_into(

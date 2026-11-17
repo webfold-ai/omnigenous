@@ -12,8 +12,8 @@
 //! `"stream": true` is served as SSE on both completion endpoints.
 
 use crate::serve::{Engine, GenParams, Session, TokenLogprob, Tokenizer};
-use hashtrinity::codec::syntax::{Atom, SyntaxTerm};
-use hashtrinity::codec::{parse_surface, Surface};
+use wirefold::codec::syntax::{Atom, SyntaxTerm};
+use wirefold::codec::{parse_surface, Surface};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};

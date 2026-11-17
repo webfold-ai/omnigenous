@@ -151,12 +151,12 @@ pub fn cpu_matmat_f32_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32]) {
         // Per-activation and independent, so it parallelizes without touching the arithmetic: the
         // same absmax/round each position would have got on its own. Serial it is ~10% of a wide
         // batched layer (b·k round-trips against a b·m/T-amortized weight stream).
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let nt = pool.width().min(b).max(1);
         let (qp, sp, mp) = (
-            hashtrinity::par::SendPtr(xq.as_mut_ptr()),
-            hashtrinity::par::SendPtr(xsc.as_mut_ptr()),
-            hashtrinity::par::SendPtr(xsum.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(xq.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(xsc.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(xsum.as_mut_ptr()),
         );
         pool.dispatch(nt, |t| {
             let mut i = t;
@@ -181,10 +181,10 @@ pub fn cpu_matmat_f32_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32]) {
             }
         });
     }
-    let pool = hashtrinity::par::Pool::global();
+    let pool = apeiron::map::hashtrinity::par::Pool::global();
     let nt = pool.width().min(m.div_ceil(64)).max(1);
     let per = m.div_ceil(nt);
-    let optr = hashtrinity::par::SendPtr(out.as_mut_ptr());
+    let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
     let (xqr, xscr, xsumr) = (&xq, &xsc, &xsum);
     let tile = matmat_tile();
     pool.dispatch(nt, |t| {
@@ -302,12 +302,12 @@ fn cpu_matmat_q2sb_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32], force_porta
     let mut xsc = vec![0f32; b * nsb];
     let mut ysum = vec![0i32; b * nsb];
     {
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let nt = pool.width().min(b).max(1);
         let (qp, sp, mp) = (
-            hashtrinity::par::SendPtr(xq.as_mut_ptr()),
-            hashtrinity::par::SendPtr(xsc.as_mut_ptr()),
-            hashtrinity::par::SendPtr(ysum.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(xq.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(xsc.as_mut_ptr()),
+            apeiron::map::hashtrinity::par::SendPtr(ysum.as_mut_ptr()),
         );
         pool.dispatch(nt, |t| {
             let mut i = t;
@@ -325,10 +325,10 @@ fn cpu_matmat_q2sb_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32], force_porta
             }
         });
     }
-    let pool = hashtrinity::par::Pool::global();
+    let pool = apeiron::map::hashtrinity::par::Pool::global();
     let nt = pool.width().min(m.div_ceil(64)).max(1);
     let per = m.div_ceil(nt);
-    let optr = hashtrinity::par::SendPtr(out.as_mut_ptr());
+    let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
     let (xqr, xscr, ysr) = (&xq, &xsc, &ysum);
     let tile = matmat_tile();
     pool.dispatch(nt, |t| {
@@ -625,10 +625,10 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
                 .sum::<f32>()
         };
         let mut out = vec![0f32; m];
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let nt = pool.width().min(m.div_ceil(64)).max(1);
         let per = m.div_ceil(nt);
-        let optr = hashtrinity::par::SendPtr(out.as_mut_ptr());
+        let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
         pool.dispatch(nt, |t| {
             let (r0, r1) = (t * per, ((t + 1) * per).min(m));
             if r0 >= r1 {
@@ -649,10 +649,10 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
         let nsb = q2sb_scales_per_row(k);
         let (xq, xsb, ysum) = quantize_act_sb(&xf, k);
         let mut out = vec![0f32; m];
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let nt = pool.width().min(m.div_ceil(64)).max(1);
         let per = m.div_ceil(nt);
-        let optr = hashtrinity::par::SendPtr(out.as_mut_ptr());
+        let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
         pool.dispatch(nt, |t| {
             let (r0, r1) = (t * per, ((t + 1) * per).min(m));
             if r0 >= r1 {
@@ -695,10 +695,10 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
         // `Stealer::steal`); the fold discipline forbids reverting to rayon here anyway. Disjoint row
         // chunks, one task per executor, the dispatch barrier orders the writes.
         let mut out = vec![0f32; m];
-        let pool = hashtrinity::par::Pool::global();
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
         let nt = pool.width().min(m.div_ceil(64)).max(1);
         let per = m.div_ceil(nt);
-        let optr = hashtrinity::par::SendPtr(out.as_mut_ptr());
+        let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
         pool.dispatch(nt, |t| {
             let (r0, r1) = (t * per, ((t + 1) * per).min(m));
             if r0 >= r1 {
@@ -731,14 +731,14 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
         }
     }
     let mut out = vec![0f32; m];
-    // The persistent pool (hashtrinity::par), static contiguous row ranges — ONE task per
+    // The persistent pool (apeiron::map::hashtrinity::par), static contiguous row ranges — ONE task per
     // executor, schedule-free (`Web.preduceAt_schedule_free`): the ~97 rayon fork-joins per
     // token (sleep/wake + deque churn, measured ~28%) become ~97 warm-pool barriers, and each
     // executor streams one contiguous row range (prefetch-friendly) instead of stolen slivers.
-    let pool = hashtrinity::par::Pool::global();
+    let pool = apeiron::map::hashtrinity::par::Pool::global();
     let nt = pool.width().min(m.div_ceil(64)).max(1);
     let per = m.div_ceil(nt);
-    let optr = hashtrinity::par::SendPtr(out.as_mut_ptr());
+    let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
     pool.dispatch(nt, |t| {
         let (r0, r1) = (t * per, ((t + 1) * per).min(m));
         if r0 >= r1 {

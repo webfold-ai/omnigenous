@@ -1,7 +1,7 @@
 //! `Shards` — the tensor source over one file or a sharded index, keeping ONE shard resident.
 
 use super::*;
-use hashtrinity::Table;
+use apeiron::map::hashtrinity::Table;
 
 /// Tensor source over one file or a sharded index; keeps ONE shard resident (layer order). Both
 /// the shard map and the per-shard records are `Table` (one-probe exact-key lookup).

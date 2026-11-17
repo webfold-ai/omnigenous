@@ -455,7 +455,7 @@ impl Engine {
         // never fired and a lane that fired and found nothing print the same arm score otherwise.
         let armed = spinor_bias();
         let blam = spinor_lam();
-        let mut bcarry: hashtrinity::CoordMap<usize, f32> = hashtrinity::CoordMap::coordinate();
+        let mut bcarry: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
         // DECODE starts here: everything per emitted token — the penalty, the boost mix, the
         // sample, the forward, and the walker's own per-step reads. Prefill is already done above,
         // which is the whole point of measuring the two apart.

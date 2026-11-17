@@ -56,14 +56,14 @@ pub fn cpu_hidden_cold(
         let len = pos + 1;
         let nblk = len.div_ceil(block);
         let mut att = vec![0f64; qn];
-        let aptr = hashtrinity::par::SendPtr(att.as_mut_ptr());
+        let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
         let (gath, totl, cert, hs) = (
             &stats.gathered,
             &stats.total,
             &stats.certified,
             &stats.headsteps,
         );
-        hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
+        apeiron::map::hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
             let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * c.hd), c.hd) };
             let kvh = hh / group;
             let q = &qkv[hh * c.hd..hh * c.hd + c.hd];
@@ -768,14 +768,14 @@ pub fn cpu_hidden_cold_live(m: &Model, cd: &mut ColdDecode, pos: usize, tok: usi
         // tier spill exists in exactly one place. `split` first: the seal writes the index while the
         // state is read-only, which is the same disjoint borrow the dispatch below needs.
         let mut att = vec![0f64; qn];
-        let aptr = hashtrinity::par::SendPtr(att.as_mut_ptr());
+        let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
         let (stx, mut ixr) = cd.split();
         cold_seal_range(c, stx, &mut ixr, l, pos, 1);
         // The seal above is the only writer of the ball index, so from here `cd` is SHARED and the
         // whole head grid dispatches at once — the same split the batched prefill needs.
         let (stx, ixr) = (&*stx, &ixr);
         let qkv = &qkv;
-        hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
+        apeiron::map::hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
             // SAFETY: head hh owns att[hh*hd..(hh+1)*hd] — disjoint across tasks.
             let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * c.hd), c.hd) };
             cold_attn_head_into(
@@ -902,11 +902,11 @@ pub fn cpu_hidden_cold_tree(
             }
         }
         let mut att = vec![0f64; qn];
-        let aptr = hashtrinity::par::SendPtr(att.as_mut_ptr());
+        let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
         let (gath, totl, hs) = (&stats.gathered, &stats.total, &stats.headsteps);
         let pkeep = (keep_blocks.div_ceil(sup) * over).min(nsup);
         let (mus, rs, pmus) = (&mus, &rs, &pmus);
-        hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
+        apeiron::map::hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
             let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * c.hd), c.hd) };
             let kvh = hh / group;
             let q = &qkv[hh * c.hd..hh * c.hd + c.hd];
