@@ -80,3 +80,42 @@ exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing"]
 
 Apache-2.0. See [LICENSE](LICENSE). The vendored Dynamo forks under `crates/` carry their
 upstream NVIDIA Apache-2.0 notices (`crates/LICENSE.dynamo`), which are retained.
+
+<!-- webfold-release:start -->
+## What this is
+
+**Peregrine-ng** is the routing plane: the pure-Rust `FoldDecider` answers routing questions in sub-millisecond time from folded statistics, with no Python model in the request path.
+
+## Quick start
+
+```bash
+cargo run --release --example decider  # live routing benchmark
+```
+
+## Status
+
+Merged on `main`: the FoldDecider routing benchmark and its integration.
+
+## Reproducing the published numbers
+
+The MLCommons atlas, the fleet benchmark, and the pre-print's tables are reproduced by the
+`webfold-ai/repro` package (private during the release window): one setup script, one test runner,
+and a setup guide that names the dataset, the hardware tiers, and the expected values per tier.
+Numbers quoted here are measured outputs of merged `main` commits, not projections.
+
+## Authors and attribution
+
+- **Lucas 'Paperboy' Rose-Winters** — creator of `apeiron` and the machine-proof framework the fold-based decision rule is derived from; his work inspired and underpins this crate.
+- **Clay Townsend** and **Liam Lloyd** — core of the pre-print and of the benchmark narrative.
+- **TWN / Webfold AI** (Hobart, Tasmania, Australia) — platform integration, production services,
+  release engineering, and the business framing.
+
+## License
+
+See `LICENSE` in this repository. Third-party datasets and models keep their own terms; the
+reproduction guide names each one and where its licence applies.
+
+## Part of
+
+**Webfold AI** — an Australian AI lab based in Tasmania, Australia. <https://webfold.ai>
+<!-- webfold-release:end -->
