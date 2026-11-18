@@ -1,0 +1,47 @@
+corpora: harness 3396 requests, generic 160 requests
+splits (held out 20%): harness train 2958 / test 438, generic train 132 / test 28
+fits: generic 338.6 ms (cone_r8 0.9920), harness 8826.1 ms (cone_r8 0.9975)
+
+arm                 tier     search   both
+generic -> generic  0.9286   0.8929   0.8214
+generic -> harness  0.1781   0.3082   0.0388
+harness -> harness  1.0000   0.7329   0.7329
+harness -> generic  0.3571   0.3571   0.0714
+
+specificity: the harness fit's advantage on our traffic (+0.6941) minus its advantage on generic traffic (+0.7500) = +1.4441
+REG-4 reservoir baseline (tier, our harness held out): 1.0000
+
+revocation:
+  unlearn time                675.674 ms
+  gram exact (bitwise equal to a refit of the remaining rows): true
+  the revoked request's tier verdict: before false -> after false (a refit without it says false)
+  the revoked request's tier restored to the base's: true
+  held-out requests whose tier verdict moved: 0 of 438
+
+{
+  "cone_fraction_generic": 0.992010,
+  "cone_fraction_harness": 0.997500,
+  "fit_ms_generic": 338.557,
+  "fit_ms_harness": 8826.089,
+  "generic_requests": 160,
+  "generic_search_on_harness": 0.308219,
+  "generic_test": 28,
+  "generic_tier_on_harness": 0.178082,
+  "generic_to_generic_both": 0.821429,
+  "generic_to_harness_both": 0.038813,
+  "generic_train": 132,
+  "gram_exact_after_unlearn": true,
+  "harness_requests": 3396,
+  "harness_search": 0.732877,
+  "harness_test": 438,
+  "harness_tier": 1.000000,
+  "harness_to_generic_both": 0.071429,
+  "harness_to_harness_both": 0.732877,
+  "harness_train": 2958,
+  "others_moved": 0,
+  "reservoir_baseline_tier": 1.000000,
+  "specificity": 1.444064,
+  "unlearn_ms": 675.674,
+  "victim_restored_to_base": true
+}
+wrote /dev/shm/harness_adapter.json
