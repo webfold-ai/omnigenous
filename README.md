@@ -40,7 +40,7 @@ Numbers quoted here are measured outputs of merged `main` commits, not projectio
 
 - **Lucas 'Paperboy' Rose-Winters** — creator of `apeiron` and the machine-proof framework underlying the fold algebra; his work inspired and underpins this crate.
 - **Clay Townsend** and **Liam Lloyd** — core of the pre-print and of the benchmark narrative.
-- **TWN / Webfold AI** (Hobart, Tasmania, Australia) — platform integration, production services,
+- **Webfold AI** (Hobart, Tasmania, Australia) — platform integration, production services,
   release engineering, and the business framing.
 
 ## License
