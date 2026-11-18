@@ -555,7 +555,7 @@ impl FoldLm {
         let control_ms = now_ms() - t;
         let never_saw = control.map(|c| c.val_nats()).unwrap_or(f64::NAN);
         let exact = (after - never_saw).abs() < 1e-12;
-        let mut obj = js_sys::Object::new();
+        let obj = js_sys::Object::new();
         js_sys::Reflect::set(&obj, &"ok".into(), &JsValue::from_bool(ok)).ok();
         js_sys::Reflect::set(&obj, &"ms".into(), &JsValue::from_f64(ms)).ok();
         js_sys::Reflect::set(&obj, &"after".into(), &JsValue::from_f64(after)).ok();
