@@ -220,9 +220,16 @@ $("trainBtn").onclick = () => {
       card("Held-out", m.val_nats_per_token.toFixed(4) + " nats", "ppl " + Math.exp(m.val_nats_per_token).toFixed(2)),
     ].join("");
     const tb = $("cmp").querySelector("tbody");
-    tb.innerHTML = `<tr><td>spectral (this run)</td><td>${m.val_nats_per_token.toFixed(4)}</td>` +
-      `<td>${Math.exp(m.val_nats_per_token).toFixed(2)}</td><td>${m.fold_ms.toFixed(0)} ms</td>` +
-      `<td>${m.solve_ms.toFixed(2)} ms</td></tr>`;
+    const unigram = model.unigram_nats();
+    tb.innerHTML =
+      `<tr><td>unigram baseline (same split)</td><td>${unigram.toFixed(4)}</td>` +
+      `<td>${Math.exp(unigram).toFixed(2)}</td><td>—</td><td>—</td></tr>` +
+      `<tr><td><b>closed-form fold (this run)</b></td><td><b>${m.val_nats_per_token.toFixed(4)}</b></td>` +
+      `<td><b>${Math.exp(m.val_nats_per_token).toFixed(2)}</b></td><td>${m.fold_ms.toFixed(0)} ms</td>` +
+      `<td>${m.solve_ms.toFixed(2)} ms</td></tr>` +
+      `<tr><td>AdamW, same design (control arm)</td><td id="cmpSgd">—</td><td id="cmpSgdPpl">—</td>` +
+      `<td id="cmpSgdMs">—</td><td>—</td></tr>` +
+      `<tr><td>nanoGPT shakespeare_char (published)</td><td>1.4700</td><td>4.35</td><td>GPU cluster</td><td>124M params</td></tr>`;
     $("cmpNote").innerHTML =
       "nanoGPT's published <code>shakespeare_char</code> reference is <b>1.47 nats/token</b> " +
       "(ppl ≈4.35) for a 124M-parameter transformer trained with backprop on a GPU cluster — " +
@@ -253,11 +260,13 @@ $("unlearnBtn").onclick = () => {
   if (!model) return;
   const shard = +$("shard").value;
   const t0 = performance.now();
-  const r = model.unlearn(shard);
+  const r = model.retraction_exactness(shard);
   const wall = performance.now() - t0;
   $("unlearnRes").innerHTML = r.ok
     ? `<span class="ok">shard ${shard} retracted</span> · ${r.ms.toFixed(2)} ms<br>` +
-      `<span class="note">${wall.toFixed(2)} ms wall including the read-back</span>`
+      `<span class="note">${wall.toFixed(2)} ms wall incl. the control arm (${r.controlMs.toFixed(0)} ms)</span><br>` +
+      `exactness: ${r.exact ? '<span class="ok">EXACT</span>' : '<span class="bad">DIFFERS</span>'} ` +
+      `<span class="note">${r.after.toFixed(8)} vs ${r.neverSaw.toFixed(8)}</span>`
     : `<span class="bad">already retracted</span>`;
   const m = model.metrics();
   $("metrics").innerHTML = [
@@ -279,6 +288,11 @@ $("sgdBtn").onclick = () => {
     $("sgdRes").innerHTML =
       `${r.valNats.toFixed(4)} nats · ppl ${Math.exp(r.valNats).toFixed(2)}<br>` +
       `<span class="note">${r.ms.toFixed(0)} ms for ${r.steps} steps</span>`;
+    if ($("cmpSgd")) {
+      $("cmpSgd").textContent = r.valNats.toFixed(4);
+      $("cmpSgdPpl").textContent = Math.exp(r.valNats).toFixed(2);
+      $("cmpSgdMs").textContent = r.ms.toFixed(0) + " ms";
+    }
     setStatus("done", 100);
   }, 30);
 };
@@ -294,17 +308,20 @@ async function headlessBench() {
   const text = model.generate("KING RICHARD:", 500, 0.7, 40);
   const genWall = performance.now() - tg0;
   const tu0 = performance.now();
-  const u = model.unlearn(0);
+  const u = model.retraction_exactness(0);
   const unlearnWall = performance.now() - tu0;
-  const after = model.val_nats();
-  const sgd = model.sgd_baseline(200, 0.003, 1024);
+  const after = u.after;
+  const sgd = model.sgd_baseline(2000, 0.01, 1024);
+  const unigram = model.unigram_nats();
   const out = {
     train_wall_ms: trainWall, lift_ms: m.lift_ms, fold_ms: m.fold_ms, solve_ms: m.solve_ms,
     rows: m.rows, design_width: m.design_width, cone_fraction_r8: m.cone_fraction_r8,
     val_nats: m.val_nats_per_token, val_ppl: Math.exp(m.val_nats_per_token),
     unlearn_ms: u.ms, unlearn_wall_ms: unlearnWall, val_nats_after_unlearn: after,
+    exactness: u.exact, never_saw_val_nats: u.neverSaw, control_arm_ms: u.controlMs,
     generate_wall_ms: genWall, generate_tok_per_s: 500 / Math.max(genWall, 0.001),
     sgd_val_nats: sgd.valNats, sgd_ms: sgd.ms,
+    unigram_val_nats: unigram,
     sample: text.slice(0, 240),
   };
   const pre = document.createElement("pre");

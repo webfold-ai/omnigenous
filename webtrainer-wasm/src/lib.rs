@@ -87,6 +87,10 @@ pub struct Config {
     pub seed: u64,
     /// Which lift to use.
     pub lift: Lift,
+    /// Leave this shard out of the fold entirely. Training with `exclude_shard = Some(k)` is
+    /// the control arm: it is the model that never saw shard `k`, which is what an exact
+    /// retraction has to reproduce.
+    pub exclude_shard: Option<usize>,
 }
 
 impl Default for Config {
@@ -102,6 +106,7 @@ impl Default for Config {
             shards: 16,
             seed: 0x5EED_1234_ABCD_0001,
             lift: Lift::Identity,
+            exclude_shard: None,
         }
     }
 }
@@ -533,6 +538,53 @@ impl FoldLm {
         obj.into()
     }
 
+    /// Retract a shard and check the retraction against the model that never saw it.
+    ///
+    /// This is the exactness property, measured: the retracted model's held-out loss must equal
+    /// the control model's (a model trained with that shard excluded from the fold) to the last
+    /// bit the solver produces. Returns `{ ok, ms, after, never_saw, exact, control_ms }`.
+    #[wasm_bindgen]
+    pub fn retraction_exactness(&mut self, shard: usize) -> JsValue {
+        let (ok, ms) = self.unlearn_native(shard);
+        let after = self.val_nats();
+        let corpus = self.corpus.clone();
+        let mut cfg = self.cfg;
+        cfg.exclude_shard = Some(shard);
+        let t = now_ms();
+        let control = train_model(&corpus, cfg).ok();
+        let control_ms = now_ms() - t;
+        let never_saw = control.map(|c| c.val_nats()).unwrap_or(f64::NAN);
+        let exact = (after - never_saw).abs() < 1e-12;
+        let mut obj = js_sys::Object::new();
+        js_sys::Reflect::set(&obj, &"ok".into(), &JsValue::from_bool(ok)).ok();
+        js_sys::Reflect::set(&obj, &"ms".into(), &JsValue::from_f64(ms)).ok();
+        js_sys::Reflect::set(&obj, &"after".into(), &JsValue::from_f64(after)).ok();
+        js_sys::Reflect::set(&obj, &"neverSaw".into(), &JsValue::from_f64(never_saw)).ok();
+        js_sys::Reflect::set(&obj, &"exact".into(), &JsValue::from_bool(exact)).ok();
+        js_sys::Reflect::set(&obj, &"controlMs".into(), &JsValue::from_f64(control_ms)).ok();
+        obj.into()
+    }
+
+    /// The unigram baseline on the same held-out split — the floor every character model clears.
+    /// Computed from the training split only, so it is a baseline and not a second look at the
+    /// held-out data.
+    #[wasm_bindgen]
+    pub fn unigram_nats(&self) -> f64 {
+        let mut count = [0_u64; 256];
+        for &b in &self.corpus[..self.split] {
+            count[b as usize] += 1;
+        }
+        let total: u64 = count.iter().sum();
+        let mut total_nll = 0.0_f64;
+        let mut n = 0_u64;
+        for &b in &self.corpus[self.split..] {
+            let p = count[b as usize] as f64 / total.max(1) as f64;
+            total_nll += -p.max(1e-300).ln();
+            n += 1;
+        }
+        if n == 0 { 0.0 } else { total_nll / n as f64 }
+    }
+
     /// The held-out loss of the *current* head — after any retractions.
     #[wasm_bindgen]
     pub fn val_nats(&self) -> f64 {
@@ -924,6 +976,11 @@ pub fn train_model(corpus: &[u8], cfg: Config) -> Result<FoldLm, JsValue> {
         .map(|s| {
             let lo = total_rows * s / cfg.shards;
             let hi = total_rows * (s + 1) / cfg.shards;
+            if cfg.exclude_shard == Some(s) {
+                // The control arm: this shard is never folded in, so the model is the one that
+                // never saw it. An exact retraction has to reproduce this exactly.
+                return GramShard::zeros(d, v, cfg.nmax);
+            }
             if identity {
                 // The identity design is folded with the structured accumulator: the same
                 // integer Gram, in O(rows * ctx^2) instead of O(rows * d^2).

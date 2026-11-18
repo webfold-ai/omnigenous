@@ -141,6 +141,19 @@ export class FoldLm {
         return ret;
     }
     /**
+     * Retract a shard and check the retraction against the model that never saw it.
+     *
+     * This is the exactness property, measured: the retracted model's held-out loss must equal
+     * the control model's (a model trained with that shard excluded from the fold) to the last
+     * bit the solver produces. Returns `{ ok, ms, after, never_saw, exact, control_ms }`.
+     * @param {number} shard
+     * @returns {any}
+     */
+    retraction_exactness(shard) {
+        const ret = wasm.foldlm_retraction_exactness(this.__wbg_ptr, shard);
+        return ret;
+    }
+    /**
      * Training rows folded.
      * @returns {bigint}
      */
@@ -182,6 +195,16 @@ export class FoldLm {
             throw takeFromExternrefTable0(ret[1]);
         }
         return FoldLm.__wrap(ret[0]);
+    }
+    /**
+     * The unigram baseline on the same held-out split — the floor every character model clears.
+     * Computed from the training split only, so it is a baseline and not a second look at the
+     * held-out data.
+     * @returns {number}
+     */
+    unigram_nats() {
+        const ret = wasm.foldlm_unigram_nats(this.__wbg_ptr);
+        return ret;
     }
     /**
      * Stage 4: retract a shard. Subtracts that shard's own `(G, B)` and re-solves.

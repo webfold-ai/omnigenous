@@ -54,6 +54,14 @@ export class FoldLm {
      */
     metrics(): any;
     /**
+     * Retract a shard and check the retraction against the model that never saw it.
+     *
+     * This is the exactness property, measured: the retracted model's held-out loss must equal
+     * the control model's (a model trained with that shard excluded from the fold) to the last
+     * bit the solver produces. Returns `{ ok, ms, after, never_saw, exact, control_ms }`.
+     */
+    retraction_exactness(shard: number): any;
+    /**
      * Training rows folded.
      */
     rows_folded(): bigint;
@@ -74,6 +82,12 @@ export class FoldLm {
      * with a uniform quantizer.
      */
     static train(corpus: Uint8Array | number[], config: any): FoldLm;
+    /**
+     * The unigram baseline on the same held-out split — the floor every character model clears.
+     * Computed from the training split only, so it is a baseline and not a second look at the
+     * held-out data.
+     */
+    unigram_nats(): number;
     /**
      * Stage 4: retract a shard. Subtracts that shard's own `(G, B)` and re-solves.
      *
@@ -103,9 +117,11 @@ export interface InitOutput {
     readonly foldlm_is_retracted: (a: number, b: number) => number;
     readonly foldlm_lift_kind: (a: number) => number;
     readonly foldlm_metrics: (a: number) => any;
+    readonly foldlm_retraction_exactness: (a: number, b: number) => any;
     readonly foldlm_rows_folded: (a: number) => bigint;
     readonly foldlm_sgd_baseline: (a: number, b: number, c: number, d: number) => any;
     readonly foldlm_train: (a: number, b: number, c: any) => [number, number, number];
+    readonly foldlm_unigram_nats: (a: number) => number;
     readonly foldlm_unlearn: (a: number, b: number) => any;
     readonly foldlm_val_nats: (a: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

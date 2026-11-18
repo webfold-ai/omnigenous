@@ -87,9 +87,24 @@ Two things this table does **not** say:
 
 Retracting a shard subtracts that shard's own `(G, B)` from the merged Gram and re-solves. The
 result is the model that **never saw the shard**, because the solve is a function of `(G, H)`
-alone — masking is impossible when the revoked contribution has left the Gram. Measured: 1.0 ms,
-and the held-out loss after retraction equals the loss of a model trained without that shard to
-the last bit the solver produces (`retraction_is_exact`).
+alone — masking is impossible when the revoked contribution has left the Gram.
+
+The page measures this rather than asserting it: `retraction_exactness(shard)` retracts the shard,
+trains the control arm (the same model with that shard excluded from the fold), and compares the
+two held-out losses. Measured in the browser:
+
+```
+after      2.648968803341363
+never_saw  2.648968803341363     exact
+```
+
+`retraction_is_exact` is the same property as a test.
+
+### The page carries its own baselines
+
+`index.html` shows the unigram baseline (3.3473 nats, computed on the same split), the closed-form
+fold, the AdamW control arm on the same design, and nanoGPT's published figure — each labelled
+with where it came from, so a screen capture of the page carries the comparison with it.
 
 ## Build and run
 
