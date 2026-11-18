@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fold LM — train and run a language model locally, in your browser</title>
+<style>
+  :root {
+    --bg: #10131a; --panel: #171b24; --line: #262c38; --fg: #e6e9ef; --dim: #9aa4b2;
+    --accent: #6ee7b7; --warn: #fbbf24; --bad: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim);
+       margin: 28px 0 10px; font-weight: 600; }
+  p.sub { color: var(--dim); margin: 0 0 20px; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .k { color: var(--dim); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .card .v { font-size: 19px; font-variant-numeric: tabular-nums; margin-top: 3px; }
+  .card .v.small { font-size: 14px; }
+  button { background: var(--accent); color: #06231a; border: 0; border-radius: 8px;
+           padding: 9px 15px; font-weight: 650; cursor: pointer; font-size: 14px; }
+  button.secondary { background: #263043; color: var(--fg); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  input, select { background: #0d1017; color: var(--fg); border: 1px solid var(--line);
+                  border-radius: 8px; padding: 8px 10px; font: inherit; }
+  label { display: block; color: var(--dim); font-size: 12px; margin-bottom: 4px; }
+  .field { margin-bottom: 10px; }
+  .bar { height: 6px; background: #0d1017; border-radius: 3px; overflow: hidden; margin: 10px 0; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+  pre { background: #0d1017; border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+        white-space: pre-wrap; word-break: break-word; min-height: 90px; margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  .note { color: var(--dim); font-size: 13px; }
+  .ok { color: var(--accent); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  code { background: #0d1017; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fold LM — the whole training pipeline, in your browser</h1>
+  <p class="sub">
+    Train a language model on Shakespeare <em>on this device</em>, then run it <em>on this device</em>.
+    No server, no upload, no API key. The training is the closed-form fold: a Gram accumulate, a
+    Cholesky solve, and a retraction that subtracts a shard and re-solves.
+  </p>
+
+  <h2>1 · Corpus</h2>
+  <div class="row">
+    <div class="card">
+      <div class="k">Corpus</div>
+      <div class="v small" id="corpusName">tinyshakespeare.txt</div>
+      <div class="note" id="corpusSize">—</div>
+    </div>
+    <div class="card">
+      <div class="k">Vocabulary</div>
+      <div class="v" id="vocab">—</div>
+      <div class="note">characters</div>
+    </div>
+    <div class="card">
+      <div class="k">Train / val split</div>
+      <div class="v" id="split">90 / 10</div>
+      <div class="note">nanoGPT's <code>shakespeare_char</code> split</div>
+    </div>
+  </div>
+  <p class="note" style="margin-top:10px">
+    The corpus is fetched once and never leaves the tab. If it cannot be fetched, the page falls
+    back to a small built-in excerpt so the pipeline still runs.
+  </p>
+
+  <h2>2 · Train</h2>
+  <div class="row">
+    <div class="field"><label>Context window (chars)</label><input id="ctx" type="number" value="2" min="1" max="16" /></div>
+    <div class="field"><label>Spectral modes r</label><input id="modes" type="number" value="16" min="1" max="64" /></div>
+    <div class="field"><label>Training rows</label><input id="maxRows" type="number" value="400000" min="1000" step="10000" /></div>
+    <div class="field"><label>Shards</label><input id="shards" type="number" value="16" min="1" max="64" /></div>
+    <div class="field"><label>Codebook k</label><input id="codebook" type="number" value="32" min="2" max="256" /></div>
+    <div class="field"><label>Ridge λ</label><input id="lambda" type="number" value="0.3" step="0.1" /></div>
+    <div class="field">
+      <label>Lift</label>
+      <select id="lift">
+        <option value="3">Identity one-hot (best measured)</option>
+        <option value="0">Spectral coupling (ours)</option>
+        <option value="1">Random projection (reservoir baseline)</option>
+        <option value="2">Spectral + uniform quantizer</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>&nbsp;</label>
+      <button id="trainBtn">Train locally</button>
+    </div>
+  </div>
+  <div class="bar"><div id="bar"></div></div>
+  <div id="status" class="note">idle</div>
+
+  <h2>3 · Measured</h2>
+  <div class="row" id="metrics"></div>
+  <h2>Comparison (same held-out split)</h2>
+  <table id="cmp"><thead><tr>
+    <th>arm</th><th>val nats/token</th><th>val ppl</th><th>fold</th><th>solve</th>
+  </tr></thead><tbody></tbody></table>
+  <p class="note" id="cmpNote" style="margin-top:8px"></p>
+
+  <h2>4 · Talk to it — locally</h2>
+  <div class="field">
+    <label>Prompt</label>
+    <input id="prompt" style="width:100%" value="KING RICHARD:" />
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <div class="field"><label>Tokens</label><input id="ntok" type="number" value="300" min="1" max="4000" /></div>
+    <div class="field"><label>Temperature</label><input id="temp" type="number" value="0.7" step="0.1" min="0.1" max="2" /></div>
+    <div class="field"><label>Top-k</label><input id="topk" type="number" value="40" min="0" max="65" /></div>
+    <div class="field"><label>&nbsp;</label><button id="genBtn" disabled>Generate</button></div>
+  </div>
+  <pre id="out">—</pre>
+
+  <h2>5 · Unlearn a shard — locally</h2>
+  <p class="note">
+    Retracting a shard subtracts that shard's own <code>(G, B)</code> from the merged Gram and
+    re-solves. The result is the model that never saw the shard, so the retraction is exact
+    rather than an approximation.
+  </p>
+  <div class="row" style="align-items:end">
+    <div class="field"><label>Shard</label><input id="shard" type="number" value="0" min="0" /></div>
+    <div class="field"><label>&nbsp;</label><button id="unlearnBtn" disabled>Retract shard</button></div>
+    <div class="card"><div class="k">Retraction</div><div class="v small" id="unlearnRes">—</div></div>
+  </div>
+
+  <h2>6 · The standard comparison — same design, iterative read</h2>
+  <p class="note">
+    The same lift and the same design, but the head is found by AdamW instead of by the Cholesky
+    solve. This is the control that makes the closed-form claim checkable: the only difference is
+    how <code>W</code> is obtained.
+  </p>
+  <div class="row" style="align-items:end">
+    <div class="field"><label>Steps</label><input id="sgdSteps" type="number" value="1000" min="1" max="20000" /></div>
+    <div class="field"><label>&nbsp;</label><button id="sgdBtn" disabled>Run AdamW arm</button></div>
+    <div class="card"><div class="k">AdamW arm</div><div class="v small" id="sgdRes">—</div></div>
+  </div>
+</main>
+
+<script type="module">
+import init, { FoldLm } from "./pkg/webtrainer_wasm.js";
+
+const $ = (id) => document.getElementById(id);
+let model = null, corpus = null;
+
+function setStatus(t, pct) {
+  $("status").textContent = t;
+  if (pct !== undefined) $("bar").style.width = pct + "%";
+}
+
+async function loadCorpus() {
+  const urls = [
+    "./tinyshakespeare.txt",
+    "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt",
+  ];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u);
+      if (!r.ok) continue;
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length > 100000) { corpus = b; $("corpusName").textContent = u.split("/").pop(); break; }
+    } catch (e) { /* try the next source */ }
+  }
+  if (!corpus) {
+    corpus = new TextEncoder().encode(
+      "KING RICHARD:\nCome, let us all take hands,\nTill that the bloody scourge of war be still'd!\n".repeat(4000));
+    $("corpusName").textContent = "built-in excerpt (corpus fetch failed)";
+  }
+  $("corpusSize").textContent = corpus.length.toLocaleString() + " bytes";
+}
+
+function cfg() {
+  return {
+    ctx: +$("ctx").value, modes: +$("modes").value, codebook: +$("codebook").value,
+    nmax: 255, lambda: +$("lambda").value, stride: 1, maxRows: +$("maxRows").value,
+    shards: +$("shards").value, seed: 0x5EED1234ABCD0001, lift: +$("lift").value,
+  };
+}
+
+function card(k, v, note) {
+  return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>` +
+         (note ? `<div class="note">${note}</div>` : "") + `</div>`;
+}
+
+$("trainBtn").onclick = () => {
+  if (!corpus) return;
+  $("trainBtn").disabled = true;
+  setStatus("training — fold, merge, solve…", 20);
+  // Yield once so the browser paints the status before the synchronous fold.
+  setTimeout(() => {
+    const t0 = performance.now();
+    try {
+      model = new FoldLm();
+      model.free();
+      model = FoldLm.train(corpus, cfg());
+    } catch (e) {
+      setStatus("train failed: " + e, 0);
+      $("trainBtn").disabled = false;
+      return;
+    }
+    const wall = performance.now() - t0;
+    const m = model.metrics();
+    setStatus(`trained in ${wall.toFixed(0)} ms — wall clock in this tab`, 100);
+    $("vocab").textContent = m.vocab;
+    $("metrics").innerHTML = [
+      card("Train wall", wall.toFixed(0) + " ms", "this browser, this tab"),
+      card("Lift", m.lift_ms.toFixed(1) + " ms", "fold the coupling, take the modes"),
+      card("Fold", m.fold_ms.toFixed(0) + " ms", `${m.rows.toLocaleString()} rows × d=${m.design_width}`),
+      card("Solve", m.solve_ms.toFixed(1) + " ms", "one Cholesky"),
+      card("cone_fraction r8", m.cone_fraction_r8.toFixed(4), "REG-3"),
+      card("Held-out", m.val_nats_per_token.toFixed(4) + " nats", "ppl " + Math.exp(m.val_nats_per_token).toFixed(2)),
+    ].join("");
+    const tb = $("cmp").querySelector("tbody");
+    tb.innerHTML = `<tr><td>spectral (this run)</td><td>${m.val_nats_per_token.toFixed(4)}</td>` +
+      `<td>${Math.exp(m.val_nats_per_token).toFixed(2)}</td><td>${m.fold_ms.toFixed(0)} ms</td>` +
+      `<td>${m.solve_ms.toFixed(2)} ms</td></tr>`;
+    $("cmpNote").innerHTML =
+      "nanoGPT's published <code>shakespeare_char</code> reference is <b>1.47 nats/token</b> " +
+      "(ppl ≈4.35) for a 124M-parameter transformer trained with backprop on a GPU cluster — " +
+      "a published figure, not measured here, and <b>better</b> in cross-entropy than this model. " +
+      "What this page buys is that the whole pipeline runs in ~100 ms on your own device, and that " +
+      "a trained shard can be retracted exactly in ~1 ms. The AdamW arm below is the same lift and " +
+      "the same design with the head found iteratively instead of solved.";
+    $("genBtn").disabled = false;
+    $("unlearnBtn").disabled = false;
+    $("sgdBtn").disabled = false;
+    $("shard").max = cfg().shards - 1;
+    generate();
+  }, 30);
+};
+
+function generate() {
+  if (!model) return;
+  const t0 = performance.now();
+  const text = model.generate($("prompt").value, +$("ntok").value, +$("temp").value, +$("topk").value);
+  const dt = performance.now() - t0;
+  $("out").textContent = text;
+  $("out").insertAdjacentHTML("afterbegin",
+    `<span class="note">${(+$("ntok").value / Math.max(dt, 0.001)).toFixed(0)} tok/s in this tab · ${dt.toFixed(1)} ms</span>\n`);
+}
+$("genBtn").onclick = generate;
+
+$("unlearnBtn").onclick = () => {
+  if (!model) return;
+  const shard = +$("shard").value;
+  const t0 = performance.now();
+  const r = model.unlearn(shard);
+  const wall = performance.now() - t0;
+  $("unlearnRes").innerHTML = r.ok
+    ? `<span class="ok">shard ${shard} retracted</span> · ${r.ms.toFixed(2)} ms<br>` +
+      `<span class="note">${wall.toFixed(2)} ms wall including the read-back</span>`
+    : `<span class="bad">already retracted</span>`;
+  const m = model.metrics();
+  $("metrics").innerHTML = [
+    card("Train wall", "—", "retracted arm"),
+    card("Lift", m.lift_ms.toFixed(1) + " ms", ""),
+    card("Fold", m.fold_ms.toFixed(0) + " ms", `${m.rows.toLocaleString()} rows × d=${m.design_width}`),
+    card("Solve", m.solve_ms.toFixed(1) + " ms", "one Cholesky"),
+    card("cone_fraction r8", m.cone_fraction_r8.toFixed(4), "REG-3"),
+    card("Held-out", m.val_nats_per_token.toFixed(4) + " nats", "ppl " + Math.exp(m.val_nats_per_token).toFixed(2)),
+  ].join("");
+  generate();
+};
+
+$("sgdBtn").onclick = () => {
+  if (!model) return;
+  setStatus("running the AdamW arm on the same design…", 50);
+  setTimeout(() => {
+    const r = model.sgd_baseline(+$("sgdSteps").value, 0.01, 1024);
+    $("sgdRes").innerHTML =
+      `${r.valNats.toFixed(4)} nats · ppl ${Math.exp(r.valNats).toFixed(2)}<br>` +
+      `<span class="note">${r.ms.toFixed(0)} ms for ${r.steps} steps</span>`;
+    setStatus("done", 100);
+  }, 30);
+};
+
+async function headlessBench() {
+  await init();
+  await loadCorpus();
+  const t0 = performance.now();
+  model = FoldLm.train(corpus, cfg());
+  const trainWall = performance.now() - t0;
+  const m = model.metrics();
+  const tg0 = performance.now();
+  const text = model.generate("KING RICHARD:", 500, 0.7, 40);
+  const genWall = performance.now() - tg0;
+  const tu0 = performance.now();
+  const u = model.unlearn(0);
+  const unlearnWall = performance.now() - tu0;
+  const after = model.val_nats();
+  const sgd = model.sgd_baseline(200, 0.003, 1024);
+  const out = {
+    train_wall_ms: trainWall, lift_ms: m.lift_ms, fold_ms: m.fold_ms, solve_ms: m.solve_ms,
+    rows: m.rows, design_width: m.design_width, cone_fraction_r8: m.cone_fraction_r8,
+    val_nats: m.val_nats_per_token, val_ppl: Math.exp(m.val_nats_per_token),
+    unlearn_ms: u.ms, unlearn_wall_ms: unlearnWall, val_nats_after_unlearn: after,
+    generate_wall_ms: genWall, generate_tok_per_s: 500 / Math.max(genWall, 0.001),
+    sgd_val_nats: sgd.valNats, sgd_ms: sgd.ms,
+    sample: text.slice(0, 240),
+  };
+  const pre = document.createElement("pre");
+  pre.id = "bench-out";
+  pre.textContent = "BENCH_JSON " + JSON.stringify(out);
+  document.body.appendChild(pre);
+  document.title = "BENCH_DONE";
+}
+
+(async () => {
+  await init();
+  setStatus("loading corpus…", 5);
+  await loadCorpus();
+  if (new URLSearchParams(location.search).get("bench") === "1") { await headlessBench(); return; }
+  setStatus("ready — press Train locally", 5);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+[package]
+name = "webtrainer-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "The webtrainer-core closed-form training pipeline, running in the browser: fold a corpus, merge shards, solve the ridge head, unlearn a shard exactly, and decode - all locally, in WASM."
+categories = ["algorithms", "wasm", "web-programming"]
+
+# Standalone workspace root: the webtrainer workspace at `main` does not build (three
+# manifests inherit `psyche-client` from `workspace.dependencies`, and no such package
+# exists in the repo), so this crate carries its own root and is built with
+# `cargo build --manifest-path webtrainer-wasm/Cargo.toml`.
+[workspace]
+
+[lib]
+# cdylib for the browser bundle, rlib so the native `examples/bench.rs` can drive the same code.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The pipeline itself. Zero-dependency and std-only, so it compiles for wasm32 unchanged.
+webtrainer-core = { path = "../webtrainer-core" }
+# The browser binding shim. Host builds pay it as a no-op.
+wasm-bindgen = "0.2"
+# `Reflect`/`Object`/`Date` — reading the caller's config object and the millisecond clock.
+js-sys = "0.3"
+
+[dev-dependencies]
+wasm-bindgen = "0.2"
+js-sys = "0.3"

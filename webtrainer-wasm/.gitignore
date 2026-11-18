@@ -1,0 +1,4 @@
+# Build products: the wasm bundle is committed so the page opens without a Rust toolchain,
+# but the node target and cargo's output are not.
+/target
+/node-pkg
