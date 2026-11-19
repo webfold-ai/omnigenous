@@ -1,0 +1,60 @@
+# tim-serve as a k8s "worker": a stateless decision-service pod. Real caveats, not glossed
+# over: /act (computer-use) and full /screen/state need a real Orca socket / screenpipe data dir
+# on the node -- neither exists in an ordinary pod. Both endpoints fail CLOSED and say so
+# (orca_spawn_failed / "capture not running") rather than fabricate a result; they are not wired
+# to anything in this manifest. What DOES work out of the box: /health, /decide, /distill,
+# /voice/turn (text-in; ASR is a documented stub, see main.rs's module doc).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tim-serve
+  namespace: tim
+  labels:
+    app: tim-serve
+    role: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: tim-serve
+  template:
+    metadata:
+      labels:
+        app: tim-serve
+        role: worker
+    spec:
+      containers:
+        - name: tim-serve
+          image: tim-serve:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4190
+              name: http
+          env:
+            - name: TIM_ADDR
+              value: "0.0.0.0:4190"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 4190
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4190
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          volumeMounts:
+            - name: scratch
+              mountPath: /data/scratch
+      volumes:
+        - name: scratch
+          emptyDir: {}

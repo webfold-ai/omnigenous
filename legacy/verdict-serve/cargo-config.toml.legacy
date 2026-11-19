@@ -1,0 +1,9 @@
+# libgit2 (cargo's bundled default git backend) fails to fetch the pinned hashtrinity commit
+# against GitHub's smart-HTTP protocol -- "revision ... not found", then a bogus fallback
+# attempt to authenticate an anonymous public-repo fetch, which then fails on missing
+# credentials in an environment with no git credential.helper configured (a fresh Docker
+# builder stage). Shelling out to the real `git` CLI instead does a full fetch and resolves the
+# exact rev correctly -- this is cargo's own documented workaround, not a hack:
+# https://doc.rust-lang.org/cargo/reference/config.html#netgit-fetch-with-cli
+[net]
+git-fetch-with-cli = true
