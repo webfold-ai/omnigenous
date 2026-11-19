@@ -32,22 +32,31 @@ TinyShakespeare (`allenai`-style `tinyshakespeare.txt`, 1,115,394 bytes, 65 char
 same 90/10 train/val split nanoGPT uses for `shakespeare_char`. Held-out numbers are cross-entropy
 in nats/token on that split.
 
-**WASM, in the browser** (Node's V8 — the same engine Chrome runs):
+**WASM, in the browser** (Node's V8 — the same engine Chrome runs). Five runs on a loaded host
+(load average 5.7); the mean, the standard deviation and the range are given because the wall
+clock is contention-bound:
+
+| | mean | sd | min | max |
+|---|---|---|---|---|
+| train, whole pipeline | **220.4 ms** | 67.1 | 165.7 ms | 326.8 ms |
+| — lift | 24.8 ms | 10.2 | 18 ms | 42 ms |
+| — fold | 30.8 ms | 17.5 | 18 ms | 55 ms |
+| — solve | 10.2 ms | 5.0 | 6 ms | 17 ms |
+| retraction (unlearn one shard) | **2.20 ms** | 0.45 | 2 ms | 3 ms |
+| — wall including the read-back | 2.37 ms | 0.18 | 2.12 ms | 2.54 ms |
+| decode | **87,669 tok/s** | 3,318 | 82,644 | 91,803 |
 
 | | |
 |---|---|
-| train wall clock, whole pipeline | **113.0 ms** (lift 10 ms, fold 12 ms, solve 5 ms) |
 | rows folded | 400,000 |
 | design width `d` | 130 |
-| held-out | **2.6482 nats/token** (ppl 14.13) |
-| retraction (unlearn one shard) | **1.0 ms** (1.49 ms wall including the read-back) |
-| decode | **141,357 tok/s** |
+| held-out | **2.6482 nats/token** (ppl 14.13) — identical on every run (sd 0) |
 
 **Native, release build**, all four arms on the same split:
 
 | arm | rows | d | fold | solve | cone r8 | val nats | val ppl |
 |---|---|---|---|---|---|---|---|
-| **identity (one-hot)** | 400,000 | 130 | 4.6 ms | 1.1 ms | 0.6918 | **2.6482** | **14.13** |
+| **identity (one-hot)** | 400,000 | 130 | 12.0 ms | 2.7 ms | 0.6918 | **2.6482** | **14.13** |
 | spectral coupling | 400,000 | 48 | 3,536.8 ms | 0.2 ms | 0.9999 | 3.3438 | 28.33 |
 | random projection (`REG-4` baseline) | 400,000 | 48 | 3,433.4 ms | 0.2 ms | 0.9991 | 3.3602 | 28.80 |
 | spectral + uniform quantizer | 400,000 | 48 | 2,953.2 ms | 0.2 ms | 0.9999 | 3.3258 | 27.82 |
@@ -57,7 +66,7 @@ in nats/token on that split.
 
 | | quality | time | baseline |
 |---|---|---|---|
-| closed-form solve (ours) | **2.6482 nats** | **113 ms**, whole pipeline, in the browser | — |
+| closed-form solve (ours) | **2.6482 nats** | **220 ms**, whole pipeline, in the browser (5 runs, sd 67 ms) | — |
 | AdamW, same design, 200 steps | 3.8285 nats | 567 ms (native) | same lift, same data |
 | AdamW, same design, 5,000 steps | 3.3485 nats | 14.0 s (native) | same lift, same data |
 | nanoGPT `shakespeare_char` | **1.47 nats** (published) | a GPU cluster, 124M parameters | published, not measured here |

@@ -41,10 +41,7 @@ fn main() {
         eprintln!("usage: bench <corpus> [max_rows] [ctx] [modes] [shards]");
         std::process::exit(2);
     });
-    let max_rows: usize = args
-        .next()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(400_000);
+    let max_rows: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(400_000);
     let ctx: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(4);
     let modes: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(12);
     let shards: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(16);
@@ -56,12 +53,21 @@ fn main() {
     let split = ((1.0 - 0.1) * corpus.len() as f64) as usize;
     let uni = unigram_nats(&corpus, split);
     println!();
-    println!("baseline\tunigram\tval_nats\t{:.4}\tval_ppl\t{:.3}", uni, nats_to_ppl(uni));
+    println!(
+        "baseline\tunigram\tval_nats\t{:.4}\tval_ppl\t{:.3}",
+        uni,
+        nats_to_ppl(uni)
+    );
     println!();
     println!("arm\trows\td\tlift_ms\tfold_ms\tsolve_ms\tcone_r8\tval_nats\tval_ppl");
 
     let mut models: Vec<(u8, FoldLm)> = Vec::new();
-    for lift in [Lift::Identity, Lift::Spectral, Lift::Random, Lift::UniformQuant] {
+    for lift in [
+        Lift::Identity,
+        Lift::Spectral,
+        Lift::Random,
+        Lift::UniformQuant,
+    ] {
         let cfg = Config {
             ctx,
             modes,
@@ -102,7 +108,12 @@ fn main() {
         .find(|(k, _)| *k == Lift::Spectral.as_u8())
         .map(|(_, m)| m)
         .expect("spectral arm");
-    for (steps, lr) in [(200, 3.0e-3), (1000, 3.0e-3), (5000, 1.0e-2), (20000, 1.0e-2)] {
+    for (steps, lr) in [
+        (200, 3.0e-3),
+        (1000, 3.0e-3),
+        (5000, 1.0e-2),
+        (20000, 1.0e-2),
+    ] {
         let (val_nats, ms) = spectral.sgd_baseline_native(steps, lr, 1024);
         println!(
             "# sgd_same_design\tsteps\t{}\tlr\t{:.0e}\tval_nats\t{:.4}\tval_ppl\t{:.3}\tms\t{:.1}",
@@ -158,7 +169,10 @@ fn main() {
         control_val,
         (after - control_val).abs() < 1e-9
     );
-    println!("retraction_wall_including_resolve\t{:.3} ms", t.elapsed().as_secs_f64() * 1000.0);
+    println!(
+        "retraction_wall_including_resolve\t{:.3} ms",
+        t.elapsed().as_secs_f64() * 1000.0
+    );
 
     // ── decode throughput ─────────────────────────────────────────────────────────────────
     let prompt = "KING RICHARD:\n";
@@ -173,5 +187,11 @@ fn main() {
         dt,
         n as f64 / dt.max(1e-9)
     );
-    println!("sample\t{}", out.chars().take(160).collect::<String>().replace('\n', "\\n"));
+    println!(
+        "sample\t{}",
+        out.chars()
+            .take(160)
+            .collect::<String>()
+            .replace('\n', "\\n")
+    );
 }

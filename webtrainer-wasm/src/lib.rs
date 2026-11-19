@@ -159,10 +159,8 @@ impl Config {
         if let Some(x) = get("seed") {
             cfg.seed = x as u64;
         }
-        if let Some(x) = get("lift") {
-            if let Some(l) = Lift::from_u8(x as u8) {
-                cfg.lift = l;
-            }
+        if let Some(x) = get("lift").and_then(|x| Lift::from_u8(x as u8)) {
+            cfg.lift = x;
         }
         Ok(cfg)
     }
@@ -180,6 +178,11 @@ impl Lcg {
             .wrapping_add(1_442_695_040_888_963_407);
         self.0
     }
+    /// Uniform in `[0, 1)`.
+    fn unit01(&mut self) -> f64 {
+        ((self.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+    }
+
     /// Uniform in `[-1, 1)`.
     fn unit(&mut self) -> f64 {
         ((self.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64)) * 2.0 - 1.0
@@ -274,7 +277,10 @@ fn random_projection(v: usize, r: usize, seed: u64) -> Vec<f64> {
                 m[i * r + k] -= dp * m[i * r + p];
             }
         }
-        let nrm = (0..v).map(|i| m[i * r + k] * m[i * r + k]).sum::<f64>().sqrt();
+        let nrm = (0..v)
+            .map(|i| m[i * r + k] * m[i * r + k])
+            .sum::<f64>()
+            .sqrt();
         if nrm > 1e-12 {
             for i in 0..v {
                 m[i * r + k] /= nrm;
@@ -431,7 +437,13 @@ impl FoldLm {
 
     /// Decode from the solved head. Entirely local: no network, no server.
     #[wasm_bindgen]
-    pub fn generate(&self, prompt: &str, max_tokens: usize, temperature: f64, top_k: usize) -> String {
+    pub fn generate(
+        &self,
+        prompt: &str,
+        max_tokens: usize,
+        temperature: f64,
+        top_k: usize,
+    ) -> String {
         let mut ids: Vec<u16> = prompt
             .as_bytes()
             .iter()
@@ -472,7 +484,7 @@ impl FoldLm {
                 }
                 probs = masked;
             }
-            let next = sample(&mut probs, &mut rng);
+            let next = sample(&probs, rng.unit01());
             ids.push(next as u16);
             out.push(self.vocab[next] as char);
         }
@@ -495,13 +507,15 @@ impl FoldLm {
     /// Whether a shard has been retracted.
     #[wasm_bindgen]
     pub fn is_retracted(&self, shard: usize) -> bool {
-        self.shard_grams.get(shard).is_some_and(|_| self.retracted[shard])
+        self.shard_grams
+            .get(shard)
+            .is_some_and(|_| self.retracted[shard])
     }
 
     /// Every measured number this run produced, as a JS object.
     #[wasm_bindgen]
     pub fn metrics(&self) -> JsValue {
-        let mut obj = js_sys::Object::new();
+        let obj = js_sys::Object::new();
         let set = |k: &str, v: JsValue| {
             js_sys::Reflect::set(&obj, &JsValue::from_str(k), &v).ok();
         };
@@ -570,8 +584,8 @@ impl FoldLm {
             if xq == 0.0 {
                 continue;
             }
-            for c in 0..v {
-                p[c] += self.w[i * v + c] * xq;
+            for (c, pc) in p.iter_mut().enumerate() {
+                *pc += self.w[i * v + c] * xq;
             }
         }
         for x in &mut p {
@@ -586,9 +600,7 @@ impl FoldLm {
             }
         } else {
             let u = 1.0 / v as f64;
-            for x in &mut p {
-                *x = u;
-            }
+            p.fill(u);
         }
         // A least-squares head can predict a negative mean for a class it has never seen, which
         // clamps to zero and makes the held-out loss infinite. The floor keeps the loss finite
@@ -669,7 +681,7 @@ impl FoldLm {
     #[wasm_bindgen]
     pub fn sgd_baseline(&self, steps: usize, lr: f64, batch: usize) -> JsValue {
         let (val_nats, ms) = self.sgd_baseline_native(steps, lr, batch);
-        let mut obj = js_sys::Object::new();
+        let obj = js_sys::Object::new();
         js_sys::Reflect::set(&obj, &"valNats".into(), &JsValue::from_f64(val_nats)).ok();
         js_sys::Reflect::set(&obj, &"ms".into(), &JsValue::from_f64(ms)).ok();
         js_sys::Reflect::set(&obj, &"steps".into(), &JsValue::from_f64(steps as f64)).ok();
@@ -677,28 +689,13 @@ impl FoldLm {
     }
 }
 
-/// Softmax with temperature.
-fn softmax(logits: &[f64], temperature: f64) -> Vec<f64> {
-    let t = temperature.max(1e-3);
-    let mx = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let mut p: Vec<f64> = logits.iter().map(|&l| ((l - mx) / t).exp()).collect();
-    let z: f64 = p.iter().sum();
-    if z > 0.0 {
-        for x in &mut p {
-            *x /= z;
-        }
-    }
-    p
-}
-
 /// Sample an index from a categorical distribution.
-fn sample(probs: &[f64], rng: &mut Lcg) -> usize {
+fn sample(probs: &[f64], u: f64) -> usize {
     let z: f64 = probs.iter().sum();
     if z <= 0.0 {
         return 0;
     }
-    let mut u = ((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
-    u *= z;
+    let u = u * z;
     let mut acc = 0.0;
     for (i, &p) in probs.iter().enumerate() {
         acc += p;
@@ -787,10 +784,10 @@ pub fn identity_fold(
         for j in 0..ctx {
             ctxs[j] = ids[row - ctx + j];
         }
-        for j1 in 0..ctx {
-            let i1 = j1 * v + ctxs[j1] as usize;
-            for j2 in j1..ctx {
-                let i2 = j2 * v + ctxs[j2] as usize;
+        for (j1, &c1) in ctxs.iter().enumerate().take(ctx) {
+            let i1 = j1 * v + c1 as usize;
+            for (j2, &c2) in ctxs.iter().enumerate().take(ctx).skip(j1) {
+                let i2 = j2 * v + c2 as usize;
                 g[i1 * d + i2] += q * q;
                 if i1 != i2 {
                     g[i2 * d + i1] += q * q;
@@ -798,8 +795,8 @@ pub fn identity_fold(
             }
         }
         let target = ids[row] as usize;
-        for j in 0..ctx {
-            let i = j * v + ctxs[j] as usize;
+        for (j, &c) in ctxs.iter().enumerate().take(ctx) {
+            let i = j * v + c as usize;
             b[i * v + target] += q * q;
         }
     }
@@ -827,7 +824,7 @@ pub fn train_model(corpus: &[u8], cfg: Config) -> Result<FoldLm, JsValue> {
 
     // ── stage 1: curation — vocabulary, ids, and the train/val split ──────────────────
     let t0 = now_ms();
-    let mut vocab: Vec<u8> = corpus.iter().copied().collect();
+    let mut vocab: Vec<u8> = corpus.to_vec();
     vocab.sort_unstable();
     vocab.dedup();
     let v = vocab.len();
@@ -835,16 +832,16 @@ pub fn train_model(corpus: &[u8], cfg: Config) -> Result<FoldLm, JsValue> {
     for (i, &b) in vocab.iter().enumerate() {
         id_of[b as usize] = i as i16;
     }
-    let ids: Vec<u16> = corpus
-        .iter()
-        .map(|&b| id_of[b as usize] as u16)
-        .collect();
+    let ids: Vec<u16> = corpus.iter().map(|&b| id_of[b as usize] as u16).collect();
     let split = ((1.0 - VAL_FRACTION) * corpus.len() as f64) as usize;
 
     // ── stage 2a: the lift — the solved spectral coupling (or the reservoir baseline) ──
     let (embed, _cone_modes) = match cfg.lift {
         Lift::Identity => (Vec::new(), Vec::new()),
-        Lift::Random => (random_projection(v, cfg.modes, cfg.seed), vec![0.0; cfg.modes]),
+        Lift::Random => (
+            random_projection(v, cfg.modes, cfg.seed),
+            vec![0.0; cfg.modes],
+        ),
         Lift::Spectral | Lift::UniformQuant => {
             let c = transition_coupling(&ids[..split], v);
             let scale = c.iter().copied().fold(0.0_f64, f64::max).max(1.0);
@@ -1003,12 +1000,21 @@ pub fn train_model(corpus: &[u8], cfg: Config) -> Result<FoldLm, JsValue> {
 impl FoldLm {
     /// The fitted codebook and its quantised levels (diagnostic).
     pub fn codebook_diag(&self) -> (Vec<f64>, Vec<i64>, Vec<f64>, Vec<f64>) {
-        (self.codebook.clone(), self.codebook_q.clone(), self.feat_min.clone(), self.feat_max.clone())
+        (
+            self.codebook.clone(),
+            self.codebook_q.clone(),
+            self.feat_min.clone(),
+            self.feat_max.clone(),
+        )
     }
 
     /// The first held-out rows with their target and the model's top predictions (diagnostic).
     pub fn eval_diag(&self, n: usize) -> Vec<String> {
-        let ids: Vec<u16> = self.corpus.iter().map(|&b| self.id_of[b as usize] as u16).collect();
+        let ids: Vec<u16> = self
+            .corpus
+            .iter()
+            .map(|&b| self.id_of[b as usize] as u16)
+            .collect();
         let mut out = Vec::new();
         for row in self.split..(self.split + n).min(ids.len()) {
             let p = self.predict(&ids, row);
@@ -1018,13 +1024,7 @@ impl FoldLm {
             let top: Vec<String> = idx
                 .iter()
                 .take(3)
-                .map(|&i| {
-                    format!(
-                        "'{}':{:.4}",
-                        self.vocab[i] as char,
-                        p[i]
-                    )
-                })
+                .map(|&i| format!("'{}':{:.4}", self.vocab[i] as char, p[i]))
                 .collect();
             out.push(format!(
                 "row={} target='{}' p_target={:.6} top=[{}]",
@@ -1039,7 +1039,11 @@ impl FoldLm {
 
     /// The fraction of held-out rows whose true class had to be floored (diagnostic).
     pub fn clipped_fraction(&self) -> f64 {
-        let ids: Vec<u16> = self.corpus.iter().map(|&b| self.id_of[b as usize] as u16).collect();
+        let ids: Vec<u16> = self
+            .corpus
+            .iter()
+            .map(|&b| self.id_of[b as usize] as u16)
+            .collect();
         let mut clipped = 0_u64;
         let mut n = 0_u64;
         for row in self.split..ids.len() {
@@ -1050,12 +1054,20 @@ impl FoldLm {
             }
             n += 1;
         }
-        if n == 0 { 0.0 } else { clipped as f64 / n as f64 }
+        if n == 0 {
+            0.0
+        } else {
+            clipped as f64 / n as f64
+        }
     }
 
     /// The worst held-out rows by loss (diagnostic).
     pub fn eval_worst(&self, n: usize) -> Vec<String> {
-        let ids: Vec<u16> = self.corpus.iter().map(|&b| self.id_of[b as usize] as u16).collect();
+        let ids: Vec<u16> = self
+            .corpus
+            .iter()
+            .map(|&b| self.id_of[b as usize] as u16)
+            .collect();
         let mut losses: Vec<(f64, usize, usize, f64)> = Vec::new();
         for row in self.split..ids.len() {
             let p = self.predict(&ids, row);
@@ -1069,10 +1081,7 @@ impl FoldLm {
             .map(|(l, row, target, pt)| {
                 format!(
                     "row={} target='{}' p={:.3e} nll={:.2}",
-                    row,
-                    self.vocab[*target] as char,
-                    pt,
-                    l
+                    row, self.vocab[*target] as char, pt, l
                 )
             })
             .collect()
@@ -1136,10 +1145,7 @@ impl FoldLm {
             let mut yq = Vec::with_capacity(batch * v);
             for r in 0..batch {
                 let row = self.cfg.ctx + (start + r) % rows.max(1);
-                xq.extend_from_slice(&self.row_codes(
-                    &ids,
-                    row.min(ids.len().saturating_sub(1)),
-                ));
+                xq.extend_from_slice(&self.row_codes(&ids, row.min(ids.len().saturating_sub(1))));
                 let target = ids[row.min(ids.len().saturating_sub(1))] as usize;
                 for c in 0..v {
                     yq.push(if c == target {

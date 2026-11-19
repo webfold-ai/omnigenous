@@ -86,7 +86,10 @@ fn retraction_is_exact() {
     let mut full = train_model(&bytes, cfg).expect("train");
     let mut control = train_model(&bytes, cfg).expect("train");
     assert!(full.unlearn_native(1).0, "the retraction applies");
-    assert!(control.unlearn_native(1).0, "the control retraction applies");
+    assert!(
+        control.unlearn_native(1).0,
+        "the control retraction applies"
+    );
 
     // The same weights, to the last bit the solver produces.
     let full_val = full.val_nats();
