@@ -1,0 +1,17 @@
+{
+  "name": "webtrainer-wasm",
+  "type": "module",
+  "description": "The webtrainer-core closed-form training pipeline, running in the browser: fold a corpus, merge shards, solve the ridge head, unlearn a shard exactly, and decode - all locally, in WASM.",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "files": [
+    "webtrainer_wasm_bg.wasm",
+    "webtrainer_wasm.js",
+    "webtrainer_wasm.d.ts"
+  ],
+  "main": "webtrainer_wasm.js",
+  "types": "webtrainer_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
