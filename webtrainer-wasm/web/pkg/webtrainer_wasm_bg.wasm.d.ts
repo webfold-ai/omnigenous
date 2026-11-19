@@ -13,9 +13,11 @@ export const foldlm_generate: (a: number, b: number, c: number, d: number, e: nu
 export const foldlm_is_retracted: (a: number, b: number) => number;
 export const foldlm_lift_kind: (a: number) => number;
 export const foldlm_metrics: (a: number) => any;
+export const foldlm_retraction_exactness: (a: number, b: number) => any;
 export const foldlm_rows_folded: (a: number) => bigint;
 export const foldlm_sgd_baseline: (a: number, b: number, c: number, d: number) => any;
 export const foldlm_train: (a: number, b: number, c: any) => [number, number, number];
+export const foldlm_unigram_nats: (a: number) => number;
 export const foldlm_unlearn: (a: number, b: number) => any;
 export const foldlm_val_nats: (a: number) => number;
 export const __wbindgen_exn_store: (a: number) => void;
