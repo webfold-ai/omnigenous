@@ -95,6 +95,18 @@ pub struct FoldDecider {
     pub search_threshold: f64,
     /// Time spent fitting the closed-form decider in milliseconds.
     pub load_ms: f64,
+    /// The exact-integer Gram accumulator `G = XᵀX` (unnormalised), kept so a revoked
+    /// request can be **subtracted** in `O(D²)` instead of refitting.
+    pub gram_i64: Vec<i64>,
+    /// The exact-integer cross-moment `XᵀY` (unnormalised), two columns per feature.
+    pub xty_i64: Vec<i64>,
+    /// The number of rows the Gram and the cross-moment were accumulated over.
+    pub rows: usize,
+    /// The class-conditional byte models the lift reads (`unfold` can revoke from them).
+    clm_small: CountLM,
+    clm_large: CountLM,
+    /// The ridge regularisation the readout was solved with.
+    pub lambda: f64,
 }
 
 #[inline]
@@ -264,6 +276,13 @@ impl FoldDecider {
         let g_i64 = gram_fold_i8(g_zero, &x_i8, rows, D_TOTAL)
             .map_err(|e| format!("apeiron::gram_fold_i8 failed: {e:?}"))?;
 
+        // The flat cross-moment, kept so a revocation can subtract from it.
+        let mut xty_flat = vec![0_i64; D_TOTAL * 2];
+        for j in 0..D_TOTAL {
+            xty_flat[j * 2] = xty[j][0];
+            xty_flat[j * 2 + 1] = xty[j][1];
+        }
+
         // 3. Spectral cone diagnostic (`REG-3`) via apeiron's `top_eigh`.
         let scale_norm = (rows as f64) * (127.0 * 127.0);
         let g_q32_unreg: Vec<i64> = g_i64
@@ -328,7 +347,120 @@ impl FoldDecider {
             large_threshold: 0.5,
             search_threshold: 0.5,
             load_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            gram_i64: g_i64,
+            xty_i64: xty_flat,
+            rows,
+            clm_small,
+            clm_large,
+            lambda,
         })
+    }
+
+    /// **Revoke one request** from the fitted decider: the exact-integer Gram and the
+    /// cross-moment have that request's contribution **subtracted** (an `O(D²)` integer
+    /// subtraction, not a refit), the class-conditional byte models are `unfold`ed (the
+    /// count model is a monoid), and the readout is re-solved.
+    ///
+    /// This is the same primitive as the deletion mask on a model's weights, at the
+    /// scale of the decider: the revoked request leaves the state by subtraction, and the
+    /// exactness of the subtraction is checkable (the Gram after the subtraction must
+    /// equal the Gram of the remaining rows, bit for bit).
+    ///
+    /// # Errors
+    ///
+    /// Refuses when the decider has no rows left, or when the re-solve fails.
+    pub fn unlearn_one(&mut self, ex: &DeciderExample) -> Result<(), String> {
+        if self.rows == 0 {
+            return Err("FoldDecider::unlearn_one: nothing to revoke from".into());
+        }
+        // The lift must be the one the model was fitted with: compute it BEFORE the byte
+        // models are unfolded.
+        let phi = lift_i8(&ex.text, &self.small_reader, &self.large_reader);
+        for i in 0..D_TOTAL {
+            for j in 0..D_TOTAL {
+                let idx = i * D_TOTAL + j;
+                self.gram_i64[idx] -= i64::from(phi[i]) * i64::from(phi[j]);
+            }
+        }
+        let y_tier: i64 = if ex.is_large { 127 } else { -127 };
+        let y_search: i64 = if ex.needs_search { 127 } else { -127 };
+        for j in 0..D_TOTAL {
+            let xj = i64::from(phi[j]);
+            self.xty_i64[j * 2] -= xj * y_tier;
+            self.xty_i64[j * 2 + 1] -= xj * y_search;
+        }
+        self.rows -= 1;
+        // The byte models are monoids: fold the revoked text and unfold it.
+        let mut tmp_small = CountLM::new(4);
+        let mut tmp_large = CountLM::new(4);
+        if ex.is_large {
+            tmp_large.fold(ex.text.as_bytes());
+            self.clm_large.unfold(&tmp_large);
+        } else {
+            tmp_small.fold(ex.text.as_bytes());
+            self.clm_small.unfold(&tmp_small);
+        }
+        self.small_reader = self.clm_small.reader();
+        self.large_reader = self.clm_large.reader();
+        self.resolve()
+    }
+
+    /// Re-solve the readout from the stored Gram and cross-moment.
+    ///
+    /// The arithmetic is the same as the tail of [`FoldDecider::fit`] (normalise, cone
+    /// diagnostic, regularise, solve), so a revocation and a fit agree on the numbers.
+    fn resolve(&mut self) -> Result<(), String> {
+        let rows = self.rows.max(1);
+        let scale_norm = (rows as f64) * (127.0 * 127.0);
+        let g_q32_unreg: Vec<i64> = self
+            .gram_i64
+            .iter()
+            .map(|&v| ((v as f64 / scale_norm) * Q32_ONE).round() as i64)
+            .collect();
+        self.cone_fraction_r8 = match top_eigh(&g_q32_unreg, D_TOTAL, 8) {
+            Ok(eig) => {
+                let top_sq: f64 = eig
+                    .evals
+                    .iter()
+                    .map(|&v| {
+                        let vf = (v as f64) / Q32_ONE;
+                        vf * vf
+                    })
+                    .sum();
+                let frob_sq: f64 = g_q32_unreg
+                    .iter()
+                    .map(|&v| {
+                        let vf = (v as f64) / Q32_ONE;
+                        vf * vf
+                    })
+                    .sum();
+                if frob_sq > 0.0 {
+                    (top_sq / frob_sq).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            }
+            Err(_) => 0.0,
+        };
+        let mut a_q32 = g_q32_unreg;
+        let lam_q32 = (self.lambda.max(1e-4) * Q32_ONE).round() as i64;
+        for i in 0..D_TOTAL {
+            a_q32[i * D_TOTAL + i] = a_q32[i * D_TOTAL + i].saturating_add(lam_q32);
+        }
+        let mut b_q32 = vec![0_i64; D_TOTAL * 2];
+        for j in 0..D_TOTAL {
+            b_q32[j * 2] = (((self.xty_i64[j * 2] as f64) / scale_norm) * Q32_ONE).round() as i64;
+            b_q32[j * 2 + 1] =
+                (((self.xty_i64[j * 2 + 1] as f64) / scale_norm) * Q32_ONE).round() as i64;
+        }
+        let solved = chol_solve(&a_q32, &b_q32, D_TOTAL, 2)
+            .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
+        for j in 0..D_TOTAL {
+            self.w_tier[j] = (solved.x[j * 2] as f64) / Q32_ONE;
+            self.w_search[j] = (solved.x[j * 2 + 1] as f64) / Q32_ONE;
+        }
+        self.chol_residual_max = solved.residual_max;
+        Ok(())
     }
 
     /// Non-causal readout on a single request text.
