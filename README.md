@@ -1,8 +1,6 @@
 # peregrine-ng
 
-peregrine-ng is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serve`). It is the
-inference/serving engine extracted from bedrock. It is not published (`publish = false`).
-
+peregrine-ng is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serve`). 
 ## What is here
 
 - `src/serve`: generation and an OpenAI-compatible HTTP server. `src/serve/server.rs` serves
