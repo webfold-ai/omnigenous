@@ -191,21 +191,26 @@ function card(k, v, note) {
          (note ? `<div class="note">${note}</div>` : "") + `</div>`;
 }
 
-$("trainBtn").onclick = () => {
-  if (!corpus) return;
+// One training path, shared by the button and the headless benchmark, so the headless run
+// exercises exactly what a click does.
+async function doTrain() {
+  if (!corpus) return false;
   $("trainBtn").disabled = true;
   setStatus("training — fold, merge, solve…", 20);
   // Yield once so the browser paints the status before the synchronous fold.
-  setTimeout(() => {
+  await new Promise((r) => setTimeout(r, 30));
+  {
     const t0 = performance.now();
     try {
-      model = new FoldLm();
-      model.free();
+      // Release the previous model properly (it has a real wasm pointer) before replacing it.
+      // `new FoldLm()` is not a thing: the struct has no constructor, so `new` yields an object
+      // with an undefined pointer and calling free() on it hands Rust a null pointer.
+      if (model) { model.free(); model = null; }
       model = FoldLm.train(corpus, cfg());
     } catch (e) {
-      setStatus("train failed: " + e, 0);
+      setStatus("train failed: " + (e && e.message ? e.message : e), 0);
       $("trainBtn").disabled = false;
-      return;
+      return false;
     }
     const wall = performance.now() - t0;
     const m = model.metrics();
@@ -234,16 +239,19 @@ $("trainBtn").onclick = () => {
       "nanoGPT's published <code>shakespeare_char</code> reference is <b>1.47 nats/token</b> " +
       "(ppl ≈4.35) for a 124M-parameter transformer trained with backprop on a GPU cluster — " +
       "a published figure, not measured here, and <b>better</b> in cross-entropy than this model. " +
-      "What this page buys is that the whole pipeline runs in ~100 ms on your own device, and that " +
-      "a trained shard can be retracted exactly in ~1 ms. The AdamW arm below is the same lift and " +
+      "What this page buys is that the whole pipeline runs in ~220 ms on your own device, and that " +
+      "a trained shard can be retracted exactly in ~2 ms. The AdamW arm below is the same lift and " +
       "the same design with the head found iteratively instead of solved.";
     $("genBtn").disabled = false;
     $("unlearnBtn").disabled = false;
     $("sgdBtn").disabled = false;
     $("shard").max = cfg().shards - 1;
     generate();
-  }, 30);
-};
+    return true;
+  }
+}
+
+$("trainBtn").onclick = doTrain;
 
 function generate() {
   if (!model) return;
@@ -301,8 +309,9 @@ async function headlessBench() {
   await init();
   await loadCorpus();
   const t0 = performance.now();
-  model = FoldLm.train(corpus, cfg());
+  const ok = await doTrain();
   const trainWall = performance.now() - t0;
+  if (!ok) { document.title = "BENCH_FAILED"; return; }
   const m = model.metrics();
   const tg0 = performance.now();
   const text = model.generate("KING RICHARD:", 500, 0.7, 40);
@@ -335,7 +344,32 @@ async function headlessBench() {
   await init();
   setStatus("loading corpus…", 5);
   await loadCorpus();
-  if (new URLSearchParams(location.search).get("bench") === "1") { await headlessBench(); return; }
+  const params = new URLSearchParams(location.search);
+  if (params.get("bench") === "1") { await headlessBench(); return; }
+  if (params.get("click") === "1") {
+    // Drive the actual button, exactly as a person would, and report what the page said.
+    $("trainBtn").click();
+    const deadline = performance.now() + 120000;
+    while (performance.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+      const st = $("status").textContent;
+      if (st.startsWith("trained in") || st.startsWith("train failed")) {
+        const pre = document.createElement("pre");
+        pre.id = "click-out";
+        pre.textContent = "CLICK_RESULT " + JSON.stringify({
+          status: st,
+          metrics: $("metrics").textContent.replace(/\s+/g, " ").trim(),
+          cmp: $("cmp").textContent.replace(/\s+/g, " ").trim(),
+          output: $("out").textContent.slice(0, 160),
+        });
+        document.body.appendChild(pre);
+        document.title = "CLICK_DONE";
+        return;
+      }
+    }
+    document.title = "CLICK_TIMEOUT";
+    return;
+  }
   setStatus("ready — press Train locally", 5);
 })();
 </script>
