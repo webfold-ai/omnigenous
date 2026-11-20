@@ -5,7 +5,7 @@
 //! cargo run --release --example decider_serve -- serve <train.tsv> 127.0.0.1:38110
 //! ```
 
-use peregrine_ng::serve::decider::{ serve_decider, DeciderExample, FoldDecider, ReservoirBaseline };
+use peregrine_ng::serve::decider::{serve_decider, DeciderExample, FoldDecider, ReservoirBaseline};
 use std::sync::Arc;
 use std::time::Instant;
 
