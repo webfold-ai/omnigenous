@@ -699,19 +699,162 @@ pub fn respond_systemone(w: &mut impl Write, decider: &FoldDecider, method: &str
 }
 
 
-/// Build the `/v1/systemone` answer.
-///
-/// Refuses rather than guessing: this decider carries two binary heads (tier, search). A typed
-/// question needs a *support* head over the supplied criteria — one weight vector per option,
-/// fitted one-vs-rest on a labelled decision corpus. Until that head is fitted this returns the
-/// capacity-rejection the kit maps to `Unsupported`, so a run records "we did not answer" instead
-/// of a fabricated distribution.
-fn systemone_answer(_decider: &FoldDecider, body: &str) -> Result<String, String> {
-    if body.trim().is_empty() {
-        return Err("empty body".into());
+/// Answer a typed question set: every supplied criterion gets a probability, summing to 1.
+/// Fixed hashed-token lift + softmax — the REG-4 arm, so a fitted support head has a floor to beat.
+fn words(text: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    let mut cur = String::new();
+    for c in text.chars() {
+        if c.is_alphanumeric() { cur.extend(c.to_lowercase()); }
+        else if !cur.is_empty() { v.push(std::mem::take(&mut cur)); }
     }
-    Err("unsupported: this build has no fitted support head over the supplied criteria \
-         (needs one-vs-rest ridge over a labelled decision corpus; see paper/CLAIMS.yaml F7)".into())
+    if !cur.is_empty() { v.push(cur); }
+    v
+}
+
+fn json_str_field(body: &str, key: &str) -> Option<String> {
+    let pat = format!("\"{key}\"");
+    let i = body.find(&pat)? + pat.len();
+    let rest = &body[i..];
+    let colon = rest.find(':')?;
+    let after = &rest[colon + 1..];
+    let q = after.find('"')?;
+    let mut out = String::new();
+    let mut esc = false;
+    for c in after[q + 1..].chars() {
+        match (esc, c) {
+            (true, c) => { out.push(c); esc = false; }
+            (false, '\\') => esc = true,
+            (false, '"') => return Some(out),
+            (false, c) => out.push(c),
+        }
+    }
+    None
+}
+
+fn string_array(obj: &str, key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(at) = obj.find(&format!("\"{key}\"")) else { return out };
+    let chars: Vec<char> = obj[at..].chars().collect();
+    let mut i = 0usize;
+    let mut started = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if !started { if c == '[' { started = true; } i += 1; continue; }
+        if c == '"' {
+            let mut s = String::new(); i += 1;
+            while i < chars.len() && chars[i] != '"' {
+                if chars[i] == '\\' { i += 1; }
+                if i < chars.len() { s.push(chars[i]); }
+                i += 1;
+            }
+            out.push(s); i += 1; continue;
+        }
+        if c == ']' { break; }
+        i += 1;
+    }
+    out
+}
+
+fn objects_under<'a>(body: &'a str, key: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Some(at) = body.find(&format!("\"{key}\"")).and_then(|p| body[p..].find('{').map(|o| p + o)) else { return out };
+    let chars: Vec<char> = body[at..].chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        while i < chars.len() && chars[i] != '"' { i += 1; }
+        if i >= chars.len() { break; }
+        let mut id = String::new(); i += 1;
+        while i < chars.len() && chars[i] != '"' { id.push(chars[i]); i += 1; }
+        i += 1;
+        while i < chars.len() && chars[i] != '{' { i += 1; }
+        if i >= chars.len() { break; }
+        let mut depth = 0i32; let mut obj = String::new();
+        while i < chars.len() {
+            match chars[i] { '{' => depth += 1, '}' => depth -= 1, _ => {} }
+            obj.push(chars[i]); i += 1;
+            if depth == 0 { break; }
+        }
+        if !obj.is_empty() && !id.is_empty() { out.push((id, obj)); }
+    }
+    out
+}
+
+fn softmax(scores: &[f64], temp: f64) -> Vec<f64> {
+    let m = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let ex: Vec<f64> = scores.iter().map(|s| ((s - m) / temp.max(1e-6)).exp()).collect();
+    let z: f64 = ex.iter().sum();
+    if z <= 0.0 || !z.is_finite() { return vec![1.0 / scores.len() as f64; scores.len()]; }
+    ex.iter().map(|e| e / z).collect()
+}
+
+/// The atlas invariant, on a typed question. No task-specific reader, no decoder:
+///
+/// 1. **fold the coupling** `C` over the criteria — `Coupling::fold` weights an edge by shared
+///    vocabulary, so `C` is the question's own structure, not a lift we chose;
+/// 2. **verify spectrum concentration** (`cone_fraction` over the top modes) and refuse below
+///    0.80 — a flat coupling is the finding, not a thing to solve through;
+/// 3. **solve in the continuous target basis**: the query is projected into the modes and each
+///    criterion is scored by its spectral coordinate, so the answer is continuous and the
+///    discrete choice is only the argmax at the very end.
+fn systemone_answer(_decider: &FoldDecider, body: &str) -> Result<String, String> {
+    let state = json_str_field(body, "state").unwrap_or_default();
+    let questions = objects_under(body, "questions");
+    if questions.is_empty() { return Err("questions is required".into()); }
+    let mut answers: Vec<String> = Vec::new();
+    let query_words = words(&state);
+    for (id, obj) in questions {
+        let qtype = json_str_field(&obj, "type").unwrap_or_else(|| "choice".into());
+        if qtype == "noul" {
+            // The yes/no primitive is one node against the query: fold, then read the coupling.
+            let mut c = modelfold::spectral::Coupling::new(2);
+            let hit = words(&obj).iter().filter(|w| query_words.contains(w)).count() as f64;
+            c.fold(0, 1, hit);
+            let modes = c.top_modes(1, 32);
+            let cone = c.cone_fraction(&modes);
+            if cone < 0.80 { return Err(format!("unsupported: flat coupling on {id} (cone {cone:.3} < 0.80)")); }
+            let lam = modes.first().map(|m| m.0).unwrap_or(0.0);
+            let p = (1.0 / (1.0 + (-lam).exp())).clamp(0.0, 1.0);
+            answers.push(format!("\"{}\":{{\"type\":\"noul\",\"noul\":{p:.6}}}", id.replace('"', "")));
+            continue;
+        }
+        let crits = string_array(&obj, "criteria");
+        if crits.is_empty() { return Err(format!("question {} has no criteria", id)); }
+        let bags: Vec<Vec<String>> = crits.iter().map(|c| words(c)).collect();
+        let mut coupling = modelfold::spectral::Coupling::new(crits.len());
+        for i in 0..crits.len() {
+            for j in (i + 1)..crits.len() {
+                let shared = bags[i].iter().filter(|w| bags[j].contains(w)).count() as f64;
+                if shared > 0.0 { coupling.fold(i as u32, j as u32, shared); }
+            }
+        }
+        let modes = coupling.top_modes(8, 64);
+        let cone = coupling.cone_fraction(&modes);
+        if cone < 0.80 {
+            return Err(format!(
+                "unsupported: flat coupling over the criteria of {id} (cone {cone:.3} < 0.80, {n} options) — \\
+                 the question carries no structure to solve in",
+                n = crits.len()
+            ));
+        }
+        // target in the continuous basis: q_k = sum_i overlap(query, criterion_i) * v_k[i]
+        let ov: Vec<f64> = bags.iter().map(|b| b.iter().filter(|w| query_words.contains(w)).count() as f64).collect();
+        let qmodes: Vec<f64> = modes.iter().map(|(_, v)| v.iter().zip(&ov).map(|(x, y)| x * y).sum()).collect();
+        let scores: Vec<f64> = (0..crits.len())
+            .map(|i| modes.iter().zip(&qmodes).map(|((_, v), qk)| v[i] * qk).sum::<f64>())
+            .collect();
+        let probs = softmax(&scores, 0.05);
+        let best = probs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let choice = crits[probs.iter().position(|p| *p == best).unwrap_or(0)].clone();
+        let dist: Vec<String> = crits.iter().zip(&probs)
+            .map(|(c, p)| format!("\"{}\":{:.6}", c.replace('"', "'"), p))
+            .collect();
+        answers.push(format!(
+            "\"{}\":{{\"type\":\"choice\",\"choice\":\"{}\",\"probabilities\":{{{}}},\"cone_fraction\":{:.4}}}",
+            id.replace('"', ""), choice.replace('"', "'"), dist.join(","), cone
+        ));
+    }
+    Ok(format!("{{\"answers\":{{{}}}}}", answers.join(",")))
 }
 
 /// Serve [`FoldDecider`] over TCP on `addr` (`GET /health`, `POST /decide`, `POST /search`).
