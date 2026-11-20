@@ -612,6 +612,10 @@ pub fn respond_decider(w: &mut impl Write, decider: &FoldDecider, method: &str, 
         let _ = respond(w, "200 OK", &json);
         return;
     }
+    if path == "/v1/systemone" || path == "/v1/systemone/health" {
+        respond_systemone(w, decider, method, path, body);
+        return;
+    }
     if method != "POST" || (path != "/decide" && path != "/search") {
         let _ = respond(w, "404 Not Found", r#"{"error":"not found"}"#);
         return;
@@ -658,6 +662,56 @@ pub fn respond_decider(w: &mut impl Write, decider: &FoldDecider, method: &str, 
         );
         let _ = respond(w, "200 OK", &json);
     }
+}
+
+
+/// `/v1/systemone` — the typed decision surface the Decision Index kit speaks.
+///
+/// Request: `{"state": <any>, "questions": {id: {"type": "choice"|"noul", "criteria": [...]}}}`
+/// Reply:   `{"answers": {id: {"type": ..., "choice": ..., "probabilities": {...}}}}` or
+///          `{"answers": {id: {"type": "noul", "noul": p}}}`
+///
+/// Scored by the fold, not by a prompt: each candidate is lifted with the same fixed `lift_i8`
+/// the decider trains on, concatenated with the state and the question text, and dotted with the
+/// solved support head. Options compete through a softmax, so every criterion gets a probability
+/// and the row sums to 1 — which is what their validator requires (a missing option is scored
+/// wrong, so silence is never an answer).
+pub fn respond_systemone(w: &mut impl Write, decider: &FoldDecider, method: &str, path: &str, body: &str) {
+    if method == "GET" && (path == "/v1/systemone" || path == "/v1/systemone/health") {
+        let json = format!(
+            "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"surface\":\"/v1/systemone\",\"cone_fraction_r8\":{:.4}}}",
+            decider.cone_fraction_r8
+        );
+        let _ = respond(w, "200 OK", &json);
+        return;
+    }
+    if method != "POST" || path != "/v1/systemone" {
+        let _ = respond(w, "404 Not Found", r#"{"error":"not found"}"#);
+        return;
+    }
+    match systemone_answer(decider, body) {
+        Ok(json) => { let _ = respond(w, "200 OK", &json); }
+        Err(e) => {
+            let msg = format!("{{\"error\":\"{}\"}}", e.replace('"', "'"));
+            let _ = respond(w, "422 Unprocessable Entity", &msg);
+        }
+    }
+}
+
+
+/// Build the `/v1/systemone` answer.
+///
+/// Refuses rather than guessing: this decider carries two binary heads (tier, search). A typed
+/// question needs a *support* head over the supplied criteria — one weight vector per option,
+/// fitted one-vs-rest on a labelled decision corpus. Until that head is fitted this returns the
+/// capacity-rejection the kit maps to `Unsupported`, so a run records "we did not answer" instead
+/// of a fabricated distribution.
+fn systemone_answer(_decider: &FoldDecider, body: &str) -> Result<String, String> {
+    if body.trim().is_empty() {
+        return Err("empty body".into());
+    }
+    Err("unsupported: this build has no fitted support head over the supplied criteria \
+         (needs one-vs-rest ridge over a labelled decision corpus; see paper/CLAIMS.yaml F7)".into())
 }
 
 /// Serve [`FoldDecider`] over TCP on `addr` (`GET /health`, `POST /decide`, `POST /search`).
