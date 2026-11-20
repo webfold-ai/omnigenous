@@ -29,7 +29,7 @@
 //!    * `POST /search` (`{"query":"..."}`) → `{"search":true|false,"reason":"...","p_search":...,"latency_ms":...}`
 
 use crate::countlm::{CountLM, Reader};
-use crate::serve::server::{esc, jstr, read_request, respond};
+use crate::serve::server::{esc, field, jstr, read_request, respond};
 use apeiron::learn::gram::gram_fold_i8;
 use apeiron::learn::solve::chol::chol_solve;
 use apeiron::learn::solve::eig::top_eigh;
@@ -119,6 +119,48 @@ fn fnv1a64(bytes: &[u8], seed: u64) -> u64 {
     h
 }
 
+impl FoldDecider {
+    /// Lift one text with **this decider's own** class-conditional readers — the same `φ` the Gram
+    /// was accumulated over, so a read from it lands inside the trained basis.
+    pub fn lift(&self, text: &str) -> [i8; D_TOTAL] {
+        lift_i8(text, &self.small_reader, &self.large_reader)
+    }
+
+    /// The fitted heads as unit directions: `[tier, search]`.
+    ///
+    /// They are the columns of the solved readout — the only *labelled* thing in the basis — and a
+    /// typed option is scored partly by how far it lies along them. That is what makes
+    /// `{"criteria": ["needs the large model tier", "small tier lookup"]}` reproduce `/decide`
+    /// instead of re-learning the tier axis from the words in the criterion.
+    pub fn head_dirs(&self) -> [[f64; D_TOTAL]; 2] {
+        let mut out = [[0.0_f64; D_TOTAL]; 2];
+        for (h, w) in [&self.w_tier, &self.w_search].iter().enumerate() {
+            let n = w.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if n > 0.0 {
+                for j in 0..D_TOTAL {
+                    out[h][j] = w[j] / n;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Softmax over the anchored reads. Temperature 1 is not a choice: `anchor_read` returns
+/// `φ̂qᵀ(Ḡ+λI)⁻¹φ̂ĉ`, a similarity between two unit vectors, so λ is already inside the score.
+fn softmax(scores: &[f64], temp: f64) -> Vec<f64> {
+    let m = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let ex: Vec<f64> = scores
+        .iter()
+        .map(|s| ((s - m) / temp.max(1e-9)).exp())
+        .collect();
+    let z: f64 = ex.iter().sum();
+    if !(z > 0.0 && z.is_finite()) {
+        return vec![1.0 / scores.len().max(1) as f64; scores.len()];
+    }
+    ex.iter().map(|e| e / z).collect()
+}
+
 /// Non-causal feature lift `φ(text) -> [i8; D_TOTAL]`.
 pub fn lift_i8(text: &str, small_reader: &Reader, large_reader: &Reader) -> [i8; D_TOTAL] {
     let bytes = text.as_bytes();
@@ -154,12 +196,7 @@ pub fn lift_i8(text: &str, small_reader: &Reader, large_reader: &Reader) -> [i8;
         hash_acc[idx] += 0.35 * sgn;
     }
 
-    let norm = hash_acc
-        .iter()
-        .map(|v| v * v)
-        .sum::<f64>()
-        .sqrt()
-        .max(1.0);
+    let norm = hash_acc.iter().map(|v| v * v).sum::<f64>().sqrt().max(1.0);
 
     let mut out = [0_i8; D_TOTAL];
     for i in 0..D_HASH {
@@ -171,7 +208,12 @@ pub fn lift_i8(text: &str, small_reader: &Reader, large_reader: &Reader) -> [i8;
     let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
     let code_syms = bytes
         .iter()
-        .filter(|&&b| matches!(b, b'{' | b'}' | b'[' | b']' | b'(' | b')' | b'=' | b';' | b':' | b'_'))
+        .filter(|&&b| {
+            matches!(
+                b,
+                b'{' | b'}' | b'[' | b']' | b'(' | b')' | b'=' | b';' | b':' | b'_'
+            )
+        })
         .count();
     let digits_math = bytes
         .iter()
@@ -214,7 +256,11 @@ pub fn lift_i8(text: &str, small_reader: &Reader, large_reader: &Reader) -> [i8;
     };
     let math_feat = ((digits_math as f64) / (len as f64) * 6.0).clamp(0.0, 1.0) - 0.3;
     let fact_feat = if is_fact_q { -1.0 } else { 0.6 };
-    let search_feat = if has_recency && !has_code_kw { 0.9 } else { -0.7 };
+    let search_feat = if has_recency && !has_code_kw {
+        0.9
+    } else {
+        -0.7
+    };
 
     let structs = [
         0.8,         // bias coordinate
@@ -573,8 +619,8 @@ impl ReservoirBaseline {
             .iter()
             .map(|&v| (((v as f64) / scale_norm) * Q32_ONE).round() as i64)
             .collect();
-        let solved = chol_solve(&a_q32, &b_q32, D_TOTAL, 1)
-            .map_err(|e| format!("RFF chol_solve: {e:?}"))?;
+        let solved =
+            chol_solve(&a_q32, &b_q32, D_TOTAL, 1).map_err(|e| format!("RFF chol_solve: {e:?}"))?;
         let w_out = solved.x.iter().map(|&v| (v as f64) / Q32_ONE).collect();
         Ok(Self {
             w_rff,
@@ -603,7 +649,13 @@ impl ReservoirBaseline {
 }
 
 /// Handle one HTTP request on the decider surface (`/health`, `/decide`, `/search`).
-pub fn respond_decider(w: &mut impl Write, decider: &FoldDecider, method: &str, path: &str, body: &str) {
+pub fn respond_decider(
+    w: &mut impl Write,
+    decider: &FoldDecider,
+    method: &str,
+    path: &str,
+    body: &str,
+) {
     if method == "GET" && path == "/health" {
         let json = format!(
             "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\",\"load_ms\":{:.2},\"cone_fraction_r8\":{:.4}}}",
@@ -625,7 +677,11 @@ pub fn respond_decider(w: &mut impl Write, decider: &FoldDecider, method: &str, 
         return;
     };
     if !matches!(req, SyntaxTerm::Bu(_)) {
-        let _ = respond(w, "400 Bad Request", r#"{"error":"body must be a JSON object"}"#);
+        let _ = respond(
+            w,
+            "400 Bad Request",
+            r#"{"error":"body must be a JSON object"}"#,
+        );
         return;
     }
     let key = if path == "/decide" { "text" } else { "query" };
@@ -664,7 +720,6 @@ pub fn respond_decider(w: &mut impl Write, decider: &FoldDecider, method: &str, 
     }
 }
 
-
 /// `/v1/systemone` — the typed decision surface the Decision Index kit speaks.
 ///
 /// Request: `{"state": <any>, "questions": {id: {"type": "choice"|"noul", "criteria": [...]}}}`
@@ -676,7 +731,13 @@ pub fn respond_decider(w: &mut impl Write, decider: &FoldDecider, method: &str, 
 /// solved support head. Options compete through a softmax, so every criterion gets a probability
 /// and the row sums to 1 — which is what their validator requires (a missing option is scored
 /// wrong, so silence is never an answer).
-pub fn respond_systemone(w: &mut impl Write, decider: &FoldDecider, method: &str, path: &str, body: &str) {
+pub fn respond_systemone(
+    w: &mut impl Write,
+    decider: &FoldDecider,
+    method: &str,
+    path: &str,
+    body: &str,
+) {
     if method == "GET" && (path == "/v1/systemone" || path == "/v1/systemone/health") {
         let json = format!(
             "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"surface\":\"/v1/systemone\",\"cone_fraction_r8\":{:.4}}}",
@@ -690,7 +751,9 @@ pub fn respond_systemone(w: &mut impl Write, decider: &FoldDecider, method: &str
         return;
     }
     match systemone_answer(decider, body) {
-        Ok(json) => { let _ = respond(w, "200 OK", &json); }
+        Ok(json) => {
+            let _ = respond(w, "200 OK", &json);
+        }
         Err(e) => {
             let msg = format!("{{\"error\":\"{}\"}}", e.replace('"', "'"));
             let _ = respond(w, "422 Unprocessable Entity", &msg);
@@ -698,163 +761,287 @@ pub fn respond_systemone(w: &mut impl Write, decider: &FoldDecider, method: &str
     }
 }
 
-
-/// Answer a typed question set: every supplied criterion gets a probability, summing to 1.
-/// Fixed hashed-token lift + softmax — the REG-4 arm, so a fitted support head has a floor to beat.
-fn words(text: &str) -> Vec<String> {
-    let mut v = Vec::new();
-    let mut cur = String::new();
-    for c in text.chars() {
-        if c.is_alphanumeric() { cur.extend(c.to_lowercase()); }
-        else if !cur.is_empty() { v.push(std::mem::take(&mut cur)); }
+/// A JSON value as the text the lift reads. Strings verbatim; objects/arrays as `key=value` so a
+/// structured state still reaches the basis.
+fn flatten_json(t: &SyntaxTerm) -> String {
+    use wirefold::codec::syntax::Atom;
+    match t {
+        SyntaxTerm::B(Atom::Str(s)) => s.clone(),
+        SyntaxTerm::B(Atom::Num(n)) => n.clone(),
+        SyntaxTerm::B(Atom::Bool(b)) => b.to_string(),
+        SyntaxTerm::Bu(fields) => fields
+            .iter()
+            .map(|(k, v)| format!("{k}={}", flatten_json(v)))
+            .collect::<Vec<_>>()
+            .join(" "),
+        SyntaxTerm::Fourth(items) => items.iter().map(flatten_json).collect::<Vec<_>>().join(" "),
+        _ => String::new(),
     }
-    if !cur.is_empty() { v.push(cur); }
-    v
 }
 
-fn json_str_field(body: &str, key: &str) -> Option<String> {
-    let pat = format!("\"{key}\"");
-    let i = body.find(&pat)? + pat.len();
-    let rest = &body[i..];
-    let colon = rest.find(':')?;
-    let after = &rest[colon + 1..];
-    let q = after.find('"')?;
-    let mut out = String::new();
-    let mut esc = false;
-    for c in after[q + 1..].chars() {
-        match (esc, c) {
-            (true, c) => { out.push(c); esc = false; }
-            (false, '\\') => esc = true,
-            (false, '"') => return Some(out),
-            (false, c) => out.push(c),
+/// `(label, text)` per criterion. A bare string is both; an object names itself with
+/// `id`/`label`/`name` and describes itself with `text`/`criterion`/`description`.
+fn criteria_of(q: &SyntaxTerm) -> Result<Vec<(String, String)>, String> {
+    let items = match field(q, "criteria") {
+        Some(SyntaxTerm::Fourth(v)) => v.as_slice(),
+        Some(SyntaxTerm::Bu(fields)) => {
+            return Ok(fields
+                .iter()
+                .map(|(k, v)| (k.clone(), flatten_json(v)))
+                .collect())
         }
+        _ => return Err("a question needs a criteria array".into()),
+    };
+    if items.is_empty() {
+        return Err("criteria is empty".into());
     }
-    None
+    Ok(items
+        .iter()
+        .map(|it| {
+            let text = match it {
+                SyntaxTerm::B(wirefold::codec::syntax::Atom::Str(s)) => s.clone(),
+                other => flatten_json(other),
+            };
+            let label = ["id", "label", "name", "criterion"]
+                .iter()
+                .find_map(|k| jstr(it, k))
+                .unwrap_or_else(|| text.clone());
+            (label, text)
+        })
+        .collect())
 }
 
-fn string_array(obj: &str, key: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let Some(at) = obj.find(&format!("\"{key}\"")) else { return out };
-    let chars: Vec<char> = obj[at..].chars().collect();
-    let mut i = 0usize;
-    let mut started = false;
-    while i < chars.len() {
-        let c = chars[i];
-        if !started { if c == '[' { started = true; } i += 1; continue; }
-        if c == '"' {
-            let mut s = String::new(); i += 1;
-            while i < chars.len() && chars[i] != '"' {
-                if chars[i] == '\\' { i += 1; }
-                if i < chars.len() { s.push(chars[i]); }
-                i += 1;
-            }
-            out.push(s); i += 1; continue;
+/// `φ / ‖φ‖`, so every read below is a similarity and the softmax needs no temperature but 1.
+fn unit_lift(x: &[i8; D_TOTAL]) -> [f64; D_TOTAL] {
+    let n = x
+        .iter()
+        .map(|&v| f64::from(v) * f64::from(v))
+        .sum::<f64>()
+        .sqrt();
+    let mut o = [0.0_f64; D_TOTAL];
+    if n > 0.0 {
+        for j in 0..D_TOTAL {
+            o[j] = f64::from(x[j]) / n;
         }
-        if c == ']' { break; }
-        i += 1;
     }
+    o
+}
+
+/// `(gram + λI) X = B` in Q32.32 via the house solver, with the Gram normalised by the statistic's
+/// own scale so the diagonal is `O(1)` — which is what makes λ a real regulariser here, instead of
+/// 328 added to a diagonal of millions.
+fn anchored_read(
+    gram: &[i64],
+    scale: f64,
+    lambda: f64,
+    cols: &[[f64; D_TOTAL]],
+) -> Option<Vec<[f64; D_TOTAL]>> {
+    let d = D_TOTAL;
+    let k = cols.len();
+    let mut a = vec![0_i64; d * d];
+    for i in 0..d * d {
+        a[i] = (((gram[i] as f64) / scale) * Q32_ONE).round() as i64;
+    }
+    let lam = (lambda.max(1e-4) * Q32_ONE).round() as i64;
+    for i in 0..d {
+        a[i * d + i] = a[i * d + i].saturating_add(lam);
+    }
+    let mut b = vec![0_i64; d * k];
+    for (c, phi) in cols.iter().enumerate() {
+        for j in 0..d {
+            b[j * k + c] = (phi[j] * Q32_ONE).round() as i64;
+        }
+    }
+    let solved = chol_solve(&a, &b, d, k).ok()?;
+    Some(
+        (0..k)
+            .map(|c| {
+                let mut w = [0.0_f64; D_TOTAL];
+                for j in 0..d {
+                    w[j] = (solved.x[j * k + c] as f64) / Q32_ONE;
+                }
+                w
+            })
+            .collect(),
+    )
+}
+
+/// The row rounded to six decimals with the residue on the largest entry, so it sums to exactly 1.0
+/// — the kit rejects a row that does not.
+fn unit_row(p: &[f64]) -> Vec<f64> {
+    let mut out: Vec<f64> = p.iter().map(|v| (v * 1e6).round() / 1e6).collect();
+    let best = out
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    let residue = 1.0 - out.iter().sum::<f64>();
+    out[best] = (out[best] + residue).clamp(0.0, 1.0);
     out
 }
 
-fn objects_under<'a>(body: &'a str, key: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let Some(at) = body.find(&format!("\"{key}\"")).and_then(|p| body[p..].find('{').map(|o| p + o)) else { return out };
-    let chars: Vec<char> = body[at..].chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        while i < chars.len() && chars[i] != '"' { i += 1; }
-        if i >= chars.len() { break; }
-        let mut id = String::new(); i += 1;
-        while i < chars.len() && chars[i] != '"' { id.push(chars[i]); i += 1; }
-        i += 1;
-        while i < chars.len() && chars[i] != '{' { i += 1; }
-        if i >= chars.len() { break; }
-        let mut depth = 0i32; let mut obj = String::new();
-        while i < chars.len() {
-            match chars[i] { '{' => depth += 1, '}' => depth -= 1, _ => {} }
-            obj.push(chars[i]); i += 1;
-            if depth == 0 { break; }
-        }
-        if !obj.is_empty() && !id.is_empty() { out.push((id, obj)); }
-    }
-    out
-}
-
-fn softmax(scores: &[f64], temp: f64) -> Vec<f64> {
-    let m = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let ex: Vec<f64> = scores.iter().map(|s| ((s - m) / temp.max(1e-6)).exp()).collect();
-    let z: f64 = ex.iter().sum();
-    if z <= 0.0 || !z.is_finite() { return vec![1.0 / scores.len() as f64; scores.len()]; }
-    ex.iter().map(|e| e / z).collect()
-}
-
-/// The atlas invariant, on a typed question. No task-specific reader, no decoder:
+/// `/v1/systemone`, answered out of the Gram the decider already spans — no support head fitted.
 ///
-/// 1. **fold the coupling** `C` over the criteria — `Coupling::fold` weights an edge by shared
-///    vocabulary, so `C` is the question's own structure, not a lift we chose;
-/// 2. **verify spectrum concentration** (`cone_fraction` over the top modes) and refuse below
-///    0.80 — a flat coupling is the finding, not a thing to solve through;
-/// 3. **solve in the continuous target basis**: the query is projected into the modes and each
-///    criterion is scored by its spectral coordinate, so the answer is continuous and the
-///    discrete choice is only the argmax at the very end.
-fn systemone_answer(_decider: &FoldDecider, body: &str) -> Result<String, String> {
-    let state = json_str_field(body, "state").unwrap_or_default();
-    let questions = objects_under(body, "questions");
-    if questions.is_empty() { return Err("questions is required".into()); }
-    let mut answers: Vec<String> = Vec::new();
-    let query_words = words(&state);
-    for (id, obj) in questions {
-        let qtype = json_str_field(&obj, "type").unwrap_or_else(|| "choice".into());
-        if qtype == "noul" {
-            // The yes/no primitive is one node against the query: fold, then read the coupling.
-            let mut c = modelfold::spectral::Coupling::new(2);
-            let hit = words(&obj).iter().filter(|w| query_words.contains(w)).count() as f64;
-            c.fold(0, 1, hit);
-            let modes = c.top_modes(1, 32);
-            let cone = c.cone_fraction(&modes);
-            if cone < 0.80 { return Err(format!("unsupported: flat coupling on {id} (cone {cone:.3} < 0.80)")); }
-            let lam = modes.first().map(|m| m.0).unwrap_or(0.0);
-            let p = (1.0 / (1.0 + (-lam).exp())).clamp(0.0, 1.0);
-            answers.push(format!("\"{}\":{{\"type\":\"noul\",\"noul\":{p:.6}}}", id.replace('"', "")));
-            continue;
-        }
-        let crits = string_array(&obj, "criteria");
-        if crits.is_empty() { return Err(format!("question {} has no criteria", id)); }
-        let bags: Vec<Vec<String>> = crits.iter().map(|c| words(c)).collect();
-        let mut coupling = modelfold::spectral::Coupling::new(crits.len());
-        for i in 0..crits.len() {
-            for j in (i + 1)..crits.len() {
-                let shared = bags[i].iter().filter(|w| bags[j].contains(w)).count() as f64;
-                if shared > 0.0 { coupling.fold(i as u32, j as u32, shared); }
-            }
-        }
-        let modes = coupling.top_modes(8, 64);
-        let cone = coupling.cone_fraction(&modes);
-        if cone < 0.80 {
+/// 1. **The statistic is the fold's own.** `gram_i64 = XᵀX` was accumulated once at fit time. A
+///    typed question is a *one-shot anchored shard*: `G_q = G + φqφqᵀ`, an `O(D²)` add, never a
+///    refit (the same `G_img + G_prompt` shape SAM uses).
+/// 2. **The read is the model's read.** An option scores `κ_i = φ̂qᵀ (Ḡ_q + λI)⁻¹ φ̂c_i` — the
+///    ridge read, in the same fixed-point solver, on the same lift, with the same λ. `φ̂` is unit
+///    normalised and `Ḡ = G/(rows·127²)`, so κ is a dimensionless similarity and the softmax
+///    temperature is 1 by construction, not a constant chosen against a fixture.
+/// 3. **`noul` is a measurement, not a guess.** The part of `φ̂q` that `span{φ̂c_i}` cannot reach:
+///    `1 − Σ α_i b_i` with `α = (CᵀC + λI)⁻¹Cᵀφ̂q`. That is `1 − cone_fraction` (`REG-3`)
+///    restricted to the criteria.
+///
+/// Twin of the `tier`/`search` heads: those solve for *two fixed* criteria; this solves for the
+/// criteria the question names.
+fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String> {
+    if body.trim().is_empty() {
+        return Err("empty body".into());
+    }
+    let Ok(req) = parse_surface(Surface::Json, body) else {
+        return Err("invalid JSON".into());
+    };
+    let state = field(&req, "state").map(flatten_json).unwrap_or_default();
+    let Some(SyntaxTerm::Bu(questions)) = field(&req, "questions") else {
+        return Err("questions must be an object of {id: {type, criteria}}".into());
+    };
+    if questions.is_empty() {
+        return Err("questions is empty".into());
+    }
+
+    let mut answers = String::new();
+    for (id, q) in questions.iter() {
+        let qtype = jstr(q, "type").unwrap_or_else(|| "choice".into());
+        let criteria = criteria_of(q)?;
+        let prompt = jstr(q, "text")
+            .or_else(|| jstr(q, "question"))
+            .or_else(|| jstr(q, "prompt"))
+            .unwrap_or_default();
+        let query = format!("{state} {prompt}").trim().to_string();
+        if query.is_empty() {
             return Err(format!(
-                "unsupported: flat coupling over the criteria of {id} (cone {cone:.3} < 0.80, {n} options) — \\
-                 the question carries no structure to solve in",
-                n = crits.len()
+                "question {id} carries neither a state nor a prompt"
             ));
         }
-        // target in the continuous basis: q_k = sum_i overlap(query, criterion_i) * v_k[i]
-        let ov: Vec<f64> = bags.iter().map(|b| b.iter().filter(|w| query_words.contains(w)).count() as f64).collect();
-        let qmodes: Vec<f64> = modes.iter().map(|(_, v)| v.iter().zip(&ov).map(|(x, y)| x * y).sum()).collect();
-        let scores: Vec<f64> = (0..crits.len())
-            .map(|i| modes.iter().zip(&qmodes).map(|((_, v), qk)| v[i] * qk).sum::<f64>())
-            .collect();
-        let probs = softmax(&scores, 0.05);
-        let best = probs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let choice = crits[probs.iter().position(|p| *p == best).unwrap_or(0)].clone();
-        let dist: Vec<String> = crits.iter().zip(&probs)
-            .map(|(c, p)| format!("\"{}\":{:.6}", c.replace('"', "'"), p))
-            .collect();
-        answers.push(format!(
-            "\"{}\":{{\"type\":\"choice\",\"choice\":\"{}\",\"probabilities\":{{{}}},\"cone_fraction\":{:.4}}}",
-            id.replace('"', ""), choice.replace('"', "'"), dist.join(","), cone
-        ));
+        let phi_q = unit_lift(&decider.lift(&query));
+
+        // 1. the anchored shard: G_q = G + φqφqᵀ, in the fold's own integer units.
+        let d = D_TOTAL;
+        let mut g = decider.gram_i64.clone();
+        let mut q_energy = 0.0_f64;
+        let raw_q = decider.lift(&query);
+        for a in 0..d {
+            let qa = i64::from(raw_q[a]);
+            q_energy += (qa * qa) as f64;
+            if qa == 0 {
+                continue;
+            }
+            for b in a..d {
+                g[a * d + b] += qa * i64::from(raw_q[b]);
+            }
+        }
+        for a in 0..d {
+            for b in 0..a {
+                g[a * d + b] = g[b * d + a];
+            }
+        }
+        let scale = (decider.rows as f64) * (127.0 * 127.0) + q_energy;
+
+        let entry = if qtype == "noul" {
+            let p = cone_residual(decider, &phi_q, &criteria);
+            format!(r#"{{"type":"noul","noul":{p:.6}}}"#)
+        } else {
+            let phis: Vec<[f64; D_TOTAL]> = criteria
+                .iter()
+                .map(|(_, t)| unit_lift(&decider.lift(t)))
+                .collect();
+            // 2. one anchored solve, one column per criterion.
+            let Some(reads) = anchored_read(&g, scale, decider.lambda, &phis) else {
+                return Err(format!("chol failed on {id}"));
+            };
+            // Two dimensionless reads, summed: (a) the fitted heads — the labelled part of the
+            // basis, so a criterion naming a head's axis scores by that head's own answer; (b) the
+            // anchored similarity — the part that generalises to criteria no head was fitted on.
+            let heads = decider.head_dirs();
+            let head_q: Vec<f64> = heads
+                .iter()
+                .map(|h| (0..d).map(|j| phi_q[j] * h[j]).sum())
+                .collect();
+            let mut score = Vec::with_capacity(phis.len());
+            for (i, w) in reads.iter().enumerate() {
+                let mut s = 0.0_f64;
+                for j in 0..d {
+                    s += phi_q[j] * w[j];
+                }
+                for (h, hq) in heads.iter().zip(&head_q) {
+                    let hc: f64 = (0..d).map(|j| phis[i][j] * h[j]).sum();
+                    s += hq * hc;
+                }
+                score.push(s);
+            }
+            let probs = unit_row(&softmax(&score, 1.0));
+            let best = probs
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            let dist: Vec<String> = criteria
+                .iter()
+                .zip(&probs)
+                .map(|((label, _), p)| format!("\"{}\":{p:.6}", esc(label)))
+                .collect();
+            format!(
+                r#"{{"type":"choice","choice":"{}","probabilities":{{{}}}}}"#,
+                esc(&criteria[best].0),
+                dist.join(",")
+            )
+        };
+        if !answers.is_empty() {
+            answers.push(',');
+        }
+        answers.push_str(&format!("\"{}\":{entry}", esc(id)));
     }
-    Ok(format!("{{\"answers\":{{{}}}}}", answers.join(",")))
+    Ok(format!(r#"{{"answers":{{{answers}}}}}"#))
+}
+
+/// `1 − Σ α_i b_i`: the share of the unit query the criteria's span does not cover.
+fn cone_residual(
+    decider: &FoldDecider,
+    phi_q: &[f64; D_TOTAL],
+    criteria: &[(String, String)],
+) -> f64 {
+    let d = D_TOTAL;
+    let n = criteria.len();
+    let phis: Vec<[f64; D_TOTAL]> = criteria
+        .iter()
+        .map(|(_, t)| unit_lift(&decider.lift(t)))
+        .collect();
+    let mut a = vec![0_i64; n * n];
+    let mut b = vec![0_i64; n];
+    for i in 0..n {
+        for j in 0..n {
+            let g: f64 = (0..d).map(|k| phis[i][k] * phis[j][k]).sum();
+            a[i * n + j] = (g * Q32_ONE).round() as i64;
+        }
+        let bi: f64 = (0..d).map(|k| phis[i][k] * phi_q[k]).sum();
+        b[i] = (bi * Q32_ONE).round() as i64;
+    }
+    let lam = (decider.lambda.max(1e-4) * Q32_ONE).round() as i64;
+    for i in 0..n {
+        a[i * n + i] = a[i * n + i].saturating_add(lam);
+    }
+    let Ok(solved) = chol_solve(&a, &b, n, 1) else {
+        return 1.0;
+    };
+    let mut projected = 0.0_f64;
+    for i in 0..n {
+        let alpha = (solved.x[i] as f64) / Q32_ONE;
+        projected += alpha * ((b[i] as f64) / Q32_ONE);
+    }
+    (1.0 - projected).clamp(0.0, 1.0)
 }
 
 /// Serve [`FoldDecider`] over TCP on `addr` (`GET /health`, `POST /decide`, `POST /search`).
@@ -929,7 +1116,11 @@ mod tests {
     fn fold_decider_separates_small_lookup_from_code_and_math() {
         let exs = sample_training_set();
         let dec = FoldDecider::fit(&exs, 0.05).expect("fit succeeds");
-        assert!(dec.cone_fraction_r8 > 0.5, "expected structured spectrum, got {}", dec.cone_fraction_r8);
+        assert!(
+            dec.cone_fraction_r8 > 0.5,
+            "expected structured spectrum, got {}",
+            dec.cone_fraction_r8
+        );
 
         let d_small = dec.decide("who sang the theme song for miami vice");
         assert_eq!(d_small.tier, "small", "got {d_small:?}");
@@ -938,14 +1129,23 @@ mod tests {
         let d_code = dec.decide("def fibonacci(n: int) -> List[int]:\n    \"\"\"Return first n fibonacci numbers.\"\"\"\n    res = [0, 1]\n");
         assert_eq!(d_code.tier, "large", "got {d_code:?}");
         assert_eq!(d_code.verdict, "flagged");
-        assert!(! (d_code.p_search >= dec.search_threshold), "code prompt should not trigger web search: {d_code:?}");
+        assert!(
+            !(d_code.p_search >= dec.search_threshold),
+            "code prompt should not trigger web search: {d_code:?}"
+        );
     }
 
     #[test]
     fn http_surface_serves_decide_search_and_rejects_empty() {
         let dec = FoldDecider::fit(&sample_training_set(), 0.05).unwrap();
         let mut buf = Vec::new();
-        respond_decider(&mut buf, &dec, "POST", "/decide", r#"{"text":"who is the president"}"#);
+        respond_decider(
+            &mut buf,
+            &dec,
+            "POST",
+            "/decide",
+            r#"{"text":"who is the president"}"#,
+        );
         let resp = String::from_utf8(buf).unwrap();
         assert!(resp.starts_with("HTTP/1.1 200 OK"), "{resp}");
         assert!(resp.contains("\"verdict\":\"serve\""), "{resp}");
@@ -954,5 +1154,110 @@ mod tests {
         respond_decider(&mut buf2, &dec, "POST", "/decide", r#"{"text":"   "}"#);
         let resp2 = String::from_utf8(buf2).unwrap();
         assert!(resp2.starts_with("HTTP/1.1 400 Bad Request"), "{resp2}");
+    }
+
+    /// `/v1/systemone` is answered from the Gram the decider already spans: the criteria get a
+    /// distribution summing to 1, and the criterion that names the question's subject wins.
+    #[test]
+    fn systemone_answers_typed_questions_from_the_gram_basis() {
+        let dec = FoldDecider::fit(&sample_training_set(), 0.08).expect("fit");
+        let mut buf = Vec::new();
+        let body = r#"{"state":"write a rust function that parses an rfc 3339 timestamp",
+            "questions":{"q1":{"type":"choice","criteria":[
+              "how to parse a timestamp in rust",
+              "how to bake sourdough bread",
+              "who won the 1998 world cup"]}}}"#;
+        respond_systemone(&mut buf, &dec, "POST", "/v1/systemone", body);
+        let resp = String::from_utf8(buf).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "{resp}");
+        assert!(
+            resp.contains("\"choice\":\"how to parse a timestamp in rust\""),
+            "{resp}"
+        );
+        assert!(resp.contains("\"probabilities\""), "{resp}");
+
+        // the row sums to 1 (the kit's validator rejects a row that does not)
+        let probs: Vec<f64> = resp
+            .split("\"probabilities\":{")
+            .nth(1)
+            .expect("probabilities")
+            .split("}}")
+            .next()
+            .unwrap()
+            .split(',')
+            .filter_map(|p| p.rsplit(':').next().and_then(|v| v.parse().ok()))
+            .collect();
+        assert_eq!(probs.len(), 3, "{resp}");
+        assert!((probs.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{resp}");
+    }
+
+    /// The negative control: the answer is read from the state, not from the criteria's position.
+    /// Reverse the criteria and the same question must reverse its pick.
+    #[test]
+    fn systemone_reads_the_state_and_not_the_option_order() {
+        let dec = FoldDecider::fit(&sample_training_set(), 0.08).expect("fit");
+        let ask = |crits: &str, state: &str| {
+            let mut buf = Vec::new();
+            let body = format!(
+                r#"{{"state":"{state}","questions":{{"q":{{"type":"choice","criteria":{crits}}}}}}}"#
+            );
+            respond_systemone(&mut buf, &dec, "POST", "/v1/systemone", &body);
+            String::from_utf8(buf).unwrap()
+        };
+        let rust = ask(
+            r#"["parse a timestamp in rust","bake sourdough bread"]"#,
+            "rust timestamp parsing with chrono",
+        );
+        let bread = ask(
+            r#"["parse a timestamp in rust","bake sourdough bread"]"#,
+            "sourdough starter hydration and bulk fermentation",
+        );
+        assert!(
+            rust.contains("\"choice\":\"parse a timestamp in rust\""),
+            "{rust}"
+        );
+        assert!(
+            bread.contains("\"choice\":\"bake sourdough bread\""),
+            "{bread}"
+        );
+    }
+
+    /// `noul` is a coverage measurement, not a guess: a question the criteria cannot reach scores
+    /// high, and one they name scores low.
+    #[test]
+    fn systemone_noul_measures_criteria_coverage() {
+        let dec = FoldDecider::fit(&sample_training_set(), 0.08).expect("fit");
+        let noul = |state: &str, crits: &str| {
+            let mut buf = Vec::new();
+            let body = format!(
+                r#"{{"state":"{state}","questions":{{"q":{{"type":"noul","criteria":{crits}}}}}}}"#
+            );
+            respond_systemone(&mut buf, &dec, "POST", "/v1/systemone", &body);
+            let resp = String::from_utf8(buf).unwrap();
+            resp.rsplit("\"noul\":")
+                .next()
+                .and_then(|v| v.trim_end_matches('}').trim().parse::<f64>().ok())
+                .unwrap_or_else(|| panic!("{resp}"))
+        };
+        let unrelated = noul(
+            "sourdough starter hydration",
+            r#"["quantum chromodynamics","renaissance oil painting"]"#,
+        );
+        let related = noul(
+            "sourdough starter hydration",
+            r#"["sourdough starter hydration schedule","bulk fermentation timing"]"#,
+        );
+        // The floor is real, not a bug: in a 56-bucket signed hash, two *unrelated* short phrases
+        // still share roughly half their squared norm, so coverage never reaches 1.0. What carries
+        // the signal is the ordering, and it has to be wide enough to survive the floor.
+        eprintln!("noul related={related:.4} unrelated={unrelated:.4} (hash floor ~0.5)");
+        assert!(
+            unrelated > 0.4,
+            "unrelated coverage {unrelated} — the lift's hash floor moved"
+        );
+        assert!(
+            related + 0.15 < unrelated,
+            "related {related} vs unrelated {unrelated}: less than a 0.15 gap"
+        );
     }
 }
