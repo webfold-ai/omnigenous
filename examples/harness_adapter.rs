@@ -294,9 +294,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         == (refit_victim.p_large >= refit.large_threshold);
     println!("\nrevocation:");
     println!("  unlearn time                {unlearn_ms:.3} ms");
-    println!(
-        "  gram exact (bitwise equal to a refit of the remaining rows): {gram_exact}"
-    );
+    println!("  gram exact (bitwise equal to a refit of the remaining rows): {gram_exact}");
     println!(
         "  the revoked request's tier verdict: before {} -> after {} (a refit without it says {})",
         before_victim.p_large >= fit_harness.large_threshold,
@@ -304,7 +302,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         refit_victim.p_large >= refit.large_threshold
     );
     println!("  the revoked request's tier restored to the base's: {victim_restored}");
-    println!("  held-out requests whose tier verdict moved: {moved} of {}", h_test.len());
+    println!(
+        "  held-out requests whose tier verdict moved: {moved} of {}",
+        h_test.len()
+    );
 
     // ---- the receipt ------------------------------------------------------------
     let mut summary: BTreeMap<&str, String> = BTreeMap::new();
@@ -323,8 +324,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     summary.insert("generic_tier_on_harness", format!("{gh_t:.6}"));
     summary.insert("generic_search_on_harness", format!("{gh_s:.6}"));
     summary.insert("specificity", format!("{specificity:.6}"));
-    summary.insert("cone_fraction_generic", format!("{:.6}", fit_generic.cone_fraction_r8));
-    summary.insert("cone_fraction_harness", format!("{:.6}", fit_harness.cone_fraction_r8));
+    summary.insert(
+        "cone_fraction_generic",
+        format!("{:.6}", fit_generic.cone_fraction_r8),
+    );
+    summary.insert(
+        "cone_fraction_harness",
+        format!("{:.6}", fit_harness.cone_fraction_r8),
+    );
     summary.insert("reservoir_baseline_tier", format!("{base_tier:.6}"));
     summary.insert("unlearn_ms", format!("{unlearn_ms:.3}"));
     summary.insert("gram_exact_after_unlearn", gram_exact.to_string());

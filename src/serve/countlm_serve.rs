@@ -32,12 +32,12 @@ use crate::serve::server::{
     chunk_json, esc, field, jbool, jnum, jstr, read_request, respond, sse_close, sse_frame,
     sse_open,
 };
-use wirefold::codec::syntax::{Atom, SyntaxTerm};
-use wirefold::codec::{parse_surface, Surface};
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
+use wirefold::codec::syntax::{Atom, SyntaxTerm};
+use wirefold::codec::{parse_surface, Surface};
 
 /// The artifact file a count-model directory must contain.
 pub const SEED_FILE: &str = "countlm.seed";

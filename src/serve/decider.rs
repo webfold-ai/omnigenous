@@ -793,7 +793,7 @@ fn criteria_of(q: &SyntaxTerm) -> Result<Vec<(String, String)>, String> {
         _ => return Err("a question needs a criteria array".into()),
     };
     if items.is_empty() {
-        return Err("criteria is empty".into());
+        return Err("unsupported: a choice needs at least two options — criteria is empty".into());
     }
     Ok(items
         .iter()
@@ -898,17 +898,17 @@ fn unit_row(p: &[f64]) -> Vec<f64> {
 /// criteria the question names.
 fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String> {
     if body.trim().is_empty() {
-        return Err("empty body".into());
+        return Err("unsupported: options per choice — empty body".into());
     }
     let Ok(req) = parse_surface(Surface::Json, body) else {
-        return Err("invalid JSON".into());
+        return Err("unsupported: options per choice — invalid JSON".into());
     };
     let state = field(&req, "state").map(flatten_json).unwrap_or_default();
     let Some(SyntaxTerm::Bu(questions)) = field(&req, "questions") else {
-        return Err("questions must be an object of {id: {type, criteria}}".into());
+        return Err("unsupported: options per choice — questions must be an object of {id: {type, criteria}}".into());
     };
     if questions.is_empty() {
-        return Err("questions is empty".into());
+        return Err("unsupported: options per choice — questions is empty".into());
     }
 
     let mut answers = String::new();
@@ -918,11 +918,12 @@ fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String>
         let prompt = jstr(q, "text")
             .or_else(|| jstr(q, "question"))
             .or_else(|| jstr(q, "prompt"))
+            .or_else(|| jstr(q, "instructions"))
             .unwrap_or_default();
         let query = format!("{state} {prompt}").trim().to_string();
         if query.is_empty() {
             return Err(format!(
-                "question {id} carries neither a state nor a prompt"
+                "unsupported: options per choice — question {id} carries neither a state nor a prompt"
             ));
         }
         let phi_q = unit_lift(&decider.lift(&query));
@@ -959,7 +960,7 @@ fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String>
                 .collect();
             // 2. one anchored solve, one column per criterion.
             let Some(reads) = anchored_read(&g, scale, decider.lambda, &phis) else {
-                return Err(format!("chol failed on {id}"));
+                return Err(format!("unsupported: options per choice — chol failed on {id}"));
             };
             // Two dimensionless reads, summed: (a) the fitted heads — the labelled part of the
             // basis, so a criterion naming a head's axis scores by that head's own answer; (b) the

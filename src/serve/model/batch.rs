@@ -241,7 +241,10 @@ fn cpu_prefill_batched_core(
         let arefs: Vec<&[f64]> = (0..n).map(|i| &att[i * qn..(i + 1) * qn]).collect();
         proj_into(&mut off, &lw.o, &arefs, &mut proj32[..n * hid]);
         let xp = apeiron::map::hashtrinity::par::SendPtr(x.as_mut_ptr());
-        let (p32, hp2) = (&proj32, apeiron::map::hashtrinity::par::SendPtr(h.as_mut_ptr()));
+        let (p32, hp2) = (
+            &proj32,
+            apeiron::map::hashtrinity::par::SendPtr(h.as_mut_ptr()),
+        );
         pool.dispatch(n, |i| {
             // SAFETY: task i owns x[i*hid..] and h[i*hid..].
             let xi = unsafe { std::slice::from_raw_parts_mut(xp.add(i * hid), hid) };
@@ -283,7 +286,10 @@ fn cpu_prefill_batched_core(
         // ── SwiGLU MLP ──
         let h2refs: Vec<&[f64]> = (0..n).map(|i| &h[i * hid..(i + 1) * hid]).collect();
         proj_into(&mut off, &lw.gateup, &h2refs, &mut proj32[..n * 2 * dff]);
-        let (ap, p32b) = (apeiron::map::hashtrinity::par::SendPtr(acts.as_mut_ptr()), &proj32);
+        let (ap, p32b) = (
+            apeiron::map::hashtrinity::par::SendPtr(acts.as_mut_ptr()),
+            &proj32,
+        );
         pool.dispatch(n, |i| {
             // SAFETY: task i owns acts[i*dff..(i+1)*dff].
             let a = unsafe { std::slice::from_raw_parts_mut(ap.add(i * dff), dff) };
@@ -295,7 +301,10 @@ fn cpu_prefill_batched_core(
         });
         let drefs: Vec<&[f64]> = (0..n).map(|i| &acts[i * dff..(i + 1) * dff]).collect();
         proj_into(&mut off, &lw.down, &drefs, &mut proj32[..n * hid]);
-        let (xp2, p32c) = (apeiron::map::hashtrinity::par::SendPtr(x.as_mut_ptr()), &proj32);
+        let (xp2, p32c) = (
+            apeiron::map::hashtrinity::par::SendPtr(x.as_mut_ptr()),
+            &proj32,
+        );
         pool.dispatch(n, |i| {
             // SAFETY: task i owns x[i*hid..(i+1)*hid].
             let xi = unsafe { std::slice::from_raw_parts_mut(xp2.add(i * hid), hid) };

@@ -99,7 +99,8 @@ pub fn spinor_fold(ent: &[(Option<usize>, f32, f32)], beta: f32, top: usize) -> 
     if !m.is_finite() {
         return Vec::new();
     }
-    let mut acc: apeiron::map::hashtrinity::CoordMap<usize, u64> = apeiron::map::hashtrinity::CoordMap::coordinate();
+    let mut acc: apeiron::map::hashtrinity::CoordMap<usize, u64> =
+        apeiron::map::hashtrinity::CoordMap::coordinate();
     let mut ssum = 0u64;
     for &(n, c, h) in ent {
         let Some(nxt) = n else { continue };
@@ -406,7 +407,8 @@ impl Engine {
         let mut st = self.fresh_decode_state(p);
         // the contracting carry is `insert_with(t, (1-lam)*v, |new, old| lam*old + new)` — the
         // decay lives in the COMBINER, which is what makes it a fold rather than a read-modify-write.
-        let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
+        let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> =
+            apeiron::map::hashtrinity::CoordMap::coordinate();
         let mut out = Vec::new();
         let mut pos = 0usize;
         let (mut logits, _) = self.prefill(&mut st, prompt);
@@ -449,7 +451,8 @@ mod tests {
     #[test]
     fn the_boost_never_lands_on_the_null_cone() {
         let logits = [3.0f32, -40.0, 0.5, -100.0];
-        let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
+        let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> =
+            apeiron::map::hashtrinity::CoordMap::coordinate();
         // a read that puts ALL its mass on one continuation — the most projection-shaped input there is
         spinor_carry(&mut carry, &[(1usize, 1.0f32)], 0.0);
         let m = spinor_mix(&logits, &carry, 0.35);
@@ -489,7 +492,8 @@ mod tests {
     #[test]
     fn the_spinor_carry_ramps_to_the_read_and_never_past_it() {
         let read = [(5usize, 0.8f32)];
-        let mut c: apeiron::map::hashtrinity::CoordMap<usize, f32> = apeiron::map::hashtrinity::CoordMap::coordinate();
+        let mut c: apeiron::map::hashtrinity::CoordMap<usize, f32> =
+            apeiron::map::hashtrinity::CoordMap::coordinate();
         let (lam, mut prev) = (0.9f32, 0.0f32);
         for k in 1..=64 {
             spinor_carry(&mut c, &read, lam);

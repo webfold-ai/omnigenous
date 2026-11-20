@@ -12,12 +12,12 @@
 //! `"stream": true` is served as SSE on both completion endpoints.
 
 use crate::serve::{Engine, GenParams, Session, TokenLogprob, Tokenizer};
-use wirefold::codec::syntax::{Atom, SyntaxTerm};
-use wirefold::codec::{parse_surface, Surface};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use wirefold::codec::syntax::{Atom, SyntaxTerm};
+use wirefold::codec::{parse_surface, Surface};
 
 /// Carried sessions the chat endpoint reuses across turns (the multi-turn flat-recall loop as a
 /// server): each entry is a decode state whose folded token stream is matched as a PREFIX of the
