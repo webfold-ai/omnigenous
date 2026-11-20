@@ -50,6 +50,43 @@ gpu = ["modelfold/gpu"]
 
 Enable the GPU path with `cargo build --release --features gpu`.
 
+## The decision models are held to the atlas pattern
+
+`src/serve/decider.rs` (the `FoldDecider` and its HTTP surfaces) is a workload
+like any other, so it is solved the way the atlas solves every workload. The
+canonical statement, extracted from the code that implements it, with
+`file:line` for every claim, is
+**[`apeiron/docs/ATLAS-PATTERN.md`](https://github.com/webfold-ai/apeiron/blob/main/docs/ATLAS-PATTERN.md)**
+(webfold-ai/apeiron, PR #24). In four moves:
+
+1. **collapse the operator into a stationary sufficient statistic** — exact
+   `i64` `G = XᵀX` (`apeiron::learn::gram::gram_fold_i8`);
+2. **measure the spectrum before the solve**, on that same `G`
+   (`cone_fraction = Σλ²/‖G‖_F²`, printed with the number);
+3. **solve directly in the continuous target basis** — one Q32.32 Cholesky
+   (`apeiron::learn::solve::chol::chol_solve`), no fitted second head;
+4. **three columns against a named baseline on the same split**, with the
+   reservoir baseline (REG-4) as the floor.
+
+Three consequences for this crate, stated because they have been got wrong:
+
+- **A read that does not beat the majority-class baseline on real traffic is a
+  lift/spectrum finding, not a third attempt.** The measured boundary is
+  already in the tree (PR #11, `examples/systemone_measure.rs`, 3,396 real
+  harness requests): tier 0.5557 vs majority **0.5989**; model 0.1228 vs
+  majority **0.4452**; the same head reads a Rust request at **0.042** and a
+  trivia lookup at **0.420**. The fix is in the lift or in the criterion — not
+  in another architecture, and not a third solve of the same number.
+- **No fitted support head over the criteria.** The criteria the question names
+  **are** the head: a typed question is a one-shot anchored shard
+  `G_q = G + φqφqᵀ`, read with the model's own ridge read
+  `κ_i = φ̂qᵀ(Ḡ_q+λI)⁻¹φ̂c_i`, with the softmax temperature 1 *by
+  construction* — and `noul = 1 − cone_fraction` restricted to the criteria
+  (related 0.2054, unrelated 0.5130) as the honest answer when the fold does
+  not span them.
+- **The model returns the continuous read; the cut belongs to the policy**
+  (telos-policy Cedar/ZEN), not inside the model.
+
 ## Dependencies
 
 Dependencies are git dependencies on a GitLab host, not crates.io. From `Cargo.toml`:
