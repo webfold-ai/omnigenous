@@ -8,7 +8,7 @@ use anchor_client::solana_sdk::system_instruction;
 use anyhow::Result;
 use anyhow::bail;
 use async_trait::async_trait;
-use the ops stack::cli::Args;
+use bedrock::cli::Args;
 use psyche_coordinator::SOLANA_RUN_ID_MAX_LEN;
 
 use crate::cli_support::{FromArgs, parse_optional, parse_required};

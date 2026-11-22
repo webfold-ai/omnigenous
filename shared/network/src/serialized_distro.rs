@@ -31,7 +31,7 @@ pub struct TransmittableDistroResult {
 impl TransmittableDistroResult {
     pub fn comptue_hash(&self) -> [u8; 32] {
         // SHA-256 of the concatenation (byte-identical to the incremental update() form) via
-        // psyche-core → apeiron-crypto.
+        // psyche-core → hashtrinity-crypto.
         let mut buf: Vec<u8> = Vec::new();
         buf.extend_from_slice(&self.step.to_be_bytes());
         buf.extend_from_slice(&self.batch_id.0.start.to_be_bytes());

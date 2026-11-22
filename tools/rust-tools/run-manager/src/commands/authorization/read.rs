@@ -4,7 +4,7 @@ use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_client::solana_sdk::system_program;
 use anyhow::Result;
 use async_trait::async_trait;
-use the ops stack::cli::Args;
+use bedrock::cli::Args;
 
 use psyche_solana_rpc::SolanaBackend;
 

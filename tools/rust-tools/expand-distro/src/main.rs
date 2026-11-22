@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use the ops stack::cli::Args;
+use bedrock::cli::Args;
 use psyche_modeling::{CompressDCT, DistroResult};
 use psyche_network::distro_results_from_reader;
 

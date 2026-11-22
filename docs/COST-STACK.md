@@ -49,15 +49,15 @@ empty `[workspace]` (none is a member of the root workspace, so none needs solan
 
 | Crate | Role | Licence | Tests (all passed) | Needs private git deps |
 |---|---|---|---|---|
-| `cost-estimate` | `Estimate`, `Band`, `Money`, `Provenance`, `EnergyRecord`, `Estimator`, canonical JSON and digest | Apache-2.0 | 32 | apeiron |
-| `compute-catalog` | price catalog, rank, gate | Apache-2.0 | 38 | apeiron, tcofold |
-| `webtrainer-harness` | spec, budget guard, plan, run, record, calibrate, saga envelope | Apache-2.0 | 80 (73 unit, 4 CLI, 3 job-file) | apeiron, tcofold |
-| `llm-perf-model` | Calculon port: analytic step time and memory, search | Apache-2.0 | 69 (38 unit, 5 closed-form, 8 golden, 15 invariants, 3 systems) | apeiron |
-| `webtrainer-estimator` | DTE port: learned operator and collective models, reconcile | Apache-2.0 | 59 (52 unit, 3 bin, 4 parity) | apeiron |
-| `energy-meter` | NVML and AMD SMI via dlopen, RAPL, `energy-bracket` | Apache-2.0 | 83 (81 unit, 2 end-to-end) | apeiron |
-| `zeus-opt` | Zeus: cost metric, power-limit selection, bandit, recurring-job state machine | Apache-2.0 | 73 (64 unit, 9 paper-behaviour) | apeiron |
-| `energy-sched` | Perseus frontier, Chase controller, ML.ENERGY accounting and diagnosis | Apache-2.0 | 103 (95 unit, 5 golden, 3 property) | apeiron |
-| `placement` | SkyPilot-style optimiser, recovery, autostop, price refresh | Apache-2.0 | 68 (61 unit, 7 CLI) | apeiron, tcofold (via compute-catalog) |
+| `cost-estimate` | `Estimate`, `Band`, `Money`, `Provenance`, `EnergyRecord`, `Estimator`, canonical JSON and digest | Apache-2.0 | 32 | hashtrinity |
+| `compute-catalog` | price catalog, rank, gate | Apache-2.0 | 38 | hashtrinity, tcofold |
+| `webtrainer-harness` | spec, budget guard, plan, run, record, calibrate, saga envelope | Apache-2.0 | 80 (73 unit, 4 CLI, 3 job-file) | hashtrinity, tcofold |
+| `llm-perf-model` | Calculon port: analytic step time and memory, search | Apache-2.0 | 69 (38 unit, 5 closed-form, 8 golden, 15 invariants, 3 systems) | hashtrinity |
+| `webtrainer-estimator` | DTE port: learned operator and collective models, reconcile | Apache-2.0 | 59 (52 unit, 3 bin, 4 parity) | hashtrinity |
+| `energy-meter` | NVML and AMD SMI via dlopen, RAPL, `energy-bracket` | Apache-2.0 | 83 (81 unit, 2 end-to-end) | hashtrinity |
+| `zeus-opt` | Zeus: cost metric, power-limit selection, bandit, recurring-job state machine | Apache-2.0 | 73 (64 unit, 9 paper-behaviour) | hashtrinity |
+| `energy-sched` | Perseus frontier, Chase controller, ML.ENERGY accounting and diagnosis | Apache-2.0 | 103 (95 unit, 5 golden, 3 property) | hashtrinity |
+| `placement` | SkyPilot-style optimiser, recovery, autostop, price refresh | Apache-2.0 | 68 (61 unit, 7 CLI) | hashtrinity, tcofold (via compute-catalog) |
 
 Total 605. The three tcofold crates were tested with `--config 'patch."https://github.com/Ptyktos/ai-gateway".tcofold.path="/home/user/ai-gateway/tcofold"'`
 (checkout at the pinned rev 9c4c5cc). `webtrainer-harness` was being edited by another change while this was measured; re-measure before quoting its count.
@@ -96,9 +96,9 @@ UNVERIFIED:
 ## Continuous integration
 
 `.github/workflows/cost-stack.yml` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` per crate. It needs the
-repository secret `CARGO_SUBSTRATE_TOKEN`: apeiron and ai-gateway are private repositories of another organisation (Ptyktos), the default
+repository secret `CARGO_SUBSTRATE_TOKEN`: hashtrinity and ai-gateway are private repositories of another organisation (Ptyktos), the default
 `GITHUB_TOKEN` cannot read them, and no vendored copy exists. Without the secret the jobs are skipped with a visible warning, so a green run without the
-token verifies nothing. `apeiron`, which apeiron's manifest pulls, is served from the `apeiron` branch of apeiron; the recorded lockfile rev
+token verifies nothing. `apeiron`, which hashtrinity's manifest pulls, is served from the `apeiron` branch of hashtrinity; the recorded lockfile rev
 `a2b5093` may need that patch (see `webtrainer-harness/README.md`, "Building"); not confirmed in CI.
 
 ## Open items
@@ -112,5 +112,5 @@ token verifies nothing. `apeiron`, which apeiron's manifest pulls, is served fro
 6. Not done in the performance model: MoE, inference and KV cache, FSDP.
 7. Fetcher job and live provider clients for price refresh; nix flake check and devShell entry.
 8. CI: provision `CARGO_SUBSTRATE_TOKEN`, or publish the private dependencies somewhere CI can read, and confirm the lockfile resolves.
-9. apeiron findings recorded in the harness README: raw control characters in its JSON writer; `Table::insert_with` argument order.
+9. hashtrinity findings recorded in the harness README: raw control characters in its JSON writer; `Table::insert_with` argument order.
 10. Check the GPU datasheet table against vendor documents (H100 989 TFLOPS dense bf16, B200 1800, L4 60).

@@ -411,7 +411,7 @@ fn arm(t: &T, where_: &str) -> Res<Arm> {
 /// A command item as the string it will be passed as. Numbers and booleans in YAML (`--rank, 16`) are
 /// accepted and passed as their source text.
 fn c_to_string(t: &T) -> Option<String> {
-    use apeiron::codec::syntax::Atom;
+    use hashtrinity::codec::syntax::Atom;
     match t {
         T::B(Atom::Str(x)) | T::B(Atom::Num(x)) => Some(x.clone()),
         T::B(Atom::Bool(x)) => Some(x.to_string()),

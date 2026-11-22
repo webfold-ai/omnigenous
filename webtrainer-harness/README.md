@@ -37,7 +37,7 @@ The three `jobs/*_vs_gradient.yaml` and `jobs/forecast.yaml` files are the measu
 
 ## Job file
 
-YAML, parsed by apeiron's YAML surface, strict: unknown and duplicate keys are rejected. See the module doc in `src/spec.rs`. An arm is an
+YAML, parsed by hashtrinity's YAML surface, strict: unknown and duplicate keys are rejected. See the module doc in `src/spec.rs`. An arm is an
 argv (never a shell string) plus where it runs and what it costs:
 
 | key | meaning |
@@ -151,10 +151,10 @@ also carries each arm's `substrate` and the budget as minor units with its asset
 ## Building
 
 Three standalone crates side by side, each with its own empty `[workspace]`: `../cost-estimate`, `../compute-catalog` and this one. Dependencies:
-apeiron (`Table`, the YAML and JSON surfaces, sha256, hmac) and `tcofold` (the platform's closed-form TCO crate, git, the same pinned revision
-webfold uses). apeiron's manifest pulls `apeiron` from `github.com/Ptyktos/apeiron`, which is now served from the `apeiron` branch of
-`Ptyktos/apeiron`. Resolve it the way memoryfold's `flake.nix` does (pin the commit as a flake input and patch the source), or, outside nix,
-point the `apeiron` dependency in a local copy of apeiron's manifest at a checkout of that branch. In the build used for this work both git
+hashtrinity (`Table`, the YAML and JSON surfaces, sha256, hmac) and `tcofold` (the platform's closed-form TCO crate, git, the same pinned revision
+webfold uses). hashtrinity's manifest pulls `apeiron` from `github.com/Ptyktos/apeiron`, which is now served from the `apeiron` branch of
+`Ptyktos/hashtrinity`. Resolve it the way memoryfold's `flake.nix` does (pin the commit as a flake input and patch the source), or, outside nix,
+point the `apeiron` dependency in a local copy of hashtrinity's manifest at a checkout of that branch. In the build used for this work both git
 dependencies resolved directly over the network, with no stub. `../scripts/lean-check.sh` runs format, clippy and tests for all three;
 `rustfmt.toml` here (and in the siblings) sets `max_width = 140, use_small_heuristics = "Max"`.
 
@@ -180,10 +180,10 @@ nothing from it is linked into the library or the binary.
   wrapping an arm in `energy-bracket` from the spec, a power-cap sweep, live provider clients, the
   fetcher job, nix integration (a flake check and a devShell entry), and the modelfold arm binaries that print `PTYK_METRICS`.
 
-## apeiron findings made while building this
+## hashtrinity findings made while building this
 
 * The JSON surface writes control characters other than `\n \r \t \b \f` raw, which is invalid JSON and differs from the serde_json form the saga
-  contract signs. The harness writes its own canonical JSON for that reason (`cost_estimate::wire`); the fix belongs in apeiron's
+  contract signs. The harness writes its own canonical JSON for that reason (`cost_estimate::wire`); the fix belongs in hashtrinity's
   `push_escaped_json`.
 * `Table::insert_with` calls `f(new, old)`. A closure written `|old, new|` silently keeps the old value.
 * The YAML surface does not read a flow mapping as a list item (`- {a: 1}`); write list items in block form.

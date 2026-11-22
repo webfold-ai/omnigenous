@@ -5,7 +5,7 @@
 //! in `payments_amount::Asset::new(code, scale)`, without chains and mints, which a compute price never carries.
 //! `USD/2` and `USD/6` are different assets here as there: a price quoted to the micro-dollar is `USD/6`.
 //!
-//! This crate does not depend on the payments workspace (it stays std + apeiron). The mapping is documented in
+//! This crate does not depend on the payments workspace (it stays std + hashtrinity). The mapping is documented in
 //! `docs/substrates.md`, "Money stack integration", and is mechanical.
 //!
 //! There is no conversion from a float except [`Minor::from_f64_half_even`], which is named for what it does and is

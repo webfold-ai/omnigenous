@@ -1,5 +1,5 @@
 # Standalone crate with its own empty workspace, like webtrainer-harness: building it needs neither the root
-# workspace's lock nor solana, libtorch or iroh. std plus apeiron only (Table, the YAML and JSON surfaces,
+# workspace's lock nor solana, libtorch or iroh. std plus hashtrinity only (Table, the YAML and JSON surfaces,
 # sha256). No serde, no clap, no async runtime.
 [workspace]
 
@@ -17,4 +17,4 @@ path = "src/lib.rs"
 
 [dependencies]
 # Same pin and same resolution notes as webtrainer-harness/Cargo.toml.
-apeiron = { git = "https://github.com/Ptyktos/apeiron", rev = "21ca871bf6b7b0d180746ea96d3cf28578c1756c", default-features = false, features = ["syntax", "hex", "base64"] }
+hashtrinity = { git = "https://github.com/Ptyktos/hashtrinity", rev = "21ca871bf6b7b0d180746ea96d3cf28578c1756c", default-features = false, features = ["syntax", "hex", "base64"] }

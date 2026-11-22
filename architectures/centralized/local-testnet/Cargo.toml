@@ -5,7 +5,7 @@ version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-the ops stack.workspace = true
+bedrock.workspace = true
 rand.workspace = true
 serde = { workspace = true, features = ["derive"] }
 time.workspace = true

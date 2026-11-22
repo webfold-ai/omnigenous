@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
-the ops stack.workspace = true
+bedrock.workspace = true
 psyche-coordinator.workspace = true
 psyche-core.workspace = true
 psyche-watcher.workspace = true
@@ -44,6 +44,6 @@ legacy-iroh = ["psyche-network/legacy-iroh"]
 psyche-tui.workspace = true
 pretty_assertions.workspace = true
 test-log.workspace = true
-the ops stack.workspace = true
+bedrock.workspace = true
 tempfile = "3.15.0"
 static-web-server = { git = "https://github.com/arilotter/static-web-server", rev = "c91445427b56c5ddff0365d8ec116e3b567377ac" }

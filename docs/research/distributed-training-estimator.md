@@ -118,12 +118,12 @@ Our-side citations: H = `/home/user/webtrainer/webtrainer-harness/src/`; M = `/h
 | 16 | Decentralised synchronisation (DiLoCo / DisTrO / integer-grid fold exchange) | `webtrainer-core` (order-free integer-grid merge; `lloyd_fit` codebook `k`); Psyche exchange over iroh. | **Not covered by upstream at all** (its network is a datacentre fabric). Step time for our actual product is local compute + outer sync bytes / peer bandwidth + latency, every H inner steps. | **RECREATE, own design**; reuse the alpha-beta machinery with a `Wan` tier and probe it with real peer pairs. | `estimator::sync` (`AllReduce`, `Distro`, `FoldMerge`) | L |
 | 17 | MoE / expert parallel | M`models/deepseek.rs` (MoE config). | Upstream samples MoE kernels only; no all-to-all, no router imbalance. | **RECREATE later** (active-parameter FLOPs, all-to-all alpha-beta, imbalance factor as a band input). | `estimator::model::moe` | M (phase 2) |
 | 18 | Hardware table | H`costmodel.rs::HW` (L4, T4, A100-80GB, H100, B200, MI300X) | Missing A10, L40S, A100-40GB that `PriceBook` prices; some entries look off vs vendor datasheets as I recall them (L4 bf16 60 TFLOPS looks low, B200 1800 looks low) **[unverified; re-read datasheets before relying]**. Table lacks NVLink/PCIe bandwidths and HBM capacity (needed for memory). | **ADOPT and extend**; move it to the estimator crate and re-export from the harness. | `estimator::hw::NOMINAL` | S |
-| 19 | CLI / YAML config (`target_config/*.yml` with `function_list`, `encoder_function_list`, `fwd_syncs`) | H`spec.rs` strict YAML via apeiron. | Upstream's config leaks implementation (operator names); ours should take model + parallelism + hardware. | **SKIP** upstream format. | n/a | n/a |
+| 19 | CLI / YAML config (`target_config/*.yml` with `function_list`, `encoder_function_list`, `fwd_syncs`) | H`spec.rs` strict YAML via hashtrinity. | Upstream's config leaks implementation (operator names); ours should take model + parallelism + hardware. | **SKIP** upstream format. | n/a | n/a |
 | 20 | Python reference implementation | None needed. | Python-only deps (sklearn, xgboost, pandas, DeeperSpeed, flash-attn). | **SKIP running it** (and per policy, we never execute it). | n/a | n/a |
 
 Platform placement (all as capabilities / backend services, no new orchestrator):
 
-- **Library**: `webtrainer-estimator`, standalone crate (own empty workspace, dependency `apeiron` only, optional `modelfold` for learned correction), exactly like `webtrainer-harness`. The harness path-depends on it. Later it can be promoted to `hosting-runtime/crates/estimator` if deploy-api needs it; keeping it pure (no IO) makes that a move, not a rewrite.
+- **Library**: `webtrainer-estimator`, standalone crate (own empty workspace, dependency `hashtrinity` only, optional `modelfold` for learned correction), exactly like `webtrainer-harness`. The harness path-depends on it. Later it can be promoted to `hosting-runtime/crates/estimator` if deploy-api needs it; keeping it pure (no IO) makes that a move, not a rewrite.
 - **Capability 1, `plan`**: `webtrain-harness plan` prints estimate bands per arm. This already is saga's `plan` phase in the harness's envelope mapping (README "Saga": `plan` is estimate and budget guard, `apply` is run, `verify` is compare). No change to saga beyond what is already noted there (`ProviderKind` has no compute-job variant yet).
 - **Capability 2, quote**: a `deploy-api` ability (`hosting-runtime/crates/deploy-api`) that wraps the library for the portal's pre-run quote. **[not designed against deploy-api's ability/grant model; I did not read `abilities.rs` in depth]**.
 - **Capability 3, actuals feed**: `usage-collector` + `metering-ingest` (`hosting-runtime/crates/`) are the platform source of measured GPU-seconds for runs not started by the harness; they deliver the same facts as a RunRecord and can be mapped to one for calibration **[mapping not designed]**.
@@ -133,7 +133,7 @@ Platform placement (all as capabilities / backend services, no new orchestrator)
 
 ## 4. Concrete Rust design: `webtrainer-estimator`
 
-Style constraints matching `webtrainer-harness`: no serde, no clap, `apeiron::Table` for maps, strict YAML via its surface, `Res<T> = Result<String>` errors that name what and where, `None` instead of guessing.
+Style constraints matching `webtrainer-harness`: no serde, no clap, `hashtrinity::Table` for maps, strict YAML via its surface, `Res<T> = Result<String>` errors that name what and where, `None` instead of guessing.
 
 ### 4.1 Types
 

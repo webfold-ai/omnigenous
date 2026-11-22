@@ -13,7 +13,7 @@ struct Config {
     pub model: Model,
 }
 fn main() -> anyhow::Result<()> {
-    let raw_args = the ops stack::cli::Args::parse(std::env::args().skip(1));
+    let raw_args = bedrock::cli::Args::parse(std::env::args().skip(1));
     let args = Args {
         config_path: raw_args.positionals().first().map(PathBuf::from),
     };

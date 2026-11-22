@@ -10,9 +10,9 @@ small crates; nothing in it spends money, posts to a ledger, emits a meter or ca
 
 | Crate | What it holds | Dependencies |
 |---|---|---|
-| `cost-estimate` | One `Estimate` type (time, memory, energy, feasibility, cost, cost lines, provenance), `Band`, integer minor-unit money (`Minor`, `Asset`, `CostBand`), a deterministic canonical encoding and digest, the `Estimator` trait with `Declared` and a test double, and the `UsageRecord`/`UsageEvent` output shape | std, apeiron |
+| `cost-estimate` | One `Estimate` type (time, memory, energy, feasibility, cost, cost lines, provenance), `Band`, integer minor-unit money (`Minor`, `Asset`, `CostBand`), a deterministic canonical encoding and digest, the `Estimator` trait with `Declared` and a test double, and the `UsageRecord`/`UsageEvent` output shape | std, hashtrinity |
 | `compute-catalog` | Price rows keyed `(substrate, provider, sku)`, the five substrate cost models, the staleness and confidence gate, the ranker with exclusion reasons, the strict YAML provider entry, a provider enum with subprocessor status | cost-estimate, tcofold |
-| `webtrainer-harness` | The CLI: `plan`, `run`, `report`, `calibrate`, `envelope`; spec; price book; frozen predictions; schema-2 records; the `ProviderRunner` boundary | cost-estimate, compute-catalog, tcofold, apeiron |
+| `webtrainer-harness` | The CLI: `plan`, `run`, `report`, `calibrate`, `envelope`; spec; price book; frozen predictions; schema-2 records; the `ProviderRunner` boundary | cost-estimate, compute-catalog, tcofold, hashtrinity |
 
 No serde, no clap, no async runtime. The three crates are standalone (each has its own empty `[workspace]`), as `webtrainer-harness`
 always was, so none of them needs the Psyche workspace's lock, solana or libtorch. `scripts/lean-check.sh` runs format, clippy and

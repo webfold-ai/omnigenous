@@ -44,7 +44,7 @@ struct ClusterArgs {
 
 /// `--name value`/`--name=value` first, falling back to the env var, matching clap's own
 /// `#[clap(long, env)]` resolution order (flag wins over env).
-fn value_or_env(args: &the ops stack::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
@@ -89,7 +89,7 @@ fn parse_log_output(s: &str) -> Result<LogOutput> {
     }
 }
 
-fn parse_cluster_args(args: &the ops stack::cli::Args) -> ClusterArgs {
+fn parse_cluster_args(args: &bedrock::cli::Args) -> ClusterArgs {
     let default_rpc = Cluster::Localnet.url().to_string();
     let default_ws_rpc = Cluster::Localnet.ws_url().to_string();
     ClusterArgs {
@@ -98,7 +98,7 @@ fn parse_cluster_args(args: &the ops stack::cli::Args) -> ClusterArgs {
     }
 }
 
-fn parse_wallet_args(args: &the ops stack::cli::Args) -> WalletArgs {
+fn parse_wallet_args(args: &bedrock::cli::Args) -> WalletArgs {
     WalletArgs {
         wallet_private_key_path: value_or_env(
             args,
@@ -109,7 +109,7 @@ fn parse_wallet_args(args: &the ops stack::cli::Args) -> WalletArgs {
     }
 }
 
-fn parse_train_args(args: &the ops stack::cli::Args) -> Result<TrainArgs> {
+fn parse_train_args(args: &bedrock::cli::Args) -> Result<TrainArgs> {
     Ok(TrainArgs {
         identity_secret_key_path: value_or_env(
             args,
@@ -270,7 +270,7 @@ impl TryInto<Keypair> for WalletArgs {
 }
 
 async fn async_main() -> Result<()> {
-    let cli = the ops stack::cli::Args::parse(std::env::args().skip(1));
+    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
 
     match cli.subcommand() {
         Some("show-static-p2p-identity") => {

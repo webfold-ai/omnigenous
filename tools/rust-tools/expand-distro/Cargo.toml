@@ -10,7 +10,7 @@ psyche-network.workspace = true
 anyhow.workspace = true
 postcard.workspace = true
 tch.workspace = true
-the ops stack.workspace = true
+bedrock.workspace = true
 psyche-python-extension-impl = { workspace = true, optional = true }
 
 [features]

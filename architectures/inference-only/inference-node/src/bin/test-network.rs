@@ -37,7 +37,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = the ops stack::cli::Args::parse(std::env::args().skip(1));
+    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
     let args = Args {
         node_id: cli
             .value("node-id")

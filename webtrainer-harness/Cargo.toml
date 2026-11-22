@@ -1,7 +1,7 @@
 # Standalone crate, with its own empty workspace, so building it needs neither the root workspace's lock nor
-# solana, libtorch or iroh. One external dependency, apeiron: Table for every map, the YAML and JSON surfaces for
+# solana, libtorch or iroh. One external dependency, hashtrinity: Table for every map, the YAML and JSON surfaces for
 # the job spec and records, and its sha256 and hmac; plus the two sibling crates cost-estimate and compute-catalog
-# (path dependencies, themselves std + apeiron only). Nothing from std::collections, no serde, no clap.
+# (path dependencies, themselves std + hashtrinity only). Nothing from std::collections, no serde, no clap.
 [workspace]
 
 [package]
@@ -21,7 +21,7 @@ name = "webtrain-harness"
 path = "src/main.rs"
 
 [dependencies]
-# The shared Estimate type, and the substrate cost models and ranker. Both are std + apeiron only, like this crate.
+# The shared Estimate type, and the substrate cost models and ranker. Both are std + hashtrinity only, like this crate.
 cost-estimate = { path = "../cost-estimate" }
 compute-catalog = { path = "../compute-catalog" }
 # The performance models behind the `training.perf` block. Both are std + cost-estimate only, like this crate.
@@ -30,10 +30,10 @@ compute-catalog = { path = "../compute-catalog" }
 # webtrainer-estimator ports logic that is MIT upstream (see its NOTICE).
 llm-perf-model = { path = "../llm-perf-model" }
 webtrainer-estimator = { path = "../webtrainer-estimator" }
-# hex and base64 are needed by apeiron's crypto module whatever else is off (caretaker enables the same pair).
-# apeiron's own manifest pulls apeiron from github.com/Ptyktos/apeiron, which is now served from the `apeiron`
-# branch of Ptyktos/apeiron: resolve it the way memoryfold's flake does (docs: README, "Building").
-apeiron = { git = "https://github.com/Ptyktos/apeiron", rev = "21ca871bf6b7b0d180746ea96d3cf28578c1756c", default-features = false, features = ["syntax", "hex", "base64"] }
+# hex and base64 are needed by hashtrinity's crypto module whatever else is off (caretaker enables the same pair).
+# hashtrinity's own manifest pulls apeiron from github.com/Ptyktos/apeiron, which is now served from the `apeiron`
+# branch of Ptyktos/hashtrinity: resolve it the way memoryfold's flake does (docs: README, "Building").
+hashtrinity = { git = "https://github.com/Ptyktos/hashtrinity", rev = "21ca871bf6b7b0d180746ea96d3cf28578c1756c", default-features = false, features = ["syntax", "hex", "base64"] }
 # The platform's closed-form TCO crate: the calibration rule (MIN_SAMPLE, the confidence half-width, refit_decision) is
 # its, not a copy. Same pin webfold uses.
 tcofold = { git = "https://github.com/Ptyktos/ai-gateway", rev = "9c4c5cc13a72d11025198173f93279d21be8842f" }

@@ -8,12 +8,12 @@ where the Webfold AI work on top of it lives.
 
 What the fork adds, and why it is here:
 
-- **the fold-native training path** — the Gram/RidgeFold shards, the fold-native corpus and the sealed
-  checkpoints the inference node serves;
+- **the fold-native primitives** (`webtrainer-core`) — integer-grid gradient/Hessian accumulation,
+  Lloyd quantization, `GramShard` merging and an iotaDB RESP ledger; these are not an end-to-end trainer;
 - **the cost and energy accounting** (`cost-estimate`, `energy-meter`, `energy-sched`, `compute-catalog`) — what a
   training run costs, what it costs in energy, and what a given schedule buys on a given substrate;
-- **the Rust serving node** (`architectures/inference-only/inference-node`) — a worker that serves from a folded
-  shard, next to the coordinating server in `architectures/centralized/server`;
+- **the Rust serving node** (`architectures/inference-only/inference-node`) — inference-node and gateway
+  binaries, alongside the coordinating server in `architectures/centralized/server`;
 - **the proofs and the substrates** (`proof/`, `docs/substrates.md`) — what the algebra claims and which hardware
   and model substrate it is defined against.
 
@@ -21,14 +21,14 @@ What the fork adds, and why it is here:
 
 | path | what it is |
 |---|---|
-| `webtrainer-core/` | The training core: the fold-native path, the shard format and the training loop |
+| `webtrainer-core/` | Integer-grid exchange, quantization, Gram shards and the iotaDB ledger client |
 | `shared/` | The crates every architecture shares — the coordinator, the core types and the transport |
 | `architectures/centralized/` | The coordinating server: one process drives the fleet |
 | `architectures/decentralized/` | The decentralised architectures, including the Solana client and its tooling |
-| `architectures/inference-only/` | Serving from a folded shard, without training: `inference-node` and its neighbours |
+| `architectures/inference-only/` | The inference node and gateway binaries |
 | `tools/rust-tools/` | The Rust tooling the architectures use |
 | `cost-estimate/`, `energy-meter/`, `energy-sched/`, `compute-catalog/` | What a run costs, in money, in energy and in catalogue entries |
-| `llm-perf-model/` | The performance model for inference |
+| `llm-perf-model/` | Analytical training-performance model, adapted from Calculon |
 | `config/`, `docker/`, `placement/`, `flake.nix` | Configuration, images, placement and the Nix build |
 | `docs/` | The cost stack, the ecosystem map, the substrates and the research notes |
 | `proof/` | The formal side |
@@ -41,7 +41,10 @@ cd webtrainer
 cargo build --release
 ```
 
-The workspace builds with Nix (`flake.nix`) and the images are described under `docker/`. The layouts are
+The root workspace requires its referenced sibling/path crates and native dependencies; the command above
+is not a verified clean-clone build. Nix configuration lives in `flake.nix`, and images are described under
+`docker/`. The standalone cost-stack crates have separate workspaces; see their build instructions in
+[`docs/COST-STACK.md`](./docs/COST-STACK.md). The layouts are
 explained in [`docs/ECOSYSTEM.md`](./docs/ECOSYSTEM.md); the substrates in
 [`docs/substrates.md`](./docs/substrates.md); the cost accounting in
 [`docs/COST-STACK.md`](./docs/COST-STACK.md).
@@ -50,14 +53,15 @@ explained in [`docs/ECOSYSTEM.md`](./docs/ECOSYSTEM.md); the substrates in
 
 - It is not a hosted training service. The cost and energy numbers are what a run costs *on your own
   hardware*; nothing here rents capacity for you.
-- It is not the inference product. The serving node in this repository serves a **folded shard**; the general
-  inference engine is `webfold-ai/peregrine-ng`, and the gateway in front of it is `webfold-ai/ai-gateway`.
+- It is not the general inference product. That engine is `webfold-ai/peregrine-ng`, and the gateway in front
+  of it is `webfold-ai/ai-gateway`; integration with this repository's training primitives is not established here.
 - It does not replace the upstream design. The distributed-training architecture is nousnet's; this fork changes
   the training path, the accounting and the serving side.
 
 ## State
 
-- The workspace is versioned `0.2.0` and builds with the pinned toolchain in `rust-toolchain.toml`.
+- The root workspace declares version `0.2.0`; `webtrainer-core` declares `0.1.0`. Nix inputs are locked in
+  `flake.lock`; there is no root `rust-toolchain.toml`.
 - The cost and energy figures in `docs/` are **model outputs**, not measurements of a run that was performed;
   the model is in `llm-perf-model/` and `cost-estimate/`. Where a number is a measurement, the document says so
   and names the machine.
@@ -93,12 +97,12 @@ cargo build --release
 ## Attribution
 
 A hard fork of [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet) (Apache-2.0); the upstream
-authors are credited in `LICENSE` and `NOTICE`. The fold-native training path, the cost and energy accounting and
+license is retained in `LICENSE`; adapted cost-stack crates carry their own `NOTICE` files. The fold-native primitives, the cost and energy accounting and
 the Rust serving node are Webfold AI work.
 
 ## License
 
-[Apache-2.0](./LICENSE) · [`SECURITY.md`](./SECURITY.md) if present in this repository.
+[Apache-2.0](./LICENSE). There is currently no root `SECURITY.md`.
 
 ## Part of
 

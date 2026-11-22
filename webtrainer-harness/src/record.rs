@@ -8,7 +8,7 @@ use crate::hash::{hex, sha256};
 use crate::term::{arr, b, canonical, f, i, obj, opt_f, opt_s, parse_json, s, TermExt, T};
 use crate::{Res, SCHEMA_VERSION};
 use cost_estimate::{Asset, EnergyRecord, Estimate, Minor, Money};
-use apeiron::codec::syntax::Atom;
+use hashtrinity::codec::syntax::Atom;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};

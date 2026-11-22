@@ -14,7 +14,7 @@ parameters, or any dollar figure on paid hardware.** Scaling is a design claim t
 * Enwik8 at 90 MB: 1.837 bpb against a cited 1.19, and no script produces it.
 * Pretraining on out-of-domain text made TinyStories worse (1.379 to 1.441), a negative sign for "fold a big corpus".
 * Closed-form merge and unfold of integer counts and Gram matrices: the cited Lean theorems (`Train.streaming_law`,
-  `ridgeHead_unique`) are not in any local repo, so they cannot be checked here. The local proofs (`fold/apeiron/proof`)
+  `ridgeHead_unique`) are not in any local repo, so they cannot be checked here. The local proofs (`fold/hashtrinity/proof`)
   are about table structure. None of them bounds bpb as a function of data, size or compute.
 * Corrections the drafts still need: the CastFold headline ("12.7x lower MSE than Kronos") is contradicted by the repo's own
   claims files (persistence beats both; the count fold beats persistence on 28 to 35 percent of windows).

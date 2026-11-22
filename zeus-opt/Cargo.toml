@@ -1,5 +1,5 @@
 # Standalone crate with its own empty workspace, like cost-estimate. std only plus the sibling `cost-estimate` crate
-# (which brings apeiron at the same pin). No serde, no async, no RNG crate: the generators are our own.
+# (which brings hashtrinity at the same pin). No serde, no async, no RNG crate: the generators are our own.
 #
 # Licence: Apache-2.0 only. The algorithms, defaults and decision rules are a Rust port, modified, of Apache-2.0 code in
 # github.com/ml-energy/zeus (zeus.optimizer.power_limit, zeus.optimizer.batch_size, zeus.utils.metric); see NOTICE.

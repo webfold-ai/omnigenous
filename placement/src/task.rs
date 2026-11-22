@@ -2,7 +2,7 @@
 //!
 //! Adapted from SkyPilot (Apache-2.0) `sky/utils/schemas.py` (`get_task_schema` line 1269, the resources schema,
 //! `_AUTOSTOP_SCHEMA`) at commit f73b735cb1c062f2d95531d9327803362a5ca084 (2026-10-23). Rust port, modified: strict
-//! (an unknown or duplicate key is an error), read through apeiron's YAML surface via `cost_estimate::wire`, and
+//! (an unknown or duplicate key is an error), read through hashtrinity's YAML surface via `cost_estimate::wire`, and
 //! reduced to what a placement decision needs. Not supported, and refused by name rather than ignored: `service`,
 //! `pool`, `job`, `volumes`, `secrets`, `config`, `event_callback`, docker images, ports, disk fields.
 //!
@@ -24,7 +24,7 @@
 //! file_mounts:
 //!   /data: s3://bucket/data
 //!   /ckpt: {name: ckpt, store: s3, mode: MOUNT_CACHED}
-//! inputs:                      # estimated GB, used for egress (one entry; block form, apeiron's flow
+//! inputs:                      # estimated GB, used for egress (one entry; block form, hashtrinity's flow
 //!   s3://bucket/data: 70       # mappings split URL keys at the scheme colon)
 //! outputs:
 //!   gs://bucket/model: 5
@@ -34,7 +34,7 @@
 //! ```
 //!
 //! A pipeline or DAG is `{name, tasks: [task, ...]}`; tasks form a chain in order unless any task has `after: [names]`.
-//! Task items must be block mappings (`- name: a`): apeiron's YAML reads `- {name: a}` as a key named `{name`.
+//! Task items must be block mappings (`- name: a`): hashtrinity's YAML reads `- {name: a}` as a key named `{name`.
 
 use crate::autostop::AutostopPolicy;
 use crate::dag::Dag;
@@ -576,7 +576,7 @@ run: python train.py
 
     #[test]
     fn dags_chain_by_order_or_by_after() {
-        // apeiron's YAML reads a flow mapping as a sequence item wrongly ("- {name: a}"), so items are block mappings.
+        // hashtrinity's YAML reads a flow mapping as a sequence item wrongly ("- {name: a}"), so items are block mappings.
         let chain = parse_dag("name: p\ntasks:\n  - name: prep\n  - name: train\n  - name: eval\n").unwrap();
         assert_eq!(chain.edges(), &[(0, 1), (1, 2)]);
         assert!(chain.is_chain());

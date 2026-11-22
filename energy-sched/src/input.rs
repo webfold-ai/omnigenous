@@ -1,4 +1,4 @@
-//! The JSON the CLI reads, parsed over `cost_estimate::wire` (apeiron's term), strictly: unknown keys are rejected so a
+//! The JSON the CLI reads, parsed over `cost_estimate::wire` (hashtrinity's term), strictly: unknown keys are rejected so a
 //! typo is an error, not a silently ignored field. Also the sample inputs `energy-sched example <kind>` prints.
 
 use crate::carbon::{ChaseConfig, Forecaster, PowerPoint, PowerProfile};
