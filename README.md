@@ -1,84 +1,91 @@
-# psyche
+# `webtrainer`
 
-<p align="center" width="100%">
-    <img src="./psyche-book/src/psyche.jpg">
-</p>
+> Distributed training of transformer models — with the fold-native path, the cost accounting and the Rust serving node.
 
-Psyche is a set of systems that enable distributed training of transformer-based AI models over the internet. It seeks to enable collaboration between untrusted parties to train state-of-the-art ML models.
+`webtrainer` is a hard fork of [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet), independent
+of the upstream fork relationship: the upstream project is the distributed-training design, and this repository is
+where the Webfold AI work on top of it lives.
 
-For detailed documentation on the Psyche project, please visit [the Psyche docs](https://docs.psyche.network).
+What the fork adds, and why it is here:
 
-<p align="center" width="100%">
-    <a href="https://www.youtube.com/watch?v=XMWI3nDk48c">
-        <img src="./psyche-book/src/psyche_youtube.png">
-    </a>
-</p>
+- **the fold-native primitives** (`webtrainer-core`) — integer-grid gradient/Hessian accumulation,
+  Lloyd quantization, `GramShard` merging and an iotaDB RESP ledger; these are not an end-to-end trainer;
+- **the cost and energy accounting** (`cost-estimate`, `energy-meter`, `energy-sched`, `compute-catalog`) — what a
+  training run costs, what it costs in energy, and what a given schedule buys on a given substrate;
+- **the Rust serving node** (`architectures/inference-only/inference-node`) — inference-node and gateway
+  binaries, alongside the coordinating server in `architectures/centralized/server`;
+- **the proofs and the substrates** (`proof/`, `docs/substrates.md`) — what the algebra claims and which hardware
+  and model substrate it is defined against.
 
-<!-- webfold-release:start -->
-## What this is
+## The layout
 
-**Webtrainer** is the distributed, sharded training plane: order-free shard folds, associative merges across heterogeneous hardware, and the durable iotaDB RESP ledger that makes a training state foldable, mergeable, and exactly unlearnable.
+| path | what it is |
+|---|---|
+| `webtrainer-core/` | Integer-grid exchange, quantization, Gram shards and the iotaDB ledger client |
+| `shared/` | The crates every architecture shares — the coordinator, the core types and the transport |
+| `architectures/centralized/` | The coordinating server: one process drives the fleet |
+| `architectures/decentralized/` | The decentralised architectures, including the Solana client and its tooling |
+| `architectures/inference-only/` | The inference node and gateway binaries |
+| `tools/rust-tools/` | The Rust tooling the architectures use |
+| `cost-estimate/`, `energy-meter/`, `energy-sched/`, `compute-catalog/` | What a run costs, in money, in energy and in catalogue entries |
+| `llm-perf-model/` | Analytical training-performance model, adapted from Calculon |
+| `config/`, `docker/`, `placement/`, `flake.nix` | Configuration, images, placement and the Nix build |
+| `docs/` | The cost stack, the ecosystem map, the substrates and the research notes |
+| `proof/` | The formal side |
 
-## Quick start
+## Build and run
 
-```bash
-cargo run --release --example webtrainer_core_gram_iotadb  # sharded fold + iotadb ledger
+```sh
+git clone https://github.com/webfold-ai/webtrainer.git
+cd webtrainer
+cargo build --release
 ```
 
-## Status
+The root workspace requires its referenced sibling/path crates and native dependencies; the command above
+is not a verified clean-clone build. Nix configuration lives in `flake.nix`, and images are described under
+`docker/`. The standalone cost-stack crates have separate workspaces; see their build instructions in
+[`docs/COST-STACK.md`](./docs/COST-STACK.md). The layouts are
+explained in [`docs/ECOSYSTEM.md`](./docs/ECOSYSTEM.md); the substrates in
+[`docs/substrates.md`](./docs/substrates.md); the cost accounting in
+[`docs/COST-STACK.md`](./docs/COST-STACK.md).
 
-Merged on `main`: `webtrainer-core`, the energy meter, and the energy scheduler.
+## What this repository does not do
 
-## Reproducing the published numbers
+- It is not a hosted training service. The cost and energy numbers are what a run costs *on your own
+  hardware*; nothing here rents capacity for you.
+- It is not the general inference product. That engine is `webfold-ai/peregrine-ng`, and the gateway in front
+  of it is `webfold-ai/ai-gateway`; integration with this repository's training primitives is not established here.
+- It does not replace the upstream design. The distributed-training architecture is nousnet's; this fork changes
+  the training path, the accounting and the serving side.
 
-The MLCommons atlas, the fleet benchmark, and the pre-print's tables are reproduced by the
-`webfold-ai/peregrine` package (private during the release window): one setup script, one test runner,
-and a setup guide that names the dataset, the hardware tiers, and the expected values per tier.
-Numbers quoted here are measured outputs of merged `main` commits, not projections.
+## State
 
-## Upstream and attribution
+- The root workspace declares version `0.2.0`; `webtrainer-core` declares `0.1.0`. Nix inputs are locked in
+  `flake.lock`; there is no root `rust-toolchain.toml`.
+- The cost and energy figures in `docs/` are **model outputs**, not measurements of a run that was performed;
+  the model is in `llm-perf-model/` and `cost-estimate/`. Where a number is a measurement, the document says so
+  and names the machine.
+- No end-to-end training run is claimed here. The proofs in `proof/` and the research notes in `docs/research/`
+  are the record of what has been established.
 
-The `psyche` CLI surface, the design it implements and the `psyche-book` material are
-the work of the **Psyche Foundation** (`PsycheFoundation/nousnet`, Apache-2.0) — credited
-here and in `LICENSE`/`NOTICE`. The Webfold AI work on top: the `webtrainer-core`
-integer-grid Gram monoid (`GramShard`, `RespLedger`), the iotadb-backed ledger, the
-energy-meter and energy-sched planes, and the MLCommons fleet benchmarks.
+## Part of the stack
 
-## Authors and attribution
-
-- **Lucas 'Paperboy' Rose-Winters** — creator of `apeiron` and the machine-proof framework underlying the fold algebra; his work inspired and underpins this crate.
-- **Clay Townsend** and **Liam Lloyd** — core of the pre-print and of the benchmark narrative.
-- **Webfold AI** (Launceston, Tasmania, Australia) — platform integration, production services,
-  release engineering, and the business framing.
-
-## License
-
-See `LICENSE` in this repository. Third-party datasets and models keep their own terms; the
-reproduction guide names each one and where its licence applies.
-
-## Part of
-
-**Webfold AI** — an Australian AI lab based in Tasmania, Australia. <https://webfold.ai>
-<!-- webfold-release:end -->
-
-## Where the rest of the stack lives
-
-This repository is one part of the Webfold stack. The parts you need are **not** here:
+This repository is one part of the Webfold AI stack. The parts you need are **not** here:
 
 | what | where |
 |---|---|
-| **the evals** — one binary, 101 benchmarks, closed-form scoring, zero model calls in the judging path | [`webfold-ai/agent-evals`](https://github.com/webfold-ai/agent-evals) |
+| **the evals** — one binary, closed-form scoring, no model calls in the judging path | [`webfold-ai/agent-evals`](https://github.com/webfold-ai/agent-evals) |
 | **the gates** — the caretakers that refuse work (policy, provenance, scope) | [`webfold-ai/caretaker`](https://github.com/webfold-ai/caretaker) |
 | **the store** — the substrate; new storage code belongs here | [`webfold-ai/iotadb`](https://github.com/webfold-ai/iotadb) |
-| **the training** — the distributed fleet and the Gram/RidgeFold shards | [`webfold-ai/webtrainer`](https://github.com/webfold-ai/webtrainer) |
+| **the training** — this repository | [`webfold-ai/webtrainer`](https://github.com/webfold-ai/webtrainer) |
 | **the models** — the model crates and the checkpoint format | [`webfold-ai/modelfold`](https://github.com/webfold-ai/modelfold), [`webfold-ai/seed-format`](https://github.com/webfold-ai/seed-format) |
 | **the serving** — the engine, the gateway and the admission guard | [`webfold-ai/peregrine-ng`](https://github.com/webfold-ai/peregrine-ng), [`webfold-ai/ai-gateway`](https://github.com/webfold-ai/ai-gateway), [`webfold-ai/guardfold`](https://github.com/webfold-ai/guardfold) |
 | **the statistics** — the monoid, the Gram, the significance tests | [`webfold-ai/statfold`](https://github.com/webfold-ai/statfold) |
-| **the product** — the engine | [`webfold-ai/webfold`](https://github.com/webfold-ai/webfold) |
-| **the agent** — the coding agent the harness adapters are written for | [`webfold-ai/webfold-coding-agent`](https://github.com/webfold-ai/webfold-coding-agent) |
+| **the product** — the extraction engine | [`webfold-ai/webfold`](https://github.com/webfold-ai/webfold) |
+| **the HTTP substrate** — the small crates the API is composed of | [`Ptyktos/servelet`](https://github.com/Ptyktos/servelet) |
 
-**The evals are the gate.** A change is measured by `agent-evals` (or by the benchmark
-harness in this repository), never by a private script:
+**The evals are the gate.** A change is measured by `agent-evals` (or by the benchmark harness in this
+repository), never by a private script:
 
 ```sh
 git clone https://github.com/webfold-ai/agent-evals && cd agent-evals
@@ -87,5 +94,16 @@ cargo build --release
 ./target/release/agent_evals run <bench> --dataset=<file>.jsonl
 ```
 
-If a benchmark you need does not exist there, add it there — not in a scratch
-directory next to the code.
+## Attribution
+
+A hard fork of [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet) (Apache-2.0); the upstream
+license is retained in `LICENSE`; adapted cost-stack crates carry their own `NOTICE` files. The fold-native primitives, the cost and energy accounting and
+the Rust serving node are Webfold AI work.
+
+## License
+
+[Apache-2.0](./LICENSE). There is currently no root `SECURITY.md`.
+
+## Part of
+
+**Webfold AI** — an Australian AI lab based in Tasmania, Australia. <https://webfold.ai>
