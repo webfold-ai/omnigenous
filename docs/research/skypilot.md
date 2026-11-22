@@ -179,7 +179,7 @@ Golden catalog CSV fixture checked in (synthetic prices, labelled), tests for: j
 4. Spot price semantics differ per provider (RunPod bid vs secure spot, Verda fallback to on-demand upstream); a wrong spot figure under-prices the guard. Mitigation: spot is None unless the API gives a number.
 5. Upstream hard-codes: egress tiers (AWS/GCP) are US-East-only and cumulative-month-blind, RunPod region/zone tables are manual, GCP TPU tables are hand-edited. Do not import these as truth.
 6. Scope creep into a second orchestrator: recovery loops and autostop reapers must be saga/lore-runner capabilities, not a new daemon in the harness. The compute-job envelope kind is blocked on the `parse_provider_kind` mapping in `workflow-worker` and has not been tested end to end.
-7. Hashtrinity-only constraint: no serde/clap/reqwest in `compute-catalog` core; the fetcher binary in hosting-runtime may use the workspace's HTTP stack. Keep that boundary or the harness loses its single-dependency property.
+7. the single-dependency constraint: no serde/clap/reqwest in `compute-catalog` core; the fetcher binary in hosting-runtime may use the workspace's HTTP stack. Keep that boundary or the harness loses its single-dependency property.
 8. Not verified: ptyktos-gpumode `docs/COSTS.md` (not present locally; source of our Modal/Verda numbers), the saga-envelope verifier acceptance of `Other("compute-job")`, current Modal price API existence, GitHub licence sidebar of `skypilot-catalog`, the `fetch_*` scripts other than Verda, RunPod, AWS, GCP, and the serve/autoscaler internals beyond class docstrings.
 
 ## 6. Recommended order of work
