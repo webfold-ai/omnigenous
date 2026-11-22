@@ -22,7 +22,7 @@ ts-rs.workspace = true
 data-encoding = "2.8.0"
 
 [target.'cfg(not(target_os = "solana"))'.dependencies]
-hashtrinity-crypto = { path = "../../../fold/hashtrinity-crypto" }
+apeiron-crypto = { path = "../../../fold/apeiron-crypto" }
 
 [features]
 rand = ["dep:rand"]

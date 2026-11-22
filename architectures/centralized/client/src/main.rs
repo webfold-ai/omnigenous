@@ -1,7 +1,7 @@
 use crate::app::{TAB_NAMES, Tabs, build_app};
 
 use anyhow::Result;
-use bedrock::cli::Args;
+use the ops stack::cli::Args;
 use psyche_client::{TrainArgs, print_identity_keys, read_identity_secret_key};
 use psyche_event_sourcing::{EventStore, FileBackend, RunStarted};
 use psyche_network::SecretKey;

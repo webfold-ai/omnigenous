@@ -2,7 +2,7 @@ use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anyhow::{Result, bail};
 use async_trait::async_trait;
-use bedrock::cli::Args;
+use the ops stack::cli::Args;
 use psyche_solana_treasurer::logic::RunUpdateParams;
 
 use crate::{SolanaBackend, instructions};

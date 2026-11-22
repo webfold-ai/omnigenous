@@ -1,4 +1,4 @@
-//! Small readers over `cost_estimate::wire` (hashtrinity's JSON surface), so the spec files are read as upstream wrote
+//! Small readers over `cost_estimate::wire` (apeiron's JSON surface), so the spec files are read as upstream wrote
 //! them. Numbers keep their source text, so `1e12`, `0.95` and `80000000000` read exactly as Python's `json` would.
 
 use cost_estimate::wire::{parse_json, TermExt, T};

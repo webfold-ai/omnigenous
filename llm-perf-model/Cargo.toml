@@ -1,5 +1,5 @@
 # Standalone crate with its own empty workspace, like cost-estimate and webtrainer-harness. std plus cost-estimate (which
-# brings hashtrinity for the JSON surface). No serde, no clap, no rayon: the search parallelises with std::thread::scope.
+# brings apeiron for the JSON surface). No serde, no clap, no rayon: the search parallelises with std::thread::scope.
 #
 # Licence: Apache-2.0. This crate is a Rust port, modified, of calculon-ai/calculon (Apache-2.0), see NOTICE.
 [workspace]

@@ -2,7 +2,7 @@ use crate::{CheckpointConfig, WandBInfo};
 
 use crate::UploadInfo;
 use anyhow::{Result, anyhow, bail};
-use bedrock::cli::Args;
+use the ops stack::cli::Args;
 use psyche_data_provider::{GcsUploadInfo, HubUploadInfo};
 use psyche_eval::tasktype_from_name;
 use psyche_modeling::Devices;

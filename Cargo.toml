@@ -52,11 +52,11 @@ tokio = { version = "1", features = [
 tokio-stream = "0.1"
 tokio-util = "0.7.12"
 anyhow = "1.0.86"
-# The CLI arg parser (replaced clap everywhere in this workspace): `bedrock::cli::Args` --
+# The CLI arg parser (replaced clap everywhere in this workspace): `the ops stack::cli::Args` --
 # flags/values/positionals/subcommand, hand-called at each binary's entry point (no derive macro;
-# see bedrock/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
+# see the ops stack/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
 # default every other primitive in this ecosystem holds to").
-bedrock = { git = "https://github.com/Ptyktos/bedrock" }
+the ops stack = { git = "https://github.com/Ptyktos/the ops stack" }
 serde = { version = "1.0.209", features = ["derive"] }
 serde_json = "1.0.28"
 tracing = { version = "0.1.40", features = ["std"] }

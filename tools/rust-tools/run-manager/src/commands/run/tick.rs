@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use std::time::Duration;
 
 use anyhow::Result;
-use bedrock::cli::Args;
+use the ops stack::cli::Args;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{SolanaBackend, instructions};

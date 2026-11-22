@@ -1,5 +1,5 @@
 # Standalone crate with its own empty workspace, like cost-estimate: it needs neither the root workspace's lock
-# nor solana, libtorch or iroh. std plus cost-estimate (which carries hashtrinity) only.
+# nor solana, libtorch or iroh. std plus cost-estimate (which carries apeiron) only.
 # Licence: Apache-2.0. The lifted/ported logic from ICICLE-ai/distributed_training_estimator_of_LLM is MIT upstream;
 # its notice is kept in NOTICE, which must ship with the crate.
 [workspace]

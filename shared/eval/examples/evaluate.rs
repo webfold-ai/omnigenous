@@ -49,7 +49,7 @@ struct Args {
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt().with_max_level(Level::INFO).init();
-    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let raw = the ops stack::cli::Args::parse(std::env::args().skip(1));
 
     let args = Args {
         model: raw

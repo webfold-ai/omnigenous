@@ -1,4 +1,4 @@
-# Standalone crate with its own empty workspace, like webtrainer-harness. std, hashtrinity (through cost-estimate's
+# Standalone crate with its own empty workspace, like webtrainer-harness. std, apeiron (through cost-estimate's
 # wire helpers) and cost-estimate only. Pure functions: no I/O, no clock, no network. The caller supplies "today".
 [workspace]
 

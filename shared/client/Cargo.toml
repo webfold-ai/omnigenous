@@ -31,10 +31,10 @@ wandb = { git = "https://github.com/NousResearch/wandb-rs.git", rev = "db6118e3b
 rand_chacha.workspace = true
 thiserror.workspace = true
 time.workspace = true
-bedrock.workspace = true
+the ops stack.workspace = true
 sysinfo = "0.32.0"
 
-# Legacy tch/tokenizers/hf-hub/iroh — optional. Native path uses bedrock::model + bedrock::transport.
+# Legacy tch/tokenizers/hf-hub/iroh — optional. Native path uses the ops stack::model + the ops stack::transport.
 tch = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 hf-hub = { workspace = true, optional = true }

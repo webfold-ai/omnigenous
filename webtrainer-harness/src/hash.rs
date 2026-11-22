@@ -1,10 +1,10 @@
-//! sha256 and hmac come from hashtrinity's crypto fold. The tests pin them to the published vectors, so a
+//! sha256 and hmac come from apeiron's crypto fold. The tests pin them to the published vectors, so a
 //! change in that module that broke them would fail here, in the place that depends on them.
 
-pub use hashtrinity::crypto::{hmac_sha256, sha256};
+pub use apeiron::crypto::{hmac_sha256, sha256};
 
 pub fn hex(bytes: &[u8]) -> String {
-    hashtrinity::hex::encode(bytes)
+    apeiron::hex::encode(bytes)
 }
 
 /// Equality that does not stop at the first differing byte; false when the lengths differ.

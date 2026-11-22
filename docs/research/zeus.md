@@ -24,7 +24,7 @@ not per device or lease), so tenant-visible telemetry needs a lease-scoped front
 Big non-obvious finding: **the platform already measures GPU energy in two places, ad hoc, and measures none in
 product code.** `modelfold/src/gpu/vulkan.rs` (`pub mod nvml`, dlopen of `libnvidia-ml.so.1`,
 `nvmlDeviceGetTotalEnergyConsumption`) and `modelfold/examples/energy_bracket.rs` do exactly the Zeus window technique
-for GPU 0 (and `bedrock/examples/simt_profile.rs` repeats it). Nothing records it into `RunRecord`, and
+for GPU 0 (and `the ops stack/examples/simt_profile.rs` repeats it). Nothing records it into `RunRecord`, and
 `hosting-runtime`'s `energy_kwh` / `carbon_kg_co2` meters are a **model**, not a measurement.
 
 ---
@@ -186,7 +186,7 @@ concept, Rust library API (the daemon is the Rust surface; the measurement logic
 - `src/runner.rs::run` / `spawn_and_wait` / `ssh_argv`: argv-only, `local` or `ssh host` (RunPod, DO, Verda, Slurm login
   node); Modal refused (no Rust SDK).
 - `src/main.rs::execute()` builds the `RunRecord`; `cmd_run` enforces `check_budget(.., SAFETY_FACTOR=1.5)` before the run and
-  stops when `spent >= budget_usd`. README: standalone crate, one dependency (hashtrinity), "no serde, no clap".
+  stops when `spent >= budget_usd`. README: standalone crate, one dependency (apeiron), "no serde, no clap".
 - `webtrainer/shared/metrics/src/lib.rs` (Psyche client metrics): `nvml-wrapper = "0.11.0"` (`shared/metrics/Cargo.toml`),
   OpenTelemetry gauges `psyche_gpu_usage_percent`, `psyche_gpu_memory`, `psyche_gpu_temp` (utilisation, memory, temperature
   only). **No power, no energy.** `telemetry/` (otel collector, prometheus, grafana dashboards) has no power panels (grep
@@ -285,7 +285,7 @@ hosting-runtime/crates/energyd/             (bin; axum over UDS; lease-scoped; p
 hosting-runtime/crates/energy-bracket/      (bin; `energy-bracket [--json] -- cmd args...`, successor of modelfold energy_bracket)
 ```
 
-Rationale: `webtrain-harness` is deliberately one-dependency (hashtrinity), std only (README, `Cargo.toml`). So the harness
+Rationale: `webtrain-harness` is deliberately one-dependency (apeiron), std only (README, `Cargo.toml`). So the harness
 should **not link** `energy-meter`. It should wrap the arm command with the `energy-bracket` binary, which prints one extra
 final line `PTYK_ENERGY {...}` next to the arm's `PTYK_METRICS {...}` (same stdout protocol as `record.rs::METRICS_PREFIX`).
 This works unchanged over `ssh` (copy the static binary to the GPU host, or build there), needs no privileges for NVML reads,

@@ -10,7 +10,7 @@
 //! implement. [`costmodel::compare`] reports dollars and quality per arm, and reports a ratio only when the fold arm
 //! matched the best baseline's quality.
 //!
-//! Built on hashtrinity: `Table` for every map, its YAML and JSON surfaces over one term ([`term`]), its
+//! Built on apeiron: `Table` for every map, its YAML and JSON surfaces over one term ([`term`]), its
 //! sha256 and hmac ([`hash`]). [`saga`] signs the job as a saga envelope in the wire contract of
 //! Tasmanian-Cloud/saga (crates/saga-envelope), checked against a vector from an independent producer.
 //! Nothing here posts money, writes a balance or sends a meter: see docs/substrates.md, "Money stack integration".

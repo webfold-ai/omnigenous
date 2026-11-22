@@ -22,7 +22,7 @@ use crate::spec::{Arm, Direction, Hardware, Job, Kind, Profile, Training};
 use crate::Res;
 use compute_catalog::{price, rank, worst_case_bound, Gate, PriceRow, Ranking, Request, Shape, SpotAssumption, SpotPolicy};
 use cost_estimate::{Asset, CostBand, Declared, EnergyRecord, Estimate, Estimator, Minor, Query, Subject};
-use hashtrinity::Table;
+use apeiron::Table;
 
 /// The fallback multiplier for an estimate whose band has not been calibrated.
 pub const SAFETY_FACTOR: f64 = 1.5;

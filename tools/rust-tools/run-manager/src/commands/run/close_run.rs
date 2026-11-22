@@ -1,7 +1,7 @@
 use anchor_client::solana_sdk::native_token::lamports_to_sol;
 use anyhow::Result;
 use async_trait::async_trait;
-use bedrock::cli::Args;
+use the ops stack::cli::Args;
 
 use crate::cli_support::{FromArgs, parse_required};
 use crate::commands::Command;

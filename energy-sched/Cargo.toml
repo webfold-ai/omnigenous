@@ -1,6 +1,6 @@
 # Standalone crate with its own empty workspace, like cost-estimate and energy-meter: building it needs neither the root
 # workspace's lock nor solana, libtorch or iroh. std only; the one dependency is the sibling `cost-estimate` crate (which
-# brings hashtrinity at the same pin: its term helpers read the CLI's JSON input and write the canonical JSON output, and
+# brings apeiron at the same pin: its term helpers read the CLI's JSON input and write the canonical JSON output, and
 # its Energy / EnergyRecord / Band are what the results are expressed in).
 #
 # Name: `energy-sched` (lib `energy_sched`). The brief allowed the name to be adjusted; it holds the energy *scheduling*

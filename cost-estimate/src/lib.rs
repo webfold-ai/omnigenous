@@ -11,7 +11,7 @@
 //! The canonical encoding ([`Estimate::canonical_json`]) is deterministic, so its sha256 ([`Estimate::digest`]) can be
 //! frozen into a sealed record before a run starts. Nothing here does I/O, posts to a ledger or emits a meter.
 //!
-//! Built on hashtrinity only: [`wire`] holds the term helpers over its YAML and JSON surfaces.
+//! Built on apeiron only: [`wire`] holds the term helpers over its YAML and JSON surfaces.
 
 pub mod band;
 pub mod energy;
@@ -36,7 +36,7 @@ pub use usage::{billable_key, Meter, UsageEvent, UsageRecord};
 /// Error type for the whole crate: a message that names what is wrong and where.
 pub type Res<T> = Result<T, String>;
 
-/// sha256 as lowercase hex, from hashtrinity's crypto fold.
+/// sha256 as lowercase hex, from apeiron's crypto fold.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    hashtrinity::hex::encode(hashtrinity::crypto::sha256(bytes))
+    apeiron::hex::encode(apeiron::crypto::sha256(bytes))
 }

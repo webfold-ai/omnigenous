@@ -1,11 +1,11 @@
-//! Helpers over hashtrinity's one term (`SyntaxTerm`): builders, readers, and the canonical JSON form.
+//! Helpers over apeiron's one term (`SyntaxTerm`): builders, readers, and the canonical JSON form.
 //!
 //! YAML in (the job spec, the price file), JSON out (records, estimates, the saga envelope). Both surfaces are
-//! hashtrinity's, over the same term, so nothing here parses or prints text itself. Numbers are kept as
+//! apeiron's, over the same term, so nothing here parses or prints text itself. Numbers are kept as
 //! their source text by the term, which is what makes the canonical form exact.
 
 use crate::Res;
-use hashtrinity::codec::syntax::{parse_surface, parse_yaml, Atom, Surface, SyntaxTerm};
+use apeiron::codec::syntax::{parse_surface, parse_yaml, Atom, Surface, SyntaxTerm};
 
 pub type T = SyntaxTerm;
 
@@ -129,7 +129,7 @@ fn sorted(t: &T) -> T {
 }
 
 /// JSON string escaping as serde_json writes it, which is what the saga contract's canonical form uses:
-/// the five short escapes, `\u00xx` for every other control character, everything else raw. hashtrinity's
+/// the five short escapes, `\u00xx` for every other control character, everything else raw. apeiron's
 /// own JSON surface leaves those other control characters raw (invalid JSON), so the signed form is
 /// written here instead of through `render_surface`.
 fn escape(x: &str, out: &mut String) {

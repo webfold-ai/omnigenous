@@ -33,7 +33,7 @@
 //! **What this crate does NOT do (yet).** This is the algebra only — the histogram monoid and
 //! the quantizer. It does not touch the network transport (`Song.WebTrainer`'s own Proof 7 says
 //! iroh-blobs/iroh-gossip need no modification — the durable exactly-once dedup is an
-//! application-layer concern, a `sangdb`/kvlog-backed hash-set, not built here), the
+//! application-layer concern, a `the store`/kvlog-backed hash-set, not built here), the
 //! consensus-replacement primitives (`Song.Federate`'s `Universe.pi` federation,
 //! `honesty_decided_at_the_cell` trustless verification, and the `resolve` conflict-floor —
 //! `nousnet`'s actual Solana-removal target), or the Solana-stripping itself. Named as the next
@@ -508,7 +508,7 @@ pub enum SubmitOutcome {
     DuplicateIgnored,
 }
 
-/// Zero-dependency RESP client for `iotadb` (`sangdb-server`), implementing `Song.WebTrainer`
+/// Zero-dependency RESP client for `iotadb` (`the store-server`), implementing `Song.WebTrainer`
 /// Proof 7's application-layer durable deduplication (`SETNX`) and order-free integer-grid
 /// accumulation (`HINCRBY`).
 pub struct RespLedger {

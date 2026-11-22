@@ -168,7 +168,7 @@ No model, strategy, memory-fit or communication model exists anywhere on our sid
 | 25 | `scripts/` (3dplot, heatmap, find_huge, json_to_csv) | n/a | none | **SKIP** (matplotlib, Python) | none | none |
 | 26 | `CommandLine` registry, argparse CLIs | `webtrainer-harness/src/main.rs` | none | **SKIP** (we add `plan`/`search` subcommands to our own CLI) | none | none |
 
-**Why not just run Calculon.** The harness is "std plus hashtrinity, no Python, no serde, no clap" (README). The platform direction is Rust. Calculon is unmaintained since Feb 2024 and its model omits things we need (rows 7b, 19, 20). The Python source is under 5k lines and mostly stats plumbing (`llm.py` is 2388 lines, of which `get_stats_fields`/`display_stats`/debug logging are well over a third), so a Rust port is cheaper than a sidecar. The one place upstream still earns its keep is as an **offline oracle**. A human generates golden vectors once in a sandbox, we commit them with provenance, and CI never runs Python.
+**Why not just run Calculon.** The harness is "std plus apeiron, no Python, no serde, no clap" (README). The platform direction is Rust. Calculon is unmaintained since Feb 2024 and its model omits things we need (rows 7b, 19, 20). The Python source is under 5k lines and mostly stats plumbing (`llm.py` is 2388 lines, of which `get_stats_fields`/`display_stats`/debug logging are well over a third), so a Rust port is cheaper than a sidecar. The one place upstream still earns its keep is as an **offline oracle**. A human generates golden vectors once in a sandbox, we commit them with provenance, and CI never runs Python.
 
 Rough size: the lifted core (layers, memory, TP/PP/DP assembly, network, search) is roughly 1,800 to 2,500 lines of Rust. That is my estimate, not measured.
 
@@ -178,7 +178,7 @@ Rough size: the lifted core (layers, memory, TP/PP/DP assembly, network, search)
 
 ### 4.1 Placement and dependencies
 - A standalone crate in the webtrainer repo beside the harness (`/home/user/webtrainer/llm-perf-model/`), with its own empty `[workspace]` like `webtrainer-harness/Cargo.toml`. License `Apache-2.0`.
-- **No dependencies by default** (std only), because the harness avoids serde and clap. JSON and YAML I/O goes through a small `Wire` trait. Reuse `hashtrinity`'s surface when the crate is built inside the harness, and offer an optional `serde` feature for hosting-runtime consumers.
+- **No dependencies by default** (std only), because the harness avoids serde and clap. JSON and YAML I/O goes through a small `Wire` trait. Reuse `apeiron`'s surface when the crate is built inside the harness, and offer an optional `serde` feature for hosting-runtime consumers.
 - The shared `Estimate` type lives in a micro-crate `cost-estimate`, also std-only. This keeps DTE-style estimators and the optimizer from depending on the perf model. `webtrainer-harness`, `llm-perf-model` and the other agents' components all depend on `cost-estimate`.
 - Parallel search uses `std::thread::scope`. No rayon.
 

@@ -1,4 +1,4 @@
-// SHA-256 for psyche-core — the non-solana path is served by `hashtrinity-crypto` (the sovereign,
+// SHA-256 for psyche-core — the non-solana path is served by `apeiron-crypto` (the sovereign,
 // zero-dep fold: `md` over the FIPS 180-4 compression, byte-identical to sha2). merkle_tree.rs and
 // coordinator::committee_selection route through these, so this one swap covers all three.
 #[cfg(target_os = "solana")]
@@ -7,7 +7,7 @@ use anchor_lang::solana_program::hash::{hash, hashv};
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     #[cfg(not(target_os = "solana"))]
     {
-        hashtrinity_crypto::sha256(data)
+        apeiron_crypto::sha256(data)
     }
 
     #[cfg(target_os = "solana")]
@@ -24,7 +24,7 @@ pub fn sha256v(data: &[&[u8]]) -> [u8; 32] {
         for val in data {
             buf.extend_from_slice(val);
         }
-        hashtrinity_crypto::sha256(&buf)
+        apeiron_crypto::sha256(&buf)
     }
 
     #[cfg(target_os = "solana")]
