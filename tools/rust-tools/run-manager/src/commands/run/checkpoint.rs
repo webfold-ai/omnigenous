@@ -2,7 +2,7 @@ use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
-use bedrock::cli::Args;
+use webtrain_cli::Args;
 use psyche_coordinator::model::HubRepo;
 use psyche_core::FixedString;
 

@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+webtrain-cli.workspace = true
 psyche-core = { workspace = true, features = ["rand"] }
 psyche-coordinator.workspace = true
 psyche-data-provider.workspace = true
@@ -31,7 +32,6 @@ wandb = { git = "https://github.com/NousResearch/wandb-rs.git", rev = "db6118e3b
 rand_chacha.workspace = true
 thiserror.workspace = true
 time.workspace = true
-bedrock.workspace = true
 sysinfo = "0.32.0"
 
 # Legacy tch/tokenizers/hf-hub/iroh — optional. Native path uses bedrock::model + bedrock::transport.

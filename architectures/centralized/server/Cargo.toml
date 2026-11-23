@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+webtrain-cli.workspace = true
 psyche-centralized-shared = { path = "../shared" }
 psyche-client.workspace = true
 psyche-coordinator.workspace = true
@@ -23,7 +24,6 @@ bytes.workspace = true
 rand.workspace = true
 futures-util.workspace = true
 chrono.workspace = true
-bedrock.workspace = true
 futures.workspace = true
 bytemuck.workspace = true
 toml.workspace = true

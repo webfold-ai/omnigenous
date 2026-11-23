@@ -109,7 +109,7 @@ async fn main() -> Result<()> {
     // For ctrl-c handling
     let cancel = setup_ctrl_c();
 
-    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let raw = webtrain_cli::Args::parse(std::env::args().skip(1));
 
     let args = RunArgs {
         model: raw

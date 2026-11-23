@@ -12,9 +12,9 @@ name = "run-manager"
 path = "src/main.rs"
 
 [dependencies]
+webtrain-cli.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
-bedrock.workspace = true
 tokio.workspace = true
 psyche-solana-rpc.workspace = true
 psyche-solana-coordinator.workspace = true

@@ -5,6 +5,8 @@ edition = "2021"
 
 [dependencies]
 bedrock.workspace = true
+webtrain-cli.workspace = true
+transport.workspace = true
 psyche-tui.workspace = true
 psyche-core.workspace = true
 psyche-modeling.workspace = true
@@ -29,7 +31,7 @@ get_if_addrs = "0.5.3"
 url = { version = "2.5", features = ["serde"] }
 psyche-event-sourcing.workspace = true
 
-# Legacy iroh P2P transport — optional. The native transport lives in bedrock::transport.
+# Legacy iroh P2P transport — optional. The native transport lives in the `transport` crate.
 iroh = { workspace = true, optional = true }
 iroh-blobs = { workspace = true, optional = true }
 iroh-gossip = { workspace = true, optional = true }
@@ -37,16 +39,15 @@ iroh-relay = { workspace = true, optional = true }
 iroh-services = { version = "1.0.0", optional = true }
 n0-future = { version = "0.3.2", optional = true }
 
-# Legacy tch wire types — optional. bedrock::model::Tensor is the native replacement.
+# Legacy tch wire types — optional. `seed-format` is the native replacement.
 tch = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 
 [features]
 default = []
-# Legacy iroh + tch path. The native path uses bedrock::transport + bedrock::model.
+# Legacy iroh + tch path. The native path uses `transport` + `seed-format`.
 legacy-iroh = ["dep:iroh", "dep:iroh-blobs", "dep:iroh-gossip", "dep:iroh-relay", "dep:iroh-services", "dep:n0-future"]
 legacy-hf = ["legacy-iroh", "dep:tch", "dep:tokenizers", "psyche-modeling/tch-models"]
 
 [dev-dependencies]
-bedrock.workspace = true
 test-log.workspace = true

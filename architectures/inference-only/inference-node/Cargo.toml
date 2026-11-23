@@ -16,6 +16,7 @@ name = "gateway-node"
 path = "src/bin/gateway-node.rs"
 
 [dependencies]
+webtrain-cli.workspace = true
 psyche-inference.workspace = true
 psyche-network.workspace = true
 psyche-core.workspace = true
@@ -29,7 +30,6 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-bedrock.workspace = true
 
 iroh.workspace = true
 iroh-blobs.workspace = true

@@ -4,13 +4,13 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+webtrain-cli.workspace = true
 psyche-client.workspace = true
 psyche-modeling.workspace = true
 psyche-network.workspace = true
 anyhow.workspace = true
 postcard.workspace = true
 tch.workspace = true
-bedrock.workspace = true
 psyche-python-extension-impl = { workspace = true, optional = true }
 
 [features]

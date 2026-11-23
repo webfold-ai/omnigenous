@@ -64,13 +64,13 @@ struct RunArgs {
 
 /// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
 /// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
-fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &webtrain_cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
 }
 
-fn parse_run_args(args: &bedrock::cli::Args) -> Result<RunArgs> {
+fn parse_run_args(args: &webtrain_cli::Args) -> Result<RunArgs> {
     Ok(RunArgs {
         model_name: args.value("model-name").map(String::from),
         tensor_parallel_size: args.value_or("tensor-parallel-size", "1").parse()?,
@@ -101,7 +101,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let cli = webtrain_cli::Args::parse(std::env::args().skip(1));
     let run_args = parse_run_args(&cli)?;
 
     info!("Starting Psyche Inference Node");

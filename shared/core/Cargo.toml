@@ -22,7 +22,10 @@ ts-rs.workspace = true
 data-encoding = "2.8.0"
 
 [target.'cfg(not(target_os = "solana"))'.dependencies]
-hashtrinity-crypto = { path = "../../../fold/hashtrinity-crypto" }
+# The sovereign, zero-dep SHA-256 fold now lives in apeiron's in-tree port of the table
+# primitive (`apeiron::map::hashtrinity::crypto`). It was a `path` dependency pointing at
+# `../../../fold/hashtrinity-crypto` - outside this repository, so it broke every clean clone.
+apeiron.workspace = true
 
 [features]
 rand = ["dep:rand"]

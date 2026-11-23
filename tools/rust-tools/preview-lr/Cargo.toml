@@ -4,8 +4,8 @@ edition = "2024"
 version.workspace = true
 
 [dependencies]
+webtrain-cli.workspace = true
 anyhow.workspace = true
-bedrock.workspace = true
 plotters = "0.3.7"
 psyche-coordinator.workspace = true
 serde.workspace = true

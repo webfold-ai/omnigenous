@@ -252,7 +252,7 @@ fn main() -> Result<()> {
     psyche_modeling::set_suggested_env_vars();
 
     let _no_grad = tch::no_grad_guard();
-    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let raw = webtrain_cli::Args::parse(std::env::args().skip(1));
 
     let args = RunArgs {
         model: raw
