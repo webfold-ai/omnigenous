@@ -48,6 +48,13 @@ try:  # the harness imports the submission as a package
 except ImportError:  # ...or as a module
     from apeiron_submission import encode, solve_read, solve_read_file
 
+# The LIFT (the trunk's spectral directions) is the harness's own arm's law and stays as it is;
+# only the READ is apeiron's. The reference module is copied beside this file.
+try:
+    from .pyref_fold import spectral_directions
+except ImportError:
+    from pyref_fold import spectral_directions
+
 # The codes accumulate on disk; the arm folds them. The submission never multiplies.
 CODES_PATH = os.environ.get("APEIRON_CODES", "/tmp/apeiron-codes.bin")
 CODES_HEADER = os.environ.get("APEIRON_CODES_HEADER", "/tmp/apeiron-codes.header")
