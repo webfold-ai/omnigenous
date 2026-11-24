@@ -13,7 +13,7 @@ import random
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "algoperf"))
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "pyref"))
 
 from apeiron_submission import ARM, encode, solve_read  # noqa: E402
 from pyref_fold import IntGridFold  # noqa: E402
