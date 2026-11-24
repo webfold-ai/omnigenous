@@ -13,7 +13,11 @@ ARM = os.environ.get("APEIRON_ARM", "target/release/apeiron-arm")
 
 
 def solve_read(x_bytes, y_bytes, rows, d, k, r):
-    """Fold and solve through the apeiron binary. Returns (weights, cone_fraction, eigenvalues)."""
+    """Fold and solve through the apeiron binary.
+
+    Returns (weights_q32_32, cone_fraction, eigenvalues, residual_max). The weights are apeiron's
+    Q32.32, row-major `d x k`; the caller scales them, this module never rescales a number itself.
+    """
     header = f"{rows} {d} {k} {r}\n".encode()
     proc = subprocess.run(
         [ARM],
@@ -27,7 +31,8 @@ def solve_read(x_bytes, y_bytes, rows, d, k, r):
     lines = proc.stdout.decode().splitlines()
     cone = float(lines[0].split()[1])
     lams = [float(v) for v in lines[1].split()[1:]]
-    weights = [int(v) for v in lines[2:]]
+    resid = int(lines[2].split()[1])
+    weights = [int(v) for v in lines[3:]]
     if len(weights) != k * d:
         raise RuntimeError(f"expected {k * d} weights, got {len(weights)}")
-    return weights, cone, lams
+    return weights, cone, lams, resid
