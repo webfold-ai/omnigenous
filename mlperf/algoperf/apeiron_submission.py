@@ -58,3 +58,47 @@ def solve_read(x_values, y_values, rows, d, k, r, lam, nmax):
     if len(bias) != k:
         raise RuntimeError(f"expected {k} biases, got {len(bias)}")
     return w, bias, cone, lams, resid
+
+
+def solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, lam, nmax, path=None):
+    """Fold and solve through the apeiron binary, from encoded bytes.
+
+    `path` names a file to read instead of stdin; the bytes are still the same protocol.
+    """
+    header = f"{rows} {d} {k} {r} {lam!r} {nmax}\n".encode()
+    payload = header + bytes(x_bytes) + bytes(y_bytes)
+    argv = [ARM]
+    if path is not None:
+        with open(path, "wb") as f:
+            f.write(payload)
+        argv.append(path)
+    proc = subprocess.run(
+        argv,
+        input=None if path is not None else payload,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"apeiron-arm failed: {proc.stderr.decode()[:400]}")
+    lines = proc.stdout.decode().splitlines()
+    cone = float(lines[0].split()[1])
+    lams = [float(v) for v in lines[1].split()[1:]]
+    resid = int(lines[2].split()[1])
+    w = [float(v) for v in lines[3].split()[1:]]
+    bias = [float(v) for v in lines[4].split()[1:]]
+    if len(w) != d * k:
+        raise RuntimeError(f"expected {d * k} weights, got {len(w)}")
+    if len(bias) != k:
+        raise RuntimeError(f"expected {k} biases, got {len(bias)}")
+    return w, bias, cone, lams, resid
+
+
+def solve_read_file(x_path, y_path, rows, d, k, r, lam, nmax):
+    """Solve from two accumulated code files (X block, Y block)."""
+    with open(x_path, "rb") as f:
+        x_bytes = f.read()
+    with open(y_path, "rb") as f:
+        y_bytes = f.read()
+    merged = f"{x_path}.merged"
+    return solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, lam, nmax, path=merged)
