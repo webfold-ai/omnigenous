@@ -49,8 +49,15 @@ licence = "none-declared"
 role = "reference-only"
 reason = "no licence declared: no redistribution, no vendoring, not wired into CI"
 
+[cloudai]
+repo = "https://github.com/NVIDIA/cloudai"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["throughput", "ttft", "itl"]
+note = "system scale: drives Slurm/Kubernetes systems; needs CLOUDAI_SYSTEM_CFG and a test scenario"
+
 [dynamo]
 repo = "https://github.com/ai-dynamo/dynamo"
-licence = "NOASSERTION"
-role = "reference-only"
-reason = "licence not classifiable by GitHub; and no Dynamo code is in this tree"
+licence = "Apache-2.0"
+role = "adopted"
+note = "four crates already forked here: pgn-tokens, pgn-kv-hashing, pgn-kv-score, pgn-mocker; its bench/ crate is the next piece to take"

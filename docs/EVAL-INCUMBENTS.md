@@ -48,7 +48,8 @@ record; nothing here is vendored into this repository.
 | **sgl-eval** | [sgl-project/sgl-eval](https://github.com/sgl-project/sgl-eval) | Apache-2.0 | Accuracy evaluation for served models | **Adopted** for the quality column; no description upstream, so its scope is read from the source |
 | **vLLM CI infrastructure** | [vllm-project/ci-infra](https://github.com/vllm-project/ci-infra) | Apache-2.0 | Not a runner: the infrastructure that runs vLLM's CI and performance benchmarks | **Reference only.** We copy the *shape* of its gates; we do not run it |
 | **perf-eval** | [vllm-project/perf-eval](https://github.com/vllm-project/perf-eval) | **none declared** | Performance and accuracy evaluation for vLLM | **Reference only.** No licence means no redistribution and no vendoring; read it, cite it, do not ship it or wire it into CI |
-| **Dynamo** | [ai-dynamo/dynamo](https://github.com/ai-dynamo/dynamo) | **NOASSERTION** (a licence file exists, GitHub cannot classify it) | Datacenter-scale distributed inference serving | **Reference only until the licence is read.** Also: no Dynamo code is in this tree today — see §4 |
+| **Dynamo** | [ai-dynamo/dynamo](https://github.com/ai-dynamo/dynamo) | **Apache-2.0** (read from the `LICENSE` file; GitHub reports NOASSERTION only because the file appends a DeepSeek test-data NOTICE) | Datacenter-scale distributed inference serving; owns `lib/{tokens,kv-hashing,router,mocker}` | **Adopted** — four of its crates are already here as `pgn-tokens`, `pgn-kv-hashing`, `pgn-kv-score`, `pgn-mocker` (see §4) |
+| **CloudAI** | [NVIDIA/cloudai](https://github.com/NVIDIA/cloudai) | Apache-2.0 | NVIDIA's CloudAI Benchmark Framework: runs MLPerf-shaped suites across Slurm and Kubernetes systems, with its own test scenarios and reports | **Adopted** for system-scale runs; the suite that puts the other tools on a cluster |
 
 ## 3. Running them
 
@@ -80,14 +81,41 @@ uv venv .venv && uv pip install --python .venv/bin/python guidellm aiperf
 `bench/incumbents/perf-eval.sh` and `bench/incumbents/dynamo.sh` exist only to say *why* they do not
 run (licence, and no code in this tree). They exit non-zero with that reason.
 
-## 4. What we have taken from Dynamo, and what we have not
+## 4. What we have taken from Dynamo
 
-The brief says pieces of `ai-dynamo/dynamo` should already be here. **They are not, and this page
-should not claim otherwise.** What `serving/peregrine/crates/UPSTREAM.md` records is four hard forks
-from **`ai-il/il`** (NVIDIA: `il-tokens`, `il-kv-hashing`, `il-kv-router`, `il-mocker`), renamed to
-`pgn-tokens`, `pgn-kv-hashing`, `pgn-kv-score` and `pgn-mocker`. That is a different upstream. If a
-Dynamo component was intended, it is not in this tree, and the licence is NOASSERTION anyway, so it
-would need a licence read before it could be.
+Four crates, and they are Apache-2.0 like the rest of Dynamo:
+
+| here | Dynamo upstream (`lib/`) | what it does |
+|---|---|---|
+| `pgn-tokens` | `tokens` | the token wire types |
+| `pgn-kv-hashing` | `kv-hashing` | KV-cache identity hashing |
+| `pgn-kv-score` | `router` (scheduling selector and overlap) | the KV-aware routing score |
+| `pgn-mocker` | `mocker` | the simulated engine used to drive the router without GPUs |
+
+`serving/peregrine/crates/UPSTREAM.md` records each fork with its commit (`c3b7504…`), the renamed
+symbols, and the fact that no logic changed. The fork path is `ai-il/il`, which is Dynamo's `lib/`
+under another name — so "we have already taken parts of Dynamo" is accurate, and this page says it
+in the place a reader will look.
+
+**Licence obligation that follows:** Dynamo's `LICENSE` carries a NOTICE about test data derived from
+DeepSeek-V3.2 under `lib/llm/tests/data/`. Our forks are code only and ship none of that data, so the
+obligation is to *not* copy those files in; if a future import needs them, the NOTICE text travels
+with them.
+
+**What is still missing from Dynamo:** its `bench/` crate. That is the piece worth taking next for
+the harness side, and it is why CloudAI and Dynamo both appear in §2 rather than only as vendored code.
+
+## 4a. The statistics, and which crate owns them
+
+A latency claim is a quantile, a mean and an interval, and those are **not** re-derived by hand here.
+`apeiron` is the fixed-point and linear-algebra substrate — it has `numeric::{fixed_exp, fixed_ln,
+fixed_sqrt, fixed_trig}` and the Q32.32 cells, and no quantile or confidence-interval primitive.
+`statfold` owns the statistics in this house: `sketch::DdSketch::quantile` (exact merge, so runs can
+be combined) and `infer::bootstrap_ci` (seeded, with `n` and the method on every result).
+
+So the summariser folds the per-run values through **apeiron** where the quantity is Q32.32, and
+takes the quantiles and intervals from **statfold** rather than inventing them. A summary that
+computes its own percentile is the "hand-rolled timer" failure in another costume.
 
 ## 5. Where the results live
 
