@@ -1,5 +1,5 @@
 //! Native tokenizer — replaces HuggingFace `tokenizers::Tokenizer` with
-//! the standalone `tokenizer` crate (the B/U accumulator n-gram counter).
+//! `tokenizer::Tokenizer` (the B/U accumulator n-gram counter).
 //!
 //! Same API shape as the HF tokenizer: `encode(text) → ids`, `decode(ids) → text`.
 //! No Python, no oniguruuma regex, no HF tokenizer.json — just the fold.
@@ -8,7 +8,7 @@ use std::path::Path;
 
 pub use tokenizer::Tokenizer as NativeTokenizer;
 
-/// A tokenizer that uses the standalone `tokenizer` crate — the native B/U accumulator.
+/// A tokenizer that uses the `tokenizer` crate under the hood — the native B/U accumulator.
 pub struct Tokenizer {
     inner: NativeTokenizer,
 }
@@ -20,6 +20,13 @@ impl Tokenizer {
         let mut inner = NativeTokenizer::new(order);
         inner.train(&text);
         Ok(Tokenizer { inner })
+    }
+
+    /// Load a `.seed` file's embedded tokenizer.
+    pub fn from_seed(path: &Path) -> std::io::Result<Self> {
+        let seed = seed_format::Seed::load(path.to_str().unwrap_or(""))?;
+        let order = seed.order as usize;
+        Ok(Tokenizer { inner: NativeTokenizer::new(order) })
     }
 
     /// Encode text → token IDs.

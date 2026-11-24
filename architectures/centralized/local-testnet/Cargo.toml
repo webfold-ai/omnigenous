@@ -4,6 +4,7 @@ edition = "2021"
 version.workspace = true
 
 [dependencies]
+peregrine-core.workspace = true
 anyhow.workspace = true
 rand.workspace = true
 serde = { workspace = true, features = ["derive"] }

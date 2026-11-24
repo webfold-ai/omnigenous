@@ -12,6 +12,7 @@ name = "run-manager"
 path = "src/main.rs"
 
 [dependencies]
+peregrine-core.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
@@ -20,7 +21,6 @@ peregrine-solana-coordinator.workspace = true
 peregrine-solana-authorizer.workspace = true
 peregrine-solana-treasurer.workspace = true
 peregrine-coordinator.workspace = true
-peregrine-core.workspace = true
 anchor-client.workspace = true
 anchor-lang.workspace = true
 anchor-spl.workspace = true

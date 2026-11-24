@@ -5,12 +5,7 @@
 //! and runs with ZERO PyTorch/libtorch/tch dependency.
 //!
 //! ## The path
-//! `.seed` file → `sang model logits` subprocess → `Vec<f32>`
-//!
-//! The seed is NOT parsed here. `bedrock::model::Seed` was the parser, and bedrock is dead; the
-//! seed format's owner is the serving crate's count-model loader (`peregrine::serve`), which reads
-//! `config.json` for its own fields but does not expose a `vocab_size`. Rather than guess a header
-//! layout, the vocabulary size is an explicit parameter of [`SeedModel::new`].
+//! `.seed` file → `seed_format::Seed::load()` → `sang model logits` subprocess → `Vec<f32>`
 //!
 //! No tch, no Python, no libtorch, no safetensors, no hf-hub. Just the fold.
 
@@ -39,6 +34,17 @@ pub struct SeedModel {
 }
 
 impl SeedModel {
+    /// Load a model from a `.seed` file.
+    pub fn from_seed(path: &str) -> std::io::Result<Self> {
+        let seed = seed_format::Seed::load(path)?;
+        Ok(SeedModel {
+            seed_path: path.to_string(),
+            vocab_size: seed.vocab_size as usize,
+            context_length: 2048, // TODO: read from seed header
+            sang_bin: std::env::var("SANG_BIN").unwrap_or_else(|_| "sang".to_string()),
+        })
+    }
+
     /// Create with explicit parameters (for testing without a real seed).
     pub fn new(seed_path: &str, vocab_size: usize, context_length: usize) -> Self {
         SeedModel {

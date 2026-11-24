@@ -4,6 +4,7 @@ edition = "2024"
 version.workspace = true
 
 [dependencies]
+peregrine-core.workspace = true
 anyhow.workspace = true
 plotters = "0.3.7"
 peregrine-coordinator.workspace = true
