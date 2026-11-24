@@ -22,7 +22,7 @@ from pyref_fold import IntGridFold  # noqa: E402
 def main():
     random.seed(11)
     rows, d, k, nmax = 128, 6, 3, 127
-    lam = float(os.environ.get("LAM", "1e-3"))
+    ridge_ratio = float(os.environ.get("RIDGE_RATIO", "1e-3"))
     x = [random.gauss(0.0, 1.0) for _ in range(rows * d)]
     y = [random.gauss(0.0, 1.0) for _ in range(rows * k)]
 
@@ -32,12 +32,20 @@ def main():
         [x[i * d:(i + 1) * d] for i in range(rows)],
         [y[i * k:(i + 1) * k] for i in range(rows)],
     )
-    w_ref, bias_ref = fold.solve_ridge_centered(lam)
+    # The reference takes an ABSOLUTE ridge; the arm takes a ratio of the matrix's own scale,
+    # exactly as apeiron's fit does (`ridge * mean(diag(H))`). Convert for the oracle only.
+    import numpy as np
+    n = max(fold.rows, 1)
+    mx = fold.sx.astype(np.float64) / n
+    g = fold.g.astype(np.float64) - n * np.outer(mx, mx)
+    mean_diag = float(np.mean(np.diag(g / n)))
+    lam_ref = ridge_ratio * mean_diag
+    w_ref, bias_ref = fold.solve_ridge_centered(lam_ref)
 
     # the arm under test: the Rust binary on apeiron
     xq = encode(x, nmax)
     yq = encode(y, nmax)
-    w, bias, cone, lams, resid = solve_read(x, y, rows, d, k, 4, lam, nmax)
+    w, bias, cone, lams, resid = solve_read(x, y, rows, d, k, 4, ridge_ratio, nmax)
 
     def flat(m):
         return [float(v) for row in m for v in row]
@@ -53,9 +61,9 @@ def main():
     print("diff:", [f"{a - b:.6e}" for a, b in zip(wr[:6], w[:6])])
     print("mx  :", [f"{v:.6e}" for v in (sum(x[i*d:(i+1)*d])/rows for i in range(min(3, d)))])
     if dw / scale > 1e-6:
-        print(f"DIFFER at lambda={lam}: relative {dw / scale:.3e}")
+        print(f"DIFFER at ridge_ratio={ridge_ratio}: relative {dw / scale:.3e}")
         return 1
-    print(f"OK at lambda={lam}: the Rust arm on apeiron reproduces the harness's arm")
+    print(f"OK at ridge_ratio={ridge_ratio}: the Rust arm on apeiron reproduces the harness's arm")
     return 0
 
 
