@@ -31,13 +31,24 @@ Injectivity holds on the admissible state space `S_Apeiron = {(G, R) : G = ZᵀZ
 R = G·W}`: `decode(S_1) = decode(S_2) ⇒ S_1 = S_2` ✓ — *given* the calibration is part of the
 admissibility condition. Without it, the ambiguity is real and the other model's statement stands.
 
-**The honest limit, in the repo's own words**: the measured round-trip used a **seeded calibration**,
-not the original pretraining corpus; it records an earlier reader-offset bug, an unresolved
-embedding solve boundary, and incomplete whole-model coverage; and shard subtraction is exact only
-while the shard's contribution is retained (removing a shard already baked into an imported
-checkpoint does not remove its history). `ROUNDTRIP-MEASURED.md` reports 28 matrices, worst
-per-tensor absolute error ≈ `4.017e-6`, and 48/48 matching greedy continuation tokens — and the
-qualifications matter more than that headline.
+**The sharp form, stated without hedging.** The recovery is not "the weights remember their
+history" - it is **the procedure remembers it**: name the calibration (the corpus at that stage),
+fold it exactly, set `R = G·W`, decode `W = G⁻¹R`. Then `(G, R)` is that corpus's sufficient
+statistic for the linear read, exactly, and the checkpoint is its compiled view. Lift a checkpoint
+at **pre-training, mid-training and post-training** and the three stages differ because the
+*corpora* differ - which is the test that separates "recovered statistics" from "an arbitrary
+curvature `A_0`": under a free `A_0` the three stages would be indistinguishable in kind, while
+under a corpus calibration each stage's state is that stage's statistic.
+
+What has to stay true for that: the calibration is **named and fixed** (that is what makes the map
+injective on the admissible state space), the fold is exact and order-free (so the statistic does
+not depend on how the data was sharded), and the shard's contribution is retained (so a revocation
+is exact - `ROUNDTRIP-MEASURED.md` measures the unlearn as bit-exact).
+
+What the repo's own report qualifies, and which the law does not remove: the *measured* round-trip
+used a **seeded calibration** (not a corpus), records an earlier reader-offset bug, an unresolved
+embedding solve boundary, and incomplete whole-model coverage; 28 matrices, worst per-tensor
+absolute error ≈ `4.017e-6`, 48/48 matching greedy continuation tokens.
 
 ## Why this is the same law as the bench we are running
 
@@ -46,3 +57,12 @@ The harness's `ridge_lambda` is precisely the free choice the objection names: a
 **the folded Gram of the data**, fixed by the procedure, not chosen. That is why the arm must not
 take `ridge_lambda`: the fold's own `G` **is** `A_0`, and the spectrum of that `G` (the cone) is
 what says how much the solve can carry. `REG-3`.
+
+
+## Open pointer
+
+The pre/mid/post-training **OLMo** checkpoint lift is referenced in our work but is not in the
+trees I could read: this repository carries OLMo**E** *inference* support
+(`serving/peregrine/src/serve/model/forward.rs`), and `apeiron/ROUNDTRIP-MEASURED.md` covers
+Qwen2.5-0.5B. The repo/branch/file for the OLMo three-stage round-trip is needed before its numbers
+are cited here - they are not restated from memory.
