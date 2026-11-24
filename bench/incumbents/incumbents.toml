@@ -61,3 +61,44 @@ repo = "https://github.com/ai-dynamo/dynamo"
 licence = "Apache-2.0"
 role = "adopted"
 note = "four crates already forked here: pgn-tokens, pgn-kv-hashing, pgn-kv-score, pgn-mocker; its bench/ crate is the next piece to take"
+
+[aicr]
+repo = "https://github.com/NVIDIA/aicr"
+licence = "Apache-2.0"
+role = "precondition"
+measures = ["provenance"]
+note = "version-locked recipes; the recipe a run used belongs in its evidence row"
+
+[gpu-operator]
+repo = "https://github.com/NVIDIA/gpu-operator"
+licence = "Apache-2.0"
+role = "provenance"
+measures = ["provenance"]
+note = "driver, container toolkit, device plugin and DCGM versions"
+
+[nvsentinel]
+repo = "https://github.com/NVIDIA/NVSentinel"
+licence = "Apache-2.0"
+role = "fault"
+measures = ["fault"]
+note = "GPU XID and health events during the measurement window"
+
+[knavigator]
+repo = "https://github.com/NVIDIA/knavigator"
+licence = "Apache-2.0"
+role = "scheduling"
+measures = ["fault", "throughput"]
+note = "scheduling-system testing, chaos and comparison on Kubernetes"
+
+[ccluster]
+repo = "https://github.com/NVIDIA/ccluster"
+licence = "Apache-2.0"
+role = "reference-only"
+reason = "a lifecycle platform, not a measurement; read for the cluster shape"
+
+[nvflare]
+repo = "https://github.com/NVIDIA/NVFlare"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["quality"]
+note = "federated axis: training across sites without moving data"

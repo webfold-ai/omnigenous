@@ -50,6 +50,37 @@ record; nothing here is vendored into this repository.
 | **perf-eval** | [vllm-project/perf-eval](https://github.com/vllm-project/perf-eval) | **none declared** | Performance and accuracy evaluation for vLLM | **Reference only.** No licence means no redistribution and no vendoring; read it, cite it, do not ship it or wire it into CI |
 | **Dynamo** | [ai-dynamo/dynamo](https://github.com/ai-dynamo/dynamo) | **Apache-2.0** (read from the `LICENSE` file; GitHub reports NOASSERTION only because the file appends a DeepSeek test-data NOTICE) | Datacenter-scale distributed inference serving; owns `lib/{tokens,kv-hashing,router,mocker}` | **Adopted** — four of its crates are already here as `pgn-tokens`, `pgn-kv-hashing`, `pgn-kv-score`, `pgn-mocker` (see §4) |
 | **CloudAI** | [NVIDIA/cloudai](https://github.com/NVIDIA/cloudai) | Apache-2.0 | NVIDIA's CloudAI Benchmark Framework: runs MLPerf-shaped suites across Slurm and Kubernetes systems, with its own test scenarios and reports | **Adopted** for system-scale runs; the suite that puts the other tools on a cluster |
+| **AICR** | [NVIDIA/aicr](https://github.com/NVIDIA/aicr) | Apache-2.0 | AI Cluster Runtime: version-locked *recipes* of drivers, operators, kernels and system configuration for a GPU-accelerated Kubernetes cluster | **Adopted as a precondition**: a run records the recipe it ran on, so two numbers cannot be compared across unrecorded stacks |
+| **GPU Operator** | [NVIDIA/gpu-operator](https://github.com/NVIDIA/gpu-operator) | Apache-2.0 | Creates and manages the GPU stack on Kubernetes: driver, container toolkit, device plugin, DCGM | **Adopted as provenance**: the driver/toolkit/DCGM versions are part of every evidence row |
+| **NVSentinel** | [NVIDIA/NVSentinel](https://github.com/NVIDIA/NVSentinel) | Apache-2.0 | Detects and remediates GPU faults on Kubernetes nodes (XID errors, health events) | **Adopted for the fault workload**: a latency number measured over a sick node is a number about the node |
+| **Knavigator** | [NVIDIA/knavigator](https://github.com/NVIDIA/knavigator) | Apache-2.0 | Testing, chaos and comparison of AI/ML **scheduling** systems on Kubernetes: manipulates objects, evaluates PromQL, runs scenarios | **Adopted for the scheduling axis**: the queueing/scheduling side that a single-endpoint load tool cannot see |
+| **CCluster** | [NVIDIA/ccluster](https://github.com/NVIDIA/ccluster) | Apache-2.0 | Kubernetes-native platform for managing the end-to-end AI lifecycle with an efficiency focus | **Reference only**: a platform, not a measurement; we read it for the cluster shape |
+| **NVFlare** | [NVIDIA/NVFlare](https://github.com/NVIDIA/NVFlare) | Apache-2.0 | Federated learning runtime: training across sites without moving data | **Adopted for the federated axis**, where a training claim spans sites rather than a single host |
+
+## 2a. The environment and fault side
+
+Six of the entries above are **not latency tools**, and listing them beside GuideLLM without saying
+what they are for would be the mistake this section exists to prevent. They answer three questions a
+benchmark cannot answer about itself:
+
+| question | tool | what it gives the run |
+|---|---|---|
+| **What stack did this number run on?** | `aicr` (recipe), `gpu-operator` (driver, toolkit, DCGM versions) | provenance: the recipe and the versions go in the evidence row. Two numbers from different recipes are not comparable, and without the recipe we cannot tell |
+| **Was the hardware healthy while it ran?** | `NVSentinel` | fault context: XID errors and node health during the window. A latency number measured over a failing GPU is a number about the GPU |
+| **What did the scheduler do to it?** | `knavigator` (and `ccluster` as reference) | the scheduling axis: queueing, preemption and object-level behaviour that a single-endpoint load generator cannot observe |
+
+`bench/incumbents/` therefore has two kinds of runner: the **measurement** runners (§3) and the
+**environment** runners, which record state rather than latency:
+
+```sh
+bench/incumbents/aicr.sh          # the recipe / validation report for the target cluster
+bench/incumbents/gpu-operator.sh  # driver, toolkit, DCGM and operator versions -> provenance row
+bench/incumbents/nvsentinel.sh    # GPU health events in the measurement window
+bench/incumbents/knavigator.sh    # a scheduling scenario (chaos / comparison)
+```
+
+Each refuses without a cluster context (`KUBECONFIG`) and writes what it read, not a score.
+
 
 ## 3. Running them
 
