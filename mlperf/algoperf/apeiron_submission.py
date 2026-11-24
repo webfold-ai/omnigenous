@@ -28,7 +28,7 @@ def encode(values, nmax):
     return out
 
 
-def solve_read(x_values, y_values, rows, d, k, r, lam, nmax):
+def solve_read(x_values, y_values, rows, d, k, r, ridge_ratio, nmax):
     """Fold and solve through the apeiron binary.
 
     Returns (weights, bias, cone_fraction, eigenvalues, residual_max). `weights` is `d x k`
@@ -36,7 +36,7 @@ def solve_read(x_values, y_values, rows, d, k, r, lam, nmax):
     """
     xq = encode(x_values, nmax)
     yq = encode(y_values, nmax)
-    header = f"{rows} {d} {k} {r} {lam!r} {nmax}\n".encode()
+    header = f"{rows} {d} {k} {r} {ridge_ratio!r} {nmax}\n".encode()
     payload = header + bytes(v & 0xFF for v in xq) + bytes(v & 0xFF for v in yq)
     proc = subprocess.run(
         [ARM],
@@ -60,12 +60,12 @@ def solve_read(x_values, y_values, rows, d, k, r, lam, nmax):
     return w, bias, cone, lams, resid
 
 
-def solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, lam, nmax, path=None):
+def solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, ridge_ratio, nmax, path=None):
     """Fold and solve through the apeiron binary, from encoded bytes.
 
     `path` names a file to read instead of stdin; the bytes are still the same protocol.
     """
-    header = f"{rows} {d} {k} {r} {lam!r} {nmax}\n".encode()
+    header = f"{rows} {d} {k} {r} {ridge_ratio!r} {nmax}\n".encode()
     payload = header + bytes(x_bytes) + bytes(y_bytes)
     argv = [ARM]
     if path is not None:
@@ -94,11 +94,11 @@ def solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, lam, nmax, path=None):
     return w, bias, cone, lams, resid
 
 
-def solve_read_file(x_path, y_path, rows, d, k, r, lam, nmax):
+def solve_read_file(x_path, y_path, rows, d, k, r, ridge_ratio, nmax):
     """Solve from two accumulated code files (X block, Y block)."""
     with open(x_path, "rb") as f:
         x_bytes = f.read()
     with open(y_path, "rb") as f:
         y_bytes = f.read()
     merged = f"{x_path}.merged"
-    return solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, lam, nmax, path=merged)
+    return solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, ridge_ratio, nmax, path=merged)

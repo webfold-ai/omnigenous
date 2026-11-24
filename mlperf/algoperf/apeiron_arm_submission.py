@@ -236,7 +236,7 @@ def init_optimizer_state(
     fold_mode = str(_hparam(hyperparameters, 'fold_mode', 'int_grid'))
     nmax = int(_hparam(hyperparameters, 'nmax', 127))
     lift_mode = str(_hparam(hyperparameters, 'lift_mode', 'spectral'))
-    lam = float(_hparam(hyperparameters, 'ridge_lambda', 1e-6))
+    lam = float(_hparam(hyperparameters, 'ridge_ratio', 1e-3))
     nmax = int(_hparam(hyperparameters, 'nmax', 127))
     lift_min_rows = int(_hparam(hyperparameters, 'lift_min_rows', 2048))
     lift_ridge = float(_hparam(hyperparameters, 'lift_ridge', 1e-6))

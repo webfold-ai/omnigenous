@@ -39,7 +39,7 @@
       0.0
     ]
   },
-  "ridge_lambda": {
+  "ridge_ratio": {
     "feasible_points": [
       0.001
     ]

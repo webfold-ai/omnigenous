@@ -49,7 +49,7 @@ fn main() -> Result<(), String> {
     let d: usize = parts.next().ok_or("no d")?.parse::<usize>().map_err(|e| e.to_string())?;
     let k: usize = parts.next().ok_or("no k")?.parse::<usize>().map_err(|e| e.to_string())?;
     let r: usize = parts.next().ok_or("no r")?.parse::<usize>().map_err(|e| e.to_string())?;
-    let lambda: f64 = parts.next().ok_or("no lambda")?.parse::<f64>().map_err(|e| e.to_string())?;
+    let ridge_ratio: f64 = parts.next().ok_or("no ridge_ratio")?.parse::<f64>().map_err(|e| e.to_string())?;
     let nmax: f64 = parts.next().ok_or("no nmax")?.parse::<f64>().map_err(|e| e.to_string())?;
 
     let x: Vec<i8> = inbuf[nl + 1..nl + 1 + rows * d]
@@ -125,13 +125,24 @@ fn main() -> Result<(), String> {
     // the ridge is added. The ridge is a real-space quantity and MUST sit in that scale: adding it
     // to `g_c / n` instead makes it `nmax^2` times weaker and answers a different question.
     let denom = n * (nmax * nmax) as i128;
-    let lambda_q32 = (lambda.max(1e-8) * 4294967296.0) as i64;
     let mut a = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
             a[i * d + j] = div_round(g_c[i * d + j] as i128, denom) as i64;
         }
-        a[i * d + i] += lambda_q32;
+    }
+    // The ridge is RELATIVE to the matrix's own scale, exactly as apeiron's own fit does it:
+    // `Hl = metric(H, ridge)` is "H with `ridge * mean(diag(H))` added to its diagonal"
+    // (apeiron/src/learn/fold/fit/fold_fit.rs). An absolute lambda is not ours to take from a
+    // benchmark's search space.
+    let mut diag_sum: i128 = 0;
+    for i in 0..d {
+        diag_sum += a[i * d + i] as i128;
+    }
+    let mean_diag = div_round(diag_sum << 32, d as i128);
+    let ridge_q32 = div_round((ridge_ratio.max(0.0) * mean_diag as i128), 1) as i64;
+    for i in 0..d {
+        a[i * d + i] += ridge_q32;
     }
     let mut bq = vec![0i64; d * k];
     for i in 0..d {
@@ -194,6 +205,7 @@ fn main() -> Result<(), String> {
     let lams: Vec<String> = top.evals.iter().map(|l| format!("{:.6}", q32_to_f64(*l))).collect();
     writeln!(w_out, "lam {}", lams.join(" ")).map_err(|e| e.to_string())?;
     writeln!(w_out, "resid {}", solved.residual_max).map_err(|e| e.to_string())?;
+    writeln!(w_out, "mean_diag {:.6e}", q32_to_f64(mean_diag as i64)).map_err(|e| e.to_string())?;
     // Scaling A and B by the SAME power of two leaves the solution unchanged (the system is
     // homogeneous), so the answer comes back exactly as it would have without the scaling.
     let w_real: Vec<f64> = solved.x.iter().map(|v| q32_to_f64(*v)).collect();
