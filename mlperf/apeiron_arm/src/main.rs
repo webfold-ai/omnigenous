@@ -139,7 +139,8 @@ fn main() -> Result<(), String> {
     for i in 0..d {
         diag_sum += a[i * d + i] as i128;
     }
-    let mean_diag = div_round(diag_sum << 32, d as i128);
+    // `a` is already Q32.32 (the 2^32 lives in `g_c`), so the mean is a plain division.
+    let mean_diag = div_round(diag_sum, d as i128);
     let ratio_q32 = (ridge_ratio.max(0.0) * 4294967296.0) as i64;
     let ridge_q32 = div_round((ratio_q32 as i128) * (mean_diag as i128), 1i128 << 32) as i64;
     for i in 0..d {
