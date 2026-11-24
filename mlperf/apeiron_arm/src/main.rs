@@ -89,20 +89,24 @@ fn main() -> Result<(), String> {
 
     // The centered normal equations, in exact integers: g_c = G - sx sx^T / n, b_c = B - sx sy^T / n.
     let n = rows as i128;
+    let one = 1i128 << 32;
+    // The centering is done in Q32.32, not in code counts: rounding the cross term to an integer
+    // count would put a whole code (1/127 of the grid) into the centred Gram, and the near-null
+    // directions of a centred Gram are exactly where that shows.
     let mut g_c = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
-            let cross = (sx[i] as i128) * (sx[j] as i128);
-            let v = (g_xx[i * d + j] as i128) - div_round(cross, n);
-            g_c[i * d + j] = v as i64;
+            let g_q32 = (g_xx[i * d + j] as i128) * one;
+            let cross = div_round((sx[i] as i128) * (sx[j] as i128) * one, n);
+            g_c[i * d + j] = (g_q32 - cross) as i64;
         }
     }
     let mut b_c = vec![0i64; d * k];
     for i in 0..d {
         for j in 0..k {
-            let cross = (sx[i] as i128) * (sy[j] as i128);
-            let v = (b[i * k + j] as i128) - div_round(cross, n);
-            b_c[i * k + j] = v as i64;
+            let b_q32 = (b[i * k + j] as i128) * one;
+            let cross = div_round((sx[i] as i128) * (sy[j] as i128) * one, n);
+            b_c[i * k + j] = (b_q32 - cross) as i64;
         }
     }
 
@@ -115,14 +119,14 @@ fn main() -> Result<(), String> {
     let mut a = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
-            a[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), denom) as i64;
+            a[i * d + j] = div_round(g_c[i * d + j] as i128, denom) as i64;
         }
         a[i * d + i] += lambda_q32;
     }
     let mut bq = vec![0i64; d * k];
     for i in 0..d {
         for j in 0..k {
-            bq[i * k + j] = div_round((b_c[i * k + j] as i128) * (1i128 << 32), denom) as i64;
+            bq[i * k + j] = div_round(b_c[i * k + j] as i128, denom) as i64;
         }
     }
 
@@ -132,7 +136,7 @@ fn main() -> Result<(), String> {
     let mut g_c_scaled = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
-            g_c_scaled[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), denom) as i64;
+            g_c_scaled[i * d + j] = div_round(g_c[i * d + j] as i128, denom) as i64;
         }
     }
     let max_a = a.iter().fold(0i64, |m, v| m.max((*v as i128).abs() as i64));
@@ -205,8 +209,11 @@ fn main() -> Result<(), String> {
 /// Exact integer division, rounding half away from zero.
 fn div_round(a: i128, b: i128) -> i128 {
     debug_assert!(b > 0);
-    let q = (a * 2 + b) / (2 * b);
-    q
+    if a >= 0 {
+        (a * 2 + b) / (2 * b)
+    } else {
+        -((-a * 2 + b) / (2 * b))
+    }
 }
 
 #[cfg(test)]
