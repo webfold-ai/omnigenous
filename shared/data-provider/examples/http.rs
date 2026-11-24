@@ -57,7 +57,7 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let raw = webtrain_cli::Args::parse(std::env::args().skip(1));
 
     let sequence_length: u32 = raw.value_or("sequence-length", "2048").parse()?;
     let token_size: usize = raw.value_or("token-size", "2").parse()?;

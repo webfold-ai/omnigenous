@@ -10,6 +10,7 @@ parallelism = ["legacy-hf", "tch/nccl", "torch-sys/nccl"]
 python = ["legacy-hf", "pyo3", "pyo3-tch", "psyche-modeling/python"]
 
 [dependencies]
+webtrain-cli.workspace = true
 psyche-core.workspace = true
 psyche-data-provider.workspace = true
 psyche-modeling.workspace = true
@@ -28,5 +29,4 @@ pyo3 = { workspace = true, optional = true }
 pyo3-tch = { workspace = true, optional = true }
 
 [dev-dependencies]
-bedrock.workspace = true
 tracing-subscriber = "0.3"

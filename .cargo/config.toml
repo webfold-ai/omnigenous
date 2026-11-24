@@ -1,2 +1,29 @@
-[build]
-rustflags = ["--cfg", "tokio_unstable"]
+# Scoped to this repository (2026-11-23).
+#
+# `Ptyktos/bedrock` — which `shared/network` still depends on — has two dependencies that were
+# renamed and moved into `webfold-ai/iotadb`:
+#
+#   * `memoryfold`  -> now a WORKSPACE MEMBER INSIDE `webfold-ai/iotadb` (`memoryfold/`)
+#   * `sangdb`      -> renamed to `iotadb` (same repo)
+#
+# The pinned bedrock predates both moves, so it asks for the old names and URLs. Both are
+# answered from the one source. `iotadb`'s own `memoryfold` member declares
+# `guardfold = { path = "../guardfold" }` and `modelfold = { path = "../modelfold" }` against a
+# single-crate layout with no sibling directories, so those two are pointed at local checkouts.
+#
+# This used to live in the machine-global `~/.cargo/config.toml`, where it was WRONG for two
+# reasons: a global `[patch]` makes cargo record `[[patch.unused]]` in the lock file of EVERY
+# crate on the machine, so `cargo build --locked` failed everywhere; and the local checkouts it
+# pointed at were stale copies whose manifests still named the archived `hashtrinity`. The
+# checkouts are now current `webfold-ai/guardfold` and `webfold-ai/modelfold`.
+#
+# See docs/DEPENDENCY-MIGRATION.md for the whole picture.
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git"]
+memoryfold = { git = "https://github.com/webfold-ai/iotadb", rev = "9ecdbfc", package = "memoryfold" }
+
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/sangdb.git"]
+sangdb = { git = "https://github.com/webfold-ai/iotadb", rev = "9ecdbfc", package = "iotadb" }
+
+[patch."https://github.com/webfold-ai/iotadb"]
+guardfold = { path = "/home/ctown/projects/guardfold" }
+modelfold = { path = "/home/ctown/projects/modelfold" }

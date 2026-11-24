@@ -8,7 +8,7 @@
 
 #![cfg_attr(not(feature = "legacy-iroh"), allow(unused_imports))]
 
-// ── Native mode (default): re-export bedrock::transport ──────────────────────────
+// ── Native mode (default): re-export transport ──────────────────────────
 #[cfg(not(feature = "legacy-iroh"))]
 pub use bedrock::transport::{
     PeerId, PeerAddr, BiStream, Connection, Transport, BoxFuture,

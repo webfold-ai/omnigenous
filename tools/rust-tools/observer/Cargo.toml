@@ -4,6 +4,7 @@ edition = "2024"
 version.workspace = true
 
 [dependencies]
+webtrain-cli.workspace = true
 psyche-core.workspace = true
 psyche-event-sourcing.workspace = true
 psyche-tui.workspace = true
@@ -12,7 +13,6 @@ tracing.workspace = true
 
 anyhow.workspace = true
 crossterm = { version = "0.28.1", features = ["event-stream"] }
-bedrock.workspace = true
 indexmap.workspace = true
 strum = { version = "0.28.0", features = ["derive"] }
 

@@ -5,7 +5,7 @@
 //! and runs with ZERO PyTorch/libtorch/tch dependency.
 //!
 //! ## The path
-//! `.seed` file → `bedrock::model::Seed::load()` → `sang model logits` subprocess → `Vec<f32>`
+//! `.seed` file → `seed_format::Seed::load()` → `sang model logits` subprocess → `Vec<f32>`
 //!
 //! No tch, no Python, no libtorch, no safetensors, no hf-hub. Just the fold.
 
@@ -36,7 +36,7 @@ pub struct SeedModel {
 impl SeedModel {
     /// Load a model from a `.seed` file.
     pub fn from_seed(path: &str) -> std::io::Result<Self> {
-        let seed = bedrock::model::Seed::load(path)?;
+        let seed = seed_format::Seed::load(path)?;
         Ok(SeedModel {
             seed_path: path.to_string(),
             vocab_size: seed.vocab_size as usize,

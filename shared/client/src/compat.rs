@@ -1,4 +1,4 @@
-//! Compat layer — switches between legacy HF types and native bedrock types based on features.
+//! Compat layer — switches between legacy HF types and the native stack types based on features.
 //!
 //! When `legacy-hf` is on: `Tokenizer` = `tokenizers::Tokenizer`, `Tensor` = `tch::Tensor`.
 //! When off (default): `Tokenizer` = `psyche_modeling::NativeTokenizer`, `Tensor` = `Vec<f32>`.

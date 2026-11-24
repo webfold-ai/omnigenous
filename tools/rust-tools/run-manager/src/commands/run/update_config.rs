@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use bedrock::cli::Args;
+use webtrain_cli::Args;
 use psyche_coordinator::{
     CoordinatorConfig, CoordinatorProgress, get_data_index_for_step,
     model::{Checkpoint, Model},

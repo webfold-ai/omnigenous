@@ -24,7 +24,7 @@ pub async fn import_model_from_hub(
     revision: Option<&str>,
     cache_dir: Option<PathBuf>,
     token: Option<String>,
-    lorelake: &mut bedrock::lorelake::Lorelake,
+    lorelake: &mut iotadb::Lorelake,
 ) -> Result<Vec<(String, String)>> {
     use hf_hub::{Cache, Repo, RepoType};
 
@@ -80,7 +80,7 @@ pub async fn import_dataset_from_hub(
     revision: Option<&str>,
     cache_dir: Option<PathBuf>,
     token: Option<String>,
-    lorelake: &mut bedrock::lorelake::Lorelake,
+    lorelake: &mut iotadb::Lorelake,
 ) -> Result<Vec<(String, String)>> {
     use hf_hub::{Cache, Repo, RepoType};
 
@@ -127,7 +127,7 @@ pub async fn import_dataset_from_hub(
 pub fn import_local_file(
     path: &str,
     ref_name: &str,
-    lorelake: &mut bedrock::lorelake::Lorelake,
+    lorelake: &mut iotadb::Lorelake,
 ) -> Result<String> {
     let data = std::fs::read(path)?;
     Ok(lorelake.commit(ref_name, &data))
@@ -136,7 +136,7 @@ pub fn import_local_file(
 /// Import a local directory into lorelake (recursively, each file committed separately).
 pub fn import_local_dir(
     dir: &str,
-    lorelake: &mut bedrock::lorelake::Lorelake,
+    lorelake: &mut iotadb::Lorelake,
 ) -> Result<Vec<(String, String)>> {
     let mut versions = Vec::new();
     for entry in std::fs::read_dir(dir)? {
