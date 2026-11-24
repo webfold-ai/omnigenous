@@ -19,6 +19,37 @@ use std::time::Instant;
 use wirefold::codec::syntax::{Atom, SyntaxTerm};
 use wirefold::codec::{parse_surface, Surface};
 
+/// What this endpoint can take in and serve.
+///
+/// The block is DERIVED from what the surfaces below actually accept: the chat surface refuses an
+/// image content part by name, so the capability says text only. A gateway reads it from
+/// `/v1/models` and routes on it — an endpoint that cannot say what it accepts cannot be routed.
+pub const CAPABILITIES: &str =
+    r#""capabilities":{"input_modalities":["text"],"max_images":0,"tools":false}"#;
+
+/// The kind of image content part in a chat message, if any.
+///
+/// OpenAI's shape is `content: [{"type": "text", ...}, {"type": "image_url", "image_url": {...}}]`.
+/// This surface reads a message's content as text only, so an image part must be refused BY NAME
+/// rather than dropped.
+fn image_part_in_messages(req: &SyntaxTerm) -> Option<String> {
+    let Some(SyntaxTerm::Fourth(msgs)) = field(req, "messages") else {
+        return None;
+    };
+    for m in msgs {
+        let Some(SyntaxTerm::Fourth(parts)) = field(m, "content") else {
+            continue;
+        };
+        for part in parts {
+            let kind = jstr(part, "type").unwrap_or_default();
+            if kind == "image_url" || kind == "image" || kind == "input_image" {
+                return Some(kind);
+            }
+        }
+    }
+    None
+}
+
 /// Carried sessions the chat endpoint reuses across turns (the multi-turn flat-recall loop as a
 /// server): each entry is a decode state whose folded token stream is matched as a PREFIX of the
 /// incoming prompt, so turn N+1 prefills only the delta. Capped LRU — a session is O(kv_cap) for
@@ -92,7 +123,7 @@ fn handle(
                 &mut stream,
                 "200 OK",
                 &format!(
-                    r#"{{"status":"ok","recall":{{"boundaries":{},"gate_open":{},"votes":{},"applied":{}}},"vote":{{"boundaries":{},"returned":{},"covered":{},"applied":{}}}}}"#,
+                    r#"{{"status":"ok",{CAPABILITIES},"recall":{{"boundaries":{},"gate_open":{},"votes":{},"applied":{}}},"vote":{{"boundaries":{},"returned":{},"covered":{},"applied":{}}}}}"#,
                     s[0], s[1], s[2], s[3], v[0], v[1], v[2], v[3]
                 ),
             )
@@ -100,7 +131,9 @@ fn handle(
         ("GET", "/v1/models") => respond(
             &mut stream,
             "200 OK",
-            &format!(r#"{{"object":"list","data":[{{"id":"{model_id}","object":"model"}}]}}"#),
+            &format!(
+                r#"{{"object":"list","data":[{{"id":"{model_id}","object":"model",{CAPABILITIES}}}]}}"#
+            ),
         ),
         ("POST", "/v1/completions") => complete(
             &mut stream,
@@ -157,6 +190,20 @@ fn complete(
         .map(|n| n as usize)
         .unwrap_or(default_max);
     let (temperature, top_p) = served_sampler(&req, envd("SERVEFOLD_TOPP"));
+    // An image content part is REFUSED BY NAME, never dropped. This surface reads a message's
+    // content as text, so an image part would be answered from the text alone - an answer
+    // computed from missing evidence, in the same shape as a decider ignoring an image field.
+    if chat {
+        if let Some(kind) = image_part_in_messages(&req) {
+            return respond(
+                stream,
+                "400 Bad Request",
+                &format!(
+                    r#"{{"error":{{"message":"image_input_unsupported: this endpoint serves text only (image part: {kind})","type":"invalid_request_error"}}}}"#
+                ),
+            );
+        }
+    }
     // **`"stream": true` was PARSED NOWHERE and honoured nowhere.** The field was accepted, ignored,
     // and answered with a single JSON body — so a client that requires incremental frames saw one
     // long silence and then everything at once, or timed out first. Read here; framed at the
@@ -929,36 +976,23 @@ fn chat_prompt(req: &SyntaxTerm, dialect: ChatDialect) -> String {
 /// `chat_prompt`'s body with the flag lifted to an argument, so both branches are testable without
 /// mutating process env (which no test can do safely under a threaded runner).
 fn chat_prompt_with(req: &SyntaxTerm, nothink: bool, dialect: ChatDialect) -> String {
-    let messages: Vec<(String, String)> = match field(req, "messages") {
-        Some(SyntaxTerm::Fourth(messages)) => messages
-            .iter()
-            .map(|m| (jstr(m, "role").unwrap_or_else(|| "user".into()), jstr(m, "content").unwrap_or_default()))
-            .collect(),
-        _ => Vec::new(),
-    };
-    render_chat_prompt(messages.iter().map(|(role, content)| (role.as_str(), content.as_str())), nothink, dialect)
-}
-
-/// Render typed or HTTP chat messages with the same checkpoint-specific template.
-/// The P2P worker and HTTP server share this function, not parallel templates.
-pub fn render_chat_prompt<'a>(
-    messages: impl IntoIterator<Item = (&'a str, &'a str)>,
-    nothink: bool,
-    dialect: ChatDialect,
-) -> String {
     let mut s = String::new();
     if dialect == ChatDialect::Llama3 {
         // Llama 3 expects its BOS exactly once, at the front; the tokenizer does not add it here.
         s.push_str("<|begin_of_text|>");
     }
-    for (role, content) in messages {
-        match dialect {
-            ChatDialect::ChatMl => {
-                s.push_str(&format!("<|im_start|>{role}\n{content}<|im_end|>\n"))
+    if let Some(SyntaxTerm::Fourth(msgs)) = field(req, "messages") {
+        for m in msgs {
+            let role = jstr(m, "role").unwrap_or_else(|| "user".into());
+            let content = jstr(m, "content").unwrap_or_default();
+            match dialect {
+                ChatDialect::ChatMl => {
+                    s.push_str(&format!("<|im_start|>{role}\n{content}<|im_end|>\n"))
+                }
+                ChatDialect::Llama3 => s.push_str(&format!(
+                    "<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
+                )),
             }
-            ChatDialect::Llama3 => s.push_str(&format!(
-                "<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
-            )),
         }
     }
     match dialect {
@@ -1219,6 +1253,42 @@ mod tests {
 
     fn req(json: &str) -> SyntaxTerm {
         parse_surface(Surface::Json, json).expect("json")
+    }
+
+    /// **The capability block is published, and it matches what the surface accepts.**
+    ///
+    /// A gateway routes on this: an endpoint that cannot say what it accepts cannot be routed,
+    /// and an endpoint that claims more than it accepts gets an image-bearing request answered
+    /// from the text alone.
+    #[test]
+    fn the_capability_block_says_what_this_endpoint_takes_in() {
+        let block = CAPABILITIES;
+        assert!(block.contains("\"input_modalities\":[\"text\"]"), "{block}");
+        assert!(block.contains("\"max_images\":0"), "{block}");
+        assert!(block.contains("\"tools\":false"), "{block}");
+    }
+
+    /// **An image content part is refused by name, never dropped.**
+    ///
+    /// OpenAI's chat shape puts the image in `content` as an array part. This surface reads
+    /// `content` as text, so an image part would be answered from the text alone — the same
+    /// defect as a decider ignoring an image field, one layer up.
+    #[test]
+    fn an_image_content_part_is_refused_by_name() {
+        let with_image = req(
+            r#"{"messages":[{"role":"user","content":[{"type":"text","text":"what is this"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}]}"#,
+        );
+        assert_eq!(
+            image_part_in_messages(&with_image).as_deref(),
+            Some("image_url")
+        );
+        // a plain text message is not an image part
+        let text_only = req(r#"{"messages":[{"role":"user","content":"hi"}]}"#);
+        assert!(image_part_in_messages(&text_only).is_none());
+        // a content ARRAY of text parts only is not an image part either
+        let text_parts =
+            req(r#"{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}"#);
+        assert!(image_part_in_messages(&text_parts).is_none());
     }
 
     /// The served sampler pair is PINNED. A client that omits both fields — OpenCode does — must get

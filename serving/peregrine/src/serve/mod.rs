@@ -24,6 +24,8 @@ pub mod countlm_serve;
 /// Pure-Rust closed-form non-causal decider readout over `apeiron` (`gram_fold_i8`, `chol_solve`,
 /// `top_eigh`) and `CountLM`, serving `/health`, `/decide`, and `/search`.
 pub mod decider;
+#[cfg(test)]
+mod decider_image_tests;
 pub mod gguf;
 /// ggml's i-quant codebooks, GENERATED from `ggml-common.h` by `scripts/gen-ggml-tables.py`.
 pub mod gguf_tables;

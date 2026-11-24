@@ -14,7 +14,7 @@
 //! Reported per task: accuracy against the majority-class baseline on the same held-out rows,
 //! and microseconds per row — the three columns, on one split.
 
-use peregrine::serve::decider::{DeciderExample, FoldDecider};
+use peregrine_ng::serve::decider::{DeciderExample, FoldDecider};
 use std::collections::HashMap;
 use std::time::Instant;
 

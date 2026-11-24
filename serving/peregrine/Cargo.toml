@@ -8,7 +8,11 @@ license = "Apache-2.0"
 [dependencies]
 apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
 wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["codec", "syntax", "derive", "validate"] }
-modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "bd6c5b108b2de91fd2face4e875fb526e46cd13a" }
+modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "729d4368088d9dab57c6bed709e2d7b81e1d266d" }
+# The image lift lives in the modality crate, not in the serving core: a decision workload that
+# reads images depends on the modality crate. Same modelfold rev as that crate, so there is one
+# copy of the core in the graph, not two.
+modalities = { git = "https://github.com/Ptyktos/ptyktos-experiments", rev = "5b029a506bbb626781738fe1b0031678094785d5", package = "modalities" }
 rayon = "1.12"
 libc = "0.2"
 
@@ -18,5 +22,3 @@ default = []
 # Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
 gpu = ["modelfold/gpu"]
 
-# This package belongs to the repository workspace; the legacy companion tools
-# under crates/ declare their own workspaces.

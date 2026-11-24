@@ -1495,7 +1495,17 @@ dependencies = [
 [[package]]
 name = "cast-cli-macro"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/modelfold?rev=bd6c5b108b2de91fd2face4e875fb526e46cd13a#bd6c5b108b2de91fd2face4e875fb526e46cd13a"
+source = "git+https://github.com/webfold-ai/modelfold?rev=729d436#729d4368088d9dab57c6bed709e2d7b81e1d266d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.115",
+]
+
+[[package]]
+name = "cast-cli-macro"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/modelfold?rev=729d4368088d9dab57c6bed709e2d7b81e1d266d#729d4368088d9dab57c6bed709e2d7b81e1d266d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5923,6 +5933,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "modalities"
+version = "0.1.0"
+source = "git+https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a506bbb626781738fe1b0031678094785d5"
+dependencies = [
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
+ "libc",
+ "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=729d436)",
+ "rayon",
+ "serde",
+ "serde_json",
+ "transcode",
+ "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
+]
+
+[[package]]
 name = "modelfold"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/modelfold?rev=1c19cc8c98b48834e72b325c8a172543190d6ad6#1c19cc8c98b48834e72b325c8a172543190d6ad6"
@@ -5941,10 +5966,26 @@ dependencies = [
 [[package]]
 name = "modelfold"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/modelfold?rev=bd6c5b108b2de91fd2face4e875fb526e46cd13a#bd6c5b108b2de91fd2face4e875fb526e46cd13a"
+source = "git+https://github.com/webfold-ai/modelfold?rev=729d436#729d4368088d9dab57c6bed709e2d7b81e1d266d"
 dependencies = [
  "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
- "cast-cli-macro 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=bd6c5b108b2de91fd2face4e875fb526e46cd13a)",
+ "cast-cli-macro 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=729d436)",
+ "guardfold",
+ "libc",
+ "rayon",
+ "serde",
+ "serde_json",
+ "transcode",
+ "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
+]
+
+[[package]]
+name = "modelfold"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/modelfold?rev=729d4368088d9dab57c6bed709e2d7b81e1d266d#729d4368088d9dab57c6bed709e2d7b81e1d266d"
+dependencies = [
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
+ "cast-cli-macro 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=729d4368088d9dab57c6bed709e2d7b81e1d266d)",
  "guardfold",
  "libc",
  "rayon",
@@ -7207,7 +7248,8 @@ version = "0.1.0"
 dependencies = [
  "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
  "libc",
- "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=bd6c5b108b2de91fd2face4e875fb526e46cd13a)",
+ "modalities",
+ "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=729d4368088d9dab57c6bed709e2d7b81e1d266d)",
  "rayon",
  "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
 ]

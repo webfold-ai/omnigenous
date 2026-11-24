@@ -2,7 +2,7 @@
 //! [`crate::countlm::CountLM`].
 //!
 //! Replaces the black-box Python `pplx_decider` loopback (`decider_verdict_server.py`) with a
-//! fold-native Rust runtime inside `peregrine`:
+//! fold-native Rust runtime inside `peregrine-ng`:
 //!
 //! 1. **The Lift (`FACE-2`, gradient-free, non-causal)**:
 //!    * Bidirectional hashed word unigram/bigram and byte 3/4-gram projections (`D_HASH = 56`),
@@ -23,16 +23,19 @@
 //!    * Computes [`cone_fraction`] (`Σ_{i≤r} λ_i² / ‖G‖_F²`) via [`apeiron::learn::solve::eig::top_eigh`]
 //!      and benchmarks against a Random Fourier Features (`RFF`) + ridge reservoir baseline on
 //!      the same held-out split.
-//! 5. **HTTP Contract**:
-//!    * `GET /health` → `{"ok":true,"model":"peregrine-fold-decider-v1",...}`
+//! 5. **HTTP Contract (text only; no image encoder or held-out probability calibration)**:
+//!    * `GET /health` → `{"ok":true,"model":"peregrine-ng-fold-decider-v1",...}`
 //!    * `POST /decide` (`{"text":"..."}`) → `{"verdict":"serve"|"flagged"|"deopt","tier":"small"|"large","p_large":...,"p_search":...,"latency_ms":...}`
 //!    * `POST /search` (`{"query":"..."}`) → `{"search":true|false,"reason":"...","p_search":...,"latency_ms":...}`
 
 use crate::countlm::{CountLM, Reader};
-use crate::serve::server::{esc, field, jstr, read_request, respond};
+use crate::serve::server::{esc, field, jnum, jstr, read_request, respond};
 use apeiron::learn::gram::gram_fold_i8;
 use apeiron::learn::solve::chol::chol_solve;
 use apeiron::learn::solve::eig::top_eigh;
+use apeiron::map::hashtrinity::base64::engine::general_purpose::STANDARD;
+use apeiron::map::hashtrinity::base64::Engine;
+use modalities::spectral_image::{RgbImage, SpectralImage};
 use std::io::Write;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -44,10 +47,94 @@ use wirefold::codec::{parse_surface, Surface};
 pub const D_HASH: usize = 56;
 /// Number of structural + CountLM differential coordinates.
 pub const D_STRUCT: usize = 8;
-/// Total feature dimension `D = D_HASH + D_STRUCT = 64`.
-pub const D_TOTAL: usize = D_HASH + D_STRUCT;
+/// The text part of the lift: hashed n-grams plus the structural coordinates.
+pub const D_TEXT: usize = D_HASH + D_STRUCT;
+/// The image part of the lift: the fold-native image lift's coordinates per image.
+pub const D_IMAGE: usize = 24;
+/// Total feature dimension `D = D_TEXT + D_IMAGE = 88`.
+pub const D_TOTAL: usize = D_TEXT + D_IMAGE;
 /// Q32.32 fixed-point unit (`2^32`).
 const Q32_ONE: f64 = 4_294_967_296.0;
+
+const TEXT_ONLY_CAPABILITIES: &str =
+    r#""input_modalities":["text"],"max_images":0,"calibrated":false"#;
+const TEXT_AND_IMAGE_CAPABILITIES: &str =
+    r#""input_modalities":["text","image"],"max_images":1,"calibrated":false"#;
+const IMAGE_INPUT_UNSUPPORTED: &str =
+    "image_input_unsupported: this FoldDecider has no image lift; omit image fields for text-only requests";
+const IMAGE_URL_UNSUPPORTED: &str =
+    "image_input_unsupported: image URLs are not fetched; send the pixels as an image field";
+const IMAGE_LIST_UNSUPPORTED: &str =
+    "image_input_unsupported: only a single `image` object is supported";
+
+/// The capabilities this decider actually has: text always, an image only when the lift was fitted.
+fn input_capabilities(decider: &FoldDecider) -> &'static str {
+    if decider.has_image_lift() {
+        TEXT_AND_IMAGE_CAPABILITIES
+    } else {
+        TEXT_ONLY_CAPABILITIES
+    }
+}
+
+/// The image shapes this surface does not read: a list of images, or a URL to fetch.
+///
+/// Both are refused rather than ignored: a request that carries an image we did not read must
+/// not be answered as if it had not.
+fn unsupported_image_shape(req: &SyntaxTerm) -> Option<&'static str> {
+    if field(req, "image_url").is_some() || field(req, "image_urls").is_some() {
+        return Some(IMAGE_URL_UNSUPPORTED);
+    }
+    if field(req, "images").is_some() {
+        return Some(IMAGE_LIST_UNSUPPORTED);
+    }
+    None
+}
+
+/// Refuse explicit image inputs before the text lift can silently discard their evidence.
+/// Checks only top-level transport fields; an image filename inside state remains textual data.
+/// Time `O(f)` for `f` top-level fields, space `O(1)`; no image URL is fetched or decoded.
+fn has_image_input(req: &SyntaxTerm) -> bool {
+    matches!(req, SyntaxTerm::Bu(fields) if fields.iter().any(|(key, _)| {
+        matches!(key.as_str(), "image" | "images" | "image_url" | "image_urls")
+    }))
+}
+
+/// Read the request's image field: raw RGB pixels, base64 in a JSON object.
+///
+/// The wire is `{"width": W, "height": H, "channels": 3, "data_base64": "..."}`. Only
+/// three-channel RGB is accepted: the lift reads three planes, and accepting a channel
+/// count it cannot read would be a lie about the input.
+fn image_of(req: &SyntaxTerm) -> Result<Option<RgbImage>, String> {
+    let Some(image) = field(req, "image") else {
+        return Ok(None);
+    };
+    let width = jnum(image, "width")
+        .filter(|v| *v >= 1.0 && v.fract() == 0.0)
+        .ok_or("image.width must be a positive whole number")? as u32;
+    let height = jnum(image, "height")
+        .filter(|v| *v >= 1.0 && v.fract() == 0.0)
+        .ok_or("image.height must be a positive whole number")? as u32;
+    let channels = jnum(image, "channels")
+        .filter(|v| *v == 3.0)
+        .ok_or("image.channels must be 3 (RGB)")?;
+    let _ = channels;
+    let data = jstr(image, "data_base64").ok_or("image.data_base64 must be a string")?;
+    let bytes = STANDARD
+        .decode(data.as_bytes())
+        .map_err(|e| format!("image.data_base64 is not valid base64: {e}"))?;
+    let expected = (width as usize) * (height as usize) * 3;
+    if bytes.len() != expected {
+        return Err(format!(
+            "image.data_base64 holds {} bytes, expected {expected} for {width}x{height} RGB",
+            bytes.len()
+        ));
+    }
+    let mut pixels = vec![0.0_f64; expected];
+    for (i, b) in bytes.iter().enumerate() {
+        pixels[i] = f64::from(*b) / 255.0;
+    }
+    Ok(Some((width, height, pixels)))
+}
 
 /// One labelled calibration/training example for the non-causal decider.
 #[derive(Clone, Debug)]
@@ -58,6 +145,11 @@ pub struct DeciderExample {
     pub is_large: bool,
     /// `true` if answering requires external/current web search.
     pub needs_search: bool,
+    /// The image the request carries, when it carries one: `(width, height, planar RGB)`.
+    ///
+    /// The image is evidence, not a label: two examples with the same text and different images
+    /// are different rows, and the lift reads both.
+    pub image: Option<RgbImage>,
 }
 
 /// Output of a single [`FoldDecider::decide`] call.
@@ -67,9 +159,9 @@ pub struct DecisionOut {
     pub verdict: &'static str,
     /// `"small"` or `"large"`.
     pub tier: &'static str,
-    /// Calibrated probability in `[0.0, 1.0]` that the request needs the large model tier.
+    /// Uncalibrated logistic score in `[0.0, 1.0]` for the large model tier.
     pub p_large: f64,
-    /// Calibrated probability in `[0.0, 1.0]` that the request needs web search.
+    /// Uncalibrated logistic score in `[0.0, 1.0]` for web search.
     pub p_search: f64,
     /// Wall-clock inference time in milliseconds.
     pub latency_ms: f64,
@@ -107,6 +199,19 @@ pub struct FoldDecider {
     clm_large: CountLM,
     /// The ridge regularisation the readout was solved with.
     pub lambda: f64,
+    /// The dimension of the basis: `D_TEXT` for a text-only decider, `D_TOTAL` with an image lift.
+    ///
+    /// A text-only decider pays for the text basis and nothing else: the image coordinates do not
+    /// exist in its Gram, so the read is the same size it was before images existed.
+    pub dim: usize,
+    /// The inverse of the regularised Gram, `(G/scale + λI)⁻¹`, symmetric, `dim × dim`.
+    ///
+    /// Pre-solved once at fit time. A typed question adds a RANK-ONE shard to the Gram
+    /// (`G + φqφqᵀ`), and Sherman-Morrison turns that into a few matrix-vector products instead of
+    /// a per-question Cholesky: the question costs O(D²) rather than O(D³).
+    gram_inv: Vec<f64>,
+    /// The fold-native image lift, fitted on the corpus' own images. `None` for a text-only decider.
+    image_lift: Option<SpectralImage>,
 }
 
 #[inline]
@@ -123,7 +228,51 @@ impl FoldDecider {
     /// Lift one text with **this decider's own** class-conditional readers — the same `φ` the Gram
     /// was accumulated over, so a read from it lands inside the trained basis.
     pub fn lift(&self, text: &str) -> [i8; D_TOTAL] {
-        lift_i8(text, &self.small_reader, &self.large_reader)
+        self.lift_with_image(text, None)
+    }
+
+    /// Lift one text together with the image the request carries.
+    ///
+    /// The image block is read by the fold-native image lift (the codebook plus the coupling
+    /// modes, fitted in one pass on the corpus' own images). A request without an image leaves
+    /// that block zero: the text basis is unchanged, and the image coordinates are exactly zero
+    /// rather than an approximation.
+    pub fn lift_with_image(&self, text: &str, image: Option<&RgbImage>) -> [i8; D_TOTAL] {
+        let coords = self.image_coords(image);
+        lift_i8_with_image(text, &self.small_reader, &self.large_reader, &coords)
+    }
+
+    /// The image coordinates of one image, quantized to the lift's `i8` scale.
+    ///
+    /// Zero when the decider has no image lift, or when the request carries no image.
+    fn image_coords(&self, image: Option<&RgbImage>) -> [f32; D_IMAGE] {
+        let mut out = [0.0_f32; D_IMAGE];
+        let (Some(lift), Some((w, h, pixels))) = (self.image_lift.as_ref(), image) else {
+            return out;
+        };
+        let embedded = lift.embed_image(pixels, *w, *h);
+        for (slot, v) in out.iter_mut().zip(embedded.iter()) {
+            *slot = (v * 96.0).round().clamp(-127.0, 127.0);
+        }
+        out
+    }
+
+    /// The inverse of the regularised Gram, for the rank-one anchored read.
+    fn gram_inv(&self) -> &[f64] {
+        &self.gram_inv
+    }
+
+    /// Whether this decider can read an image: the lift was fitted on a corpus that had one.
+    #[must_use]
+    pub fn has_image_lift(&self) -> bool {
+        self.image_lift.is_some()
+    }
+
+    /// The cone fraction of the image lift itself (`REG-3`): how concentrated the image
+    /// spectrum is. A flat image spectrum means the image block carries little.
+    #[must_use]
+    pub fn image_cone_fraction(&self) -> f64 {
+        self.image_lift.as_ref().map_or(0.0, |l| l.cone_fraction())
     }
 
     /// The fitted heads as unit directions: `[tier, search]`.
@@ -161,8 +310,120 @@ fn softmax(scores: &[f64], temp: f64) -> Vec<f64> {
     ex.iter().map(|e| e / z).collect()
 }
 
-/// Non-causal feature lift `φ(text) -> [i8; D_TOTAL]`.
+/// The inverse of a regularised Q32.32 SPD system, symmetric, in `f64`.
+///
+/// One Cholesky with `dim` right-hand sides, at fit time. The result is symmetrised: the exact
+/// inverse is symmetric, and the fixed-point solve leaves a little drift that would otherwise show
+/// up as an asymmetry in the anchored read.
+fn gram_inverse(a_q32: &[i64], dim: usize) -> Result<Vec<f64>, String> {
+    let mut b = vec![0_i64; dim * dim];
+    for i in 0..dim {
+        b[i * dim + i] = Q32_ONE as i64;
+    }
+    let solved = chol_solve(a_q32, &b, dim, dim)
+        .map_err(|e| format!("apeiron::chol_solve (inverse) failed: {e:?}"))?;
+    let mut inv = vec![0.0_f64; dim * dim];
+    for i in 0..dim {
+        for j in 0..dim {
+            inv[i * dim + j] = (solved.x[i * dim + j] as f64) / Q32_ONE;
+        }
+    }
+    for i in 0..dim {
+        for j in 0..i {
+            let m = 0.5 * (inv[i * dim + j] + inv[j * dim + i]);
+            inv[i * dim + j] = m;
+            inv[j * dim + i] = m;
+        }
+    }
+    Ok(inv)
+}
+
+/// `φ / ‖φ‖` over the first `dim` coordinates, so every read below is a similarity.
+fn unit_lift_dim(x: &[i8; D_TOTAL], dim: usize) -> Vec<f64> {
+    let mut o = vec![0.0_f64; dim];
+    let n = x[..dim]
+        .iter()
+        .map(|&v| f64::from(v) * f64::from(v))
+        .sum::<f64>()
+        .sqrt();
+    if n > 0.0 {
+        for j in 0..dim {
+            o[j] = f64::from(x[j]) / n;
+        }
+    }
+    o
+}
+
+/// The anchored read of a typed question: a RANK-ONE UPDATE of the pre-solved inverse.
+///
+/// The question's own contribution to the statistic is the shard `φqφqᵀ`, so the matrix the read
+/// needs is `A + uuᵀ` with `A = (Ḡ + λI)⁻¹` pre-solved at fit time and `u = φq/√scale`.
+/// Sherman-Morrison gives `(A + uuᵀ)⁻¹ = A − (Au)(uᵀA)/(1 + uᵀAu)`, so the read is a few
+/// matrix-vector products instead of a per-question Cholesky: O(D²) per question, not O(D³).
+///
+/// The maths is the same read the per-question Cholesky computed — the anchored shard is still
+/// the question's own shard — and it is the same number, up to the fixed-point drift.
+fn anchored_read(
+    inv: &[f64],
+    dim: usize,
+    scale: f64,
+    q_raw: &[f64],
+    q_unit: &[f64],
+    cols: &[Vec<f64>],
+) -> Vec<f64> {
+    // w = A u, with u the raw query lift.
+    let mut w = vec![0.0_f64; dim];
+    for i in 0..dim {
+        let row = &inv[i * dim..i * dim + dim];
+        w[i] = row.iter().zip(q_raw).map(|(a, b)| a * b).sum();
+    }
+    let s: f64 = q_raw.iter().zip(&w).map(|(a, b)| a * b).sum();
+    let qu: f64 = q_unit.iter().zip(&w).map(|(a, b)| a * b).sum();
+    let denom = scale + s;
+    cols.iter()
+        .map(|c| {
+            let mut v = vec![0.0_f64; dim];
+            for i in 0..dim {
+                let row = &inv[i * dim..i * dim + dim];
+                v[i] = row.iter().zip(c).map(|(a, b)| a * b).sum();
+            }
+            let t: f64 = q_unit.iter().zip(&v).map(|(a, b)| a * b).sum();
+            let u_c: f64 = w.iter().zip(c).map(|(a, b)| a * b).sum();
+            t - qu * u_c / denom
+        })
+        .collect()
+}
+
+/// Non-causal feature lift `φ(text) -> [i8; D_TOTAL]`, with the image block zero.
 pub fn lift_i8(text: &str, small_reader: &Reader, large_reader: &Reader) -> [i8; D_TOTAL] {
+    lift_i8_with_image(text, small_reader, large_reader, &[0.0_f32; D_IMAGE])
+}
+
+/// The lift of one row: the text coordinates plus the image coordinates, on the same scale.
+fn lift_with_image_coords(
+    text: &str,
+    small_reader: &Reader,
+    large_reader: &Reader,
+    image_lift: &Option<SpectralImage>,
+    image: Option<&RgbImage>,
+) -> [i8; D_TOTAL] {
+    let mut coords = [0.0_f32; D_IMAGE];
+    if let (Some(lift), Some((w, h, pixels))) = (image_lift.as_ref(), image) {
+        let embedded = lift.embed_image(pixels, *w, *h);
+        for (slot, v) in coords.iter_mut().zip(embedded.iter()) {
+            *slot = (v * 96.0).round().clamp(-127.0, 127.0);
+        }
+    }
+    lift_i8_with_image(text, small_reader, large_reader, &coords)
+}
+
+/// Non-causal feature lift `φ(text, image) -> [i8; D_TOTAL]`.
+pub fn lift_i8_with_image(
+    text: &str,
+    small_reader: &Reader,
+    large_reader: &Reader,
+    image_coords: &[f32; D_IMAGE],
+) -> [i8; D_TOTAL] {
     let bytes = text.as_bytes();
     let len = bytes.len().max(1);
     let mut hash_acc = [0.0_f64; D_HASH];
@@ -275,6 +536,10 @@ pub fn lift_i8(text: &str, small_reader: &Reader, large_reader: &Reader) -> [i8;
     for (j, &v) in structs.iter().enumerate() {
         out[D_HASH + j] = (v * 80.0).round().clamp(-127.0, 127.0) as i8;
     }
+    // The image block: the lift's own coordinates, on the same `i8` scale as the text block.
+    for (j, &v) in image_coords.iter().enumerate() {
+        out[D_TEXT + j] = (v * 96.0).round().clamp(-127.0, 127.0) as i8;
+    }
     out
 }
 
@@ -300,31 +565,53 @@ impl FoldDecider {
         let small_reader = clm_small.reader();
         let large_reader = clm_large.reader();
 
-        // 2. Lift all rows to `i8` and accumulate the exact integer Gram `G = XᵀX` via apeiron.
+        // 2. Fit the image lift on the corpus' own images: one pass, no gradient. A corpus with
+        //    no image has no image lift, and the decider stays text-only.
+        let images: Vec<RgbImage> = examples.iter().filter_map(|e| e.image.clone()).collect();
+        let image_lift = if images.is_empty() {
+            None
+        } else {
+            Some(SpectralImage::fit_from_images(&images, 64))
+        };
+
+        // 3. Lift all rows to `i8` and accumulate the exact integer Gram `G = XᵀX` via apeiron.
+        //    The dimension is the basis this decider actually has: a text-only decider folds 64
+        //    columns, an image-aware one folds 88. Nothing is paid for a block that is not there.
+        let dim = if image_lift.is_some() {
+            D_TOTAL
+        } else {
+            D_TEXT
+        };
         let rows = examples.len();
-        let mut x_i8 = Vec::with_capacity(rows * D_TOTAL);
-        let mut xty = vec![[0_i64; 2]; D_TOTAL];
+        let mut x_i8 = Vec::with_capacity(rows * dim);
+        let mut xty = vec![[0_i64; 2]; dim];
 
         for ex in examples {
-            let row = lift_i8(&ex.text, &small_reader, &large_reader);
+            let row = lift_with_image_coords(
+                &ex.text,
+                &small_reader,
+                &large_reader,
+                &image_lift,
+                ex.image.as_ref(),
+            );
             // Targets in {-127, +127} so XᵀY shares the exact integer scale of XᵀX.
             let y_tier: i64 = if ex.is_large { 127 } else { -127 };
             let y_search: i64 = if ex.needs_search { 127 } else { -127 };
-            for (j, &xj) in row.iter().enumerate() {
+            for (j, &xj) in row.iter().enumerate().take(dim) {
                 let xj64 = i64::from(xj);
                 xty[j][0] += xj64 * y_tier;
                 xty[j][1] += xj64 * y_search;
             }
-            x_i8.extend_from_slice(&row);
+            x_i8.extend_from_slice(&row[..dim]);
         }
 
-        let g_zero = vec![0_i64; D_TOTAL * D_TOTAL];
-        let g_i64 = gram_fold_i8(g_zero, &x_i8, rows, D_TOTAL)
+        let g_zero = vec![0_i64; dim * dim];
+        let g_i64 = gram_fold_i8(g_zero, &x_i8, rows, dim)
             .map_err(|e| format!("apeiron::gram_fold_i8 failed: {e:?}"))?;
 
         // The flat cross-moment, kept so a revocation can subtract from it.
-        let mut xty_flat = vec![0_i64; D_TOTAL * 2];
-        for j in 0..D_TOTAL {
+        let mut xty_flat = vec![0_i64; dim * 2];
+        for j in 0..dim {
             xty_flat[j * 2] = xty[j][0];
             xty_flat[j * 2 + 1] = xty[j][1];
         }
@@ -335,7 +622,7 @@ impl FoldDecider {
             .iter()
             .map(|&v| ((v as f64 / scale_norm) * Q32_ONE).round() as i64)
             .collect();
-        let cone_fraction_r8 = match top_eigh(&g_q32_unreg, D_TOTAL, 8) {
+        let cone_fraction_r8 = match top_eigh(&g_q32_unreg, dim, 8) {
             Ok(eig) => {
                 let top_sq: f64 = eig
                     .evals
@@ -364,24 +651,28 @@ impl FoldDecider {
         // 4. Form regularized Q32.32 SPD system `(G/N + λI) W = XᵀY/N` and solve via apeiron `chol_solve`.
         let mut a_q32 = g_q32_unreg;
         let lam_q32 = (lambda.max(1e-4) * Q32_ONE).round() as i64;
-        for i in 0..D_TOTAL {
-            a_q32[i * D_TOTAL + i] = a_q32[i * D_TOTAL + i].saturating_add(lam_q32);
+        for i in 0..dim {
+            a_q32[i * dim + i] = a_q32[i * dim + i].saturating_add(lam_q32);
         }
-        let mut b_q32 = vec![0_i64; D_TOTAL * 2];
-        for j in 0..D_TOTAL {
+        let mut b_q32 = vec![0_i64; dim * 2];
+        for j in 0..dim {
             b_q32[j * 2] = (((xty[j][0] as f64) / scale_norm) * Q32_ONE).round() as i64;
             b_q32[j * 2 + 1] = (((xty[j][1] as f64) / scale_norm) * Q32_ONE).round() as i64;
         }
 
-        let solved = chol_solve(&a_q32, &b_q32, D_TOTAL, 2)
+        let solved = chol_solve(&a_q32, &b_q32, dim, 2)
             .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
 
         let mut w_tier = [0.0_f64; D_TOTAL];
         let mut w_search = [0.0_f64; D_TOTAL];
-        for j in 0..D_TOTAL {
+        for j in 0..dim {
             w_tier[j] = (solved.x[j * 2] as f64) / Q32_ONE;
             w_search[j] = (solved.x[j * 2 + 1] as f64) / Q32_ONE;
         }
+
+        // The inverse of the regularised Gram, for the rank-one anchored read. One solve, at fit
+        // time: a typed question is then a few matrix-vector products, not a Cholesky.
+        let gram_inv = gram_inverse(&a_q32, dim)?;
 
         Ok(Self {
             w_tier,
@@ -399,6 +690,9 @@ impl FoldDecider {
             clm_small,
             clm_large,
             lambda,
+            dim,
+            gram_inv,
+            image_lift,
         })
     }
 
@@ -421,10 +715,17 @@ impl FoldDecider {
         }
         // The lift must be the one the model was fitted with: compute it BEFORE the byte
         // models are unfolded.
-        let phi = lift_i8(&ex.text, &self.small_reader, &self.large_reader);
-        for i in 0..D_TOTAL {
-            for j in 0..D_TOTAL {
-                let idx = i * D_TOTAL + j;
+        let phi = lift_with_image_coords(
+            &ex.text,
+            &self.small_reader,
+            &self.large_reader,
+            &self.image_lift,
+            ex.image.as_ref(),
+        );
+        let dim = self.dim;
+        for i in 0..dim {
+            for j in 0..dim {
+                let idx = i * dim + j;
                 self.gram_i64[idx] -= i64::from(phi[i]) * i64::from(phi[j]);
             }
         }
@@ -458,12 +759,13 @@ impl FoldDecider {
     fn resolve(&mut self) -> Result<(), String> {
         let rows = self.rows.max(1);
         let scale_norm = (rows as f64) * (127.0 * 127.0);
+        let dim = self.dim;
         let g_q32_unreg: Vec<i64> = self
             .gram_i64
             .iter()
             .map(|&v| ((v as f64 / scale_norm) * Q32_ONE).round() as i64)
             .collect();
-        self.cone_fraction_r8 = match top_eigh(&g_q32_unreg, D_TOTAL, 8) {
+        self.cone_fraction_r8 = match top_eigh(&g_q32_unreg, self.dim, 8) {
             Ok(eig) => {
                 let top_sq: f64 = eig
                     .evals
@@ -488,37 +790,45 @@ impl FoldDecider {
             }
             Err(_) => 0.0,
         };
+        let dim = self.dim;
         let mut a_q32 = g_q32_unreg;
         let lam_q32 = (self.lambda.max(1e-4) * Q32_ONE).round() as i64;
-        for i in 0..D_TOTAL {
-            a_q32[i * D_TOTAL + i] = a_q32[i * D_TOTAL + i].saturating_add(lam_q32);
+        for i in 0..dim {
+            a_q32[i * dim + i] = a_q32[i * dim + i].saturating_add(lam_q32);
         }
-        let mut b_q32 = vec![0_i64; D_TOTAL * 2];
-        for j in 0..D_TOTAL {
+        let mut b_q32 = vec![0_i64; dim * 2];
+        for j in 0..dim {
             b_q32[j * 2] = (((self.xty_i64[j * 2] as f64) / scale_norm) * Q32_ONE).round() as i64;
             b_q32[j * 2 + 1] =
                 (((self.xty_i64[j * 2 + 1] as f64) / scale_norm) * Q32_ONE).round() as i64;
         }
-        let solved = chol_solve(&a_q32, &b_q32, D_TOTAL, 2)
+        let solved = chol_solve(&a_q32, &b_q32, dim, 2)
             .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
-        for j in 0..D_TOTAL {
+        for j in 0..dim {
             self.w_tier[j] = (solved.x[j * 2] as f64) / Q32_ONE;
             self.w_search[j] = (solved.x[j * 2 + 1] as f64) / Q32_ONE;
         }
         self.chol_residual_max = solved.residual_max;
+        self.gram_inv = gram_inverse(&a_q32, dim)?;
         Ok(())
     }
 
     /// Non-causal readout on a single request text.
     #[must_use]
     pub fn decide(&self, text: &str) -> DecisionOut {
+        self.decide_with_image(text, None)
+    }
+
+    /// The readout on a request that carries an image: the image coordinates join the text
+    /// coordinates in the same basis, so the read can use both.
+    pub fn decide_with_image(&self, text: &str, image: Option<&RgbImage>) -> DecisionOut {
         let t0 = Instant::now();
         let trimmed = if text.len() > 20_000 {
             &text[..20_000]
         } else {
             text
         };
-        let phi = lift_i8(trimmed, &self.small_reader, &self.large_reader);
+        let phi = self.lift_with_image(trimmed, image);
         let mut raw_tier = 0.0_f64;
         let mut raw_search = 0.0_f64;
         for j in 0..D_TOTAL {
@@ -526,7 +836,7 @@ impl FoldDecider {
             raw_tier += xj * self.w_tier[j];
             raw_search += xj * self.w_search[j];
         }
-        // Map ridge score in [-1, 1] through calibrated logistic link `σ(3.0 · score)`.
+        // Fixed logistic link `σ(3.0 · score)`; this is not held-out probability calibration.
         let p_large = 1.0 / (1.0 + (-3.0 * raw_tier).exp());
         let p_search = 1.0 / (1.0 + (-3.0 * raw_search).exp());
         let is_large = p_large >= self.large_threshold;
@@ -657,8 +967,9 @@ pub fn respond_decider(
     body: &str,
 ) {
     if method == "GET" && path == "/health" {
+        let capabilities = input_capabilities(decider);
         let json = format!(
-            "{{\"ok\":true,\"model\":\"peregrine-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\",\"load_ms\":{:.2},\"cone_fraction_r8\":{:.4}}}",
+            "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\",\"load_ms\":{:.2},\"cone_fraction_r8\":{:.4},{capabilities}}}",
             decider.load_ms, decider.cone_fraction_r8
         );
         let _ = respond(w, "200 OK", &json);
@@ -684,6 +995,59 @@ pub fn respond_decider(
         );
         return;
     }
+    if has_image_input(&req) {
+        if let Some(reason) = unsupported_image_shape(&req) {
+            let msg = format!("{{\"error\":\"{reason}\"}}");
+            let _ = respond(w, "422 Unprocessable Entity", &msg);
+            return;
+        }
+        let image = match image_of(&req) {
+            Ok(image) => image,
+            Err(e) => {
+                let msg = format!("{{\"error\":\"{}\"}}", e.replace('"', "'"));
+                let _ = respond(w, "422 Unprocessable Entity", &msg);
+                return;
+            }
+        };
+        if image.is_some() && !decider.has_image_lift() {
+            let msg = format!("{{\"error\":\"{IMAGE_INPUT_UNSUPPORTED}\"}}");
+            let _ = respond(w, "422 Unprocessable Entity", &msg);
+            return;
+        }
+        let key = if path == "/decide" { "text" } else { "query" };
+        let Some(text) = jstr(&req, key).filter(|s| !s.trim().is_empty()) else {
+            let msg = format!("{{\"error\":\"{key} is required\"}}");
+            let _ = respond(w, "400 Bad Request", &msg);
+            return;
+        };
+        let d = decider.decide_with_image(&text, image.as_ref());
+        let json = if path == "/decide" {
+            format!(
+                "{{\"verdict\":\"{}\",\"tier\":\"{}\",\"p_large\":{:.4},\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-ng-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\"}}",
+                esc(d.verdict),
+                esc(d.tier),
+                d.p_large,
+                d.p_search,
+                d.latency_ms
+            )
+        } else {
+            let search = d.p_search >= decider.search_threshold;
+            let cmp = if search { ">=" } else { "<" };
+            let reason = format!(
+                "fold-decider p_search={:.3} {} threshold {:.2}",
+                d.p_search, cmp, decider.search_threshold
+            );
+            format!(
+                "{{\"search\":{},\"reason\":\"{}\",\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-ng-fold-decider-v1\"}}",
+                if search { "true" } else { "false" },
+                esc(&reason),
+                d.p_search,
+                d.latency_ms
+            )
+        };
+        let _ = respond(w, "200 OK", &json);
+        return;
+    }
     let key = if path == "/decide" { "text" } else { "query" };
     let Some(text) = jstr(&req, key).filter(|s| !s.trim().is_empty()) else {
         let msg = format!("{{\"error\":\"{key} is required\"}}");
@@ -694,7 +1058,7 @@ pub fn respond_decider(
     let d = decider.decide(&text);
     if path == "/decide" {
         let json = format!(
-            "{{\"verdict\":\"{}\",\"tier\":\"{}\",\"p_large\":{:.4},\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\"}}",
+            "{{\"verdict\":\"{}\",\"tier\":\"{}\",\"p_large\":{:.4},\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-ng-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\"}}",
             esc(d.verdict),
             esc(d.tier),
             d.p_large,
@@ -710,7 +1074,7 @@ pub fn respond_decider(
             d.p_search, cmp, decider.search_threshold
         );
         let json = format!(
-            "{{\"search\":{},\"reason\":\"{}\",\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-fold-decider-v1\"}}",
+            "{{\"search\":{},\"reason\":\"{}\",\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-ng-fold-decider-v1\"}}",
             if search { "true" } else { "false" },
             esc(&reason),
             d.p_search,
@@ -739,8 +1103,9 @@ pub fn respond_systemone(
     body: &str,
 ) {
     if method == "GET" && (path == "/v1/systemone" || path == "/v1/systemone/health") {
+        let capabilities = input_capabilities(decider);
         let json = format!(
-            "{{\"ok\":true,\"model\":\"peregrine-fold-decider-v1\",\"surface\":\"/v1/systemone\",\"cone_fraction_r8\":{:.4}}}",
+            "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"surface\":\"/v1/systemone\",\"cone_fraction_r8\":{:.4},{capabilities}}}",
             decider.cone_fraction_r8
         );
         let _ = respond(w, "200 OK", &json);
@@ -830,41 +1195,6 @@ fn unit_lift(x: &[i8; D_TOTAL]) -> [f64; D_TOTAL] {
 /// `(gram + λI) X = B` in Q32.32 via the house solver, with the Gram normalised by the statistic's
 /// own scale so the diagonal is `O(1)` — which is what makes λ a real regulariser here, instead of
 /// 328 added to a diagonal of millions.
-fn anchored_read(
-    gram: &[i64],
-    scale: f64,
-    lambda: f64,
-    cols: &[[f64; D_TOTAL]],
-) -> Option<Vec<[f64; D_TOTAL]>> {
-    let d = D_TOTAL;
-    let k = cols.len();
-    let mut a = vec![0_i64; d * d];
-    for i in 0..d * d {
-        a[i] = (((gram[i] as f64) / scale) * Q32_ONE).round() as i64;
-    }
-    let lam = (lambda.max(1e-4) * Q32_ONE).round() as i64;
-    for i in 0..d {
-        a[i * d + i] = a[i * d + i].saturating_add(lam);
-    }
-    let mut b = vec![0_i64; d * k];
-    for (c, phi) in cols.iter().enumerate() {
-        for j in 0..d {
-            b[j * k + c] = (phi[j] * Q32_ONE).round() as i64;
-        }
-    }
-    let solved = chol_solve(&a, &b, d, k).ok()?;
-    Some(
-        (0..k)
-            .map(|c| {
-                let mut w = [0.0_f64; D_TOTAL];
-                for j in 0..d {
-                    w[j] = (solved.x[j * k + c] as f64) / Q32_ONE;
-                }
-                w
-            })
-            .collect(),
-    )
-}
 
 /// The row rounded to six decimals with the residue on the largest entry, so it sums to exactly 1.0
 /// — the kit rejects a row that does not.
@@ -903,6 +1233,13 @@ fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String>
     let Ok(req) = parse_surface(Surface::Json, body) else {
         return Err("unsupported: options per choice — invalid JSON".into());
     };
+    if let Some(reason) = unsupported_image_shape(&req) {
+        return Err(reason.into());
+    }
+    let image = image_of(&req)?;
+    if image.is_some() && !decider.has_image_lift() {
+        return Err(IMAGE_INPUT_UNSUPPORTED.into());
+    }
     let state = field(&req, "state").map(flatten_json).unwrap_or_default();
     let Some(SyntaxTerm::Bu(questions)) = field(&req, "questions") else {
         return Err("unsupported: options per choice — questions must be an object of {id: {type, criteria}}".into());
@@ -926,58 +1263,40 @@ fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String>
                 "unsupported: options per choice — question {id} carries neither a state nor a prompt"
             ));
         }
-        let phi_q = unit_lift(&decider.lift(&query));
+        let dim = decider.dim;
+        let raw_q = decider.lift_with_image(&query, image.as_ref());
+        let phi_q = unit_lift_dim(&raw_q, dim);
 
-        // 1. the anchored shard: G_q = G + φqφqᵀ, in the fold's own integer units.
-        let d = D_TOTAL;
-        let mut g = decider.gram_i64.clone();
-        let mut q_energy = 0.0_f64;
-        let raw_q = decider.lift(&query);
-        for a in 0..d {
-            let qa = i64::from(raw_q[a]);
-            q_energy += (qa * qa) as f64;
-            if qa == 0 {
-                continue;
-            }
-            for b in a..d {
-                g[a * d + b] += qa * i64::from(raw_q[b]);
-            }
-        }
-        for a in 0..d {
-            for b in 0..a {
-                g[a * d + b] = g[b * d + a];
-            }
-        }
-        let scale = (decider.rows as f64) * (127.0 * 127.0) + q_energy;
+        // 1. the anchored shard: G_q = G + φqφqᵀ. The shard is the question's own contribution to
+        //    the statistic, and the read of `G_q + λI` is a RANK-ONE UPDATE of the inverse that was
+        //    pre-solved at fit time (Sherman-Morrison): a few matrix-vector products, not a
+        //    per-question Cholesky.
+        let scale = (decider.rows as f64) * (127.0 * 127.0);
 
         let entry = if qtype == "noul" {
             let p = cone_residual(decider, &phi_q, &criteria);
             format!(r#"{{"type":"noul","noul":{p:.6}}}"#)
         } else {
-            let phis: Vec<[f64; D_TOTAL]> = criteria
+            let phis: Vec<Vec<f64>> = criteria
                 .iter()
-                .map(|(_, t)| unit_lift(&decider.lift(t)))
+                .map(|(_, t)| unit_lift_dim(&decider.lift_with_image(t, image.as_ref()), dim))
                 .collect();
-            // 2. one anchored solve, one column per criterion.
-            let Some(reads) = anchored_read(&g, scale, decider.lambda, &phis) else {
-                return Err(format!("unsupported: options per choice — chol failed on {id}"));
-            };
+            // 2. the anchored read: one rank-one update, one column per criterion.
+            let q_raw: Vec<f64> = (0..dim).map(|j| f64::from(raw_q[j])).collect();
+            let reads = anchored_read(decider.gram_inv(), dim, scale, &q_raw, &phi_q, &phis);
             // Two dimensionless reads, summed: (a) the fitted heads — the labelled part of the
             // basis, so a criterion naming a head's axis scores by that head's own answer; (b) the
             // anchored similarity — the part that generalises to criteria no head was fitted on.
             let heads = decider.head_dirs();
             let head_q: Vec<f64> = heads
                 .iter()
-                .map(|h| (0..d).map(|j| phi_q[j] * h[j]).sum())
+                .map(|h| (0..dim).map(|j| phi_q[j] * h[j]).sum())
                 .collect();
             let mut score = Vec::with_capacity(phis.len());
-            for (i, w) in reads.iter().enumerate() {
-                let mut s = 0.0_f64;
-                for j in 0..d {
-                    s += phi_q[j] * w[j];
-                }
+            for (i, kappa) in reads.iter().enumerate() {
+                let mut s = *kappa;
                 for (h, hq) in heads.iter().zip(&head_q) {
-                    let hc: f64 = (0..d).map(|j| phis[i][j] * h[j]).sum();
+                    let hc: f64 = (0..dim).map(|j| phis[i][j] * h[j]).sum();
                     s += hq * hc;
                 }
                 score.push(s);
@@ -1009,16 +1328,12 @@ fn systemone_answer(decider: &FoldDecider, body: &str) -> Result<String, String>
 }
 
 /// `1 − Σ α_i b_i`: the share of the unit query the criteria's span does not cover.
-fn cone_residual(
-    decider: &FoldDecider,
-    phi_q: &[f64; D_TOTAL],
-    criteria: &[(String, String)],
-) -> f64 {
-    let d = D_TOTAL;
+fn cone_residual(decider: &FoldDecider, phi_q: &[f64], criteria: &[(String, String)]) -> f64 {
+    let d = decider.dim;
     let n = criteria.len();
-    let phis: Vec<[f64; D_TOTAL]> = criteria
+    let phis: Vec<Vec<f64>> = criteria
         .iter()
-        .map(|(_, t)| unit_lift(&decider.lift(t)))
+        .map(|(_, t)| unit_lift_dim(&decider.lift_with_image(t, None), d))
         .collect();
     let mut a = vec![0_i64; n * n];
     let mut b = vec![0_i64; n];
@@ -1049,7 +1364,7 @@ fn cone_residual(
 pub fn serve_decider(decider: Arc<FoldDecider>, addr: &str) -> std::io::Result<()> {
     let listener = TcpListener::bind(addr)?;
     eprintln!(
-        "peregrine fold-decider serving on http://{addr} (fit {:.2} ms, cone_r8={:.4})",
+        "peregrine-ng fold-decider serving on http://{addr} (fit {:.2} ms, cone_r8={:.4})",
         decider.load_ms, decider.cone_fraction_r8
     );
     for conn in listener.incoming().flatten() {
@@ -1074,41 +1389,49 @@ mod tests {
                 text: "who played mavis in hotel transylvania".into(),
                 is_large: false,
                 needs_search: true,
+            image: None,
             },
             DeciderExample {
                 text: "what is the capital of france".into(),
                 is_large: false,
                 needs_search: false,
+            image: None,
             },
             DeciderExample {
                 text: "when did the ipod touch 6 gen come out".into(),
                 is_large: false,
                 needs_search: true,
+            image: None,
             },
             DeciderExample {
                 text: "where did they film hot tub time machine".into(),
                 is_large: false,
                 needs_search: true,
+            image: None,
             },
             DeciderExample {
                 text: "def parse_iso8601(s: str) -> int:\n    \"\"\"Parse timestamp and return epoch seconds.\"\"\"\n    if not s:\n        return 0\n".into(),
                 is_large: true,
                 needs_search: false,
+            image: None,
             },
             DeciderExample {
                 text: "fn cholesky_solve(a: &[i64], b: &[i64], n: usize) -> Vec<i64> {\n    let mut l = vec![0i64; n * n];\n    l\n}".into(),
                 is_large: true,
                 needs_search: false,
+            image: None,
             },
             DeciderExample {
                 text: "Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether in April and May?".into(),
                 is_large: true,
                 needs_search: false,
+            image: None,
             },
             DeciderExample {
                 text: "A robe takes 2 bolts of blue fiber and half that much white fiber. How many bolts in total does it take to make 15 robes? Show each step.".into(),
                 is_large: true,
                 needs_search: false,
+            image: None,
             },
         ]
     }
