@@ -14,7 +14,8 @@ ARM = os.environ.get("APEIRON_ARM", "target/release/apeiron-arm")
 
 
 def run(rows, d, k, r, x, y):
-    payload = f"{rows} {d} {k} {r}\n".encode() + bytes(x) + bytes(y)
+    payload = (f"{rows} {d} {k} {r}\n".encode()
+              + bytes(v & 0xFF for v in x) + bytes(v & 0xFF for v in y))
     p = subprocess.run([ARM], input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.decode()[:400])
