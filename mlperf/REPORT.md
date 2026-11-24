@@ -36,7 +36,7 @@ the data are the official ones, the training algorithm is ours — it says so in
 | ruleset | external tuning, **5 tuning trials per workload** (the ruleset's own number: "For every workload, 5 tuning trials are run") |
 | hardware | the build box: 8 cores, 71 GB RAM, one RTX 3060 (12 GB), ~15 GB free disk — **not** the ruleset's 4× A100 (40 GB) / 240 GB / 2 TB |
 | arm under test | `mlperf/algoperf/closed_form_fold/` — the closed-form fold |
-| reference arms | every PyTorch submission the official repository ships: `adafactor`, `adamw`, `lamb`, `momentum`, `nadamw`, `nesterov`, `sam` |
+| reference arms | every PyTorch submission the official repository ships: `adafactor`, `adamw`, `lamb`, `momentum`, `nadamw`, `nesterov`, `sam` — of which **five ran** (`adamw`, `momentum`, `nadamw`, `nesterov`, `sam`); `adafactor` and `lamb` raise `AttributeError: 'Hyperparameters' object has no attribute 'warmup_steps'` inside their own `init_optimizer_state` under the external tuning ruleset, and `shampoo` ships **JAX-only** (its `pytorch/` directory has no `submission.py`), so it is a boundary rather than a row |
 
 The three columns come out of the harness's own files (`scoring_results/<arm>_summary.csv` and each
 trial's `eval_measurements.csv`), read by `mlperf/algoperf/tools/summarise.py`. Nothing in the table
