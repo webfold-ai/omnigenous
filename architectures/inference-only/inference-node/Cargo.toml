@@ -39,7 +39,7 @@ reqwest = { version = "0.12", features = ["json"] }
 serde_json.workspace = true
 serde.workspace = true
 uuid = { version = "1", features = ["v4"] }
-pyo3.workspace = true
+peregrine-ng.workspace = true
 postcard.workspace = true
 axum = { version = "0.7", features = ["macros"] }
 tower = { version = "0.4" }

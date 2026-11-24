@@ -22,7 +22,7 @@ ts-rs.workspace = true
 data-encoding = "2.8.0"
 
 [target.'cfg(not(target_os = "solana"))'.dependencies]
-hashtrinity-crypto = { path = "../../../fold/hashtrinity-crypto" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
 
 [features]
 rand = ["dep:rand"]

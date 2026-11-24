@@ -35,9 +35,8 @@ enum ModelLoadState {
 struct RunArgs {
     model_name: Option<String>,
 
-    tensor_parallel_size: usize,
-
-    gpu_memory_utilization: f64,
+    /// Native weight precision for a safetensors/GGUF checkpoint (`f16|q8|q4|q2|tern3|ternary|gptq[:N]`).
+    carrier: peregrine_ng::serve::Precision,
 
     checkpoint_path: Option<PathBuf>,
 
@@ -73,8 +72,13 @@ fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<
 fn parse_run_args(args: &bedrock::cli::Args) -> Result<RunArgs> {
     Ok(RunArgs {
         model_name: args.value("model-name").map(String::from),
-        tensor_parallel_size: args.value_or("tensor-parallel-size", "1").parse()?,
-        gpu_memory_utilization: args.value_or("gpu-memory-utilization", "0.9").parse()?,
+        carrier: peregrine_ng::serve::Precision::parse(&args.value_or("carrier", "f16"))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown --carrier {:?}; valid: f16, q8, q4, q2, tern3, ternary, gptq[:N]",
+                    args.value_or("carrier", "f16")
+                )
+            })?,
         checkpoint_path: args.value("checkpoint-path").map(PathBuf::from),
         discovery_mode: value_or_env(args, "discovery-mode", "IROH_DISCOVERY")
             .unwrap_or_else(|| "n0".to_string())
@@ -109,11 +113,7 @@ async fn main() -> Result<()> {
         "  Model: {}",
         run_args.model_name.as_deref().unwrap_or("<idle>")
     );
-    info!("Tensor Parallel Size: {}", run_args.tensor_parallel_size);
-    info!(
-        "GPU Memory Utilization: {}",
-        run_args.gpu_memory_utilization
-    );
+    info!("Carrier: {:?}", run_args.carrier);
 
     let capabilities: Vec<String> = if run_args.capabilities.is_empty() {
         vec![]
@@ -150,26 +150,15 @@ async fn main() -> Result<()> {
 
     let cancel = CancellationToken::new();
 
-    info!("Initializing Python interpreter...");
-    pyo3::prepare_freethreaded_python();
-    info!("Python interpreter initialized");
-
     let inference_node_shared = if let Some(ref model_name) = run_args.model_name {
-        info!("Initializing vLLM engine with model: {}...", model_name);
-        let mut inference_node = InferenceNode::new(
-            model_name.clone(),
-            Some(run_args.tensor_parallel_size),
-            Some(run_args.gpu_memory_utilization),
-        );
+        info!("Opening native checkpoint with the shared Peregrine runtime: {model_name}");
+        let mut inference_node = InferenceNode::new(model_name.clone());
 
         inference_node
-            .initialize(
-                Some(run_args.tensor_parallel_size),
-                Some(run_args.gpu_memory_utilization),
-            )
-            .context("Failed to initialize vLLM engine")?;
+            .initialize_with(run_args.carrier)
+            .context("Failed to open the native model")?;
 
-        info!("vLLM engine initialized successfully");
+        info!("Native model ready");
         Arc::new(RwLock::new(Some(inference_node)))
     } else {
         info!("No initial model - starting in idle mode");
@@ -181,8 +170,7 @@ async fn main() -> Result<()> {
     } else {
         ModelLoadState::Idle
     }));
-    let tensor_parallel_size = run_args.tensor_parallel_size;
-    let gpu_memory_utilization = run_args.gpu_memory_utilization;
+    let carrier = run_args.carrier;
 
     info!("Initializing P2P network...");
 
@@ -359,24 +347,17 @@ async fn main() -> Result<()> {
                                             if let Err(e) = old_node.shutdown() {
                                                 error!("Error shutting down old model: {:#}", e);
                                             }
-                                            // Give vLLM time to release GPU memory before loading new model
-                                            // This prevents OOM when switching between large models
+                                            // Give the previous model's buffers back before loading the next one
+                                            // This prevents double-residency when switching between large models
                                             info!("Waiting 5s for GPU memory to be released...");
                                             tokio::time::sleep(Duration::from_secs(5)).await;
                                         }
 
                                         // Load new model (blocking operation)
                                         let load_result = (|| -> Result<InferenceNode> {
-                                            let mut new_node = InferenceNode::new(
-                                                model_path.clone(),
-                                                Some(tensor_parallel_size),
-                                                Some(gpu_memory_utilization),
-                                            );
+                                            let mut new_node = InferenceNode::new(model_path.clone());
 
-                                            new_node.initialize(
-                                                Some(tensor_parallel_size),
-                                                Some(gpu_memory_utilization),
-                                            )?;
+                                            new_node.initialize_with(carrier)?;
 
                                             Ok(new_node)
                                         })();

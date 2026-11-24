@@ -929,23 +929,36 @@ fn chat_prompt(req: &SyntaxTerm, dialect: ChatDialect) -> String {
 /// `chat_prompt`'s body with the flag lifted to an argument, so both branches are testable without
 /// mutating process env (which no test can do safely under a threaded runner).
 fn chat_prompt_with(req: &SyntaxTerm, nothink: bool, dialect: ChatDialect) -> String {
+    let messages: Vec<(String, String)> = match field(req, "messages") {
+        Some(SyntaxTerm::Fourth(messages)) => messages
+            .iter()
+            .map(|m| (jstr(m, "role").unwrap_or_else(|| "user".into()), jstr(m, "content").unwrap_or_default()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    render_chat_prompt(messages.iter().map(|(role, content)| (role.as_str(), content.as_str())), nothink, dialect)
+}
+
+/// Render typed or HTTP chat messages with the same checkpoint-specific template.
+/// The P2P worker and HTTP server share this function, not parallel templates.
+pub fn render_chat_prompt<'a>(
+    messages: impl IntoIterator<Item = (&'a str, &'a str)>,
+    nothink: bool,
+    dialect: ChatDialect,
+) -> String {
     let mut s = String::new();
     if dialect == ChatDialect::Llama3 {
         // Llama 3 expects its BOS exactly once, at the front; the tokenizer does not add it here.
         s.push_str("<|begin_of_text|>");
     }
-    if let Some(SyntaxTerm::Fourth(msgs)) = field(req, "messages") {
-        for m in msgs {
-            let role = jstr(m, "role").unwrap_or_else(|| "user".into());
-            let content = jstr(m, "content").unwrap_or_default();
-            match dialect {
-                ChatDialect::ChatMl => {
-                    s.push_str(&format!("<|im_start|>{role}\n{content}<|im_end|>\n"))
-                }
-                ChatDialect::Llama3 => s.push_str(&format!(
-                    "<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
-                )),
+    for (role, content) in messages {
+        match dialect {
+            ChatDialect::ChatMl => {
+                s.push_str(&format!("<|im_start|>{role}\n{content}<|im_end|>\n"))
             }
+            ChatDialect::Llama3 => s.push_str(&format!(
+                "<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
+            )),
         }
     }
     match dialect {
