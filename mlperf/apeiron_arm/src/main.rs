@@ -122,11 +122,36 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // The spectrum of the centered Gram, and the cone, printed with the number (REG-3).
+    // apeiron's Q32.32 inputs are bounded; scale both sides by a power of two when the
+    // normalized Gram does not fit. The solve is homogeneous, so scaling A and B by 2^-sh
+    // scales the answer by 2^+sh and the cone is invariant.
     let mut g_c_scaled = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
             g_c_scaled[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), n) as i64;
+        }
+    }
+    let max_a = a.iter().fold(0i64, |m, v| m.max((*v as i128).abs() as i64));
+    let bound: i64 = 1 << 30;
+    let sh: u32 = if max_a > bound {
+        let mut s = 0u32;
+        while (max_a >> s) > bound {
+            s += 1;
+        }
+        s
+    } else {
+        0
+    };
+    if sh > 0 {
+        let p = 1i128 << sh;
+        for v in a.iter_mut() {
+            *v = div_round(*v as i128, p) as i64;
+        }
+        for v in bq.iter_mut() {
+            *v = div_round(*v as i128, p) as i64;
+        }
+        for v in g_c_scaled.iter_mut() {
+            *v = div_round(*v as i128, p) as i64;
         }
     }
     let top = apeiron::learn::solve::eig::top_eigh(&g_c_scaled, d, r.min(d))
@@ -151,7 +176,8 @@ fn main() -> Result<(), String> {
     let lams: Vec<String> = top.evals.iter().map(|l| format!("{:.6}", q32_to_f64(*l))).collect();
     writeln!(w_out, "lam {}", lams.join(" ")).map_err(|e| e.to_string())?;
     writeln!(w_out, "resid {}", solved.residual_max).map_err(|e| e.to_string())?;
-    let w_real: Vec<f64> = solved.x.iter().map(|v| q32_to_f64(*v)).collect();
+    let back = 1f64 * (1u64 << sh) as f64;
+    let w_real: Vec<f64> = solved.x.iter().map(|v| q32_to_f64(*v) * back).collect();
     let ws: Vec<String> = w_real.iter().map(|v| format!("{v:.12e}")).collect();
     writeln!(w_out, "w {}", ws.join(" ")).map_err(|e| e.to_string())?;
     // The bias, in the model's units: `s * (my - mx w)`, `s = 16 / nmax`.
