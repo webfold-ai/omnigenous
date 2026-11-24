@@ -192,16 +192,23 @@ class IntGridFold:
     def solve_ridge_centered(self, lam: float) -> tuple[np.ndarray, np.ndarray]:
         """The centered solve: ``(W, bias)`` with the bias in the *model's* units.
 
-        The weights are invariant to the grid's scale (both the features and the targets carry the
-        same factor, and it cancels in the ratio); the bias is not, so it is divided by the grid
-        step on the way out.
+        The weights are invariant to the grid's scale — the features and the targets carry the same
+        factor and it cancels in the ratio — but the bias is not, and the direction of the
+        correction matters:
+
+            x_q = x / s,  y_q = y / s,  s = 16 / nmax
+            y_q = x_qᵀ W + b_q   =>   y = xᵀ W + s · b_q
+
+        so the model's bias is ``s · b_q``, **not** ``b_q / s``. Getting that backwards scales the
+        bias by ``1/s²`` (63x on the default grid) and collapses the read onto a constant
+        prediction — which is exactly what the arm measured before the law below caught it.
         """
         a, b, (mx, my) = self._normal_equations(lam, centered=True)
         w = cholesky_solve(a, b)
         if mx is None:
             return w, np.zeros(self.out_dim, dtype=np.float64)
         bias_q = my - mx @ w
-        return w, bias_q / self.scale
+        return w, bias_q * self.scale
 
 
 class FloatGramFold:

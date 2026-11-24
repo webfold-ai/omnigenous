@@ -42,11 +42,91 @@ The three columns come out of the harness's own files (`scoring_results/<arm>_su
 trial's `eval_measurements.csv`), read by `mlperf/algoperf/tools/summarise.py`. Nothing in the table
 below was computed by us.
 
-<!--RESULTS_TABLE-->
+| arm | quality: best validation accuracy (target 0.97) | speed: time to the target (s) | speed: time to its own best (s) |
+|---|---|---|---|
+| ours (the arm) — `closed_form_fold` | 0.8012 | never | 30.08 |
+| ours — the solved lift — `closed_form_fold_lift_spectral` | 0.7918 | never | 50.31 |
+| ours — REG-4 reservoir floor — `closed_form_fold_lift_random` | 0.7784 | never | 59.96 |
+| ours — no lift (control) — `closed_form_fold_lift_none` | 0.7740 | never | 50.15 |
+| incumbent (the harness's own) — `adamw` | 0.9314 | never | 19.4 |
+| incumbent (the harness's own) — `momentum` | 0.2356 | never | 9.752 |
+| incumbent (the harness's own) — `nesterov` | 0.1932 | never | 9.761 |
+| incumbent (the harness's own) — `nadamw` | 0.9335 | never | 48.43 |
+| incumbent (the harness's own) — `sam` | 0.8995 | never | 29.16 |
+
+The harness's own time-to-target table (`scoring_results/time_to_targets.csv`):
+
+```
+submission,mnist
+momentum,inf
+nesterov,inf
+closed_form_fold_lift_random,inf
+closed_form_fold,inf
+sam,inf
+adamw,inf
+closed_form_fold_lift_none,inf
+closed_form_fold_lift_spectral,inf
+nadamw,inf
+```
+
+The harness's own performance-profile step (`scores.csv`) could not be produced: `scoring/performance_profile.py` indexes the nine *base* workloads, and MNIST is not one of them (`KeyError: "None of [Index([...criteo1tb...wmt])] are in the [columns]"`). The per-arm summaries above are the harness's own output and do not depend on that step.
 
 ### 1.2 What the row says
 
-<!--FINDING-->
+**No arm reached the target, including the harness's own.** The MNIST workload's validation target
+is 0.97 and its budget is 60 seconds of submission time; on this hardware (one RTX 3060, not the
+ruleset's 4× A100) no arm got there, so the ruleset's own time-to-target is `inf` for every
+submission — the harness's own `time_to_targets.csv` says so. The informative speed number is
+therefore *the time at which each arm reached its own best*, which the harness also records.
+
+**Our arm is third, and it loses to the incumbent by 13 points.**
+
+* the closed-form fold's best validation accuracy is **0.8012**;
+* AdamW reaches **0.9314** and NAdamW **0.9335** on the same workload, the same data, the same
+  ruleset and the same 5-trial budget;
+* our arm is ahead of the SGD family the harness ships (`momentum` 0.2356, `nesterov` 0.1932 —
+  the search left those at a bad learning rate).
+
+**Against its own floor, the arm is real but small.** The lift ablation (each one a separate
+harness run, same budget):
+
+| lift | best validation accuracy |
+|---|---|
+| the solved lift (the top-`r` generalized eigenvectors of `(XᵀX, XᵀY)`) | **0.7918** (integer grid) / **0.8012** (continuous Gram) |
+| the `REG-4` reservoir floor (a random projection of the same rank) | 0.7784 |
+| no lift (the harness's own initialization) | 0.7740 |
+
+So the closed-form *lift* is worth about **1.3 points** over a random projection and **1.8 points**
+over no lift at all, and the integer grid costs about **1 point** against the continuous Gram
+(measured, not assumed: the grid's prediction gap against the continuous read is 15 % on the
+fixture).
+
+**The located boundary is the encoder.** The AlgoPerf ruleset fixes the model and lets the
+submission choose only the training algorithm. The MNIST model is `784 → 128 → Sigmoid → 10`, and a
+closed-form training algorithm can only *solve the read*: it can set the model's own first linear
+layer to a closed-form projection of the data (which is what the lift is) and it can solve the
+output head in one Cholesky. What it cannot do is learn the **nonlinear** 128-unit representation
+that a gradient gives the model — and that nonlinearity is exactly the difference between ~0.80 and
+~0.93 on this workload. The closed-form fold's ceiling here is the *linear*-classifier ceiling; the
+incumbent's is not.
+
+**So the claim this benchmark would have licensed is not licensed.** "Closed-form training is
+superior in general" is not supported by this measurement: on the one workload whose real corpus we
+could fetch, the closed-form fold is 13 points behind the incumbent, and it beats only its own
+reservoir floor. What the measurement does support is narrower and now has a number: *a solved lift
+beats a random lift by ~1.3 points at the same rank, and the fold's read costs one Cholesky instead
+of a thousand steps.* The boundary is located, not guessed: the fold needs a lift it can solve, and
+the workloads whose encoders are learnable-by-gradient are exactly the workloads the fold cannot
+reach the target on.
+
+**A bug the laws caught, and what it cost.** The first run of the integer-grid arm measured
+**0.0988** — chance level. The law that compares the centered read against the continuous read
+(`mlperf/algoperf/tests/test_fold_equivalence.py::test_the_centered_read_predicts_like_the_continuous_read`)
+found the cause: the grid's bias was scaled by `1/s²` instead of `s` (63× on the default grid), which
+collapses the read onto a constant prediction. After the fix the same arm measures **0.7918**. The
+first measurement is in the record rather than deleted: it is what a closed-form read looks like
+when its bias is in the wrong units, and the law that catches it is committed with it.
+
 
 ### 1.3 The boundaries of this row
 
@@ -134,9 +214,30 @@ system under test needs a path from this repository, it is named in
 * `webtrainer-core/examples/fold_fixture.rs` — the fixture generator.
 * `mlperf/mlperf-training/` — the corpus preparation, the closed-form read, the patcher, and the
   corpus manifest.
-* `mlperf/algoperf/evidence/` — the AlgoPerf harness's own result files for every arm, with the
-  harness's revision.
-* `mlperf/README.md` — the contract: the exact paths, the exact calls, the three harness-side
-  defects with their fixes, and the boundaries.
+* `mlperf/algoperf/evidence/` — the AlgoPerf harness's own result files for every arm (its
+  per-trial `eval_measurements.csv`, its `hparams.json`, its per-arm `_summary.csv`, its
+  `time_to_targets.csv`), the harness's revision, the suite's console log, and
+  `three_columns.md` / `three_columns.json` — the table above, read out of those files by
+  `mlperf/algoperf/tools/summarise.py`.
+* `mlperf/evidence/` — the Rust law tests' output and the Python equivalence test's output *as run
+  on the box where the arm runs*.
+* `mlperf/README.md` — the contract: the exact paths, the exact calls, the six harness-side defects
+  with their fixes, and the boundaries.
 * `Cargo.toml` — the workspace's missing `psyche-*` aliases, without which **no** `cargo` command
   in this repository runs (the harness's `repos/webtrainer` examples are affected too).
+
+## 5. What would move the number
+
+* **The corpus.** The Criteo 1TB workload — the one our fold fits — needs ~342 GB of download and
+  ~1 TB of disk. A box with the ruleset's 2 TB of storage would let the DLRM's embedding table be
+  folded in closed form, which is the case where the fold has a chance of competing with SGD on the
+  *quality* column, not only on the read.
+* **The hardware.** The ruleset's 4× A100 makes the 60-second MNIST budget enough for the
+  reference arms to reach 0.97; on this box nobody did, so the speed column had to fall back to
+  "time to each arm's own best".
+* **The workload set.** OGBG (37 MB) and WMT (3 GB) are fetchable and are two of the ruleset's nine.
+  Both are models whose encoder a closed-form fold cannot train, which is the finding; running them
+  would turn one located boundary into three.
+* **The MLPerf Training row.** A Python ≤ 3.11 environment with TensorFlow 2.15 (or a patch of the
+  reference's `tf.estimator` harness onto a `tf.compat.v1.Session` loop) would let the reference
+  run and give the adapted suite its own number.

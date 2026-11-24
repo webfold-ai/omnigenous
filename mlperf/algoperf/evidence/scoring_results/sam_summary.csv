@@ -1,0 +1,6 @@
+,workload,trial,val target metric name,val target metric value,val target reached,best metric value on val,time to best eval on val (s),time to target on val (s),step_time (s),step_hint
+0,mnist_pytorch,trial_4,validation/accuracy,0.97,False,0.8898,58.191874504089355,inf,0.0027588605201482094,7813
+1,mnist_pytorch,trial_1,validation/accuracy,0.97,False,0.7141,29.54615545272827,inf,0.0027588605201482094,7813
+2,mnist_pytorch,trial_2,validation/accuracy,0.97,False,0.85,29.156095504760742,inf,0.0027588605201482094,7813
+3,mnist_pytorch,trial_3,validation/accuracy,0.97,False,0.8995,58.21774744987488,inf,0.0027588605201482094,7813
+4,mnist_pytorch,trial_5,validation/accuracy,0.97,False,0.8246,29.179360151290894,inf,0.0027588605201482094,7813

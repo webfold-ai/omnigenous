@@ -1,0 +1,10 @@
+submission,mnist
+momentum,inf
+nesterov,inf
+closed_form_fold_lift_random,inf
+closed_form_fold,inf
+sam,inf
+adamw,inf
+closed_form_fold_lift_none,inf
+closed_form_fold_lift_spectral,inf
+nadamw,inf

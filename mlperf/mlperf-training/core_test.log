@@ -1,0 +1,66 @@
+    Updating crates.io index
+     Locking 50 packages to latest Rust 1.96.1 compatible versions
+   Compiling libc v0.2.191
+   Compiling rand_core v0.10.1
+   Compiling getrandom v0.4.3
+   Compiling cfg-if v1.0.5
+   Compiling rustix v1.1.6
+   Compiling autocfg v1.5.1
+   Compiling bitflags v2.13.2
+   Compiling linux-raw-sys v0.12.1
+   Compiling fastrand v2.5.0
+   Compiling once_cell v1.21.4
+   Compiling cpufeatures v0.3.1
+   Compiling bit-vec v0.10.2
+   Compiling fnv v1.0.7
+   Compiling quick-error v1.2.3
+   Compiling regex-syntax v0.8.12
+   Compiling unarray v0.1.4
+   Compiling core_detect v1.0.0
+   Compiling webtrainer-core v0.1.0 (/home/ctown/orca/workspaces/webtrainer/mlperf-real/.bench/core-standalone)
+   Compiling chacha20 v0.10.2
+   Compiling rand_xorshift v0.5.0
+   Compiling bit-set v0.11.1
+   Compiling num-traits v0.2.19
+   Compiling wait-timeout v0.2.1
+   Compiling rand v0.10.4
+   Compiling tempfile v3.27.0
+   Compiling rusty-fork v0.3.1
+   Compiling proptest v1.12.0
+    Finished `release` profile [optimized] target(s) in 22.30s
+     Running unittests src/lib.rs (/home/ctown/.cache/cargo-target/release/deps/webtrainer_core-24a6da91c7f2b67a)
+
+running 14 tests
+test tests::cb_assign_finds_the_nearest_centroid ... ok
+test tests::cb_quant_matches_the_real_vector ... ok
+test tests::gram_shard_merges_order_free_and_unfolds_poisoned_peer ... ok
+test tests::hist_subtract_holds_on_real_buckets ... ok
+test tests::hist_kernel_matches_the_real_vectors ... ok
+test tests::hist_subtract_recovers_the_right_child ... ok
+test tests::hsum_merge_order_free_holds_broadly ... ok
+test tests::hsum_splits_exactly ... ok
+test tests::leaf_is_the_bu_ridge_head ... ok
+test tests::merge_is_order_free ... ok
+test tests::webtrainer_dial_spans_regimes ... ok
+test tests::lloyd_fit_recovers_the_ternary_modes ... ok
+test tests::q_grad_matches_the_real_vectors ... ok
+test tests::hsum_sums_a_bucket ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fold_laws.rs (/home/ctown/.cache/cargo-target/release/deps/fold_laws-9f0b6d60c5962f05)
+
+running 4 tests
+test merge_is_order_free ... ok
+test unfold_is_the_exact_inverse_of_merge ... ok
+test fold_is_the_exact_gram_of_the_quantized_codes ... ok
+test solve_is_the_ridge_minimizer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests webtrainer_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

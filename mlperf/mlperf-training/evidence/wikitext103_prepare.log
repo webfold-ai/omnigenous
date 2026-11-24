@@ -1,0 +1,17 @@
+[nltk_data] Downloading package punkt_tab to /home/ctown-
+[nltk_data]     admin/factory/mlperf/nltk_data...
+[nltk_data]   Package punkt_tab is already up-to-date!
+== archive already present: /home/ctown-admin/factory/mlperf/wikitext103/wikitext-103-v1.zip
+== archive md5 9ddaacaf6af0710eda8c456decff7832 sha1 0aec09a7537b58d4bb65362fee27650eeaba625a
+== wiki.train.tokens: 1801350 lines (published count ok)
+== wiki.valid.tokens: 3760 lines (published count ok)
+== train: 3983481 sentences in 268440 articles; eval: 8440 sentences in 540 articles
+== manifest: /home/ctown-admin/factory/mlperf/wikitext103/MANIFEST.json
+total 702324
+drwxrwxr-x  3 ctown-admin ctown-admin      4096 Nov 24 01:34 .
+drwxrwxr-x 10 ctown-admin ctown-admin      4096 Nov 24 01:32 ..
+-rw-rw-r--  1 ctown-admin ctown-admin   1118888 Nov 24 01:34 eval.txt
+drwxrwxr-x  2 ctown-admin ctown-admin      4096 Nov 24 01:30 extracted
+-rw-rw-r--  1 ctown-admin ctown-admin       774 Nov 24 01:34 MANIFEST.json
+-rw-rw-r--  1 ctown-admin ctown-admin 527802703 Nov 24 01:34 train.txt
+-rw-rw-r--  1 ctown-admin ctown-admin 190229076 Nov 24 01:28 wikitext-103-v1.zip

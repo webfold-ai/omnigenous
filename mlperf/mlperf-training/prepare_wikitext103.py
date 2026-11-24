@@ -43,6 +43,13 @@ import zipfile
 # the manifest carries as the reproduction key.
 WIKITEXT_URL = 'https://wikitext.smerity.com/wikitext-103-v1.zip'
 
+# The reference's WordPiece vocabulary. The reference's README points at the MLCommons R2 bucket
+# (`https://training.mlcommons-storage.org/wikipedia_for_bert/input_files`), which now answers
+# 404; the file itself is the upstream BERT release's `vocab.txt`, and it is fetched from there.
+# The SHA-1 is recorded in the manifest so the substitution is visible and reproducible.
+VOCAB_URL = 'https://huggingface.co/bert-base-uncased/resolve/main/vocab.txt'
+VOCAB_SHA1 = 'c3b4105373feaa5b0b2c332321c1e592d6f39658'
+
 # The published line counts of the WikiText-103 release.
 WIKITEXT_LINE_COUNTS = {
     'wiki.train.tokens': 1_801_350,
@@ -211,12 +218,36 @@ def main() -> int:
             'sentences': eval_sentences,
             'articles': eval_articles,
         },
+        'vocab': {
+            'path': 'vocab.txt',
+            'url': VOCAB_URL,
+            'sha1': vocab_sha1,
+            'tokens': vocab_tokens,
+            'note': (
+                'The reference README points at the MLCommons R2 bucket for this file; that path '
+                'now answers 404, so the identical upstream BERT release vocab.txt is used.'
+            ),
+        },
         'note': (
             'WikiText-103 is a real corpus, but it is NOT the MLPerf Training BERT benchmark '
             'corpus (mlcommons_c4, and the v1.0 reference used the preprocessed enwiki-20200101). '
             'A row measured on this corpus is an adapted suite under the official harness.'
         ),
     }
+    # The reference's WordPiece vocabulary, fetched and hashed.
+    vocab_path = os.path.join(args.out_dir, 'vocab.txt')
+    vocab_sha1 = sha1_of(vocab_path) if os.path.exists(vocab_path) else None
+    if vocab_sha1 is None:
+        vocab_sha1 = download(VOCAB_URL, vocab_path)
+    if vocab_sha1 != VOCAB_SHA1:
+        raise SystemExit(
+            f'the vocabulary SHA-1 does not match the upstream BERT release: {vocab_sha1} != '
+            f'{VOCAB_SHA1}'
+        )
+    with io.open(vocab_path, 'r', encoding='utf-8') as handle:
+        vocab_tokens = sum(1 for _ in handle)
+    print(f'== vocab.txt: {vocab_tokens} tokens, sha1 {vocab_sha1}', file=sys.stderr)
+
     manifest_path = os.path.join(args.out_dir, 'MANIFEST.json')
     with open(manifest_path, 'w') as handle:
         json.dump(manifest, handle, indent=2)

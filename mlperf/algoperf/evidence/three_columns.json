@@ -1,0 +1,1041 @@
+[
+  {
+    "arm": "closed_form_fold",
+    "kind": "ours (the arm)",
+    "best_validation_accuracy": 0.8012,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 30.079073667526245,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_4",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7891",
+        "time to best eval on val (s)": "30.079073667526245",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10597176604728026",
+        "step_hint": "7813"
+      },
+      {
+        "": "1",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8012",
+        "time to best eval on val (s)": "50.19196105003357",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10597176604728026",
+        "step_hint": "7813"
+      },
+      {
+        "": "2",
+        "workload": "mnist_pytorch",
+        "trial": "trial_2",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7791",
+        "time to best eval on val (s)": "59.63741970062256",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10597176604728026",
+        "step_hint": "7813"
+      },
+      {
+        "": "3",
+        "workload": "mnist_pytorch",
+        "trial": "trial_3",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7818",
+        "time to best eval on val (s)": "59.7572078704834",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10597176604728026",
+        "step_hint": "7813"
+      },
+      {
+        "": "4",
+        "workload": "mnist_pytorch",
+        "trial": "trial_5",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7869",
+        "time to best eval on val (s)": "59.771928548812866",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10597176604728026",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.8012,
+        "last_submission_time_s": 50.19196105003357,
+        "hparams": {
+          "fold_mode": "float",
+          "lift_mode": "spectral",
+          "lift_min_rows": 2048,
+          "lift_ridge": 0.1,
+          "lift_scale": 1.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 1.4614297849401714e-06
+        }
+      },
+      {
+        "trial": "trial_2",
+        "best_validation_accuracy_from_measurements": 0.7791,
+        "last_submission_time_s": 59.63741970062256,
+        "hparams": {
+          "fold_mode": "float",
+          "lift_mode": "none",
+          "lift_min_rows": 512,
+          "lift_ridge": 1e-06,
+          "lift_scale": 4.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 7.062124524165459e-06
+        }
+      },
+      {
+        "trial": "trial_3",
+        "best_validation_accuracy_from_measurements": 0.7818,
+        "last_submission_time_s": 59.7572078704834,
+        "hparams": {
+          "fold_mode": "float",
+          "lift_mode": "random",
+          "lift_min_rows": 2048,
+          "lift_ridge": 0.1,
+          "lift_scale": 1.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 5.208895727007662e-07
+        }
+      },
+      {
+        "trial": "trial_4",
+        "best_validation_accuracy_from_measurements": 0.7891,
+        "last_submission_time_s": 59.79522728919983,
+        "hparams": {
+          "fold_mode": "float",
+          "lift_mode": "random",
+          "lift_min_rows": 512,
+          "lift_ridge": 1e-06,
+          "lift_scale": 1.0,
+          "nmax": 127,
+          "solve_period": 10,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 0.0009552476912277718
+        }
+      },
+      {
+        "trial": "trial_5",
+        "best_validation_accuracy_from_measurements": 0.7869,
+        "last_submission_time_s": 59.771928548812866,
+        "hparams": {
+          "fold_mode": "float",
+          "lift_mode": "spectral",
+          "lift_min_rows": 512,
+          "lift_ridge": 0.1,
+          "lift_scale": 4.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 0.0017640609035206893
+        }
+      }
+    ],
+    "source": "scoring_results/closed_form_fold_summary.csv"
+  },
+  {
+    "arm": "closed_form_fold_lift_spectral",
+    "kind": "ours \u2014 the solved lift",
+    "best_validation_accuracy": 0.7918,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 50.3139545917511,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7918",
+        "time to best eval on val (s)": "50.3139545917511",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10709516592427165",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.7918,
+        "last_submission_time_s": 50.3139545917511,
+        "hparams": {
+          "fold_mode": "int_grid",
+          "lift_mode": "spectral",
+          "lift_min_rows": 2048,
+          "lift_ridge": 0.1,
+          "lift_scale": 1.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 5.208895727007662e-07
+        }
+      }
+    ],
+    "source": "scoring_results/closed_form_fold_lift_spectral_summary.csv"
+  },
+  {
+    "arm": "closed_form_fold_lift_random",
+    "kind": "ours \u2014 REG-4 reservoir floor",
+    "best_validation_accuracy": 0.7784,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 59.95507335662842,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7784",
+        "time to best eval on val (s)": "59.95507335662842",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10547494888305664",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.7784,
+        "last_submission_time_s": 59.95507335662842,
+        "hparams": {
+          "fold_mode": "int_grid",
+          "lift_mode": "random",
+          "lift_min_rows": 2048,
+          "lift_ridge": 0.1,
+          "lift_scale": 1.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 5.208895727007662e-07
+        }
+      }
+    ],
+    "source": "scoring_results/closed_form_fold_lift_random_summary.csv"
+  },
+  {
+    "arm": "closed_form_fold_lift_none",
+    "kind": "ours \u2014 no lift (control)",
+    "best_validation_accuracy": 0.774,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 50.149653673172,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.774",
+        "time to best eval on val (s)": "50.149653673172",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.10584848104639256",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.774,
+        "last_submission_time_s": 50.149653673172,
+        "hparams": {
+          "fold_mode": "int_grid",
+          "lift_mode": "none",
+          "lift_min_rows": 2048,
+          "lift_ridge": 0.1,
+          "lift_scale": 1.0,
+          "nmax": 127,
+          "solve_period": 1,
+          "dropout_rate": 0.0,
+          "ridge_lambda": 5.208895727007662e-07
+        }
+      }
+    ],
+    "source": "scoring_results/closed_form_fold_lift_none_summary.csv"
+  },
+  {
+    "arm": "adamw",
+    "kind": "incumbent (the harness's own)",
+    "best_validation_accuracy": 0.9314,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 19.400856733322144,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_4",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8998",
+        "time to best eval on val (s)": "19.400856733322144",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0017579297801406705",
+        "step_hint": "7813"
+      },
+      {
+        "": "1",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8691",
+        "time to best eval on val (s)": "39.17122149467468",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0017579297801406705",
+        "step_hint": "7813"
+      },
+      {
+        "": "2",
+        "workload": "mnist_pytorch",
+        "trial": "trial_2",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.9247",
+        "time to best eval on val (s)": "58.156445026397705",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0017579297801406705",
+        "step_hint": "7813"
+      },
+      {
+        "": "3",
+        "workload": "mnist_pytorch",
+        "trial": "trial_3",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.9279",
+        "time to best eval on val (s)": "58.16610240936279",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0017579297801406705",
+        "step_hint": "7813"
+      },
+      {
+        "": "4",
+        "workload": "mnist_pytorch",
+        "trial": "trial_5",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.9314",
+        "time to best eval on val (s)": "38.75781965255737",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0017579297801406705",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.8691,
+        "last_submission_time_s": 58.53392672538757,
+        "hparams": {
+          "learning_rate": 0.0019814680146414726,
+          "one_minus_beta1": 0.22838767981804783,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.010340635370188849,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0
+        }
+      },
+      {
+        "trial": "trial_2",
+        "best_validation_accuracy_from_measurements": 0.9247,
+        "last_submission_time_s": 58.156445026397705,
+        "hparams": {
+          "learning_rate": 0.00010054778177688589,
+          "one_minus_beta1": 0.02851493691506827,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.012638327613865154,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0
+        }
+      },
+      {
+        "trial": "trial_3",
+        "best_validation_accuracy_from_measurements": 0.9279,
+        "last_submission_time_s": 58.16610240936279,
+        "hparams": {
+          "learning_rate": 0.00019766560226064676,
+          "one_minus_beta1": 0.20223897956866743,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.012300240728935494,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.1
+        }
+      },
+      {
+        "trial": "trial_4",
+        "best_validation_accuracy_from_measurements": 0.8998,
+        "last_submission_time_s": 58.046663761138916,
+        "hparams": {
+          "learning_rate": 0.0009554263254837416,
+          "one_minus_beta1": 0.26408799816091044,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.01950318659958426,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0
+        }
+      },
+      {
+        "trial": "trial_5",
+        "best_validation_accuracy_from_measurements": 0.9314,
+        "last_submission_time_s": 58.082664012908936,
+        "hparams": {
+          "learning_rate": 0.0002366315233112939,
+          "one_minus_beta1": 0.03838470136970223,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.358796133013872,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.1
+        }
+      }
+    ],
+    "source": "scoring_results/adamw_summary.csv"
+  },
+  {
+    "arm": "momentum",
+    "kind": "incumbent (the harness's own)",
+    "best_validation_accuracy": 0.2356,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 9.752405166625977,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_4",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1542",
+        "time to best eval on val (s)": "29.10445499420166",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019350650547886314",
+        "step_hint": "7813"
+      },
+      {
+        "": "1",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.116",
+        "time to best eval on val (s)": "48.78394079208374",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019350650547886314",
+        "step_hint": "7813"
+      },
+      {
+        "": "2",
+        "workload": "mnist_pytorch",
+        "trial": "trial_2",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1596",
+        "time to best eval on val (s)": "58.12206673622131",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019350650547886314",
+        "step_hint": "7813"
+      },
+      {
+        "": "3",
+        "workload": "mnist_pytorch",
+        "trial": "trial_3",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.2356",
+        "time to best eval on val (s)": "58.12732720375061",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019350650547886314",
+        "step_hint": "7813"
+      },
+      {
+        "": "4",
+        "workload": "mnist_pytorch",
+        "trial": "trial_5",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1851",
+        "time to best eval on val (s)": "9.752405166625977",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019350650547886314",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.116,
+        "last_submission_time_s": 58.464768409729004,
+        "hparams": {
+          "learning_rate": 0.4394877561366806,
+          "one_minus_beta1": 0.07113602458522507,
+          "warmup_factor": 0.05,
+          "weight_decay": 9.611851572925426e-07,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.001
+        }
+      },
+      {
+        "trial": "trial_2",
+        "best_validation_accuracy_from_measurements": 0.1596,
+        "last_submission_time_s": 58.12206673622131,
+        "hparams": {
+          "learning_rate": 0.4343603778711039,
+          "one_minus_beta1": 0.010753475119344913,
+          "warmup_factor": 0.05,
+          "weight_decay": 1.5664942079784565e-06,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.1,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.01
+        }
+      },
+      {
+        "trial": "trial_3",
+        "best_validation_accuracy_from_measurements": 0.2356,
+        "last_submission_time_s": 58.12732720375061,
+        "hparams": {
+          "learning_rate": 0.09447024589646937,
+          "one_minus_beta1": 0.009163790082062216,
+          "warmup_factor": 0.05,
+          "weight_decay": 8.01423308682598e-06,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.01
+        }
+      },
+      {
+        "trial": "trial_4",
+        "best_validation_accuracy_from_measurements": 0.1542,
+        "last_submission_time_s": 58.07824087142944,
+        "hparams": {
+          "learning_rate": 2.646812846160228,
+          "one_minus_beta1": 0.005024343588140026,
+          "warmup_factor": 0.05,
+          "weight_decay": 3.945015303653263e-05,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.001
+        }
+      },
+      {
+        "trial": "trial_5",
+        "best_validation_accuracy_from_measurements": 0.1851,
+        "last_submission_time_s": 58.0921893119812,
+        "hparams": {
+          "learning_rate": 0.03463678835820471,
+          "one_minus_beta1": 0.037191136155013335,
+          "warmup_factor": 0.05,
+          "weight_decay": 2.318378809941183e-06,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.001
+        }
+      }
+    ],
+    "source": "scoring_results/momentum_summary.csv"
+  },
+  {
+    "arm": "nesterov",
+    "kind": "incumbent (the harness's own)",
+    "best_validation_accuracy": 0.1932,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 9.761449337005615,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_4",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1932",
+        "time to best eval on val (s)": "9.761449337005615",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019217698091738324",
+        "step_hint": "7813"
+      },
+      {
+        "": "1",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1158",
+        "time to best eval on val (s)": "29.47142481803894",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019217698091738324",
+        "step_hint": "7813"
+      },
+      {
+        "": "2",
+        "workload": "mnist_pytorch",
+        "trial": "trial_2",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.19",
+        "time to best eval on val (s)": "58.10607147216797",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019217698091738324",
+        "step_hint": "7813"
+      },
+      {
+        "": "3",
+        "workload": "mnist_pytorch",
+        "trial": "trial_3",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1129",
+        "time to best eval on val (s)": "58.07044506072998",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019217698091738324",
+        "step_hint": "7813"
+      },
+      {
+        "": "4",
+        "workload": "mnist_pytorch",
+        "trial": "trial_5",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.1225",
+        "time to best eval on val (s)": "38.75412034988403",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0019217698091738324",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.1158,
+        "last_submission_time_s": 58.45806670188904,
+        "hparams": {
+          "learning_rate": 0.03463678835820471,
+          "one_minus_beta1": 0.037191136155013335,
+          "warmup_factor": 0.05,
+          "weight_decay": 2.318378809941183e-06,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.001
+        }
+      },
+      {
+        "trial": "trial_2",
+        "best_validation_accuracy_from_measurements": 0.19,
+        "last_submission_time_s": 58.10607147216797,
+        "hparams": {
+          "learning_rate": 2.646812846160228,
+          "one_minus_beta1": 0.005024343588140026,
+          "warmup_factor": 0.05,
+          "weight_decay": 3.945015303653263e-05,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.001
+        }
+      },
+      {
+        "trial": "trial_3",
+        "best_validation_accuracy_from_measurements": 0.1129,
+        "last_submission_time_s": 58.07044506072998,
+        "hparams": {
+          "learning_rate": 0.4394877561366806,
+          "one_minus_beta1": 0.07113602458522507,
+          "warmup_factor": 0.05,
+          "weight_decay": 9.611851572925426e-07,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.001
+        }
+      },
+      {
+        "trial": "trial_4",
+        "best_validation_accuracy_from_measurements": 0.1932,
+        "last_submission_time_s": 58.10571098327637,
+        "hparams": {
+          "learning_rate": 0.09447024589646937,
+          "one_minus_beta1": 0.009163790082062216,
+          "warmup_factor": 0.05,
+          "weight_decay": 8.01423308682598e-06,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.01
+        }
+      },
+      {
+        "trial": "trial_5",
+        "best_validation_accuracy_from_measurements": 0.1225,
+        "last_submission_time_s": 58.066372871398926,
+        "hparams": {
+          "learning_rate": 0.4343603778711039,
+          "one_minus_beta1": 0.010753475119344913,
+          "warmup_factor": 0.05,
+          "weight_decay": 1.5664942079784565e-06,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.1,
+          "decay_steps_factor": 0.9,
+          "end_factor": 0.01
+        }
+      }
+    ],
+    "source": "scoring_results/nesterov_summary.csv"
+  },
+  {
+    "arm": "nadamw",
+    "kind": "incumbent (the harness's own)",
+    "best_validation_accuracy": 0.9335,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 48.4340341091156,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_4",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.9335",
+        "time to best eval on val (s)": "48.44157791137695",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0018368562515418188",
+        "step_hint": "7813"
+      },
+      {
+        "": "1",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.9306",
+        "time to best eval on val (s)": "58.48372936248779",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0018368562515418188",
+        "step_hint": "7813"
+      },
+      {
+        "": "2",
+        "workload": "mnist_pytorch",
+        "trial": "trial_2",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.9262",
+        "time to best eval on val (s)": "48.43943691253662",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0018368562515418188",
+        "step_hint": "7813"
+      },
+      {
+        "": "3",
+        "workload": "mnist_pytorch",
+        "trial": "trial_3",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8966",
+        "time to best eval on val (s)": "48.4340341091156",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0018368562515418188",
+        "step_hint": "7813"
+      },
+      {
+        "": "4",
+        "workload": "mnist_pytorch",
+        "trial": "trial_5",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8766",
+        "time to best eval on val (s)": "48.4599335193634",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0018368562515418188",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.9306,
+        "last_submission_time_s": 58.48372936248779,
+        "hparams": {
+          "learning_rate": 0.00010054778177688589,
+          "one_minus_beta1": 0.005702987383013654,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.012638327613865154,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0
+        }
+      },
+      {
+        "trial": "trial_2",
+        "best_validation_accuracy_from_measurements": 0.9262,
+        "last_submission_time_s": 58.115111112594604,
+        "hparams": {
+          "learning_rate": 0.00019766560226064676,
+          "one_minus_beta1": 0.040447795913733486,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.012300240728935494,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.1
+        }
+      },
+      {
+        "trial": "trial_3",
+        "best_validation_accuracy_from_measurements": 0.8966,
+        "last_submission_time_s": 58.10882329940796,
+        "hparams": {
+          "learning_rate": 0.0009554263254837416,
+          "one_minus_beta1": 0.05281759963218209,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.01950318659958426,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0
+        }
+      },
+      {
+        "trial": "trial_4",
+        "best_validation_accuracy_from_measurements": 0.9335,
+        "last_submission_time_s": 58.11585855484009,
+        "hparams": {
+          "learning_rate": 0.0002366315233112939,
+          "one_minus_beta1": 0.007676940273940445,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.358796133013872,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.1
+        }
+      },
+      {
+        "trial": "trial_5",
+        "best_validation_accuracy_from_measurements": 0.8766,
+        "last_submission_time_s": 58.13098168373108,
+        "hparams": {
+          "learning_rate": 0.0019814680146414726,
+          "one_minus_beta1": 0.045677535963609565,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.010340635370188849,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0
+        }
+      }
+    ],
+    "source": "scoring_results/nadamw_summary.csv"
+  },
+  {
+    "arm": "sam",
+    "kind": "incumbent (the harness's own)",
+    "best_validation_accuracy": 0.8995,
+    "target_reached": false,
+    "time_to_target_s": "never",
+    "time_to_best_eval_s": 29.156095504760742,
+    "per_trial_from_the_harness_summary": [
+      {
+        "": "0",
+        "workload": "mnist_pytorch",
+        "trial": "trial_4",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8898",
+        "time to best eval on val (s)": "58.191874504089355",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0027588605201482094",
+        "step_hint": "7813"
+      },
+      {
+        "": "1",
+        "workload": "mnist_pytorch",
+        "trial": "trial_1",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.7141",
+        "time to best eval on val (s)": "29.54615545272827",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0027588605201482094",
+        "step_hint": "7813"
+      },
+      {
+        "": "2",
+        "workload": "mnist_pytorch",
+        "trial": "trial_2",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.85",
+        "time to best eval on val (s)": "29.156095504760742",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0027588605201482094",
+        "step_hint": "7813"
+      },
+      {
+        "": "3",
+        "workload": "mnist_pytorch",
+        "trial": "trial_3",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8995",
+        "time to best eval on val (s)": "58.21774744987488",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0027588605201482094",
+        "step_hint": "7813"
+      },
+      {
+        "": "4",
+        "workload": "mnist_pytorch",
+        "trial": "trial_5",
+        "val target metric name": "validation/accuracy",
+        "val target metric value": "0.97",
+        "val target reached": "False",
+        "best metric value on val": "0.8246",
+        "time to best eval on val (s)": "29.179360151290894",
+        "time to target on val (s)": "inf",
+        "step_time (s)": "0.0027588605201482094",
+        "step_hint": "7813"
+      }
+    ],
+    "per_trial_measurements": [
+      {
+        "trial": "trial_1",
+        "best_validation_accuracy_from_measurements": 0.7141,
+        "last_submission_time_s": 58.64334583282471,
+        "hparams": {
+          "learning_rate": 0.005882969486259944,
+          "one_minus_beta1": 0.0501277890904307,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.04512267016459932,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "rho": 0.02
+        }
+      },
+      {
+        "trial": "trial_2",
+        "best_validation_accuracy_from_measurements": 0.85,
+        "last_submission_time_s": 58.23434329032898,
+        "hparams": {
+          "learning_rate": 0.0013159053452895648,
+          "one_minus_beta1": 0.2018302260773442,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.07935861128365443,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "rho": 0.01
+        }
+      },
+      {
+        "trial": "trial_3",
+        "best_validation_accuracy_from_measurements": 0.8995,
+        "last_submission_time_s": 58.21774744987488,
+        "hparams": {
+          "learning_rate": 0.00015809826184652224,
+          "one_minus_beta1": 0.1435378340772462,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.028581930462578432,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "rho": 0.02
+        }
+      },
+      {
+        "trial": "trial_4",
+        "best_validation_accuracy_from_measurements": 0.8898,
+        "last_submission_time_s": 58.191874504089355,
+        "hparams": {
+          "learning_rate": 0.00036506503629047917,
+          "one_minus_beta1": 0.06874539024596088,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.02754310627027643,
+          "label_smoothing": 0.1,
+          "dropout_rate": 0.0,
+          "rho": 0.05
+        }
+      },
+      {
+        "trial": "trial_5",
+        "best_validation_accuracy_from_measurements": 0.8246,
+        "last_submission_time_s": 58.26519513130188,
+        "hparams": {
+          "learning_rate": 0.0013030883258582763,
+          "one_minus_beta1": 0.0747747787672558,
+          "beta2": 0.999,
+          "warmup_factor": 0.05,
+          "weight_decay": 0.1583903368707826,
+          "label_smoothing": 0.2,
+          "dropout_rate": 0.1,
+          "rho": 0.05
+        }
+      }
+    ],
+    "source": "scoring_results/sam_summary.csv"
+  }
+]

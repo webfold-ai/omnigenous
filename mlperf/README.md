@@ -67,9 +67,24 @@ for arm in adamw momentum nadamw nesterov adafactor lamb sam; do
     --data_dir="$ABS_DATA" --overwrite --save_checkpoints=false --torch_compile=false
 done
 # --- then the harness's own scorer ---------------------------------------------
+# The scorer reads <submission>/<study>/<workload>/<trial>/eval_measurements.csv and the runner
+# writes <submission>/<workload>_<framework>/<trial>/...: one level short. Insert the study level.
+for arm in closed_form_fold adamw momentum nesterov nadamw sam; do
+  mkdir -p "$ABS_RUNS/$arm/study_0"
+  mv "$ABS_RUNS/$arm/mnist_pytorch" "$ABS_RUNS/$arm/study_0/mnist_pytorch"
+done
 cd scoring && python3 score_submissions.py --submission_directory="$ABS_RUNS" \
-  --output_dir="$ABS_SCORING" --compute_performance_profiles --strict=False
+  --output_dir="$ABS_SCORING" --compute_performance_profiles \
+  --exclude_submissions=adafactor,lamb,shampoo --strict=False
 ```
+
+`--exclude_submissions=adafactor,lamb,shampoo` is not a convenience: `adafactor` and `lamb` raise
+`AttributeError: 'Hyperparameters' object has no attribute 'warmup_steps'` inside their own
+`init_optimizer_state` under the external tuning ruleset, and `shampoo` has no PyTorch submission in
+the official repository, so all three produce an empty submission directory that the scorer cannot
+read. `--strict=False` is the scorer's own default for a non-official scoring pass; with
+`--strict=True` the scorer enforces the held-out-workload and trial-count criteria that only the
+working group's scoring applies.
 
 Four details in that command are load-bearing and are not guesses:
 
@@ -90,7 +105,7 @@ The arm's own search space is `mlperf/algoperf/closed_form_fold/tuning_search_sp
 three single-point variants (`tuning_search_space_{spectral,random,none}.json`) are the lift
 ablation, each one a separate harness run.
 
-### 1.3 What the harness has to change (three defects, each with its fix)
+### 1.3 What the harness has to change (six defects, each with its fix)
 
 1. **`setup.sh` clones a repository that does not exist.**
    `https://github.com/mlcommons/AlgoPerf.git` answers *404 Repository not found*. The MLCommons
@@ -99,14 +114,44 @@ ablation, each one a separate harness run.
    fixed, `repos/algoperf` does not exist and `tests/run_algoperf.sh` fails on its first line.
 2. **`tests/run_algoperf.sh` globs for files the AlgoPerf harness does not write.**
    It looks for `*result*.json` and `*summary*.json`. The harness's own outputs are
-   `<submission>_summary.csv`, `scores.csv` and `metrics.jsonl` (per experiment, under
-   `logs/metrics.jsonl`). The glob has to become `'*_summary.csv' 'scores.csv' '*metrics.jsonl'`,
-   or the script reports "the harness produced no result files" after a run that produced plenty.
+   `<submission>_summary.csv`, `scores.csv` and `time_to_targets.csv` (in `scoring_results/`), and
+   `metrics.jsonl` / `eval_measurements.csv` per experiment. The glob has to become
+   `'*_summary.csv' 'scores.csv' 'time_to_targets.csv' '*eval_measurements.csv'`, or the script
+   reports "the harness produced no result files" after a run that produced plenty.
 3. **`ALGOPERF_RUNNER` is never set.** `tests/run_algoperf.sh` requires it in the environment and
    `tests/run_suite.sh` does not export it, so the check fails before the harness is even reached.
    The command in §1.2 is what has to be exported (or written into the script).
+4. **The harness's runner and the harness's scorer do not compose as they stand.**
+   `submission_runner.py` writes `<experiment>/<workload>_<framework>/<trial>/eval_measurements.csv`;
+   `score_submissions.py` reads `<submission>/<study>/<workload>/<trial>/eval_measurements.csv` —
+   one level short. The scorer fails with `KeyError: 'workload'`. The harness's own study
+   orchestrator (`scoring/utils/run_workloads.py`, which produces the layout the scorer wants) is
+   docker-based, so on a machine that cannot pull the official image the study level has to be
+   inserted: `mkdir <experiment>/study_0 && mv <experiment>/mnist_pytorch <experiment>/study_0/`.
+5. **The performance-profile step only accepts the nine base workloads.**
+   `scoring/performance_profile.py` does `df[BASE_WORKLOADS]`, so a run on MNIST — a registered but
+   non-base workload — produces the per-arm summaries and `time_to_targets.csv` but raises
+   `KeyError: "None of [Index(['criteo1tb', ..., 'wmt'])] are in the [columns]"` on the leaderboard
+   score. That is the harness's own rule, and it is why this report's speed column is the
+   per-arm time-to-target and not a benchmark score.
+6. **Two of the official PyTorch reference arms cannot run under the external tuning ruleset.**
+   `adafactor` and `lamb` raise `AttributeError: 'Hyperparameters' object has no attribute
+   'warmup_steps'` in their own `init_optimizer_state` — their search spaces define
+   `warmup_factor`, not `warmup_steps`. They are excluded from the scoring with the harness's own
+   `--exclude_submissions` flag, and their failure is in the run log.
 
-### 1.4 The boundaries of the AlgoPerf row
+### 1.4 A bug the laws caught, in our own arm
+
+The first run of the integer-grid arm measured **0.0988** — chance level — where the continuous
+Gram measured 0.79. The law
+`mlperf/algoperf/tests/test_fold_equivalence.py::test_the_centered_read_predicts_like_the_continuous_read`
+located it: the grid's bias was scaled by `1/s²` instead of `s` (63× on the default grid), which
+collapses the read onto a constant prediction. The fix is in
+`mlperf/algoperf/closed_form_fold/fold.py::IntGridFold::solve_ridge_centered`, the law is committed
+with it, and the same arm now measures **0.7918**. The first measurement is in the record, not
+deleted.
+
+### 1.5 The boundaries of the AlgoPerf row
 
 * **The corpus.** The ruleset's nine workloads are Criteo 1TB, fastMRI, ImageNet (ResNet-50 and
   ViT), LibriSpeech (Conformer and DeepSpeech), OGBG, WMT and FineWeb-edu. Of those, only **OGBG**

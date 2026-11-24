@@ -1,0 +1,7 @@
+ok   test_merge_is_order_free_and_unfold_is_exact
+centered read: max relative prediction gap vs the continuous read: 0.203481
+ok   test_the_centered_read_predicts_like_the_continuous_read
+grid cost (max relative prediction gap vs the continuous read): 0.149395
+ok   test_the_grid_costs_something_and_the_number_is_measured
+ok   test_the_integer_fold_is_the_continuous_fold_on_the_grid
+ok   test_the_python_fold_is_the_rust_fold

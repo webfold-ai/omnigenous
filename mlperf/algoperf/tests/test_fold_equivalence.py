@@ -171,6 +171,39 @@ def test_the_grid_costs_something_and_the_number_is_measured() -> None:
     )
 
 
+def test_the_centered_read_predicts_like_the_continuous_read() -> None:
+    """The centered read's *bias* must be in the model's units, not the grid's.
+
+    The weights are scale-invariant, so a mis-scaled bias is invisible in the weights and shows
+    up only in the predictions: with the default grid the bias was 63x too large, and the read
+    collapsed onto a constant prediction (chance accuracy on the AlgoPerf arm). This is the law
+    that catches it.
+    """
+    fixture = parse_fixture(FIXTURE)
+    d = int(fixture['d'])
+    out_dim = int(fixture['out_dim'])
+    nmax = int(fixture['nmax'])
+    lam = float(fixture['lambda'])
+
+    int_fold = IntGridFold(d, out_dim, nmax=nmax)
+    int_fold.fold_rows(fixture['x'], fixture['y'])
+    float_fold = FloatGramFold(d, out_dim)
+    float_fold.fold_rows(fixture['x'], fixture['y'])
+
+    w_int, bias_int = int_fold.solve_ridge_centered(lam)
+    w_float, bias_float = float_fold.solve_ridge_centered(lam * 256.0)
+
+    pred_int = fixture['x'] @ w_int + bias_int
+    pred_float = fixture['x'] @ w_float + bias_float
+    scale = max(float(np.abs(pred_float).max()), 1e-12)
+    relative = float(np.abs(pred_int - pred_float).max()) / scale
+    print(f'centered read: max relative prediction gap vs the continuous read: {relative:.6f}')
+    assert relative < 0.5, (
+        'the integer-grid centered read disagrees with the continuous read by more than 50% of '
+        'the signal; the bias is in the wrong units'
+    )
+
+
 def test_merge_is_order_free_and_unfold_is_exact() -> None:
     """The two laws the fold states, checked on the Python side too."""
     fixture = parse_fixture(FIXTURE)

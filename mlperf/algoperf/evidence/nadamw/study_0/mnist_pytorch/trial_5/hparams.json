@@ -1,0 +1,9 @@
+{
+  "learning_rate": 0.0019814680146414726,
+  "one_minus_beta1": 0.045677535963609565,
+  "beta2": 0.999,
+  "warmup_factor": 0.05,
+  "weight_decay": 0.010340635370188849,
+  "label_smoothing": 0.1,
+  "dropout_rate": 0.0
+}

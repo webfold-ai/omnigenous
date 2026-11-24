@@ -1,0 +1,11 @@
+{
+  "fold_mode": "float",
+  "lift_mode": "spectral",
+  "lift_min_rows": 2048,
+  "lift_ridge": 0.1,
+  "lift_scale": 1.0,
+  "nmax": 127,
+  "solve_period": 1,
+  "dropout_rate": 0.0,
+  "ridge_lambda": 1.4614297849401714e-06
+}
