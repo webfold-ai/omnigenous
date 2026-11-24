@@ -1,8 +1,20 @@
 //! The AlgoPerf arm, on apeiron. Not a port of a port.
 //!
-//! Protocol (stdin, little-endian, no serde): `rows d k r\n`, then `rows*d` i8 of X,
-//! then `rows*k` i8 of Y. stdout: `cone <f64>\n`, `lam <f64> ...\n`, then `d*k` solved weights
-//! in Q32.32, row-major `d x k` (weight of input `i` for output `j` at index `i*k + j`).
+//! Protocol (stdin, little-endian, no serde): `rows d k r lambda nmax\n`, then `rows*d` i8 of
+//! X (the grid codes), then `rows*k` i8 of Y. stdout:
+//!   `cone <f64>\n` - the spectrum's cone fraction, printed with the number (REG-3)
+//!   `lam <f64> ...\n` - the `r` largest eigenvalues
+//!   `resid <i64>\n` - the solve's own max |B - A X|, in Q32.32
+//!   `w <f64> ...\n` - `d*k` solved weights, row-major `d x k` (input `i`, output `j` at `i*k + j`)
+//!   `bias <f64> ...\n` - `k` biases in the MODEL's units (`s * bias_q`, `s = 16/nmax`)
+//!
+//! The law, from the harness's own arm and reproduced here rather than approximated:
+//!   n = rows; mx = sx/n; my = sy/n
+//!   g_c = G - sx sx^T / n;  b_c = B - sx sy^T / n
+//!   a   = g_c / n + lambda I;  b = b_c / n
+//!   w   = solve(a, b);  bias_q = my - mx w;  bias_model = bias_q * s
+//! Everything above is exact integer arithmetic until the last line, and the solve itself is
+//! apeiron's Cholesky over the folded Gram.
 //!
 //! The whole arm is the atlas pattern and nothing else: one Gram over the concatenated
 //! `[X | Y]` design (so the `X^T Y` block is the fold's own output, not a second loop), the
@@ -22,14 +34,13 @@ fn main() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let nl = inbuf.iter().position(|&b| b == b'\n').ok_or("no header")?;
     let head = std::str::from_utf8(&inbuf[..nl]).map_err(|e| e.to_string())?;
-    let v: Vec<usize> = head
-        .split_whitespace()
-        .map(|s| s.parse::<usize>().map_err(|e| e.to_string()))
-        .collect::<Result<_, _>>()?;
-    let (rows, d, k, r) = match v.as_slice() {
-        [rows, d, k, r] => (*rows, *d, *k, *r),
-        _ => return Err("header must be: rows d k r".into()),
-    };
+    let mut parts = head.split_whitespace();
+    let rows: usize = parts.next().ok_or("no rows")?.parse().map_err(|e| e.to_string())?;
+    let d: usize = parts.next().ok_or("no d")?.parse().map_err(|e| e.to_string())?;
+    let k: usize = parts.next().ok_or("no k")?.parse().map_err(|e| e.to_string())?;
+    let r: usize = parts.next().ok_or("no r")?.parse().map_err(|e| e.to_string())?;
+    let lambda: f64 = parts.next().ok_or("no lambda")?.parse().map_err(|e| e.to_string())?;
+    let nmax: f64 = parts.next().ok_or("no nmax")?.parse().map_err(|e| e.to_string())?;
 
     let x: Vec<i8> = inbuf[nl + 1..nl + 1 + rows * d]
         .iter()
@@ -62,37 +73,109 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // The spectrum: the cone is printed with the number (REG-3).
-    let top = apeiron::learn::solve::eig::top_eigh(&g_xx, d, r.min(d))
+    // The column sums, exact, in codes.
+    let mut sx = vec![0i64; d];
+    for row in 0..rows {
+        for j in 0..d {
+            sx[j] += x[row * d + j] as i64;
+        }
+    }
+    let mut sy = vec![0i64; k];
+    for row in 0..rows {
+        for j in 0..k {
+            sy[j] += y[row * k + j] as i64;
+        }
+    }
+
+    // The centered normal equations, in exact integers: g_c = G - sx sx^T / n, b_c = B - sx sy^T / n.
+    let n = rows as i128;
+    let mut g_c = vec![0i64; d * d];
+    for i in 0..d {
+        for j in 0..d {
+            let cross = (sx[i] as i128) * (sx[j] as i128);
+            let v = (g_xx[i * d + j] as i128) - div_round(cross, n);
+            g_c[i * d + j] = v as i64;
+        }
+    }
+    let mut b_c = vec![0i64; d * k];
+    for i in 0..d {
+        for j in 0..k {
+            let cross = (sx[i] as i128) * (sy[j] as i128);
+            let v = (b[i * k + j] as i128) - div_round(cross, n);
+            b_c[i * k + j] = v as i64;
+        }
+    }
+
+    // Into Q32.32: a = g_c / n + lambda I, b = b_c / n.
+    let lambda_q32 = (lambda.max(1e-8) * 4294967296.0) as i64;
+    let mut a = vec![0i64; d * d];
+    for i in 0..d {
+        for j in 0..d {
+            a[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), n) as i64;
+        }
+        a[i * d + i] += lambda_q32;
+    }
+    let mut bq = vec![0i64; d * k];
+    for i in 0..d {
+        for j in 0..k {
+            bq[i * k + j] = div_round((b_c[i * k + j] as i128) * (1i128 << 32), n) as i64;
+        }
+    }
+
+    // The spectrum of the centered Gram, and the cone, printed with the number (REG-3).
+    let mut g_c_scaled = vec![0i64; d * d];
+    for i in 0..d {
+        for j in 0..d {
+            g_c_scaled[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), n) as i64;
+        }
+    }
+    let top = apeiron::learn::solve::eig::top_eigh(&g_c_scaled, d, r.min(d))
         .map_err(|e| format!("eig: {e:?}"))?;
     let mut num: i128 = 0;
     for l in &top.evals {
         num += (*l as i128) * (*l as i128);
     }
     let mut den: i128 = 0;
-    for g in &g_xx {
+    for g in &g_c_scaled {
         den += (*g as i128) * (*g as i128);
     }
-    let cone = if den == 0 {
-        0.0
-    } else {
-        num as f64 / den as f64
-    };
+    let cone = if den == 0 { 0.0 } else { num as f64 / den as f64 };
 
     // The read: one Cholesky over the folded Gram.
-    let solved = apeiron::learn::solve::chol::chol_solve(&g_xx, &b, d, k)
+    let solved = apeiron::learn::solve::chol::chol_solve(&a, &bq, d, k)
         .map_err(|e| format!("solve: {e:?}"))?;
 
     let out = std::io::stdout();
-    let mut w = out.lock();
-    writeln!(w, "cone {cone:.6}").map_err(|e| e.to_string())?;
+    let mut w_out = out.lock();
+    writeln!(w_out, "cone {cone:.6}").map_err(|e| e.to_string())?;
     let lams: Vec<String> = top.evals.iter().map(|l| format!("{:.6}", q32_to_f64(*l))).collect();
-    writeln!(w, "lam {}", lams.join(" ")).map_err(|e| e.to_string())?;
-    writeln!(w, "resid {}", solved.residual_max).map_err(|e| e.to_string())?;
-    for val in &solved.x {
-        writeln!(w, "{val}").map_err(|e| e.to_string())?;
+    writeln!(w_out, "lam {}", lams.join(" ")).map_err(|e| e.to_string())?;
+    writeln!(w_out, "resid {}", solved.residual_max).map_err(|e| e.to_string())?;
+    let w_real: Vec<f64> = solved.x.iter().map(|v| q32_to_f64(*v)).collect();
+    let ws: Vec<String> = w_real.iter().map(|v| format!("{v:.12e}")).collect();
+    writeln!(w_out, "w {}", ws.join(" ")).map_err(|e| e.to_string())?;
+    // The bias, in the model's units: `s * (my - mx w)`, `s = 16 / nmax`.
+    let scale = 16.0 / nmax;
+    let mx: Vec<f64> = sx.iter().map(|v| *v as f64 / rows as f64).collect();
+    let my: Vec<f64> = sy.iter().map(|v| *v as f64 / rows as f64).collect();
+    let mut bias = vec![0f64; k];
+    for j in 0..k {
+        let mut acc = my[j];
+        for i in 0..d {
+            acc -= mx[i] * w_real[i * k + j];
+        }
+        bias[j] = acc * scale;
     }
+    let bs: Vec<String> = bias.iter().map(|v| format!("{v:.12e}")).collect();
+    writeln!(w_out, "bias {}", bs.join(" ")).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Exact integer division, rounding half away from zero.
+fn div_round(a: i128, b: i128) -> i128 {
+    debug_assert!(b > 0);
+    let q = (a * 2 + b) / (2 * b);
+    q
 }
 
 #[cfg(test)]
