@@ -1,71 +1,60 @@
 # Port roadmap: the incumbent tooling, in Rust
 
-What it would take to own the capabilities of the benchmarks and evals listed in
-[`EVAL-INCUMBENTS.md`](EVAL-INCUMBENTS.md) in our own Rust, and what we already have. Written after
-reading the trees, not from memory; every "we have" and "we do not have" below was measured.
+What it would take to own the capabilities of the benchmarks and evals in
+[`EVAL-INCUMBENTS.md`](EVAL-INCUMBENTS.md) in our own Rust. Written after reading the trees.
 
-## 0. What the trees actually contain (measured 2026-11-24)
+## 0. The correction this roadmap needed
 
-| tree | shape | capability hits |
+The first version treated `hosting-runtime`, Galvanize and saga as external or unknown. They are our
+own code, and most of the GPU-side work already has a home:
+
+| our tree | what it is | crates |
 |---|---|---|
-| `hosting-runtime` (`~/orca/workspaces/hosting-runtime`) | `Galvanize/`, `servelet/` - no `crates/` directory | dcgm 0, xid 0, sriov 0, promql 0, kube 0, slurm 0, histogram 0, load 0, federated 0 (files matching, `.rs`) |
-| `tasmanian-cloud` (`~/projects/tasmanian-cloud`) | `runtime/`, `servelet/` | kube **9** files, metric 1; dcgm 0, xid 0, sriov 0, promql 0, slurm 0, histogram 0, ttft 0 |
-| `webtrainer` (this repo) | the serving + training workspace | ttft **4**, histogram **5**, recipe **7**, slurm 2; dcgm 0, xid 0, sriov 0, promql 0, kube 0, loadgen 0, federated 0 |
+| **Galvanize** (`~/orca/workspaces/advfix2/Galvanize`) | the **deploy / provision / inventory engine** | `galvanize-cli`, `-conn-ssh`, `-helm`, `-http1`, `-inventory`, `-k8s`, `-modules-core`, `-modules-vyos`, `-playbook`, `-tofu`, `-vault` (11) |
+| **hosting-runtime** (in the **saga** repo, `saga-main/hosting-runtime`) | the **fleet / lease** side | `r1-runnerd-fleet-lease` |
+| **webtrainer / peregrine** (this repo) | the **measurement, serving and evidence** side | the workspace |
 
-**The honest headline: none of the environment capabilities exist in our Rust today.** No DCGM, no XID
-handling, no SR-IOV/RDMA topology, no PromQL, no Kubernetes client, no Slurm integration, no load
-generator. What we do have is the substrate the port would be built on: `servelet` (HTTP), `transport`
-(TCP/TLS/gossip), `apeiron` (fixed-point, tables, Gram/solve), `statfold` (quantiles with exact merge,
-bootstrap CI), `iotadb` (durable tables, Lorelake), `biota_metrics` (histograms), and this repo's
-serving and training stack.
+Capability hits measured in Galvanize: `inventory` **22** files, `fault` **57**, `kube` **9**,
+`deploy` 6; `dcgm` 0, `xid` 0, `sriov` 0, `rdma` 0, `infiniband` 0, `promql` 0, `slurm` 0, `gpu` 0,
+`nvidia` 0, `topology` 0.
 
-That is not a small port. It is also not one port: it is five, with different owners and different
-urgency.
+So the division is: **Galvanize deploys and inventories, saga leases, peregrine measures.** The GPU
+work is therefore not a port of four NVIDIA tools into a vacuum - it is four *modules* added to two
+crates we already own, plus the measurement client in this repo.
 
 ## 1. The capability matrix
 
-| capability | incumbent | our Rust today | port target | verdict |
+| capability | incumbent | our Rust today | where it goes | verdict |
 |---|---|---|---|---|
-| TTFT / ITL / throughput **client** | GuideLLM, AIPerf, LLMPerf, vLLM bench | **nothing**; the gateway shells out to GuideLLM (`ai-gateway/benches/ttft.rs`) | `peregrine-bench` (new crate) over `transport` + `servelet` | **Port.** This is the one that unblocks every latency claim we cannot currently make ourselves |
-| latency **statistics** (p50/p95/CI, exact merge) | inside each tool | `statfold::sketch::DdSketch::quantile`, `statfold::infer::bootstrap_ci`; `biota_metrics` histograms | already there | **Do not port** - compose. `apeiron` folds Q32.32 quantities, `statfold` owns quantiles |
-| scenario/workload **definitions** | CloudAI test scenarios, inference-perf configs | nothing | `peregrine-bench` scenario file (TOML) | **Port narrowly**: our scenarios only, not a scenario engine |
-| cluster **conformance / recipe** | AICR, CloudAI | nothing | `hosting-runtime` (it owns deployment) | **Port later**, and only the *report* shape: we consume AICR recipes, we do not re-implement them |
-| GPU **provenance** (driver, toolkit, DCGM) | GPU Operator | nothing | `hosting-runtime` probe + the evidence row | **Port small**: read versions, write them into the row. No operator logic |
-| GPU **fault detection** (XID, health) | NVSentinel | nothing | `hosting-runtime` fault axis, feeding `caretaker-chaos` style scenarios | **Port small**: read events, mark the window dirty. Remediation is not ours |
-| **scheduling** testing / chaos | knavigator, ccluster | nothing | not ours - `caretaker-chaos` + `caretaker-harness` already own chaos scenarios | **Do not port.** Point the existing harness at a cluster |
-| **network** validation (SR-IOV, RDMA, IB) | k8s-launch-kit | nothing | `transport`'s own connectivity checks + `hosting-runtime` | **Port the check, not the deployer**: a data-plane probe, no Network Operator generation |
-| **federated** training/eval | NVFlare | nothing (webtrain is single-site distributed) | `peregrine-train` (this repo's training half) | **Port later**, and only if a federated claim is ever made |
-| distributed serving **router** | Dynamo | **already forked**: `pgn-tokens`, `pgn-kv-hashing`, `pgn-kv-score`, `pgn-mocker` | `serving/peregrine/crates/` | **Already done** for four crates; Dynamo's `bench/` is the next piece worth taking |
+| recipe / version-locked stack | AICR | Galvanize `-playbook` + `-tofu` + `-helm` exist; **no recipe artefact** | `galvanize-playbook` gains a recipe kind; the recipe id goes in the evidence row | **Small, and it is ours to do** |
+| deploy the GPU stack | GPU Operator | Galvanize `-helm` deploys charts; **no GPU module** | new `galvanize-modules-gpu` (helm values for the operator, version-pinned) | **Small**: we already own the deployer |
+| GPU **inventory** (model, count, driver, DCGM) | GPU Operator / AICR | Galvanize `-inventory` (22 files) has no GPU facts | `galvanize-modules-gpu` inventory facts | **Do first** - every other GPU step records against it |
+| GPU **fault / health** (XID) | NVSentinel | Galvanize has `fault` (57 files) - error handling, not GPU health | `galvanize-modules-gpu` health probe, into the evidence row | **Port the read half only.** Remediation is not ours |
+| network **validation** (SR-IOV, RDMA, IB) | k8s-launch-kit | Galvanize `-modules-vyos` (network config) exists; **no data-plane probe** | `galvanize-modules-vyos` + a connectivity probe over `transport` | **Port the check**, not the Network Operator generator |
+| **scheduling / allocation** of the nodes a run uses | knavigator, ccluster | **saga `r1-runnerd-fleet-lease`** already leases fleet capacity | hosting-runtime: GPU-aware lease | **Extend what we have**; no knavigator port |
+| TTFT / ITL / throughput **client** | GuideLLM, AIPerf, LLMPerf, vLLM bench | nothing (the gateway shells out to GuideLLM) | `peregrine-bench` in this repo | **Port** - last, because it is the only one with no home yet |
+| latency **statistics** | inside each tool | `statfold` (DdSketch quantile, bootstrap CI), `biota_metrics` histograms, `apeiron` Q32.32 | already owned | **Compose, do not port** |
+| distributed serving **router** | Dynamo | **already forked**: `pgn-tokens`, `pgn-kv-hashing`, `pgn-kv-score`, `pgn-mocker` | `serving/peregrine/crates/` | **Done**; Dynamo's `bench/` is next |
+| federated training | NVFlare | nothing | peregrine's training half | **Only on demand** |
 
-## 2. The phases
+## 2. The GPU work, in order
 
-**P0 - the measurement client (highest value, smallest surface).**
-A Rust load generator that speaks the OpenAI-shaped surface through `servelet` + `transport`, and
-emits raw per-request timings. Not a suite: one binary, three workloads (`ttft`, `itl`, `throughput`),
-a scenario file, and a JSON output whose schema is the incumbents' (so the same summariser reads
-ours and theirs). *Why first:* every latency claim in this repo is currently delegated, which means we
-cannot measure our own stack on a machine the incumbent tools are not installed on - and the AI gateway
-already proves the delegation pattern works, so this replaces the delegation only where we need to.
+The order is dictated by one rule: a measurement is only comparable if the stack, the hardware and the
+fabric are recorded, so those come before the measurement client.
 
-**P1 - the summariser (tiny, and it makes P0 usable).**
-`peregrine-bench summarise <dir>`: read the tools' JSON, fold Q32.32 values through `apeiron`, take
-`statfold::DdSketch::quantile` and `infer::bootstrap_ci`, write the three-column row. Refuses when `n`
-is too small to state a quantile. *Why second:* it is the piece that turns any of the tools' output
-into a claim, including the incumbents' - so it pays for itself before P0 lands.
+| # | what | crate | why this order | size |
+|---|---|---|---|---|
+| **G0** | **GPU inventory**: model, count, driver version, DCGM version, MIG state, as Galvanize inventory facts | `galvanize-modules-gpu` (new) | everything else records *against* this; without it a latency row names no hardware | small |
+| **G1** | **recipe**: a version-locked stack artefact (driver + operator + toolkit + DCGM) that a run names | `galvanize-playbook` | AICR's actual value is the recipe id, not its CLI; we already own the playbook engine | small |
+| **G2** | **deploy the GPU stack** from that recipe | `galvanize-modules-gpu` + `galvanize-helm` | we own the deployer; the operator chart is a values file, not a program | small |
+| **G3** | **health probe**: XID and node-health events into the evidence row, and a rule that marks a run's window dirty | `galvanize-modules-gpu` (read half of NVSentinel) | a latency number over a failing GPU is a number about the GPU | small |
+| **G4** | **fabric check**: data-plane connectivity for SR-IOV / RDMA / IB before a distributed run | `galvanize-modules-vyos` + `transport` probe | a distributed run over an unvalidated fabric measures the fabric | medium |
+| **G5** | **GPU-aware leases**: a benchmark run reserves the nodes it measures, so another job cannot land on them mid-run | hosting-runtime (`r1-runnerd-fleet-lease`) | this is the scheduling axis, and it is ours already | medium |
+| **G6** | **the measurement client**: ttft/itl/throughput over `transport` + `servelet`, emitting the incumbents' JSON | `peregrine-bench` (this repo) | last, because everything above makes its numbers mean something | medium |
+| **G7** | **the summariser**: `apeiron` fold + `statfold` quantiles and CI, refusing when `n` is too small | `peregrine-bench` | small, and it turns the incumbents' output into claims too | small |
 
-**P2 - the environment probes (small, and they stop us making uncomparable claims).**
-Three read-only probes, in `hosting-runtime`: the recipe (AICR report), the GPU stack versions (GPU
-Operator's ClusterPolicy + node info), and the fault window (NVSentinel events). Each writes one
-`row.md` fragment; none remediates, deploys or schedules. *Why third:* a latency number without them
-is uncomparable to the next one, which is the defect the eval process exists to prevent.
-
-**P3 - the network probe.**
-A data-plane connectivity check (SR-IOV / RDMA / IB path) that answers "is this fabric usable for a
-distributed run", built on `transport`, not on Network Operator generation.
-
-**P4 - federated (only on demand).**
-`peregrine-train` gains a site-to-site mode, or NVFlare is consumed as-is. No work until a claim needs
-it.
+G7 can land before G6 without blocking anything, and should: it is the piece that makes every other
+row usable, including the incumbents' own output.
 
 ## 3. What we do not port, and why
 
@@ -93,8 +82,9 @@ does today, and it is acceptable for a shell runner and not for a claim.
 
 ## 5. What this roadmap does not know
 
-- `hosting-runtime` as checked out in this workspace has **no `crates/` directory** and zero matches
-  for every capability keyword. Either the crate layout differs from what I looked at, or the checkout
-  is incomplete. The P2 targets are therefore named as "`hosting-runtime`" and the *exact crate* is
-  unverified.
-- Nothing here was compiled. This is a reading of the trees plus the incumbents' own documentation.
+- Galvanize's `fault` matches (57 files) were counted by name, not read: the GPU health probe may
+  overlap an existing module rather than need a new one. Read `galvanize-modules-core` before writing
+  G3.
+- `r1-runnerd-fleet-lease` was read by name only; whether it already carries hardware shape (GPU
+  model, count per node) decides whether G5 is an extension or a rewrite.
+- Nothing here was compiled.
