@@ -8,6 +8,7 @@ members = [
   "shared/*",
   "tools/rust-tools/*",
   "webtrainer-core",
+  "serving/peregrine",
 ]
 resolver = "2"
 
