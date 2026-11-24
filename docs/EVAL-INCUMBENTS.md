@@ -41,6 +41,7 @@ record; nothing here is vendored into this repository.
 | Incumbent | Repository | Licence | What it measures | Status |
 |---|---|---|---|---|
 | **GuideLLM** | [vllm-project/guidellm](https://github.com/vllm-project/guidellm) | Apache-2.0 | Real-world inference needs: TTFT, ITL, throughput at a target rate, under load profiles | **Primary.** The gateway's `benches/ttft.rs` already delegates to it |
+| **AlgoPerf** | [mlcommons/algorithmic-efficiency](https://github.com/mlcommons/algorithmic-efficiency) | Apache-2.0 | The training-algorithm benchmark: performance profiles over fixed workloads, external-tuning ruleset with its own scorer | **Used**: one arm ran on `mnist` at the build box scale; the ruleset's nine workloads need 4xA100-class hardware |
 | **AIPerf** | [ai-dynamo/aiperf](https://github.com/ai-dynamo/aiperf) | Apache-2.0 | Serving performance: latency and throughput across concurrency and request shapes | **Cross-check** against GuideLLM; a disagreement is investigated, not averaged |
 | **inference-perf** | [kubernetes-sigs/inference-perf](https://github.com/kubernetes-sigs/inference-perf) | Apache-2.0 | GenAI inference performance for Kubernetes deployments: load generation, latency, throughput | **Adopted** for the cluster-shaped runs |
 | **vLLM benchmarks** | [vllm-project/vllm `benchmarks/`](https://github.com/vllm-project/vllm/tree/main/benchmarks) | Apache-2.0 | The reference server's own suite: `vllm bench serve`, latency, throughput, prefix caching | **Adopted** where the scenario is comparable, since it is the shape most users compare against |
@@ -163,3 +164,19 @@ bench/results/incumbents/<tool>/<YYYY-MM-DD>-<target-rev>/
 
 A result directory without `command.txt` and the raw output is not evidence, and a claim citing it
 is withdrawn rather than defended.
+
+## 6. What the official runs have actually produced (2026-11-24)
+
+No valid MLPerf number exists yet. The three legs, from the runs themselves:
+
+| leg | harness | what happened | result |
+|---|---|---|---|
+| **AlgoPerf** | `mlcommons/algorithmic-efficiency` @ `5849117`, its own `submission_runner.py` and `scoring/score_submissions.py` | `mnist` (a registered workload, **not one of the ruleset's nine**), real TFDS corpus 50k/10k/10k, external tuning, 5 trials, our closed-form fold against the shipped references | five reference arms ran (`adamw`, `momentum`, `nadamw`, `nesterov`, `sam`); `adafactor`/`lamb` raise `AttributeError: 'Hyperparameters' object has no attribute 'warmup_steps'` upstream, `shampoo` is JAX-only. Hardware is the build box (8 cores, one RTX 3060), not the ruleset's 4xA100 |
+| **MLPerf Training** | `mlcommons/training`, the BERT reference at `retired_benchmarks/bert/` | the real WikiText-103 archive (MD5 `9ddaacaf…`), segmented by the reference's own code; the fold replaces the SGD update **of the read**, not of the encoder | **no number.** The reference is TF1 `tf.estimator`, removed in TF 2.16; the 2.15 wheel will not import against TF 2.19, and TF 2.15 needs Python ≤ 3.11 while the box has 3.12. Corpus, fold, solve and patch delivered; the measurement is skipped with that reason |
+| **MLPerf Inference** | `mlcommons/inference` + LoadGen | our SUT carries the fold, not the reference model (GPT-J 6B does not fit 12 GB) | **`INVALID` on LoadGen's own validity criteria** (calibrated to the reference model's speed). No number printed |
+
+The pattern in all three is the same and it is the right one: the harness, the corpus and the scorer
+are the official ones; the arm is ours; and where the run cannot be valid, the row says why instead
+of producing a number. What it would take to turn each into a number is listed in the MLPerf report
+(`webtrainer` PR #18) - chiefly 4xA100-class hardware, MLCommons R2 access for the BERT corpus, and a
+Muon submission upstream for the column we cannot get today.
