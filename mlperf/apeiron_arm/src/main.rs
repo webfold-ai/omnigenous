@@ -28,10 +28,20 @@ fn q32_to_f64(v: i64) -> f64 {
 }
 
 fn main() -> Result<(), String> {
+    // The batch may arrive on stdin, or in a file the harness's submission has been appending to
+    // (the codes accumulate on disk; the FOLD is the arm's, not the submission's).
     let mut inbuf = Vec::new();
-    std::io::stdin()
-        .read_to_end(&mut inbuf)
-        .map_err(|e| e.to_string())?;
+    let path = std::env::args().nth(1);
+    match path {
+        Some(p) => {
+            inbuf = std::fs::read(&p).map_err(|e| format!("read {p}: {e}"))?;
+        }
+        None => {
+            std::io::stdin()
+                .read_to_end(&mut inbuf)
+                .map_err(|e| e.to_string())?;
+        }
+    }
     let nl = inbuf.iter().position(|&b| b == b'\n').ok_or("no header")?;
     let head = std::str::from_utf8(&inbuf[..nl]).map_err(|e| e.to_string())?;
     let mut parts = head.split_whitespace();
