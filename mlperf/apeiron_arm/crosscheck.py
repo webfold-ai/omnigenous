@@ -21,7 +21,8 @@ from pyref_fold import IntGridFold  # noqa: E402
 
 def main():
     random.seed(11)
-    rows, d, k, lam, nmax = 128, 6, 3, 1e-3, 127
+    rows, d, k, nmax = 128, 6, 3, 127
+    lam = float(os.environ.get("LAM", "1e-3"))
     x = [random.gauss(0.0, 1.0) for _ in range(rows * d)]
     y = [random.gauss(0.0, 1.0) for _ in range(rows * k)]
 
@@ -48,9 +49,9 @@ def main():
     print(f"cone={cone:.6f} resid={resid} max|dw|={dw:.3e} max|dbias|={db:.3e} |w|max={scale:.3e}")
     print(f"relative weight difference: {dw / scale:.3e}")
     if dw / scale > 1e-6:
-        print("FAIL: the Rust arm and the harness's arm disagree")
+        print(f"DIFFER at lambda={lam}: relative {dw / scale:.3e}")
         return 1
-    print("OK: the Rust arm on apeiron reproduces the harness's arm")
+    print(f"OK at lambda={lam}: the Rust arm on apeiron reproduces the harness's arm")
     return 0
 
 
