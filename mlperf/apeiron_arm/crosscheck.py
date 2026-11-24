@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""The equivalence that makes the re-measurement meaningful.
+
+The harness's arm (a Python fold, the one that produced the earlier numbers) and `apeiron-arm`
+(a Rust fold on apeiron) must answer the SAME question with the SAME numbers on the SAME batch.
+If they do not, the new number is a different measurement and the old row cannot carry over.
+
+The Python side here is the ORACLE, not the implementation under test: it is the harness's own
+arm, kept verbatim, and it is used only to check the Rust arm.
+"""
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "algoperf"))
+sys.path.insert(0, os.path.dirname(__file__))
+
+from apeiron_submission import ARM, encode, solve_read  # noqa: E402
+from pyref_fold import IntGridFold  # noqa: E402
+
+
+def main():
+    random.seed(11)
+    rows, d, k, lam, nmax = 128, 6, 3, 1e-3, 127
+    x = [random.gauss(0.0, 1.0) for _ in range(rows * d)]
+    y = [random.gauss(0.0, 1.0) for _ in range(rows * k)]
+
+    # the harness's arm: its own fold, its own centered solve
+    fold = IntGridFold(d, k, nmax=nmax)
+    fold.fold_rows(
+        [x[i * d:(i + 1) * d] for i in range(rows)],
+        [y[i * k:(i + 1) * k] for i in range(rows)],
+    )
+    w_ref, bias_ref = fold.solve_ridge_centered(lam)
+
+    # the arm under test: the Rust binary on apeiron
+    xq = encode(x, nmax)
+    yq = encode(y, nmax)
+    w, bias, cone, lams, resid = solve_read(x, y, rows, d, k, 4, lam, nmax)
+
+    def flat(m):
+        return [float(v) for row in m for v in row]
+
+    wr = flat(w_ref)
+    dw = max(abs(a - b) for a, b in zip(wr, w))
+    db = max(abs(a - b) for a, b in zip(bias_ref, bias))
+    scale = max(abs(v) for v in wr) or 1.0
+    print(f"cone={cone:.6f} resid={resid} max|dw|={dw:.3e} max|dbias|={db:.3e} |w|max={scale:.3e}")
+    print(f"relative weight difference: {dw / scale:.3e}")
+    if dw / scale > 1e-6:
+        print("FAIL: the Rust arm and the harness's arm disagree")
+        return 1
+    print("OK: the Rust arm on apeiron reproduces the harness's arm")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
