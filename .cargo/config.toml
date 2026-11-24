@@ -24,6 +24,7 @@ memoryfold = { git = "https://github.com/webfold-ai/iotadb", rev = "9ecdbfc", pa
 [patch."https://gitlab.tas.twn.network/twn/ptyktos/sangdb.git"]
 sangdb = { git = "https://github.com/webfold-ai/iotadb", rev = "9ecdbfc", package = "iotadb" }
 
-[patch."https://github.com/webfold-ai/iotadb"]
-guardfold = { path = "/home/ctown/projects/guardfold" }
-modelfold = { path = "/home/ctown/projects/modelfold" }
+# NOTE: this patch section used to redirect `guardfold` and `modelfold` to absolute paths under
+# /home/ctown/projects. Those paths exist on one laptop and nowhere else, so the workspace could not
+# build on the box - or on any other machine. Both come from their git sources now; a local override
+# belongs in `.cargo/config.local.toml`, which is not committed.
