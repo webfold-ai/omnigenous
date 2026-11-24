@@ -35,12 +35,12 @@ fn main() -> Result<(), String> {
     let nl = inbuf.iter().position(|&b| b == b'\n').ok_or("no header")?;
     let head = std::str::from_utf8(&inbuf[..nl]).map_err(|e| e.to_string())?;
     let mut parts = head.split_whitespace();
-    let rows: usize = parts.next().ok_or("no rows")?.parse().map_err(|e| e.to_string())?;
-    let d: usize = parts.next().ok_or("no d")?.parse().map_err(|e| e.to_string())?;
-    let k: usize = parts.next().ok_or("no k")?.parse().map_err(|e| e.to_string())?;
-    let r: usize = parts.next().ok_or("no r")?.parse().map_err(|e| e.to_string())?;
-    let lambda: f64 = parts.next().ok_or("no lambda")?.parse().map_err(|e| e.to_string())?;
-    let nmax: f64 = parts.next().ok_or("no nmax")?.parse().map_err(|e| e.to_string())?;
+    let rows: usize = parts.next().ok_or("no rows")?.parse::<usize>().map_err(|e| e.to_string())?;
+    let d: usize = parts.next().ok_or("no d")?.parse::<usize>().map_err(|e| e.to_string())?;
+    let k: usize = parts.next().ok_or("no k")?.parse::<usize>().map_err(|e| e.to_string())?;
+    let r: usize = parts.next().ok_or("no r")?.parse::<usize>().map_err(|e| e.to_string())?;
+    let lambda: f64 = parts.next().ok_or("no lambda")?.parse::<f64>().map_err(|e| e.to_string())?;
+    let nmax: f64 = parts.next().ok_or("no nmax")?.parse::<f64>().map_err(|e| e.to_string())?;
 
     let x: Vec<i8> = inbuf[nl + 1..nl + 1 + rows * d]
         .iter()
