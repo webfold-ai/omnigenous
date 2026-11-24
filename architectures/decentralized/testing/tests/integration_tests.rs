@@ -1,4 +1,4 @@
-// Integration tests for decentralized Psyche.
+// Integration tests for decentralized Peregrine.
 //
 // GPU Support:
 // By default, these tests run without GPU. To enable GPU support:
@@ -10,10 +10,10 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use anchor_client::solana_sdk::signature::{Keypair, Signer};
 use bollard::container::StartContainerOptions;
 use bollard::{Docker, container::KillContainerOptions};
-use psyche_coordinator::{RunState, model::Checkpoint};
-use psyche_core::IntegrationTestLogMarker;
-use psyche_decentralized_testing::docker_setup::e2e_testing_setup_rpc_fallback;
-use psyche_decentralized_testing::{
+use peregrine_coordinator::{RunState, model::Checkpoint};
+use peregrine_core::IntegrationTestLogMarker;
+use peregrine_decentralized_testing::docker_setup::e2e_testing_setup_rpc_fallback;
+use peregrine_decentralized_testing::{
     CLIENT_CONTAINER_PREFIX, NGINX_PROXY_PREFIX,
     chaos::{ChaosAction, ChaosScheduler},
     docker_setup::{
@@ -473,7 +473,7 @@ async fn disconnect_client() {
 
     // check how many batches where lost due to the client shutdown
     // ideally, we should only lose 2 batches (The ones assigned in the step where it didn't train and the ones where it ran the Health Check and gets kicked)
-    // see issue: https://github.com/NousResearch/psyche/issues/269
+    // see issue: https://github.com/NousResearch/peregrine/issues/269
     assert!(
         untrained_batches.len() <= 3,
         "Num of untrained batches should be less than 4"

@@ -69,9 +69,9 @@ let
 
   rustWorkspaceArgsWithPython = rustWorkspaceArgs // {
     buildInputs = rustWorkspaceArgs.buildInputs ++ [
-      psychePythonVenvWithExtension
+      peregrinePythonVenvWithExtension
     ];
-    NIX_LDFLAGS = "-L${psychePythonVenvWithExtension}/lib -lpython3.12";
+    NIX_LDFLAGS = "-L${peregrinePythonVenvWithExtension}/lib -lpython3.12";
   };
 
   rustWorkspaceArgsNoPython = rustWorkspaceDeps // {
@@ -84,23 +84,23 @@ let
   cargoArtifacts = craneLib.buildDepsOnly rustWorkspaceArgs;
   cargoArtifactsNoPython = craneLib.buildDepsOnly rustWorkspaceArgsNoPython;
 
-  psychePythonExtension = pkgs.callPackage ../python { };
+  peregrinePythonExtension = pkgs.callPackage ../python { };
 
-  # python venv without the psyche extension (vllm, etc)
+  # python venv without the peregrine extension (vllm, etc)
 
   pythonDeps = { inherit (inputs) uv2nix pyproject-nix pyproject-build-systems; };
-  psychePythonVenv = pkgs.callPackage ./python.nix (
+  peregrinePythonVenv = pkgs.callPackage ./python.nix (
     {
       extraPackages = { };
     }
     // pythonDeps
   );
 
-  # python venv with the psyche extension
-  psychePythonVenvWithExtension = pkgs.callPackage ./python.nix (
+  # python venv with the peregrine extension
+  peregrinePythonVenvWithExtension = pkgs.callPackage ./python.nix (
     {
       extraPackages = {
-        psyche = psychePythonExtension;
+        peregrine = peregrinePythonExtension;
       };
     }
     // pythonDeps
@@ -279,7 +279,7 @@ let
           );
 
           runtimeDeps = getRuntimeDepsForArtifact type originalName;
-          allRuntimeDeps = (lib.optionals withPython [ psychePythonVenvWithExtension ]) ++ runtimeDeps;
+          allRuntimeDeps = (lib.optionals withPython [ peregrinePythonVenvWithExtension ]) ++ runtimeDeps;
 
           wrappedRustPackage =
             pkgs.runCommand "${name}"
@@ -628,8 +628,8 @@ in
     env
     src
     gitcommit
-    psychePythonVenv
-    psychePythonVenvWithExtension
+    peregrinePythonVenv
+    peregrinePythonVenvWithExtension
     ;
 
   mkWebsitePackage = pkgs.callPackage ../website/common.nix { };

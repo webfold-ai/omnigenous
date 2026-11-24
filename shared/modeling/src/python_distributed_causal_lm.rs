@@ -4,7 +4,7 @@ use crate::{
     python_causal_lm::{PythonCausalLMError, PythonModelConfig, WrappedPythonCausalLM},
 };
 
-use psyche_core::BatchId;
+use peregrine_core::BatchId;
 use pyo3::{PyErr, PyResult, Python, prelude::*, types::PyDict};
 use pyo3_tch::PyTensor;
 use std::{
@@ -340,7 +340,7 @@ impl PythonDistributedCausalLM {
             .map(|rank| {
                 let res = Command::new("python")
                     .arg("-m")
-                    .arg("psyche.sidecar")
+                    .arg("peregrine.sidecar")
                     .arg("--parent-pid")
                     .arg(pid.clone())
                     .arg("--backend")

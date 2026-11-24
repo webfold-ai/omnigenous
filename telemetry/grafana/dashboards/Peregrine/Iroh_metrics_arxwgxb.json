@@ -106,7 +106,7 @@
 				{
 					"disableTextWrap": false,
 					"editorMode": "builder",
-					"expr": "psyche_cpu_usage_percent",
+					"expr": "peregrine_cpu_usage_percent",
 					"fullMetaSearch": false,
 					"includeNullMetadata": true,
 					"legendFormat": "{{service_instance_id}}",
@@ -115,7 +115,7 @@
 					"useBackend": false
 				}
 			],
-			"title": "Psyche CPU usage",
+			"title": "Peregrine CPU usage",
 			"type": "timeseries"
 		},
 		{

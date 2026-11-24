@@ -91,7 +91,7 @@
 					"disableTextWrap": false,
 					"editorMode": "code",
 					"exemplar": false,
-					"expr": "max(psyche_round_step * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"})",
+					"expr": "max(peregrine_round_step * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"})",
 					"fullMetaSearch": false,
 					"includeNullMetadata": true,
 					"legendFormat": "__auto",
@@ -193,7 +193,7 @@
 					},
 					"disableTextWrap": false,
 					"editorMode": "code",
-					"expr": "psyche_gossip_neighbors * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_gossip_neighbors * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"fullMetaSearch": false,
 					"includeNullMetadata": true,
 					"legendFormat": "__auto",
@@ -296,7 +296,7 @@
 					"direction": "backward",
 					"disableTextWrap": false,
 					"editorMode": "code",
-					"expr": "psyche_total_tokens * on(instance) group_left(run_id) target_info {run_id = \"$run_id\"}",
+					"expr": "peregrine_total_tokens * on(instance) group_left(run_id) target_info {run_id = \"$run_id\"}",
 					"fullMetaSearch": false,
 					"hide": false,
 					"includeNullMetadata": true,
@@ -430,7 +430,7 @@
 					},
 					"disableTextWrap": false,
 					"editorMode": "code",
-					"expr": "psyche_last_train_time_seconds * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_last_train_time_seconds * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"fullMetaSearch": false,
 					"hide": false,
 					"includeNullMetadata": true,
@@ -557,7 +557,7 @@
 			},
 			"id": 19,
 			"panels": [],
-			"title": "Psyche",
+			"title": "Peregrine",
 			"type": "row"
 		},
 		{
@@ -645,7 +645,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "rate(psyche_apply_message_success_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "rate(peregrine_apply_message_success_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -739,7 +739,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "rate(psyche_apply_message_failure_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "rate(peregrine_apply_message_failure_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -833,7 +833,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "rate(psyche_apply_message_ignored_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "rate(peregrine_apply_message_ignored_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -927,7 +927,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "rate(psyche_broadcasts_seen_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "rate(peregrine_broadcasts_seen_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -1021,7 +1021,7 @@
 					},
 					"disableTextWrap": false,
 					"editorMode": "code",
-					"expr": "rate(psyche_downloads_finished_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "rate(peregrine_downloads_finished_total[$__rate_interval]) * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"fullMetaSearch": false,
 					"hide": false,
 					"includeNullMetadata": true,
@@ -1142,7 +1142,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "psyche_cpu_usage_percent * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_cpu_usage_percent * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -1236,7 +1236,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "psyche_memory_usage_bytes * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_memory_usage_bytes * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -1330,7 +1330,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "psyche_gpu_usage_percent * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_gpu_usage_percent * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -1424,7 +1424,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "psyche_gpu_memory * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_gpu_memory * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"
@@ -1518,7 +1518,7 @@
 			"targets": [
 				{
 					"editorMode": "code",
-					"expr": "psyche_gpu_temp * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
+					"expr": "peregrine_gpu_temp * on(instance) group_left(run_id) target_info {run_id=\"$run_id\"}",
 					"legendFormat": "__auto",
 					"range": true,
 					"refId": "A"

@@ -5,7 +5,7 @@ use crate::{
     python_causal_lm::WrappedPythonCausalLM, trainer::DistroResults,
 };
 
-use psyche_core::{Barrier, CancelledBarrier, LearningRateSchedule, OptimizerDefinition};
+use peregrine_core::{Barrier, CancelledBarrier, LearningRateSchedule, OptimizerDefinition};
 use pyo3::{PyErr, PyResult};
 use std::{
     collections::HashMap,

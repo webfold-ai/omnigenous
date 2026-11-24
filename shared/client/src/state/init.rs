@@ -1,26 +1,26 @@
 use crate::{WandBInfo, fetch_data::DataFetcher};
-use psyche_coordinator::{
+use peregrine_coordinator::{
     Coordinator, HealthChecks,
     model::{self, HttpLLMTrainingDataLocation, LLMTrainingDataLocation},
 };
-use psyche_core::{
+use peregrine_core::{
     Barrier, CancellableBarrier, IntegrationTestLogMarker, NodeIdentity, Shuffle, TokenSize,
 };
-use psyche_data_provider::{
+use peregrine_data_provider::{
     DataProvider, DataProviderTcpClient, DownloadError, DummyDataProvider,
     PreprocessedDataProvider, Split, WeightedDataProvider, download_dataset_repo_async,
     download_model_from_gcs_async, download_model_repo_async,
     http::{FileURLs, HttpDataProvider},
 };
-use psyche_event_sourcing::event;
-use psyche_metrics::ClientMetrics;
-use psyche_modeling::{
+use peregrine_event_sourcing::event;
+use peregrine_metrics::ClientMetrics;
+use peregrine_modeling::{
     AttentionImplementation, AutoConfig, AutoTokenizerError, CausalLM, CommunicatorId,
     DataParallel, DeepseekForCausalLM, Devices, DummyModel, LlamaConfig, LlamaForCausalLM,
     LocalTrainer, ModelLoadError, ParallelModels, PretrainedSource, Trainer, auto_tokenizer,
 };
-use psyche_network::{BlobTicket, SecretKey};
-use psyche_watcher::OpportunisticData;
+use peregrine_network::{BlobTicket, SecretKey};
+use peregrine_watcher::OpportunisticData;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use crate::Tensor;
 use thiserror::Error;
@@ -59,7 +59,7 @@ pub struct RunInitConfig {
 
     // evaluation
     pub eval_task_max_docs: Option<usize>,
-    pub eval_tasks: Vec<psyche_eval::Task>,
+    pub eval_tasks: Vec<peregrine_eval::Task>,
     pub prompt_task: bool,
 
     // logging
@@ -124,23 +124,23 @@ pub enum InitRunError {
 
     #[cfg(feature = "python")]
     #[error("Python distributed error: {0}")]
-    PythonDistributedError(#[from] psyche_modeling::PythonDistributedCausalLMError),
+    PythonDistributedError(#[from] peregrine_modeling::PythonDistributedCausalLMError),
 
     #[cfg(feature = "python")]
     #[error("Python model error: {0}")]
-    PythonModelError(#[from] psyche_modeling::PythonCausalLMError),
+    PythonModelError(#[from] peregrine_modeling::PythonCausalLMError),
 
     #[cfg(feature = "python")]
     #[error("Python distributed trainer error: {0}")]
-    PythonDistributedTrainerError(#[from] psyche_modeling::PythonDistributedTrainerError),
+    PythonDistributedTrainerError(#[from] peregrine_modeling::PythonDistributedTrainerError),
 }
 
 enum RawLoadedModelType {
     ParallelNativeModels(Vec<Box<dyn CausalLM>>),
     #[cfg(feature = "python")]
-    Python(psyche_modeling::PythonCausalLM),
+    Python(peregrine_modeling::PythonCausalLM),
     #[cfg(feature = "python")]
-    PythonDistributed(psyche_modeling::PythonDistributedCausalLM),
+    PythonDistributed(peregrine_modeling::PythonDistributedCausalLM),
 }
 
 struct RawLoadedModel {
@@ -193,7 +193,7 @@ impl RunInitConfigAndIO {
         // Check device availability early
         if !init_config.device.is_probably_available() {
             return Err(InitRunError::ModelLoad(
-                psyche_modeling::ModelLoadError::UnavailbleDevice(init_config.device),
+                peregrine_modeling::ModelLoadError::UnavailbleDevice(init_config.device),
             ));
         }
 
@@ -306,7 +306,7 @@ impl RunInitConfigAndIO {
                     #[allow(clippy::arc_with_non_send_sync)]
                     let config = &PretrainedSource::ConfigAndTensors(
                         AutoConfig::Llama(LlamaConfig::dummy()),
-                        Arc::new(psyche_modeling::get_dummy_parameters()),
+                        Arc::new(peregrine_modeling::get_dummy_parameters()),
                     )
                     .serialize_config()?;
                     let tokenizer = tokenizer.to_string(false).unwrap();
@@ -413,7 +413,7 @@ impl RunInitConfigAndIO {
                                         #[cfg(feature = "python")]
                                         {
                                             AutoConfig::Auto(serde_json::from_str::<
-                                                psyche_modeling::PythonModelConfig,
+                                                peregrine_modeling::PythonModelConfig,
                                             >(
                                                 &model_config
                                             )?)
@@ -545,12 +545,12 @@ impl RunInitConfigAndIO {
 
                                     tokio::task::spawn_blocking(move || {
                                         if tp != 1 || dp != 1 {
-                                            psyche_modeling::PythonDistributedCausalLM::new(
+                                            peregrine_modeling::PythonDistributedCausalLM::new(
                                                 llm.architecture.to_string(),
                                                 source.try_into()?,
                                                 tch::Device::cuda_if_available(),
                                                 attn_implementation.unwrap_or_default(),
-                                                psyche_modeling::ParallelismConfig { dp, tp },
+                                                peregrine_modeling::ParallelismConfig { dp, tp },
                                                 Some(llm.max_seq_len as usize),
                                                 init_config.sidecar_port,
                                                 Some(num_local_ranks),
@@ -567,7 +567,7 @@ impl RunInitConfigAndIO {
                                                         init_config.device,
                                                     )
                                                 })?;
-                                            psyche_modeling::PythonCausalLM::new(
+                                            peregrine_modeling::PythonCausalLM::new(
                                                 &llm.architecture.to_string(),
                                                 &source.try_into()?,
                                                 device,
@@ -835,10 +835,10 @@ impl RunInitConfigAndIO {
             #[cfg(feature = "python")]
             RawLoadedModelType::Python(model) => {
                 vec![
-                    psyche_modeling::LocalTrainer::new(
+                    peregrine_modeling::LocalTrainer::new(
                         ParallelModels {
                             models: vec![Box::new(model) as Box<dyn CausalLM>],
-                            barrier: Arc::new(psyche_modeling::NopBarrier) as Arc<dyn Barrier>,
+                            barrier: Arc::new(peregrine_modeling::NopBarrier) as Arc<dyn Barrier>,
                             data_parallel: None,
                         },
                         llm.lr_schedule,
@@ -853,7 +853,7 @@ impl RunInitConfigAndIO {
             #[cfg(feature = "python")]
             RawLoadedModelType::PythonDistributed(model) => {
                 vec![
-                    psyche_modeling::PythonDistributedTrainer::new(
+                    peregrine_modeling::PythonDistributedTrainer::new(
                         model,
                         llm.lr_schedule,
                         llm.optimizer,

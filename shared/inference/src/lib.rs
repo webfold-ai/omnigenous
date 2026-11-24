@@ -1,4 +1,4 @@
-//! Psyche Inference
+//! Peregrine Inference
 
 pub mod node;
 pub mod protocol;

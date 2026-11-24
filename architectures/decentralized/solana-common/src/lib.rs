@@ -1,5 +1,5 @@
 #![deny(unused_crate_dependencies)]
-// Shared Solana blockchain infrastructure for Psyche
+// Shared Solana blockchain infrastructure for Peregrine
 pub mod backend;
 pub mod instructions;
 pub mod retry;

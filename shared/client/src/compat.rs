@@ -1,7 +1,7 @@
 //! Compat layer — switches between legacy HF types and native bedrock types based on features.
 //!
 //! When `legacy-hf` is on: `Tokenizer` = `tokenizers::Tokenizer`, `Tensor` = `tch::Tensor`.
-//! When off (default): `Tokenizer` = `psyche_modeling::NativeTokenizer`, `Tensor` = `Vec<f32>`.
+//! When off (default): `Tokenizer` = `peregrine_modeling::NativeTokenizer`, `Tensor` = `Vec<f32>`.
 //!
 //! This lets the rest of the client code use one type name regardless of which backend is active.
 
@@ -10,7 +10,7 @@
 pub type Tokenizer = tokenizers::Tokenizer;
 
 #[cfg(not(feature = "legacy-hf"))]
-pub type Tokenizer = psyche_modeling::NativeTokenizer;
+pub type Tokenizer = peregrine_modeling::NativeTokenizer;
 
 /// The tensor type — tch or native (raw logits as Vec<f32>).
 #[cfg(feature = "legacy-hf")]

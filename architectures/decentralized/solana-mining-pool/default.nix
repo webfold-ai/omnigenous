@@ -1,6 +1,6 @@
-{ psycheLib }:
-psycheLib.buildSolanaIdl {
-  src = psycheLib.src;
+{ peregrineLib }:
+peregrineLib.buildSolanaIdl {
+  src = peregrineLib.src;
   workspaceDir = ./.;
   sourceRoot = "source/architectures/decentralized/solana-mining-pool";
   programName = "solana-mining-pool";

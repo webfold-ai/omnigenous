@@ -1388,7 +1388,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "psyche-solana-authorizer"
+name = "peregrine-solana-authorizer"
 version = "0.2.0"
 dependencies = [
  "anchor-lang",

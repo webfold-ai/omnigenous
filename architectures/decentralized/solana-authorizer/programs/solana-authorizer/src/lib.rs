@@ -24,7 +24,7 @@ pub fn find_authorization(
 }
 
 #[program]
-pub mod psyche_solana_authorizer {
+pub mod peregrine_solana_authorizer {
     use super::*;
 
     pub fn authorization_create(

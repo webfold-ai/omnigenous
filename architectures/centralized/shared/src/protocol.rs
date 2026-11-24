@@ -1,5 +1,5 @@
-use psyche_coordinator::{Coordinator, HealthChecks, model};
-use psyche_watcher::OpportunisticData;
+use peregrine_coordinator::{Coordinator, HealthChecks, model};
+use peregrine_watcher::OpportunisticData;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

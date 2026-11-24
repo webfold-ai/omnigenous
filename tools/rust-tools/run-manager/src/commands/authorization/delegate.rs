@@ -3,10 +3,10 @@ use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::Result;
 use async_trait::async_trait;
-use psyche_core::cli::Args;
+use peregrine_core::cli::Args;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::instructions;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::instructions;
 
 #[derive(Debug, Clone)]
 pub struct CommandJoinAuthorizationDelegate {
@@ -63,14 +63,14 @@ impl Command for CommandJoinAuthorizationDelegate {
         let payer = backend.get_payer();
         let grantor = join_authority;
         let grantee = backend.get_payer();
-        let scope = psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
+        let scope = peregrine_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
 
         println!("Authorization Grantor: {}", grantor);
         println!("Authorization Grantee: {}", grantee);
 
         println!(
             "Authorization Address: {}",
-            psyche_solana_authorizer::find_authorization(&grantor, &grantee, scope)
+            peregrine_solana_authorizer::find_authorization(&grantor, &grantee, scope)
         );
 
         println!("Delegates cleared: {}", delegates_clear);

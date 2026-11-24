@@ -3,21 +3,21 @@ use anchor_lang::ToAccountMetas;
 use anchor_spl::associated_token;
 use anchor_spl::token;
 use anyhow::Result;
-use psyche_solana_coordinator::find_coordinator_instance;
-use psyche_solana_treasurer::accounts::ParticipantClaimAccounts;
-use psyche_solana_treasurer::accounts::ParticipantCreateAccounts;
-use psyche_solana_treasurer::accounts::RunCreateAccounts;
-use psyche_solana_treasurer::accounts::RunUpdateAccounts;
-use psyche_solana_treasurer::find_participant;
-use psyche_solana_treasurer::find_run;
-use psyche_solana_treasurer::instruction::ParticipantClaim;
-use psyche_solana_treasurer::instruction::ParticipantCreate;
-use psyche_solana_treasurer::instruction::RunCreate;
-use psyche_solana_treasurer::instruction::RunUpdate;
-use psyche_solana_treasurer::logic::ParticipantClaimParams;
-use psyche_solana_treasurer::logic::ParticipantCreateParams;
-use psyche_solana_treasurer::logic::RunCreateParams;
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use peregrine_solana_coordinator::find_coordinator_instance;
+use peregrine_solana_treasurer::accounts::ParticipantClaimAccounts;
+use peregrine_solana_treasurer::accounts::ParticipantCreateAccounts;
+use peregrine_solana_treasurer::accounts::RunCreateAccounts;
+use peregrine_solana_treasurer::accounts::RunUpdateAccounts;
+use peregrine_solana_treasurer::find_participant;
+use peregrine_solana_treasurer::find_run;
+use peregrine_solana_treasurer::instruction::ParticipantClaim;
+use peregrine_solana_treasurer::instruction::ParticipantCreate;
+use peregrine_solana_treasurer::instruction::RunCreate;
+use peregrine_solana_treasurer::instruction::RunUpdate;
+use peregrine_solana_treasurer::logic::ParticipantClaimParams;
+use peregrine_solana_treasurer::logic::ParticipantCreateParams;
+use peregrine_solana_treasurer::logic::RunCreateParams;
+use peregrine_solana_treasurer::logic::RunUpdateParams;
 use solana_sdk::instruction::Instruction;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
@@ -45,7 +45,7 @@ pub async fn process_treasurer_run_create(
         run_collateral,
         coordinator_instance,
         coordinator_account: *coordinator_account,
-        coordinator_program: psyche_solana_coordinator::ID,
+        coordinator_program: peregrine_solana_coordinator::ID,
         associated_token_program: associated_token::ID,
         token_program: token::ID,
         system_program: system_program::ID,
@@ -53,7 +53,7 @@ pub async fn process_treasurer_run_create(
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: RunCreate { params }.data(),
-        program_id: psyche_solana_treasurer::ID,
+        program_id: peregrine_solana_treasurer::ID,
     };
     endpoint.process_instruction(payer, instruction).await?;
     Ok((run, coordinator_instance))
@@ -73,12 +73,12 @@ pub async fn process_treasurer_run_update(
         run: *run,
         coordinator_instance: *coordinator_instance,
         coordinator_account: *coordinator_account,
-        coordinator_program: psyche_solana_coordinator::ID,
+        coordinator_program: peregrine_solana_coordinator::ID,
     };
     let instruction = Instruction {
         accounts: accounts.to_account_metas(None),
         data: RunUpdate { params }.data(),
-        program_id: psyche_solana_treasurer::ID,
+        program_id: peregrine_solana_treasurer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[authority])
@@ -106,7 +106,7 @@ pub async fn process_treasurer_participant_create(
             params: ParticipantCreateParams {},
         }
         .data(),
-        program_id: psyche_solana_treasurer::ID,
+        program_id: peregrine_solana_treasurer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[user])
@@ -147,7 +147,7 @@ pub async fn process_treasurer_participant_claim(
             },
         }
         .data(),
-        program_id: psyche_solana_treasurer::ID,
+        program_id: peregrine_solana_treasurer::ID,
     };
     endpoint
         .process_instruction_with_signers(payer, instruction, &[user])

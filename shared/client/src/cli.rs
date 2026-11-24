@@ -2,12 +2,12 @@ use crate::{CheckpointConfig, WandBInfo};
 
 use crate::UploadInfo;
 use anyhow::{Result, anyhow, bail};
-use psyche_core::cli::Args;
-use psyche_data_provider::{GcsUploadInfo, HubUploadInfo};
-use psyche_eval::tasktype_from_name;
-use psyche_modeling::Devices;
-use psyche_network::{DiscoveryMode, RelayKind, SecretKey};
-use psyche_tui::LogOutput;
+use peregrine_core::cli::Args;
+use peregrine_data_provider::{GcsUploadInfo, HubUploadInfo};
+use peregrine_eval::tasktype_from_name;
+use peregrine_modeling::Devices;
+use peregrine_network::{DiscoveryMode, RelayKind, SecretKey};
+use peregrine_tui::LogOutput;
 use std::{path::PathBuf, time::Duration};
 
 pub fn read_identity_secret_key(
@@ -60,7 +60,7 @@ pub struct TrainArgs {
     /// Sets the network interface for the client's P2P network participation. If not provided, will bind to all interfaces.
     pub bind_p2p_interface: Option<String>,
 
-    /// What relays to use - public n0 or the private Psyche ones
+    /// What relays to use - public n0 or the private Peregrine ones
     pub iroh_relay: RelayKind,
 
     /// What discovery to use - public n0 or local
@@ -200,7 +200,7 @@ impl TrainArgs {
             bind_p2p_interface: value_or_env(args, "bind-p2p-interface", "BIND_P2P_INTERFACE"),
 
             iroh_relay: value_or_env(args, "iroh-relay", "IROH_RELAY")
-                .unwrap_or_else(|| "psyche".to_string())
+                .unwrap_or_else(|| "peregrine".to_string())
                 .parse()
                 .map_err(|e: String| anyhow!(e))?,
 
@@ -358,7 +358,7 @@ impl TrainArgs {
     pub fn wandb_info(&self, run_name: String) -> Result<Option<WandBInfo>> {
         let wandb_info = match std::env::var("WANDB_API_KEY") {
             Ok(wandb_api_key) => Some(WandBInfo {
-                project: self.wandb_project.clone().unwrap_or("psyche".to_string()),
+                project: self.wandb_project.clone().unwrap_or("peregrine".to_string()),
                 run: self.wandb_run.clone().unwrap_or(run_name),
                 entity: self.wandb_entity.clone(),
                 api_key: wandb_api_key,
@@ -450,7 +450,7 @@ impl TrainArgs {
         })))
     }
 
-    pub fn eval_tasks(&self) -> Result<Vec<psyche_eval::Task>> {
+    pub fn eval_tasks(&self) -> Result<Vec<peregrine_eval::Task>> {
         let eval_tasks = match &self.eval_tasks {
             Some(eval_tasks) => Self::eval_tasks_from_args(eval_tasks, self.eval_seed)?,
             None => Vec::new(),
@@ -461,8 +461,8 @@ impl TrainArgs {
     pub fn eval_tasks_from_args(
         eval_tasks: &str,
         eval_seed: u64,
-    ) -> Result<Vec<psyche_eval::Task>> {
-        let result: Result<Vec<psyche_eval::Task>> = eval_tasks
+    ) -> Result<Vec<peregrine_eval::Task>> {
+        let result: Result<Vec<peregrine_eval::Task>> = eval_tasks
             .split(",")
             .map(|eval_task| {
                 let fewshot = match eval_task {
@@ -470,7 +470,7 @@ impl TrainArgs {
                     _ => 0,
                 };
                 tasktype_from_name(eval_task)
-                    .map(|task_type| psyche_eval::Task::new(task_type, fewshot, eval_seed))
+                    .map(|task_type| peregrine_eval::Task::new(task_type, fewshot, eval_seed))
             })
             .collect();
         result
@@ -478,7 +478,7 @@ impl TrainArgs {
 }
 
 pub fn prepare_environment() {
-    psyche_modeling::set_suggested_env_vars();
+    peregrine_modeling::set_suggested_env_vars();
 
     #[cfg(target_os = "windows")]
     {

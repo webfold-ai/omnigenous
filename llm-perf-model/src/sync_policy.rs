@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// NEW WORK, not from Calculon (report row 7b). Calculon's data-parallel term is a datacentre collective every step; Psyche,
+// NEW WORK, not from Calculon (report row 7b). Calculon's data-parallel term is a datacentre collective every step; Peregrine,
 // DisTrO and DiLoCo-style training synchronise over a wide-area link, either every `h` steps (local SGD) or with a small
 // compressed payload every step. This module prices that exchange on a `NetTier` flagged `wan`.
 //
 //! `SyncPolicy::{Sync, LocalSgd, Distro}` cost.
 //!
-//! Every formula here is a MODEL, not a measurement (UNVERIFIED against a real Psyche run):
+//! Every formula here is a MODEL, not a measurement (UNVERIFIED against a real Peregrine run):
 //! - Local SGD / DiLoCo (Douillard et al. 2023, arXiv 2311.08105): `h` inner steps, then one ring all-reduce of the
 //!   parameters (or pseudo-gradient) over the WAN tier. Amortised over `h` steps. With `overlap` the exchange hides behind
 //!   the next round's compute (streaming DiLoCo) and only the excess is exposed. The outer optimiser (Nesterov momentum on

@@ -82,7 +82,7 @@ UNVERIFIED:
 * No cost figure is calibrated. All estimates are `uncalibrated` until a metered, invoiced run exists. Prices in `jobs/prices.example.yaml` are placeholders
   marked `unverified`; Verda and Lambda prices were not fetched.
 * No upstream was executed. Calculon's SC'23 body (ACM 403) was not read: the "+-10 percent" is secondhand via arXiv 2506.15006.
-* WAN sync policies (local SGD, Distro) and the vocabulary terms in `llm-perf-model` use our own constants. No real Psyche run was compared.
+* WAN sync policies (local SGD, Distro) and the vocabulary terms in `llm-perf-model` use our own constants. No real Peregrine run was compared.
 * `webtrainer-estimator`: GPU datasheet numbers (compute, bandwidth, capacity), interconnect presets, the alpha-beta communication prior, interleaved
   1F1B, the optimizer-time prior (fitted to one upstream row) and FSDP communication volume. Prior spreads are guesses.
 * `energy-meter`: the AMD SMI backend has never run on hardware (no AMD GPU or `libamd_smi` was available). The RAPL wrap and the

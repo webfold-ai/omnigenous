@@ -2,14 +2,14 @@ use anyhow::{Result, bail};
 use chrono::{Local, Timelike};
 use iroh::{PublicKey, RelayMode, RelayUrl};
 use iroh_blobs::api::Tag;
-use psyche_metrics::ClientMetrics;
-use psyche_network::Hash;
-use psyche_network::RelayKind;
-use psyche_network::{
+use peregrine_metrics::ClientMetrics;
+use peregrine_network::Hash;
+use peregrine_network::RelayKind;
+use peregrine_network::{
     BlobTicket, DiscoveryMode, DownloadType, NetworkConnection, NetworkEvent, NetworkTUIState,
     NetworkTui, allowlist, fmt_bytes,
 };
-use psyche_tui::{
+use peregrine_tui::{
     CustomWidget, LogOutput,
     logging::LoggerWidget,
     maybe_start_render_loop,
@@ -65,8 +65,8 @@ impl CustomWidget for Tui {
 
     fn render(
         &mut self,
-        area: psyche_tui::ratatui::prelude::Rect,
-        buf: &mut psyche_tui::ratatui::prelude::Buffer,
+        area: peregrine_tui::ratatui::prelude::Rect,
+        buf: &mut peregrine_tui::ratatui::prelude::Buffer,
         state: &Self::Data,
     ) {
         let chunks = Layout::default()
@@ -235,7 +235,7 @@ impl App {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let raw = psyche_core::cli::Args::parse(std::env::args().skip(1));
+    let raw = peregrine_core::cli::Args::parse(std::env::args().skip(1));
 
     let args = RunArgs {
         secret_key: raw.value("secret-key").map(str::to_string),
@@ -247,7 +247,7 @@ async fn main() -> Result<()> {
         connect_to: raw.positionals().first().cloned(),
     };
 
-    let logger = psyche_tui::logging()
+    let logger = peregrine_tui::logging()
         .with_output(if args.tui {
             LogOutput::TUI
         } else {
@@ -286,7 +286,7 @@ async fn main() -> Result<()> {
         args.bind_port,
         args.bind_interface,
         DiscoveryMode::N0,
-        RelayKind::Psyche,
+        RelayKind::Peregrine,
         single_endpoint_id.into_iter().collect(),
         secret_key,
         allowlist::AllowAll,

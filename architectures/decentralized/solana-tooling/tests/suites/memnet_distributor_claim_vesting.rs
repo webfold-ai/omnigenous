@@ -1,19 +1,19 @@
 use anchor_spl::associated_token;
-use psyche_solana_distributor::state::AirdropMetadata;
-use psyche_solana_distributor::state::Allocation;
-use psyche_solana_distributor::state::MerkleHash;
-use psyche_solana_distributor::state::Vesting;
+use peregrine_solana_distributor::state::AirdropMetadata;
+use peregrine_solana_distributor::state::Allocation;
+use peregrine_solana_distributor::state::MerkleHash;
+use peregrine_solana_distributor::state::Vesting;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
 use solana_toolbox_endpoint::ToolboxEndpoint;
 
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::distributor::AirdropMerkleTree;
-use psyche_solana_tooling::distributor::find_pda_airdrop;
-use psyche_solana_tooling::distributor::process_airdrop_create;
-use psyche_solana_tooling::distributor::process_claim_create;
-use psyche_solana_tooling::distributor::process_claim_redeem;
+use peregrine_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use peregrine_solana_tooling::distributor::AirdropMerkleTree;
+use peregrine_solana_tooling::distributor::find_pda_airdrop;
+use peregrine_solana_tooling::distributor::process_airdrop_create;
+use peregrine_solana_tooling::distributor::process_claim_create;
+use peregrine_solana_tooling::distributor::process_claim_redeem;
 
 #[tokio::test]
 pub async fn run() {

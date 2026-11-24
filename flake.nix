@@ -1,5 +1,5 @@
 {
-  description = "Nous Psyche";
+  description = "Nous Peregrine";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

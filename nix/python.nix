@@ -82,7 +82,7 @@ let
 
   # Base venv packages (from uv.lock and nix-provided packages)
   baseVenvPackages = {
-    psyche-deps = [ ];
+    peregrine-deps = [ ];
   }
   // builtins.listToAttrs (
     map (name: {
@@ -103,4 +103,4 @@ let
 
   venvTopLevelPackageNames = builtins.concatStringsSep "_" topLevelNixPkgs;
 in
-pythonSet.mkVirtualEnv "psyche-python-env-${venvTopLevelPackageNames}" venvPackages
+pythonSet.mkVirtualEnv "peregrine-python-env-${venvTopLevelPackageNames}" venvPackages

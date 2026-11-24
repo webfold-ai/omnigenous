@@ -1,6 +1,6 @@
 use crate::{Committee, CommitteeSelection, Coordinator, Round};
 
-use psyche_core::{BatchId, ClosedInterval, NodeIdentity, deterministic_shuffle};
+use peregrine_core::{BatchId, ClosedInterval, NodeIdentity, deterministic_shuffle};
 use std::{collections::BTreeMap, fmt};
 
 /// Assigns data batches to nodes based on committee roles.
@@ -133,7 +133,7 @@ mod tests {
     use super::*;
     use crate::{Client, ClientState, CommitteeSelection, Coordinator};
     use bytemuck::Zeroable;
-    use psyche_core::{FixedVec, NodeIdentity};
+    use peregrine_core::{FixedVec, NodeIdentity};
 
     fn create_test_coordinator(
         num_nodes: usize,

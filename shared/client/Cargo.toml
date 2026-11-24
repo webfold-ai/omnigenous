@@ -1,20 +1,20 @@
 [package]
-name = "psyche-client"
+name = "peregrine-client"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-core = { workspace = true, features = ["rand"] }
-psyche-coordinator.workspace = true
-psyche-data-provider.workspace = true
-psyche-event-sourcing.workspace = true
-psyche-eval.workspace = true
-psyche-metrics.workspace = true
-psyche-modeling.workspace = true
-psyche-network.workspace = true
-psyche-tui.workspace = true
-psyche-python-extension-impl = { workspace = true, optional = true }
-psyche-watcher.workspace = true
+peregrine-core = { workspace = true, features = ["rand"] }
+peregrine-coordinator.workspace = true
+peregrine-data-provider.workspace = true
+peregrine-event-sourcing.workspace = true
+peregrine-eval.workspace = true
+peregrine-metrics.workspace = true
+peregrine-modeling.workspace = true
+peregrine-network.workspace = true
+peregrine-tui.workspace = true
+peregrine-python-extension-impl = { workspace = true, optional = true }
+peregrine-watcher.workspace = true
 postcard.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
@@ -42,7 +42,7 @@ iroh-blobs = { workspace = true, optional = true }
 [features]
 default = []
 legacy-hf = ["dep:tch", "dep:tokenizers", "dep:hf-hub", "dep:iroh-blobs",
-            "psyche-modeling/tch-models", "psyche-eval/legacy-hf",
-            "psyche-data-provider/legacy-hf", "psyche-network/legacy-iroh"]
-parallelism = ["legacy-hf", "psyche-modeling/parallelism"]
-python = ["legacy-hf", "psyche-python-extension-impl", "psyche-modeling/python"]
+            "peregrine-modeling/tch-models", "peregrine-eval/legacy-hf",
+            "peregrine-data-provider/legacy-hf", "peregrine-network/legacy-iroh"]
+parallelism = ["legacy-hf", "peregrine-modeling/parallelism"]
+python = ["legacy-hf", "peregrine-python-extension-impl", "peregrine-modeling/python"]

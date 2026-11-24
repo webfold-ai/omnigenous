@@ -1,9 +1,9 @@
 use anchor_lang::prelude::*;
 use bytemuck::Pod;
 use bytemuck::Zeroable;
-use psyche_core::FixedVec;
-use psyche_core::NodeIdentity;
-use psyche_core::SizedIterator;
+use peregrine_core::FixedVec;
+use peregrine_core::NodeIdentity;
+use peregrine_core::SizedIterator;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;

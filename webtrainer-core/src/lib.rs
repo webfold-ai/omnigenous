@@ -3,11 +3,11 @@
 //! (Solana, in `nousnet`'s current design) unnecessary for merging training updates from
 //! untrusted peers.
 //!
-//! **The problem this replaces.** `nousnet` (`Psyche`)'s `DisTrO` quantizes to a 1-bit sign and
+//! **The problem this replaces.** `nousnet` (`Peregrine`)'s `DisTrO` quantizes to a 1-bit sign and
 //! aggregates by `scatter_reduce("mean")`; Prime Intellect's `DiLoCo` keeps full precision but
 //! also aggregates by `AVG`. Both use a MEAN, and a mean does not distribute over
 //! concatenation — `mean([2,4,6]) = 4` but `mean([2,4]) + mean([6]) = 3 + 6 = 9`
-//! (`Song.WebTrainer.psyche_mean_not_mergeable`). A node that receives a different subset of
+//! (`Song.WebTrainer.peregrine_mean_not_mergeable`). A node that receives a different subset of
 //! peer contributions computes a *different* result and diverges — which is exactly why both
 //! systems need an out-of-band mechanism (Solana on-chain consensus, a synchronous all-reduce
 //! barrier) to agree on "the applied set" before anyone can safely average.
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn webtrainer_dial_spans_regimes() {
         // Song.WebTrainer.webtrainer_dial_spans_regimes: step(bits) = 2^(8-min(bits,8)).
-        // step 1 = 128, step 8 = 1 -- one dial spans Psyche's coarse end and DiLoCo's lossless end.
+        // step 1 = 128, step 8 = 1 -- one dial spans Peregrine's coarse end and DiLoCo's lossless end.
         let step = |bits: u32| 2_u32.pow(8 - bits.min(8));
         assert_eq!(step(1), 128);
         assert_eq!(step(8), 1);

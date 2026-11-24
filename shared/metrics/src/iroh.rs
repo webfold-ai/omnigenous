@@ -6,7 +6,7 @@
 //! # Example
 //!
 //! ```rust,ignore
-//! use psyche_metrics::{create_iroh_registry, IrohMetricsCollector};
+//! use peregrine_metrics::{create_iroh_registry, IrohMetricsCollector};
 //!
 //! let registry = create_iroh_registry();
 //!

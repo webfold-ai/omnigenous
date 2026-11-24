@@ -32,7 +32,7 @@ enum Commands {
 
 /// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
 /// flag wasn't passed -- matches clap's `#[arg(long, env)]` resolution order.
-fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &peregrine_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
@@ -41,7 +41,7 @@ fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Opt
 /// [`value_or_env`] then `FromStr`, erroring with a clear message naming both the flag and the
 /// env var if neither was set.
 fn parse_required<T: std::str::FromStr>(
-    args: &psyche_core::cli::Args,
+    args: &peregrine_core::cli::Args,
     flag: &str,
     env_var: &str,
 ) -> Result<T>
@@ -57,14 +57,14 @@ where
 async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
 
-    let args = psyche_core::cli::Args::parse(std::env::args().skip(1));
+    let args = peregrine_core::cli::Args::parse(std::env::args().skip(1));
 
     let command = match args.subcommand() {
         Some("python") => Commands::Python {
-            main_host: parse_required(&args, "main-host", "PSYCHE_MAIN_HOST")?,
+            main_host: parse_required(&args, "main-host", "PEREGRINE_MAIN_HOST")?,
             port: args.value_or("port", "34567").parse()?,
-            world_size: parse_required(&args, "world-size", "PSYCHE_WORLD_SIZE")?,
-            start_rank: parse_required(&args, "start-rank", "PSYCHE_START_RANK")?,
+            world_size: parse_required(&args, "world-size", "PEREGRINE_WORLD_SIZE")?,
+            start_rank: parse_required(&args, "start-rank", "PEREGRINE_START_RANK")?,
             start_device: args.value("start-device").map(|v| v.parse()).transpose()?,
             num_local_ranks: args
                 .value("num-local-ranks")
@@ -74,7 +74,7 @@ async fn main() -> Result<()> {
         },
         Some("rust") => Commands::Rust,
         other => bail!(
-            "psyche-sidecar: expected subcommand `python` or `rust`, got {other:?}"
+            "peregrine-sidecar: expected subcommand `python` or `rust`, got {other:?}"
         ),
     };
 
@@ -159,7 +159,7 @@ async fn run_python_sidecar(
 
     let mut cmd = Command::new("python");
     cmd.arg("-m")
-        .arg("psyche.sidecar")
+        .arg("peregrine.sidecar")
         .arg("--backend")
         .arg(&backend)
         .arg("--init-method")

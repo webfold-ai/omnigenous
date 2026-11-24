@@ -9,8 +9,8 @@ use anchor_client::{
     },
 };
 use anyhow::{Context, Result, bail};
-use psyche_coordinator::RunState;
-use psyche_solana_rpc::SolanaBackend;
+use peregrine_coordinator::RunState;
+use peregrine_solana_rpc::SolanaBackend;
 use std::sync::Arc;
 use std::{
     process::{Command, Stdio},
@@ -42,7 +42,7 @@ impl TestValidator {
                 compose_file.to_str().unwrap(),
                 "up",
                 "-d",
-                "psyche-solana-test-validator",
+                "peregrine-solana-test-validator",
             ])
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
@@ -60,8 +60,8 @@ impl TestValidator {
         println!("Waiting for validator to be healthy...");
 
         // Get expected program IDs from the source
-        let authorizer_id = psyche_solana_authorizer::ID.to_string();
-        let coordinator_id = psyche_solana_coordinator::ID.to_string();
+        let authorizer_id = peregrine_solana_authorizer::ID.to_string();
+        let coordinator_id = peregrine_solana_coordinator::ID.to_string();
 
         println!("Looking for Authorizer program: {}", authorizer_id);
         println!("Looking for Coordinator program: {}", coordinator_id);
@@ -70,7 +70,7 @@ impl TestValidator {
             let health_check = Command::new("docker")
                 .args([
                     "exec",
-                    "test-psyche-solana-test-validator-1",
+                    "test-peregrine-solana-test-validator-1",
                     "solana",
                     "account",
                     &authorizer_id,
@@ -86,7 +86,7 @@ impl TestValidator {
                 let coord_check = Command::new("docker")
                     .args([
                         "exec",
-                        "test-psyche-solana-test-validator-1",
+                        "test-peregrine-solana-test-validator-1",
                         "solana",
                         "account",
                         &coordinator_id,
@@ -150,7 +150,7 @@ impl TestClient {
 
         tokio::time::sleep(Duration::from_millis(500)).await;
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(&run_id);
 
         let coordinator_account = match backend
             .get_coordinator_instance(&coordinator_instance)

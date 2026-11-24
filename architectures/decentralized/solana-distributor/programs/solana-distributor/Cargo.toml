@@ -1,12 +1,12 @@
 [package]
-name = "psyche-solana-distributor"
+name = "peregrine-solana-distributor"
 version = "0.1.1"
-description = "Psyche Solana Distributor"
+description = "Peregrine Solana Distributor"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "psyche_solana_distributor"
+name = "peregrine_solana_distributor"
 
 [features]
 default = []

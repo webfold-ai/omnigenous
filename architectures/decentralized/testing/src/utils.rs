@@ -7,12 +7,12 @@ use anchor_client::{
         commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Keypair, signer::Signer,
     },
 };
-use psyche_coordinator::{
+use peregrine_coordinator::{
     NUM_STORED_ROUNDS, Round, RunState,
     model::{Checkpoint, Model},
 };
-use psyche_core::FixedVec;
-use psyche_solana_coordinator::SOLANA_MAX_NUM_PENDING_CLIENTS;
+use peregrine_core::FixedVec;
+use peregrine_solana_coordinator::SOLANA_MAX_NUM_PENDING_CLIENTS;
 use std::env;
 use std::path::PathBuf;
 
@@ -43,13 +43,13 @@ impl SolanaTestClient {
             key_pair.clone(),
             CommitmentConfig::confirmed(),
         );
-        let program = client.program(psyche_solana_coordinator::ID).unwrap();
+        let program = client.program(peregrine_solana_coordinator::ID).unwrap();
         let seeds = &[
-            psyche_solana_coordinator::CoordinatorInstance::SEEDS_PREFIX,
-            psyche_solana_coordinator::bytes_from_string(&run_id),
+            peregrine_solana_coordinator::CoordinatorInstance::SEEDS_PREFIX,
+            peregrine_solana_coordinator::bytes_from_string(&run_id),
         ];
         let (instance, _) = Pubkey::find_program_address(seeds, &program.id());
-        let coordinator_instance: psyche_solana_coordinator::CoordinatorInstance =
+        let coordinator_instance: peregrine_solana_coordinator::CoordinatorInstance =
             program.account(instance).await.unwrap();
         Self {
             program,
@@ -61,7 +61,7 @@ impl SolanaTestClient {
 
     /// Pause or resume the run. Requires the owner keypair to be the run's main authority.
     pub async fn set_paused(&self, paused: bool) -> Result<Signature, ClientError> {
-        let instruction = psyche_solana_rpc::instructions::coordinator_set_paused(
+        let instruction = peregrine_solana_rpc::instructions::coordinator_set_paused(
             &self.run_id,
             &self.account,
             &self.owner_keypair.pubkey(),
@@ -70,14 +70,14 @@ impl SolanaTestClient {
         self.program.request().instruction(instruction).send().await
     }
 
-    async fn get_coordinator_account(&self) -> psyche_solana_coordinator::CoordinatorAccount {
+    async fn get_coordinator_account(&self) -> peregrine_solana_coordinator::CoordinatorAccount {
         let data = self
             .program
             .rpc()
             .get_account_data(&self.account)
             .await
             .unwrap();
-        *psyche_solana_coordinator::coordinator_account_from_bytes(&data).unwrap()
+        *peregrine_solana_coordinator::coordinator_account_from_bytes(&data).unwrap()
     }
 
     pub async fn get_checkpoint(&self) -> Checkpoint {
@@ -89,14 +89,14 @@ impl SolanaTestClient {
 
     pub async fn get_clients(
         &self,
-    ) -> FixedVec<psyche_solana_coordinator::Client, SOLANA_MAX_NUM_PENDING_CLIENTS> {
+    ) -> FixedVec<peregrine_solana_coordinator::Client, SOLANA_MAX_NUM_PENDING_CLIENTS> {
         let coordinator = self.get_coordinator_account().await;
         coordinator.state.clients_state.clients
     }
 
     pub async fn get_current_epoch_clients(
         &self,
-    ) -> FixedVec<psyche_coordinator::Client, { psyche_coordinator::SOLANA_MAX_NUM_CLIENTS }> {
+    ) -> FixedVec<peregrine_coordinator::Client, { peregrine_coordinator::SOLANA_MAX_NUM_CLIENTS }> {
         let coordinator = self.get_coordinator_account().await;
         coordinator.state.coordinator.epoch_state.clients
     }

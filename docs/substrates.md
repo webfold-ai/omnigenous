@@ -15,7 +15,7 @@ small crates; nothing in it spends money, posts to a ledger, emits a meter or ca
 | `webtrainer-harness` | The CLI: `plan`, `run`, `report`, `calibrate`, `envelope`; spec; price book; frozen predictions; schema-2 records; the `ProviderRunner` boundary | cost-estimate, compute-catalog, tcofold, hashtrinity |
 
 No serde, no clap, no async runtime. The three crates are standalone (each has its own empty `[workspace]`), as `webtrainer-harness`
-always was, so none of them needs the Psyche workspace's lock, solana or libtorch. `scripts/lean-check.sh` runs format, clippy and
+always was, so none of them needs the Peregrine workspace's lock, solana or libtorch. `scripts/lean-check.sh` runs format, clippy and
 tests across all three.
 
 ## 2. The five substrates

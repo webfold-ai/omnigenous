@@ -1,8 +1,8 @@
-use psyche_coordinator::{Coordinator, get_batch_ids_for_node};
-use psyche_core::{BatchId, NodeIdentity};
-use psyche_data_provider::{DataProvider, TokenizedDataProvider};
-use psyche_event_sourcing::event;
-use psyche_modeling::{Batch, BatchData, BatchDataCPU};
+use peregrine_coordinator::{Coordinator, get_batch_ids_for_node};
+use peregrine_core::{BatchId, NodeIdentity};
+use peregrine_data_provider::{DataProvider, TokenizedDataProvider};
+use peregrine_event_sourcing::event;
+use peregrine_modeling::{Batch, BatchData, BatchDataCPU};
 use std::{
     collections::{BTreeMap, HashSet},
     sync::Arc,

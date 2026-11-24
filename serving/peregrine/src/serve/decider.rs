@@ -2,7 +2,7 @@
 //! [`crate::countlm::CountLM`].
 //!
 //! Replaces the black-box Python `pplx_decider` loopback (`decider_verdict_server.py`) with a
-//! fold-native Rust runtime inside `peregrine-ng`:
+//! fold-native Rust runtime inside `peregrine`:
 //!
 //! 1. **The Lift (`FACE-2`, gradient-free, non-causal)**:
 //!    * Bidirectional hashed word unigram/bigram and byte 3/4-gram projections (`D_HASH = 56`),
@@ -24,7 +24,7 @@
 //!      and benchmarks against a Random Fourier Features (`RFF`) + ridge reservoir baseline on
 //!      the same held-out split.
 //! 5. **HTTP Contract**:
-//!    * `GET /health` → `{"ok":true,"model":"peregrine-ng-fold-decider-v1",...}`
+//!    * `GET /health` → `{"ok":true,"model":"peregrine-fold-decider-v1",...}`
 //!    * `POST /decide` (`{"text":"..."}`) → `{"verdict":"serve"|"flagged"|"deopt","tier":"small"|"large","p_large":...,"p_search":...,"latency_ms":...}`
 //!    * `POST /search` (`{"query":"..."}`) → `{"search":true|false,"reason":"...","p_search":...,"latency_ms":...}`
 
@@ -658,7 +658,7 @@ pub fn respond_decider(
 ) {
     if method == "GET" && path == "/health" {
         let json = format!(
-            "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\",\"load_ms\":{:.2},\"cone_fraction_r8\":{:.4}}}",
+            "{{\"ok\":true,\"model\":\"peregrine-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\",\"load_ms\":{:.2},\"cone_fraction_r8\":{:.4}}}",
             decider.load_ms, decider.cone_fraction_r8
         );
         let _ = respond(w, "200 OK", &json);
@@ -694,7 +694,7 @@ pub fn respond_decider(
     let d = decider.decide(&text);
     if path == "/decide" {
         let json = format!(
-            "{{\"verdict\":\"{}\",\"tier\":\"{}\",\"p_large\":{:.4},\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-ng-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\"}}",
+            "{{\"verdict\":\"{}\",\"tier\":\"{}\",\"p_large\":{:.4},\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-fold-decider-v1\",\"device\":\"cpu-rust-closed-form\"}}",
             esc(d.verdict),
             esc(d.tier),
             d.p_large,
@@ -710,7 +710,7 @@ pub fn respond_decider(
             d.p_search, cmp, decider.search_threshold
         );
         let json = format!(
-            "{{\"search\":{},\"reason\":\"{}\",\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-ng-fold-decider-v1\"}}",
+            "{{\"search\":{},\"reason\":\"{}\",\"p_search\":{:.4},\"latency_ms\":{:.3},\"model\":\"peregrine-fold-decider-v1\"}}",
             if search { "true" } else { "false" },
             esc(&reason),
             d.p_search,
@@ -740,7 +740,7 @@ pub fn respond_systemone(
 ) {
     if method == "GET" && (path == "/v1/systemone" || path == "/v1/systemone/health") {
         let json = format!(
-            "{{\"ok\":true,\"model\":\"peregrine-ng-fold-decider-v1\",\"surface\":\"/v1/systemone\",\"cone_fraction_r8\":{:.4}}}",
+            "{{\"ok\":true,\"model\":\"peregrine-fold-decider-v1\",\"surface\":\"/v1/systemone\",\"cone_fraction_r8\":{:.4}}}",
             decider.cone_fraction_r8
         );
         let _ = respond(w, "200 OK", &json);
@@ -1049,7 +1049,7 @@ fn cone_residual(
 pub fn serve_decider(decider: Arc<FoldDecider>, addr: &str) -> std::io::Result<()> {
     let listener = TcpListener::bind(addr)?;
     eprintln!(
-        "peregrine-ng fold-decider serving on http://{addr} (fit {:.2} ms, cone_r8={:.4})",
+        "peregrine fold-decider serving on http://{addr} (fit {:.2} ms, cone_r8={:.4})",
         decider.load_ms, decider.cone_fraction_r8
     );
     for conn in listener.incoming().flatten() {

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use psyche_core::cli::Args;
+use peregrine_core::cli::Args;
 use rand::seq::SliceRandom;
 use serde::Deserialize;
 use std::ffi::OsString;
@@ -105,7 +105,7 @@ impl StartArgs {
                 .map(|v| v.parse())
                 .transpose()?
                 .unwrap_or(120),
-            log: args.value_or("log", "warn,psyche=debug").to_string(),
+            log: args.value_or("log", "warn,peregrine=debug").to_string(),
             first_client_checkpoint: args.value("first-client-checkpoint").map(String::from),
             hf_token: args.value("hf-token").map(String::from),
             write_log: args.flag("write-log"),
@@ -153,7 +153,7 @@ fn extract_run_id(state_path: &PathBuf) -> Result<String> {
 
 fn main() -> Result<()> {
     #[cfg(feature = "python")]
-    psyche_python_extension_impl::init_embedded_python()?;
+    peregrine_python_extension_impl::init_embedded_python()?;
 
     let args = Args::parse(std::env::args().skip(1));
 
@@ -177,14 +177,14 @@ fn main() -> Result<()> {
 
             // Pre-build packages
             Command::new("cargo")
-                .args(["build", "-p", "psyche-centralized-server"])
+                .args(["build", "-p", "peregrine-centralized-server"])
                 .status()
                 .ok()
                 .and_then(|s| s.success().then_some(()))
                 .expect("Failed to build server");
 
             Command::new("cargo")
-                .args(["build", "-p", "psyche-centralized-client"])
+                .args(["build", "-p", "peregrine-centralized-client"])
                 .status()
                 .ok()
                 .and_then(|s| s.success().then_some(()))
@@ -194,7 +194,7 @@ fn main() -> Result<()> {
                 vec![
                     "run",
                     "-p",
-                    "psyche-centralized-server",
+                    "peregrine-centralized-server",
                     "validate-config",
                     "--state",
                     state_path.to_str().unwrap(),
@@ -205,7 +205,7 @@ fn main() -> Result<()> {
                 vec![
                     "run",
                     "-p",
-                    "psyche-centralized-server",
+                    "peregrine-centralized-server",
                     "validate-config",
                     "--state",
                     state_path.to_str().unwrap(),
@@ -223,7 +223,7 @@ fn main() -> Result<()> {
 
             // Create tmux session
             Command::new("tmux")
-                .args(["new-session", "-d", "-s", "psyche"])
+                .args(["new-session", "-d", "-s", "peregrine"])
                 .status()
                 .ok()
                 .and_then(|s| s.success().then_some(()))
@@ -272,7 +272,7 @@ fn main() -> Result<()> {
 
             // Start server
             let mut server_cmd = format!(
-                "RUST_LOG={} cargo run -p psyche-centralized-server run --state {} --server-port {} --tui {}",
+                "RUST_LOG={} cargo run -p peregrine-centralized-server run --state {} --server-port {} --tui {}",
                 start_args.log,
                 state_path.display(),
                 start_args.server_port,
@@ -332,7 +332,7 @@ fn main() -> Result<()> {
 
             // // Attach to tmux session
             let mut tmux_session = Command::new("tmux")
-                .args(["attach-session", "-t", "psyche"])
+                .args(["attach-session", "-t", "peregrine"])
                 .spawn()?;
 
             if let Some(kill_num) = start_args.random_kill_num {
@@ -389,7 +389,7 @@ fn main() -> Result<()> {
 
             // failsafe kill
             Command::new("tmux")
-                .args(["kill-session", "-t", "psyche"])
+                .args(["kill-session", "-t", "peregrine"])
                 .status()
                 .expect("Failed to kill tmux session");
 
@@ -427,7 +427,7 @@ fn start_client(
     let metrics_local_port = 6269 + i - 1;
 
     cmd.push(format!(
-        "METRICS_LOCAL_PORT={metrics_local_port} RUST_LOG={} RUST_BACKTRACE=1 RAW_IDENTITY_SECRET_KEY={} cargo run -p psyche-centralized-client train --run-id {} --server-addr localhost:{} --logs {}",
+        "METRICS_LOCAL_PORT={metrics_local_port} RUST_LOG={} RUST_BACKTRACE=1 RAW_IDENTITY_SECRET_KEY={} cargo run -p peregrine-centralized-client train --run-id {} --server-addr localhost:{} --logs {}",
         args.log,
         raw_key,
         run_id,

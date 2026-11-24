@@ -1,4 +1,4 @@
-//! psyche-network — P2P transport layer.
+//! peregrine-network — P2P transport layer.
 //!
 //! Default (no features): re-exports `transport` types — the native TCP+TLS transport
 //! with Ed25519 identity, gossip, and bastion. Zero iroh, zero tch.

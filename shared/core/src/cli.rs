@@ -2,7 +2,7 @@
 //!
 //! This replaces `bedrock::cli::Args`. `bedrock` is dead and deprecated, and the standalone
 //! repository never even carried that module — every consumer that still imported
-//! `psyche_core::cli::Args` was importing a path that does not exist there, which is one reason the
+//! `peregrine_core::cli::Args` was importing a path that does not exist there, which is one reason the
 //! workspace could not resolve or compile. The shape is kept identical so the migration is a
 //! rename, not a rewrite:
 //!

@@ -1,4 +1,4 @@
-# Psyche Solana Distributor
+# Peregrine Solana Distributor
 
 This smart contract provides a way to efficiently distribute token allocations amongst a list of receiver, with customizable vesting periods.
 

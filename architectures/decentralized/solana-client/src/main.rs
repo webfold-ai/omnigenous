@@ -10,12 +10,12 @@ use anchor_client::{
     },
 };
 use anyhow::{Result, bail};
-use psyche_client::{TrainArgs, print_identity_keys};
-use psyche_coordinator::model::{Checkpoint, Model};
-use psyche_event_sourcing::{EventStore, FileBackend, RunStarted};
-use psyche_network::SecretKey;
-use psyche_solana_rpc::SolanaBackend;
-use psyche_tui::{
+use peregrine_client::{TrainArgs, print_identity_keys};
+use peregrine_coordinator::model::{Checkpoint, Model};
+use peregrine_event_sourcing::{EventStore, FileBackend, RunStarted};
+use peregrine_network::SecretKey;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_tui::{
     LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
     maybe_start_render_loop,
@@ -44,7 +44,7 @@ struct ClusterArgs {
 
 /// `--name value`/`--name=value` first, falling back to the env var, matching clap's own
 /// `#[clap(long, env)]` resolution order (flag wins over env).
-fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &peregrine_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
@@ -58,13 +58,13 @@ fn env_bool(env_var: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// clap's `value_parser = parse_trim_quotes` from `psyche_client::cli`, replicated locally
+/// clap's `value_parser = parse_trim_quotes` from `peregrine_client::cli`, replicated locally
 /// since that helper is private to the upstream crate.
 fn trim_quotes(s: &str) -> String {
     s.trim_matches('"').to_string()
 }
 
-/// clap's `value_parser = parse_duration_from_seconds` from `psyche_client::cli`, replicated
+/// clap's `value_parser = parse_duration_from_seconds` from `peregrine_client::cli`, replicated
 /// locally since that helper is private to the upstream crate.
 fn parse_duration_secs(s: &str) -> Result<Duration> {
     let secs: f64 = s
@@ -89,7 +89,7 @@ fn parse_log_output(s: &str) -> Result<LogOutput> {
     }
 }
 
-fn parse_cluster_args(args: &psyche_core::cli::Args) -> ClusterArgs {
+fn parse_cluster_args(args: &peregrine_core::cli::Args) -> ClusterArgs {
     let default_rpc = Cluster::Localnet.url().to_string();
     let default_ws_rpc = Cluster::Localnet.ws_url().to_string();
     ClusterArgs {
@@ -98,7 +98,7 @@ fn parse_cluster_args(args: &psyche_core::cli::Args) -> ClusterArgs {
     }
 }
 
-fn parse_wallet_args(args: &psyche_core::cli::Args) -> WalletArgs {
+fn parse_wallet_args(args: &peregrine_core::cli::Args) -> WalletArgs {
     WalletArgs {
         wallet_private_key_path: value_or_env(
             args,
@@ -109,7 +109,7 @@ fn parse_wallet_args(args: &psyche_core::cli::Args) -> WalletArgs {
     }
 }
 
-fn parse_train_args(args: &psyche_core::cli::Args) -> Result<TrainArgs> {
+fn parse_train_args(args: &peregrine_core::cli::Args) -> Result<TrainArgs> {
     Ok(TrainArgs {
         identity_secret_key_path: value_or_env(
             args,
@@ -122,7 +122,7 @@ fn parse_train_args(args: &psyche_core::cli::Args) -> Result<TrainArgs> {
             .transpose()?,
         bind_p2p_interface: value_or_env(args, "bind-p2p-interface", "BIND_P2P_INTERFACE"),
         iroh_relay: value_or_env(args, "iroh-relay", "IROH_RELAY")
-            .unwrap_or_else(|| "psyche".to_string())
+            .unwrap_or_else(|| "peregrine".to_string())
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         iroh_discovery: value_or_env(args, "iroh-discovery", "IROH_DISCOVERY")
@@ -270,7 +270,7 @@ impl TryInto<Keypair> for WalletArgs {
 }
 
 async fn async_main() -> Result<()> {
-    let cli = psyche_core::cli::Args::parse(std::env::args().skip(1));
+    let cli = peregrine_core::cli::Args::parse(std::env::args().skip(1));
 
     match cli.subcommand() {
         Some("show-static-p2p-identity") => {
@@ -302,7 +302,7 @@ async fn async_main() -> Result<()> {
                 .map(|v| v.parse())
                 .transpose()?;
 
-            psyche_client::prepare_environment();
+            peregrine_client::prepare_environment();
             info!(
                 "============ Client Startup at {} ============",
                 OffsetDateTime::now_utc()
@@ -318,7 +318,7 @@ async fn async_main() -> Result<()> {
                     run_id: args.run_id.clone(),
                     node_id,
                     config: std::env::var("CONFIG_HASH").unwrap_or_default(),
-                    psyche_version: env!("CARGO_PKG_VERSION").to_string(),
+                    peregrine_version: env!("CARGO_PKG_VERSION").to_string(),
                 };
                 EventStore::init(vec![Box::new(FileBackend::new(
                     &node_events_dir,
@@ -328,7 +328,7 @@ async fn async_main() -> Result<()> {
                 )?)]);
             }
 
-            let logger = psyche_tui::logging()
+            let logger = peregrine_tui::logging()
                 .with_output(args.logs)
                 .with_log_file(args.write_log.clone())
                 .with_metrics_destination(args.oltp_metrics_url.clone().map(|endpoint| {
@@ -353,9 +353,9 @@ async fn async_main() -> Result<()> {
                     })
                 }))
                 .with_service_info(ServiceInfo {
-                    name: "psyche-solana-client".to_string(),
+                    name: "peregrine-solana-client".to_string(),
                     instance_id: wallet_keypair.pubkey().to_string(),
-                    namespace: "psyche".to_string(),
+                    namespace: "peregrine".to_string(),
                     deployment_environment: std::env::var("DEPLOYMENT_ENV")
                         .unwrap_or("development".to_string()),
                     run_id: Some(args.run_id.clone()),
@@ -419,7 +419,7 @@ async fn async_main() -> Result<()> {
             )?;
 
             let coordinator_instance =
-                psyche_solana_coordinator::find_coordinator_instance(&run_id);
+                peregrine_solana_coordinator::find_coordinator_instance(&run_id);
             let coordinator_instance_state = backend
                 .get_coordinator_instance(&coordinator_instance)
                 .await?;
@@ -453,7 +453,7 @@ async fn async_main() -> Result<()> {
                         let hub_read_token = std::env::var("HF_TOKEN").ok();
                         let cache_folder = None; // Uses HF_HOME env var
 
-                        psyche_data_provider::download_model_repo_async(
+                        peregrine_data_provider::download_model_repo_async(
                             &repo_id,
                             revision,
                             cache_folder,
@@ -472,7 +472,7 @@ async fn async_main() -> Result<()> {
                             prefix.as_deref().unwrap_or("")
                         );
 
-                        psyche_data_provider::download_model_from_gcs_async(
+                        peregrine_data_provider::download_model_from_gcs_async(
                             &bucket,
                             prefix.as_deref(),
                         )
@@ -499,7 +499,7 @@ async fn async_main() -> Result<()> {
 
 fn main() -> Result<()> {
     #[cfg(feature = "python")]
-    psyche_python_extension_impl::init_embedded_python()?;
+    peregrine_python_extension_impl::init_embedded_python()?;
 
     let runtime = Builder::new_multi_thread()
         .enable_io()

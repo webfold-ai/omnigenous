@@ -7,7 +7,7 @@ use crate::{
     traits::{Document, LogLikelihoodTask},
 };
 use anyhow::Result;
-use psyche_data_provider::{Dataset, Row, RowAccessor, Split};
+use peregrine_data_provider::{Dataset, Row, RowAccessor, Split};
 use std::{collections::HashMap, fmt::Display};
 
 pub struct CEval {

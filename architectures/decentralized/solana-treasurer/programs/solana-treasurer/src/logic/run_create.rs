@@ -3,11 +3,11 @@ use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::Mint;
 use anchor_spl::token::Token;
 use anchor_spl::token::TokenAccount;
-use psyche_coordinator::SOLANA_RUN_ID_MAX_LEN;
-use psyche_solana_coordinator::cpi::accounts::InitCoordinatorAccounts;
-use psyche_solana_coordinator::cpi::init_coordinator;
-use psyche_solana_coordinator::logic::InitCoordinatorParams;
-use psyche_solana_coordinator::program::PsycheSolanaCoordinator;
+use peregrine_coordinator::SOLANA_RUN_ID_MAX_LEN;
+use peregrine_solana_coordinator::cpi::accounts::InitCoordinatorAccounts;
+use peregrine_solana_coordinator::cpi::init_coordinator;
+use peregrine_solana_coordinator::logic::InitCoordinatorParams;
+use peregrine_solana_coordinator::program::PeregrineSolanaCoordinator;
 
 use crate::ProgramError;
 use crate::state::Run;
@@ -50,7 +50,7 @@ pub struct RunCreateAccounts<'info> {
     pub coordinator_account: UncheckedAccount<'info>,
 
     #[account()]
-    pub coordinator_program: Program<'info, PsycheSolanaCoordinator>,
+    pub coordinator_program: Program<'info, PeregrineSolanaCoordinator>,
 
     #[account()]
     pub associated_token_program: Program<'info, AssociatedToken>,

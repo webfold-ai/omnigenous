@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use psyche_centralized_testing::{
+use peregrine_centralized_testing::{
     COOLDOWN_TIME, MAX_ROUND_TRAIN_TIME, ROUND_WITNESS_TIME,
     client::ClientHandle,
     server::CoordinatorServerHandle,
@@ -9,7 +9,7 @@ use psyche_centralized_testing::{
         spawn_clients_with_training_delay,
     },
 };
-use psyche_coordinator::{
+use peregrine_coordinator::{
     RunState,
     model::{Checkpoint, HubRepo},
 };

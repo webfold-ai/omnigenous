@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-rpc"
+name = "peregrine-solana-rpc"
 edition = "2021"
 version.workspace = true
 
@@ -9,13 +9,13 @@ anchor-spl.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
-psyche-coordinator.workspace = true
-psyche-core.workspace = true
-psyche-event-sourcing.workspace = true
-psyche-solana-authorizer.workspace = true
-psyche-solana-coordinator.workspace = true
-psyche-solana-treasurer.workspace = true
-psyche-watcher.workspace = true
+peregrine-coordinator.workspace = true
+peregrine-core.workspace = true
+peregrine-event-sourcing.workspace = true
+peregrine-solana-authorizer.workspace = true
+peregrine-solana-coordinator.workspace = true
+peregrine-solana-treasurer.workspace = true
+peregrine-watcher.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 backon = "1.4.1"

@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
-use psyche_core::NodeIdentity;
-use psyche_solana_authorizer::state::Authorization;
+use peregrine_core::NodeIdentity;
+use peregrine_solana_authorizer::state::Authorization;
 
 use crate::CoordinatorAccount;
 use crate::CoordinatorInstance;

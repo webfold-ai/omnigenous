@@ -1,6 +1,6 @@
-//! Psyche Inference Node
+//! Peregrine Inference Node
 //!
-//! A standalone node for serving LLM inference over the Psyche P2P network.
+//! A standalone node for serving LLM inference over the Peregrine P2P network.
 //!
 //! Architecture:
 //! - Joins P2P network via iroh (gossip + direct connections)
@@ -9,11 +9,11 @@
 //! - Supports dynamic checkpoint reloading
 
 use anyhow::{Context, Result};
-use psyche_inference::{
+use peregrine_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceNode, InferenceProtocol, ModelSource,
 };
-use psyche_metrics::ClientMetrics;
-use psyche_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
+use peregrine_metrics::ClientMetrics;
+use peregrine_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::{fs, time::Duration};
@@ -36,14 +36,14 @@ struct RunArgs {
     model_name: Option<String>,
 
     /// Native weight precision for a safetensors/GGUF checkpoint (`f16|q8|q4|q2|tern3|ternary|gptq[:N]`).
-    carrier: peregrine_ng::serve::Precision,
+    carrier: peregrine::serve::Precision,
 
     checkpoint_path: Option<PathBuf>,
 
     /// what discovery to use - public n0 or local
     discovery_mode: DiscoveryMode,
 
-    /// what relays to use - public n0 or the private Psyche ones
+    /// what relays to use - public n0 or the private Peregrine ones
     relay_kind: RelayKind,
 
     relay_url: Option<String>,
@@ -63,16 +63,16 @@ struct RunArgs {
 
 /// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
 /// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
-fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &peregrine_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
 }
 
-fn parse_run_args(args: &psyche_core::cli::Args) -> Result<RunArgs> {
+fn parse_run_args(args: &peregrine_core::cli::Args) -> Result<RunArgs> {
     Ok(RunArgs {
         model_name: args.value("model-name").map(String::from),
-        carrier: peregrine_ng::serve::Precision::parse(&args.value_or("carrier", "f16"))
+        carrier: peregrine::serve::Precision::parse(&args.value_or("carrier", "f16"))
             .ok_or_else(|| {
                 anyhow::anyhow!(
                     "unknown --carrier {:?}; valid: f16, q8, q4, q2, tern3, ternary, gptq[:N]",
@@ -85,12 +85,12 @@ fn parse_run_args(args: &psyche_core::cli::Args) -> Result<RunArgs> {
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         relay_kind: value_or_env(args, "relay-kind", "IROH_RELAY")
-            .unwrap_or_else(|| "psyche".to_string())
+            .unwrap_or_else(|| "peregrine".to_string())
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         relay_url: args.value("relay-url").map(String::from),
         capabilities: args.value_or("capabilities", "").to_string(),
-        bootstrap_url: value_or_env(args, "bootstrap-url", "PSYCHE_GATEWAY_URL"),
+        bootstrap_url: value_or_env(args, "bootstrap-url", "PEREGRINE_GATEWAY_URL"),
         bootstrap_peer_file: args.value("bootstrap-peer-file").map(PathBuf::from),
         write_endpoint_file: args.value("write-endpoint-file").map(PathBuf::from),
     })
@@ -105,10 +105,10 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = psyche_core::cli::Args::parse(std::env::args().skip(1));
+    let cli = peregrine_core::cli::Args::parse(std::env::args().skip(1));
     let run_args = parse_run_args(&cli)?;
 
-    info!("Starting Psyche Inference Node");
+    info!("Starting Peregrine Inference Node");
     info!(
         "  Model: {}",
         run_args.model_name.as_deref().unwrap_or("<idle>")
@@ -129,14 +129,14 @@ async fn main() -> Result<()> {
     info!("Relay kind: {:?}", run_args.relay_kind);
     info!("Capabilities: {:?}", capabilities);
 
-    let mut bootstrap_peers = psyche_inference_node::load_bootstrap_peers(
+    let mut bootstrap_peers = peregrine_inference_node::load_bootstrap_peers(
         run_args.bootstrap_peer_file.as_ref(),
         "No bootstrap peers configured (no env vars or CLI args)",
     )?;
 
     if bootstrap_peers.is_empty() {
         if let Some(ref url) = run_args.bootstrap_url {
-            match psyche_inference_node::fetch_bootstrap_peer(url).await {
+            match peregrine_inference_node::fetch_bootstrap_peer(url).await {
                 Ok(peer) => {
                     info!("Fetched bootstrap peer from {}", url);
                     bootstrap_peers.push(peer);
@@ -283,7 +283,7 @@ async fn main() -> Result<()> {
 
             _ = rebootstrap_interval.tick() => {
                 if let Some(ref url) = run_args.bootstrap_url {
-                    match psyche_inference_node::fetch_bootstrap_peer(url).await {
+                    match peregrine_inference_node::fetch_bootstrap_peer(url).await {
                         Ok(peer) => {
                             network.add_peers(vec![peer.id]);
                             debug!("Re-bootstrapped from {}: peer {}", url, peer.id.fmt_short());

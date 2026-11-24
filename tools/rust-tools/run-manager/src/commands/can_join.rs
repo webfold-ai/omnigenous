@@ -4,10 +4,10 @@ use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::Result;
 use anyhow::bail;
 use async_trait::async_trait;
-use psyche_core::cli::Args;
-use psyche_coordinator::RunState;
+use peregrine_core::cli::Args;
+use peregrine_coordinator::RunState;
 
-use psyche_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::SolanaBackend;
 
 #[derive(Debug, Clone)]
 pub struct CommandCanJoin {
@@ -52,7 +52,7 @@ impl Command for CommandCanJoin {
             address,
         } = self;
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;
@@ -73,7 +73,7 @@ impl Command for CommandCanJoin {
             .is_valid_for(
                 &coordinator_instance_state.join_authority,
                 &address,
-                psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE,
+                peregrine_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE,
             )
         {
             bail!("Authorization invalid for run id {run_id} using pubkey {address}");
@@ -112,7 +112,7 @@ impl Command for CommandCanJoin {
         println!("✓ Can join run {run_id} with pubkey {address}");
         println!("\nTo predownload model and eval tasks before joining, run:");
         println!(
-            "  psyche-solana-client predownload --run-id {run_id} --model --eval-tasks <TASKS>"
+            "  peregrine-solana-client predownload --run-id {run_id} --model --eval-tasks <TASKS>"
         );
 
         Ok(())

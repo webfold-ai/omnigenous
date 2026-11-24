@@ -5,7 +5,7 @@ default:
     just --list
 
 check-client:
-    cargo run -p psyche-solana-client -- --help
+    cargo run -p peregrine-solana-client -- --help
 
 # test inference network discovery (2 nodes in tmux)
 test-inference-network:
@@ -21,7 +21,7 @@ fmt:
 
 # spin up a local testnet
 local-testnet *args='':
-    cargo run -p psyche-centralized-local-testnet -- start --events-dir ./events/local-testnet {{ args }}
+    cargo run -p peregrine-centralized-local-testnet -- start --events-dir ./events/local-testnet {{ args }}
 
 local-testnet-with-metrics *args='':
     OLTP_METRICS_URL="http://localhost:4318/v1/metrics" OLTP_TRACING_URL="http://localhost:4318/v1/traces" OLTP_LOGS_URL="http://localhost:4318/v1/logs" just local-testnet {{ args }}
@@ -29,9 +29,9 @@ local-testnet-with-metrics *args='':
 # run integration tests
 integration-test test_name="":
     if [ "{{ test_name }}" = "" ]; then \
-        cargo test --release -p psyche-centralized-testing --test integration_tests; \
+        cargo test --release -p peregrine-centralized-testing --test integration_tests; \
     else \
-        cargo test --release -p psyche-centralized-testing --test integration_tests -- --nocapture "{{ test_name }}"; \
+        cargo test --release -p peregrine-centralized-testing --test integration_tests -- --nocapture "{{ test_name }}"; \
     fi
 
 # Determine whether to use Python support based on environment variable
@@ -49,13 +49,13 @@ decentralized-integration-tests test_name="":
 
         if [[ -z "{{ test_name }}" ]]; then
             cargo test --release \
-                -p psyche-decentralized-testing \
+                -p peregrine-decentralized-testing \
                 --features python,parallelism \
                 --test integration_tests \
                 -- --nocapture
         else
             cargo test --release \
-                -p psyche-decentralized-testing \
+                -p peregrine-decentralized-testing \
                 --features python,parallelism \
                 --test integration_tests \
                 -- --nocapture "{{ test_name }}"
@@ -66,12 +66,12 @@ decentralized-integration-tests test_name="":
 
         if [[ -z "{{ test_name }}" ]]; then
             cargo test --release \
-                -p psyche-decentralized-testing \
+                -p peregrine-decentralized-testing \
                 --test integration_tests \
                 -- --nocapture
         else
             cargo test --release \
-                -p psyche-decentralized-testing \
+                -p peregrine-decentralized-testing \
                 --test integration_tests \
                 -- --nocapture "{{ test_name }}"
         fi
@@ -80,33 +80,33 @@ decentralized-integration-tests test_name="":
 # run integration decentralized chaos tests
 decentralized-chaos-integration-test test_name="":
     if [ "{{ test_name }}" = "" ]; then \
-        cargo test --release -p psyche-decentralized-testing --test chaos_tests -- --nocapture; \
+        cargo test --release -p peregrine-decentralized-testing --test chaos_tests -- --nocapture; \
     else \
-        cargo test --release -p psyche-decentralized-testing --test chaos_tests -- --nocapture "{{ test_name }}"; \
+        cargo test --release -p peregrine-decentralized-testing --test chaos_tests -- --nocapture "{{ test_name }}"; \
     fi
 
 solana-client-tests:
-    cargo test --package psyche-solana-client --features solana-localnet-tests
+    cargo test --package peregrine-solana-client --features solana-localnet-tests
 
 build_book output-dir="../book": generate_cli_docs
-    mdbook build psyche-book -d {{ output-dir }}
+    mdbook build peregrine-book -d {{ output-dir }}
 
-# run an interactive development server for psyche-book
+# run an interactive development server for peregrine-book
 serve_book: generate_cli_docs
-    mdbook serve psyche-book --open
+    mdbook serve peregrine-book --open
 
 generate_cli_docs:
     echo "generating CLI --help outputs for mdbook..."
-    mkdir -p psyche-book/generated/cli/
-    cargo run -p psyche-centralized-client print-all-help --markdown > psyche-book/generated/cli/psyche-centralized-client.md
-    cargo run -p psyche-centralized-server print-all-help --markdown > psyche-book/generated/cli/psyche-centralized-server.md
-    cargo run -p psyche-centralized-local-testnet print-all-help --markdown > psyche-book/generated/cli/psyche-centralized-local-testnet.md
-    cargo run -p psyche-sidecar print-all-help --markdown > psyche-book/generated/cli/psyche-sidecar.md
-    cargo run -p psyche-solana-client print-all-help --markdown > psyche-book/generated/cli/psyche-solana-client.md
+    mkdir -p peregrine-book/generated/cli/
+    cargo run -p peregrine-centralized-client print-all-help --markdown > peregrine-book/generated/cli/peregrine-centralized-client.md
+    cargo run -p peregrine-centralized-server print-all-help --markdown > peregrine-book/generated/cli/peregrine-centralized-server.md
+    cargo run -p peregrine-centralized-local-testnet print-all-help --markdown > peregrine-book/generated/cli/peregrine-centralized-local-testnet.md
+    cargo run -p peregrine-sidecar print-all-help --markdown > peregrine-book/generated/cli/peregrine-sidecar.md
+    cargo run -p peregrine-solana-client print-all-help --markdown > peregrine-book/generated/cli/peregrine-solana-client.md
 
 run_docker_client *ARGS:
     just nix build_docker_solana_client
-    docker run -d {{ ARGS }} --gpus all psyche-solana-client
+    docker run -d {{ ARGS }} --gpus all peregrine-solana-client
 
 # Setup clients assigning one available GPU to each of them.
 
@@ -122,7 +122,7 @@ clean_stale_images:
 # Build & push the centralized client Docker image
 docker_push_centralized_client:
     just nix docker_build_centralized_client
-    docker push docker.io/nousresearch/psyche-centralized-client
+    docker push docker.io/nousresearch/peregrine-centralized-client
 
 # Setup the infrastructure for testing locally using Docker.
 setup_test_infra:
@@ -146,7 +146,7 @@ run_test_infra num_clients="1":
 
     # Start validator only first
     echo "Starting validator and deploying contracts..."
-    docker compose up -d --wait psyche-solana-test-validator
+    docker compose up -d --wait peregrine-solana-test-validator
 
     sleep 2  # Extra buffer for RPC to be fully ready
 
@@ -160,10 +160,10 @@ run_test_infra num_clients="1":
     echo "Starting clients..."
     if [ "${USE_GPU}" != "0" ] && command -v nvidia-smi &> /dev/null; then
         echo "GPU detected and USE_GPU not set to 0, enabling GPU support"
-        NUM_REPLICAS={{ num_clients }} docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d psyche-test-client
+        NUM_REPLICAS={{ num_clients }} docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d peregrine-test-client
     else
         echo "Running without GPU support"
-        NUM_REPLICAS={{ num_clients }} docker compose -f docker-compose.yml up -d psyche-test-client
+        NUM_REPLICAS={{ num_clients }} docker compose -f docker-compose.yml up -d peregrine-test-client
     fi
 
 run_test_infra_with_rpc_fallback_proxies num_clients="1":
@@ -174,7 +174,7 @@ run_test_infra_with_rpc_fallback_proxies num_clients="1":
 
     # Start validator only first
     echo "Starting validator and deploying contracts..."
-    docker compose -f ../docker-compose.yml up -d --wait psyche-solana-test-validator
+    docker compose -f ../docker-compose.yml up -d --wait peregrine-solana-test-validator
 
     sleep 2  # Extra buffer for RPC to be fully ready
 
@@ -188,10 +188,10 @@ run_test_infra_with_rpc_fallback_proxies num_clients="1":
     echo "Starting clients and proxies..."
     if [ "${USE_GPU}" != "0" ] && command -v nvidia-smi &> /dev/null; then
         echo "GPU detected and USE_GPU not set to 0, enabling GPU support"
-        NUM_REPLICAS={{ num_clients }} docker compose -f ../docker-compose.yml -f docker-compose.yml -f ../docker-compose.gpu.yml up -d psyche-test-client nginx nginx_2
+        NUM_REPLICAS={{ num_clients }} docker compose -f ../docker-compose.yml -f docker-compose.yml -f ../docker-compose.gpu.yml up -d peregrine-test-client nginx nginx_2
     else
         echo "Running without GPU support"
-        NUM_REPLICAS={{ num_clients }} docker compose -f ../docker-compose.yml -f docker-compose.yml up -d psyche-test-client nginx nginx_2
+        NUM_REPLICAS={{ num_clients }} docker compose -f ../docker-compose.yml -f docker-compose.yml up -d peregrine-test-client nginx nginx_2
     fi
 
 stop_test_infra:
@@ -199,20 +199,20 @@ stop_test_infra:
 
 # Run inference node with a local model (requires Python venv with vLLM)
 inference-node model="gpt2":
-    RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- \
+    RUST_LOG=info,peregrine_network=debug nix run .#peregrine-inference-node -- \
         --model-name {{ model }} \
         --discovery-mode n0 \
         --relay-kind n0
 
 # Run gateway node (HTTP API for inference requests)
 gateway-node:
-    RUST_LOG=info,psyche_network=debug nix run .#bin-psyche-inference-node-gateway-node -- \
+    RUST_LOG=info,peregrine_network=debug nix run .#bin-peregrine-inference-node-gateway-node -- \
         --discovery-mode n0 \
         --relay-kind n0
 
 run-docker-gateway-node *ARGS:
     just nix build_docker_gateway_node
-    docker run -d {{ ARGS }} psyche-gateway-node
+    docker run -d {{ ARGS }} peregrine-gateway-node
 
 # Run full inference stack (gateway + inference node in tmux)
 inference-stack model="gpt2":
@@ -224,17 +224,17 @@ inference-stack model="gpt2":
         exit 1
     fi
 
-    SESSION="psyche-inference"
+    SESSION="peregrine-inference"
     GATEWAY_URL="http://localhost:8000"
 
     tmux kill-session -t $SESSION 2>/dev/null || true
 
     echo "Building gateway and inference node..."
-    nix build .#bin-psyche-inference-node-gateway-node .#psyche-inference-node
+    nix build .#bin-peregrine-inference-node-gateway-node .#peregrine-inference-node
 
     echo "Starting gateway node..."
     tmux new-session -d -s $SESSION -n gateway
-    tmux send-keys -t $SESSION:gateway "RUST_LOG=info,psyche_network=debug nix run .#bin-psyche-inference-node-gateway-node -- --discovery-mode local" C-m
+    tmux send-keys -t $SESSION:gateway "RUST_LOG=info,peregrine_network=debug nix run .#bin-peregrine-inference-node-gateway-node -- --discovery-mode local" C-m
 
     echo "Waiting for gateway HTTP server to be ready..."
     for i in $(seq 1 30); do
@@ -252,7 +252,7 @@ inference-stack model="gpt2":
 
     echo "Starting inference node (bootstrapping from $GATEWAY_URL)..."
     tmux new-window -t $SESSION -n inference
-    tmux send-keys -t $SESSION:inference "RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- --model-name {{ model }} --discovery-mode local --bootstrap-url $GATEWAY_URL" C-m
+    tmux send-keys -t $SESSION:inference "RUST_LOG=info,peregrine_network=debug nix run .#peregrine-inference-node -- --model-name {{ model }} --discovery-mode local --bootstrap-url $GATEWAY_URL" C-m
 
     tmux new-window -t $SESSION -n test
     tmux send-keys -t $SESSION:test "echo 'Test inference with:'; echo 'curl -X POST http://127.0.0.1:8000/v1/chat/completions -H \"Content-Type: application/json\" -d '\"'\"'{\"messages\": [{\"role\": \"user\", \"content\": \"Hello, world!\"}], \"max_tokens\": 50}'\"'\"''" C-m
@@ -286,8 +286,8 @@ test-model-loading initial_model="gpt2":
         exit 1
     fi
 
-    SESSION="psyche-model-loading"
-    GATEWAY_PEER_FILE="/tmp/psyche-gateway-peer.json"
+    SESSION="peregrine-model-loading"
+    GATEWAY_PEER_FILE="/tmp/peregrine-gateway-peer.json"
 
     # Clean up old peer file
     rm -f "$GATEWAY_PEER_FILE"
@@ -296,13 +296,13 @@ test-model-loading initial_model="gpt2":
     tmux kill-session -t $SESSION 2>/dev/null || true
 
     echo "Building gateway and inference node..."
-    nix build .#bin-psyche-inference-node-gateway-node .#psyche-inference-node
+    nix build .#bin-peregrine-inference-node-gateway-node .#peregrine-inference-node
 
     echo "Starting gateway node (bootstrap node)..."
 
     # Create new session with gateway
     tmux new-session -d -s $SESSION -n gateway
-    tmux send-keys -t $SESSION:gateway "PSYCHE_GATEWAY_ENDPOINT_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,psyche_network=debug nix run .#bin-psyche-inference-node-gateway-node -- --discovery-mode local --relay-kind n0" C-m
+    tmux send-keys -t $SESSION:gateway "PEREGRINE_GATEWAY_ENDPOINT_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,peregrine_network=debug nix run .#bin-peregrine-inference-node-gateway-node -- --discovery-mode local --relay-kind n0" C-m
 
     # Wait for gateway to start
     echo "Waiting for gateway to initialize..."
@@ -325,12 +325,12 @@ test-model-loading initial_model="gpt2":
     # Start inference node 1 with initial model
     echo "Starting inference node 1 (with model: {{ initial_model }})..."
     tmux new-window -t $SESSION -n node1
-    tmux send-keys -t $SESSION:node1 "PSYCHE_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- --model-name {{ initial_model }} --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
+    tmux send-keys -t $SESSION:node1 "PEREGRINE_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,peregrine_network=debug nix run .#peregrine-inference-node -- --model-name {{ initial_model }} --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
 
     # Start inference node 2 without model (idle mode)
     echo "Starting inference node 2 (idle mode - no initial model)..."
     tmux new-window -t $SESSION -n node2
-    tmux send-keys -t $SESSION:node2 "PSYCHE_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,psyche_network=debug nix run .#psyche-inference-node -- --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
+    tmux send-keys -t $SESSION:node2 "PEREGRINE_GATEWAY_BOOTSTRAP_FILE=$GATEWAY_PEER_FILE RUST_LOG=info,peregrine_network=debug nix run .#peregrine-inference-node -- --discovery-mode local --relay-kind n0 --tensor-parallel-size 1 --gpu-memory-utilization 0.35" C-m
 
     sleep 5
     echo ""
@@ -371,7 +371,7 @@ test-model-loading initial_model="gpt2":
     tmux send-keys -t $SESSION:test "  • Switch windows: Ctrl-b then 0/1/2/3" C-m
     tmux send-keys -t $SESSION:test "    0=gateway, 1=node1, 2=node2, 3=test" C-m
     tmux send-keys -t $SESSION:test "  • Exit tmux: Ctrl-b then d" C-m
-    tmux send-keys -t $SESSION:test "  • Kill session: tmux kill-session -t psyche-model-loading" C-m
+    tmux send-keys -t $SESSION:test "  • Kill session: tmux kill-session -t peregrine-model-loading" C-m
     tmux send-keys -t $SESSION:test "═══════════════════════════════════════════════════════════════" C-m
     tmux send-keys -t $SESSION:test "EOF" C-m
 

@@ -4,12 +4,12 @@ use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_spl::associated_token;
 use anyhow::Result;
 use async_trait::async_trait;
-use psyche_core::cli::Args;
+use peregrine_core::cli::Args;
 use serde_json::json;
 use serde_json::to_string_pretty;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::utils::native_amount_to_ui_amount;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::utils::native_amount_to_ui_amount;
 
 #[derive(Debug, Clone)]
 pub struct CommandJsonDumpUser {
@@ -40,7 +40,7 @@ impl Command for CommandJsonDumpUser {
         let balance = backend.get_balance(&address).await?;
 
         let coordinator_instance_address =
-            psyche_solana_coordinator::find_coordinator_instance(&run_id);
+            peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance_address)
             .await?;
@@ -98,7 +98,7 @@ impl Command for CommandJsonDumpUser {
             .resolve_treasurer_index(&run_id, treasurer_index)
             .await?
         {
-            let treasurer_run_address = psyche_solana_treasurer::find_run(treasurer_index);
+            let treasurer_run_address = peregrine_solana_treasurer::find_run(treasurer_index);
             let treasurer_run_state = backend.get_treasurer_run(&treasurer_run_address).await?;
 
             let collateral_mint_decimals = backend
@@ -117,7 +117,7 @@ impl Command for CommandJsonDumpUser {
                 .unwrap_or(0);
 
             let treasurer_participant_address =
-                psyche_solana_treasurer::find_participant(&treasurer_run_address, &address);
+                peregrine_solana_treasurer::find_participant(&treasurer_run_address, &address);
             let treasurer_participant_state = backend
                 .get_treasurer_participant(&treasurer_participant_address)
                 .await

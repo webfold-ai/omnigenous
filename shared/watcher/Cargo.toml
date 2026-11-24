@@ -1,12 +1,12 @@
 [package]
-name = "psyche-watcher"
+name = "peregrine-watcher"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-core.workspace = true
-psyche-coordinator.workspace = true
-psyche-tui.workspace = true
+peregrine-core.workspace = true
+peregrine-coordinator.workspace = true
+peregrine-tui.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 bytemuck.workspace = true

@@ -1,4 +1,4 @@
-// SHA-256 for psyche-core. Native callers use apeiron's SHA-256;
+// SHA-256 for peregrine-core. Native callers use apeiron's SHA-256;
 // Solana callers keep the runtime syscall. No sibling checkout is required.
 #[cfg(target_os = "solana")]
 use anchor_lang::solana_program::hash::{hash, hashv};

@@ -7,8 +7,8 @@ use google_cloud_storage::http::objects::upload::UploadType;
 use google_cloud_storage::http::objects::{
     download::Range, get::GetObjectRequest, list::ListObjectsRequest,
 };
-use psyche_coordinator::model::{self, GcsRepo};
-use psyche_core::FixedString;
+use peregrine_coordinator::model::{self, GcsRepo};
+use peregrine_core::FixedString;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tokio::runtime::Runtime;
@@ -62,7 +62,7 @@ fn get_cache_base(bucket: &str) -> PathBuf {
                 .map(|h| PathBuf::from(h).join(".cache"))
                 .unwrap_or_else(|_| PathBuf::from(".cache"))
         })
-        .join("psyche")
+        .join("peregrine")
         .join("gcs")
         .join(bucket)
 }

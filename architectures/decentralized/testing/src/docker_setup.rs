@@ -7,7 +7,7 @@ use bollard::{
     models::DeviceRequest,
     secret::{ContainerSummary, HostConfig},
 };
-use psyche_core::IntegrationTestLogMarker;
+use peregrine_core::IntegrationTestLogMarker;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -35,8 +35,8 @@ fn has_gpu_support() -> bool {
         .unwrap_or(false)
 }
 
-pub const CLIENT_CONTAINER_PREFIX: &str = "test-psyche-test-client";
-pub const VALIDATOR_CONTAINER_PREFIX: &str = "test-psyche-solana-test-validator";
+pub const CLIENT_CONTAINER_PREFIX: &str = "test-peregrine-test-client";
+pub const VALIDATOR_CONTAINER_PREFIX: &str = "test-peregrine-solana-test-validator";
 pub const NGINX_PROXY_PREFIX: &str = "nginx-proxy";
 
 pub struct DockerTestCleanup;
@@ -83,7 +83,7 @@ pub async fn e2e_testing_setup_with_min(
 ) -> DockerTestCleanup {
     remove_old_client_containers(docker_client).await;
 
-    spawn_psyche_network_with_min(
+    spawn_peregrine_network_with_min(
         init_num_clients,
         min_clients,
         owner_keypair_path,
@@ -151,7 +151,7 @@ pub async fn spawn_new_client(
     let has_gpu = has_gpu_support();
 
     // Setting extra hosts and optionally nvidia request
-    let network_name = "test_psyche-test-network";
+    let network_name = "test_peregrine-test-network";
 
     // Build volume binds and extra env vars for keypair
     let (binds, extra_env) = if let Some(path) = keypair_path {
@@ -211,7 +211,7 @@ pub async fn spawn_new_client(
         platform: None,
     });
     let config = Config {
-        image: Some("psyche-solana-test-client"),
+        image: Some("peregrine-solana-test-client"),
         env: Some(env_vars.iter().map(|s| s.as_str()).collect()),
         host_config: Some(host_config),
         ..Default::default()
@@ -283,12 +283,12 @@ pub async fn spawn_new_client_with_monitoring(
 }
 
 // Updated spawn function
-pub fn spawn_psyche_network(init_num_clients: usize) -> Result<(), DockerWatcherError> {
-    spawn_psyche_network_with_min(init_num_clients, init_num_clients, None, None)
+pub fn spawn_peregrine_network(init_num_clients: usize) -> Result<(), DockerWatcherError> {
+    spawn_peregrine_network_with_min(init_num_clients, init_num_clients, None, None)
 }
 
-/// Spawn the psyche network with explicit min_clients and optional owner keypair.
-pub fn spawn_psyche_network_with_min(
+/// Spawn the peregrine network with explicit min_clients and optional owner keypair.
+pub fn spawn_peregrine_network_with_min(
     init_num_clients: usize,
     min_clients: usize,
     owner_keypair_path: Option<&Path>,

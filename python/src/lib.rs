@@ -1,1 +1,1 @@
-pub use psyche_python_extension_impl::*;
+pub use peregrine_python_extension_impl::*;

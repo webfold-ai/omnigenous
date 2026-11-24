@@ -13,7 +13,7 @@
 //! 3. the **Gram path** works on it (`fold_ridge`): a ridge head folded from the checkpoint's own
 //!    token stream, which is the same `XᵀX`/`XᵀY`/`chol_solve` the decider uses.
 
-use peregrine_ng::serve::{Engine, Precision};
+use peregrine::serve::{Engine, Precision};
 
 fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -48,7 +48,7 @@ fn main() {
         rss_mb()
     );
 
-    let tok = peregrine_ng::serve::gguf::tokenizer_for(&path);
+    let tok = peregrine::serve::gguf::tokenizer_for(&path);
     let ids = tok.encode("which banking intent is: my card was swallowed by the ATM");
     println!("tokenizer: {} tokens for a 10-word request; first ids {:?}", ids.len(), &ids[..ids.len().min(8)]);
 

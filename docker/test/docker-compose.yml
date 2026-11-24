@@ -1,8 +1,8 @@
 services:
-  psyche-test-client:
-    image: psyche-solana-test-client:latest
+  peregrine-test-client:
+    image: peregrine-solana-test-client:latest
     depends_on:
-      psyche-solana-test-validator:
+      peregrine-solana-test-validator:
         condition: service_healthy
     deploy:
       replicas: ${NUM_REPLICAS:-1}
@@ -13,10 +13,10 @@ services:
     environment:
       - HF_TOKEN=${HF_TOKEN:-}
     networks:
-      - psyche-test-network
+      - peregrine-test-network
 
-  psyche-solana-test-validator:
-    image: psyche-solana-test-validator:latest
+  peregrine-solana-test-validator:
+    image: peregrine-solana-test-validator:latest
     ports:
       - '8899:8899'
       - '8900:8900'
@@ -24,15 +24,15 @@ services:
       test:
         [
           'CMD-SHELL',
-          'AUTHORIZER_ID=$(solana address -k /local/solana-authorizer/target/deploy/psyche_solana_authorizer-keypair.json) && COORDINATOR_ID=$(solana address -k /local/solana-coordinator/target/deploy/psyche_solana_coordinator-keypair.json) && solana account $$AUTHORIZER_ID --url http://localhost:8899 | grep -q "Executable: true" && solana account $$COORDINATOR_ID --url http://localhost:8899 | grep -q "Executable: true" || exit 1',
+          'AUTHORIZER_ID=$(solana address -k /local/solana-authorizer/target/deploy/peregrine_solana_authorizer-keypair.json) && COORDINATOR_ID=$(solana address -k /local/solana-coordinator/target/deploy/peregrine_solana_coordinator-keypair.json) && solana account $$AUTHORIZER_ID --url http://localhost:8899 | grep -q "Executable: true" && solana account $$COORDINATOR_ID --url http://localhost:8899 | grep -q "Executable: true" || exit 1',
         ]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 10s
     networks:
-      - psyche-test-network
+      - peregrine-test-network
 
 networks:
-  psyche-test-network:
+  peregrine-test-network:
     driver: bridge

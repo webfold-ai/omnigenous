@@ -1,5 +1,5 @@
 [package]
-name = "peregrine-ng"
+name = "peregrine"
 version = "0.1.0"
 edition = "2021"
 publish = false

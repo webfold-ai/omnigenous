@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyModifiers};
-use psyche_tui::{CustomWidget, LoggerWidget, init_terminal};
+use peregrine_tui::{CustomWidget, LoggerWidget, init_terminal};
 use ratatui::{
     layout::{Constraint, Direction, Layout},
     style::{Color, Style, Stylize},
@@ -19,14 +19,14 @@ use crate::widgets::{
 
 /// Everything the draw closure needs, borrowed immutably from `App`.
 struct RenderCtx<'a> {
-    snapshot: &'a psyche_event_sourcing::projection::ClusterSnapshot,
+    snapshot: &'a peregrine_event_sourcing::projection::ClusterSnapshot,
     cursor: usize,
     selected_node_idx: Option<usize>,
     selected_node_id: Option<String>,
     node_scroll: usize,
     file_stats: &'a indexmap::IndexMap<String, crate::app::NodeFileStats>,
     detail_panel: DetailPanel,
-    timeline: &'a psyche_event_sourcing::timeline::ClusterTimeline,
+    timeline: &'a peregrine_event_sourcing::timeline::ClusterTimeline,
     all_node_ids: &'a [String],
     waterfall_zoom: usize,
     waterfall_x_scroll: usize,

@@ -3,7 +3,7 @@ use anchor_spl::token::Token;
 use anchor_spl::token::TokenAccount;
 use anchor_spl::token::Transfer;
 use anchor_spl::token::transfer;
-use psyche_solana_coordinator::CoordinatorAccount;
+use peregrine_solana_coordinator::CoordinatorAccount;
 
 use crate::ProgramError;
 use crate::state::Participant;

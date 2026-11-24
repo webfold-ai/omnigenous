@@ -3,7 +3,7 @@ use crate::{
     traits::{Document, LogLikelihoodTask},
 };
 use anyhow::Result;
-use psyche_data_provider::{Dataset, ListAccessor, Row, RowAccessor, Split};
+use peregrine_data_provider::{Dataset, ListAccessor, Row, RowAccessor, Split};
 use std::{collections::HashMap, fmt::Display};
 
 /// MMLU with Counterfactual Prompting format.

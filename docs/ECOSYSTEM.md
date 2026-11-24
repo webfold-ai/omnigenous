@@ -30,7 +30,7 @@ numbers (graph size, hypothesis counts, wet-lab outcomes, 48.9 percent wrong fas
 | Promotion gates and invariants | `ptyktos-evals` (PASS/DRIFT/FAIL thresholds, mostly config), harness matched-quality rule, Lean files | thresholds exist as config; proofs below | a claim ledger that enforces the policy |
 
 Proofs available as of this writing (all core Lean, each builds clean): `FoldExact.lean` (modelfold#5: exact count merge, unlearn
-and shard-boundary law), `IndexerCutoff.lean` and `KvIdentity.lean` (peregrine-ng#2: KV routing identity, ordered delivery with gap
+and shard-boundary law), `IndexerCutoff.lean` and `KvIdentity.lean` (peregrine#2: KV routing identity, ordered delivery with gap
 recovery), `Quorum.lean` (webtrainer#1: quorum formation, generation monotonicity, heal-source choice). None proves anything about
 model quality.
 

@@ -5,14 +5,14 @@
 //! HTTP server uses, and driven through the same generation kernel. Nothing here is a stub — and
 //! each positive case carries the mutation that turns it red.
 
-use psyche_inference::node::InferenceNode;
-use psyche_inference::protocol::{ChatMessage, InferenceRequest};
-use peregrine_ng::countlm::CountLM;
+use peregrine_inference::node::InferenceNode;
+use peregrine_inference::protocol::{ChatMessage, InferenceRequest};
+use peregrine::countlm::CountLM;
 
 /// Train a small count model over `corpus` and write it as a real `countlm.seed` artifact.
 fn count_model_dir(tag: &str, corpus: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "psyche-native-{tag}-{}-{}",
+        "peregrine-native-{tag}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

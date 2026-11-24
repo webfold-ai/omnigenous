@@ -1,10 +1,10 @@
 [package]
-name = "psyche-metrics"
+name = "peregrine-metrics"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-core = { workspace = true, features = ["rand"] }
+peregrine-core = { workspace = true, features = ["rand"] }
 anyhow.workspace = true
 opentelemetry = "0.28.0"
 sysinfo = "0.32.0"

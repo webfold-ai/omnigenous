@@ -1,9 +1,9 @@
 use anyhow::Result;
 use bytemuck::Zeroable;
-use psyche_coordinator::Coordinator;
-use psyche_core::BatchId;
-use psyche_network::{ClientNotification, PublicKey, TcpServer};
-use psyche_watcher::Backend;
+use peregrine_coordinator::Coordinator;
+use peregrine_core::BatchId;
+use peregrine_network::{ClientNotification, PublicKey, TcpServer};
+use peregrine_watcher::Backend;
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, warn};
 

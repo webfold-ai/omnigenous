@@ -1,21 +1,21 @@
 use anyhow::{Error, Result};
 use bytemuck::Zeroable;
 use hf_hub::Repo;
-use psyche_centralized_shared::{ClientToServerMessage, ServerToClientMessage};
-use psyche_client::HubUploadInfo;
-use psyche_client::UploadInfo;
-use psyche_client::{
+use peregrine_centralized_shared::{ClientToServerMessage, ServerToClientMessage};
+use peregrine_client::HubUploadInfo;
+use peregrine_client::UploadInfo;
+use peregrine_client::{
     Client, ClientTUI, ClientTUIState, NC, RunInitConfig, TrainArgs, read_identity_secret_key,
 };
-use psyche_coordinator::{Coordinator, HealthChecks, model};
-use psyche_core::NodeIdentity;
-use psyche_event_sourcing::event;
-use psyche_event_sourcing::events::RpcCallType;
-use psyche_metrics::ClientMetrics;
-use psyche_network::{EndpointId, NetworkTUIState, NetworkTui, SecretKey, TcpClient, allowlist};
-use psyche_tui::logging::LoggerWidget;
-use psyche_tui::{CustomWidget, TabbedWidget};
-use psyche_watcher::{Backend as WatcherBackend, CoordinatorTui, OpportunisticData};
+use peregrine_coordinator::{Coordinator, HealthChecks, model};
+use peregrine_core::NodeIdentity;
+use peregrine_event_sourcing::event;
+use peregrine_event_sourcing::events::RpcCallType;
+use peregrine_metrics::ClientMetrics;
+use peregrine_network::{EndpointId, NetworkTUIState, NetworkTui, SecretKey, TcpClient, allowlist};
+use peregrine_tui::logging::LoggerWidget;
+use peregrine_tui::{CustomWidget, TabbedWidget};
+use peregrine_watcher::{Backend as WatcherBackend, CoordinatorTui, OpportunisticData};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::Sender;

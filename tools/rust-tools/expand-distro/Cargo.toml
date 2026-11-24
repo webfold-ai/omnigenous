@@ -4,13 +4,13 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-client.workspace = true
-psyche-modeling.workspace = true
-psyche-network.workspace = true
+peregrine-client.workspace = true
+peregrine-modeling.workspace = true
+peregrine-network.workspace = true
 anyhow.workspace = true
 postcard.workspace = true
 tch.workspace = true
-psyche-python-extension-impl = { workspace = true, optional = true }
+peregrine-python-extension-impl = { workspace = true, optional = true }
 
 [features]
-python = ["psyche-python-extension-impl"]
+python = ["peregrine-python-extension-impl"]

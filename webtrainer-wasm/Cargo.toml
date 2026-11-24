@@ -7,7 +7,7 @@ description = "The webtrainer-core closed-form training pipeline, running in the
 categories = ["algorithms", "wasm", "web-programming"]
 
 # Standalone workspace root: the webtrainer workspace at `main` does not build (three
-# manifests inherit `psyche-client` from `workspace.dependencies`, and no such package
+# manifests inherit `peregrine-client` from `workspace.dependencies`, and no such package
 # exists in the repo), so this crate carries its own root and is built with
 # `cargo build --manifest-path webtrainer-wasm/Cargo.toml`.
 [workspace]

@@ -4,9 +4,9 @@ use crate::{
     PIQA,
 };
 use indicatif::{ProgressBar, ProgressStyle};
-use psyche_core::RunningAverage;
+use peregrine_core::RunningAverage;
 #[cfg(feature = "legacy-hf")]
-use psyche_modeling::{CausalLM, LogitsProcessor, Sampling};
+use peregrine_modeling::{CausalLM, LogitsProcessor, Sampling};
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_chacha::ChaCha8Rng;
 use regex::Regex;

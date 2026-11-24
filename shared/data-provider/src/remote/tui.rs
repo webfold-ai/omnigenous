@@ -1,10 +1,10 @@
-use psyche_tui::ratatui::{
+use peregrine_tui::ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
     text::{Line, Text},
     widgets::{Block, Gauge, Paragraph, Widget},
 };
-use psyche_watcher::Backend;
+use peregrine_watcher::Backend;
 
 use crate::{TokenizedDataProvider, traits::LengthKnownDataProvider};
 
@@ -13,7 +13,7 @@ use super::DataProviderTcpServer;
 #[derive(Default, Debug)]
 pub struct DataServerTui;
 
-impl psyche_tui::CustomWidget for DataServerTui {
+impl peregrine_tui::CustomWidget for DataServerTui {
     type Data = DataServerTuiState;
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, state: &Self::Data) {

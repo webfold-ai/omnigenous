@@ -1,10 +1,10 @@
-//! psyche-network — P2P transport layer.
+//! peregrine-network — P2P transport layer.
 //!
 //! Default (no features): re-exports `transport` types — the native TCP+TLS transport
 //! with Ed25519 identity, gossip, and bastion. Zero iroh, zero tch.
 //!
 //! `legacy-iroh` feature: the full iroh-based implementation (backwards compatible). This is
-//! the original Psyche network stack built on iroh QUIC + iroh-gossip + iroh-blobs.
+//! the original Peregrine network stack built on iroh QUIC + iroh-gossip + iroh-blobs.
 
 #![cfg_attr(not(feature = "legacy-iroh"), allow(unused_imports))]
 

@@ -288,8 +288,8 @@ impl FileWriterState {
 mod tests {
     use super::*;
     use crate::{event, events::*};
-    use psyche_coordinator::RunState;
-    use psyche_core::{BatchId, ClosedInterval};
+    use peregrine_coordinator::RunState;
+    use peregrine_core::{BatchId, ClosedInterval};
     use serial_test::serial;
     use std::fs;
     use std::sync::LazyLock;
@@ -304,7 +304,7 @@ mod tests {
             run_id: "test-run-123".into(),
             node_id: "node-1".into(),
             config: "abc123".into(),
-            psyche_version: "0.1.0".into(),
+            peregrine_version: "0.1.0".into(),
         }
     }
 

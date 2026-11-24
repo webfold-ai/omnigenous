@@ -26,11 +26,11 @@ jobs:
       - name: Wait for Garnix Image Build
         uses: ./.github/actions/wait-for-garnix
         with:
-          package: 'docker-psyche-gateway-node [x86_64-linux]'
+          package: 'docker-peregrine-gateway-node [x86_64-linux]'
 
       - name: Download image from Garnix cache
         run: |
-          nix build .#docker-psyche-gateway-node --no-link --print-out-paths > image-path.txt
+          nix build .#docker-peregrine-gateway-node --no-link --print-out-paths > image-path.txt
 
       - name: Push image to Docker Hub
         run: scripts/push-client-image.sh

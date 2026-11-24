@@ -1,6 +1,6 @@
-{ psycheLib, ... }:
+{ peregrineLib, ... }:
 
-psycheLib.buildRustPackage {
+peregrineLib.buildRustPackage {
   needsPython = true;
   needsGpu = true;
   cratePath = ./.;

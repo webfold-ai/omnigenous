@@ -1,18 +1,18 @@
 [package]
-name = "psyche-eval"
+name = "peregrine-eval"
 version.workspace = true
 edition = "2021"
 
 [features]
 default = []
-legacy-hf = ["dep:tch", "dep:torch-sys", "dep:tokenizers", "psyche-modeling/tch-models"]
+legacy-hf = ["dep:tch", "dep:torch-sys", "dep:tokenizers", "peregrine-modeling/tch-models"]
 parallelism = ["legacy-hf", "tch/nccl", "torch-sys/nccl"]
-python = ["legacy-hf", "pyo3", "pyo3-tch", "psyche-modeling/python"]
+python = ["legacy-hf", "pyo3", "pyo3-tch", "peregrine-modeling/python"]
 
 [dependencies]
-psyche-core.workspace = true
-psyche-data-provider.workspace = true
-psyche-modeling.workspace = true
+peregrine-core.workspace = true
+peregrine-data-provider.workspace = true
+peregrine-modeling.workspace = true
 anyhow.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true

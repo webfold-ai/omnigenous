@@ -2,12 +2,12 @@ use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
-use psyche_core::cli::Args;
-use psyche_coordinator::model::HubRepo;
-use psyche_core::FixedString;
+use peregrine_core::cli::Args;
+use peregrine_coordinator::model::HubRepo;
+use peregrine_core::FixedString;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::instructions;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::instructions;
 
 #[derive(Debug, Clone)]
 pub struct CommandCheckpoint {
@@ -43,7 +43,7 @@ impl Command for CommandCheckpoint {
                 .map(|x| FixedString::from_str_truncated(&x)),
         };
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;
@@ -53,7 +53,7 @@ impl Command for CommandCheckpoint {
             &coordinator_instance,
             &coordinator_account,
             &user,
-            psyche_coordinator::model::Checkpoint::Hub(repo),
+            peregrine_coordinator::model::Checkpoint::Hub(repo),
         );
         let signature = backend
             .send_and_retry("Checkpoint", &[instruction], &[])

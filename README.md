@@ -2,7 +2,7 @@
 
 > Distributed training of transformer models — with the fold-native path, the cost accounting and the Rust serving node.
 
-`webtrainer` is a hard fork of [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet), independent
+`webtrainer` is a hard fork of [PeregrineFoundation/nousnet](https://github.com/PeregrineFoundation/nousnet), independent
 of the upstream fork relationship: the upstream project is the distributed-training design, and this repository is
 where the Webfold AI work on top of it lives.
 
@@ -53,7 +53,7 @@ explained in [`docs/ECOSYSTEM.md`](./docs/ECOSYSTEM.md); the substrates in
 
 - It is not a hosted training service. The cost and energy numbers are what a run costs *on your own
   hardware*; nothing here rents capacity for you.
-- It is not the general inference product. That engine is `webfold-ai/peregrine-ng`, and the gateway in front
+- It is not the general inference product. That engine is `webfold-ai/peregrine`, and the gateway in front
   of it is `webfold-ai/ai-gateway`; integration with this repository's training primitives is not established here.
 - It does not replace the upstream design. The distributed-training architecture is nousnet's; this fork changes
   the training path, the accounting and the serving side.
@@ -79,7 +79,7 @@ This repository is one part of the Webfold AI stack. The parts you need are **no
 | **the store** — the substrate; new storage code belongs here | [`webfold-ai/iotadb`](https://github.com/webfold-ai/iotadb) |
 | **the training** — this repository | [`webfold-ai/webtrainer`](https://github.com/webfold-ai/webtrainer) |
 | **the models** — the model crates and the checkpoint format | [`webfold-ai/modelfold`](https://github.com/webfold-ai/modelfold), [`webfold-ai/seed-format`](https://github.com/webfold-ai/seed-format) |
-| **the serving** — the engine, the gateway and the admission guard | [`webfold-ai/peregrine-ng`](https://github.com/webfold-ai/peregrine-ng), [`webfold-ai/ai-gateway`](https://github.com/webfold-ai/ai-gateway), [`webfold-ai/guardfold`](https://github.com/webfold-ai/guardfold) |
+| **the serving** — the engine, the gateway and the admission guard | [`webfold-ai/peregrine`](https://github.com/webfold-ai/peregrine), [`webfold-ai/ai-gateway`](https://github.com/webfold-ai/ai-gateway), [`webfold-ai/guardfold`](https://github.com/webfold-ai/guardfold) |
 | **the statistics** — the monoid, the Gram, the significance tests | [`webfold-ai/statfold`](https://github.com/webfold-ai/statfold) |
 | **the product** — the extraction engine | [`webfold-ai/webfold`](https://github.com/webfold-ai/webfold) |
 | **the HTTP substrate** — the small crates the API is composed of | [`Ptyktos/servelet`](https://github.com/Ptyktos/servelet) |
@@ -96,7 +96,7 @@ cargo build --release
 
 ## Attribution
 
-A hard fork of [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet) (Apache-2.0); the upstream
+A hard fork of [PeregrineFoundation/nousnet](https://github.com/PeregrineFoundation/nousnet) (Apache-2.0); the upstream
 license is retained in `LICENSE`; adapted cost-stack crates carry their own `NOTICE` files. The fold-native primitives, the cost and energy accounting and
 the Rust serving node are Webfold AI work.
 

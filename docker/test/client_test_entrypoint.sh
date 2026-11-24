@@ -11,7 +11,7 @@ echo "USING SIDECAR PORT: ${SIDECAR_PORT}"
 # Build the command based on environment variable
 if [ "${PYTHON_ENABLED}" = "true" ]; then
     echo "Starting client with Python features enabled"
-    psyche-solana-client train \
+    peregrine-solana-client train \
         --wallet-private-key-path "/root/.config/solana/id.json" \
         --rpc "${RPC}" \
         --ws-rpc "${WS_RPC}" \
@@ -21,7 +21,7 @@ if [ "${PYTHON_ENABLED}" = "true" ]; then
         --logs "json"
 else
     echo "Starting client without Python features"
-    psyche-solana-client train \
+    peregrine-solana-client train \
         --wallet-private-key-path "/root/.config/solana/id.json" \
         --rpc "${RPC}" \
         --ws-rpc "${WS_RPC}" \

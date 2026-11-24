@@ -1,11 +1,11 @@
 use anyhow::Result;
 use indicatif::{ProgressBar, ProgressStyle};
-use psyche_core::RunningAverage;
-use psyche_data_provider::{download_model_from_gcs_sync, download_model_repo_sync};
-use psyche_eval::{
+use peregrine_core::RunningAverage;
+use peregrine_data_provider::{download_model_from_gcs_sync, download_model_repo_sync};
+use peregrine_eval::{
     ALL_TASK_NAMES, EvalTaskOptions, Task, progress_bar_template_with_task, tasktype_from_name,
 };
-use psyche_modeling::{CausalLM, auto_model_for_causal_lm_from_pretrained, auto_tokenizer};
+use peregrine_modeling::{CausalLM, auto_model_for_causal_lm_from_pretrained, auto_tokenizer};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,7 +49,7 @@ struct Args {
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt().with_max_level(Level::INFO).init();
-    let raw = psyche_core::cli::Args::parse(std::env::args().skip(1));
+    let raw = peregrine_core::cli::Args::parse(std::env::args().skip(1));
 
     let args = Args {
         model: raw
@@ -244,14 +244,14 @@ fn run_data_parallel(
             let mut model: Box<dyn CausalLM> = if python {
                 #[cfg(feature = "python")]
                 {
-                    psyche_python_extension_impl::init_embedded_python()?;
+                    peregrine_python_extension_impl::init_embedded_python()?;
 
-                    Box::new(psyche_modeling::PythonDistributedCausalLM::new(
+                    Box::new(peregrine_modeling::PythonDistributedCausalLM::new(
                         python_arch,
-                        psyche_modeling::PretrainedSource::RepoFiles(repo),
+                        peregrine_modeling::PretrainedSource::RepoFiles(repo),
                         device,
-                        psyche_modeling::AttentionImplementation::default(),
-                        psyche_modeling::ParallelismConfig {
+                        peregrine_modeling::AttentionImplementation::default(),
+                        peregrine_modeling::ParallelismConfig {
                             dp: data_parallelism,
                             tp: 1,
                         },

@@ -1,13 +1,13 @@
 //! P2P lifecycle adapter over the same native runtime used by Peregrine HTTP.
 //!
 //! No Python interpreter, HTTP loopback client, model copy, or second sampler lives here.
-//! Loading and generation belong to `peregrine_ng::serve`.
+//! Loading and generation belong to `peregrine::serve`.
 
 use crate::protocol::{InferenceRequest, InferenceResponse};
 use anyhow::{Context, Result, bail};
-use peregrine_ng::serve::countlm_serve::{MAX_NEW_BYTES, SampleParams, generate_bytes};
-use peregrine_ng::serve::server::{ChatDialect, render_chat_prompt};
-use peregrine_ng::serve::{Backend, GenParams, Precision, Tokenizer};
+use peregrine::serve::countlm_serve::{MAX_NEW_BYTES, SampleParams, generate_bytes};
+use peregrine::serve::server::{ChatDialect, render_chat_prompt};
+use peregrine::serve::{Backend, GenParams, Precision, Tokenizer};
 use std::path::Path;
 
 pub struct InferenceNode {
@@ -51,7 +51,7 @@ impl InferenceNode {
         if !path.is_dir() {
             bail!("native inference requires a local model directory: {}", path.display());
         }
-        let is_count = peregrine_ng::serve::CountLmModel::is_dir(&self.model_name);
+        let is_count = peregrine::serve::CountLmModel::is_dir(&self.model_name);
         let tokenizer_path = path.join("tokenizer.json");
         if !is_count && (!tokenizer_path.is_file() || !path.join("config.json").is_file()) {
             bail!("native checkpoint needs config.json and tokenizer.json: {}", path.display());

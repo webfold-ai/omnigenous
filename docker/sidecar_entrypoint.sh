@@ -4,24 +4,24 @@ set -o errexit
 set -euo pipefail
 
 # Sanity checks
-if [[ "${PSYCHE_MAIN_HOST:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_MAIN_HOST env variable was not set."
+if [[ "${PEREGRINE_MAIN_HOST:-}" == "" ]]; then
+    echo -e "\n[!] The PEREGRINE_MAIN_HOST env variable was not set."
     exit 1
 fi
 
-if [[ "${PSYCHE_WORLD_SIZE:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_WORLD_SIZE env variable was not set."
+if [[ "${PEREGRINE_WORLD_SIZE:-}" == "" ]]; then
+    echo -e "\n[!] The PEREGRINE_WORLD_SIZE env variable was not set."
     exit 1
 fi
 
-if [[ "${PSYCHE_START_RANK:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_START_RANK env variable was not set."
+if [[ "${PEREGRINE_START_RANK:-}" == "" ]]; then
+    echo -e "\n[!] The PEREGRINE_START_RANK env variable was not set."
     exit 1
 fi
 
-if [[ "${PSYCHE_START_DEVICE:-}" == "" ]]; then
-    echo -e "\n[!] The PSYCHE_START_DEVICE env variable was not set, defaulting to device 0"
-    PSYCHE_START_DEVICE=0
+if [[ "${PEREGRINE_START_DEVICE:-}" == "" ]]; then
+    echo -e "\n[!] The PEREGRINE_START_DEVICE env variable was not set, defaulting to device 0"
+    PEREGRINE_START_DEVICE=0
 fi
 
 if [[ "${HF_MODEL_REPO:-}" == "" ]]; then
@@ -29,14 +29,14 @@ if [[ "${HF_MODEL_REPO:-}" == "" ]]; then
     exit 1
 fi
 
-IMPL=${PSYCHE_IMPL:-python}
+IMPL=${PEREGRINE_IMPL:-python}
 
 echo "
-Multi-Node Psyche Sidecar
+Multi-Node Peregrine Sidecar
 =========================
-Main Host:      $PSYCHE_MAIN_HOST
-World Size:     $PSYCHE_WORLD_SIZE
-Starting rank:  $PSYCHE_START_RANK
+Main Host:      $PEREGRINE_MAIN_HOST
+World Size:     $PEREGRINE_WORLD_SIZE
+Starting rank:  $PEREGRINE_START_RANK
 Implementation: $IMPL
 "
 
@@ -68,11 +68,11 @@ while true; do
 
     start_time=$SECONDS
 
-    /bin/psyche-sidecar $IMPL \
-        --main-host ${PSYCHE_MAIN_HOST} \
-        --world-size ${PSYCHE_WORLD_SIZE} \
-        --start-device ${PSYCHE_START_DEVICE} \
-        --start-rank ${PSYCHE_START_RANK} &
+    /bin/peregrine-sidecar $IMPL \
+        --main-host ${PEREGRINE_MAIN_HOST} \
+        --world-size ${PEREGRINE_WORLD_SIZE} \
+        --start-device ${PEREGRINE_START_DEVICE} \
+        --start-rank ${PEREGRINE_START_RANK} &
 
     PID=$!
     wait "$PID" || true

@@ -1,11 +1,11 @@
 use iroh::RelayMode;
 use iroh_gossip::proto::TopicId;
 
-const GOSSIP_TOPIC: &str = "psyche gossip";
+const GOSSIP_TOPIC: &str = "peregrine gossip";
 
 pub fn gossip_topic(run_id: &str) -> TopicId {
-    // SHA-256 via psyche-core (→ hashtrinity-crypto); sha256v(a,b) == the old update()×2 form.
-    TopicId::from_bytes(psyche_core::sha256v(&[GOSSIP_TOPIC.as_bytes(), run_id.as_bytes()]))
+    // SHA-256 via peregrine-core (→ hashtrinity-crypto); sha256v(a,b) == the old update()×2 form.
+    TopicId::from_bytes(peregrine_core::sha256v(&[GOSSIP_TOPIC.as_bytes(), run_id.as_bytes()]))
 }
 
 pub fn fmt_relay_mode(relay_mode: &RelayMode) -> String {

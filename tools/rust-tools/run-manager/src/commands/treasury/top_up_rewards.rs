@@ -3,11 +3,11 @@ use crate::commands::Command;
 use anchor_spl::{associated_token, token};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use psyche_core::cli::Args;
+use peregrine_core::cli::Args;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::utils::native_amount_to_ui_amount;
-use psyche_solana_rpc::utils::ui_amount_to_native_amount;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::utils::native_amount_to_ui_amount;
+use peregrine_solana_rpc::utils::ui_amount_to_native_amount;
 
 #[derive(Debug, Clone)]
 pub struct CommandTreasurerTopUpRewards {
@@ -41,7 +41,7 @@ impl Command for CommandTreasurerTopUpRewards {
             .context("Failed to resolve treasurer")?;
         println!("Found treasurer at index: 0x{treasurer_index:08x?}");
 
-        let treasurer_run_address = psyche_solana_treasurer::find_run(treasurer_index);
+        let treasurer_run_address = peregrine_solana_treasurer::find_run(treasurer_index);
         let treasurer_run_state = backend.get_treasurer_run(&treasurer_run_address).await?;
         println!(
             "Treasurer collateral mint: {}",

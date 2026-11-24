@@ -1,6 +1,6 @@
 use anyhow::{Error, Result, anyhow};
-use psyche_data_provider::download_model_repo_sync;
-use psyche_modeling::{
+use peregrine_data_provider::download_model_repo_sync;
+use peregrine_modeling::{
     AttentionImplementation, CausalLM, CommunicatorId, Devices, LogitsProcessor, Sampling,
     TokenOutputStream, auto_model_for_causal_lm_from_pretrained, auto_tokenizer,
 };
@@ -143,15 +143,15 @@ fn inference(
         {
             let tp = args.tensor_parallelism.unwrap_or(1);
 
-            psyche_python_extension_impl::init_embedded_python()?;
+            peregrine_python_extension_impl::init_embedded_python()?;
 
             let attn_implementation = args
                 .attn_implementation
                 .map(|x| x.into())
                 .unwrap_or_default();
-            let source = psyche_modeling::PretrainedSource::RepoFiles(repo_files);
+            let source = peregrine_modeling::PretrainedSource::RepoFiles(repo_files);
             if tp == 1 {
-                Box::new(psyche_modeling::PythonCausalLM::new(
+                Box::new(peregrine_modeling::PythonCausalLM::new(
                     &args.python_arch,
                     &source,
                     device,
@@ -161,12 +161,12 @@ fn inference(
                 )?) as Box<dyn CausalLM>
             } else {
                 tracing::info!("Faking TP with FSDP");
-                Box::new(psyche_modeling::PythonDistributedCausalLM::new(
+                Box::new(peregrine_modeling::PythonDistributedCausalLM::new(
                     args.python_arch,
                     source,
                     device,
                     attn_implementation,
-                    psyche_modeling::ParallelismConfig { dp: tp, tp: 1 },
+                    peregrine_modeling::ParallelismConfig { dp: tp, tp: 1 },
                     None,
                     None,
                     Some(args.device.size() as i64),
@@ -249,10 +249,10 @@ fn inference(
 }
 
 fn main() -> Result<()> {
-    psyche_modeling::set_suggested_env_vars();
+    peregrine_modeling::set_suggested_env_vars();
 
     let _no_grad = tch::no_grad_guard();
-    let raw = psyche_core::cli::Args::parse(std::env::args().skip(1));
+    let raw = peregrine_core::cli::Args::parse(std::env::args().skip(1));
 
     let args = RunArgs {
         model: raw

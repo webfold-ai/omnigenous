@@ -19,7 +19,7 @@ Every copied source file keeps its SPDX header.
    tests, benches and docs renamed to match (`dynamo_tokens` to `pgn_tokens`, and so on). No logic changed.
 2. Each crate's `Cargo.toml` rewritten to stand alone: workspace-inherited fields replaced by their values, workspace
    dependencies replaced by the versions upstream's root manifest pins, and an empty `[workspace]` table added so each
-   builds and tests without peregrine-ng's private git dependencies. Dependency set otherwise identical.
+   builds and tests without peregrine's private git dependencies. Dependency set otherwise identical.
 3. Added, not from upstream: `pgn-tokens/proof/KvIdentity.lean` (Lean proofs about the hash chain and the router's
    overlap score), `pgn-tokens/proof/IndexerCutoff.lean` (ordered delivery, gap recovery and prefix-closed removal; a model of
    upstream's indexer read from source, not linked to the Rust code), and `pgn-tokens/tests/kv_identity_laws.rs` (differential tests

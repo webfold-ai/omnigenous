@@ -1,6 +1,6 @@
-# Psyche Solana Treasurer
+# Peregrine Solana Treasurer
 
-This smart contract provides an Incentive layer on top of the Psyche's coordinator program.
+This smart contract provides an Incentive layer on top of the Peregrine's coordinator program.
 
 ## How it works
 
@@ -25,6 +25,6 @@ The incentive reward rate can be configured in the `Coordinator.CoordinatorAccou
 To achieve this the smart contract provides the following capabilities:
 
 - `run_create`, Create a normal `Run` owned by the `Treasurer`
-- `run_update`, Configure the underlying `Run`'s Psyche coordinator
+- `run_update`, Configure the underlying `Run`'s Peregrine coordinator
 - `participant_create`, Must be called before a user can claim reward tokens
 - `participant_claim`, Once a user earned points on the `Run`'s coordinator, the user can withdraw the reward tokens proportional share of the `Run`'s treasury

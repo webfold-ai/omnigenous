@@ -6,7 +6,7 @@ use crate::{
 #[cfg(feature = "legacy-iroh")]
 use crate::DataProviderTcpClient;
 
-use psyche_core::BatchId;
+use peregrine_core::BatchId;
 
 pub enum DataProvider {
     Http(HttpDataProvider),

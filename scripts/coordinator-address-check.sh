@@ -20,7 +20,7 @@ fi
 
 echo -e "\nCoordinator address: ${coordinator_address}\n"
 echo -e "Authorizer address: ${authorizer_address}\n"
-echo -e "These are the addresses that will be used in the Psyche client binary"
+echo -e "These are the addresses that will be used in the Peregrine client binary"
 read -p "Continue? [y/N] " answer
 
 if [[ "$answer" =~ ^[Yy]$ || -z "$answer" ]]; then

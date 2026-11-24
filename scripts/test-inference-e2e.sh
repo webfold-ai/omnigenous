@@ -27,10 +27,10 @@ trap cleanup EXIT
 
 # Start inference node
 echo "Starting inference node..."
-RUST_LOG=info nix run .#psyche-inference-node -- \
+RUST_LOG=info nix run .#peregrine-inference-node -- \
     --model-name "$MODEL" \
     --discovery-mode local \
-    > /tmp/psyche-inference-node.log 2>&1 &
+    > /tmp/peregrine-inference-node.log 2>&1 &
 INFERENCE_PID=$!
 
 echo "  Inference node PID: $INFERENCE_PID"
@@ -39,16 +39,16 @@ sleep 5
 
 # Check if inference node is still running
 if ! kill -0 $INFERENCE_PID 2>/dev/null; then
-    echo "Inference node failed to start. Check /tmp/psyche-inference-node.log"
-    tail -20 /tmp/psyche-inference-node.log
+    echo "Inference node failed to start. Check /tmp/peregrine-inference-node.log"
+    tail -20 /tmp/peregrine-inference-node.log
     exit 1
 fi
 
 # Start gateway
 echo "Starting gateway node..."
-RUST_LOG=info nix run .#bin-psyche-inference-node-gateway-node -- \
+RUST_LOG=info nix run .#bin-peregrine-inference-node-gateway-node -- \
     --discovery-mode local \
-    > /tmp/psyche-gateway-node.log 2>&1 &
+    > /tmp/peregrine-gateway-node.log 2>&1 &
 GATEWAY_PID=$!
 
 echo "  Gateway node PID: $GATEWAY_PID"
@@ -57,8 +57,8 @@ sleep 3
 
 # Check if gateway is still running
 if ! kill -0 $GATEWAY_PID 2>/dev/null; then
-    echo "Gateway node failed to start. Check /tmp/psyche-gateway-node.log"
-    tail -20 /tmp/psyche-gateway-node.log
+    echo "Gateway node failed to start. Check /tmp/peregrine-gateway-node.log"
+    tail -20 /tmp/peregrine-gateway-node.log
     exit 1
 fi
 
@@ -89,10 +89,10 @@ else
     echo "$BODY"
     echo ""
     echo "Inference node log:"
-    tail -20 /tmp/psyche-inference-node.log
+    tail -20 /tmp/peregrine-inference-node.log
     echo ""
     echo "Gateway node log:"
-    tail -20 /tmp/psyche-gateway-node.log
+    tail -20 /tmp/peregrine-gateway-node.log
     exit 1
 fi
 

@@ -1,17 +1,17 @@
 [package]
-name = "psyche-centralized-testing"
+name = "peregrine-centralized-testing"
 edition = "2021"
 version.workspace = true
 
 [dependencies]
-psyche-centralized-client = { path = "../client" }
-psyche-centralized-server = { path = "../server" }
-psyche-centralized-shared = { path = "../shared" }
-psyche-client.workspace = true
-psyche-coordinator.workspace = true
-psyche-data-provider.workspace = true
-psyche-network.workspace = true
-psyche-core.workspace = true
+peregrine-centralized-client = { path = "../client" }
+peregrine-centralized-server = { path = "../server" }
+peregrine-centralized-shared = { path = "../shared" }
+peregrine-client.workspace = true
+peregrine-coordinator.workspace = true
+peregrine-data-provider.workspace = true
+peregrine-network.workspace = true
+peregrine-core.workspace = true
 tokio-util.workspace = true
 tokio.workspace = true
 bytemuck.workspace = true

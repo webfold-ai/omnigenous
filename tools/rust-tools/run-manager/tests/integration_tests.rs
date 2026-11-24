@@ -8,8 +8,8 @@ use anchor_client::{
     solana_sdk::{commitment_config::CommitmentConfig, signature::Signer},
 };
 use common::{TestClient, TestValidator, create_test_keypair};
-use psyche_coordinator::RunState;
-use psyche_solana_rpc::SolanaBackend;
+use peregrine_coordinator::RunState;
+use peregrine_solana_rpc::SolanaBackend;
 use run_manager::commands::{
     Command,
     authorization::{

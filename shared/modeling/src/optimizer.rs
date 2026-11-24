@@ -1,5 +1,5 @@
 use crate::{CausalLM, Distro};
-use psyche_core::OptimizerDefinition;
+use peregrine_core::OptimizerDefinition;
 use tch::COptimizer;
 
 pub enum Optimizer {

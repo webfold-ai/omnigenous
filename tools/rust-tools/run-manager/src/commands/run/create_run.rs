@@ -8,13 +8,13 @@ use anchor_client::solana_sdk::system_instruction;
 use anyhow::Result;
 use anyhow::bail;
 use async_trait::async_trait;
-use psyche_core::cli::Args;
-use psyche_coordinator::SOLANA_RUN_ID_MAX_LEN;
+use peregrine_core::cli::Args;
+use peregrine_coordinator::SOLANA_RUN_ID_MAX_LEN;
 
 use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::instructions;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::instructions;
 
 #[derive(Debug, Clone)]
 pub struct CommandCreateRun {
@@ -68,11 +68,11 @@ impl Command for CommandCreateRun {
         let main_authority = payer;
         let join_authority = join_authority.unwrap_or(payer);
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_account_signer = Arc::new(Keypair::new());
         let coordinator_account = coordinator_account_signer.pubkey();
 
-        let space = psyche_solana_coordinator::CoordinatorAccount::space_with_discriminator();
+        let space = peregrine_solana_coordinator::CoordinatorAccount::space_with_discriminator();
         let rent = backend
             .get_minimum_balance_for_rent_exemption(space)
             .await?;
@@ -82,7 +82,7 @@ impl Command for CommandCreateRun {
             &coordinator_account,
             rent,
             space as u64,
-            &psyche_solana_coordinator::ID,
+            &peregrine_solana_coordinator::ID,
         );
 
         if treasurer_index.is_some() && treasurer_collateral_mint.is_none() {

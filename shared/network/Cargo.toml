@@ -1,14 +1,14 @@
 [package]
-name = "psyche-network"
+name = "peregrine-network"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
 transport.workspace = true
-psyche-tui.workspace = true
-psyche-core.workspace = true
-psyche-modeling.workspace = true
-psyche-metrics.workspace = true
+peregrine-tui.workspace = true
+peregrine-core.workspace = true
+peregrine-modeling.workspace = true
+peregrine-metrics.workspace = true
 tokio-util.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
@@ -27,7 +27,7 @@ serde_json.workspace = true
 serde_bytes = "0.11.15"
 get_if_addrs = "0.5.3"
 url = { version = "2.5", features = ["serde"] }
-psyche-event-sourcing.workspace = true
+peregrine-event-sourcing.workspace = true
 
 # Legacy iroh P2P transport — optional. The native transport lives in `transport`.
 iroh = { workspace = true, optional = true }
@@ -37,7 +37,7 @@ iroh-relay = { workspace = true, optional = true }
 iroh-services = { version = "1.0.0", optional = true }
 n0-future = { version = "0.3.2", optional = true }
 
-# Legacy tch wire types — optional. The native replacement is a plain `Vec<f32>` (`psyche_modeling`).
+# Legacy tch wire types — optional. The native replacement is a plain `Vec<f32>` (`peregrine_modeling`).
 tch = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 
@@ -45,7 +45,7 @@ tokenizers = { workspace = true, optional = true }
 default = []
 # Legacy iroh + tch path. The native path uses `transport` + the native tokenizer.
 legacy-iroh = ["dep:iroh", "dep:iroh-blobs", "dep:iroh-gossip", "dep:iroh-relay", "dep:iroh-services", "dep:n0-future"]
-legacy-hf = ["legacy-iroh", "dep:tch", "dep:tokenizers", "psyche-modeling/tch-models"]
+legacy-hf = ["legacy-iroh", "dep:tch", "dep:tokenizers", "peregrine-modeling/tch-models"]
 
 [dev-dependencies]
 transport.workspace = true

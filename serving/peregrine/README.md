@@ -1,6 +1,6 @@
-# peregrine-ng
+# peregrine
 
-peregrine-ng is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serve`). 
+peregrine is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serve`). 
 ## What is here
 
 - `src/serve`: generation and an OpenAI-compatible HTTP server. `src/serve/server.rs` serves
@@ -164,7 +164,7 @@ This repository is one part of the Webfold stack. The parts you need are **not**
 | **the store** — the substrate; new storage code belongs here | [`webfold-ai/iotadb`](https://github.com/webfold-ai/iotadb) |
 | **the training** — the distributed fleet and the Gram/RidgeFold shards | [`webfold-ai/webtrainer`](https://github.com/webfold-ai/webtrainer) |
 | **the models** — the model crates and the checkpoint format | [`webfold-ai/modelfold`](https://github.com/webfold-ai/modelfold), [`webfold-ai/seed-format`](https://github.com/webfold-ai/seed-format) |
-| **the serving** — the engine, the gateway and the admission guard | [`webfold-ai/peregrine-ng`](https://github.com/webfold-ai/peregrine-ng), [`webfold-ai/ai-gateway`](https://github.com/webfold-ai/ai-gateway), [`webfold-ai/guardfold`](https://github.com/webfold-ai/guardfold) |
+| **the serving** — the engine, the gateway and the admission guard | [`webfold-ai/peregrine`](https://github.com/webfold-ai/peregrine), [`webfold-ai/ai-gateway`](https://github.com/webfold-ai/ai-gateway), [`webfold-ai/guardfold`](https://github.com/webfold-ai/guardfold) |
 | **the statistics** — the monoid, the Gram, the significance tests | [`webfold-ai/statfold`](https://github.com/webfold-ai/statfold) |
 | **the product** — the engine | [`webfold-ai/webfold`](https://github.com/webfold-ai/webfold) |
 | **the agent** — the coding agent the harness adapters are written for | [`webfold-ai/webfold-coding-agent`](https://github.com/webfold-ai/webfold-coding-agent) |

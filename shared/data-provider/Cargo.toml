@@ -1,15 +1,15 @@
 [package]
-name = "psyche-data-provider"
+name = "peregrine-data-provider"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
 iotadb.workspace = true
-psyche-coordinator.workspace = true
-psyche-core.workspace = true
-psyche-watcher.workspace = true
-psyche-tui.workspace = true
-psyche-network.workspace = true
+peregrine-coordinator.workspace = true
+peregrine-core.workspace = true
+peregrine-watcher.workspace = true
+peregrine-tui.workspace = true
+peregrine-network.workspace = true
 parquet = "51.0.0"
 tokio.workspace = true
 anchor-lang.workspace = true
@@ -38,10 +38,10 @@ hf-hub = { workspace = true, optional = true }
 [features]
 default = []
 legacy-hf = ["dep:hf-hub"]
-legacy-iroh = ["psyche-network/legacy-iroh"]
+legacy-iroh = ["peregrine-network/legacy-iroh"]
 
 [dev-dependencies]
-psyche-tui.workspace = true
+peregrine-tui.workspace = true
 pretty_assertions.workspace = true
 test-log.workspace = true
 tempfile = "3.15.0"

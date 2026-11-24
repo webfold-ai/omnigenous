@@ -1,5 +1,5 @@
-{ psycheLib, ... }:
+{ peregrineLib, ... }:
 
-psycheLib.buildRustPackage {
+peregrineLib.buildRustPackage {
   cratePath = ./.;
 }

@@ -586,7 +586,7 @@ pub fn respond_countlm<W: Write>(
             out,
             "200 OK",
             &format!(
-                r#"{{"object":"list","data":[{{"id":"{}","object":"model","owned_by":"peregrine-ng","countlm":{{"order":{},"vocab":256,"tokenizer":"byte"}}}}]}}"#,
+                r#"{{"object":"list","data":[{{"id":"{}","object":"model","owned_by":"peregrine","countlm":{{"order":{},"vocab":256,"tokenizer":"byte"}}}}]}}"#,
                 esc(&model.id),
                 model.order
             ),
@@ -625,7 +625,7 @@ pub fn serve_countlm(
 ) -> std::io::Result<()> {
     let listener = TcpListener::bind(addr)?;
     println!(
-        "peregrine-ng listening on http://{addr}  (countlm model {}, order {})",
+        "peregrine listening on http://{addr}  (countlm model {}, order {})",
         model.id, model.order
     );
     for stream in listener.incoming() {

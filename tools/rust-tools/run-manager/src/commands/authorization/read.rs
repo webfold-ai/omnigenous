@@ -4,9 +4,9 @@ use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_client::solana_sdk::system_program;
 use anyhow::Result;
 use async_trait::async_trait;
-use psyche_core::cli::Args;
+use peregrine_core::cli::Args;
 
-use psyche_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::SolanaBackend;
 
 #[derive(Debug, Clone)]
 pub struct CommandJoinAuthorizationRead {
@@ -33,13 +33,13 @@ impl Command for CommandJoinAuthorizationRead {
 
         let grantor = join_authority;
         let grantee = authorizer.unwrap_or(system_program::ID);
-        let scope = psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
+        let scope = peregrine_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
 
         println!("Authorization Grantor: {}", grantor);
         println!("Authorization Grantee: {}", grantee);
 
         let authorization_address =
-            psyche_solana_authorizer::find_authorization(&grantor, &grantee, scope);
+            peregrine_solana_authorizer::find_authorization(&grantor, &grantee, scope);
         println!("Authorization Address: {}", authorization_address);
 
         let authorization_content = backend.get_authorization(&authorization_address).await?;

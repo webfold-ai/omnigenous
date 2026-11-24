@@ -57,9 +57,9 @@ if test_nix_installation; then
     nix --version
 else
     cat << EOF
-Welcome to the 'psyche' dev env installer!
+Welcome to the 'peregrine' dev env installer!
 
-'psyche' depends on nix, but it seems that you don't have a nix
+'peregrine' depends on nix, but it seems that you don't have a nix
 installation. This installer will install nix for you. It uses the
 'nix-installer' by Determinate Systems. For more information, see
 https://github.com/DeterminateSystems/nix-installer.
@@ -91,7 +91,7 @@ echo ==========================
 if test_cache_configured; then
     echo Hooray, the garnix cache is configured.
 elif true >> /etc/nix/nix.conf; then
-    echo For \'psyche\' to work well, nix needs to use the garnix.io binary
+    echo For \'peregrine\' to work well, nix needs to use the garnix.io binary
     echo cache. But the cache configuration cannot be found. This
     echo installer will modify /etc/nix/nix.conf to add the garnix.io binary cache.
     echo
@@ -105,7 +105,7 @@ elif true >> /etc/nix/nix.conf; then
     test_cache_configured || (echo "Failed to configure the garnix cache, cancelling installation." && exit 1)
     echo The garnix cache is now configured.
 else
-    echo "For 'psyche' to work well, Nix needs to use the garnix.io binary"
+    echo "For 'peregrine' to work well, Nix needs to use the garnix.io binary"
     echo "cache. But Nix currently isn't configured to use that cache."
     echo
     echo "This installer attempted to add the cache config to /etc/nix/nix.conf,"

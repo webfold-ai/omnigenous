@@ -1,12 +1,12 @@
 [package]
-name = "psyche-centralized-shared"
+name = "peregrine-centralized-shared"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-coordinator.workspace = true
-psyche-core.workspace = true
-psyche-watcher.workspace = true
+peregrine-coordinator.workspace = true
+peregrine-core.workspace = true
+peregrine-watcher.workspace = true
 anchor-lang.workspace = true
 bytemuck.workspace = true
 anyhow.workspace = true
