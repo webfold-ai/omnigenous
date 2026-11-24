@@ -38,6 +38,11 @@ from absl import logging
 
 from algoperf import spec
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 try:  # the harness imports the submission as a package
     from .apeiron_submission import encode, solve_read, solve_read_file
 except ImportError:  # ...or as a module
