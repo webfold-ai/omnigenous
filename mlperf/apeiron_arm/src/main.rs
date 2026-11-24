@@ -140,7 +140,8 @@ fn main() -> Result<(), String> {
         diag_sum += a[i * d + i] as i128;
     }
     let mean_diag = div_round(diag_sum << 32, d as i128);
-    let ridge_q32 = div_round((ridge_ratio.max(0.0) * mean_diag as i128), 1) as i64;
+    let ratio_q32 = (ridge_ratio.max(0.0) * 4294967296.0) as i64;
+    let ridge_q32 = div_round((ratio_q32 as i128) * (mean_diag as i128), 1i128 << 32) as i64;
     for i in 0..d {
         a[i * d + i] += ridge_q32;
     }
