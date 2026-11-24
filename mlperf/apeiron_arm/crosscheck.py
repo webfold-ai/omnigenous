@@ -45,7 +45,7 @@ def main():
     # the arm under test: the Rust binary on apeiron
     xq = encode(x, nmax)
     yq = encode(y, nmax)
-    w, bias, cone, lams, resid = solve_read(x, y, rows, d, k, 4, ridge_ratio, nmax)
+    w, bias, cone, lams, resid, mean_diag = solve_read(x, y, rows, d, k, 4, ridge_ratio, nmax)
 
     def flat(m):
         return [float(v) for row in m for v in row]
@@ -54,7 +54,7 @@ def main():
     dw = max(abs(a - b) for a, b in zip(wr, w))
     db = max(abs(a - b) for a, b in zip(bias_ref, bias))
     scale = max(abs(v) for v in wr) or 1.0
-    print(f"cone={cone:.6f} resid={resid} max|dw|={dw:.3e} max|dbias|={db:.3e} |w|max={scale:.3e}")
+    print(f"cone={cone:.6f} resid={resid} mean_diag={mean_diag:.6e} max|dw|={dw:.3e} max|dbias|={db:.3e} |w|max={scale:.3e}")
     print(f"relative weight difference: {dw / scale:.3e}")
     print("py :", [f"{v:.6e}" for v in wr[:6]])
     print("rust:", [f"{v:.6e}" for v in w[:6]])

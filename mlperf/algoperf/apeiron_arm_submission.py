@@ -371,14 +371,15 @@ def _solve_and_write(state: Dict[str, Any]) -> None:
     """The read, solved by apeiron: one Gram, one Cholesky, written into the head."""
     if state.get('code_rows', 0) == 0:
         return
-    w, bias, cone, lams, resid = solve_read_file(
+    w, bias, cone, lams, resid, mean_diag = solve_read_file(
         state['codes_x'], state['codes_y'],
         state['code_rows'], state['d'], state['k'], 4, state['lambda'], state['nmax'])
     state['cone'] = cone
     state['resid'] = resid
     logging.info(
-        'apeiron arm: rows=%d d=%d k=%d cone=%.6f resid=%d |w|max=%.6e |bias|max=%.6e',
-        state['code_rows'], state['d'], state['k'], cone, resid,
+        'apeiron arm: rows=%d d=%d k=%d cone=%.6f resid=%d mean_diag=%.6e |w|max=%.6e '
+        '|bias|max=%.6e',
+        state['code_rows'], state['d'], state['k'], cone, resid, mean_diag,
         max(abs(v) for v in w) if w else 0.0,
         max(abs(v) for v in bias) if bias else 0.0,
     )

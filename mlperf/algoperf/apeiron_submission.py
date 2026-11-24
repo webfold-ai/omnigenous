@@ -51,13 +51,14 @@ def solve_read(x_values, y_values, rows, d, k, r, ridge_ratio, nmax):
     cone = float(lines[0].split()[1])
     lams = [float(v) for v in lines[1].split()[1:]]
     resid = int(lines[2].split()[1])
-    w = [float(v) for v in lines[3].split()[1:]]
-    bias = [float(v) for v in lines[4].split()[1:]]
+    mean_diag = float(lines[3].split()[1])
+    w = [float(v) for v in lines[4].split()[1:]]
+    bias = [float(v) for v in lines[5].split()[1:]]
     if len(w) != d * k:
         raise RuntimeError(f"expected {d * k} weights, got {len(w)}")
     if len(bias) != k:
         raise RuntimeError(f"expected {k} biases, got {len(bias)}")
-    return w, bias, cone, lams, resid
+    return w, bias, cone, lams, resid, mean_diag
 
 
 def solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, ridge_ratio, nmax, path=None):
@@ -85,13 +86,14 @@ def solve_read_bytes(x_bytes, y_bytes, rows, d, k, r, ridge_ratio, nmax, path=No
     cone = float(lines[0].split()[1])
     lams = [float(v) for v in lines[1].split()[1:]]
     resid = int(lines[2].split()[1])
-    w = [float(v) for v in lines[3].split()[1:]]
-    bias = [float(v) for v in lines[4].split()[1:]]
+    mean_diag = float(lines[3].split()[1])
+    w = [float(v) for v in lines[4].split()[1:]]
+    bias = [float(v) for v in lines[5].split()[1:]]
     if len(w) != d * k:
         raise RuntimeError(f"expected {d * k} weights, got {len(w)}")
     if len(bias) != k:
         raise RuntimeError(f"expected {k} biases, got {len(bias)}")
-    return w, bias, cone, lams, resid
+    return w, bias, cone, lams, resid, mean_diag
 
 
 def solve_read_file(x_path, y_path, rows, d, k, r, ridge_ratio, nmax):
