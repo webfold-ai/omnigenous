@@ -94,3 +94,89 @@ fn main() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    //! The law, checked against apeiron's own fold: the read solves the Gram the fold produced.
+
+    fn design(rows: usize, d: usize, k: usize) -> (Vec<i8>, Vec<i8>, Vec<i8>) {
+        // A deterministic LCG, so the test is a fact and not a seed.
+        let mut s: i64 = 0x2545F4914F6CDD1D;
+        let mut next = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((s >> 33) as i8) % 7
+        };
+        let x: Vec<i8> = (0..rows * d).map(|_| next()).collect();
+        let y: Vec<i8> = (0..rows * k).map(|_| next()).collect();
+        let wz = d + k;
+        let mut z = vec![0i8; rows * wz];
+        for row in 0..rows {
+            z[row * wz..row * wz + d].copy_from_slice(&x[row * d..row * d + d]);
+            z[row * wz + d..row * wz + wz].copy_from_slice(&y[row * k..row * k + k]);
+        }
+        (x, y, z)
+    }
+
+    #[test]
+    fn the_read_solves_the_folded_gram() {
+        let (rows, d, k) = (64usize, 5usize, 2usize);
+        let (_x, _y, z) = design(rows, d, k);
+        let wz = d + k;
+        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &z, rows, wz).unwrap();
+        let mut g = vec![0i64; d * d];
+        for i in 0..d {
+            g[i * d..i * d + d].copy_from_slice(&g_all[i * wz..i * wz + d]);
+        }
+        let mut b = vec![0i64; d * k];
+        for i in 0..d {
+            for j in 0..k {
+                b[i * k + j] = g_all[i * wz + d + j];
+            }
+        }
+        let solved = apeiron::learn::solve::chol::chol_solve(&g, &b, d, k).unwrap();
+        assert_eq!(solved.x.len(), d * k);
+
+        // Residual |B - A X|, computed here from the fold's own A and B in exact i128 (Q32.32).
+        let mut worst: i128 = 0;
+        for i in 0..d {
+            for j in 0..k {
+                let mut acc: i128 = 0;
+                for t in 0..d {
+                    acc += (g[i * d + t] as i128) * (solved.x[t * k + j] as i128);
+                }
+                let err = ((b[i * k + j] as i128) - (acc >> 32)).abs();
+                worst = worst.max(err);
+            }
+        }
+        let scale = g.iter().map(|v| (*v as i128).abs()).max().unwrap_or(1).max(1);
+        assert!(
+            worst * 1024 <= scale,
+            "residual {worst} too large against the Gram's scale {scale}"
+        );
+        assert_eq!(solved.residual_max as i128, worst);
+    }
+
+    #[test]
+    fn the_cone_is_a_fraction() {
+        let (rows, d, k) = (64usize, 6usize, 2usize);
+        let (_x, _y, z) = design(rows, d, k);
+        let wz = d + k;
+        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &z, rows, wz).unwrap();
+        let mut g = vec![0i64; d * d];
+        for i in 0..d {
+            g[i * d..i * d + d].copy_from_slice(&g_all[i * wz..i * wz + d]);
+        }
+        let top = apeiron::learn::solve::eig::top_eigh(&g, d, 3).unwrap();
+        let mut num: i128 = 0;
+        for l in &top.evals {
+            num += (*l as i128) * (*l as i128);
+        }
+        let mut den: i128 = 0;
+        for v in &g {
+            den += (*v as i128) * (*v as i128);
+        }
+        let cone = num as f64 / den as f64;
+        assert!((0.0..=1.000001).contains(&cone), "cone {cone} out of range");
+        assert_eq!(top.evals.len(), 3);
+    }
+}
