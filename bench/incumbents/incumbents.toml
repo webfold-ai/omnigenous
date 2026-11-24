@@ -1,0 +1,56 @@
+# The incumbents this repository measures against. Read by bench/incumbents/*.sh.
+# licence and activity read from the GitHub API on 2026-11-24; pin is what a run must record.
+
+[guidellm]
+repo = "https://github.com/vllm-project/guidellm"
+licence = "Apache-2.0"
+role = "primary"
+measures = ["ttft", "itl", "throughput"]
+
+[aiperf]
+repo = "https://github.com/ai-dynamo/aiperf"
+licence = "Apache-2.0"
+role = "cross-check"
+measures = ["ttft", "itl", "throughput"]
+
+[inference-perf]
+repo = "https://github.com/kubernetes-sigs/inference-perf"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["throughput", "latency"]
+
+[vllm-bench]
+repo = "https://github.com/vllm-project/vllm/tree/main/benchmarks"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["ttft", "itl", "throughput", "cache-hit"]
+
+[llmperf]
+repo = "https://github.com/ray-project/LLMPerf"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["ttft", "throughput"]
+
+[sgl-eval]
+repo = "https://github.com/sgl-project/sgl-eval"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["quality"]
+
+[ci-infra]
+repo = "https://github.com/vllm-project/ci-infra"
+licence = "Apache-2.0"
+role = "reference-only"
+reason = "CI infrastructure, not a runner"
+
+[perf-eval]
+repo = "https://github.com/vllm-project/perf-eval"
+licence = "none-declared"
+role = "reference-only"
+reason = "no licence declared: no redistribution, no vendoring, not wired into CI"
+
+[dynamo]
+repo = "https://github.com/ai-dynamo/dynamo"
+licence = "NOASSERTION"
+role = "reference-only"
+reason = "licence not classifiable by GitHub; and no Dynamo code is in this tree"

@@ -17,6 +17,10 @@ What the fork adds, and why it is here:
 - **the proofs and the substrates** (`proof/`, `docs/substrates.md`) — what the algebra claims and which hardware
   and model substrate it is defined against.
 
+## Measuring
+
+Performance claims are made against named incumbents (GuideLLM, AIPerf, inference-perf, vLLM bench, LLMPerf, sgl-eval) on the same workload and host. The process, the licences and the runner scripts are in [`docs/EVAL-INCUMBENTS.md`](docs/EVAL-INCUMBENTS.md) and `bench/incumbents/`.
+
 ## The layout
 
 | path | what it is |
