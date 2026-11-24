@@ -6,5 +6,6 @@ cargo build -p apeiron-arm --release
 ARM=$(find "${CARGO_TARGET_DIR:-$PWD/target}" /home/ctown-admin/factory/.target -name apeiron-arm -type f 2>/dev/null | head -1)
 [ -n "$ARM" ] || { echo "no apeiron-arm binary found" >&2; exit 2; }
 export APEIRON_ARM="$ARM"
+export LAM="${1:-1e-3}"
 echo "APEIRON_ARM=$ARM"
 exec python3 mlperf/apeiron_arm/crosscheck.py
