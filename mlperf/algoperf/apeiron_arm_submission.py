@@ -360,6 +360,11 @@ def _append_codes(state: Dict[str, Any], x: np.ndarray, y: np.ndarray) -> None:
     with open(state['codes_y'], 'ab') as f:
         f.write(bytes(v & 0xFF for v in yq))
     state['code_rows'] += int(x.shape[0])
+    if state['code_rows'] == int(x.shape[0]):
+        logging.info(
+            'apeiron arm: captured X %s, Y %s, codes nmax=%d',
+            tuple(x.shape), tuple(y.shape), nmax,
+        )
 
 
 def _solve_and_write(state: Dict[str, Any]) -> None:
@@ -371,6 +376,12 @@ def _solve_and_write(state: Dict[str, Any]) -> None:
         state['code_rows'], state['d'], state['k'], 4, state['lambda'], state['nmax'])
     state['cone'] = cone
     state['resid'] = resid
+    logging.info(
+        'apeiron arm: rows=%d d=%d k=%d cone=%.6f resid=%d |w|max=%.6e |bias|max=%.6e',
+        state['code_rows'], state['d'], state['k'], cone, resid,
+        max(abs(v) for v in w) if w else 0.0,
+        max(abs(v) for v in bias) if bias else 0.0,
+    )
     _write_head(state['head'], np.asarray(w).reshape(state['d'], state['k']), np.asarray(bias))
 
 
