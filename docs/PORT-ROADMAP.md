@@ -88,3 +88,32 @@ does today, and it is acceptable for a shell runner and not for a claim.
 - `r1-runnerd-fleet-lease` was read by name only; whether it already carries hardware shape (GPU
   model, count per node) decides whether G5 is an extension or a rewrite.
 - Nothing here was compiled.
+
+## 6. The apeiron control — the drift this roadmap found (2026-11-24)
+
+The MLPerf arms are **Python, and apeiron is not in them.** Measured in the tree that ran them:
+`mlperf/` is **8 `.py` files and 0 `.rs`**, and `algoperf/closed_form_fold/fold.py` says in its own
+docstring that it is *"a faithful port of `webtrainer_core::GramShard`"*.
+
+That is two rungs of drift, not one:
+
+| rung | what it is | evidence |
+|---|---|---|
+| **apeiron** | the core: `learn::gram::gram_fold_i8`, `learn::solve::eig::top_eigh` + `cone_fraction`, `learn::solve::chol::chol_solve` | the imports exist here: 11 `apeiron::learn::solve`, 5 `apeiron::learn::gram` |
+| **`webtrainer-core`** | re-implemented the fold and the solve instead of calling apeiron: `pub fn solve_ridge` (`webtrainer-core/src/lib.rs:447`), `GramShard` with its own merge test (`:734`) | the drift, in Rust |
+| **`fold.py`** | a Python port of the re-implementation | the arm that produced the AlgoPerf numbers |
+
+So the AlgoPerf row's numbers - `~0.80` versus the incumbent's `~0.93`, the `+1.3`-point lift, the
+15 % int-grid gap - are statements about a **Python port of a hand-rolled shard**, two rungs below the
+core. Per VERF-9 they license nothing about apeiron's fold until they are re-measured on it.
+
+**The control, as a build-time rule, not a review-time hope:**
+
+1. `apeiron` is the only implementation of the Gram, the spectrum and the solve in this workspace.
+2. `webtrainer-core::solve_ridge` and `GramShard` become thin calls into
+   `apeiron::{learn::gram, learn::solve}` - or are deleted.
+3. A control test asserts the workspace's Gram/eig/solve agree with apeiron's faces; drift fails the
+   build, not the review.
+4. The AlgoPerf arm is then a **Rust binary** driven by the harness as a subprocess (the harness's API
+   is Python; the boundary is a process and an `npz` exchange, never a Python fold).
+5. Every number in the old row is relabelled as the Python port until step 4 re-measures it.
