@@ -88,18 +88,44 @@ working group's scoring applies.
 
 Four details in that command are load-bearing and are not guesses:
 
-* `--num_tuning_trials=5` is **the ruleset's own number**: "For every workload, 5 tuning trials are
+* **`--num_tuning_trials=5` is the ruleset's own number**: "For every workload, 5 tuning trials are
   run" (`docs/DOCUMENTATION.md`, *Tuning trials*). Every arm gets the same budget, so the
   comparison is on the algorithm and not on the search.
-* `--tuning_ruleset=external` is the ruleset the shipped reference arms are written for (they
+* **`--tuning_ruleset=external` is the ruleset the shipped reference arms are written for** (they
   carry a `tuning_search_space.json`); the self-tuning ruleset has exactly one shipped baseline
   (`nadamw_full_budget`).
-* `--torch_compile=false` for **every** arm: the arm reads the head's input through a forward
+* **`--torch_compile=false` for every arm**: the arm reads the head's input through a forward
   hook, and a compiled graph is not a place to hang one. The flag is turned off for the reference
   arms too, so the speed column compares like with like.
-* `--data_dir` must be the directory the harness's own `dataset/dataset_setup.py` wrote:
+* **`--data_dir` must be the directory the harness's own `dataset/dataset_setup.py` wrote**:
   `python3 dataset/dataset_setup.py --mnist --data_dir="$ABS_DATA"` puts MNIST in `$ABS_DATA/MNIST`,
   which is where the workload's TFDS pipeline looks for it.
+
+**The environment the harness's own `setup.sh` does not build.** The AlgoPerf package pins
+`tensorflow==2.19.0`, `tensorflow-datasets==4.9.9` and `torch==2.9.0`, and the *download* script
+imports more than the workload does (`torchvision`, `tensorflow-text`, `sentencepiece`, `pydub`,
+`h5py`, `scikit-image`, `datasets`, `transformers`). On a machine with network, a working
+environment is:
+
+```sh
+python3 -m venv "$VENV"
+"$VENV/bin/pip" install "tensorflow-cpu==2.19.0" "tensorflow-datasets==4.9.9" \
+  "tensorflow-probability==0.20.0" "torch==2.9.0" "torchvision==0.24.0" \
+  "tensorflow-text==2.19.0" "sentencepiece==0.2.0" "pydub==0.25.1" "h5py==3.12.0" \
+  "scikit-image==0.24.0" "jraph==0.0.6.dev0" "scikit-learn==1.5.2" "absl-py==2.1.0" \
+  "networkx==3.2.1" "pandas>=2.0.1" "numpy>=2.0.2" "wandb==0.21.0" "clu==0.0.12" \
+  "tabulate==0.9.0" "importlib_resources" "gputil==1.4.0" "psutil==6.1.0" "docker==7.1.0" \
+  "matplotlib>=3.9.2" "nltk" "requests" "tqdm" "datasets" "transformers"
+# two version pins that the download script's import chain needs and that pip does not resolve
+# on its own: tfds' generated protos are newer than the protobuf TF 2.19 pins.
+"$VENV/bin/pip" install "tensorflow-metadata==1.16.1"
+"$VENV/bin/pip" install -e "$ALGOPERF"
+```
+
+(`tensorflow-cpu` rather than `tensorflow`: the GPU build pulls ~2.5 GB of CUDA wheels that this
+workload does not use. `transformers`/`datasets` are installed unpinned because the ruleset's own
+pin — `transformers==4.26` — cannot build on Python 3.12; the LM workload they serve needs the
+FineWeb-edu corpus, which is out of reach here anyway.)
 
 The arm's own search space is `mlperf/algoperf/closed_form_fold/tuning_search_space.json`; the
 three single-point variants (`tuning_search_space_{spectral,random,none}.json`) are the lift
