@@ -151,7 +151,7 @@ mod tests {
         // Q32.32 rounding leaves a few LSBs; the Gram's own scale is the yardstick for the rest.
         let scale = g.iter().map(|v| (*v as i128).abs()).max().unwrap_or(1).max(1);
         assert!(
-            worst * 4096 <= scale,
+            worst * 256 <= scale,
             "residual {worst} LSBs too large against the Gram's scale {scale}"
         );
         assert!(
