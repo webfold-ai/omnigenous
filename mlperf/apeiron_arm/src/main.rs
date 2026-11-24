@@ -106,19 +106,23 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // Into Q32.32: a = g_c / n + lambda I, b = b_c / n.
+    // Into Q32.32. The grid's codes live in code space; the model's features live in real space,
+    // and the two differ by `s = 16/nmax` per axis, so the Gram is divided by `n * nmax^2` before
+    // the ridge is added. The ridge is a real-space quantity and MUST sit in that scale: adding it
+    // to `g_c / n` instead makes it `nmax^2` times weaker and answers a different question.
+    let denom = n * (nmax * nmax) as i128;
     let lambda_q32 = (lambda.max(1e-8) * 4294967296.0) as i64;
     let mut a = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
-            a[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), n) as i64;
+            a[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), denom) as i64;
         }
         a[i * d + i] += lambda_q32;
     }
     let mut bq = vec![0i64; d * k];
     for i in 0..d {
         for j in 0..k {
-            bq[i * k + j] = div_round((b_c[i * k + j] as i128) * (1i128 << 32), n) as i64;
+            bq[i * k + j] = div_round((b_c[i * k + j] as i128) * (1i128 << 32), denom) as i64;
         }
     }
 
@@ -128,7 +132,7 @@ fn main() -> Result<(), String> {
     let mut g_c_scaled = vec![0i64; d * d];
     for i in 0..d {
         for j in 0..d {
-            g_c_scaled[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), n) as i64;
+            g_c_scaled[i * d + j] = div_round((g_c[i * d + j] as i128) * (1i128 << 32), denom) as i64;
         }
     }
     let max_a = a.iter().fold(0i64, |m, v| m.max((*v as i128).abs() as i64));
