@@ -49,7 +49,7 @@ struct Args {
 
 /// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
 /// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
-fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
@@ -378,7 +378,7 @@ async fn run_gateway() -> Result<()> {
         )
         .init();
 
-    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let cli = psyche_core::cli::Args::parse(std::env::args().skip(1));
     let args = Args {
         listen_addr: cli.value_or("listen-addr", "0.0.0.0:8000").to_string(),
         discovery_mode: value_or_env(&cli, "discovery-mode", "IROH_DISCOVERY")

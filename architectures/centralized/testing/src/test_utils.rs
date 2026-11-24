@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::client::ClientHandle;
 use crate::server::CoordinatorServerHandle;
-use bedrock::cli::Args;
+use psyche_core::cli::Args;
 use psyche_client::TrainArgs;
 use rand::distr::{Alphanumeric, SampleString};
 use std::env;

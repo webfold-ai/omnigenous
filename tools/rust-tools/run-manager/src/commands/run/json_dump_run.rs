@@ -3,7 +3,7 @@ use crate::commands::Command;
 use anchor_spl::associated_token;
 use anyhow::Result;
 use async_trait::async_trait;
-use bedrock::cli::Args;
+use psyche_core::cli::Args;
 use serde_json::Map;
 use serde_json::json;
 use serde_json::to_string_pretty;

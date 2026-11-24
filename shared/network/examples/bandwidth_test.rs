@@ -235,7 +235,7 @@ impl App {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let raw = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let raw = psyche_core::cli::Args::parse(std::env::args().skip(1));
 
     let args = RunArgs {
         secret_key: raw.value("secret-key").map(str::to_string),

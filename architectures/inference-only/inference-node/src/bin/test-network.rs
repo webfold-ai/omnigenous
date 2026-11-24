@@ -37,7 +37,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let cli = psyche_core::cli::Args::parse(std::env::args().skip(1));
     let args = Args {
         node_id: cli
             .value("node-id")

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use bedrock::cli::Args;
+use psyche_core::cli::Args;
 use tokio::fs::File;
 use walkdir::WalkDir;
 

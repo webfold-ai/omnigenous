@@ -63,13 +63,13 @@ struct RunArgs {
 
 /// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
 /// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
-fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
 }
 
-fn parse_run_args(args: &bedrock::cli::Args) -> Result<RunArgs> {
+fn parse_run_args(args: &psyche_core::cli::Args) -> Result<RunArgs> {
     Ok(RunArgs {
         model_name: args.value("model-name").map(String::from),
         carrier: peregrine_ng::serve::Precision::parse(&args.value_or("carrier", "f16"))
@@ -105,7 +105,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let cli = psyche_core::cli::Args::parse(std::env::args().skip(1));
     let run_args = parse_run_args(&cli)?;
 
     info!("Starting Psyche Inference Node");

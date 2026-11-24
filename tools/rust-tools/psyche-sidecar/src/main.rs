@@ -32,7 +32,7 @@ enum Commands {
 
 /// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
 /// flag wasn't passed -- matches clap's `#[arg(long, env)]` resolution order.
-fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &psyche_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
@@ -41,7 +41,7 @@ fn value_or_env(args: &bedrock::cli::Args, flag: &str, env_var: &str) -> Option<
 /// [`value_or_env`] then `FromStr`, erroring with a clear message naming both the flag and the
 /// env var if neither was set.
 fn parse_required<T: std::str::FromStr>(
-    args: &bedrock::cli::Args,
+    args: &psyche_core::cli::Args,
     flag: &str,
     env_var: &str,
 ) -> Result<T>
@@ -57,7 +57,7 @@ where
 async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
 
-    let args = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let args = psyche_core::cli::Args::parse(std::env::args().skip(1));
 
     let command = match args.subcommand() {
         Some("python") => Commands::Python {

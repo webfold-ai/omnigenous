@@ -3,7 +3,7 @@ mod dashboard;
 
 use anyhow::{Context, Result, bail};
 use app::{App, DataServerInfo};
-use bedrock::cli::Args;
+use psyche_core::cli::Args;
 use psyche_coordinator::Coordinator;
 use psyche_tui::{
     LogOutput, ServiceInfo,

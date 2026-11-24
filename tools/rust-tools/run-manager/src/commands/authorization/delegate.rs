@@ -3,7 +3,7 @@ use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anyhow::Result;
 use async_trait::async_trait;
-use bedrock::cli::Args;
+use psyche_core::cli::Args;
 
 use psyche_solana_rpc::SolanaBackend;
 use psyche_solana_rpc::instructions;

@@ -55,7 +55,7 @@ fn main() {
         .init()
         .expect("failed to init logging");
 
-    let raw_args = bedrock::cli::Args::parse(std::env::args().skip(1));
+    let raw_args = psyche_core::cli::Args::parse(std::env::args().skip(1));
     let cli = Cli {
         events_dir: match raw_args.positionals().first() {
             Some(p) => PathBuf::from(p),
