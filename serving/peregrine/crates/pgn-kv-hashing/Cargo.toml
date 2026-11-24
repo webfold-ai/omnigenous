@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Hard fork of dynamo-kv-hashing (ai-dynamo/dynamo, lib/kv-hashing). See ../UPSTREAM.md.
+[workspace]
+
+[package]
+name = "pgn-kv-hashing"
+description = "Universal Request to PositionalLineageHash contract for KV cache identity (fork of dynamo-kv-hashing)"
+version = "0.1.0"
+edition = "2024"
+authors = ["NVIDIA Inc. <sw-dl-dynamo@nvidia.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/ai-dynamo/dynamo.git"
+
+[dependencies]
+pgn-tokens = { path = "../pgn-tokens" }
+derive_builder = { version = "0.20" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1" }
+thiserror = { version = "2.0.17" }
+
+[dev-dependencies]
+rmp-serde = "1.3"
+criterion = "0.5"
+
+[[bench]]
+name = "request_hash"
+harness = false

@@ -1,0 +1,22 @@
+[package]
+name = "peregrine-ng"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["codec", "syntax", "derive", "validate"] }
+modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "bd6c5b108b2de91fd2face4e875fb526e46cd13a" }
+rayon = "1.12"
+libc = "0.2"
+
+[features]
+default = []
+# The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve).
+# Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
+gpu = ["modelfold/gpu"]
+
+[workspace]
+exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing", "crates/pgn-kv-score", "crates/pgn-mocker"]

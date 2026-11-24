@@ -1,0 +1,15 @@
+[package]
+name = "vendor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Dev-only tool: vendors jev-serve's local fold-monorepo path deps into ../../vendor. Not part of the shipped jev-serve binary -- kept as a separate crate so its deps (toml, regex) never touch the service's own Cargo.lock."
+
+[[bin]]
+name = "vendor"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+toml = "0.8"
