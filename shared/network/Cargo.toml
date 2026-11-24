@@ -34,7 +34,6 @@ iroh = { workspace = true, optional = true }
 iroh-blobs = { workspace = true, optional = true }
 iroh-gossip = { workspace = true, optional = true }
 iroh-relay = { workspace = true, optional = true }
-iroh-services = { version = "1.0.0", optional = true }
 n0-future = { version = "0.3.2", optional = true }
 
 # Legacy tch wire types — optional. The native replacement is a plain `Vec<f32>` (`peregrine_modeling`).
@@ -44,7 +43,7 @@ tokenizers = { workspace = true, optional = true }
 [features]
 default = []
 # Legacy iroh + tch path. The native path uses `transport` + the native tokenizer.
-legacy-iroh = ["dep:iroh", "dep:iroh-blobs", "dep:iroh-gossip", "dep:iroh-relay", "dep:iroh-services", "dep:n0-future"]
+legacy-iroh = ["dep:iroh", "dep:iroh-blobs", "dep:iroh-gossip", "dep:iroh-relay", "dep:n0-future"]
 legacy-hf = ["legacy-iroh", "dep:tch", "dep:tokenizers", "peregrine-modeling/tch-models"]
 
 [dev-dependencies]
