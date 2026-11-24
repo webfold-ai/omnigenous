@@ -50,6 +50,7 @@ record; nothing here is vendored into this repository.
 | **perf-eval** | [vllm-project/perf-eval](https://github.com/vllm-project/perf-eval) | **none declared** | Performance and accuracy evaluation for vLLM | **Reference only.** No licence means no redistribution and no vendoring; read it, cite it, do not ship it or wire it into CI |
 | **Dynamo** | [ai-dynamo/dynamo](https://github.com/ai-dynamo/dynamo) | **Apache-2.0** (read from the `LICENSE` file; GitHub reports NOASSERTION only because the file appends a DeepSeek test-data NOTICE) | Datacenter-scale distributed inference serving; owns `lib/{tokens,kv-hashing,router,mocker}` | **Adopted** — four of its crates are already here as `pgn-tokens`, `pgn-kv-hashing`, `pgn-kv-score`, `pgn-mocker` (see §4) |
 | **CloudAI** | [NVIDIA/cloudai](https://github.com/NVIDIA/cloudai) | Apache-2.0 | NVIDIA's CloudAI Benchmark Framework: runs MLPerf-shaped suites across Slurm and Kubernetes systems, with its own test scenarios and reports | **Adopted** for system-scale runs; the suite that puts the other tools on a cluster |
+| **Launch Kit** | [NVIDIA/k8s-launch-kit](https://github.com/NVIDIA/k8s-launch-kit) | Apache-2.0 | `l8k`: discovers NIC and GPU topology, generates Network Operator resources, deploys them in dependency order and validates their state and data-plane connectivity (SR-IOV, RDMA shared/host-device, InfiniBand, Spectrum-X) | **Adopted as a precondition for the network axis**: a distributed run over an unvalidated fabric measures the fabric. The validation report belongs in the evidence row |
 | **AICR** | [NVIDIA/aicr](https://github.com/NVIDIA/aicr) | Apache-2.0 | AI Cluster Runtime: version-locked *recipes* of drivers, operators, kernels and system configuration for a GPU-accelerated Kubernetes cluster | **Adopted as a precondition**: a run records the recipe it ran on, so two numbers cannot be compared across unrecorded stacks |
 | **GPU Operator** | [NVIDIA/gpu-operator](https://github.com/NVIDIA/gpu-operator) | Apache-2.0 | Creates and manages the GPU stack on Kubernetes: driver, container toolkit, device plugin, DCGM | **Adopted as provenance**: the driver/toolkit/DCGM versions are part of every evidence row |
 | **NVSentinel** | [NVIDIA/NVSentinel](https://github.com/NVIDIA/NVSentinel) | Apache-2.0 | Detects and remediates GPU faults on Kubernetes nodes (XID errors, health events) | **Adopted for the fault workload**: a latency number measured over a sick node is a number about the node |
@@ -68,6 +69,7 @@ benchmark cannot answer about itself:
 | **What stack did this number run on?** | `aicr` (recipe), `gpu-operator` (driver, toolkit, DCGM versions) | provenance: the recipe and the versions go in the evidence row. Two numbers from different recipes are not comparable, and without the recipe we cannot tell |
 | **Was the hardware healthy while it ran?** | `NVSentinel` | fault context: XID errors and node health during the window. A latency number measured over a failing GPU is a number about the GPU |
 | **What did the scheduler do to it?** | `knavigator` (and `ccluster` as reference) | the scheduling axis: queueing, preemption and object-level behaviour that a single-endpoint load generator cannot observe |
+| **Is the fabric underneath it validated?** | `k8s-launch-kit` (`l8k`) | the network axis: SR-IOV/RDMA/InfiniBand topology discovered, deployed and its data-plane connectivity validated. A distributed run over an unvalidated fabric measures the fabric |
 
 `bench/incumbents/` therefore has two kinds of runner: the **measurement** runners (§3) and the
 **environment** runners, which record state rather than latency:
@@ -77,6 +79,7 @@ bench/incumbents/aicr.sh          # the recipe / validation report for the targe
 bench/incumbents/gpu-operator.sh  # driver, toolkit, DCGM and operator versions -> provenance row
 bench/incumbents/nvsentinel.sh    # GPU health events in the measurement window
 bench/incumbents/knavigator.sh    # a scheduling scenario (chaos / comparison)
+bench/incumbents/k8s-launch-kit.sh # NIC/GPU topology discovery + data-plane validation report
 ```
 
 Each refuses without a cluster context (`KUBECONFIG`) and writes what it read, not a score.

@@ -102,3 +102,10 @@ licence = "Apache-2.0"
 role = "adopted"
 measures = ["quality"]
 note = "federated axis: training across sites without moving data"
+
+[k8s-launch-kit]
+repo = "https://github.com/NVIDIA/k8s-launch-kit"
+licence = "Apache-2.0"
+role = "precondition"
+measures = ["provenance"]
+note = "l8k: NIC/GPU topology discovery, Network Operator resources, data-plane connectivity validation (SR-IOV, RDMA, InfiniBand, Spectrum-X)"
