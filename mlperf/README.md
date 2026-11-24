@@ -251,8 +251,8 @@ cd "$MLTRAIN/retired_benchmarks/bert" && python3 run_pretraining.py \
 
 ## 3. The repository the harness clones also has to build
 
-`tests/run_suite.sh` runs `cargo run --release --example …` inside `repos/webtrainer`. Two
-pre-existing defects in `webfold-ai/webtrainer` (main) stop that, and both are fixed in this
+`tests/run_suite.sh` runs `cargo run --release --example …` inside `repos/webtrainer`. Three
+pre-existing defects in `webfold-ai/webtrainer` (main) stop that, and all three are fixed in this
 branch:
 
 * **The workspace did not load at all.** The root `Cargo.toml` carried the `webtrain-*` aliases
@@ -260,13 +260,33 @@ branch:
   fifteen others), so *every* `cargo` command failed with
   `dependency.psyche-core was not found in workspace.dependencies`. The aliases are added here,
   pointing at the same paths as the `webtrain-*` ones.
-* **`shared/core` inherits a package that no longer exists.**
-  `shared/core/Cargo.toml` has `hashtrinity-crypto = { path = "../../../fold/hashtrinity-crypto" }`
-  — a sibling checkout of `Ptyktos/fold`, whose root has no `hashtrinity-crypto` package at any
-  reachable revision (the crate was consolidated into `hashtrinity` itself: `hashtrinity/src/
-  crypto.rs`). The harness's layout needs `repos/fold` to provide it
-  (`repos/webtrainer/shared/core/../../../fold/hashtrinity-crypto`), and `setup.sh` does not clone
-  it. Until that is settled, `cargo` cannot load the workspace, and the Rust-side evidence in this
-  branch was produced on a **byte-identical detached copy** of `webtrainer-core` (the SHA-1s of
-  `src/lib.rs` and `tests/fold_laws.rs` are identical between the two; the copy adds only
-  `[workspace]` to its manifest so cargo does not look for a parent workspace).
+* **Two workspace roots in one tree.** `serving/peregrine` is listed in the root's `members` *and*
+  carried its own `[workspace]` table, which cargo refuses ("multiple workspace roots found in the
+  same workspace"). The `[workspace]` table is removed from `serving/peregrine/Cargo.toml`; the
+  `crates/pgn-*` crates below it each have their own `[workspace]` already, so they are neither
+  members of the root's workspace nor in need of an exclusion.
+* **`shared/core` inherits a package that has to be fetched.** `shared/core/Cargo.toml` has
+  `hashtrinity-crypto = { path = "../../../fold/hashtrinity-crypto" }` — a sibling checkout of
+  `Ptyktos/fold`. The crate exists there only **before** commit `53cac51` ("merge 4 crates into one
+  hashtrinity"), so the sibling checkout has to be pinned to a revision that still carries it —
+  `b874f12` does, and that is the revision to use. In the harness's layout the sibling is
+  `repos/fold` (`repos/webtrainer/shared/core/../../../fold/hashtrinity-crypto` → `repos/fold/…`),
+  and `setup.sh` does not clone it.
+
+Two more environment facts the harness's own `cargo` commands depend on, both of which
+`box-run` already handles and a plain shell does not: the private git dependencies
+(`Ptyktos/bedrock` → `Ptyktos/memoryfold`, `Ptyktos/hashtrinity`) need the ssh agent, i.e.
+`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf
+GIT_CONFIG_VALUE_0=https://github.com/ CARGO_NET_GIT_FETCH_WITH_CLI=true`, or the fetch fails with
+"Repository not found"; and `Ptyktos/memoryfold` — the repository `Ptyktos/bedrock` depends on —
+**no longer exists** (it answers "Repository not found" over ssh as well), so the resolution has to
+come from the local cargo cache: `cargo test --offline`. With the three fixes above and the
+sibling `fold` checkout pinned to `b874f12`, the root workspace loads and
+`cargo test -p webtrainer-core --offline` runs the fold's laws **in the workspace itself** (14 unit
+tests and the 4 proptest laws, all green: `mlperf/evidence/rust_fold_laws_test.log`).
+
+The whole-workspace `cargo test --quiet` (the harness's own blocking gate, V3) is a different
+matter: it builds every member, including the Solana programs and the `iroh` stack, and its
+private git dependencies are only in the local cache. It was not run to completion here — the
+workspace's own crates' tests are outside this task's scope and the box's disk does not have room
+for the whole build. What is reported is what was run, and where.

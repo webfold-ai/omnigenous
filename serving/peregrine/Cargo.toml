@@ -18,5 +18,8 @@ default = []
 # Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
 gpu = ["modelfold/gpu"]
 
-[workspace]
-exclude = ["crates/pgn-tokens", "crates/pgn-kv-hashing", "crates/pgn-kv-score", "crates/pgn-mocker"]
+# This crate is a member of the workspace at the repository root (`members = [...,
+# "serving/peregrine"]`), so it must not declare a workspace of its own: cargo refuses a tree with
+# two workspace roots ("multiple workspace roots found in the same workspace"). The `crates/pgn-*`
+# crates below it are standalone workspaces already — each has its own `[workspace]` — so they are
+# not members of the root's workspace and need no exclusion here.

@@ -223,8 +223,12 @@ system under test needs a path from this repository, it is named in
   on the box where the arm runs*.
 * `mlperf/README.md` — the contract: the exact paths, the exact calls, the six harness-side defects
   with their fixes, and the boundaries.
-* `Cargo.toml` — the workspace's missing `psyche-*` aliases, without which **no** `cargo` command
-  in this repository runs (the harness's `repos/webtrainer` examples are affected too).
+* `Cargo.toml` and `serving/peregrine/Cargo.toml` — three pre-existing defects that stopped
+  **every** `cargo` command in this repository from running at all (the missing `psyche-*` aliases,
+  the second workspace root, and the sibling `Ptyktos/fold` revision that still carries
+  `hashtrinity-crypto`). With them fixed, the fold's laws run **in the workspace itself**
+  (`mlperf/evidence/rust_fold_laws_test.log`). The harness's `repos/webtrainer` examples are
+  affected by the same three defects.
 
 ## 5. What would move the number
 
