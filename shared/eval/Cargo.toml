@@ -28,5 +28,4 @@ pyo3 = { workspace = true, optional = true }
 pyo3-tch = { workspace = true, optional = true }
 
 [dev-dependencies]
-bedrock.workspace = true
 tracing-subscriber = "0.3"

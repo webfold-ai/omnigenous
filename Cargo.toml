@@ -60,9 +60,10 @@ anyhow = "1.0.86"
 # flags/values/positionals/subcommand, hand-called at each binary's entry point (no derive macro;
 # see bedrock/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
 # default every other primitive in this ecosystem holds to").
-bedrock = { git = "https://github.com/Ptyktos/bedrock" }
 # The standalone transport crate (webfold-ai/transport). bedrock::transport was a copy of it;
 # every symbol network re-exports lives here, at the root and in native/gossip/bastion.
+iotadb = { git = "https://github.com/webfold-ai/iotadb", rev = "1d8f2a85ef20df77baf7cf40abaac3c4ea334862" }
+tokenizer = { git = "https://github.com/webfold-ai/tokenizer", rev = "0871c54f831bdbbb69fcf717052dbcb8f4fbcf1c" }
 transport = { git = "https://github.com/webfold-ai/transport", rev = "52d413a66305ca17d81061c67e8acb85e87df059", features = ["runtime-tokio"] }
 serde = { version = "1.0.209", features = ["derive"] }
 serde_json = "1.0.28"

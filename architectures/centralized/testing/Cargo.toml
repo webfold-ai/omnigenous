@@ -4,7 +4,6 @@ edition = "2021"
 version.workspace = true
 
 [dependencies]
-bedrock.workspace = true
 psyche-centralized-client = { path = "../client" }
 psyche-centralized-server = { path = "../server" }
 psyche-centralized-shared = { path = "../shared" }

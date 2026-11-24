@@ -5,8 +5,8 @@ edition = "2021"
 
 [dependencies]
 # Native model primitives — the B/U accumulator tokenizer + .seed checkpoint format.
-# Always available, zero external deps (just hashtrinity via bedrock).
-bedrock.workspace = true
+# Always available, zero external deps (the standalone `tokenizer` crate, which carries apeiron).
+tokenizer.workspace = true
 rand.workspace = true
 anyhow.workspace = true
 serde.workspace = true
@@ -18,7 +18,7 @@ psyche-core.workspace = true
 flume.workspace = true
 tempfile = "3.15.0"
 
-# Legacy tch/PyTorch path — optional. The native path (bedrock::model) is the default.
+# Legacy tch/PyTorch path — optional. The native path (`tokenizer`) is the default.
 tch = { workspace = true, optional = true }
 torch-sys = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
