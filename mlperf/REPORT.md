@@ -230,6 +230,19 @@ system under test needs a path from this repository, it is named in
   (`mlperf/evidence/rust_fold_laws_test.log`). The harness's `repos/webtrainer` examples are
   affected by the same three defects.
 
+## 4a. The gate that is still red, and why
+
+`cargo test --quiet` at the repository root (the harness's blocking gate) does not complete on
+this machine. The arm's own crate passes in place — `cargo test -p webtrainer-core --offline`:
+14 unit tests and 4 proptest laws, green (`mlperf/evidence/rust_fold_laws_test.log`) — and this
+branch *fixes* three of the four defects that stopped cargo from loading the workspace at all
+(the missing `psyche-*` aliases, the second workspace root, and the sibling `Ptyktos/fold` revision
+that still carries `hashtrinity-crypto`). What is left is pre-existing and outside the arm:
+`Ptyktos/bedrock` pulls `tch-rs`, whose build script needs **libtorch**, which is not installed
+here ("Use a system wide install in /usr/lib/libtorch.so"), and `Ptyktos/memoryfold` — the
+repository `bedrock` depends on — no longer exists at all (404 over ssh as well), so the
+resolution has to come from the local cargo cache (`--offline`).
+
 ## 5. What would move the number
 
 * **The corpus.** The Criteo 1TB workload — the one our fold fits — needs ~342 GB of download and

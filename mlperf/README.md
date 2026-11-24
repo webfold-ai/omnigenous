@@ -312,7 +312,15 @@ sibling `fold` checkout pinned to `b874f12`, the root workspace loads and
 tests and the 4 proptest laws, all green: `mlperf/evidence/rust_fold_laws_test.log`).
 
 The whole-workspace `cargo test --quiet` (the harness's own blocking gate, V3) is a different
-matter: it builds every member, including the Solana programs and the `iroh` stack, and its
-private git dependencies are only in the local cache. It was not run to completion here — the
-workspace's own crates' tests are outside this task's scope and the box's disk does not have room
-for the whole build. What is reported is what was run, and where.
+matter, and it does **not** complete on this machine — for two more pre-existing reasons that have
+nothing to do with the arm:
+
+* `Ptyktos/bedrock` pulls `tch-rs`, whose build script needs **libtorch** ("Use a system wide
+  install in /usr/lib/libtorch.so … set LIBTORCH_USE_PYTORCH=1"). There is no libtorch on this
+  machine, so the build stops there with `failed to run custom build command for torch-sys`.
+* the whole-workspace build needs ~5 GB of disk, and this machine had 9 GB free at the time.
+
+What is reported is what was run, and where: the arm's own crate passes in place
+(`cargo test -p webtrainer-core --offline` → 14 unit tests + 4 proptest laws, green), and the
+workspace-wide gate is red for the reasons above. Neither is caused by this branch — the branch
+*fixes* three of the four defects that stopped cargo from loading the workspace at all.
