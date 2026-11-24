@@ -1,0 +1,24 @@
+{
+  "source_url": "https://wikitext.smerity.com/wikitext-103-v1.zip",
+  "source_sha1": "0aec09a7537b58d4bb65362fee27650eeaba625a",
+  "source_md5": "9ddaacaf6af0710eda8c456decff7832",
+  "train": {
+    "path": "train.txt",
+    "bytes": 527802703,
+    "sha1": "2a13e3d7bdf789a388e1a717df83583014926093",
+    "sentences": 3983481,
+    "articles": 268440
+  },
+  "eval": {
+    "path": "eval.txt",
+    "bytes": 1118888,
+    "sha1": "dddf627a12e7df74124d455d1326da77893704a7",
+    "sentences": 8440,
+    "articles": 540
+  },
+  "note": "WikiText-103 is a real corpus, but it is NOT the MLPerf Training BERT benchmark corpus (mlcommons_c4, and the v1.0 reference used the preprocessed enwiki-20200101). A row measured on this corpus is an adapted suite under the official harness."
+}
+--- sizes:
+  4251921 /home/ctown-admin/factory/mlperf/wikitext103/train.txt
+     8980 /home/ctown-admin/factory/mlperf/wikitext103/eval.txt
+  4260901 total

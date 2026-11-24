@@ -1,0 +1,227 @@
+# The training arm: what the harness must call, and where it is.
+
+This is the arm side of the official-harness runs. The harness itself lives in
+`webfold-ai/monoid-train-benchmarks` (branch `yokoszn/official-harness-runs`, PR #18) and its
+scripts are `tests/run_algoperf.sh` and `tests/run_mlperf_training.sh`. This file states, exactly,
+what those scripts have to call to run the arm, and what the harness has to change before the runs
+can happen at all.
+
+Nothing here reports a number. Every number in the report comes from a harness output file
+(the AlgoPerf harness's own `eval_measurements.csv` / `<submission>_summary.csv` / `scores.csv`,
+the MLPerf reference's own checkpoint and its own logged metric).
+
+---
+
+## 1. The AlgoPerf arm
+
+### 1.1 What it is
+
+`mlperf/algoperf/closed_form_fold/` is an **AlgoPerf submission** — the directory layout the
+harness's own `algorithms/submission_checker.py` checks (`submission.py`, `__init__.py`,
+`tuning_search_space.json`). It trains the workload's *fixed* model without a gradient:
+
+1. **the lift** — the model's own first linear layer is set in closed form: either the top-`r`
+   generalized eigenvectors of `(XᵀX, XᵀY)` (the solved lift), or a random projection of the same
+   rank (the `REG-4` reservoir floor), or left at the harness's initialization (the control);
+2. **the fold** — every batch's features and targets are folded into `(G, B, rows)`, the exact
+   integer-grid Gram of `webtrainer_core::GramShard` (or the continuous `G = XᵀX`);
+3. **the read** — one Cholesky of `(G/rows + λI)` solves the head, and the solution is written into
+   the model's output parameters (`is_output_params`).
+
+The Python fold is a port of the Rust one, and that is proved rather than asserted:
+`mlperf/algoperf/tests/test_fold_equivalence.py` recomputes the fixture that
+`cargo run --release --example fold_fixture` produced and requires the integer Gram, the integer
+cross moment and the solved weights to match. The laws the fold states are properties in
+`webtrainer-core/tests/fold_laws.rs` (proptest): the fold is the exact Gram of the quantized codes,
+the merge is order-free, `unfold` is the exact retraction, and the solve is the ridge minimizer
+(checked against an independent Gaussian elimination, not a second Cholesky).
+
+### 1.2 The exact call
+
+`tests/run_algoperf.sh` runs `eval "$ALGOPERF_RUNNER"` with the working directory set to the
+AlgoPerf checkout. `ALGOPERF_RUNNER` must be a command that (a) puts the arm where the harness can
+import it, and (b) runs the harness's own entry point.
+
+```sh
+# --- what the harness's ALGOPERF_RUNNER has to do -------------------------------
+cd "$ALGOPERF"                                     # the harness's checkout
+mkdir -p algorithms/closed_form_fold
+cp -r "$WEBTRAINER/mlperf/algoperf/closed_form_fold/." algorithms/closed_form_fold/
+#    ^ WEBTRAINER is the path to this repository (repos/webtrainer in the harness's layout).
+
+python3 submission_runner.py \
+  --submission_path=algorithms/closed_form_fold/submission.py \
+  --tuning_search_space=algorithms/closed_form_fold/tuning_search_space.json \
+  --workload=mnist --framework=pytorch --tuning_ruleset=external \
+  --num_tuning_trials=5 \
+  --experiment_dir="$ABS_RUNS" --experiment_name=closed_form_fold \
+  --data_dir="$ABS_DATA" --overwrite --save_checkpoints=false --torch_compile=false
+# --- then the reference arms, same flags, the harness's own search spaces -------
+for arm in adamw momentum nadamw nesterov adafactor lamb sam; do
+  python3 submission_runner.py \
+    --submission_path=algorithms/archived_paper_baselines/$arm/pytorch/submission.py \
+    --tuning_search_space=algorithms/archived_paper_baselines/$arm/tuning_search_space.json \
+    --workload=mnist --framework=pytorch --tuning_ruleset=external \
+    --num_tuning_trials=5 \
+    --experiment_dir="$ABS_RUNS" --experiment_name="$arm" \
+    --data_dir="$ABS_DATA" --overwrite --save_checkpoints=false --torch_compile=false
+done
+# --- then the harness's own scorer ---------------------------------------------
+cd scoring && python3 score_submissions.py --submission_directory="$ABS_RUNS" \
+  --output_dir="$ABS_SCORING" --compute_performance_profiles --strict=False
+```
+
+Four details in that command are load-bearing and are not guesses:
+
+* `--num_tuning_trials=5` is **the ruleset's own number**: "For every workload, 5 tuning trials are
+  run" (`docs/DOCUMENTATION.md`, *Tuning trials*). Every arm gets the same budget, so the
+  comparison is on the algorithm and not on the search.
+* `--tuning_ruleset=external` is the ruleset the shipped reference arms are written for (they
+  carry a `tuning_search_space.json`); the self-tuning ruleset has exactly one shipped baseline
+  (`nadamw_full_budget`).
+* `--torch_compile=false` for **every** arm: the arm reads the head's input through a forward
+  hook, and a compiled graph is not a place to hang one. The flag is turned off for the reference
+  arms too, so the speed column compares like with like.
+* `--data_dir` must be the directory the harness's own `dataset/dataset_setup.py` wrote:
+  `python3 dataset/dataset_setup.py --mnist --data_dir="$ABS_DATA"` puts MNIST in `$ABS_DATA/MNIST`,
+  which is where the workload's TFDS pipeline looks for it.
+
+The arm's own search space is `mlperf/algoperf/closed_form_fold/tuning_search_space.json`; the
+three single-point variants (`tuning_search_space_{spectral,random,none}.json`) are the lift
+ablation, each one a separate harness run.
+
+### 1.3 What the harness has to change (three defects, each with its fix)
+
+1. **`setup.sh` clones a repository that does not exist.**
+   `https://github.com/mlcommons/AlgoPerf.git` answers *404 Repository not found*. The MLCommons
+   AlgoPerf repository is **`https://github.com/mlcommons/algorithmic-efficiency.git`** (the
+   README's own title is "MLCommons™ AlgoPerf: Training Algorithms Benchmark"). Until that URL is
+   fixed, `repos/algoperf` does not exist and `tests/run_algoperf.sh` fails on its first line.
+2. **`tests/run_algoperf.sh` globs for files the AlgoPerf harness does not write.**
+   It looks for `*result*.json` and `*summary*.json`. The harness's own outputs are
+   `<submission>_summary.csv`, `scores.csv` and `metrics.jsonl` (per experiment, under
+   `logs/metrics.jsonl`). The glob has to become `'*_summary.csv' 'scores.csv' '*metrics.jsonl'`,
+   or the script reports "the harness produced no result files" after a run that produced plenty.
+3. **`ALGOPERF_RUNNER` is never set.** `tests/run_algoperf.sh` requires it in the environment and
+   `tests/run_suite.sh` does not export it, so the check fails before the harness is even reached.
+   The command in §1.2 is what has to be exported (or written into the script).
+
+### 1.4 The boundaries of the AlgoPerf row
+
+* **The corpus.** The ruleset's nine workloads are Criteo 1TB, fastMRI, ImageNet (ResNet-50 and
+  ViT), LibriSpeech (Conformer and DeepSpeech), OGBG, WMT and FineWeb-edu. Of those, only **OGBG**
+  (37 MB download) and **WMT** (3 GB) are fetchable inside the build box's disk; **Criteo 1TB is
+  ~342 GB of download against a ~1 TB corpus** (`dataset/dataset_setup.py`'s own header) and cannot
+  be fetched here at all — so the workload our fold fits best (the DLRM on Criteo) is out of reach,
+  and that is stated rather than worked around. fastMRI needs a signed form, ImageNet needs
+  registration, FineWeb-edu is 10 B tokens. The run that exists is on **MNIST**, which is a
+  registered AlgoPerf workload (`algoperf/workloads/mnist/`, with the harness's own
+  `algorithms/target_setting_algorithms/mnist/`) but is **not one of the ruleset's nine**, and
+  says so in the report.
+* **The hardware.** The ruleset's benchmarking hardware is 4× A100 (40 GB), 240 GB RAM, 2 TB
+  storage. The build box is 8 cores, 71 GB RAM, one RTX 3060 (12 GB) and ~15 GB of free disk.
+  Every number here is a number from *this* hardware, and the report says so.
+* **The arms.** The ruleset's repository ships PyTorch submissions for `adafactor`, `adamw`,
+  `lamb`, `momentum`, `nadamw`, `nesterov` and `sam`. It ships **Shampoo for JAX only**
+  (`algorithms/archived_paper_baselines/shampoo/pytorch/` contains an `__init__.py` and no
+  `submission.py`), so a Shampoo arm cannot share this framework's hardware with the arm under
+  test — it is a boundary, not a row. There is **no SGD submission and no Muon submission** in the
+  official repository at all; `momentum` is the SGD family the harness does ship, and it is the
+  row labelled as such.
+* **Submission eligibility.** We are not in an MLCommons working group. Nothing here is an official
+  submission and no number here may be presented as one.
+
+---
+
+## 2. The MLPerf Training arm
+
+### 2.1 What it is
+
+`mlperf/mlperf-training/` holds the training side of the official BERT reference with our
+closed-form fold in place of the SGD loop:
+
+* `prepare_wikitext103.py` — fetches the **real** WikiText-103 archive, checks it against the
+  published structure of that release (the line counts), and converts it into the input the
+  reference's own `create_pretraining_data.py` consumes (one sentence per line, articles separated
+  by a blank line), using the reference's own segmentation (`nltk`'s `sent_tokenize`, the call
+  `cleanup_scripts/do_sentence_segmentation.py` makes). It writes a `MANIFEST.json` with the
+  archive's MD5 and SHA-1 and the produced files' SHA-1s.
+* `closed_form_read.py` — the closed-form masked-LM read: the fold of the head's features against
+  the one-hot targets and the ridge solve that replaces the SGD update of `output_weights`. It runs
+  its own self-test (the fold's laws and the solve against an independent elimination).
+* `apply_closed_form_read.py` — installs the arm into the reference's own `run_pretraining.py`.
+
+### 2.2 The exact call
+
+```sh
+# 1. the real corpus, in the reference's input format
+python3 mlperf/mlperf-training/prepare_wikitext103.py --out_dir "$WIKITEXT103_DIR"
+
+# 2. the reference's own TFRecord pipeline, on that corpus
+python3 "$MLTRAIN/retired_benchmarks/bert/cleanup_scripts/create_pretraining_data.py" \
+  --input_file="$WIKITEXT103_DIR/train.txt" --output_file="$TFRECORDS/part-00000" \
+  --vocab_file="$BERT_VOCAB" --do_lower_case=True --max_seq_length=128 \
+  --max_predictions_per_seq=20 --masked_lm_prob=0.15 --random_seed=12345 --dupe_factor=1
+
+# 3. the reference, with the arm installed (and, for the incumbent row, without it)
+python3 mlperf/mlperf-training/apply_closed_form_read.py \
+  --reference_dir="$MLTRAIN/retired_benchmarks/bert" --ridge=1e-3 --solve_period=100
+cd "$MLTRAIN/retired_benchmarks/bert" && python3 run_pretraining.py \
+  --bert_config_file=bert_config.json --input_file="$TFRECORDS/part-*" --output_dir="$CKPT" \
+  --do_train --do_eval --optimizer=adamw --learning_rate=5e-5 --num_train_steps=1000 \
+  --train_batch_size=32 --max_seq_length=128 --max_predictions_per_seq=20
+```
+
+### 2.3 What the harness has to change, and what blocks the run
+
+1. **The command in `tests/run_mlperf_training.sh` does not exist.** It runs
+   `./train.py --experiment=bert_pretraining --config=bert.config`. No `train.py`, no
+   `bert.config` and no `bert_pretraining` experiment exist anywhere in `mlcommons/training` at any
+   recent revision; the BERT reference lives at `retired_benchmarks/bert/` (and
+   `retired_benchmarks/transformer/tensorflow/bert/`), and its entry point is `run_pretraining.py`
+   with `absl` flags (`--bert_config_file`, `--input_file`, `--output_dir`, `--do_train`,
+   `--do_eval`, `--optimizer`, `--learning_rate`, `--num_train_steps`, `--max_seq_length`,
+   `--max_predictions_per_seq`). §2.2 is the invocation of the reference that actually exists.
+2. **The reference's checkpoint name.** The script checks for `$RESULT_DIR/checkpoint/model.ckpt`;
+   the reference writes `model.ckpt-<step>.index` / `.data` / `.meta` inside `--output_dir`.
+3. **The reference needs `tf.estimator`, and no available TensorFlow has it.** The reference is
+   TensorFlow 1 (`import tensorflow.compat.v1 as tf`) and its training harness is
+   `tf.estimator.Estimator`. `tf.estimator` was removed from TensorFlow in 2.16, and the
+   standalone `tensorflow-estimator` 2.15 wheel does not import against TensorFlow 2.19
+   (`cannot import name 'estimator_training' from 'tensorflow.python.distribute'`). The build box
+   has **Python 3.12 only**, and TensorFlow 2.15 — the last release with `tf.estimator` — supports
+   Python ≤ 3.11. So the reference **cannot be executed on this machine**, and the MLPerf Training
+   row therefore has **no number**: it is skipped with this reason, per the harness's own
+   discipline. What unblocks it is a Python ≤ 3.11 environment with TensorFlow 2.15 (or a patch of
+   the reference's estimator harness onto a `tf.compat.v1.Session` loop).
+4. **The corpus is not the benchmark's corpus, and the row says so.** The MLPerf Training BERT
+   benchmark's corpus is `mlcommons_c4`; the v1.0 reference's own corpus is the preprocessed
+   `enwiki-20200101` (~365 GB of TFRecords, downloaded from the MLCommons R2 bucket). The harness
+   names `WIKITEXT103_DIR`, so the run uses the real WikiText-103 — a real, public, differently
+   shaped corpus. A row measured on it is an **adapted suite under the official harness**: the model,
+   the data pipeline, the metric and the evaluation are the reference's; the corpus is a labelled
+   substitute; and the training algorithm is ours. It is never an official submission.
+
+---
+
+## 3. The repository the harness clones also has to build
+
+`tests/run_suite.sh` runs `cargo run --release --example …` inside `repos/webtrainer`. Two
+pre-existing defects in `webfold-ai/webtrainer` (main) stop that, and both are fixed in this
+branch:
+
+* **The workspace did not load at all.** The root `Cargo.toml` carried the `webtrain-*` aliases
+  but not the `psyche-*` ones that the members inherit (`psyche-core.workspace = true` and
+  fifteen others), so *every* `cargo` command failed with
+  `dependency.psyche-core was not found in workspace.dependencies`. The aliases are added here,
+  pointing at the same paths as the `webtrain-*` ones.
+* **`shared/core` inherits a package that no longer exists.**
+  `shared/core/Cargo.toml` has `hashtrinity-crypto = { path = "../../../fold/hashtrinity-crypto" }`
+  — a sibling checkout of `Ptyktos/fold`, whose root has no `hashtrinity-crypto` package at any
+  reachable revision (the crate was consolidated into `hashtrinity` itself: `hashtrinity/src/
+  crypto.rs`). The harness's layout needs `repos/fold` to provide it
+  (`repos/webtrainer/shared/core/../../../fold/hashtrinity-crypto`), and `setup.sh` does not clone
+  it. Until that is settled, `cargo` cannot load the workspace, and the Rust-side evidence in this
+  branch was produced on a **byte-identical detached copy** of `webtrainer-core` (the SHA-1s of
+  `src/lib.rs` and `tests/fold_laws.rs` are identical between the two; the copy adds only
+  `[workspace]` to its manifest so cargo does not look for a parent workspace).

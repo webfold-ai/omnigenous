@@ -13,3 +13,9 @@ categories = ["algorithms", "data-structures"]
 # existing proof -- core Lean only." A `hashtrinity::Monoid` impl isn't reachable here anyway
 # (orphan rules forbid implementing a foreign trait on a foreign tuple type); adding it would mean
 # wrapping `GH` in a newtype for no reason this crate needs yet.
+
+[dev-dependencies]
+# The oracle for the fold's laws, not an implementation dependency: the laws stated in
+# `tests/fold_laws.rs` (sufficient statistic, order-free monoid, exact retraction, unique ridge
+# minimizer) are checked against independently written references.
+proptest = "1"

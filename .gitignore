@@ -22,6 +22,9 @@ ehthumbs_vista.db
 [Dd]esktop.ini
 
 ### Tooling ###
+# The scratch directory of the MLCommons arm work: the upstream harness checkouts, the
+# run logs and the detached copy of webtrainer-core the Rust evidence was produced on.
+.bench/
 result
 result-*
 nix-results/

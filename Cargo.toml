@@ -22,6 +22,10 @@ version = "0.2.0"
 webtrain-coordinator = { path = "./shared/coordinator" }
 webtrain-core = { path = "./shared/core" }
 webtrain-client = { path = "./shared/client" }
+# `shared/client`'s package is named `psyche-client`; `architectures/centralized/client` inherits it
+# as `psyche-client.workspace = true`, so the workspace root has to carry the alias. Without this
+# entry the whole workspace fails to load and no `cargo` command runs at all.
+psyche-client = { path = "./shared/client" }
 webtrain-data-provider = { path = "./shared/data-provider" }
 webtrain-eval = { path = "./shared/eval" }
 webtrain-inference = { path = "./shared/inference" }
@@ -39,6 +43,27 @@ webtrain-solana-coordinator = { path = "./architectures/decentralized/solana-coo
 webtrain-solana-treasurer = { path = "./architectures/decentralized/solana-treasurer/programs/solana-treasurer" }
 webtrain-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
 run-manager = { path = "./tools/rust-tools/run-manager" }
+
+# The same crates under the names their own manifests inherit. Each `shared/*` and
+# `architectures/*` package is called `psyche-*` and inherits itself as `psyche-*.workspace = true`;
+# the root only carried the `webtrain-*` aliases, so the workspace failed to load and no `cargo`
+# command ran at all. Same paths, same crates - only the alias is added.
+psyche-coordinator = { path = "./shared/coordinator" }
+psyche-core = { path = "./shared/core" }
+psyche-data-provider = { path = "./shared/data-provider" }
+psyche-eval = { path = "./shared/eval" }
+psyche-event-sourcing = { path = "./shared/event-sourcing" }
+psyche-inference = { path = "./shared/inference" }
+psyche-metrics = { path = "./shared/metrics" }
+psyche-modeling = { path = "./shared/modeling" }
+psyche-network = { path = "./shared/network" }
+psyche-tui = { path = "./shared/tui" }
+psyche-watcher = { path = "./shared/watcher" }
+psyche-python-extension-impl = { path = "./python/extension-impl" }
+psyche-solana-authorizer = { path = "./architectures/decentralized/solana-authorizer/programs/solana-authorizer" }
+psyche-solana-coordinator = { path = "./architectures/decentralized/solana-coordinator/programs/solana-coordinator" }
+psyche-solana-rpc = { path = "./architectures/decentralized/solana-common" }
+psyche-solana-treasurer = { path = "./architectures/decentralized/solana-treasurer/programs/solana-treasurer" }
 
 hf-hub = { git = "https://github.com/NousResearch/hf-hub.git", rev = "269dc3df4e194f9071ddbdbd25ed90d4990f9262" }
 tokio = { version = "1", features = [

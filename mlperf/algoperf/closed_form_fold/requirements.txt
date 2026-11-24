@@ -1,0 +1,3 @@
+# The closed-form fold needs nothing beyond the harness's own pinned stack
+# (numpy, torch, absl-py). It is listed here because the ruleset requires a
+# requirements.txt in the submission directory, even when it is empty of new packages.
