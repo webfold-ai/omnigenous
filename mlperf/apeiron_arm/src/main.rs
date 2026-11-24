@@ -176,8 +176,9 @@ fn main() -> Result<(), String> {
     let lams: Vec<String> = top.evals.iter().map(|l| format!("{:.6}", q32_to_f64(*l))).collect();
     writeln!(w_out, "lam {}", lams.join(" ")).map_err(|e| e.to_string())?;
     writeln!(w_out, "resid {}", solved.residual_max).map_err(|e| e.to_string())?;
-    let back = 1f64 * (1u64 << sh) as f64;
-    let w_real: Vec<f64> = solved.x.iter().map(|v| q32_to_f64(*v) * back).collect();
+    // Scaling A and B by the SAME power of two leaves the solution unchanged (the system is
+    // homogeneous), so the answer comes back exactly as it would have without the scaling.
+    let w_real: Vec<f64> = solved.x.iter().map(|v| q32_to_f64(*v)).collect();
     let ws: Vec<String> = w_real.iter().map(|v| format!("{v:.12e}")).collect();
     writeln!(w_out, "w {}", ws.join(" ")).map_err(|e| e.to_string())?;
     // The bias, in the model's units: `s * (my - mx w)`, `s = 16 / nmax`.
