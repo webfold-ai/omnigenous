@@ -1,0 +1,24 @@
+services:
+  tim-serve:
+    build: .
+    image: tim-serve:local
+    ports:
+      - "4190:4190"
+    environment:
+      TIM_ADDR: "0.0.0.0:4190"
+    volumes:
+      # Real screen observation needs a real screenpipe data dir; omit this mount and
+      # /screen/state honestly reports "not running" instead of fabricating output.
+      - screenpipe-data:/data/screenpipe:ro
+      - tim-scratch:/data/scratch
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:4190/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  screenpipe-data:
+  tim-scratch:

@@ -1,0 +1,17 @@
+{
+ "student": "/home/ctown-admin/models/roundtrip/qwen2.5-0.5b-instruct",
+ "harness": {
+  "tokens": 18308,
+  "nll": 4.698493076772025,
+  "acc": 0.2597771466025781,
+  "ppl": 109.78161527641124,
+  "rows": 299
+ },
+ "generic": {
+  "tokens": 160,
+  "nll": 3.9413885101675987,
+  "acc": 0.0125,
+  "ppl": 51.49004614070134,
+  "rows": 160
+ }
+}

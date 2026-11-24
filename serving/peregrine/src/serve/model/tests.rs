@@ -1,0 +1,1401 @@
+//! Unit tests for the model modules — moved verbatim from the single-file `model.rs`.
+
+use super::*;
+use modelfold::simt::Carrier;
+
+/// A deterministic f64 stream in `[-1, 1)` — no rand dependency, and the same draws every run.
+fn lcg(seed: u64, n: usize) -> Vec<f64> {
+    let mut s = seed | 1;
+    (0..n)
+        .map(|_| {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        })
+        .collect()
+}
+
+/// **THE SCORE-ANCHORED CUT KEEPS THE ARGMAX'S BLOCK AND THE RANK CUT DOES NOT — both halves
+/// asserted, on honest balls built from the keys.**
+///
+/// This is [`cold_cut`]'s two arms against the two theorems, on the object the served selector uses
+/// (per-block `μ = mean key`, `r = max‖k−μ‖`, `ub/lb = (⟪q,μ⟫ ± ‖q‖r)/√hd`):
+///
+/// * `score_anchored_gather_keeps_argmax` (`SparseSelection.lean:314`) — with `θ = mlb − L`, `L = 0`,
+///   the block holding the TRUE argmax key survives on **every** trial. Its hypothesis `hmlb` is
+///   discharged here the way the served code discharges it, `mlb = max_b lb_b` via
+///   `dot_ball_lower_bound`, and the test also asserts that inequality directly — if the anchor ever
+///   rose above the winner's score the guarantee would be void and everything downstream of it
+///   meaningless.
+/// * `ub_rank_is_not_score_rank` (`:291`) — the `topk` arm at the served `keep_blocks = 8` DROPS the
+///   argmax's block on some trial. That is the theorem's witness appearing on this data rather than in
+///   ℝ, and it is asserted, so a change that made the rank cut accidentally safe would fail here
+///   instead of quietly retiring the reason this arm exists.
+/// * and the CERTIFICATE is a tautology under `theta`: `dropped_max_ub ≤ τ` on every trial, which is
+///   why `certified = 100%` validates the wiring and grades nothing (`cold_cut_theta`'s own note).
+///
+/// It also prints the survivor count, because "sound but it keeps everything" is the outcome the
+/// theorems permit and the one the measurement has to be able to report.
+#[test]
+fn cold_cut_theta_keeps_the_argmax_block_where_the_rank_cut_does_not() {
+    let (hd, block, nblk, keep) = (64usize, 64usize, 24usize, 8usize);
+    let scale = 1.0 / (hd as f64).sqrt();
+    let (mut theta_kept_argmax, mut topk_dropped_argmax, mut surv_sum) = (0usize, 0usize, 0usize);
+    for trial in 0..64u64 {
+        let q = lcg(500 + trial, hd);
+        // Keys with per-block STRUCTURE, so the balls are not all the same size: block `bi`'s keys are
+        // a shared centre plus noise scaled by `bi`, i.e. tight local knots and loose stale envelopes
+        // in one context — the configuration `ub_rank_is_not_score_rank` is about.
+        let keys: Vec<Vec<f64>> = (0..nblk * block)
+            .map(|s| {
+                let (bi, j) = (s / block, s % block);
+                let ctr = lcg(9000 + trial * 97 + bi as u64, hd);
+                let noise = lcg(30000 + trial * 991 + s as u64, hd);
+                let w = 0.05 + 0.45 * (bi % 5) as f64;
+                (0..hd)
+                    .map(|i| ctr[i] + w * noise[i] * (1.0 + (j % 7) as f64 / 7.0))
+                    .collect()
+            })
+            .collect();
+        let qnorm = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+        let (mut ub, mut lb) = (vec![0f64; nblk], vec![0f64; nblk]);
+        for bi in 0..nblk {
+            let mut mu = vec![0f64; hd];
+            for s in bi * block..(bi + 1) * block {
+                for i in 0..hd {
+                    mu[i] += keys[s][i] / block as f64;
+                }
+            }
+            let r = (bi * block..(bi + 1) * block)
+                .map(|s| {
+                    (0..hd)
+                        .map(|i| (keys[s][i] - mu[i]).powi(2))
+                        .sum::<f64>()
+                        .sqrt()
+                })
+                .fold(0f64, f64::max);
+            ub[bi] = (dot(&q, &mu) + qnorm * r) * scale;
+            lb[bi] = (dot(&q, &mu) - qnorm * r) * scale;
+        }
+        // the true argmax key and the block holding it
+        let (mut amax_bi, mut amax_z) = (0usize, f64::NEG_INFINITY);
+        for (s, k) in keys.iter().enumerate() {
+            let z = dot(&q, k) * scale;
+            if z > amax_z {
+                (amax_bi, amax_z) = (s / block, z);
+            }
+        }
+        let mlb = lb.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        // `hmlb` — the anchor is genuinely below the winner's score, which is what makes the
+        // conclusion apply. Asserted, not assumed: this is the theorem's one non-ball hypothesis.
+        assert!(
+            mlb <= amax_z,
+            "trial {trial}: anchor {mlb} above the true max {amax_z}"
+        );
+        let last = nblk - 1;
+        let (ts, tf) = cold_cut(&ub, &lb, keep, true, 0.0, false);
+        let tsel = |bi: usize| bi == 0 || bi == last || ts[bi] >= tf;
+        if tsel(amax_bi) {
+            theta_kept_argmax += 1;
+        }
+        surv_sum += (0..nblk).filter(|&bi| tsel(bi)).count();
+        // the certificate, under theta, by construction
+        let dmax = (0..nblk)
+            .filter(|&bi| !tsel(bi))
+            .map(|bi| ub[bi])
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            dmax <= mlb,
+            "trial {trial}: theta dropped a block with ub {dmax} > tau {mlb}"
+        );
+        let (ks, kf) = cold_cut(&ub, &lb, keep, false, 0.0, false);
+        let ksel = |bi: usize| bi == 0 || bi == last || ks[bi] >= kf;
+        if !ksel(amax_bi) {
+            topk_dropped_argmax += 1;
+        }
+    }
+    assert_eq!(
+        theta_kept_argmax, 64,
+        "score_anchored_gather_keeps_argmax must hold on EVERY trial"
+    );
+    assert!(
+        topk_dropped_argmax > 0,
+        "the rank cut never dropped the argmax's block — `ub_rank_is_not_score_rank`'s witness did not \
+         reproduce on this data, so this test is no longer evidence for the arm"
+    );
+    eprintln!(
+        "[cold-cut] theta kept the argmax block 64/64 · topk (keep {keep}) dropped it {topk_dropped_argmax}/64 · \
+         theta survivors {:.1}/{nblk} blocks",
+        surv_sum as f64 / 64.0
+    );
+}
+
+/// **`L` IS A REAL DIAL AND IT IS THE ONLY ONE — raising it drops blocks, and `L = 0` is the edge.**
+/// `score_anchored_gather_keeps_argmax` is stated at `0 < L` and its guarantee is on the winner's own
+/// block clearing `mlb − L`; a LARGER `L` keeps MORE (the cut moves down), so the arm's cost dial runs
+/// the other way from a budget. Asserted as monotonicity of the survivor set in `L`, which is the
+/// property a sweep of `COLD_L` depends on and which no theorem states.
+#[test]
+fn cold_l_is_monotone_and_zero_is_the_tight_end() {
+    let (nblk, keep) = (16usize, 4usize);
+    let ub: Vec<f64> = (0..nblk).map(|i| 1.0 - 0.05 * i as f64).collect();
+    let lb: Vec<f64> = ub.iter().map(|u| u - 0.4).collect();
+    let last = nblk - 1;
+    let count = |l: f64| {
+        let (s, f) = cold_cut(&ub, &lb, keep, true, l, false);
+        (0..nblk)
+            .filter(|&bi| bi == 0 || bi == last || s[bi] >= f)
+            .count()
+    };
+    let (c0, c1, c2) = (count(0.0), count(0.2), count(10.0));
+    assert!(
+        c0 <= c1 && c1 <= c2,
+        "survivors must be monotone in L: {c0} {c1} {c2}"
+    );
+    assert_eq!(c2, nblk, "a large enough L keeps every block");
+    assert!(
+        c0 < nblk,
+        "on separated blocks L=0 must actually cut something (got {c0}/{nblk})"
+    );
+    // and the `topk` arm is a CONSTANT where this one is data-dependent — the contrast the arm is for.
+    let (s, f) = cold_cut(&ub, &lb, keep, false, 0.0, false);
+    assert_eq!(
+        (0..nblk)
+            .filter(|&bi| bi == 0 || bi == last || s[bi] >= f)
+            .count(),
+        keep + 1
+    );
+}
+
+/// **[`ColdAnchor`]'s tables ARE [`rope_table`], bit-for-bit, at every shift it can be asked for.**
+/// The constructor hoists `rope_table`'s inverse-frequency expression out of a per-`k` loop; this is
+/// the check that the hoist did not change a value, rather than a comment claiming it did not. The
+/// f32 intermediate (`(-2j/hd)·ln θ` in f32, `exp`, then the f64 cast) is exactly why this is
+/// asserted on `to_bits()` and not on an ε.
+#[test]
+fn cold_anchor_matches_rope_table() {
+    for &(hd, theta) in &[(64usize, 10000.0f32), (128, 1000000.0), (64, 1000.0)] {
+        let (block, maxpos) = (64usize, 1300usize);
+        let a = ColdAnchor::build(hd, theta, block, maxpos);
+        assert_eq!(a.block, block);
+        for k in 0..a.tabs.len() {
+            let want = rope_table(hd, theta, k * block);
+            assert_eq!(a.tabs[k].len(), want.len(), "hd {hd} k {k}");
+            for (j, (&(gc, gs), &(wc, ws))) in a.tabs[k].iter().zip(&want).enumerate() {
+                assert_eq!(
+                    gc.to_bits(),
+                    wc.to_bits(),
+                    "cos hd {hd} theta {theta} k {k} j {j}"
+                );
+                assert_eq!(
+                    gs.to_bits(),
+                    ws.to_bits(),
+                    "sin hd {hd} theta {theta} k {k} j {j}"
+                );
+            }
+        }
+    }
+}
+
+/// **ROTATING THE QUERY BACK IS SCORING THE KEY FORWARD — the identity the whole arm rests on.**
+///
+/// `⟪R(iθ)q̃, R(jθ)k̃⟫ = ⟪q̃, R((j−i)θ)k̃⟫` (RoPE is relative) and `⟪q, R(Δθ)k⟫ = ⟪R(−Δθ)q, k⟫` (a
+/// rotation is orthogonal, so its transpose is its inverse). Checked END TO END against
+/// [`cpu_rope_cached`] and [`rope_table`] — the key is roped at `s` and independently at `s + Δ` by
+/// the production functions, and the query-rotation score is compared with the second one — so a
+/// wrong PAIRING `(j, j + hd/2)`, a wrong frequency index or a wrong SIGN all fail here rather than
+/// silently costing probes. Run at absolute positions of order 10⁵–10⁶, which is the regime the arm
+/// exists for and where the naive "absolute magnitude is the problem" reading would predict trouble.
+#[test]
+fn cold_anchor_query_rotation_is_the_key_rotation() {
+    let (hd, theta, block) = (64usize, 10000.0f32, 64usize);
+    let anchor = ColdAnchor::build(hd, theta, block, 1_000_000);
+    let (qt, kt) = (lcg(11, hd), lcg(29, hd));
+    let mut worst = 0f64;
+    for &pos in &[900_000usize, 131_072, 4_096] {
+        for &s in &[8_000usize, 1_024, 64] {
+            for &k in &[1usize, 7, 63] {
+                let t = s + k * block;
+                if t >= pos {
+                    continue;
+                }
+                let rope_at = |p: usize, v: &[f64]| {
+                    let mut x = v.to_vec();
+                    cpu_rope_cached(&mut x, 1, hd, &rope_table(hd, theta, p));
+                    x
+                };
+                let (q, ks, kt2) = (rope_at(pos, &qt), rope_at(s, &kt), rope_at(t, &kt));
+                let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+                // the reference: the key genuinely roped at the TARGET position
+                let want = dot(&q, &kt2);
+                // ours: the key untouched at `s`, the query rotated back through the same shift
+                let mut qr = vec![0f64; hd];
+                anchor.unrotate_into(k, &q, &mut qr);
+                let got = dot(&qr, &ks);
+                let rel = (got - want).abs() / want.abs().max(1e-12);
+                worst = worst.max(rel);
+                assert!(
+                    rel < 1e-9,
+                    "pos {pos} s {s} k {k}: got {got} want {want} rel {rel:e}"
+                );
+                // and the un-anchored score is the OUT-OF-DISTRIBUTION one it replaces: at these
+                // offsets the two are genuinely different numbers, so the arm is not a no-op.
+                assert!(
+                    (dot(&q, &ks) - want).abs() > 1e-6 * want.abs().max(1e-12),
+                    "pos {pos} s {s} k {k}"
+                );
+            }
+        }
+    }
+    eprintln!("[cold-anchor] query-rotation vs key-rotation, worst relative error {worst:e}");
+}
+
+/// **THE PRECISION FINDING, MEASURED RATHER THAN ASSUMED: re-quantising the rotated keys costs
+/// three to four orders of magnitude more than rotating the query.**
+///
+/// The store holds `code: i8` and one f32 `scale` per (position, kv-head) — `CpuState::kv_write`'s
+/// absmax/127 chart. Three ways to score the key stored at `s` as if it sat at `s + Δ`:
+///
+/// * **A (the reference)** — dequantise, rotate in f64, dot in f64. The exact score OF THE STORED
+///   (already-quantised) KEY at its new position, so this isolates re-anchoring's precision from
+///   the store's, which every arm pays equally.
+/// * **B (what ships)** — rotate the QUERY back, then the served kernel's own `sc32` f32
+///   accumulation over the untouched codes. No value is re-quantised.
+/// * **C (the rejected form)** — rotate the dequantised key, re-quantise against a FRESH absmax,
+///   score with the same f32 accumulation. A rotation preserves the L2 norm but not the max-abs, so
+///   the new scale is a different chart and the second rounding is on the payload.
+///
+/// The assertion is the ORDERING plus B's own bound; the measured sizes print, because "negligible"
+/// is exactly the kind of claim this repo requires a number for.
+#[test]
+fn cold_anchor_requantising_the_keys_costs_precision() {
+    let (hd, theta, block) = (64usize, 10000.0f32, 64usize);
+    let anchor = ColdAnchor::build(hd, theta, block, 100_000);
+    let quant = |v: &[f64]| -> (Vec<i8>, f64) {
+        let s = v.iter().fold(0f64, |m, &x| m.max(x.abs())) / 127.0;
+        let s = if s > 0.0 { s } else { 1.0 };
+        (
+            v.iter()
+                .map(|&x| (x / s).round().clamp(-127.0, 127.0) as i8)
+                .collect(),
+            s,
+        )
+    };
+    // the served kernel's arithmetic: f32 MACs over the codes, the f32 scale applied once, in f64.
+    let served = |q: &[f64], code: &[i8], sc: f64| -> f64 {
+        let mut acc = 0f32;
+        for (i, &c) in code.iter().enumerate() {
+            acc += q[i] as f32 * c as f32;
+        }
+        acc as f64 * sc as f32 as f64
+    };
+    let (mut sb, mut sc_, mut nb, mut wb, mut wc) = (0f64, 0f64, 0usize, 0f64, 0f64);
+    for trial in 0..64u64 {
+        let (qt, kt) = (lcg(1000 + trial, hd), lcg(7000 + trial, hd));
+        let pos = 90_000 + 137 * trial as usize;
+        let s = 1_024 + 64 * (trial as usize % 11);
+        let k = 1 + (trial as usize % 29);
+        let rope_at = |p: usize, v: &[f64]| {
+            let mut x = v.to_vec();
+            cpu_rope_cached(&mut x, 1, hd, &rope_table(hd, theta, p));
+            x
+        };
+        let q = rope_at(pos, &qt);
+        let (code, scale) = quant(&rope_at(s, &kt));
+        // A — the stored key, dequantised, rotated forward in f64
+        let deq: Vec<f64> = code.iter().map(|&c| c as f64 * scale).collect();
+        let mut fwd = deq.clone();
+        cpu_rope_cached(&mut fwd, 1, hd, &rope_table(hd, theta, k * block));
+        let a = q.iter().zip(&fwd).map(|(x, y)| x * y).sum::<f64>();
+        // B — the query rotated back, codes untouched
+        let mut qr = vec![0f64; hd];
+        anchor.unrotate_into(k, &q, &mut qr);
+        let b = served(&qr, &code, scale);
+        // C — the key rotated and RE-quantised
+        let (code2, scale2) = quant(&fwd);
+        let cc = served(&q, &code2, scale2);
+        let den = a.abs().max(1e-12);
+        let (rb, rc) = ((b - a).abs() / den, (cc - a).abs() / den);
+        sb += rb;
+        sc_ += rc;
+        wb = wb.max(rb);
+        wc = wc.max(rc);
+        nb += 1;
+    }
+    let (mb, mc) = (sb / nb as f64, sc_ / nb as f64);
+    eprintln!(
+        "[cold-anchor] relative score error vs the f64 reference, {nb} draws — \
+         query-rotation (ships): mean {mb:e} max {wb:e} · key-rotate+requantise: mean {mc:e} max {wc:e}"
+    );
+    assert!(
+        wb < 1e-5,
+        "the shipped path should carry f32-accumulation noise only, max rel {wb:e}"
+    );
+    assert!(
+        mc > 20.0 * mb,
+        "re-quantising must be the WORSE path: {mc:e} vs {mb:e}"
+    );
+}
+
+/// **The F16C `decode_scales` is the scalar one on ALL 65536 half patterns, `to_bits()` equal.**
+///
+/// Not a sample and not an ε: the domain is finite and small, so the equivalence is checked by
+/// exhaustion — every normal, every denormal, ±0, ±∞ and all 2046 NaN encodings, in every lane
+/// position (the `+ off` shift walks each input through all 8 lanes of the vector and through the
+/// scalar remainder). This is what licenses calling the rewrite bit-exact rather than close.
+#[test]
+fn decode_scales_exhaustive() {
+    for off in 0..9usize {
+        let n = 65536 + off;
+        let src: Vec<u16> = (0..n)
+            .map(|i| (i.wrapping_sub(off) & 0xffff) as u16)
+            .collect();
+        let (mut d, mut lo) = (vec![0f32; n], vec![0f32; n]);
+        decode_scales(&src, &src, &mut d, &mut lo);
+        for (i, (&dv, &lv)) in d.iter().zip(lo.iter()).enumerate() {
+            let want = f16_to_f32(src[i]);
+            assert_eq!(
+                dv.to_bits(),
+                want.to_bits(),
+                "off {off} idx {i} half {:#06x}",
+                src[i]
+            );
+            assert_eq!(
+                lv.to_bits(),
+                want.to_bits(),
+                "off {off} idx {i} half {:#06x}",
+                src[i]
+            );
+        }
+    }
+}
+
+/// The `tern3_pack_q2_naive` denominator. Three properties, one per regime:
+///
+/// 1. **No zeros ⇒ never worse than absmean.** AMENDED by `[Q2-FIX]`: this clause used to assert the
+///    dense scale was the old `sum/32` BIT-FOR-BIT, and that assertion went red the moment
+///    `fit_q2_block` landed — correctly, because the fit *deliberately* supersedes that rule. The
+///    absmean-of-nonzeros is candidate 0 of the fit, so the fit returns it unless some candidate has
+///    STRICTLY lower `q2_sse`. Bit-identity is therefore the wrong invariant; "never worse in the
+///    objective the packer optimizes" is the right one, and it is what is asserted here. The dense
+///    reduction (`nnz == 32 ⇒ nonzero-mean == sum/32`) is still checked directly, on the f16 bits,
+///    since that is a fact about the candidate rather than about which candidate wins.
+/// 2. **Sparse ternary ⇒ exact.** `w = trit·s` with zeros present used to come back at `s·nnz/32`;
+///    the nonzero-mean recovers `s` and the chart is exact (`d = s`, `lo = −s`, `d·code+lo = s·trit`).
+/// 3. **All-zero block ⇒ exact zero, not `+1`.** The `nnz == 0 ⇒ s = 1` guard, checked through the
+///    dequant rather than through `d` (see the `q2_chart` `d0 == 0` note).
+#[test]
+fn q2_naive_scale_is_the_nonzero_mean() {
+    let k = 64usize; // two 32-blocks
+                     // ── 1. a dense block (no exact zeros): the fit is never WORSE than the old sum/32 rule ────
+    let dense: Vec<f32> = (0..k)
+        .map(|j| ((j % 7) as f32 - 3.5) * 0.011 + 0.003)
+        .collect();
+    assert!(
+        dense.iter().all(|&v| v != 0.0),
+        "the dense case must have no exact zeros"
+    );
+    let p = tern3_pack_q2_naive(&dense, 1, k);
+    for b in 0..2 {
+        let blk = &dense[b * 32..b * 32 + 32];
+        // the legacy rule, recomputed independently: absmean over all 32
+        let old = blk.iter().map(|v| v.abs()).sum::<f32>() / 32.0;
+        // `nnz == 32`, so candidate 0 (absmean of the NONZEROS) reduces to it bit-for-bit
+        let (sum, nnz) = blk.iter().fold((0f32, 0usize), |(s, n), v| {
+            if v.abs() > 0.0 {
+                (s + v.abs(), n + 1)
+            } else {
+                (s, n)
+            }
+        });
+        assert_eq!(
+            nnz, 32,
+            "dense block {b}: the dense case must have nnz == 32"
+        );
+        assert_eq!(
+            f32_to_f16(sum / nnz as f32),
+            f32_to_f16(old),
+            "dense block {b}: candidate 0 no longer reduces to the old sum/32 rule"
+        );
+        // and the fit's choice is never worse than that candidate in the packer's own objective
+        let (fd, flo) = (f16_to_f32(p.dfr[b]), f16_to_f32(p.lofr[b]));
+        assert!(
+            q2_sse(blk, fd, flo) <= q2_sse(blk, old, -old) + 1e-12,
+            "dense block {b}: the fit is WORSE than absmean — fit sse {} vs absmean sse {}",
+            q2_sse(blk, fd, flo),
+            q2_sse(blk, old, -old)
+        );
+    }
+    // ── 2. a sparse native-ternary row: the chart must reproduce it exactly ─────────────────
+    let s = 0.0234375f32; // a bf16-exact scale, as Bonsai's `.scales` are
+    let trits: Vec<f32> = (0..k).map(|j| [0.0, 1.0, 0.0, -1.0, 0.0][j % 5]).collect();
+    let w: Vec<f32> = trits.iter().map(|t| t * s).collect();
+    let nnz = w.iter().filter(|&&v| v != 0.0).count();
+    assert!(
+        nnz > 0 && nnz < k,
+        "the sparse case must be genuinely sparse ({nnz}/{k})"
+    );
+    let ps = tern3_pack_q2_naive(&w, 1, k);
+    for b in 0..2 {
+        assert_eq!(
+            ps.dfr[b],
+            f32_to_f16(s),
+            "sparse block {b}: scale is not the per-trit magnitude"
+        );
+    }
+    let mx = w
+        .iter()
+        .zip(&ps.cpu)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0f32, f32::max);
+    assert_eq!(
+        mx, 0.0,
+        "native ternary must land on the 2-bit chart at zero residual"
+    );
+    // ── 3. an all-zero block dequantizes to zero ────────────────────────────────────────────
+    let pz = tern3_pack_q2_naive(&vec![0f32; k], 1, k);
+    assert!(
+        pz.cpu.iter().all(|&v| v == 0.0),
+        "an all-zero block must dequantize to zero"
+    );
+}
+
+/// **`Precision::Q2` must run the Q2 KERNEL, not the f32 mirror** — the gate `[Q2-FIX]` lacked.
+///
+/// The defect it pins, verbatim: `pack_proj` at `Carrier::Q2` emits `words.len() == m*k/16`
+/// (pack = 16 codes/u32), `row_chart_of`'s guard is `words.len() != m*k/8`, so the row chart came
+/// back EMPTY and `cpu_matvec_f32_with`'s `if w.rowq.is_empty() && w.rowq2.is_empty()` fallback
+/// dequantized through `Proj.cpu` at 32 bits/weight — a silent no-op that still printed
+/// **20.7261 bits/token, past the 17.21 uniform-over-vocab line.**
+///
+/// Three claims, and the round trip is the third: the chart the kernel streams must reconstruct
+/// the weight inside the block's OWN error bound — `d/2` from nearest-level rounding, plus the
+/// saturation distance for a weight outside the code's span `[lo, lo+3d]`. Not a tolerance
+/// picked to pass: a picked one would have hidden this exact bug.
+#[test]
+fn precision_q2_serves_the_q2_kernel() {
+    let (m, k) = (6usize, 896); // qwen2.5-0.5b's k — 28 blocks, the shape the recipe runs on
+    let mut st = 0xf00d_1234_5678_9abcu64;
+    let mut rnd = || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let w32: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+    let bf: Vec<u16> = w32.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+    let p = pack_proj(Carrier::Q2, &[&bf], k, true);
+    assert_eq!(
+        p.cpu_face(),
+        "rowq2",
+        "Carrier::Q2 dispatches on `{}` — no 2-bit kernel reads this chart, so the forward runs the f32 mirror",
+        p.cpu_face()
+    );
+    assert_eq!(
+        p.rowq2.len(),
+        m * k / 4,
+        "the 2-bit row chart is the wrong length"
+    );
+    // round trip: unpack the stream the kernel indexes and check it against the block's own bound
+    for r in 0..m {
+        for b in 0..k / 32 {
+            let d = f16_to_f32(p.dfr[r * (k / 32) + b]);
+            let lo = f16_to_f32(p.lofr[r * (k / 32) + b]);
+            for j in 0..32 {
+                // byte j%8 of the block packs codes j, j+8, j+16, j+24 at bit offsets 0,2,4,6
+                let c = (p.rowq2[r * (k / 4) + b * 8 + (j % 8)] >> (2 * (j / 8))) & 3;
+                let got = d * c as f32 + lo;
+                let want = bf16_to_f32(bf[r * k + b * 32 + j]);
+                assert_eq!(
+                    got.to_bits(),
+                    p.cpu[r * k + b * 32 + j].to_bits(),
+                    "r {r} b {b} j {j}: stream ≠ mirror"
+                );
+                // the block's OWN bound: nearest-level rounding gives |w−ŵ| ≤ d/2 INSIDE the code's
+                // span `[lo, lo+3d]`; outside it the code saturates and the residual is the clip
+                // distance, by construction (`fit_q2_block` spends its 4 points where the SSE is,
+                // and candidate 0 deliberately clips outliers). Asserting d/2 everywhere is a
+                // FALSE bound — it fired at |w−ŵ| = 0.234375 vs d/2 = 0.23327637 on the first run.
+                let (a, bnd) = (lo.min(lo + 3.0 * d), lo.max(lo + 3.0 * d));
+                let bound = if want < a {
+                    a - want
+                } else if want > bnd {
+                    want - bnd
+                } else {
+                    0.0
+                } + 0.5 * d.abs();
+                assert!(
+                    (got - want).abs() <= bound + 1e-6,
+                    "r {r} b {b} j {j}: |w−ŵ| = {} exceeds the 4-point affine bound {}",
+                    (got - want).abs(),
+                    bound
+                );
+            }
+        }
+    }
+}
+
+/// **SHEDDING A DEAD FACE CANNOT MOVE A VALUE** — the gate that pins the 2026-08-05 resident-memory
+/// fix, and the class it closes is *"the loader kept a buffer nothing reads and the budget paid for
+/// it"*: at qwen2.5-1.5b the served tern3 model held **9.774 GB of weights** over a 1.110 GB serving
+/// stream, i.e. a 7.108 GB f32 mirror plus a 1.554 GB GPU chart, and process RSS was **11.25 GB**
+/// against `ROADMAP`'s 4–6 GB.
+///
+/// The claim being pinned is not "the model got smaller" (that is a measurement) but **the forward
+/// is bit-identical after the shed** — so this computes the matvec on the FULL `Proj`, sheds, and
+/// computes it again, comparing `to_bits()`. It also asserts *which* faces went, so the day a new
+/// carrier field is added and shed by mistake the test names it instead of a bits/token number
+/// moving somewhere downstream. Same discipline as `carrier_faces_are_declared` below: state the
+/// face contract rather than assume it.
+#[test]
+fn shedding_a_dead_face_cannot_move_a_value() {
+    let (m, k) = (8usize, 896);
+    let mut st = 0x51ed_face_dead_beefu64;
+    let mut rnd = || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let w: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+    let x: Vec<f64> = (0..k).map(|_| f64::from(rnd())).collect();
+    let mut p = tern3_pack_naive(&w, m, k);
+    // the pack builds every face; the CPU serving stream is the row chart.
+    assert_eq!(
+        p.cpu_face(),
+        "rowq",
+        "tern3 must serve on the row chart, not the mirror"
+    );
+    assert!(
+        !p.cpu.is_empty() && !p.words.is_empty(),
+        "the pack builds both dead faces"
+    );
+    let before = cpu_matvec_f32(&p, &x);
+    shed_dead_faces(&mut p, false);
+    assert!(
+        p.cpu.is_empty(),
+        "the f32 mirror is unreachable once `rowq` exists — it must go"
+    );
+    assert!(
+        p.words.is_empty() && p.dm.is_empty() && p.dmf.is_empty(),
+        "the GPU face is dead on a CPU run"
+    );
+    assert!(
+        !p.rowq.is_empty() && !p.dfr.is_empty() && !p.lofr.is_empty(),
+        "the SERVING stream must survive"
+    );
+    assert_eq!(
+        p.cpu_face(),
+        "rowq",
+        "the dispatch face is unchanged by the shed"
+    );
+    let after = cpu_matvec_f32(&p, &x);
+    assert_eq!(before.len(), after.len());
+    for (r, (a, b)) in before.iter().zip(&after).enumerate() {
+        assert_eq!(
+            a.to_bits(),
+            b.to_bits(),
+            "row {r}: shedding the mirror moved the matvec {a} -> {b}"
+        );
+    }
+}
+
+/// **Every carrier dispatches on the face it is DECLARED to dispatch on** — the generalisation of
+/// `precision_q2_serves_the_q2_kernel` to the whole ladder, and the gate LANE I owed `AC-CARRIER`.
+///
+/// `[Q2-FIX]`'s assert covered `Carrier::Q2` alone, so the identical failure on any other carrier
+/// stayed invisible: an empty row chart is INDISTINGUISHABLE downstream from "this carrier has no
+/// row kernel", and `cpu_matvec_f32_with` prints a bits/token number either way. This test asserts
+/// [`Proj::cpu_face`] against [`declared_cpu_face`] for all five variants — so a SERVING carrier
+/// that silently drops to `f32-mirror` fails here, and a REFERENCE carrier that is *supposed* to
+/// be there is stated rather than assumed.
+///
+/// `Carrier::Q8` is the row this exists to fix (`STATE.md` OPEN #5). It is DECLARED
+/// `"f32-mirror"`, and the claim that makes that honest is the second half of this test: the
+/// mirror it serves on is `d·q + lo` over the SAME `words` codes the device DP4A chart carries,
+/// bit-for-bit. So Q8's **4.8159 bits/token is a measurement of the 8-bit code**, not of f32
+/// weights wearing a Q8 label — which is exactly what `AC-CARRIER` grades, and it passes.
+#[test]
+fn carrier_faces_are_declared() {
+    let (m, k) = (6usize, 896);
+    let mut st = 0xdead_c0de_1234_5678u64;
+    let mut rnd = || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let w32: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+    let bf: Vec<u16> = w32.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+    // `Carrier::F32` IS in this loop now. It used to be excluded, with the note *"F32 is declared
+    // but never packed here: `pack_proj`'s generic affine divides by `qmask() = 0` for it"* — which
+    // is a correct reading of a carrier that had no branch, recorded as if it were a property of
+    // the ladder rather than the defect it was (`054ef9b`: every weight packed non-finite, and this
+    // very test declared F32 out of scope rather than failing). All five pack.
+    for &c in &[
+        Carrier::F32,
+        Carrier::F16,
+        Carrier::Q8,
+        Carrier::Q4,
+        Carrier::Q2,
+    ] {
+        // `pack_proj` gates internally; assert here too so the failure names the carrier.
+        let p = pack_proj(c, &[&bf], k, true);
+        assert_eq!(
+            p.cpu_face(),
+            declared_cpu_face(c),
+            "carrier {} dispatches on `{}`, declared `{}`",
+            c.name(),
+            p.cpu_face(),
+            declared_cpu_face(c)
+        );
+    }
+    // ── Q8's reference face is SOUND: the f32 mirror it serves on IS the 8-bit dequant. ──
+    let p = pack_proj(Carrier::Q8, &[&bf], k, true);
+    assert_eq!(p.cpu_face(), "f32-mirror");
+    assert_eq!(p.words.len(), m * k / 4, "Q8 packs 4 codes/u32");
+    assert!(
+        p.rowq.is_empty() && p.rowq2.is_empty(),
+        "Q8 must not carry a CPU row chart — see `declared_cpu_face`"
+    );
+    let blocks = k / 32;
+    for r in 0..m {
+        for b in 0..blocks {
+            let w = p.dm[b * m + r];
+            let (d, lo) = (
+                f16_to_f32((w & 0xffff) as u16),
+                f16_to_f32((w >> 16) as u16),
+            );
+            for j in 0..32 {
+                let kk = b * 32 + j;
+                let q = (p.words[(kk / 4) * m + r] >> ((kk % 4) as u32 * 8)) & 0xFF;
+                let got = d * q as f32 + lo;
+                // the mirror is the chart, not a second quantization of the same weight
+                assert_eq!(
+                    got.to_bits(),
+                    p.cpu[r * k + kk].to_bits(),
+                    "r {r} b {b} j {j}: Q8 mirror ≠ its own chart"
+                );
+                // THE BLOCK'S OWN BOUND, derived — not d/2, and the difference is a real
+                // property of this packer. `lo`/`hi` are the block's min/max so no weight ever
+                // clips, but `q = round((w−lo)/d)` rounds against the UNROUNDED `(d, lo)` while
+                // the dequant is `d16·q + lo16`. So
+                //   |w − ŵ| ≤ d/2  +  q·|d − d16|  +  |lo − lo16|,
+                // the nearest-level term plus the two f16 grid shifts. Asserting a bare `d/2`
+                // is a FALSE bound and it fired on the first run at |w−ŵ| = 0.0038452148 vs
+                // d/2 = 0.003692627. (That gap is avoidable — rounding against `(d16, lo16)`
+                // would restore d16/2 — but changing it moves Q4's served numbers, so it is a
+                // finding for its own lane, not a fix to smuggle into a classification gate.)
+                let want = bf16_to_f32(bf[r * k + kk]);
+                let seg = &bf[r * k + b * 32..r * k + b * 32 + 32];
+                let (mn, mx) = seg
+                    .iter()
+                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, z), &h| {
+                        let v = bf16_to_f32(h);
+                        (a.min(v), z.max(v))
+                    });
+                let dex = if mx > mn { (mx - mn) / 255.0 } else { 1.0 };
+                let bound = 0.5 * dex.abs() + q as f32 * (dex - d).abs() + (mn - lo).abs();
+                assert!(
+                    (got - want).abs() <= bound + 1e-6,
+                    "r {r} b {b} j {j}: |w−ŵ| = {} exceeds the 8-bit block bound {}",
+                    (got - want).abs(),
+                    bound
+                );
+            }
+        }
+    }
+}
+
+/// **The superblock chart's STREAM is its mirror**, at both admissible shapes.
+///
+/// `q2sb_chart` writes two faces of the same tensor — the packed `rowq2s` + `dsb` the kernel walks,
+/// and the `cpu` f32 mirror the reference face reads — and a layout bug (wrong plane, wrong unit
+/// stride, wrong superblock for the scale) shows up as a DISAGREEMENT between them, not as a bad
+/// number. So unpack the stream exactly as `row_dot_q2sb_portable` indexes it and demand
+/// `to_bits()` equality with the mirror. `k = 896` is the odd-unit-count shape (7 units ⇒ a final
+/// single-unit superblock); `k = 512` is the even one.
+#[test]
+fn q2sb_stream_is_the_mirror() {
+    for &k in &[512usize, 896] {
+        let m = 5usize;
+        let mut st = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = || {
+            st ^= st << 13;
+            st ^= st >> 7;
+            st ^= st << 17;
+            (st >> 40) as f32 / 8388608.0 - 0.5
+        };
+        let w: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+        let p = tern3_pack_q2sb_naive(&w, m, k);
+        let nsb = q2sb_scales_per_row(k);
+        assert_eq!(p.rowq2s.len(), m * k / 4);
+        assert_eq!(p.dsb.len(), m * nsb);
+        for r in 0..m {
+            for j in 0..k {
+                let (u, inu) = (j / Q2SB_UNIT, j % Q2SB_UNIT);
+                let c = (p.rowq2s[r * (k / 4) + u * 32 + (inu % 32)] >> (2 * (inu / 32))) & 3;
+                assert!(c <= 2, "k {k} r {r} j {j}: code 3 is not a trit");
+                let want = f16_to_f32(p.dsb[r * nsb + j / Q2SB_SUPER]) * (c as f32 - 1.0);
+                assert_eq!(
+                    p.cpu[r * k + j].to_bits(),
+                    want.to_bits(),
+                    "k {k} r {r} j {j}"
+                );
+            }
+        }
+    }
+}
+
+/// **The AVX2 superblock kernel and its portable mirror agree on every row, `to_bits()`.**
+///
+/// This is the gate the format's correctness rests on: the portable walk indexes the plane layout
+/// by hand and reduces in the kernel's exact lane order (see `row_dot_q2sb_portable`), so equality
+/// here means the `srli`/`maddubs`/`madd` unpack maps byte `i` bit-pair `p` to the weight the
+/// packer put there — and nothing weaker would. Both `k` shapes, so the odd-unit tail is covered.
+#[test]
+fn q2sb_kernel_matches_portable() {
+    for &k in &[512usize, 896] {
+        let m = 64usize;
+        let mut st = 0x1234_5678_9abc_def0u64;
+        let mut rnd = || {
+            st ^= st << 13;
+            st ^= st >> 7;
+            st ^= st << 17;
+            (st >> 40) as f32 / 8388608.0 - 0.5
+        };
+        let w: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+        let x: Vec<f64> = (0..k).map(|_| rnd() as f64).collect();
+        let p = tern3_pack_q2sb_naive(&w, m, k);
+        let kern = cpu_matvec_f32_with(&p, &x, false);
+        let port = cpu_matvec_f32_with(&p, &x, true);
+        let diff = kern
+            .iter()
+            .zip(&port)
+            .filter(|(a, b)| a.to_bits() != b.to_bits())
+            .count();
+        assert_eq!(
+            diff, 0,
+            "k {k}: {diff}/{m} rows differ between the AVX2 kernel and the portable mirror"
+        );
+        assert!(
+            kern.iter().any(|&v| v != 0.0),
+            "k {k}: the kernel returned all zeros"
+        );
+    }
+}
+
+/// **A natively-ternary tensor lands on the SUPERBLOCK chart at exactly zero residual too.**
+///
+/// `native_ternary_zero_residual` needs the scale to be constant wherever the trits were defined
+/// against it; Bonsai's is per-output-ROW, so it is constant over the 256-wide partition exactly as
+/// it was over the 32-wide one. Widening the block therefore costs nothing HERE — the coarser
+/// granularity is only a loss when the scale genuinely varies within a row, which is the
+/// non-ternary case `examples/q2sb_check` measures. Includes zeros (Bonsai is ~42% zero) and an
+/// all-zero row, where the mirror must be zero rather than the `s = 1` a guard would produce.
+#[test]
+fn q2sb_native_ternary_zero_residual() {
+    let (m, k) = (4usize, 896usize);
+    let scales: Vec<f32> = (0..m)
+        .map(|i| [0.0234375f32, 0.0078125, 0.125, 0.001953125][i])
+        .collect();
+    let mut trits = vec![0f32; m * k];
+    for i in 0..m {
+        for j in 0..k {
+            trits[i * k + j] = if i == 3 {
+                0.0
+            } else {
+                [0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0][(i + j) % 7]
+            };
+        }
+    }
+    let w: Vec<f32> = (0..m * k).map(|idx| trits[idx] * scales[idx / k]).collect();
+    let p = bonsai_q2sb_proj(&trits, &scales, m, k);
+    let mx = w
+        .iter()
+        .zip(&p.cpu)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0f32, f32::max);
+    assert_eq!(
+        mx, 0.0,
+        "native ternary must land on the superblock chart at zero residual"
+    );
+    assert!(
+        p.cpu[3 * k..].iter().all(|&v| v == 0.0),
+        "the all-zero row must dequantize to zero"
+    );
+}
+
+/// **THE ROW-SUBSET LM HEAD IS THE FULL HEAD RESTRICTED — `to_bits()`, on every carrier face.**
+///
+/// [`cpu_matvec_f32_rows`] exists because `apply_lm`/`apply_lm_f32`/`apply_lm_batch_f32` all project
+/// **151 936 rows**, so a scorer that reads six token logits was doing 25 322× more row dots than it
+/// used. A restriction is only worth having if it is the SAME arithmetic — otherwise a cross-entropy
+/// probe run through it grades a different model from the one that generated. So the assertion is
+/// bitwise equality against `cpu_matvec_f32_forced`'s own output at the same indices, not a
+/// tolerance, and it is made for **every chart the matvec dispatches on**: `rowh` (f16 row),
+/// `rowq2s` (superblock ternary), `rowq2` (2-bit), `rowq` (4-bit) and the col-major `words`/f32
+/// mirror that `Carrier::F16`/`Q8` fall back to — each on BOTH the kernel and the portable path,
+/// because those are two different associations and the subset has to reproduce whichever is live.
+///
+/// The row list is deliberately out of order and repeated: the subset read must be a pure gather,
+/// so asking for row 3 twice must return the same bits twice and asking for 5 before 1 must not
+/// reorder anything.
+#[test]
+fn row_subset_projection_is_the_full_projection_restricted() {
+    let (m, k) = (64usize, 896);
+    let mut st = 0x51ed_2701_a3b4_c5d6u64;
+    let mut rnd = || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let w32: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+    let bf: Vec<u16> = w32.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+    let x = lcg(0xfeed_face, k);
+    let rows = [0usize, 5, 3, 3, 63, 1, 32];
+
+    let mut charts: Vec<(&'static str, Proj)> = Vec::new();
+    for &c in &[Carrier::F16, Carrier::Q8, Carrier::Q4, Carrier::Q2] {
+        charts.push((c.name(), pack_proj(c, &[&bf], k, true)));
+    }
+    charts.push(("q2sb", tern3_pack_q2sb_naive(&w32, m, k)));
+    charts.push(("rowh", f16_row_proj(&w32, m, k, true)));
+
+    for (name, p) in &charts {
+        for &portable in &[false, true] {
+            let full = cpu_matvec_f32_forced(p, &x, portable);
+            let sub = cpu_matvec_f32_rows_with(p, &x, &rows, portable);
+            assert_eq!(sub.len(), rows.len());
+            for (i, &r) in rows.iter().enumerate() {
+                assert_eq!(
+                    sub[i].to_bits(),
+                    full[r].to_bits(),
+                    "chart {name} (face `{}`, portable {portable}) row {r}: subset {} vs full {}",
+                    p.cpu_face(),
+                    sub[i],
+                    full[r]
+                );
+            }
+        }
+    }
+}
+
+/// A tiny deterministic [`Model`] on the Q4 row chart — the SERVING dispatch (`rowq` + `dfr`/`lofr`),
+/// not the f32 mirror, so an equivalence proved on it is proved on the kernel the product runs. Small
+/// enough (2 layers, hidden 64) that a whole-forward comparison is microseconds, which is what lets
+/// forward-path restructurings carry a unit gate instead of a model download.
+fn tiny_model(
+    layers: usize,
+    hidden: usize,
+    nh: usize,
+    nkv: usize,
+    hd: usize,
+    dff: usize,
+    vocab: usize,
+) -> Model {
+    let mut st = 0x2545_f491_4f6c_dd1du64;
+    let mut rnd = move || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let mut proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
+        let w: Vec<f32> = (0..m_rows * k).map(|_| r()).collect();
+        let bf: Vec<u16> = w.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+        pack_proj(Carrier::Q4, &[&bf], k, true)
+    };
+    let cfg = Config {
+        hidden,
+        layers,
+        nh,
+        nkv,
+        hd,
+        dff,
+        vocab,
+        eps: 1e-6,
+        theta: 10000.0,
+        has_bias: false,
+        has_qk_norm: false,
+        q_lora: 0,
+        kv_lora: 0,
+        qk_rope: 0,
+        v_head: 0,
+        n_experts: 0,
+        n_experts_used: 0,
+        moe_dff: 0,
+        norm_topk_prob: true,
+        scoring: MoeScoring::Softmax,
+        shared_dff: 0,
+        routed_scale: 1.0,
+        dn: None,
+        full_attn_interval: 0,
+        attn_gate: false,
+        rope_dims: 0,
+    };
+    let ls = (0..layers)
+        .map(|_| LayerW {
+            qkv: proj((nh + 2 * nkv) * hd, hidden, &mut rnd),
+            qkv_bias: None,
+            o: proj(hidden, nh * hd, &mut rnd),
+            gateup: proj(2 * dff, hidden, &mut rnd),
+            down: proj(hidden, dff, &mut rnd),
+            ln1: (0..hidden).map(|_| 1.0 + rnd() * 0.1).collect(),
+            ln2: (0..hidden).map(|_| 1.0 + rnd() * 0.1).collect(),
+            q_norm: None,
+            k_norm: None,
+            qa: Proj::empty(),
+            qb: Proj::empty(),
+            kva: Proj::empty(),
+            kvb: Proj::empty(),
+            qa_ln: vec![],
+            kva_ln: vec![],
+            dff,
+            router: Proj::empty(),
+            experts: vec![],
+            shared: None,
+            shared_gate: Proj::empty(),
+            router_bias: None,
+            dn: None,
+        })
+        .collect();
+    let embed = proj(vocab, hidden, &mut rnd);
+    Model {
+        cfg,
+        layers: ls,
+        embed,
+        lm: None,
+        final_norm: (0..hidden).map(|_| 1.0 + rnd() * 0.1).collect(),
+    }
+}
+
+/// **THE BATCHED SPINE PREFILL IS `n` SEQUENTIAL `cpu_step_spine` CALLS — `to_bits()` on the hidden
+/// states AND on the surviving carry.**
+///
+/// `STATE.md` OPEN #3 says the spine "still prefills one token at a time" and gives the reason: the
+/// eviction depends on the previous step. That reason binds the attention READ, not the four
+/// projections — so [`cpu_prefill_spine`] batches the projections and leaves append/attend/mass/evict
+/// strictly sequential. This test is the argument's gate rather than its restatement.
+///
+/// **Both halves are asserted, and the second is the one that matters.** A batching bug that ran the
+/// evictions in the wrong order, or evicted against the wrong `pos`, would leave the hidden states
+/// looking plausible — the carry is what remembers it. So the retained `(pos, mass, k, v)` of every
+/// (layer, kv-head) slot is compared bitwise too. The budget is set BELOW the token count on purpose
+/// (`budget = n_sink + window + 2` against 12 tokens), so eviction actually fires; with a budget
+/// above the context the eviction path never runs and the test would pass vacuously.
+#[test]
+fn spine_prefill_is_the_sequential_spine() {
+    let (nh, nkv, hd) = (4usize, 2usize, 16usize);
+    let m = tiny_model(2, 64, nh, nkv, hd, 96, 128);
+    let toks: Vec<usize> = (0..12).map(|i| (i * 37 + 5) % 128).collect();
+    let (n_sink, window) = (2usize, 3usize);
+
+    let mut seq_st = SpineState::new(&m.cfg, n_sink + window + 2, n_sink, window);
+    let seq: Vec<Vec<f64>> = toks
+        .iter()
+        .enumerate()
+        .map(|(p, &t)| cpu_step_spine(&m, &mut seq_st, p, t))
+        .collect();
+
+    let mut bat_st = SpineState::new(&m.cfg, n_sink + window + 2, n_sink, window);
+    let hid = cpu_prefill_spine(&m, &mut bat_st, 0, &toks);
+    assert_eq!(hid.len(), toks.len());
+
+    // eviction must actually have fired, or this proves nothing
+    assert!(
+        bat_st.max_retained() < toks.len(),
+        "budget never bound — the eviction path was not exercised"
+    );
+
+    for (p, h) in hid.iter().enumerate() {
+        let lg = apply_lm(&m, h);
+        assert_eq!(lg.len(), seq[p].len());
+        for (v, r) in lg.iter().zip(&seq[p]) {
+            assert_eq!(
+                v.to_bits(),
+                r.to_bits(),
+                "pos {p}: batched spine logit {v} vs sequential {r}"
+            );
+        }
+    }
+    for l in 0..m.cfg.layers {
+        for kvh in 0..nkv {
+            let (a, b) = (&seq_st.ret[l][kvh], &bat_st.ret[l][kvh]);
+            assert_eq!(a.len(), b.len(), "layer {l} kv-head {kvh}: carry length");
+            for (s, (ra, rb)) in a.iter().zip(b).enumerate() {
+                assert_eq!(
+                    ra.pos, rb.pos,
+                    "layer {l} kv-head {kvh} slot {s}: retained position"
+                );
+                assert_eq!(
+                    ra.mass.to_bits(),
+                    rb.mass.to_bits(),
+                    "layer {l} kv-head {kvh} slot {s}: accumulated mass"
+                );
+                for (ka, kb) in ra.k.iter().zip(&rb.k) {
+                    assert_eq!(
+                        ka.to_bits(),
+                        kb.to_bits(),
+                        "layer {l} kv-head {kvh} slot {s}: retained key"
+                    );
+                }
+                for (va, vb) in ra.v.iter().zip(&rb.v) {
+                    assert_eq!(
+                        va.to_bits(),
+                        vb.to_bits(),
+                        "layer {l} kv-head {kvh} slot {s}: retained value"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// **THE LM HEAD RESTRICTED TO SIX ROWS IS THE FULL HEAD AT THOSE SIX ROWS — through `apply_lm_rows`,
+/// on a real [`Model`] rather than a bare [`Proj`].**
+///
+/// [`row_subset_projection_is_the_full_projection_restricted`] gates the primitive; this gates the
+/// face the callers will reach for, including the `m.lm.unwrap_or(&m.embed)` tie every reader here
+/// already goes through. The point of the face is that a scorer needing 6 logits stops doing 151 936
+/// row dots, and the only thing that makes that substitution legal is that it is the SAME number.
+#[test]
+fn apply_lm_rows_is_the_full_head_restricted() {
+    let m = tiny_model(2, 64, 4, 2, 16, 96, 128);
+    let mut cs = CpuState::new(&m.cfg);
+    let h = cpu_hidden(&m, &mut cs, 0, 7, 0);
+    let full = apply_lm_f32(&m, &h);
+    let want = [0usize, 127, 64, 3, 3, 99];
+    let got = apply_lm_rows(&m, &h, &want);
+    for (i, &t) in want.iter().enumerate() {
+        assert_eq!(
+            got[i].to_bits(),
+            full[t].to_bits(),
+            "token {t}: apply_lm_rows {} vs apply_lm_f32 {}",
+            got[i],
+            full[t]
+        );
+    }
+}
+
+/// FNV-1a over the raw bits of every logit — a whole-output fingerprint, so a before/after
+/// comparison of a forward restructuring is BITWISE and not a cosine.
+fn logit_digest(lg: &[Vec<f64>]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for row in lg {
+        for v in row {
+            for b in v.to_bits().to_le_bytes() {
+                h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+            }
+        }
+    }
+    h
+}
+
+/// **`cpu_prefill_web`'s OUTPUT IS UNCHANGED BY BATCHING ITS PROJECTIONS — pinned to the digest the
+/// PARENT COMMIT produced.**
+///
+/// The four projections went from four sequential `cpu_matvec` per (layer, position) — 61 440 calls
+/// at `n = 640` over 24 layers — to four `cpu_matmat_f32_into` per layer, 96 calls, plus one batched
+/// lm head in place of a full-vocab `apply_lm` per position. `cpu_matmat_f32_into`'s contract is that
+/// it is a loop REORDER around the identical per-row kernels, so the claim is bit-equality and not
+/// closeness; a claim like that needs the previous value, not an argument. `0xdf607a95f40738a4` was produced
+/// by this exact code on the pre-change binary (a `git worktree add --detach HEAD` build, per
+/// `AGENTS.md`'s "verify against a pristine checkout, never the worktree"), so if a future change to
+/// any projection path moves a single ULP anywhere in the stack this fails and names it.
+#[test]
+fn web_prefill_output_is_pinned_across_the_projection_batching() {
+    let m = tiny_model(2, 64, 4, 2, 16, 96, 128);
+    let toks: Vec<usize> = (0..9).map(|i| (i * 37 + 5) % 128).collect();
+    let d = logit_digest(&cpu_prefill_web(&m, &toks));
+    println!("WEB_PREFILL_DIGEST {d:#018x}");
+    assert_eq!(
+        d, 0xdf60_7a95_f407_38a4,
+        "cpu_prefill_web output moved: {d:#018x}"
+    );
+}
+
+// ── MoE routing ────────────────────────────────────────────────────────────────────────────────
+
+fn moe_cfg(n: usize, k: usize, scoring: MoeScoring, norm: bool) -> Config {
+    let mut c = tiny_model(1, 64, 4, 2, 16, 96, 128).cfg;
+    c.n_experts = n;
+    c.n_experts_used = k;
+    c.scoring = scoring;
+    c.norm_topk_prob = norm;
+    c.routed_scale = 1.0;
+    c
+}
+
+/// Softmax routing picks the top-k by logit and, with `norm_topk_prob`, hands back weights that
+/// sum to 1 — the Mixtral/Qwen contract.
+#[test]
+fn softmax_routing_selects_top_k_and_renormalises() {
+    let cfg = moe_cfg(6, 3, MoeScoring::Softmax, true);
+    let logits = vec![0.1, 5.0, 0.2, 4.0, 0.3, 3.0];
+    let sel = route_topk(&cfg, &logits, None);
+
+    assert_eq!(sel.len(), 3);
+    let ids: Vec<usize> = sel.iter().map(|&(e, _)| e).collect();
+    assert_eq!(ids, vec![1, 3, 5], "top-3 logits are experts 1, 3, 5");
+
+    let s: f64 = sel.iter().map(|&(_, w)| w).sum();
+    assert!((s - 1.0).abs() < 1e-12, "renormalised weights sum to {s}");
+    // and the order is by weight, descending
+    assert!(sel[0].1 > sel[1].1 && sel[1].1 > sel[2].1);
+}
+
+/// Without `norm_topk_prob` the weights are the raw softmax mass of the selected experts, which is
+/// strictly less than 1 — the dropped mass is the point, so renormalising here would be wrong.
+#[test]
+fn softmax_routing_without_renorm_keeps_the_dropped_mass() {
+    let cfg = moe_cfg(6, 3, MoeScoring::Softmax, false);
+    let logits = vec![0.1, 5.0, 0.2, 4.0, 0.3, 3.0];
+    let s: f64 = route_topk(&cfg, &logits, None)
+        .iter()
+        .map(|&(_, w)| w)
+        .sum();
+    assert!(s < 1.0 && s > 0.9, "unrenormalised top-3 mass = {s}");
+}
+
+/// **The DeepSeek-V3 / GLM-4.5 trap.** `e_score_correction_bias` steers WHICH experts are chosen
+/// and must not enter the mixture weight. Here expert 0 wins its slot only because of the bias, but
+/// its weight has to be the unbiased sigmoid score.
+#[test]
+fn sigmoid_router_bias_moves_selection_but_not_the_weight() {
+    let cfg = moe_cfg(4, 2, MoeScoring::Sigmoid, false);
+    let logits = vec![0.0, 1.0, 0.5, -1.0];
+    let bias = vec![10.0f32, 0.0, 0.0, 0.0];
+
+    let unbiased = route_topk(&cfg, &logits, None);
+    assert_eq!(
+        unbiased.iter().map(|&(e, _)| e).collect::<Vec<_>>(),
+        vec![1, 2],
+        "without bias the top-2 sigmoid scores are experts 1 and 2"
+    );
+
+    let biased = route_topk(&cfg, &logits, Some(&bias));
+    let ids: Vec<usize> = biased.iter().map(|&(e, _)| e).collect();
+    assert!(
+        ids.contains(&0),
+        "the bias must pull expert 0 into the top-2"
+    );
+
+    // expert 0's weight is sigmoid(0.0) = 0.5 renormalised against sigmoid(1.0), NOT anything
+    // containing the +10 bias — a bias-in-the-weight bug would put this near 1.0
+    let w0 = biased.iter().find(|&&(e, _)| e == 0).unwrap().1;
+    let s0 = 0.5f64;
+    let s1 = 1.0 / (1.0 + (-1.0f64).exp());
+    assert!(
+        (w0 - s0 / (s0 + s1)).abs() < 1e-12,
+        "expert 0 weight {w0} carried the selection bias into the mixture"
+    );
+}
+
+/// Sigmoid scores do not sum to anything in particular, so that family renormalises regardless of
+/// what `norm_topk_prob` says.
+#[test]
+fn sigmoid_routing_always_renormalises() {
+    let cfg = moe_cfg(4, 2, MoeScoring::Sigmoid, false);
+    let s: f64 = route_topk(&cfg, &vec![2.0, 1.0, 0.5, -1.0], None)
+        .iter()
+        .map(|&(_, w)| w)
+        .sum();
+    assert!((s - 1.0).abs() < 1e-12, "sigmoid top-k weights sum to {s}");
+}
+
+/// A dense LAYER inside a MoE stack routes through the dense arithmetic — the branch is on the
+/// layer's own experts, not on the model, which is what makes DeepSeek's leading dense layers and
+/// Qwen2-MoE's `decoder_sparse_step` gaps work without a config key.
+#[test]
+fn cpu_ffn_branches_on_the_layer_not_the_model() {
+    let m = tiny_model(1, 64, 4, 2, 16, 96, 128);
+    let mut cfg = m.cfg.clone();
+    cfg.n_experts = 4;
+    cfg.n_experts_used = 2;
+    // the layer itself has no experts, so this must take the dense path and not index `experts`
+    assert!(m.layers[0].experts.is_empty());
+    let h2 = vec![0.25f64; cfg.hidden];
+    let out = cpu_ffn(&cfg, &m.layers[0], &h2);
+    assert_eq!(out.len(), cfg.hidden);
+    assert!(out.iter().all(|v| v.is_finite()));
+}
+
+/// **THE PACK EMITS NO NON-FINITE FLOAT, ON ANY CARRIER, FROM EITHER SOURCE** — the gate that would
+/// have made `054ef9b`'s defect loud instead of silent.
+///
+/// `Carrier::F32` fell through to the chart path, where `levels = qmask()` is 0 for a float
+/// carrier, so `d = (hi − lo)/levels` degenerated and **254 279 680 of 254 279 680** embedding
+/// values packed non-finite. Three gates were standing and none of them fired: `declared_cpu_face`
+/// checks WHICH face is populated and at what length, and `cpu` was the right face at the right
+/// length; the forward propagated NaN rather than failing; and the sweep harness reported a
+/// PERFECT 1.00000 correlation for it, because `f64::min` returns the non-NaN operand.
+///
+/// So the check belongs where the values are written. The second half of this test is the part that
+/// keeps it from being vacuous: a deliberately poisoned `Proj` must be NAMED — face and index — or
+/// `first_nonfinite` is an assertion that never fails and therefore says nothing.
+#[test]
+fn a_pack_never_emits_a_non_finite_float() {
+    let (m, k) = (6usize, 128);
+    let mut st = 0x0f32_5eed_1234_5678u64;
+    let mut rnd = || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let w32: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+    let bf: Vec<u16> = w32.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+    // the bf16 face WIDENED — the same values the f32 entry point must see
+    let wide: Vec<f32> = bf.iter().map(|&h| f16_bf_widen(h)).collect();
+    for &c in &[
+        Carrier::F32,
+        Carrier::F16,
+        Carrier::Q8,
+        Carrier::Q4,
+        Carrier::Q2,
+    ] {
+        for &mirror in &[true, false] {
+            // `pack_proj`/`pack_proj_f32` gate internally; assert here too so a failure names the
+            // carrier and the source rather than unwinding out of a packer.
+            let p = pack_proj(c, &[&bf], k, mirror);
+            assert!(
+                first_nonfinite(&p, c).is_none(),
+                "carrier {} (bf16 source, mirror {mirror}) packed {:?}",
+                c.name(),
+                first_nonfinite(&p, c)
+            );
+            let q = pack_proj_f32(c, &[&wide], k, mirror);
+            assert!(
+                first_nonfinite(&q, c).is_none(),
+                "carrier {} (f32 source, mirror {mirror}) packed {:?}",
+                c.name(),
+                first_nonfinite(&q, c)
+            );
+            // ── THE ENTRY POINT'S CONTRACT: same values in, same BYTES out. ──
+            // `pack_proj_f32` is not a second packer; it is the same one reading a wider source. Fed
+            // the widened bf16 it must reproduce `pack_proj` exactly, or the two sources have drifted
+            // and every carrier number measured through one of them stops applying to the other.
+            assert_eq!(p.words, q.words, "carrier {} words drift", c.name());
+            assert_eq!(p.dm, q.dm, "carrier {} dm drift", c.name());
+            assert_eq!(p.cpu, q.cpu, "carrier {} mirror drift", c.name());
+            assert_eq!(p.rowq, q.rowq, "carrier {} rowq drift", c.name());
+            assert_eq!(p.rowq2, q.rowq2, "carrier {} rowq2 drift", c.name());
+        }
+    }
+    // ── the detector is not vacuous: poison one value in each float face and demand it be named ──
+    let mut p = pack_proj(Carrier::Q4, &[&bf], k, true);
+    p.cpu[7] = f32::NAN;
+    assert_eq!(
+        first_nonfinite(&p, Carrier::Q4).map(|(f, i, _)| (f, i)),
+        Some(("cpu", 7)),
+        "a NaN in the mirror must be named"
+    );
+    p.cpu[7] = 0.0;
+    p.dfr[2] = 0x7c00; // f16 +inf
+    assert_eq!(
+        first_nonfinite(&p, Carrier::Q4).map(|(f, i, _)| (f, i)),
+        Some(("dfr", 2)),
+        "an Inf in the row-chart scale must be named"
+    );
+    let mut f = pack_proj(Carrier::F32, &[&bf], k, true);
+    f.words[3] = f32::NAN.to_bits();
+    assert_eq!(
+        first_nonfinite(&f, Carrier::F32).map(|(fa, i, _)| (fa, i)),
+        Some(("words", 3)),
+        "F32's GPU face IS the weights — a NaN there must be named"
+    );
+}
+
+/// bf16 half → f32, spelled out here so the test does not depend on which private helper the
+/// packer happens to use.
+fn f16_bf_widen(h: u16) -> f32 {
+    f32::from_bits((h as u32) << 16)
+}
+
+/// **F32's `words` face is the COLUMN-major layout the device gemv reads.**
+///
+/// `054ef9b`'s stopgap wrote it row-major. Nothing binds it today — `GpuDecode::new` refuses a model
+/// whose `qkv` is not a `(words, dm)` chart, and `make_gemv`'s non-chart arm hardcodes
+/// `Carrier::F16` — so no number moved. But `gemv_module`'s F32 arm
+/// (`modelfold/src/simt/gemv.rs:449`) loads `W[kid·M + r]`, and a dead face in a layout no kernel
+/// reads is how `[AC4-LOADER]` gets written a second time. F16 is pinned beside it as the
+/// half-width twin of the same index, which is the reason to believe the F32 one.
+#[test]
+fn the_f32_gpu_face_is_column_major() {
+    let (m, k) = (4usize, 32);
+    let w32: Vec<f32> = (0..m * k).map(|i| i as f32 * 0.25 - 3.0).collect();
+    let bf: Vec<u16> = w32.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+    let wide: Vec<f32> = bf.iter().map(|&h| f16_bf_widen(h)).collect();
+
+    let p = pack_proj(Carrier::F32, &[&bf], k, true);
+    assert_eq!(p.words.len(), m * k, "F32 packs one word per weight");
+    for r in 0..m {
+        for kk in 0..k {
+            assert_eq!(
+                f32::from_bits(p.words[kk * m + r]),
+                wide[r * k + kk],
+                "words[kk·m + r] must be w[r][kk] — the gemv's `W[kid·M + r]`"
+            );
+            assert_eq!(
+                p.cpu[r * k + kk],
+                wide[r * k + kk],
+                "the mirror is row-major"
+            );
+        }
+    }
+    // F16 is the same index at half the width: two rows per word, low half the even row.
+    let h = pack_proj(Carrier::F16, &[&bf], k, true);
+    assert_eq!(h.words.len(), m * k / 2);
+    for r in 0..m {
+        for kk in 0..k {
+            let word = h.words[kk * (m / 2) + r / 2];
+            let half = (word >> ((r % 2) * 16)) as u16;
+            assert_eq!(f16_to_f32(half), h.cpu[r * k + kk], "F16 word ↔ mirror");
+        }
+    }
+}
+
+/// **The fused Q4 row chart equals the two passes it replaces, byte for byte.**
+///
+/// `q4_row_chart_direct` skips the col-major `words`/`dm` intermediate that `shed_dead_faces` frees
+/// anyway, emitting `rowq`/`dfr`/`lofr` straight from the source rows. That is a LAYOUT change, so
+/// the only acceptable evidence is elementwise equality against the path it replaces — a correlation
+/// or a bits/token reading would hide a single mis-nibbled block, and the nibble order (`j` low,
+/// `j + 16` high) plus the `(v − lo)/d` unrounded code are exactly the details a rewrite drops.
+///
+/// Two parts and an odd row count on purpose: `qkv` packs from three tensors and `gateup` from two,
+/// so the flat row index the parallel split uses is not the source's own, and `m` that is not a
+/// multiple of any tile would hide behind a rounder number.
+#[test]
+fn q4_direct_matches_the_two_pass_chart() {
+    let k = 96; // 3 blocks of 32
+    let (ra, rb) = (23usize, 14usize); // 37 rows, odd, across two parts
+    let a: Vec<f32> = lcg(0xA11CE, ra * k).iter().map(|v| *v as f32).collect();
+    let b: Vec<f32> = lcg(0xB0B, rb * k)
+        .iter()
+        .map(|v| (*v as f32) * 4.0)
+        .collect();
+    let src = Src::F32(&[&a, &b]);
+    let m = ra + rb;
+
+    // mirror = true forces the two-pass path (the direct one is excluded for mirror packs) and
+    // leaves the chart arithmetic untouched — `mirror` only ever writes `cpu`.
+    let two = pack_proj_for(Carrier::Q4, src, k, true);
+    let direct = q4_row_chart_direct(src, m, k);
+
+    assert_eq!(two.m, direct.m);
+    assert_eq!(two.k, direct.k);
+    assert_eq!(direct.rowq.len(), m * k / 2, "rowq is 4 bits per weight");
+    assert!(
+        direct.words.is_empty() && direct.dm.is_empty(),
+        "the intermediate is not built"
+    );
+    assert_eq!(two.rowq, direct.rowq, "the packed codes must be identical");
+    assert_eq!(two.dfr, direct.dfr, "the f16 scales must be identical");
+    assert_eq!(two.lofr, direct.lofr, "the f16 offsets must be identical");
+    assert_eq!(direct.cpu_face(), declared_cpu_face(Carrier::Q4));
+}

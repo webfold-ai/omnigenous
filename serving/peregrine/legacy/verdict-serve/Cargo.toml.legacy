@@ -1,0 +1,28 @@
+[package]
+name = "tim-serve"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Tim's System One decision service: autofold (spectral+ridge, DualEngine consensus) over HTTP, wired to voice, screen observation, and computer-use."
+
+# Standalone repo, own Cargo.lock -- deliberately isolated from the fold monorepo's own
+# workspace resolution. Run `cargo run --release --manifest-path tools/vendor/Cargo.toml`
+# before building -- it copies the needed fold crates into ./vendor and patches their
+# Cargo.toml `workspace = true` inheritance into concrete paths.
+
+[dependencies]
+modelfold = { path = "vendor/modelfold", default-features = false }
+appfold = { path = "vendor/appfold" }
+bedrock = { path = "vendor/bedrock" }
+# git+branch, not git+rev: cargo's bundled libgit2 tries a direct "fetch this exact SHA" want
+# against GitHub for a bare `rev`, which GitHub's smart-HTTP server rejects (exit 128) unless
+# the SHA happens to be independently advertised -- a normal ref/branch fetch always works.
+# Cargo.lock still pins the exact resolved commit, same as any crates.io semver range does.
+hashtrinity = { git = "https://github.com/Ptyktos/hashtrinity", branch = "main", default-features = false, features = ["base64"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "io-util", "sync", "rt-multi-thread", "macros", "time", "process"] }
+
+[profile.release]
+opt-level = 3

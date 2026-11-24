@@ -1,0 +1,6 @@
+target
+vendor/*/target
+.git
+.harness
+.scratch
+*.log
