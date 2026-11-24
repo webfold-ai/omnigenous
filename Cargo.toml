@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "mlperf/apeiron_arm",
   "architectures/centralized/*",
   "architectures/decentralized/solana-client",
   "architectures/decentralized/testing",
