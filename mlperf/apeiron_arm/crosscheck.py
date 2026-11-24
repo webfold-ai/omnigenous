@@ -48,6 +48,10 @@ def main():
     scale = max(abs(v) for v in wr) or 1.0
     print(f"cone={cone:.6f} resid={resid} max|dw|={dw:.3e} max|dbias|={db:.3e} |w|max={scale:.3e}")
     print(f"relative weight difference: {dw / scale:.3e}")
+    print("py :", [f"{v:.6e}" for v in wr[:6]])
+    print("rust:", [f"{v:.6e}" for v in w[:6]])
+    print("diff:", [f"{a - b:.6e}" for a, b in zip(wr[:6], w[:6])])
+    print("mx  :", [f"{v:.6e}" for v in (sum(x[i*d:(i+1)*d])/rows for i in range(min(3, d)))])
     if dw / scale > 1e-6:
         print(f"DIFFER at lambda={lam}: relative {dw / scale:.3e}")
         return 1
