@@ -23,8 +23,15 @@ def main():
     random.seed(11)
     rows, d, k, nmax = 128, 6, 3, 127
     ridge_ratio = float(os.environ.get("RIDGE_RATIO", "1e-3"))
+    # CORRELATED data: the read must recover a known map. With independent X and Y the answer is
+    # zero and every mistake is invisible - a bad oracle.
     x = [random.gauss(0.0, 1.0) for _ in range(rows * d)]
-    y = [random.gauss(0.0, 1.0) for _ in range(rows * k)]
+    w_true = [[random.gauss(0.0, 0.5) for _ in range(k)] for _ in range(d)]
+    y = []
+    for r in range(rows):
+        xr = x[r * d:(r + 1) * d]
+        for j in range(k):
+            y.append(sum(xr[i] * w_true[i][j] for i in range(d)) + random.gauss(0.0, 0.05))
 
     # the harness's arm: its own fold, its own centered solve
     fold = IntGridFold(d, k, nmax=nmax)
@@ -38,7 +45,10 @@ def main():
     n = max(fold.rows, 1)
     mx = fold.sx.astype(np.float64) / n
     g = fold.g.astype(np.float64) - n * np.outer(mx, mx)
-    mean_diag = float(np.mean(np.diag(g / n)))
+    # the reference's own scale: its `a` is g / (n * nmax^2) (fold.py's `scale`), so the ratio
+    # must be measured on THAT matrix
+    a_ref = (g / n) / (nmax * nmax)
+    mean_diag = float(np.mean(np.diag(a_ref)))
     lam_ref = ridge_ratio * mean_diag
     w_ref, bias_ref = fold.solve_ridge_centered(lam_ref)
 
