@@ -11,6 +11,44 @@ repo: the serving runtime, the transport, the decentralized training). The rule 
 follows: **apeiron owns the arithmetic; modelfold owns the lift; peregrine owns the service.** A
 capability with two implementations is a defect with a name, not a choice.
 
+
+## 0b. Corrections after reading the code (2026-11-24, second pass)
+
+The first pass over-claimed. Reading each accused file changed four verdicts, and the correction
+narrows the work to where it actually is:
+
+| file I had accused | what it actually does | verdict |
+|---|---|---|
+| `peregrine/serving/peregrine/src/serve/decider.rs` | **20 `apeiron` references**; its `gram_inverse` is a thin wrapper over `chol_solve` that symmetrises the result | **not a duplicate** - it is a call site |
+| `peregrine/shared/modeling/src/native_tokenizer.rs` | `pub use tokenizer::Tokenizer as NativeTokenizer` - an adapter over the `tokenizer` crate | **not a duplicate** |
+| `peregrine/shared/core/src/sha256.rs` | uses `apeiron::crypto` | **not a duplicate** |
+| `peregrine/serving/peregrine/src/serve/model/{quant,pack,q1,tern3_io}.rs` | the **serving carrier charts**, and they consume `modelfold::quant::gptq` / `modelfold::simt::Carrier` | **not a duplicate of apeiron** - they depend on `modelfold` |
+
+**The real chain, therefore: `peregrine` -> `modelfold` -> (modelfold re-implements apeiron).** The
+duplication is concentrated in `modelfold`, which owns the lift and the casters but has its own
+`cholesky_upper`, `ridge_solve`, `cast::heads::ridge`, `spectral`, `tokenizer` and `cast::*` quantisers
+where apeiron has `learn::solve::chol`, `learn::solve::eig`, `learn::fold::fit` and `learn::nanoquant`.
+`peregrine` is consuming the wrong rung, which is fixed by moving `modelfold` onto apeiron, not by
+touch-ups here.
+
+**The Nous line is apeiron's and is not duplicated.** `Nous` in apeiron is the carrier/mixer family:
+`src/carrier.rs` (the exact diffusive three-cell line, `nu = 1/2`), `src/engine/mixer/*` (including
+`f32_carrier.rs`), with the proofs `Nous/Model/SpeculativeRollback.lean` (SPEC-L1),
+`Nous.Seq.ChunkedRounding.chunked_discrepancy_uniform_bound` and `Nous/Seq/DeltaCarrier.lean`. The word
+"carrier" in `peregrine/serving/peregrine` is the **precision** carrier (tern3/q4/q8 charts) - a
+different concept with the same word, and not a copy. Nothing in `modelfold` or `peregrine` implements
+a diffusive carrier or a chunked-rounding bound.
+
+## 0c. What was deleted, with the gate numbers
+
+| what | size | gate |
+|---|---|---|
+| `shared/modeling/src/{optimizer,trainer,python_causal_lm,python_distributed_causal_lm,python_distributed_trainer,fp32_gradient_accumulator,parallelism,distro}.rs` | **3,289 lines** | `cargo build -p peregrine-modeling` - `Finished` |
+| `python/` (the PyTorch training bridge: `pyo3_tch`, `LocalTrainer`, `DistroResult`) | the whole crate | `cargo metadata` resolves, 34 members |
+| `webtrainer-wasm::top_modes` (its own deflated power iteration) | 45 lines | replaced by `apeiron::learn::solve::eig::top_eigh`; `cargo test --manifest-path webtrainer-wasm/Cargo.toml` - **4 passed, 0 failed** |
+| `webtrainer-core`'s local fold + local `f64` Cholesky | 2 functions | replaced by `gram_fold_i8` + `chol_solve`; `cargo test -p webtrainer-core` - **16 passed, 0 failed**, incl. the two new controls |
+| `shared/modeling`'s undeclared `seed_format` | - | declared at `webtrainer-ai/seed-format` `bac79ef`, a published source (`DEP-1`) |
+
 ---
 
 ## 1. The overlap table
