@@ -104,7 +104,7 @@ boundary over the core), and the `shared/*` service crates.
 
 | # | what | repo | why first | gate |
 |---|---|---|---|---|
-| 1 | `webtrainer-core::GramShard` delegates the fold to `gram_fold_i8`; `solve_ridge` delegates to `chol_solve` with `ridge · mean(diag)` | peregrine | it is the copy the whole MLPerf arm was measured against | `cargo test -p webtrainer-core`; **plus a control test** asserting the shard equals `gram_fold_i8` on the same codes |
+| 1 | **DONE** - `webtrainer-core::GramShard` delegates the fold to `gram_fold_i8` and the read to `chol_solve`; its zero-dependency rule (which was the drift) is traded for the dependency on the core | peregrine | it is the copy the whole MLPerf arm was measured against | `cargo test -p webtrainer-core`: **16 passed, 0 failed**, of which the two new controls `overlap_control::the_fold_is_gram_fold_i8` and `::the_read_solves_the_ridge_normal_equations`; `cargo test --manifest-path webtrainer-wasm/Cargo.toml`: **4 passed, 0 failed** |
 | 2 | `serve/decider.rs`'s `gram_inverse` → `chol_solve`; `serve/walker.rs`, `serve/gpu.rs`, `serve/model/instrument.rs` → `apeiron::cell` | peregrine | the decision path runs on the box | `cargo test -p peregrine` |
 | 3 | `webtrainer-wasm`'s `top_modes` → `top_eigh`; `gram_diag` → `gram_fold_i8` | peregrine | the wasm trainer is a public surface | `cargo test -p webtrainer-wasm` |
 | 4 | `shared/modeling`'s PyTorch training path (`optimizer`, `trainer`, `python_*_trainer`, `fp32_gradient_accumulator`) → the Rust core (`SEED-2`) | peregrine | it is the largest semantic duplication and it is the one that breaks the law | the crate's own tests; the training bench |
@@ -119,6 +119,24 @@ control test asserts the copy is gone.** A row is done when the duplicate implem
 not when it is called.
 
 ---
+
+## 4b. What row 1 changed, and the one limit it exposed
+
+- `webtrainer-core`'s `Cargo.toml` no longer claims "genuinely zero-dep": it depends on `apeiron` at
+  the same pinned rev as `serving/peregrine`, and the comment says why (the rung ladder, and this
+  index).
+- `GramShard::from_quantized_codes` folds **one Gram over `[X | Y]`** with
+  `apeiron::learn::gram::gram_fold_i8`, so `B = XᵀY` is the cross block of that fold rather than a
+  second loop.
+- `GramShard::solve_ridge` keeps its exact law - `(G/scale + λI)⁻¹ (B/scale)` - with
+  `chol_solve` doing the arithmetic; a singular centred Gram raises the ridge rather than clamping a
+  pivot (silently clamping a pivot was the old behaviour).
+- **The limit**: `gram_fold_i8` takes `i8` codes, i.e. `nmax <= 127`, and the wasm trainer's grid
+  defaulted to 255 (clamped up to 4096). That grid **was** the drift: its control
+  `identity_fold_matches_dense` failed on the new guard, and the fix is to use the core's grid
+  (`nmax = 127`) rather than to re-add a wider local fold. If a wider grid is ever needed, the face
+  belongs in `apeiron::learn::gram` (an `i16`/`i32` fold with the same law, tested against
+  `gram_fold_i8` on the `i8` range) - not here.
 
 ## 5. Not decided here
 
