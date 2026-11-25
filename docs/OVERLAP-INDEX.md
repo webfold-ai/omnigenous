@@ -184,3 +184,28 @@ not when it is called.
   replacement is the Rust core's trainer, and the harness's own tests decide how it lands.
 - **`modelfold/src/cast/phasefold/*`** (10 modules) may be the phase-fold law that apeiron's
   `learn/fold/*` also implements; that needs a reading, not a decision.
+
+## 6. The modelfold pass (2026-11-24) - what the reading changed
+
+**`modelfold` is not "one repo left to do".** Reading each accused file gave four verdicts, and three
+of my earlier ones were wrong again:
+
+| file | what it does | verdict |
+|---|---|---|
+| `foldtrain::solve_spd` | the crate's declared single SPD-solve surface | **was** a local Cholesky -> now `apeiron::learn::solve::chol::chol_solve` |
+| `auto::dual::ridge_solve` | ridge over an f64 design | **was** a second Cholesky -> now that surface |
+| `bin/harness.rs::inv_ridge` | `(G + λI)⁻¹` | **was** a hand-rolled Gauss-Jordan -> now that surface |
+| `quant::cholesky_upper` | GPTQ's error-feedback factor, the **upper factor of `H⁻¹`** | **was** local -> now `apeiron::learn::solve::inv::inv_factor_upper` |
+| `cast::heads::ridge` | folds through `LinearFold` | **not a duplicate** - it is already this crate's surface |
+| `src/tokenizer.rs` | a **BPE reader for foreign `tokenizer.json`** (HuggingFace artifacts, lifted through wirefold's JSON parser) | **not a duplicate** - structurally a different job from the `tokenizer` crate's learned count fold |
+| `cast/{ngram,lloyd,quantize}` | the corpus casters (codebook / n-gram / grid encoding) | **not** the `tokenizer` crate's law; they are the cast layer |
+
+**The one item left in modelfold**: `foldtrain::cholesky` returns a **raw lower factor `L`** of `H`.
+The core exports a solve and the factor of the *inverse*, but no raw factor - so this one needs a
+`pub fn chol_factor` in `apeiron::learn::solve::chol` (wrapping the existing internal `factor_scaled`
++ `equilibrate`, with a test asserting `L·Lᵀ = A`). That is an apeiron change, then a one-line
+delegation here.
+
+**Where the work actually is:** `modelfold` PR #27 (four factorisations -> the core) and this repo
+(`webtrainer-core`, `webtrainer-wasm`, and the deleted PyTorch training half). The tokenizer is a
+separate repo with a separate job, and the two tokenizers are not copies of each other.
