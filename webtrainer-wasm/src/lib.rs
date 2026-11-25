@@ -74,6 +74,10 @@ pub struct Config {
     /// Codebook size `k` for the fitted Lloyd quantizer over the lifted values.
     pub codebook: usize,
     /// Integer grid bound `nmax`.
+    ///
+    /// 127 is apeiron's `i8` grid - the one `apeiron::learn::gram::gram_fold_i8` folds, and the one
+    /// the whole core is built on. A wider grid has no fold face in the core yet, and a local one
+    /// would be a second implementation of a proven law; `docs/OVERLAP-INDEX.md` records it.
     pub nmax: u32,
     /// Ridge `λ`.
     pub lambda: f64,
@@ -99,7 +103,7 @@ impl Default for Config {
             ctx: 2,
             modes: 12,
             codebook: 32,
-            nmax: 255,
+            nmax: 127,
             lambda: 0.3,
             stride: 1,
             max_rows: 400_000,
@@ -147,7 +151,7 @@ impl Config {
             cfg.codebook = (x as usize).max(2);
         }
         if let Some(x) = get("nmax") {
-            cfg.nmax = (x as u32).clamp(16, 4096);
+            cfg.nmax = (x as u32).clamp(16, 127);
         }
         if let Some(x) = get("lambda") {
             cfg.lambda = x.max(1e-9);
