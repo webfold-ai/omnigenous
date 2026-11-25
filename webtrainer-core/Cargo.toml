@@ -8,8 +8,10 @@ keywords = ["gradient-boosting", "distributed-training", "trinity", "fold"]
 categories = ["algorithms", "data-structures"]
 
 [dependencies]
-# Genuinely zero-dep: `GH` is a plain tuple type (`Song.Boost.GH := Int × Int` is itself just a
-# type alias, not a newtype), and Song.Boost's own header says it "imports nothing, depends on no
-# existing proof -- core Lean only." A `hashtrinity::Monoid` impl isn't reachable here anyway
-# (orphan rules forbid implementing a foreign trait on a foreign tuple type); adding it would mean
-# wrapping `GH` in a newtype for no reason this crate needs yet.
+# This crate used to carry its own Gram fold and its own Cholesky, under a "genuinely zero-dep"
+# rule. That rule was the drift: `apeiron` is the rung of the ladder that owns this arithmetic
+# (`~/projects/AGENTS.md`: sanguine proof -> pure Lean -> fold Rust -> song metal), and a copy here
+# is a second implementation of a proven law. The fold is
+# `apeiron::learn::gram::gram_fold_i8`, the read is `apeiron::learn::solve::chol::chol_solve`,
+# and `docs/OVERLAP-INDEX.md` lists the rest of the copies with their owners.
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }

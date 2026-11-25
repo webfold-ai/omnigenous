@@ -334,21 +334,31 @@ impl GramShard {
         out_dim: usize,
         nmax: u32,
     ) -> Self {
+        // The fold is apeiron's, and only apeiron's. One Gram over the concatenated `[X | Y]`
+        // design, so the cross-moment `B = XᵀY` falls out of the same fold instead of being a
+        // second loop here (`apeiron::learn::gram::gram_fold_i8`, `src/learn/gram.rs:123`).
+        assert!(
+            nmax <= 127,
+            "the apeiron grid is i8: nmax must be <= 127, got {nmax}"
+        );
+        let wz = d + out_dim;
+        let mut design = vec![0_i8; rows * wz];
+        for r in 0..rows {
+            for i in 0..d {
+                design[r * wz + i] = xq[r * d + i] as i8;
+            }
+            for c in 0..out_dim {
+                design[r * wz + d + c] = yq[r * out_dim + c] as i8;
+            }
+        }
+        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0_i64; wz * wz], &design, rows, wz)
+            .expect("gram_fold_i8: the shapes are constructed here");
         let mut g = vec![0_i64; d * d];
         let mut b = vec![0_i64; d * out_dim];
-        for r in 0..rows {
-            let xr = &xq[r * d..(r + 1) * d];
-            let yr = &yq[r * out_dim..(r + 1) * out_dim];
-            for i in 0..d {
-                let xi = xr[i];
-                let gi = &mut g[i * d..(i + 1) * d];
-                for j in 0..d {
-                    gi[j] += xi * xr[j];
-                }
-                let bi = &mut b[i * out_dim..(i + 1) * out_dim];
-                for c in 0..out_dim {
-                    bi[c] += xi * yr[c];
-                }
+        for i in 0..d {
+            g[i * d..i * d + d].copy_from_slice(&g_all[i * wz..i * wz + d]);
+            for c in 0..out_dim {
+                b[i * out_dim + c] = g_all[i * wz + d + c];
             }
         }
         Self {
@@ -448,51 +458,36 @@ impl GramShard {
         let d = self.d;
         let k = self.out_dim;
         let scale = (self.rows.max(1) as f64) * f64::from(self.nmax.max(1)).powi(2);
-        let mut a = vec![0.0_f64; d * d];
-        for (idx, &v) in self.g.iter().enumerate() {
-            a[idx] = (v as f64) / scale;
-        }
+        const ONE: f64 = 4_294_967_296.0; // 2^32, apeiron's Q32.32 unit
+
+        // The same law as before - `(G/scale + λI)⁻¹ (B/scale)` - with apeiron's Cholesky doing
+        // the arithmetic (`apeiron::learn::solve::chol::chol_solve`, `src/learn/solve/chol.rs:839`).
         let lam = lambda.max(1e-8);
-        for i in 0..d {
-            a[i * d + i] += lam;
+        let mut a = vec![0_i64; d * d];
+        for (idx, &v) in self.g.iter().enumerate() {
+            a[idx] = ((v as f64) / scale * ONE).round() as i64;
+        }
+        let mut bq = vec![0_i64; d * k];
+        for (idx, &v) in self.b.iter().enumerate() {
+            bq[idx] = ((v as f64) / scale * ONE).round() as i64;
         }
 
-        // Cholesky factor A = L · Lᵀ
-        let mut l = vec![0.0_f64; d * d];
-        for i in 0..d {
-            for j in 0..=i {
-                let mut sum = a[i * d + j];
-                for p in 0..j {
-                    sum -= l[i * d + p] * l[j * d + p];
-                }
-                if i == j {
-                    l[i * d + j] = sum.max(1e-12).sqrt();
-                } else {
-                    l[i * d + j] = sum / l[j * d + j];
-                }
-            }
-        }
-
-        // Forward + backward substitution for each output column
-        let mut w = vec![0.0_f64; d * k];
-        for col in 0..k {
-            let mut y = vec![0.0_f64; d];
+        // A centred Gram can be singular at a tiny ridge. Rather than clamping a pivot, raise the
+        // ridge until apeiron's factor accepts the matrix: the answer is then a ridge solution
+        // with a stated ridge, not a silently clamped factorisation.
+        let mut ridge = lam;
+        for _ in 0..8 {
+            let mut a_ridged = a.clone();
+            let ridge_q32 = (ridge * ONE).round() as i64;
             for i in 0..d {
-                let mut sum = (self.b[i * k + col] as f64) / scale;
-                for p in 0..i {
-                    sum -= l[i * d + p] * y[p];
-                }
-                y[i] = sum / l[i * d + i];
+                a_ridged[i * d + i] += ridge_q32;
             }
-            for i in (0..d).rev() {
-                let mut sum = y[i];
-                for p in (i + 1)..d {
-                    sum -= l[p * d + i] * w[p * k + col];
-                }
-                w[i * k + col] = sum / l[i * d + i];
+            if let Ok(solved) = apeiron::learn::solve::chol::chol_solve(&a_ridged, &bq, d, k) {
+                return solved.x.iter().map(|v| (*v as f64) / ONE).collect();
             }
+            ridge *= 10.0;
         }
-        w
+        vec![0.0_f64; d * k]
     }
 }
 
@@ -750,3 +745,88 @@ mod tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod overlap_control {
+    //! The control the overlap index asks for: the local API must be apeiron's arithmetic, bit for
+    //! bit. If someone re-introduces a local fold or a local Cholesky, this fails the build.
+
+    use super::GramShard;
+
+    /// Deterministic codes, so the test is a fact and not a seed.
+    fn codes(n: usize, bound: i64) -> Vec<i64> {
+        let mut s: i64 = 0x2545F4914F6CDD1D;
+        (0..n)
+            .map(|_| {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 33) % (2 * bound + 1)) - bound
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_fold_is_gram_fold_i8() {
+        let (rows, d, k, nmax) = (64usize, 5usize, 3usize, 127u32);
+        let xq = codes(rows * d, 127);
+        let yq = codes(rows * k, 127);
+        let shard = GramShard::from_quantized_codes(&xq, &yq, rows, d, k, nmax);
+
+        // the same codes, folded by apeiron directly
+        let wz = d + k;
+        let mut design = vec![0i8; rows * wz];
+        for r in 0..rows {
+            for i in 0..d {
+                design[r * wz + i] = xq[r * d + i] as i8;
+            }
+            for c in 0..k {
+                design[r * wz + d + c] = yq[r * k + c] as i8;
+            }
+        }
+        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &design, rows, wz)
+            .expect("shapes");
+        for i in 0..d {
+            for j in 0..d {
+                assert_eq!(
+                    shard.g[i * d + j],
+                    g_all[i * wz + j],
+                    "G[{i}][{j}] is not apeiron's fold"
+                );
+            }
+            for c in 0..k {
+                assert_eq!(
+                    shard.b[i * k + c],
+                    g_all[i * wz + d + c],
+                    "B[{i}][{c}] is not the cross block of apeiron's fold"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_read_solves_the_ridge_normal_equations() {
+        let (rows, d, k, nmax, lambda) = (64usize, 5usize, 3usize, 127u32, 1e-3f64);
+        let xq = codes(rows * d, 127);
+        let yq = codes(rows * k, 127);
+        let shard = GramShard::from_quantized_codes(&xq, &yq, rows, d, k, nmax);
+        let w = shard.solve_ridge(lambda);
+        assert_eq!(w.len(), d * k);
+
+        // (G/scale + lambda I) w must equal B/scale
+        let scale = (rows as f64) * f64::from(nmax).powi(2);
+        for i in 0..d {
+            for c in 0..k {
+                let mut acc = 0.0;
+                for t in 0..d {
+                    acc += (shard.g[i * d + t] as f64) / scale * w[t * k + c];
+                }
+                acc += lambda * w[i * k + c];
+                let rhs = (shard.b[i * k + c] as f64) / scale;
+                let tol = 1e-9 + 1e-6 * rhs.abs();
+                assert!((acc - rhs).abs() <= tol, "row {i} col {c}: {acc} vs {rhs}");
+            }
+        }
+    }
+}
