@@ -1,0 +1,130 @@
+# The overlap index: apeiron, modelfold, peregrine
+
+**What this is.** One owner per capability, across the three projects, with the copies that must go
+and the parts that must not. It is an **index**, not a new narrative: the laws live in
+`apeiron/docs/ATLAS-PATTERN.md` and `caretaker/docs/{ml-architecture-standard,rust-implementation-spec}.md`,
+the numbers live in the files named in §3, and the standards' controls (`MIG-4`, `DEP-1`, `FACE-2`,
+`SEED-2`, `REG-1`, `REG-3`) are what make a row binding rather than a suggestion.
+
+**Scope.** `apeiron` (the core), `modelfold` (the lift and the corpus casters), `peregrine` (this
+repo: the serving runtime, the transport, the decentralized training). The rule the whole thing
+follows: **apeiron owns the arithmetic; modelfold owns the lift; peregrine owns the service.** A
+capability with two implementations is a defect with a name, not a choice.
+
+---
+
+## 1. The overlap table
+
+`owner` is the one implementation that stays. `copies` are the ones to repoint or delete.
+
+### 1.1 The arithmetic — apeiron owns all of it
+
+| capability | owner | copies to retire | action |
+|---|---|---|---|
+| **Gram accumulation** (order-free, exact `i64`) | `apeiron::learn::gram::gram_fold_i8` — `src/learn/gram.rs:123` | `peregrine/webtrainer-core/src/lib.rs:235` `struct GramShard` (its own doc says it matches `gram_fold_i8`); `peregrine/webtrainer-wasm/src/lib.rs:1148` `pub fn gram_diag` | `GramShard` keeps its *API* and delegates the fold to `gram_fold_i8`; `gram_diag` delegates too |
+| **spectrum / top modes / cone** | `apeiron::learn::solve::eig::top_eigh` — `src/learn/solve/eig.rs:840` | `peregrine/webtrainer-wasm/src/lib.rs:205` `fn top_modes` (own power iteration); `modelfold/src/spectral.rs`; `modelfold/src/auto/dual.rs:103` `fn tokenize` (its own tokenizer) | delete the local power iteration; `modelfold/src/spectral.rs` keeps the *lift* but takes the spectrum from `top_eigh` |
+| **the read (ridge/least squares)** | `apeiron::learn::solve::chol::chol_solve` — `src/learn/solve/chol.rs:839`, with the fixed-point faces `src/learn/solve/q32.rs:61` `to_grid` / `:75` `from_grid` | `peregrine/webtrainer-core/src/lib.rs:447` `pub fn solve_ridge` (own `f64` Cholesky); `peregrine/serving/peregrine/src/serve/decider.rs:318` `fn gram_inverse` (own Q32.32 inverse); `modelfold/src/auto/dual.rs:249` `fn ridge_solve`; `modelfold/src/quant.rs:389` `fn cholesky_upper`; `modelfold/src/cast/heads.rs:75` `pub fn ridge`; `modelfold/src/spectral_image.rs:132` `pub fn ridge` | every one of these becomes a call into `chol_solve`. The ridge is **`ridge · mean(diag(H))`** — `apeiron/src/learn/fold/fit/fold_fit.rs` — never an absolute λ |
+| **inverse** | `apeiron::learn::solve::inv::inv_factor_upper` — `src/learn/solve/inv.rs:307` | `peregrine/serving/peregrine/src/serve/decider.rs:318` | delete the local inverse |
+| **matmul / syrk** | `apeiron::learn::solve::gemm` — `src/learn/solve/gemm.rs:449`,`465`; `syrk` — `src/learn/solve/syrk.rs:317` | scattered local GEMMs in `modelfold/src/cast/*` and `peregrine/serving/peregrine/src/serve/model/matvec.rs` | audit per site; keep only what is genuinely not a GEMM |
+| **the cell / trichotomy algebra** | `apeiron::cell::Cell` — `src/cell.rs` (`mul` = `Trichotomy.Basic.mul`, commutative and associative on every face: that is what licenses folding in any order) | `modelfold/src/arch.rs`, `modelfold/src/runtime.rs`; `peregrine/serving/peregrine/src/serve/gpu.rs`, `.../model/instrument.rs`, `.../serve/walker.rs` | use `apeiron::cell`; no local trichotomy |
+| **hashing / tables / counts** | `apeiron::map` — `src/map/table/*`, `src/map/hashtrinity/*` (14 modules), `src/map/count.rs:88`, `src/map/coord/address.rs:432` | local maps/counters in `peregrine/shared/*` and `peregrine/serving/peregrine/src/serve/recall.rs` | one map implementation; the store itself stays `iotadb` (`MIG-4`) |
+| **quantisation formats** | `apeiron::learn::nanoquant`, `learn::iq1s`, `learn::onebit_bits`, `apeiron::format` (`gguf`, `bpe.rs:263`, `packing.rs:869`) | `peregrine/serving/peregrine/src/serve/model/{tern3_io,q1,quant,pack}.rs` (4 files); `modelfold/src/cast/quantize.rs`, `modelfold/src/cast/phasefold/*` (10 files) | the formats are read/written by `apeiron::format`; the local ones become readers of it |
+| **the backward pass** | `apeiron::learn::grad` — `mod.rs`, `model.rs` (whole-model Qwen2 backward over the engine's exact tape), `dense.rs`, `attn.rs`, `head.rs`, `load.rs`; plus `apeiron/src/gpu/nn/train/*` | `peregrine/shared/modeling/src/{fp32_gradient_accumulator,optimizer,trainer,python_causal_lm,python_distributed_causal_lm,python_distributed_trainer}.rs` — a **PyTorch training path** in the tree (`SEED-2`: inference and training are Rust on the core, not Python) | the PyTorch path goes; the harness calls the Rust core |
+| **crypto / hashing of bytes** | `apeiron::crypto` — `src/crypto/*`; `src/map/hashtrinity/crypto.rs` | `peregrine/shared/core/src/sha256.rs` | one implementation |
+| **quantiles / CI** | `statfold` (`sketch::DdSketch::quantile`, `infer::bootstrap_ci`) | `apeiron/src/learn/fold/fit/quant.rs` is a *fit* quantiser, not a statistic — **not** a duplicate; `modelfold/src/cast/metrics.rs` and `peregrine` metrics are *domain* metrics | keep separate; statistics belong to `statfold` |
+| **tokenizer / codes** | the standalone `tokenizer` crate (`webfold-ai/tokenizer`) — `Set`/`Map`/`Count` faces | `modelfold/src/tokenizer.rs`; `modelfold/src/cast/{ngram,lloyd,quantize}.rs`; `modelfold/src/auto/dual.rs:103`; `peregrine/shared/modeling/src/{native_tokenizer,auto_tokenizer}.rs`; `peregrine/serving/peregrine/src/serve/model/loaders.rs` | one tokenizer; the `lloyd` codebook face belongs to it (it is the same lift law) |
+
+### 1.2 The lift — modelfold owns it, apeiron owns the spectrum under it
+
+| capability | owner | note |
+|---|---|---|
+| **the spectral lift** (learned projection of the raw input) | `modelfold::spectral` (`src/spectral.rs`), `modelfold::spectral_image` (`src/spectral_image.rs`), `modelfold::vision/*` (17 modules: `clip`, `sam2`, `geometry`, `observation`, `depth`, `face`, `track`, `coco`, `dataset`, `metric`, `model`, `post`, `wire`) | `peregrine/serving/peregrine/src/serve/decider.rs` + `serve/model/vision.rs` are the **same decision law, written twice** — the image decision belongs to `modelfold::vision`, and peregrine calls it |
+| **the cone diagnostic** | `modelfold::spectral::cone_fraction` (`src/spectral.rs:198`) over apeiron's `top_eigh` | the cone is a *measurement*, printed with the number (`REG-3`) |
+| **the trainer** | `modelfold::foldtrain` (`src/foldtrain.rs`) with the ridge taken from `chol_solve` | `peregrine/webtrainer-core` and `peregrine/webtrainer-wasm` are a second trainer |
+| **the corpus casters** | `modelfold::cast/*` (36 modules: `lloyd`, `ngram`, `quantize`, `heads`, `phasefold/*`, `linear`, `knfold`, `seasonal`, `regime`, `entropy`, `moments`, `tabular`, `series`, `stamps`, `tirex`, `kronos`, `chronos2`, `gift`, `toto`, `timesfm`, `ltsf`, `gluonts`, `cmap`, `data`, `direct`, `emit`, `foundation`, `harness`, `metrics`, `model`, `pipeline`, `skill`, `trace`, `bench`, `common`, `cli`) | the largest single surface in the portfolio, and **unique** — but `cast/heads.rs`'s ridge and `cast/quantize.rs`'s encoding are the copies listed in §1.1 |
+
+### 1.3 The service — peregrine owns it
+
+| capability | owner | unique to peregrine |
+|---|---|---|
+| **serving runtime** | `peregrine/serving/peregrine` — `src/serve/*` (23 modules) + `src/serve/model/*` (32 modules: the GGUF/tern3/q1 loaders, the forward, the batcher, the KV pool, the session, the recall) | no apeiron or modelfold equivalent |
+| **the Dynamo forks** | `peregrine/serving/peregrine/crates/pgn-{tokens,kv-hashing,kv-score,mocker}` (Apache-2.0, `c3b7504`) | the KV-aware routing; unique |
+| **transport / P2P** | `peregrine/shared/network` (19 modules) + `architectures/inference-only/*` | apeiron has 1 unrelated hit, modelfold 0 — **unique** |
+| **decentralized training** | `peregrine/architectures/decentralized/solana-*` (coordinator, authorizer, mining-pool, distributor, treasurer, tooling) | **unique** |
+| **infra optimisation** | `placement`, `energy-sched`, `zeus-opt`, `cost-estimate`, `compute-catalog`, `energy-meter`, `llm-perf-model` | **unique** |
+| **the harness and the estimator** | `webtrainer-harness`, `webtrainer-estimator` | **unique** |
+| **the CLI** | `peregrine_core::cli` (`shared/core/src/cli.rs`) | one parser; main's duplicate `webtrain-cli` was deleted |
+| **event sourcing / coordinator / tui / client / data-provider** | `shared/{event-sourcing,coordinator,tui,client,data-provider}` | **unique** |
+| **routing / switchyard** | `modelfold::auto` (`src/auto/*`, 28 modules) vs `ai-gateway`'s switchyard | **cross-repo** duplicate: one switchyard law, two implementations |
+
+---
+
+## 2. The unique parts, stated so nobody merges them away
+
+**apeiron — the core.** The exact Q32.32 engine (`src/engine/*`: steps, kernels, chart, num) with its
+forward tape; `learn::grad` — the whole-model backward, asserted against a central difference of the
+KL loss; `learn::fold/*` — the *transfer* pipeline (`fit`: GPTQ-E8 + the exact `c`/`r`/`d` refit +
+`e8_icm_step`, `corrector`, `eigh`, `fnorm`; `run`, `layer`, `finish`, `stats`/`hocapture`);
+`learn::solve/*` — `chol`, `eig`, `inv`, `gemm`, `syrk`, `q32`; `map` — the table algebra and
+`hashtrinity`; `cell` — the trichotomy; `numeric`; `crypto`; `format` — GGUF, BPE, packing;
+`gpu` — the kernels (`nn`, `attn`, `kern`, `limb`, `decode`, `chart`); `kepler`; `attn_cut`; `policy`;
+`exchange`; `carrier`.
+
+**modelfold — the lift and the casters.** `spectral.rs` + `spectral_image.rs` + `vision/*` (the image
+lift, CLIP/SAM2 geometry, the observation and metric laws); `cast/*` (36 modules — the corpus→codes
+casters for time series, tabular, audio, text, foundation models); `auto/*` (28 — routing, switchyard,
+dual models); `audio/*`; `simt_nn/*`; `plant`; `medical`; `eval`; `boost`; `eo/` (the vision
+foundations); `bin/*` (34 — the bench drivers); `foldtrain`; `train`; `arch`; `pipeline*`; `data`;
+`countlm`; `rotorlm`; `checkpoint`; `integrity`; `sparse_fft`; `text_embed`; `gpu`.
+
+**peregrine — the service.** Everything in §1.3, plus the `mlperf/apeiron_arm` bench arm (the harness
+boundary over the core), and the `shared/*` service crates.
+
+---
+
+## 3. The records that already exist — cite these, do not restate them
+
+| what | where it lives |
+|---|---|
+| the atlas (the four moves, the primitives, the law) | `apeiron/docs/ATLAS-PATTERN.md` |
+| the checkpoint round-trip, measured | `apeiron/ROUNDTRIP-MEASURED.md` (+ `bench-results/*.json`) |
+| the MLPerf/AlgoPerf arms and their numbers | `webtrainer/mlperf/REPORT.md`, `mlperf/README.md` (the Python-port row, labelled as such) |
+| the apeiron-arm run on the official harness | `webtrainer/docs/ALGOPERF-APEIRON-RUN.md` (+ `monoid-train-benchmarks/results/algoperf-apeiron/measurements.csv`) |
+| the arm's equivalence to the harness's own arm | `webtrainer/mlperf/apeiron_arm/crosscheck.py` (relative `6.9e-8` on correlated data) |
+| the eval incumbents and the licence discipline | `webtrainer/docs/EVAL-INCUMBENTS.md` |
+| the port roadmap (GPU work, G0–G7) | `webtrainer/docs/PORT-ROADMAP.md` |
+| the tokenizer/H-Net comparison | `tokenizer/docs/H-NET-COMPARISON.md` |
+| the statistics/identifiability law | `webtrainer/docs/LIFT-STATISTICS-IDENTIFIABILITY.md` |
+| the standards (the controls that make the rows binding) | `caretaker/docs/ml-architecture-standard.md`, `caretaker/docs/rust-implementation-spec.md` |
+| the dependency rule (no local paths) | `caretaker` `DEP-1` + `webtrainer/ci/check-dep-sourcing.sh` |
+
+---
+
+## 4. The order of the dedup — each row is a PR with its gate
+
+| # | what | repo | why first | gate |
+|---|---|---|---|---|
+| 1 | `webtrainer-core::GramShard` delegates the fold to `gram_fold_i8`; `solve_ridge` delegates to `chol_solve` with `ridge · mean(diag)` | peregrine | it is the copy the whole MLPerf arm was measured against | `cargo test -p webtrainer-core`; **plus a control test** asserting the shard equals `gram_fold_i8` on the same codes |
+| 2 | `serve/decider.rs`'s `gram_inverse` → `chol_solve`; `serve/walker.rs`, `serve/gpu.rs`, `serve/model/instrument.rs` → `apeiron::cell` | peregrine | the decision path runs on the box | `cargo test -p peregrine` |
+| 3 | `webtrainer-wasm`'s `top_modes` → `top_eigh`; `gram_diag` → `gram_fold_i8` | peregrine | the wasm trainer is a public surface | `cargo test -p webtrainer-wasm` |
+| 4 | `shared/modeling`'s PyTorch training path (`optimizer`, `trainer`, `python_*_trainer`, `fp32_gradient_accumulator`) → the Rust core (`SEED-2`) | peregrine | it is the largest semantic duplication and it is the one that breaks the law | the crate's own tests; the training bench |
+| 5 | `modelfold`'s `ridge_solve`, `cholesky_upper`, `cast/heads.rs::ridge` → `chol_solve` | modelfold | the same arithmetic, twice, in the lift project | `cargo test -p modelfold` |
+| 6 | `modelfold/src/tokenizer.rs` + `cast/{ngram,lloyd,quantize}` + `auto/dual.rs::tokenize` → the `tokenizer` crate | modelfold | one tokenizer | `cargo test -p modelfold` |
+| 7 | `serving/peregrine/src/serve/model/{tern3_io,q1,quant,pack}` → `apeiron::format`/`learn::nanoquant` | peregrine | the formats are apeiron's | `cargo test -p peregrine` |
+| 8 | `modelfold::vision` vs `peregrine`'s image decision law → one, called | both | the image decision was written twice | the image-lift bench |
+| 9 | `ai-gateway`'s switchyard vs `modelfold::auto`'s → one law | ai-gateway + modelfold | cross-repo | the gateway parity tests |
+
+**Every row carries the same rule: the API stays where it is, the arithmetic moves to apeiron, and a
+control test asserts the copy is gone.** A row is done when the duplicate implementation is deleted,
+not when it is called.
+
+---
+
+## 5. Not decided here
+
+- The **switchyard** has two homes (ai-gateway, `modelfold::auto`) and the owner is a call for the
+  portfolio, not for this repo.
+- The **PyTorch training path** removal (§4 row 4) changes what `webtrainer-harness` can drive; the
+  replacement is the Rust core's trainer, and the harness's own tests decide how it lands.
+- **`modelfold/src/cast/phasefold/*`** (10 modules) may be the phase-fold law that apeiron's
+  `learn/fold/*` also implements; that needs a reading, not a decision.
