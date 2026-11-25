@@ -7,12 +7,12 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process;
 
-use psyche_event_sourcing::timeline::{ClusterTimeline, LoadProgress};
-use psyche_tui::{LogOutput, logging};
+use peregrine_event_sourcing::timeline::{ClusterTimeline, LoadProgress};
+use peregrine_tui::{LogOutput, logging};
 
 use crate::utils::fmt_bytes;
 
-/// Observer — scrub through a recorded psyche event timeline.
+/// Observer — scrub through a recorded peregrine event timeline.
 #[derive(Debug)]
 struct Cli {
     events_dir: PathBuf,
@@ -55,7 +55,7 @@ fn main() {
         .init()
         .expect("failed to init logging");
 
-    let raw_args = webtrain_cli::Args::parse(std::env::args().skip(1));
+    let raw_args = peregrine_core::cli::Args::parse(std::env::args().skip(1));
     let cli = Cli {
         events_dir: match raw_args.positionals().first() {
             Some(p) => PathBuf::from(p),

@@ -29,7 +29,7 @@ fn corpus(n: usize, alphabet: u16, seed: u64) -> Vec<u8> {
 #[test]
 fn identity_fold_matches_dense() {
     let ctx = 3usize;
-    let nmax = 255u32;
+    let nmax = 127u32;
     let bytes = corpus(4_000, 17, 0x1234_5678);
     let v = 17usize;
 

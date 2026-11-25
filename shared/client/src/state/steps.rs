@@ -4,12 +4,12 @@ use crate::{
 };
 
 use iroh_blobs::api::Tag;
-use psyche_coordinator::{Committee, Coordinator, RunState, Witness, WitnessProof};
-use psyche_core::{IntegrationTestLogMarker, MerkleRoot, MerkleTree, NodeIdentity, sha256};
-use psyche_event_sourcing::event;
-use psyche_modeling::{DistroResult, Trainer};
-use psyche_network::{BlobTicket, Hash, P2PEndpointInfo, TransmittableDistroResult};
-use psyche_watcher::OpportunisticData;
+use peregrine_coordinator::{Committee, Coordinator, RunState, Witness, WitnessProof};
+use peregrine_core::{IntegrationTestLogMarker, MerkleRoot, MerkleTree, NodeIdentity, sha256};
+use peregrine_event_sourcing::event;
+use peregrine_modeling::{DistroResult, Trainer};
+use peregrine_network::{BlobTicket, Hash, P2PEndpointInfo, TransmittableDistroResult};
+use peregrine_watcher::OpportunisticData;
 use std::{
     fmt,
     sync::{Arc, Mutex},
@@ -1008,7 +1008,7 @@ impl RunManager {
 
     pub fn apply_distro_result(
         &mut self,
-        hash: psyche_network::Hash,
+        hash: peregrine_network::Hash,
         distro_result: TransmittableDistroResult,
         self_result: Option<Vec<DistroResult>>,
     ) {

@@ -1,16 +1,16 @@
 use anchor_lang::prelude::*;
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::CoordinatorProgress;
-use psyche_coordinator::model::Model;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_coordinator::CoordinatorInstance;
-use psyche_solana_coordinator::RunMetadata;
-use psyche_solana_coordinator::cpi::accounts::OwnerCoordinatorAccounts;
-use psyche_solana_coordinator::cpi::set_future_epoch_rates;
-use psyche_solana_coordinator::cpi::set_paused;
-use psyche_solana_coordinator::cpi::update;
-use psyche_solana_coordinator::cpi::update_client_version;
-use psyche_solana_coordinator::program::PsycheSolanaCoordinator;
+use peregrine_coordinator::CoordinatorConfig;
+use peregrine_coordinator::CoordinatorProgress;
+use peregrine_coordinator::model::Model;
+use peregrine_solana_coordinator::CoordinatorAccount;
+use peregrine_solana_coordinator::CoordinatorInstance;
+use peregrine_solana_coordinator::RunMetadata;
+use peregrine_solana_coordinator::cpi::accounts::OwnerCoordinatorAccounts;
+use peregrine_solana_coordinator::cpi::set_future_epoch_rates;
+use peregrine_solana_coordinator::cpi::set_paused;
+use peregrine_solana_coordinator::cpi::update;
+use peregrine_solana_coordinator::cpi::update_client_version;
+use peregrine_solana_coordinator::program::PeregrineSolanaCoordinator;
 
 use crate::state::Run;
 
@@ -34,7 +34,7 @@ pub struct RunUpdateAccounts<'info> {
     pub coordinator_account: AccountLoader<'info, CoordinatorAccount>,
 
     #[account()]
-    pub coordinator_program: Program<'info, PsycheSolanaCoordinator>,
+    pub coordinator_program: Program<'info, PeregrineSolanaCoordinator>,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]

@@ -1,2 +1,6 @@
 /target
 crates/*/target
+
+# Build logs and the base fixtures are local: they are fetched per run, never committed.
+.box/
+.base/

@@ -5,7 +5,7 @@ use anchor_lang::{
     prelude::{borsh, msg},
 };
 use bytemuck::{Zeroable, ZeroableInOption};
-use psyche_core::{
+use peregrine_core::{
     ConstantLR, FixedString, FixedVec, LearningRateSchedule, OptimizerDefinition, Shuffle,
     TokenSize,
 };

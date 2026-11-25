@@ -10,7 +10,7 @@
       keys = import ./keys.nix;
       backend-port = "3000";
 
-      psyche-website-backend =
+      peregrine-website-backend =
         secret-file:
         {
           config,
@@ -26,7 +26,7 @@
           };
 
           systemd.services.backend = {
-            description = "psyche website backend";
+            description = "peregrine website backend";
             wantedBy = [ "multi-user.target" ];
             wants = [ "network-online.target" ];
             after = [ "network-online.target" ];
@@ -42,7 +42,7 @@
               Environment = "NODE_OPTIONS='--max-old-space-size=3000 --enable-source-maps'";
               # don't start until we have DNS!
               ExecStartPre = "/bin/sh -c 'until ${pkgs.bind.host}/bin/host example.com; do sleep 1; done'";
-              ExecStart = lib.getExe pkgs.psyche-website-backend;
+              ExecStart = lib.getExe pkgs.peregrine-website-backend;
 
               # restart if something breaks, e.g. OOM
               Restart = "on-failure";
@@ -51,7 +51,7 @@
           };
         };
 
-      persistentPsycheWebsite =
+      persistentPeregrineWebsite =
         {
           configName,
           backendSecret,
@@ -65,7 +65,7 @@
           modules = [
             self.nixosModules.base-system
             self.nixosModules.debug-ssh
-            (psyche-website-backend backendSecret)
+            (peregrine-website-backend backendSecret)
             (
               {
                 lib,
@@ -74,7 +74,7 @@
               }:
               let
                 backendPath = "/api";
-                psyche-website-frontend = pkgs.callPackage ../website/frontend {
+                peregrine-website-frontend = pkgs.callPackage ../website/frontend {
                   inherit
                     miningPoolRpc
                     backendPath
@@ -92,7 +92,7 @@
                   let
                     cfg = ''
                       handle {
-                        root * ${psyche-website-frontend}
+                        root * ${peregrine-website-frontend}
                         ${serveStaticSpa}
                       }
 
@@ -104,8 +104,8 @@
                   {
                     enable = true;
                     virtualHosts = {
-                      "http://${configName}.*.psyche.nousresearch.garnix.me".extraConfig = cfg;
-                      "http://${configName}.*.psyche.psychefoundation.garnix.me".extraConfig = cfg;
+                      "http://${configName}.*.peregrine.nousresearch.garnix.me".extraConfig = cfg;
+                      "http://${configName}.*.peregrine.peregrinefoundation.garnix.me".extraConfig = cfg;
                     }
                     // (lib.genAttrs hostnames (_: {
                       extraConfig = cfg;
@@ -210,19 +210,19 @@
       };
 
       # server for hosting the frontend/backend, for testing
-      nixosConfigurations."psyche-http-devnet" = persistentPsycheWebsite {
-        configName = "psyche-http-devnet";
-        hostnames = [ "devnet-preview.psyche.network" ];
+      nixosConfigurations."peregrine-http-devnet" = persistentPeregrineWebsite {
+        configName = "peregrine-http-devnet";
+        hostnames = [ "devnet-preview.peregrine.network" ];
         backendSecret = ../secrets/devnet/backend-old.age;
         miningPoolRpc = devnetFrontendRpc;
         coordinatorCluster = "devnet";
         miningPoolCluster = "devnet";
       };
-      nixosConfigurations."psyche-http-mainnet" = persistentPsycheWebsite {
-        configName = "psyche-http-mainnet";
+      nixosConfigurations."peregrine-http-mainnet" = persistentPeregrineWebsite {
+        configName = "peregrine-http-mainnet";
         hostnames = [
-          "mainnet-preview.psyche.network"
-          "psyche.network"
+          "mainnet-preview.peregrine.network"
+          "peregrine.network"
         ];
         backendSecret = ../secrets/mainnet/backend-old.age;
         miningPoolRpc = mainnetFrontendRpc;
@@ -231,7 +231,7 @@
       };
 
       # server for hosting the mainnet docs & frontend/backend.
-      nixosConfigurations."psyche-http" =
+      nixosConfigurations."peregrine-http" =
         let
           system = "x86_64-linux";
         in
@@ -240,7 +240,7 @@
           modules = [
             self.nixosModules.base-system
             self.nixosModules.debug-ssh
-            (psyche-website-backend ../secrets/mainnet/backend-old.age)
+            (peregrine-website-backend ../secrets/mainnet/backend-old.age)
             (
               {
                 pkgs,
@@ -248,7 +248,7 @@
               }:
               let
                 backendPath = "/api";
-                psyche-website-frontend = pkgs.callPackage ../website/frontend {
+                peregrine-website-frontend = pkgs.callPackage ../website/frontend {
                   miningPoolRpc = mainnetFrontendRpc;
                   inherit backendPath;
                   coordinatorCluster = "devnet";
@@ -259,16 +259,16 @@
                 # don't lose our nice db every time we deploy!
                 garnix.server.persistence = {
                   enable = true;
-                  name = "psyche-mainnet";
+                  name = "peregrine-mainnet";
                 };
 
                 services.caddy = {
                   enable = true;
                   virtualHosts =
                     let
-                      psyche-website = ''
+                      peregrine-website = ''
                         handle {
-                          root * ${psyche-website-frontend}
+                          root * ${peregrine-website-frontend}
                           ${serveStaticSpa}
                         }
 
@@ -278,14 +278,14 @@
                       '';
                     in
                     {
-                      "https://docs.psyche.network".extraConfig = ''
-                        root * ${self.packages.${system}.psyche-book}
+                      "https://docs.peregrine.network".extraConfig = ''
+                        root * ${self.packages.${system}.peregrine-book}
                         file_server
                       '';
 
-                      "https://psyche.network".extraConfig = psyche-website;
-                      "http://psyche-http.main.psyche.nousresearch.garnix.me".extraConfig = psyche-website;
-                      "http://psyche-http.main.psyche.psychefoundation.garnix.me".extraConfig = psyche-website;
+                      "https://peregrine.network".extraConfig = peregrine-website;
+                      "http://peregrine-http.main.peregrine.nousresearch.garnix.me".extraConfig = peregrine-website;
+                      "http://peregrine-http.main.peregrine.peregrinefoundation.garnix.me".extraConfig = peregrine-website;
                     };
                 };
               }
@@ -294,7 +294,7 @@
         };
 
       # server for hosting docs, for test deploys
-      nixosConfigurations."psyche-http-docs" =
+      nixosConfigurations."peregrine-http-docs" =
         let
           system = "x86_64-linux";
         in
@@ -308,16 +308,16 @@
                 services.caddy =
                   let
                     conf = ''
-                      root * ${self.packages.${system}.psyche-book}
+                      root * ${self.packages.${system}.peregrine-book}
                       file_server
                     '';
                   in
                   {
                     enable = true;
                     virtualHosts = {
-                      "http://psyche-http-docs.test-deploy-docs.psyche.nousresearch.garnix.me".extraConfig = conf;
-                      "http://psyche-http-docs.test-deploy-docs.psyche.psychefoundation.garnix.me".extraConfig = conf;
-                      "http://docs-preview.psyche.network".extraConfig = conf;
+                      "http://peregrine-http-docs.test-deploy-docs.peregrine.nousresearch.garnix.me".extraConfig = conf;
+                      "http://peregrine-http-docs.test-deploy-docs.peregrine.peregrinefoundation.garnix.me".extraConfig = conf;
+                      "http://docs-preview.peregrine.network".extraConfig = conf;
                     };
                   };
               }

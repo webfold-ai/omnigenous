@@ -2,11 +2,11 @@ use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
 use anyhow::{Result, bail};
 use async_trait::async_trait;
-use webtrain_cli::Args;
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use peregrine_core::cli::Args;
+use peregrine_solana_treasurer::logic::RunUpdateParams;
 
 use crate::{SolanaBackend, instructions};
-use psyche_solana_rpc::utils::ui_amount_to_native_amount;
+use peregrine_solana_rpc::utils::ui_amount_to_native_amount;
 
 #[derive(Debug, Clone)]
 pub struct CommandSetFutureEpochRates {
@@ -53,7 +53,7 @@ impl Command for CommandSetFutureEpochRates {
 
         let main_authority = backend.get_payer();
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;
@@ -65,7 +65,7 @@ impl Command for CommandSetFutureEpochRates {
             .expect("Setting future epoch rates requires a treasurer.");
 
         let treasurer_run_content = backend
-            .get_treasurer_run(&psyche_solana_treasurer::find_run(treasurer_index))
+            .get_treasurer_run(&peregrine_solana_treasurer::find_run(treasurer_index))
             .await?;
         let mint_decimals = backend
             .get_token_mint(&treasurer_run_content.collateral_mint)

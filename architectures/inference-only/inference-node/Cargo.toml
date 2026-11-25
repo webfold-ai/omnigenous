@@ -1,10 +1,10 @@
 [package]
-name = "psyche-inference-node"
+name = "peregrine-inference-node"
 version.workspace = true
 edition = "2021"
 
 [[bin]]
-name = "psyche-inference-node"
+name = "peregrine-inference-node"
 path = "src/main.rs"
 
 [[bin]]
@@ -16,11 +16,10 @@ name = "gateway-node"
 path = "src/bin/gateway-node.rs"
 
 [dependencies]
-webtrain-cli.workspace = true
-psyche-inference.workspace = true
-psyche-network.workspace = true
-psyche-core.workspace = true
-psyche-metrics.workspace = true
+peregrine-inference.workspace = true
+peregrine-network.workspace = true
+peregrine-core.workspace = true
+peregrine-metrics.workspace = true
 
 tokio.workspace = true
 tokio-util.workspace = true
@@ -39,7 +38,7 @@ reqwest = { version = "0.12", features = ["json"] }
 serde_json.workspace = true
 serde.workspace = true
 uuid = { version = "1", features = ["v4"] }
-pyo3.workspace = true
+peregrine.workspace = true
 postcard.workspace = true
 axum = { version = "0.7", features = ["macros"] }
 tower = { version = "0.4" }

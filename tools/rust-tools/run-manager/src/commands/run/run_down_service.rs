@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use psyche_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::SolanaBackend;
 use serde::{Deserialize, Serialize};
 
 const RUN_DOWN_SERVICE_BASE_URL: &str = "https://run-down.nousresearch.com/v1";

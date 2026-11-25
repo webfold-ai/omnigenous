@@ -1,8 +1,8 @@
 use std::collections::{HashSet, VecDeque};
 
 use indexmap::IndexMap;
-use psyche_event_sourcing::projection::{ClusterProjection, ClusterSnapshot};
-use psyche_event_sourcing::timeline::{ClusterTimeline, TimelineEntry};
+use peregrine_event_sourcing::projection::{ClusterProjection, ClusterSnapshot};
+use peregrine_event_sourcing::timeline::{ClusterTimeline, TimelineEntry};
 use strum::{Display, EnumIter, IntoEnumIterator};
 
 pub use crate::widgets::waterfall::{EventCategory, entry_matches_filter};
@@ -424,8 +424,8 @@ impl App {
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use psyche_core::{BatchId, ClosedInterval};
-    use psyche_event_sourcing::events::{Event, EventData, Train, train};
+    use peregrine_core::{BatchId, ClosedInterval};
+    use peregrine_event_sourcing::events::{Event, EventData, Train, train};
     use std::time::Instant;
 
     /// Build a timeline with `n` fake node events across `num_nodes` nodes.
@@ -449,7 +449,7 @@ mod tests {
                     loss: Some(1.0 / (1.0 + i as f64)),
                 }))
             } else {
-                EventData::ResourceSnapshot(psyche_event_sourcing::events::ResourceSnapshot {
+                EventData::ResourceSnapshot(peregrine_event_sourcing::events::ResourceSnapshot {
                     gpu_mem_used_bytes: None,
                     gpu_utilization_percent: None,
                     cpu_mem_used_bytes: 0,

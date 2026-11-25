@@ -1,5 +1,5 @@
-use psyche_core::BatchId;
-use psyche_modeling::DistroResult;
+use peregrine_core::BatchId;
+use peregrine_modeling::DistroResult;
 use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
@@ -31,7 +31,7 @@ pub struct TransmittableDistroResult {
 impl TransmittableDistroResult {
     pub fn comptue_hash(&self) -> [u8; 32] {
         // SHA-256 of the concatenation (byte-identical to the incremental update() form) via
-        // psyche-core → hashtrinity-crypto.
+        // peregrine-core → hashtrinity-crypto.
         let mut buf: Vec<u8> = Vec::new();
         buf.extend_from_slice(&self.step.to_be_bytes());
         buf.extend_from_slice(&self.batch_id.0.start.to_be_bytes());
@@ -40,7 +40,7 @@ impl TransmittableDistroResult {
             buf.extend_from_slice(result.sparse_idx.raw_tensor_data());
             buf.extend_from_slice(result.sparse_val.raw_tensor_data());
         }
-        psyche_core::sha256(&buf)
+        peregrine_core::sha256(&buf)
     }
 }
 
@@ -181,7 +181,7 @@ impl<R: Read> Iterator for DistroResultIterator<R> {
 
 #[cfg(test)]
 mod tests {
-    use psyche_modeling::CompressDCT;
+    use peregrine_modeling::CompressDCT;
     use tch::{Device, Kind, Tensor};
 
     use crate::serializable_tensor::SerializableTensor;

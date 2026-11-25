@@ -18,23 +18,9 @@ mod causal_language_model;
 #[cfg(feature = "tch-models")]
 mod device_utils;
 #[cfg(feature = "tch-models")]
-mod distro;
-#[cfg(feature = "tch-models")]
 mod dummy;
 #[cfg(feature = "tch-models")]
-mod fp32_gradient_accumulator;
-#[cfg(feature = "tch-models")]
 mod models;
-#[cfg(feature = "tch-models")]
-mod optimizer;
-#[cfg(feature = "tch-models")]
-mod parallelism;
-#[cfg(feature = "python")]
-mod python_causal_lm;
-#[cfg(feature = "python")]
-mod python_distributed_causal_lm;
-#[cfg(feature = "python")]
-mod python_distributed_trainer;
 #[cfg(feature = "tch-models")]
 mod rms_norm;
 #[cfg(feature = "tch-models")]
@@ -47,8 +33,6 @@ mod sampling;
 mod sang_causal_lm;
 #[cfg(feature = "tch-models")]
 mod token_output_stream;
-#[cfg(feature = "tch-models")]
-mod trainer;
 #[cfg(feature = "tch-models")]
 mod variable;
 
@@ -75,30 +59,16 @@ pub use causal_language_model::{
 #[cfg(feature = "tch-models")]
 pub use device_utils::{Devices, get_optimal_devices};
 #[cfg(feature = "tch-models")]
-pub use distro::{CompressDCT, Distro, DistroResult, TransformDCT};
 #[cfg(feature = "tch-models")]
 pub use dummy::{DummyModel, get_dummy_parameters};
 #[cfg(feature = "tch-models")]
-pub use fp32_gradient_accumulator::Fp32GradientAccumulator;
 #[cfg(feature = "tch-models")]
 pub use models::*;
 #[cfg(feature = "tch-models")]
-pub use optimizer::Optimizer;
 #[cfg(feature = "tch-models")]
-pub use parallelism::{
-    AllReduce, ColumnParallelLinear, Communicator, CommunicatorId, CudaSynchronize,
-    ParallelExpandHeads, ParallelismConfig, ReduceType, RowParallelLinear, unsharded_cpu_variables,
-};
 #[cfg(feature = "python")]
-pub use python_causal_lm::{PythonCausalLM, PythonCausalLMError, PythonModelConfig};
 #[cfg(feature = "python")]
-pub use python_distributed_causal_lm::{
-    PythonDistributedCausalLM, PythonDistributedCausalLMError, TorchDistributedCommunicator,
-};
 #[cfg(feature = "python")]
-pub use python_distributed_trainer::{
-    NopBarrier, PythonDistributedTrainer, PythonDistributedTrainerError,
-};
 #[cfg(feature = "tch-models")]
 pub use rms_norm::RMSNorm;
 #[cfg(feature = "tch-models")]
@@ -115,10 +85,6 @@ pub use sang_causal_lm::SangCausalLM;
 #[cfg(feature = "tch-models")]
 pub use token_output_stream::TokenOutputStream;
 #[cfg(feature = "tch-models")]
-pub use trainer::{
-    ApplyDistroResultError, Batch, BatchData, BatchDataCPU, BatchDataGPU, DataParallel,
-    LocalTrainer, ParallelModels, TrainOutput, Trainer, TrainerThreadCommunicationError,
-};
 #[cfg(feature = "tch-models")]
 pub use variable::{StableVarStoreIterator, StableVariableIterator, Variable};
 

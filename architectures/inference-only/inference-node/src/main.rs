@@ -1,6 +1,6 @@
-//! Psyche Inference Node
+//! Peregrine Inference Node
 //!
-//! A standalone node for serving LLM inference over the Psyche P2P network.
+//! A standalone node for serving LLM inference over the Peregrine P2P network.
 //!
 //! Architecture:
 //! - Joins P2P network via iroh (gossip + direct connections)
@@ -9,11 +9,11 @@
 //! - Supports dynamic checkpoint reloading
 
 use anyhow::{Context, Result};
-use psyche_inference::{
+use peregrine_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceNode, InferenceProtocol, ModelSource,
 };
-use psyche_metrics::ClientMetrics;
-use psyche_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
+use peregrine_metrics::ClientMetrics;
+use peregrine_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::{fs, time::Duration};
@@ -35,16 +35,15 @@ enum ModelLoadState {
 struct RunArgs {
     model_name: Option<String>,
 
-    tensor_parallel_size: usize,
-
-    gpu_memory_utilization: f64,
+    /// Native weight precision for a safetensors/GGUF checkpoint (`f16|q8|q4|q2|tern3|ternary|gptq[:N]`).
+    carrier: peregrine::serve::Precision,
 
     checkpoint_path: Option<PathBuf>,
 
     /// what discovery to use - public n0 or local
     discovery_mode: DiscoveryMode,
 
-    /// what relays to use - public n0 or the private Psyche ones
+    /// what relays to use - public n0 or the private Peregrine ones
     relay_kind: RelayKind,
 
     relay_url: Option<String>,
@@ -64,29 +63,34 @@ struct RunArgs {
 
 /// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
 /// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
-fn value_or_env(args: &webtrain_cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &peregrine_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
 }
 
-fn parse_run_args(args: &webtrain_cli::Args) -> Result<RunArgs> {
+fn parse_run_args(args: &peregrine_core::cli::Args) -> Result<RunArgs> {
     Ok(RunArgs {
         model_name: args.value("model-name").map(String::from),
-        tensor_parallel_size: args.value_or("tensor-parallel-size", "1").parse()?,
-        gpu_memory_utilization: args.value_or("gpu-memory-utilization", "0.9").parse()?,
+        carrier: peregrine::serve::Precision::parse(&args.value_or("carrier", "f16"))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown --carrier {:?}; valid: f16, q8, q4, q2, tern3, ternary, gptq[:N]",
+                    args.value_or("carrier", "f16")
+                )
+            })?,
         checkpoint_path: args.value("checkpoint-path").map(PathBuf::from),
         discovery_mode: value_or_env(args, "discovery-mode", "IROH_DISCOVERY")
             .unwrap_or_else(|| "n0".to_string())
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         relay_kind: value_or_env(args, "relay-kind", "IROH_RELAY")
-            .unwrap_or_else(|| "psyche".to_string())
+            .unwrap_or_else(|| "peregrine".to_string())
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         relay_url: args.value("relay-url").map(String::from),
         capabilities: args.value_or("capabilities", "").to_string(),
-        bootstrap_url: value_or_env(args, "bootstrap-url", "PSYCHE_GATEWAY_URL"),
+        bootstrap_url: value_or_env(args, "bootstrap-url", "PEREGRINE_GATEWAY_URL"),
         bootstrap_peer_file: args.value("bootstrap-peer-file").map(PathBuf::from),
         write_endpoint_file: args.value("write-endpoint-file").map(PathBuf::from),
     })
@@ -101,19 +105,15 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = webtrain_cli::Args::parse(std::env::args().skip(1));
+    let cli = peregrine_core::cli::Args::parse(std::env::args().skip(1));
     let run_args = parse_run_args(&cli)?;
 
-    info!("Starting Psyche Inference Node");
+    info!("Starting Peregrine Inference Node");
     info!(
         "  Model: {}",
         run_args.model_name.as_deref().unwrap_or("<idle>")
     );
-    info!("Tensor Parallel Size: {}", run_args.tensor_parallel_size);
-    info!(
-        "GPU Memory Utilization: {}",
-        run_args.gpu_memory_utilization
-    );
+    info!("Carrier: {:?}", run_args.carrier);
 
     let capabilities: Vec<String> = if run_args.capabilities.is_empty() {
         vec![]
@@ -129,14 +129,14 @@ async fn main() -> Result<()> {
     info!("Relay kind: {:?}", run_args.relay_kind);
     info!("Capabilities: {:?}", capabilities);
 
-    let mut bootstrap_peers = psyche_inference_node::load_bootstrap_peers(
+    let mut bootstrap_peers = peregrine_inference_node::load_bootstrap_peers(
         run_args.bootstrap_peer_file.as_ref(),
         "No bootstrap peers configured (no env vars or CLI args)",
     )?;
 
     if bootstrap_peers.is_empty() {
         if let Some(ref url) = run_args.bootstrap_url {
-            match psyche_inference_node::fetch_bootstrap_peer(url).await {
+            match peregrine_inference_node::fetch_bootstrap_peer(url).await {
                 Ok(peer) => {
                     info!("Fetched bootstrap peer from {}", url);
                     bootstrap_peers.push(peer);
@@ -150,26 +150,15 @@ async fn main() -> Result<()> {
 
     let cancel = CancellationToken::new();
 
-    info!("Initializing Python interpreter...");
-    pyo3::prepare_freethreaded_python();
-    info!("Python interpreter initialized");
-
     let inference_node_shared = if let Some(ref model_name) = run_args.model_name {
-        info!("Initializing vLLM engine with model: {}...", model_name);
-        let mut inference_node = InferenceNode::new(
-            model_name.clone(),
-            Some(run_args.tensor_parallel_size),
-            Some(run_args.gpu_memory_utilization),
-        );
+        info!("Opening native checkpoint with the shared Peregrine runtime: {model_name}");
+        let mut inference_node = InferenceNode::new(model_name.clone());
 
         inference_node
-            .initialize(
-                Some(run_args.tensor_parallel_size),
-                Some(run_args.gpu_memory_utilization),
-            )
-            .context("Failed to initialize vLLM engine")?;
+            .initialize_with(run_args.carrier)
+            .context("Failed to open the native model")?;
 
-        info!("vLLM engine initialized successfully");
+        info!("Native model ready");
         Arc::new(RwLock::new(Some(inference_node)))
     } else {
         info!("No initial model - starting in idle mode");
@@ -181,8 +170,7 @@ async fn main() -> Result<()> {
     } else {
         ModelLoadState::Idle
     }));
-    let tensor_parallel_size = run_args.tensor_parallel_size;
-    let gpu_memory_utilization = run_args.gpu_memory_utilization;
+    let carrier = run_args.carrier;
 
     info!("Initializing P2P network...");
 
@@ -295,7 +283,7 @@ async fn main() -> Result<()> {
 
             _ = rebootstrap_interval.tick() => {
                 if let Some(ref url) = run_args.bootstrap_url {
-                    match psyche_inference_node::fetch_bootstrap_peer(url).await {
+                    match peregrine_inference_node::fetch_bootstrap_peer(url).await {
                         Ok(peer) => {
                             network.add_peers(vec![peer.id]);
                             debug!("Re-bootstrapped from {}: peer {}", url, peer.id.fmt_short());
@@ -359,24 +347,17 @@ async fn main() -> Result<()> {
                                             if let Err(e) = old_node.shutdown() {
                                                 error!("Error shutting down old model: {:#}", e);
                                             }
-                                            // Give vLLM time to release GPU memory before loading new model
-                                            // This prevents OOM when switching between large models
+                                            // Give the previous model's buffers back before loading the next one
+                                            // This prevents double-residency when switching between large models
                                             info!("Waiting 5s for GPU memory to be released...");
                                             tokio::time::sleep(Duration::from_secs(5)).await;
                                         }
 
                                         // Load new model (blocking operation)
                                         let load_result = (|| -> Result<InferenceNode> {
-                                            let mut new_node = InferenceNode::new(
-                                                model_path.clone(),
-                                                Some(tensor_parallel_size),
-                                                Some(gpu_memory_utilization),
-                                            );
+                                            let mut new_node = InferenceNode::new(model_path.clone());
 
-                                            new_node.initialize(
-                                                Some(tensor_parallel_size),
-                                                Some(gpu_memory_utilization),
-                                            )?;
+                                            new_node.initialize_with(carrier)?;
 
                                             Ok(new_node)
                                         })();

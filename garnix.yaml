@@ -1,20 +1,20 @@
 servers:
-  - configuration: psyche-http-devnet
+  - configuration: peregrine-http-devnet
     deployment:
       type: on-branch
       branch: test-deploy-devnet
 
-  - configuration: psyche-http-mainnet
+  - configuration: peregrine-http-mainnet
     deployment:
       type: on-branch
       branch: test-deploy-mainnet
 
-  - configuration: psyche-http-docs
+  - configuration: peregrine-http-docs
     deployment:
       type: on-branch
       branch: test-deploy-docs
 
-  - configuration: psyche-http
+  - configuration: peregrine-http
     deployment:
       type: on-branch
       branch: main
@@ -23,15 +23,15 @@ builds:
       - 'checks.x86_64-linux.workspace-test-all'
       - 'checks.x86_64-linux.workspace-test-decentralized'
       - 'checks.x86_64-linux.workspace-test-parallelism'
-      - 'packages.docker-psyche-solana-test-validator'
+      - 'packages.docker-peregrine-solana-test-validator'
     include:
-      - 'packages.x86_64-linux.psyche-solana-client'
-      - 'packages.x86_64-linux.psyche-centralized-client'
-      - 'packages.x86_64-linux.psyche-centralized-server'
-      - 'packages.x86_64-linux.docker-psyche-solana-client'
-      - 'packages.x86_64-linux.docker-psyche-solana-test-client-no-python'
-      - 'packages.x86_64-linux.docker-psyche-gateway-node'
-      - 'packages.x86_64-linux.psyche-centralized-local-testnet'
+      - 'packages.x86_64-linux.peregrine-solana-client'
+      - 'packages.x86_64-linux.peregrine-centralized-client'
+      - 'packages.x86_64-linux.peregrine-centralized-server'
+      - 'packages.x86_64-linux.docker-peregrine-solana-client'
+      - 'packages.x86_64-linux.docker-peregrine-solana-test-client-no-python'
+      - 'packages.x86_64-linux.docker-peregrine-gateway-node'
+      - 'packages.x86_64-linux.peregrine-centralized-local-testnet'
       - 'packages.x86_64-linux.expand-distro'
       - 'devShells.x86_64-linux.*'
       - 'nixosConfigurations.*'
@@ -41,7 +41,7 @@ builds:
   - exclude:
       - 'packages.aarch64-darwin.*'
       - 'devShells.aarch64-darwin.*'
-      - 'packages.x86_64-linux.docker-psyche-solana-test-validator'
+      - 'packages.x86_64-linux.docker-peregrine-solana-test-validator'
     include:
       - 'packages.x86_64-linux.*'
       - 'devShells.x86_64-linux.*'

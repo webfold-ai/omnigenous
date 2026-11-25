@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info};
 
-pub const INFERENCE_ALPN: &[u8] = b"/psyche/inference/1";
+pub const INFERENCE_ALPN: &[u8] = b"/peregrine/inference/1";
 
 #[derive(Clone, Debug)]
 pub struct InferenceProtocol {

@@ -1,6 +1,6 @@
-# Psyche Solana Authorizer
+# Peregrine Solana Authorizer
 
-This smart contract is a piece of the Psyche's onchain logic dedicated to giving permissions to specific users.
+This smart contract is a piece of the Peregrine's onchain logic dedicated to giving permissions to specific users.
 
 ## How it works
 
@@ -65,9 +65,9 @@ Here is an example workflow to create and activate an authorization
 
 ```sh
 # Deployed authorizer
-PSYCHE_AUTHORIZER_ID="PsyAUmhpmiUouWsnJdNGFSX8vZ6rWjXjgDPHsgqPGyw"
+PEREGRINE_AUTHORIZER_ID="PsyAUmhpmiUouWsnJdNGFSX8vZ6rWjXjgDPHsgqPGyw"
 # We need to define the SCOPE of our authorization (what it's for)
-PSYCHE_AUTH_SCOPE="utf8:CoordinatorJoinRun"
+PEREGRINE_AUTH_SCOPE="utf8:CoordinatorJoinRun"
 
 # Assuming we have the authority.json keypair in the current folder
 # Our authority will be our authorization GRANTOR
@@ -79,11 +79,11 @@ GRANTEE_PUBKEY=$(solana-keygen pubkey user.json)
 # Create a new authorization and save the created PDA's address:
 AUTHORIZATION_CREATE_JSON=$(\
     solana-toolbox --rpc=devnet instruction \
-        $PSYCHE_AUTHORIZER_ID authorization_create \
+        $PEREGRINE_AUTHORIZER_ID authorization_create \
         payer:keypair \
         grantor:$GRANTOR_KEYPAIR \
         --args=params.grantee:$GRANTEE_PUBKEY \
-        --args=params.scope:$PSYCHE_AUTH_SCOPE \
+        --args=params.scope:$PEREGRINE_AUTH_SCOPE \
         --execute
 )
 
@@ -93,7 +93,7 @@ AUTHORIZATION_PUBKEY=$(echo $AUTHORIZATION_CREATE_JSON | jq -r .resolved.address
 # Activate the new authorization we just created
 # (or deactivate it by flipping the flag back to false)
 solana-toolbox --rpc=devnet instruction \
-    $PSYCHE_AUTHORIZER_ID authorization_grantor_update \
+    $PEREGRINE_AUTHORIZER_ID authorization_grantor_update \
     --args=params.active:true \
     grantor:$GRANTOR_KEYPAIR \
     authorization:$AUTHORIZATION_PUBKEY \
@@ -106,9 +106,9 @@ Here is an example from the user's perspective to add delegates for its own mast
 
 ```sh
 # Deployed authorizer
-PSYCHE_AUTHORIZER_ID="PsyAUmhpmiUouWsnJdNGFSX8vZ6rWjXjgDPHsgqPGyw"
+PEREGRINE_AUTHORIZER_ID="PsyAUmhpmiUouWsnJdNGFSX8vZ6rWjXjgDPHsgqPGyw"
 # We need to define the SCOPE of our authorization (what it's for)
-PSYCHE_AUTH_SCOPE="utf8:CoordinatorJoinRun"
+PEREGRINE_AUTH_SCOPE="utf8:CoordinatorJoinRun"
 
 # We must know who granted the authorization somehow (replace here)
 GRANTOR_PUBKEY=$(solana-keygen pubkey authority.json)
@@ -119,10 +119,10 @@ GRANTEE_PUBKEY=$(solana-keygen pubkey user.json)
 # Find the authorization PDA that should have already been created for us
 AUTHORIZATION_CREATE_JSON=$(\
     solana-toolbox --rpc=devnet instruction \
-    $PSYCHE_AUTHORIZER_ID authorization_create \
+    $PEREGRINE_AUTHORIZER_ID authorization_create \
     grantor:$GRANTOR_PUBKEY \
     --args=params.grantee:$GRANTEE_PUBKEY \
-    --args=params.scope:$PSYCHE_AUTH_SCOPE
+    --args=params.scope:$PEREGRINE_AUTH_SCOPE
 )
 
 # Read the authorization PDA from the create instruction JSON
@@ -134,7 +134,7 @@ DELEGATE_PUBKEY=$(solana-keygen pubkey delegate.json)
 
 # Then we add the delegate key to our list of delegates
 solana-toolbox --rpc=devnet instruction \
-    $PSYCHE_AUTHORIZER_ID authorization_grantee_update \
+    $PEREGRINE_AUTHORIZER_ID authorization_grantee_update \
     payer:keypair \
     authorization:$AUTHORIZATION_PUBKEY \
     grantee:$GRANTEE_KEYPAIR \

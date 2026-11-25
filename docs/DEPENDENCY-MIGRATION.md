@@ -9,7 +9,7 @@ bedrock-specific:
 
 | used for | sites | real home |
 |---|---:|---|
-| `bedrock::cli::Args` — the flag parser | 49 | **`webtrain-cli`**, a path-internal crate in this repo (§3) |
+| `bedrock::cli::Args` — the flag parser | 49 | **`peregrine_core::cli`**, a module of the core crate (§3) |
 | `bedrock::model::Seed` — the `.seed` checkpoint | 1 | [`webfold-ai/seed-format`](https://github.com/webfold-ai/seed-format) |
 | `bedrock::model::Tokenizer` — the B/U n-gram counter | 2 | [`webfold-ai/tokenizer`](https://github.com/webfold-ai/tokenizer) (§4) |
 | `bedrock::lorelake::Lorelake` — the versioned runtime | 4 | [`webfold-ai/iotadb`](https://github.com/webfold-ai/iotadb) |
@@ -40,7 +40,7 @@ rename**:
 
    ```
    webtrain-core = { path = "./shared/core" }        # the package is `psyche-core`
-   webtrain-client = { path = "./shared/client" }    # the package is `psyche-client`
+   peregrine_core::client = { path = "./shared/client" }    # the package is `psyche-client`
    … sixteen more
    ```
 
@@ -59,7 +59,7 @@ rename**:
 **This is the single most valuable thing in the change.** Before it, no crate in this workspace
 could be compiled, so every defect below was invisible behind it.
 
-## 3. `webtrain-cli` — the flag parser, recovered verbatim
+## 3. `peregrine_core::cli` — the flag parser, recovered verbatim
 
 `bedrock::cli::Args` does not exist in bedrock any more: `Ptyktos/bedrock` has no `cli` module on
 any of its four branches, and `git log -S "struct Args"` finds it only at `8af3c62`, the commit
@@ -155,7 +155,7 @@ the local gate; the rest of the workspace does not need libtorch.
 
 | claim | status |
 |---|---|
-| `webtrain-cli`'s six recovered tests pass | **measured** — 6 passed, 0 failed |
+| `peregrine_core::cli`'s tests pass | **measured** — 6 passed, 0 failed |
 | `webfold-ai/tokenizer`'s four recovered tests and its doctest pass | **measured** — 4 passed + 1 doctest, 0 failed |
 | the workspace's **manifests load** | **measured** — `cargo` now resolves the workspace instead of failing on `architectures/centralized/client` |
 | the whole workspace compiles | **not claimed** — blocked by §6.1's open conflict and §6's network port |

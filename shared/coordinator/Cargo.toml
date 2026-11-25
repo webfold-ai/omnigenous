@@ -1,10 +1,10 @@
 [package]
-name = "psyche-coordinator"
+name = "peregrine-coordinator"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-psyche-core.workspace = true
+peregrine-core.workspace = true
 async-trait.workspace = true
 anchor-lang.workspace = true
 bytemuck.workspace = true

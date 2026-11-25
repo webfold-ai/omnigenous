@@ -3,13 +3,13 @@ use crate::commands::Command;
 use anchor_spl::associated_token;
 use anyhow::Result;
 use async_trait::async_trait;
-use webtrain_cli::Args;
+use peregrine_core::cli::Args;
 use serde_json::Map;
 use serde_json::json;
 use serde_json::to_string_pretty;
 
-use psyche_solana_rpc::SolanaBackend;
-use psyche_solana_rpc::utils::native_amount_to_ui_amount;
+use peregrine_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::utils::native_amount_to_ui_amount;
 
 #[derive(Debug, Clone)]
 pub struct CommandJsonDumpRun {
@@ -35,7 +35,7 @@ impl Command for CommandJsonDumpRun {
         } = self;
 
         let coordinator_instance_address =
-            psyche_solana_coordinator::find_coordinator_instance(&run_id);
+            peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance_address)
             .await?;
@@ -152,7 +152,7 @@ impl Command for CommandJsonDumpRun {
             .resolve_treasurer_index(&run_id, treasurer_index)
             .await?
         {
-            let treasurer_run_address = psyche_solana_treasurer::find_run(treasurer_index);
+            let treasurer_run_address = peregrine_solana_treasurer::find_run(treasurer_index);
             let treasurer_run_state = backend.get_treasurer_run(&treasurer_run_address).await?;
             let treasurer_run_collateral_address = associated_token::get_associated_token_address(
                 &treasurer_run_address,

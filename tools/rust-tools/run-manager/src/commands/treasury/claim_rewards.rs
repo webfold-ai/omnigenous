@@ -3,10 +3,10 @@ use crate::commands::Command;
 use anchor_spl::{associated_token, token};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use webtrain_cli::Args;
+use peregrine_core::cli::Args;
 
 use crate::{SolanaBackend, instructions};
-use psyche_solana_rpc::utils::native_amount_to_ui_amount;
+use peregrine_solana_rpc::utils::native_amount_to_ui_amount;
 
 #[derive(Debug, Clone)]
 pub struct CommandTreasurerClaimRewards {
@@ -37,7 +37,7 @@ impl Command for CommandTreasurerClaimRewards {
             .context("Failed to resolve treasurer")?;
         println!("Found treasurer at index: 0x{treasurer_index:08x?}");
 
-        let treasurer_run_address = psyche_solana_treasurer::find_run(treasurer_index);
+        let treasurer_run_address = peregrine_solana_treasurer::find_run(treasurer_index);
         let treasurer_run_state = backend.get_treasurer_run(&treasurer_run_address).await?;
         println!(
             "Treasurer collateral mint: {}",
@@ -92,7 +92,7 @@ impl Command for CommandTreasurerClaimRewards {
         );
 
         let treasurer_participant_address =
-            psyche_solana_treasurer::find_participant(&treasurer_run_address, &user);
+            peregrine_solana_treasurer::find_participant(&treasurer_run_address, &user);
         if backend.get_balance(&treasurer_participant_address).await? == 0 {
             let instruction = instructions::treasurer_participant_create(
                 &backend.get_payer(),

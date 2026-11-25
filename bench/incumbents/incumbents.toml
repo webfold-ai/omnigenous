@@ -1,0 +1,111 @@
+# The incumbents this repository measures against. Read by bench/incumbents/*.sh.
+# licence and activity read from the GitHub API on 2026-11-24; pin is what a run must record.
+
+[guidellm]
+repo = "https://github.com/vllm-project/guidellm"
+licence = "Apache-2.0"
+role = "primary"
+measures = ["ttft", "itl", "throughput"]
+
+[aiperf]
+repo = "https://github.com/ai-dynamo/aiperf"
+licence = "Apache-2.0"
+role = "cross-check"
+measures = ["ttft", "itl", "throughput"]
+
+[inference-perf]
+repo = "https://github.com/kubernetes-sigs/inference-perf"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["throughput", "latency"]
+
+[vllm-bench]
+repo = "https://github.com/vllm-project/vllm/tree/main/benchmarks"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["ttft", "itl", "throughput", "cache-hit"]
+
+[llmperf]
+repo = "https://github.com/ray-project/LLMPerf"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["ttft", "throughput"]
+
+[sgl-eval]
+repo = "https://github.com/sgl-project/sgl-eval"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["quality"]
+
+[ci-infra]
+repo = "https://github.com/vllm-project/ci-infra"
+licence = "Apache-2.0"
+role = "reference-only"
+reason = "CI infrastructure, not a runner"
+
+[perf-eval]
+repo = "https://github.com/vllm-project/perf-eval"
+licence = "none-declared"
+role = "reference-only"
+reason = "no licence declared: no redistribution, no vendoring, not wired into CI"
+
+[cloudai]
+repo = "https://github.com/NVIDIA/cloudai"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["throughput", "ttft", "itl"]
+note = "system scale: drives Slurm/Kubernetes systems; needs CLOUDAI_SYSTEM_CFG and a test scenario"
+
+[dynamo]
+repo = "https://github.com/ai-dynamo/dynamo"
+licence = "Apache-2.0"
+role = "adopted"
+note = "four crates already forked here: pgn-tokens, pgn-kv-hashing, pgn-kv-score, pgn-mocker; its bench/ crate is the next piece to take"
+
+[aicr]
+repo = "https://github.com/NVIDIA/aicr"
+licence = "Apache-2.0"
+role = "precondition"
+measures = ["provenance"]
+note = "version-locked recipes; the recipe a run used belongs in its evidence row"
+
+[gpu-operator]
+repo = "https://github.com/NVIDIA/gpu-operator"
+licence = "Apache-2.0"
+role = "provenance"
+measures = ["provenance"]
+note = "driver, container toolkit, device plugin and DCGM versions"
+
+[nvsentinel]
+repo = "https://github.com/NVIDIA/NVSentinel"
+licence = "Apache-2.0"
+role = "fault"
+measures = ["fault"]
+note = "GPU XID and health events during the measurement window"
+
+[knavigator]
+repo = "https://github.com/NVIDIA/knavigator"
+licence = "Apache-2.0"
+role = "scheduling"
+measures = ["fault", "throughput"]
+note = "scheduling-system testing, chaos and comparison on Kubernetes"
+
+[ccluster]
+repo = "https://github.com/NVIDIA/ccluster"
+licence = "Apache-2.0"
+role = "reference-only"
+reason = "a lifecycle platform, not a measurement; read for the cluster shape"
+
+[nvflare]
+repo = "https://github.com/NVIDIA/NVFlare"
+licence = "Apache-2.0"
+role = "adopted"
+measures = ["quality"]
+note = "federated axis: training across sites without moving data"
+
+[k8s-launch-kit]
+repo = "https://github.com/NVIDIA/k8s-launch-kit"
+licence = "Apache-2.0"
+role = "precondition"
+measures = ["provenance"]
+note = "l8k: NIC/GPU topology discovery, Network Operator resources, data-plane connectivity validation (SR-IOV, RDMA, InfiniBand, Spectrum-X)"

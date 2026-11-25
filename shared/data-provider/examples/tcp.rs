@@ -2,15 +2,15 @@ use anyhow::{Result, bail};
 use async_trait::async_trait;
 use bytemuck::Zeroable;
 use futures::future::try_join_all;
-use psyche_coordinator::{Coordinator, HealthChecks, model};
-use psyche_core::BatchId;
-use psyche_data_provider::{
+use peregrine_coordinator::{Coordinator, HealthChecks, model};
+use peregrine_core::BatchId;
+use peregrine_data_provider::{
     DataProviderTcpClient, DataProviderTcpServer, LengthKnownDataProvider, TokenizedData,
     TokenizedDataProvider,
 };
-use psyche_network::SecretKey;
-use psyche_tui::logging;
-use psyche_watcher::{Backend as WatcherBackend, OpportunisticData};
+use peregrine_network::SecretKey;
+use peregrine_tui::logging;
+use peregrine_watcher::{Backend as WatcherBackend, OpportunisticData};
 use rand::Rng;
 use tracing::info;
 

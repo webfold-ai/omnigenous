@@ -46,14 +46,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: validator-image.tar.gz
-          key: validator-image-${{ runner.os }}-${{ hashFiles('shared/coordinator/src/coordinator.rs', 'architectures/decentralized/solana-coordinator/**/*.rs', 'architectures/decentralized/solana-coordinator/**/*.toml', 'architectures/decentralized/solana-coordinator/Cargo.lock', 'architectures/decentralized/solana-authorizer/**/*.rs', 'architectures/decentralized/solana-authorizer/**/*.toml', 'architectures/decentralized/solana-authorizer/Cargo.lock', 'docker/test/psyche_solana_validator_entrypoint.sh', 'nix/docker.nix', 'flake.lock') }}
+          key: validator-image-${{ runner.os }}-${{ hashFiles('shared/coordinator/src/coordinator.rs', 'architectures/decentralized/solana-coordinator/**/*.rs', 'architectures/decentralized/solana-coordinator/**/*.toml', 'architectures/decentralized/solana-coordinator/Cargo.lock', 'architectures/decentralized/solana-authorizer/**/*.rs', 'architectures/decentralized/solana-authorizer/**/*.toml', 'architectures/decentralized/solana-authorizer/Cargo.lock', 'docker/test/peregrine_solana_validator_entrypoint.sh', 'nix/docker.nix', 'flake.lock') }}
           fail-on-cache-miss: true
 
       - name: Load Validator Image
         run: |
           echo "Loading validator image from cache"
           docker load < validator-image.tar.gz
-          docker images | grep psyche-solana-test-validator
+          docker images | grep peregrine-solana-test-validator
 
           echo "Disk usage after loading validator"
           df -h
@@ -78,7 +78,7 @@ jobs:
 
           # download from Garnix cache
           echo "Attempting to fetch from Garnix cache"
-          OUT_PATH=$(nix build .#docker-psyche-solana-test-client-no-python --no-link --print-out-paths)
+          OUT_PATH=$(nix build .#docker-peregrine-solana-test-client-no-python --no-link --print-out-paths)
 
           # Load the image into Docker
           $OUT_PATH | docker load
@@ -89,7 +89,7 @@ jobs:
       - name: Build run-manager binary
         run: |
           nix build --out-link run-manager .#run-manager
-          nix build --out-link _keep_tests_binary .#test-psyche-decentralized-testing-integration_tests
+          nix build --out-link _keep_tests_binary .#test-peregrine-decentralized-testing-integration_tests
 
       # Clean Nix store
       - name: Clean after client build
@@ -108,8 +108,8 @@ jobs:
         run: |
           echo "Checking for required Docker images"
           docker images
-          docker images | grep psyche-solana-test-validator || (echo "ERROR: psyche-solana-test-validator image not found" && exit 1)
-          docker images | grep psyche-solana-test-client || (echo "ERROR: psyche-solana-test-client image not found" && exit 1)
+          docker images | grep peregrine-solana-test-validator || (echo "ERROR: peregrine-solana-test-validator image not found" && exit 1)
+          docker images | grep peregrine-solana-test-client || (echo "ERROR: peregrine-solana-test-client image not found" && exit 1)
           echo "All required images are present"
 
           echo "Final disk usage before tests"
@@ -120,4 +120,4 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          cd architectures/decentralized/testing/ && nix run .#test-psyche-decentralized-testing-integration_tests -- --nocapture "${{ inputs.test-name }}"
+          cd architectures/decentralized/testing/ && nix run .#test-peregrine-decentralized-testing-integration_tests -- --nocapture "${{ inputs.test-name }}"

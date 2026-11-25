@@ -1,17 +1,17 @@
 use anyhow::{Context, Result};
-use psyche_core::{
+use peregrine_core::{
     Barrier, BatchId, CancellableBarrier, ClosedInterval, CosineLR, OptimizerDefinition, Shuffle,
 };
-use psyche_data_provider::{
+use peregrine_data_provider::{
     DataProvider, LengthKnownDataProvider, LocalDataProvider, PreprocessedDataProvider, Split,
     TokenizedDataProvider, download_model_repo_sync,
 };
-use psyche_modeling::{
+use peregrine_modeling::{
     AttentionImplementation, Batch, BatchData, BatchDataCPU, CausalLM, CommunicatorId,
     DataParallel, Devices, LocalTrainer, ModelLoadError, ParallelModels, Trainer,
     auto_model_for_causal_lm_from_pretrained, save_tensors_into_safetensors,
 };
-use psyche_tui::{logging, setup_ctrl_c};
+use peregrine_tui::{logging, setup_ctrl_c};
 use std::{sync::Arc, thread::JoinHandle, time::SystemTime};
 use tch::Kind;
 use tracing::info;
@@ -104,12 +104,12 @@ struct RunArgs {
 #[tokio::main]
 async fn main() -> Result<()> {
     let logger = logging().init()?;
-    psyche_modeling::set_suggested_env_vars();
+    peregrine_modeling::set_suggested_env_vars();
 
     // For ctrl-c handling
     let cancel = setup_ctrl_c();
 
-    let raw = webtrain_cli::Args::parse(std::env::args().skip(1));
+    let raw = peregrine_core::cli::Args::parse(std::env::args().skip(1));
 
     let args = RunArgs {
         model: raw
@@ -295,27 +295,27 @@ async fn main() -> Result<()> {
     if python {
         #[cfg(feature = "python")]
         {
-            psyche_python_extension_impl::init_embedded_python()?;
+            peregrine_python_extension_impl::init_embedded_python()?;
 
-            let source = psyche_modeling::PretrainedSource::RepoFiles(repo_files);
+            let source = peregrine_modeling::PretrainedSource::RepoFiles(repo_files);
             let dp = args.data_parallelism.unwrap_or(1);
             let tp = args.tensor_parallelism.unwrap_or(1);
 
             let trainer_load_handle: JoinHandle<std::result::Result<Trainer, anyhow::Error>> =
                 std::thread::spawn(move || {
                     if dp != 1 || tp != 1 {
-                        let model = psyche_modeling::PythonDistributedCausalLM::new(
+                        let model = peregrine_modeling::PythonDistributedCausalLM::new(
                             args.python_arch,
                             source,
                             target_device,
                             args.attn_implementation.map(Into::into).unwrap_or_default(),
-                            psyche_modeling::ParallelismConfig { dp, tp },
+                            peregrine_modeling::ParallelismConfig { dp, tp },
                             Some(args.sequence_length),
                             None,
                             Some(args.device.size() as i64),
                         )?;
 
-                        Ok(psyche_modeling::PythonDistributedTrainer::new(
+                        Ok(peregrine_modeling::PythonDistributedTrainer::new(
                             model,
                             schedule.into(),
                             optimizer,
@@ -325,7 +325,7 @@ async fn main() -> Result<()> {
                         )?
                         .into())
                     } else {
-                        let models = vec![Box::new(psyche_modeling::PythonCausalLM::new(
+                        let models = vec![Box::new(peregrine_modeling::PythonCausalLM::new(
                             &args.python_arch,
                             &source,
                             target_device,

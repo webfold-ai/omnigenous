@@ -1,8 +1,8 @@
 use iroh::endpoint::{AfterHandshakeOutcome, Connection, EndpointHooks};
 use iroh::EndpointId;
 use n0_future::task::AbortOnDropHandle;
-use psyche_event_sourcing::event;
-use psyche_metrics::SelectedPath;
+use peregrine_event_sourcing::event;
+use peregrine_metrics::SelectedPath;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;

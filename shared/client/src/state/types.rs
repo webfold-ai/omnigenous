@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
-use psyche_coordinator::CommitteeProof;
-use psyche_core::{BatchId, MerkleRoot, NodeIdentity};
-use psyche_data_provider::{GcsUploadInfo, HubUploadInfo};
-use psyche_modeling::DistroResult;
-use psyche_network::{BlobTicket, TransmittableDistroResult};
+use peregrine_coordinator::CommitteeProof;
+use peregrine_core::{BatchId, MerkleRoot, NodeIdentity};
+use peregrine_data_provider::{GcsUploadInfo, HubUploadInfo};
+use peregrine_modeling::DistroResult;
+use peregrine_network::{BlobTicket, TransmittableDistroResult};
 use anyhow::Error as TchError;
 use thiserror::Error;
 use tokio::task::JoinHandle;

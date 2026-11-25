@@ -1,160 +1,146 @@
-//! Inference Node implementation
+//! P2P lifecycle adapter over the same native runtime used by Peregrine HTTP.
+//!
+//! No Python interpreter, HTTP loopback client, model copy, or second sampler lives here.
+//! Loading and generation belong to `peregrine::serve`.
 
 use crate::protocol::{InferenceRequest, InferenceResponse};
-use crate::vllm;
-use anyhow::{Context, Result, anyhow};
-use pyo3::prelude::*;
-use tracing::{debug, info, warn};
+use anyhow::{Context, Result, bail};
+use peregrine::serve::countlm_serve::{MAX_NEW_BYTES, SampleParams, generate_bytes};
+use peregrine::serve::server::{ChatDialect, render_chat_prompt};
+use peregrine::serve::{Backend, GenParams, Precision, Tokenizer};
+use std::path::Path;
 
-#[derive(Debug)]
 pub struct InferenceNode {
     engine_id: String,
     model_name: String,
-    initialized: bool,
+    backend: Option<Backend>,
+    tokenizer: Option<Tokenizer>,
+}
+
+impl std::fmt::Debug for InferenceNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InferenceNode")
+            .field("engine_id", &self.engine_id)
+            .field("model_name", &self.model_name)
+            .field("initialized", &self.backend.is_some())
+            .finish()
+    }
 }
 
 impl InferenceNode {
-    pub fn new(
-        model_name: String,
-        _tensor_parallel_size: Option<usize>,
-        _gpu_memory_utilization: Option<f64>,
-    ) -> Self {
-        let engine_id = format!("inference_node_{}", uuid::Uuid::new_v4());
-
+    /// `model_name` is a local checkpoint or count-model directory, not a remote model id.
+    pub fn new(model_name: String) -> Self {
         Self {
-            engine_id,
+            engine_id: format!("inference_node_{}", uuid::Uuid::new_v4()),
             model_name,
-            initialized: false,
+            backend: None,
+            tokenizer: None,
         }
     }
 
-    /// Initialize the vLLM engine
-    pub fn initialize(
-        &mut self,
-        tensor_parallel_size: Option<usize>,
-        gpu_memory_utilization: Option<f64>,
-    ) -> Result<()> {
-        if self.initialized {
-            warn!("Engine already initialized, skipping");
+    /// Open the checkpoint once. The default native carrier is F16; callers can choose another.
+    pub fn initialize(&mut self) -> Result<()> {
+        self.initialize_with(Precision::F16)
+    }
+
+    pub fn initialize_with(&mut self, precision: Precision) -> Result<()> {
+        if self.backend.is_some() {
             return Ok(());
         }
-
-        info!(
-            "Initializing inference node with model: {}",
-            self.model_name
-        );
-
-        Python::with_gil(|py| {
-            let result = vllm::create_engine(
-                py,
-                &self.engine_id,
-                &self.model_name,
-                tensor_parallel_size.map(|x| x as i32),
-                Some("auto"),
-                None, // max_model_len
-                gpu_memory_utilization,
-            )
-            .context("Failed to create vLLM engine")?;
-
-            // Check status
-            if !result.success {
-                let error = result.error.unwrap_or_else(|| "Unknown error".to_string());
-                return Err(anyhow!("Engine creation failed: {}", error));
-            }
-
-            info!("vLLM engine initialized successfully: {}", self.engine_id);
-            self.initialized = true;
-            Ok(())
-        })
+        let path = Path::new(&self.model_name);
+        if !path.is_dir() {
+            bail!("native inference requires a local model directory: {}", path.display());
+        }
+        let is_count = peregrine::serve::CountLmModel::is_dir(&self.model_name);
+        let tokenizer_path = path.join("tokenizer.json");
+        if !is_count && (!tokenizer_path.is_file() || !path.join("config.json").is_file()) {
+            bail!("native checkpoint needs config.json and tokenizer.json: {}", path.display());
+        }
+        let backend = Backend::open(&self.model_name, precision, 0)
+            .context("loading model through the shared Peregrine runtime")?;
+        let tokenizer = if is_count {
+            None
+        } else {
+            Some(Tokenizer::from_file(tokenizer_path.to_str().context("non-UTF-8 tokenizer path")?))
+        };
+        self.tokenizer = tokenizer;
+        self.backend = Some(backend);
+        Ok(())
     }
 
-    /// Run inference on a request
+    /// Execute with the canonical tokenizer, chat template, generation kernel and sampler.
     pub fn inference(&self, request: &InferenceRequest) -> Result<InferenceResponse> {
-        if !self.initialized {
-            return Err(anyhow!("Engine not initialized. Call initialize() first."));
+        let backend = self.backend.as_ref().context("Engine not initialized. Call initialize() first.")?;
+        if request.stream {
+            bail!("use the streaming protocol for stream=true; a buffered response cannot serve it");
         }
-
-        debug!(
-            "Running inference for request: {} with {} messages",
-            request.request_id,
-            request.messages.len()
-        );
-
-        Python::with_gil(|py| {
-            let result = vllm::run_inference(
-                py,
-                &self.engine_id,
-                request.messages.clone(),
-                Some(request.temperature),
-                Some(request.top_p),
-                Some(request.max_tokens as i32),
-            )
-            .context("Failed to run inference")?;
-
-            // Check status
-            if !result.success {
-                let error = result.error.unwrap_or_else(|| "Unknown error".to_string());
-                return Err(anyhow!("Inference failed: {}", error));
+        if request.messages.is_empty() {
+            bail!("messages must not be empty");
+        }
+        if request.max_tokens > MAX_NEW_BYTES {
+            bail!("max_tokens exceeds {MAX_NEW_BYTES}");
+        }
+        if !request.temperature.is_finite() || request.temperature < 0.0
+            || !request.top_p.is_finite() || request.top_p <= 0.0 || request.top_p > 1.0
+        {
+            bail!("temperature must be finite and nonnegative; top_p must be in (0, 1]");
+        }
+        let seed = 0x9E37_79B9_7F4A_7C15;
+        let (prompt, generated_text, stopped) = match backend {
+            Backend::Count(model) => {
+                // The HTTP count backend has no chat template either. A single user message
+                // is a plain completion prompt; never silently flatten a multi-turn conversation.
+                if request.messages.len() != 1 || request.messages[0].role != "user" {
+                    bail!("a count model accepts one user completion prompt, not chat history");
+                }
+                let prompt = request.messages[0].content.clone();
+                let params = SampleParams {
+                    max_tokens: request.max_tokens,
+                    temperature: request.temperature,
+                    top_p: request.top_p,
+                    seed,
+                };
+                let mut bytes = Vec::new();
+                generate_bytes(model, prompt.as_bytes(), &params, |b| { bytes.push(b); true });
+                (prompt, String::from_utf8_lossy(&bytes).into_owned(), false)
             }
-
-            // Extract generated text
-            let generated_text = result
-                .generated_text
-                .ok_or_else(|| anyhow!("Missing generated_text in response"))?;
-
-            let full_text = result
-                .full_text
-                .ok_or_else(|| anyhow!("Missing full_text in response"))?;
-
-            debug!(
-                "Inference completed for request: {}, generated {} chars",
-                request.request_id,
-                generated_text.len()
-            );
-
-            Ok(InferenceResponse {
-                request_id: request.request_id.clone(),
-                generated_text,
-                full_text,
-                finish_reason: Some("stop".to_string()),
-            })
+            Backend::Neural(engine) => {
+                let tokenizer = self.tokenizer.as_ref().context("checkpoint tokenizer missing")?;
+                let prompt = render_chat_prompt(
+                    request.messages.iter().map(|m| (m.role.as_str(), m.content.as_str())),
+                    std::env::var_os("SERVEFOLD_NOTHINK").is_some(),
+                    ChatDialect::detect(tokenizer),
+                );
+                let params = GenParams {
+                    max_tokens: request.max_tokens,
+                    temperature: request.temperature,
+                    top_p: request.top_p,
+                    seed,
+                    eos: tokenizer.eos_id(),
+                    ..GenParams::default()
+                };
+                let tokens = engine.generate(&tokenizer.encode(&prompt), &params);
+                let stopped = params.eos.is_some() && tokens.last().copied() == params.eos;
+                let visible = if stopped { &tokens[..tokens.len() - 1] } else { &tokens[..] };
+                (prompt, tokenizer.decode(visible), stopped)
+            }
+        };
+        Ok(InferenceResponse {
+            request_id: request.request_id.clone(),
+            full_text: format!("{prompt}{generated_text}"),
+            generated_text,
+            finish_reason: Some(if stopped { "stop" } else { "length" }.into()),
         })
     }
 
-    /// Shutdown the engine and cleanup resources
     pub fn shutdown(&mut self) -> Result<()> {
-        if !self.initialized {
-            return Ok(());
-        }
-
-        info!("Shutting down inference node: {}", self.engine_id);
-
-        Python::with_gil(|py| {
-            vllm::shutdown_engine(py, &self.engine_id).context("Failed to shutdown engine")?;
-            self.initialized = false; // Mark as shutdown to prevent double-shutdown
-            Ok(())
-        })
+        self.backend = None;
+        self.tokenizer = None;
+        Ok(())
     }
 
-    /// Get the model name
-    pub fn model_name(&self) -> &str {
-        &self.model_name
-    }
-
-    /// Get the engine ID
-    pub fn engine_id(&self) -> &str {
-        &self.engine_id
-    }
-}
-
-impl Drop for InferenceNode {
-    fn drop(&mut self) {
-        if self.initialized {
-            if let Err(e) = self.shutdown() {
-                warn!("Failed to shutdown engine in Drop: {}", e);
-            }
-        }
-    }
+    pub fn model_name(&self) -> &str { &self.model_name }
+    pub fn engine_id(&self) -> &str { &self.engine_id }
 }
 
 #[cfg(test)]
@@ -163,42 +149,24 @@ mod tests {
     use crate::ChatMessage;
 
     #[test]
-    fn test_node_creation() {
-        let node = InferenceNode::new("gpt2".to_string(), Some(1), Some(0.3));
-        assert_eq!(node.model_name(), "gpt2");
-        assert!(!node.initialized);
-    }
-
-    #[test]
-    fn test_node_engine_id_uniqueness() {
-        let node1 = InferenceNode::new("gpt2".to_string(), None, None);
-        let node2 = InferenceNode::new("gpt2".to_string(), None, None);
-
-        // Each node should have a unique engine ID
-        assert_ne!(node1.engine_id(), node2.engine_id());
-        assert!(node1.engine_id().starts_with("inference_node_"));
-        assert!(node2.engine_id().starts_with("inference_node_"));
-    }
-
-    #[test]
-    fn test_inference_before_initialization() {
-        let node = InferenceNode::new("gpt2".to_string(), None, None);
-
+    fn node_creation_and_uninitialized_refusal() {
+        let node = InferenceNode::new("local-checkpoint".into());
+        assert_eq!(node.model_name(), "local-checkpoint");
         let request = InferenceRequest {
-            request_id: "test-1".to_string(),
-            messages: vec![ChatMessage {
-                role: "user".to_string(),
-                content: "Hello".to_string(),
-            }],
-            max_tokens: 10,
-            temperature: 0.7,
-            top_p: 0.9,
-            stream: false,
+            request_id: "test".into(), messages: vec![ChatMessage { role: "user".into(), content: "Hello".into() }],
+            max_tokens: 10, temperature: 0.0, top_p: 1.0, stream: false,
         };
+        assert!(node.inference(&request).unwrap_err().to_string().contains("not initialized"));
+    }
 
-        // Should fail because engine is not initialized
-        let result = node.inference(&request);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("not initialized"));
+    #[test]
+    fn node_ids_are_distinct() {
+        assert_ne!(InferenceNode::new("x".into()).engine_id(), InferenceNode::new("x".into()).engine_id());
+    }
+
+    #[test]
+    fn model_id_is_not_silently_downloaded_or_substituted() {
+        let mut node = InferenceNode::new("no-such-peregrine-checkpoint".into());
+        assert!(node.initialize().unwrap_err().to_string().contains("local model directory"));
     }
 }

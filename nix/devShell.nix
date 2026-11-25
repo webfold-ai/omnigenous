@@ -9,12 +9,12 @@
       ...
     }:
     let
-      inherit (pkgs.psycheLib)
+      inherit (pkgs.peregrineLib)
         rustWorkspaceArgs
         craneLib
         env
-        psychePythonVenv
-        psychePythonVenvWithExtension
+        peregrinePythonVenv
+        peregrinePythonVenvWithExtension
         ;
     in
     {
@@ -28,14 +28,14 @@
         let
           defaultShell = {
             inputsFrom = [
-              self'.packages.psyche-book
-              self'.packages.psyche-website-backend
+              self'.packages.peregrine-book
+              self'.packages.peregrine-website-backend
             ];
             env = env // {
               UV_NO_SYNC = 1;
-              # UV_PYTHON = pkgs.psycheLib.psychePythonVenv.interpreter;
+              # UV_PYTHON = pkgs.peregrineLib.peregrinePythonVenv.interpreter;
               UV_PYTHON_DOWNLOADS = "never";
-              NIX_LDFLAGS = "-L${psychePythonVenv}/lib -lpython3.12";
+              NIX_LDFLAGS = "-L${peregrinePythonVenv}/lib -lpython3.12";
             };
             packages =
               with pkgs;
@@ -100,24 +100,24 @@
               export PYTORCH_ENABLE_MPS_FALLBACK=1
 
               # Set up PyTorch library path for test execution
-              export DYLD_LIBRARY_PATH="${psychePythonVenv}/lib/python3.12/site-packages/torch/lib"
+              export DYLD_LIBRARY_PATH="${peregrinePythonVenv}/lib/python3.12/site-packages/torch/lib"
             ''
             + ''
-              echo "Welcome to the Psyche development shell.";
+              echo "Welcome to the Peregrine development shell.";
             '';
           };
           pythonShell = craneLib.devShell (
             defaultShell
             // {
               packages = defaultShell.packages ++ [
-                psychePythonVenvWithExtension
+                peregrinePythonVenvWithExtension
               ];
               env = defaultShell.env // {
                 # Override NIX_LDFLAGS to use the venv with extension
-                NIX_LDFLAGS = "-L${psychePythonVenvWithExtension}/lib -lpython3.12";
+                NIX_LDFLAGS = "-L${peregrinePythonVenvWithExtension}/lib -lpython3.12";
               };
               shellHook = defaultShell.shellHook + ''
-                echo "This shell has the 'psyche' module available in its python interpreter.";
+                echo "This shell has the 'peregrine' module available in its python interpreter.";
               '';
             }
           );

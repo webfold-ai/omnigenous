@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use psyche_data_provider::{Dataset, Split};
+use peregrine_data_provider::{Dataset, Split};
 
 #[cfg(feature = "legacy-hf")]
 mod harness;
@@ -39,7 +39,7 @@ pub fn load_dataset(
     split: Split,
     subset: Option<String>,
 ) -> Result<Dataset> {
-    let repo_files = psyche_data_provider::download_dataset_repo_sync(
+    let repo_files = peregrine_data_provider::download_dataset_repo_sync(
         repo_id,
         Some(revision.unwrap_or("refs/convert/parquet".to_owned())),
         None,

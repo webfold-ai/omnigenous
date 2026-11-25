@@ -160,7 +160,7 @@ mod tests {
     /// checkpoint) and the real `sang` binary — not mocked. Ignored by default (needs
     /// `SANG_SEED_PATH` pointing at a sealed model and `SANG_VOCAB_SIZE` matching its
     /// `config.json`); run with `SANG_BIN=/path/to/sang SANG_SEED_PATH=/path/to/m.seed
-    /// SANG_VOCAB_SIZE=151936 cargo test -p psyche-modeling -- --ignored sang_causal_lm`.
+    /// SANG_VOCAB_SIZE=151936 cargo test -p peregrine-modeling -- --ignored sang_causal_lm`.
     #[test]
     #[ignore]
     fn forward_returns_real_logits_from_a_real_sealed_model() {

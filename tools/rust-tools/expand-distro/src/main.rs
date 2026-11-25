@@ -1,12 +1,12 @@
 use std::io::{self, Write};
 
-use webtrain_cli::Args;
-use psyche_modeling::{CompressDCT, DistroResult};
-use psyche_network::distro_results_from_reader;
+use peregrine_core::cli::Args;
+use peregrine_modeling::{CompressDCT, DistroResult};
+use peregrine_network::distro_results_from_reader;
 
 fn main() -> anyhow::Result<()> {
     #[cfg(feature = "python")]
-    psyche_python_extension_impl::init_embedded_python()?;
+    peregrine_python_extension_impl::init_embedded_python()?;
 
     let args = Args::parse(std::env::args().skip(1));
     let cpu = match args.subcommand() {

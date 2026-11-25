@@ -3,12 +3,12 @@ use async_trait::async_trait;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use webtrain_cli::Args;
-use psyche_coordinator::{
+use peregrine_core::cli::Args;
+use peregrine_coordinator::{
     CoordinatorConfig, CoordinatorProgress, get_data_index_for_step,
     model::{Checkpoint, Model},
 };
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use peregrine_solana_treasurer::logic::RunUpdateParams;
 use serde::{Deserialize, Serialize};
 
 use crate::cli_support::{FromArgs, parse_optional, parse_required};
@@ -85,7 +85,7 @@ impl Command for CommandUpdateConfig {
 
         let main_authority = backend.get_payer();
 
-        let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(&run_id);
+        let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(&run_id);
         let coordinator_instance_state = backend
             .get_coordinator_instance(&coordinator_instance)
             .await?;

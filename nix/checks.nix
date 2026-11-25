@@ -7,7 +7,7 @@
       ...
     }:
     let
-      inherit (pkgs.psycheLib)
+      inherit (pkgs.peregrineLib)
         craneLib
         rustWorkspaceArgs
         rustWorkspaceArgsWithPython
@@ -24,7 +24,7 @@
               // {
                 inherit cargoArtifacts;
                 RUST_BACKTRACE = "full";
-                RUST_LOG = "info,psyche=trace";
+                RUST_LOG = "info,peregrine=trace";
                 partitions = 1;
                 partitionType = "count";
                 cargoNextestExtraArgs = "--workspace --profile ${profile}";
@@ -50,7 +50,7 @@
 
           validate-all-configs =
             pkgs.runCommand "validate-configs"
-              { nativeBuildInputs = [ self'.packages.psyche-centralized-server ]; }
+              { nativeBuildInputs = [ self'.packages.peregrine-centralized-server ]; }
               ''
                 export NIXGL_HOST_CACHE_DIR=$TMPDIR/nixglhost
                 dir="${../config}"
@@ -63,11 +63,11 @@
                 for f in $dir/*; do
                   if [ -f $f/data.toml ]; then
                   echo "checking $(realpath -s --relative-to $dir $f/data.toml) and $(realpath -s --relative-to $dir $f/state.toml)"
-                    psyche-centralized-server validate-config --state $f/state.toml --data-config $f/data.toml || exit 1
+                    peregrine-centralized-server validate-config --state $f/state.toml --data-config $f/data.toml || exit 1
                     echo "ok!"
                   elif [ -f $f/state.toml ]; then
                     echo "checking $(realpath -s --relative-to $dir $f/state.toml)"
-                    psyche-centralized-server validate-config --state $f/state.toml || exit 1
+                    peregrine-centralized-server validate-config --state $f/state.toml || exit 1
                     echo "ok!"
                   else
                     echo "Note: $(realpath -s --relative-to $dir $f) has no state.toml, skipping validation"

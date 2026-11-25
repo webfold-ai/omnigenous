@@ -1,39 +1,39 @@
 use std::vec;
 
-use psyche_coordinator::CommitteeSelection;
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::SOLANA_MAX_NUM_WITNESSES;
-use psyche_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
-use psyche_coordinator::model::Checkpoint;
-use psyche_coordinator::model::HubRepo;
-use psyche_coordinator::model::LLM;
-use psyche_coordinator::model::LLMArchitecture;
-use psyche_coordinator::model::LLMTrainingDataLocation;
-use psyche_coordinator::model::LLMTrainingDataType;
-use psyche_coordinator::model::Model;
-use psyche_core::ConstantLR;
-use psyche_core::LearningRateSchedule;
-use psyche_core::NodeIdentity;
-use psyche_core::OptimizerDefinition;
-use psyche_solana_authorizer::logic::AuthorizationGranteeUpdateParams;
-use psyche_solana_authorizer::logic::AuthorizationGrantorUpdateParams;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_coordinator::instruction::Witness;
-use psyche_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::get_accounts::get_coordinator_account_state;
-use psyche_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_create;
-use psyche_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_grantee_update;
-use psyche_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_grantor_update;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_join_run;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_tick;
-use psyche_solana_tooling::process_coordinator_instructions::process_coordinator_witness;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_participant_claim;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_participant_create;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_update;
-use psyche_solana_treasurer::logic::RunCreateParams;
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use peregrine_coordinator::CommitteeSelection;
+use peregrine_coordinator::CoordinatorConfig;
+use peregrine_coordinator::SOLANA_MAX_NUM_WITNESSES;
+use peregrine_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
+use peregrine_coordinator::model::Checkpoint;
+use peregrine_coordinator::model::HubRepo;
+use peregrine_coordinator::model::LLM;
+use peregrine_coordinator::model::LLMArchitecture;
+use peregrine_coordinator::model::LLMTrainingDataLocation;
+use peregrine_coordinator::model::LLMTrainingDataType;
+use peregrine_coordinator::model::Model;
+use peregrine_core::ConstantLR;
+use peregrine_core::LearningRateSchedule;
+use peregrine_core::NodeIdentity;
+use peregrine_core::OptimizerDefinition;
+use peregrine_solana_authorizer::logic::AuthorizationGranteeUpdateParams;
+use peregrine_solana_authorizer::logic::AuthorizationGrantorUpdateParams;
+use peregrine_solana_coordinator::CoordinatorAccount;
+use peregrine_solana_coordinator::instruction::Witness;
+use peregrine_solana_coordinator::logic::JOIN_RUN_AUTHORIZATION_SCOPE;
+use peregrine_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use peregrine_solana_tooling::get_accounts::get_coordinator_account_state;
+use peregrine_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_create;
+use peregrine_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_grantee_update;
+use peregrine_solana_tooling::process_authorizer_instructions::process_authorizer_authorization_grantor_update;
+use peregrine_solana_tooling::process_coordinator_instructions::process_coordinator_join_run;
+use peregrine_solana_tooling::process_coordinator_instructions::process_coordinator_tick;
+use peregrine_solana_tooling::process_coordinator_instructions::process_coordinator_witness;
+use peregrine_solana_tooling::process_treasurer_instructions::process_treasurer_participant_claim;
+use peregrine_solana_tooling::process_treasurer_instructions::process_treasurer_participant_create;
+use peregrine_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
+use peregrine_solana_tooling::process_treasurer_instructions::process_treasurer_run_update;
+use peregrine_solana_treasurer::logic::RunCreateParams;
+use peregrine_solana_treasurer::logic::RunUpdateParams;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
 
@@ -84,7 +84,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &peregrine_solana_coordinator::ID,
         )
         .await
         .unwrap();

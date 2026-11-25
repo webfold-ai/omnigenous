@@ -3,7 +3,7 @@
 # Slurm Multi-Node Sidecar Launcher
 # Usage: sbatch --nodes=<NUMBER_OF_NODES> launch_multinode.sh
 
-#SBATCH --job-name=psyche-multinode
+#SBATCH --job-name=peregrine-multinode
 #SBATCH --output=multinode_run_%j.out
 #SBATCH --error=multinode_run_%j.err
 #SBATCH --gres=gpu:8
@@ -41,8 +41,8 @@ if [[ "${HF_MODEL_REPO:-}" == "" ]]; then
     exit 1
 fi
 
-PSYCHE_IMPL=${PSYCHE_IMPL:-python}
-PSYCHE_WORLD_SIZE=$DATA_PARALLELISM
+PEREGRINE_IMPL=${PEREGRINE_IMPL:-python}
+PEREGRINE_WORLD_SIZE=$DATA_PARALLELISM
 
 # Get all selected node hostnames, use the last one as the master node and all
 # the others as the sidecar ones
@@ -52,18 +52,18 @@ mapfile -t sidecar_nodes < <(scontrol show hostnames "$SLURM_JOB_NODELIST")
 unset "sidecar_nodes[-1]"
 
 echo "
-Slurm Multi-Node Psyche Sidecar
+Slurm Multi-Node Peregrine Sidecar
 ===============================
 Job ID:         $SLURM_JOB_ID
 Main Host:      $MASTER_NODE
 Current Node:   $SLURMD_NODENAME
-World Size:     $PSYCHE_WORLD_SIZE
-Implementation: $PSYCHE_IMPL
+World Size:     $PEREGRINE_WORLD_SIZE
+Implementation: $PEREGRINE_IMPL
 Node List:      $SLURM_JOB_NODELIST
 Model:          $HF_MODEL_REPO
 "
 
-echo -e "\n[!] Pulling Psyche client docker images...\n"
+echo -e "\n[!] Pulling Peregrine client docker images...\n"
 
 for i in ${!NODE_LIST[@]}; do
     node_hostname="${NODE_LIST[$i]}"
@@ -72,7 +72,7 @@ for i in ${!NODE_LIST[@]}; do
 
     srun --nodes=1 --nodelist="$node_hostname" \
         --exclusive \
-        sudo docker pull nousresearch/psyche-client:latest &
+        sudo docker pull nousresearch/peregrine-client:latest &
 
     sleep 1
 done
@@ -81,7 +81,7 @@ echo -e "\n-------------------------------------\n"
 echo -e "Waiting for all nodes to download docker images...\n"
 wait
 
-echo -e "[+] Starting Psyche sidecars...\n"
+echo -e "[+] Starting Peregrine sidecars...\n"
 echo -e "---------------------------------------\n"
 for i in ${!sidecar_nodes[@]}; do
     sidecar_hostname="${sidecar_nodes[$i]}"
@@ -94,20 +94,20 @@ for i in ${!sidecar_nodes[@]}; do
         sudo docker run --rm \
         --privileged \
         -v /dev/infiniband:/dev/infiniband \
-        -e PSYCHE_MAIN_HOST=$MASTER_NODE \
-        -e PSYCHE_WORLD_SIZE=$PSYCHE_WORLD_SIZE \
-        -e PSYCHE_START_RANK=$starting_rank \
+        -e PEREGRINE_MAIN_HOST=$MASTER_NODE \
+        -e PEREGRINE_WORLD_SIZE=$PEREGRINE_WORLD_SIZE \
+        -e PEREGRINE_START_RANK=$starting_rank \
         -e HF_MODEL_REPO=$HF_MODEL_REPO \
         --shm-size=1g \
         --gpus all \
         --network host \
-        nousresearch/psyche-client:latest &
+        nousresearch/peregrine-client:latest &
 
     echo -e "\n------------------------------------------\n"
     sleep 10
 done
 
-echo -e "[+] Starting Psyche master node...\n"
+echo -e "[+] Starting Peregrine master node...\n"
 
 raw_wallet_private_key=$(cat $WALLET_PRIVATE_KEY_PATH)
 
@@ -118,7 +118,7 @@ srun --nodes=1 --nodelist="$MASTER_NODE" \
     --privileged \
     -v /dev/infiniband:/dev/infiniband \
     -e RAW_WALLET_PRIVATE_KEY=$raw_wallet_private_key \
-    -e DATA_PARALLELISM=$PSYCHE_WORLD_SIZE \
+    -e DATA_PARALLELISM=$PEREGRINE_WORLD_SIZE \
     -e RPC=$RPC \
     -e WS_RPC=$WS_RPC \
     -e RUN_ID="test" \
@@ -126,7 +126,7 @@ srun --nodes=1 --nodelist="$MASTER_NODE" \
     --shm-size=1g \
     --gpus all \
     --network host \
-    nousresearch/psyche-client &
+    nousresearch/peregrine-client &
 
 echo "Waiting for all processes..."
 wait

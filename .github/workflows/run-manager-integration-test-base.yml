@@ -45,14 +45,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: validator-image.tar.gz
-          key: validator-image-${{ runner.os }}-${{ hashFiles('shared/coordinator/src/coordinator.rs', 'architectures/decentralized/solana-coordinator/**/*.rs', 'architectures/decentralized/solana-coordinator/**/*.toml', 'architectures/decentralized/solana-coordinator/Cargo.lock', 'architectures/decentralized/solana-authorizer/**/*.rs', 'architectures/decentralized/solana-authorizer/**/*.toml', 'architectures/decentralized/solana-authorizer/Cargo.lock', 'docker/test/psyche_solana_validator_entrypoint.sh', 'nix/docker.nix', 'flake.lock') }}
+          key: validator-image-${{ runner.os }}-${{ hashFiles('shared/coordinator/src/coordinator.rs', 'architectures/decentralized/solana-coordinator/**/*.rs', 'architectures/decentralized/solana-coordinator/**/*.toml', 'architectures/decentralized/solana-coordinator/Cargo.lock', 'architectures/decentralized/solana-authorizer/**/*.rs', 'architectures/decentralized/solana-authorizer/**/*.toml', 'architectures/decentralized/solana-authorizer/Cargo.lock', 'docker/test/peregrine_solana_validator_entrypoint.sh', 'nix/docker.nix', 'flake.lock') }}
           fail-on-cache-miss: true
 
       - name: Load Validator Image
         run: |
           echo "Loading validator image from cache"
           docker load < validator-image.tar.gz
-          docker images | grep psyche-solana-test-validator
+          docker images | grep peregrine-solana-test-validator
 
           echo "Disk usage after loading validator"
           df -h
@@ -68,7 +68,7 @@ jobs:
         run: |
           echo "Checking for required Docker images"
           docker images
-          docker images | grep psyche-solana-test-validator || (echo "ERROR: psyche-solana-test-validator image not found" && exit 1)
+          docker images | grep peregrine-solana-test-validator || (echo "ERROR: peregrine-solana-test-validator image not found" && exit 1)
           echo "Validator image is present"
 
           echo "Final disk usage before tests"

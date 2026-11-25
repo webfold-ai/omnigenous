@@ -3,27 +3,27 @@ use anchor_lang::ToAccountMetas;
 use anchor_spl::associated_token;
 use anchor_spl::token;
 use anyhow::Result;
-use psyche_solana_distributor::accounts::AirdropCreateAccounts;
-use psyche_solana_distributor::accounts::AirdropUpdateAccounts;
-use psyche_solana_distributor::accounts::AirdropWithdrawAccounts;
-use psyche_solana_distributor::accounts::ClaimCreateAccounts;
-use psyche_solana_distributor::accounts::ClaimRedeemAccounts;
-use psyche_solana_distributor::instruction::AirdropCreate;
-use psyche_solana_distributor::instruction::AirdropUpdate;
-use psyche_solana_distributor::instruction::AirdropWithdraw;
-use psyche_solana_distributor::instruction::ClaimCreate;
-use psyche_solana_distributor::instruction::ClaimRedeem;
-use psyche_solana_distributor::logic::AirdropCreateParams;
-use psyche_solana_distributor::logic::AirdropUpdateParams;
-use psyche_solana_distributor::logic::AirdropWithdrawParams;
-use psyche_solana_distributor::logic::ClaimCreateParams;
-use psyche_solana_distributor::logic::ClaimRedeemParams;
-use psyche_solana_distributor::state::Airdrop;
-use psyche_solana_distributor::state::AirdropMetadata;
-use psyche_solana_distributor::state::Allocation;
-use psyche_solana_distributor::state::Claim;
-use psyche_solana_distributor::state::MerkleHash;
-use psyche_solana_distributor::state::Vesting;
+use peregrine_solana_distributor::accounts::AirdropCreateAccounts;
+use peregrine_solana_distributor::accounts::AirdropUpdateAccounts;
+use peregrine_solana_distributor::accounts::AirdropWithdrawAccounts;
+use peregrine_solana_distributor::accounts::ClaimCreateAccounts;
+use peregrine_solana_distributor::accounts::ClaimRedeemAccounts;
+use peregrine_solana_distributor::instruction::AirdropCreate;
+use peregrine_solana_distributor::instruction::AirdropUpdate;
+use peregrine_solana_distributor::instruction::AirdropWithdraw;
+use peregrine_solana_distributor::instruction::ClaimCreate;
+use peregrine_solana_distributor::instruction::ClaimRedeem;
+use peregrine_solana_distributor::logic::AirdropCreateParams;
+use peregrine_solana_distributor::logic::AirdropUpdateParams;
+use peregrine_solana_distributor::logic::AirdropWithdrawParams;
+use peregrine_solana_distributor::logic::ClaimCreateParams;
+use peregrine_solana_distributor::logic::ClaimRedeemParams;
+use peregrine_solana_distributor::state::Airdrop;
+use peregrine_solana_distributor::state::AirdropMetadata;
+use peregrine_solana_distributor::state::Allocation;
+use peregrine_solana_distributor::state::Claim;
+use peregrine_solana_distributor::state::MerkleHash;
+use peregrine_solana_distributor::state::Vesting;
 use solana_sdk::instruction::Instruction;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
@@ -34,7 +34,7 @@ use solana_toolbox_endpoint::ToolboxEndpoint;
 pub fn find_pda_airdrop(airdrop_id: u64) -> Pubkey {
     Pubkey::find_program_address(
         &[Airdrop::SEEDS_PREFIX, &airdrop_id.to_le_bytes()],
-        &psyche_solana_distributor::ID,
+        &peregrine_solana_distributor::ID,
     )
     .0
 }
@@ -51,7 +51,7 @@ pub fn find_pda_claim(
             claimer.as_ref(),
             nonce.to_le_bytes().as_ref(),
         ],
-        &psyche_solana_distributor::ID,
+        &peregrine_solana_distributor::ID,
     )
     .0
 }
@@ -165,7 +165,7 @@ pub async fn process_airdrop_create(
         system_program: system_program::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_distributor::id(),
+        program_id: peregrine_solana_distributor::id(),
         accounts: accounts.to_account_metas(None),
         data: AirdropCreate {
             params: AirdropCreateParams {
@@ -201,7 +201,7 @@ pub async fn process_airdrop_update(
         airdrop,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_distributor::id(),
+        program_id: peregrine_solana_distributor::id(),
         accounts: accounts.to_account_metas(None),
         data: AirdropUpdate {
             params: AirdropUpdateParams {
@@ -247,7 +247,7 @@ pub async fn process_airdrop_withdraw(
         system_program: system_program::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_distributor::id(),
+        program_id: peregrine_solana_distributor::id(),
         accounts: accounts.to_account_metas(None),
         data: AirdropWithdraw {
             params: AirdropWithdrawParams { collateral_amount },
@@ -281,7 +281,7 @@ pub async fn process_claim_create(
         system_program: system_program::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_distributor::id(),
+        program_id: peregrine_solana_distributor::id(),
         accounts: accounts.to_account_metas(None),
         data: ClaimCreate {
             params: ClaimCreateParams {
@@ -325,7 +325,7 @@ pub async fn process_claim_redeem(
         token_program: token::ID,
     };
     let instruction = Instruction {
-        program_id: psyche_solana_distributor::id(),
+        program_id: peregrine_solana_distributor::id(),
         accounts: accounts.to_account_metas(None),
         data: ClaimRedeem {
             params: ClaimRedeemParams {

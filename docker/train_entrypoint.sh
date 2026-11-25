@@ -4,8 +4,8 @@ set -o errexit
 set -euo pipefail
 
 # check if this should run as a sidecar instead of main training
-if [[ "${PSYCHE_MAIN_HOST:-}" != "" ]]; then
-    echo "PSYCHE_MAIN_HOST detected - switching to sidecar mode"
+if [[ "${PEREGRINE_MAIN_HOST:-}" != "" ]]; then
+    echo "PEREGRINE_MAIN_HOST detected - switching to sidecar mode"
     exec /bin/sidecar_entrypoint.sh
 fi
 
@@ -31,14 +31,14 @@ if [[ "${RUN_ID:-}" == "" ]]; then
     exit 1
 fi
 
-PSYCHE_CLIENT_PID=0
+PEREGRINE_CLIENT_PID=0
 
 # Signal handler function
 handle_signal() {
     echo "Received signal, stopping application..."
-    if [[ $PSYCHE_CLIENT_PID -ne 0 ]]; then
-        kill -TERM "$PSYCHE_CLIENT_PID" 2>/dev/null || true  # Send SIGTERM to the psyche client
-        wait "$PSYCHE_CLIENT_PID"  # Wait for the client to terminate
+    if [[ $PEREGRINE_CLIENT_PID -ne 0 ]]; then
+        kill -TERM "$PEREGRINE_CLIENT_PID" 2>/dev/null || true  # Send SIGTERM to the peregrine client
+        wait "$PEREGRINE_CLIENT_PID"  # Wait for the client to terminate
     fi
     exit 0  # Exit script gracefully
 }
@@ -72,23 +72,23 @@ while true; do
 
     start_time=$SECONDS  # Record start time
 
-    psyche-solana-client train \
+    peregrine-solana-client train \
         --rpc ${RPC} \
         --ws-rpc ${WS_RPC} \
         --run-id ${RUN_ID} \
         --logs "console" &
 
-    PSYCHE_CLIENT_PID=$!
+    PEREGRINE_CLIENT_PID=$!
     set +e
-    wait "$PSYCHE_CLIENT_PID"
+    wait "$PEREGRINE_CLIENT_PID"
     EXIT_STATUS=$?
     set -e
 
     duration=$((SECONDS - start_time))  # Calculate runtime duration
-    echo -e "\n[!] Psyche client exited with status '$EXIT_STATUS'."
+    echo -e "\n[!] Peregrine client exited with status '$EXIT_STATUS'."
 
     # Reset PID after client exits
-    PSYCHE_CLIENT_PID=0
+    PEREGRINE_CLIENT_PID=0
 
     # Exit code 10 means version mismatch - exit container immediately (no retry)
     if [[ $EXIT_STATUS -eq 10 ]]; then

@@ -1,4 +1,4 @@
-# Psyche Solana Mining Pool
+# Peregrine Solana Mining Pool
 
 This smart contract provides a resource-pooling mechanism for users to team together in order to raise funds for a training run.
 

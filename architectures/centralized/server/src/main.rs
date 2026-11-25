@@ -3,9 +3,9 @@ mod dashboard;
 
 use anyhow::{Context, Result, bail};
 use app::{App, DataServerInfo};
-use webtrain_cli::Args;
-use psyche_coordinator::Coordinator;
-use psyche_tui::{
+use peregrine_core::cli::Args;
+use peregrine_coordinator::Coordinator;
+use peregrine_tui::{
     LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
 };
@@ -146,7 +146,7 @@ fn load_config_state(
 #[tokio::main]
 async fn main() -> Result<()> {
     #[cfg(feature = "python")]
-    psyche_python_extension_impl::init_embedded_python()?;
+    peregrine_python_extension_impl::init_embedded_python()?;
 
     let args = Args::parse(std::env::args().skip(1));
 
@@ -160,7 +160,7 @@ async fn main() -> Result<()> {
             let data_config_path = args.value("data-config").map(PathBuf::from);
 
             let config = load_config_state(state_path, data_config_path);
-            let _ = psyche_tui::logging::logging().init()?;
+            let _ = peregrine_tui::logging::logging().init()?;
             match config {
                 Ok(_) => info!("Configs are OK!"),
                 Err(err) => {
@@ -174,7 +174,7 @@ async fn main() -> Result<()> {
             let run_args = RunArgs::from_args(&args)?;
 
             let config = load_config_state(run_args.state, run_args.data_config);
-            let logger = psyche_tui::logging::logging()
+            let logger = peregrine_tui::logging::logging()
                 .with_output(if run_args.tui {
                     LogOutput::TUI
                 } else {
@@ -202,9 +202,9 @@ async fn main() -> Result<()> {
                     })
                 }))
                 .with_service_info(ServiceInfo {
-                    name: "psyche-centralized-server".to_string(),
+                    name: "peregrine-centralized-server".to_string(),
                     instance_id: "server".to_string(),
-                    namespace: "psyche".to_string(),
+                    namespace: "peregrine".to_string(),
                     deployment_environment: std::env::var("DEPLOYMENT_ENV")
                         .unwrap_or("development".to_string()),
                     run_id: None,

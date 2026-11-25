@@ -7,30 +7,30 @@ check:
 
 # Build the centralized client Docker image
 build_docker_centralized_client:
-    nom build .#docker-psyche-centralized-client --out-link nix-results/docker-psyche-centralized-client
-    nix-results/docker-psyche-centralized-client | docker load
+    nom build .#docker-peregrine-centralized-client --out-link nix-results/docker-peregrine-centralized-client
+    nix-results/docker-peregrine-centralized-client | docker load
 
 # Build the solana client Docker image
 build_docker_solana_client:
-    nom build .#docker-psyche-solana-client --out-link nix-results/docker-psyche-solana-client
-    nix-results/docker-psyche-solana-client | docker load
+    nom build .#docker-peregrine-solana-client --out-link nix-results/docker-peregrine-solana-client
+    nix-results/docker-peregrine-solana-client | docker load
 
 # Build the image for the solana client used for testing
 build_docker_solana_test_client:
-    nix build .#docker-psyche-solana-test-client --out-link nix-results/docker-psyche-solana-test-client
-    nix-results/docker-psyche-solana-test-client | docker load
+    nix build .#docker-peregrine-solana-test-client --out-link nix-results/docker-peregrine-solana-test-client
+    nix-results/docker-peregrine-solana-test-client | docker load
 
 # Build the image for the solana client used for testing (without Python dependencies)
 build_docker_solana_test_client_no_python:
-    nix build .#docker-psyche-solana-test-client-no-python --out-link nix-results/docker-psyche-solana-test-client
-    nix-results/docker-psyche-solana-test-client | docker load
+    nix build .#docker-peregrine-solana-test-client-no-python --out-link nix-results/docker-peregrine-solana-test-client
+    nix-results/docker-peregrine-solana-test-client | docker load
 
 # Build the image for the solana vaidator used for testing
 build_docker_solana_test_validator:
-    PSYCHE_HOME=$(realpath ..) nix build .#docker-psyche-solana-test-validator --out-link nix-results/docker-psyche-solana-test-validator --impure
-    nix-results/docker-psyche-solana-test-validator | docker load
+    PEREGRINE_HOME=$(realpath ..) nix build .#docker-peregrine-solana-test-validator --out-link nix-results/docker-peregrine-solana-test-validator --impure
+    nix-results/docker-peregrine-solana-test-validator | docker load
 
 # Build the gateway node Docker image
 build_docker_gateway_node:
-    nix build .#docker-psyche-gateway-node --out-link nix-results/docker-psyche-gateway-node
-    nix-results/docker-psyche-gateway-node | docker load
+    nix build .#docker-peregrine-gateway-node --out-link nix-results/docker-peregrine-gateway-node
+    nix-results/docker-peregrine-gateway-node | docker load

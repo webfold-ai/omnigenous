@@ -1,21 +1,21 @@
-use psyche_coordinator::Round;
-use psyche_coordinator::RunState;
-use psyche_coordinator::model::Checkpoint;
-use psyche_coordinator::model::HttpTrainingDataLocation;
-use psyche_coordinator::model::LLMArchitecture;
-use psyche_coordinator::model::LLMTrainingDataLocation;
-use psyche_coordinator::model::LLMTrainingDataType;
-use psyche_coordinator::model::Model;
-use psyche_core::CosineLR;
-use psyche_core::FixedString;
-use psyche_core::FixedVec;
-use psyche_core::LearningRateSchedule;
-use psyche_core::OptimizerDefinition;
-use psyche_core::Shuffle;
-use psyche_core::SmallBoolean;
-use psyche_core::TokenSize;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_coordinator::coordinator_account_from_bytes;
+use peregrine_coordinator::Round;
+use peregrine_coordinator::RunState;
+use peregrine_coordinator::model::Checkpoint;
+use peregrine_coordinator::model::HttpTrainingDataLocation;
+use peregrine_coordinator::model::LLMArchitecture;
+use peregrine_coordinator::model::LLMTrainingDataLocation;
+use peregrine_coordinator::model::LLMTrainingDataType;
+use peregrine_coordinator::model::Model;
+use peregrine_core::CosineLR;
+use peregrine_core::FixedString;
+use peregrine_core::FixedVec;
+use peregrine_core::LearningRateSchedule;
+use peregrine_core::OptimizerDefinition;
+use peregrine_core::Shuffle;
+use peregrine_core::SmallBoolean;
+use peregrine_core::TokenSize;
+use peregrine_solana_coordinator::CoordinatorAccount;
+use peregrine_solana_coordinator::coordinator_account_from_bytes;
 
 #[tokio::test]
 pub async fn run() {

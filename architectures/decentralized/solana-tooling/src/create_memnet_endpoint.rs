@@ -6,29 +6,29 @@ pub async fn create_memnet_endpoint() -> ToolboxEndpoint {
     let mut endpoint =
         ToolboxEndpoint::new_program_test_with_builtin_programs(&[
             toolbox_endpoint_program_test_builtin_program_anchor!(
-                "psyche_solana_authorizer",
-                psyche_solana_authorizer::ID,
-                psyche_solana_authorizer::entry
+                "peregrine_solana_authorizer",
+                peregrine_solana_authorizer::ID,
+                peregrine_solana_authorizer::entry
             ),
             toolbox_endpoint_program_test_builtin_program_anchor!(
-                "psyche_solana_coordinator",
-                psyche_solana_coordinator::ID,
-                psyche_solana_coordinator::entry
+                "peregrine_solana_coordinator",
+                peregrine_solana_coordinator::ID,
+                peregrine_solana_coordinator::entry
             ),
             toolbox_endpoint_program_test_builtin_program_anchor!(
-                "psyche_solana_treasurer",
-                psyche_solana_treasurer::ID,
-                psyche_solana_treasurer::entry
+                "peregrine_solana_treasurer",
+                peregrine_solana_treasurer::ID,
+                peregrine_solana_treasurer::entry
             ),
             toolbox_endpoint_program_test_builtin_program_anchor!(
-                "psyche_solana_mining_pool",
-                psyche_solana_mining_pool::ID,
-                psyche_solana_mining_pool::entry
+                "peregrine_solana_mining_pool",
+                peregrine_solana_mining_pool::ID,
+                peregrine_solana_mining_pool::entry
             ),
             toolbox_endpoint_program_test_builtin_program_anchor!(
-                "psyche_solana_distributor",
-                psyche_solana_distributor::ID,
-                psyche_solana_distributor::entry
+                "peregrine_solana_distributor",
+                peregrine_solana_distributor::ID,
+                peregrine_solana_distributor::entry
             ),
         ])
         .await;

@@ -9,13 +9,13 @@ let
   # We need this because the solana validator require the compiled .so files of the Solana programs,
   # but since nix can't copy those files using a relative path because they're not tracked by git,
   # we have to use an absolute path and mark it impure to make this work as expected.
-  psycheHome = builtins.getEnv "PSYCHE_HOME";
+  peregrineHome = builtins.getEnv "PEREGRINE_HOME";
   coordinatorSrc = builtins.path {
-    path = "${psycheHome}/architectures/decentralized/solana-coordinator";
+    path = "${peregrineHome}/architectures/decentralized/solana-coordinator";
     name = "solana-coordinator";
   };
   authorizerSrc = builtins.path {
-    path = "${psycheHome}/architectures/decentralized/solana-authorizer";
+    path = "${peregrineHome}/architectures/decentralized/solana-authorizer";
     name = "solana-authorizer";
   };
 
@@ -94,8 +94,8 @@ let
     };
 
   dockerPackages = {
-    docker-psyche-solana-client = pkgs.dockerTools.streamLayeredImage {
-      name = "psyche-solana-client";
+    docker-peregrine-solana-client = pkgs.dockerTools.streamLayeredImage {
+      name = "peregrine-solana-client";
       tag = "latest";
 
       contents = with pkgs; [
@@ -104,12 +104,12 @@ let
         coreutils
         stdenv.cc
         rdma-core
-        rustPackages."psyche-solana-client"
-        rustPackages."psyche-centralized-client"
+        rustPackages."peregrine-solana-client"
+        rustPackages."peregrine-centralized-client"
         rustPackages."inference"
         rustPackages."train"
         rustPackages."bandwidth_test"
-        rustPackages."psyche-sidecar"
+        rustPackages."peregrine-sidecar"
         python3Packages.huggingface-hub
         (pkgs.runCommand "entrypoint" { } ''
           mkdir -p $out/bin $out/etc $out/tmp $out/var/tmp $out/run
@@ -134,20 +134,20 @@ let
       inherit layeringPipeline;
     };
 
-    docker-psyche-solana-test-client = mkSolanaTestClientImage {
-      imageName = "psyche-solana-test-client";
-      solanaClientPackage = rustPackages."psyche-solana-client";
+    docker-peregrine-solana-test-client = mkSolanaTestClientImage {
+      imageName = "peregrine-solana-test-client";
+      solanaClientPackage = rustPackages."peregrine-solana-client";
       usePython = true;
     };
 
-    docker-psyche-solana-test-client-no-python = mkSolanaTestClientImage {
-      imageName = "psyche-solana-test-client";
-      solanaClientPackage = rustPackages."psyche-solana-client-nopython";
+    docker-peregrine-solana-test-client-no-python = mkSolanaTestClientImage {
+      imageName = "peregrine-solana-test-client";
+      solanaClientPackage = rustPackages."peregrine-solana-client-nopython";
       usePython = false;
     };
 
-    docker-psyche-solana-test-validator = pkgs.dockerTools.streamLayeredImage {
-      name = "psyche-solana-test-validator";
+    docker-peregrine-solana-test-validator = pkgs.dockerTools.streamLayeredImage {
+      name = "peregrine-solana-test-validator";
       tag = "latest";
 
       contents = with pkgs; [
@@ -162,18 +162,18 @@ let
           mkdir -p $out/bin
           mkdir -p $out/local
           chmod 755 $out/local
-          cp ${../docker/test/psyche_solana_validator_entrypoint.sh} $out/bin/psyche_solana_validator_entrypoint.sh
+          cp ${../docker/test/peregrine_solana_validator_entrypoint.sh} $out/bin/peregrine_solana_validator_entrypoint.sh
           cp -r ${coordinatorSrc} $out/local
           cp -r ${authorizerSrc} $out/local
           mv $out/local/*solana-coordinator $out/local/solana-coordinator
           mv $out/local/*solana-authorizer $out/local/solana-authorizer
-          chmod +x $out/bin/psyche_solana_validator_entrypoint.sh
+          chmod +x $out/bin/peregrine_solana_validator_entrypoint.sh
         '')
       ];
 
       config = {
         WorkingDir = "/tmp";
-        Entrypoint = [ "/bin/psyche_solana_validator_entrypoint.sh" ];
+        Entrypoint = [ "/bin/peregrine_solana_validator_entrypoint.sh" ];
         ExposedPorts = {
           "8899/tcp" = { };
           "8900/tcp" = { };
@@ -181,35 +181,35 @@ let
       };
     };
 
-    docker-psyche-gateway-node = pkgs.dockerTools.streamLayeredImage {
-      name = "psyche-gateway-node";
+    docker-peregrine-gateway-node = pkgs.dockerTools.streamLayeredImage {
+      name = "peregrine-gateway-node";
       tag = "latest";
 
       contents = [
         pkgs.cacert
-        rustPackages."bin-psyche-inference-node-gateway-node"
+        rustPackages."bin-peregrine-inference-node-gateway-node"
         (pkgs.runCommand "gateway-setup" { } ''
           mkdir -p $out/tmp
         '')
       ];
 
       config = {
-        Entrypoint = [ "/bin/bin-psyche-inference-node-gateway-node" ];
+        Entrypoint = [ "/bin/bin-peregrine-inference-node-gateway-node" ];
         ExposedPorts = {
           "8000/tcp" = { };
         };
       };
     };
 
-    docker-psyche-centralized-client = pkgs.dockerTools.streamLayeredImage {
-      name = "psyche-centralized-client";
+    docker-peregrine-centralized-client = pkgs.dockerTools.streamLayeredImage {
+      name = "peregrine-centralized-client";
       tag = "latest";
 
       # Copy the binary and the entrypoint script into the image
 
       contents = [
         pkgs.bashInteractive
-        rustPackages."psyche-centralized-client"
+        rustPackages."peregrine-centralized-client"
       ];
 
       config = {

@@ -1,10 +1,10 @@
-//! Shared helpers for converting `webtrain_cli::Args`-parsed flags into the typed command param
+//! Shared helpers for converting `peregrine_core::cli::Args`-parsed flags into the typed command param
 //! structs `clap`'s `#[derive(Args)]`+`env` used to build automatically. `env` fallback (a flag's
 //! value, or an environment variable of the same name in SCREAMING_SNAKE_CASE, matching clap's
-//! own derive convention) is the one piece `webtrain_cli::Args` doesn't do for you, since it's a
+//! own derive convention) is the one piece `peregrine_core::cli::Args` doesn't do for you, since it's a
 //! caller policy (which env var name, if any) rather than something the parser can infer.
 
-use webtrain_cli::Args;
+use peregrine_core::cli::Args;
 
 /// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
 /// flag wasn't passed. Matches `#[clap(long, env)]`'s exact resolution order.

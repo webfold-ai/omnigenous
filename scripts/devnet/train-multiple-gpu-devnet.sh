@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ---------------------------------------------------------- #
-# This script should be run from the root of the Psyche repo #
+# This script should be run from the root of the Peregrine repo #
 # ---------------------------------------------------------- #
 
 set -o errexit
@@ -61,21 +61,21 @@ for i in $(seq 1 "$num_clients"); do
         exit 1
     fi
 
-    if docker ps -a --format '{{.Names}}' | grep -q "^psyche-client-${i}$"; then
-        docker rm -f psyche-client-"${i}"
+    if docker ps -a --format '{{.Names}}' | grep -q "^peregrine-client-${i}$"; then
+        docker rm -f peregrine-client-"${i}"
     fi
 
     docker run --rm -d -v "$funded_accounts_folder"/keypair_"${i}.json":/keys/id.json \
-        --name psyche-client-"${i}" \
+        --name peregrine-client-"${i}" \
         --gpus "device=$gpu_id" \
         -e NVIDIA_DRIVER_CAPABILITIES=all \
         --add-host=host.docker.internal:host-gateway \
-        psyche-client train \
+        peregrine-client train \
         --wallet-private-key-path "/keys/id.json" \
         --rpc ${RPC} \
         --ws-rpc ${WS_RPC} \
         --run-id ${RUN_ID} \
         --logs "json"
 
-    echo "Started psyche-client-${i} on GPU $gpu_id"
+    echo "Started peregrine-client-${i} on GPU $gpu_id"
 done

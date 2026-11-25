@@ -14,17 +14,17 @@ pub fn coordinator_init_coordinator(
     main_authority: &Pubkey,
     join_authority: &Pubkey,
 ) -> Instruction {
-    let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(run_id);
+    let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(run_id);
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::InitCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::InitCoordinatorAccounts {
             payer: *payer,
             coordinator_instance,
             coordinator_account: *coordinator_account,
             system_program: system_program::ID,
         },
-        psyche_solana_coordinator::instruction::InitCoordinator {
-            params: psyche_solana_coordinator::logic::InitCoordinatorParams {
+        peregrine_solana_coordinator::instruction::InitCoordinator {
+            params: peregrine_solana_coordinator::logic::InitCoordinatorParams {
                 main_authority: *main_authority,
                 join_authority: *join_authority,
                 run_id: run_id.to_string(),
@@ -40,15 +40,15 @@ pub fn coordinator_close_run(
     main_authority: &Pubkey,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::FreeCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::FreeCoordinatorAccounts {
             authority: *main_authority,
             spill: *main_authority,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::FreeCoordinator {
-            params: psyche_solana_coordinator::logic::FreeCoordinatorParams {},
+        peregrine_solana_coordinator::instruction::FreeCoordinator {
+            params: peregrine_solana_coordinator::logic::FreeCoordinatorParams {},
         },
     )
 }
@@ -57,20 +57,20 @@ pub fn coordinator_update(
     run_id: &str,
     coordinator_account: &Pubkey,
     main_authority: &Pubkey,
-    metadata: Option<psyche_solana_coordinator::RunMetadata>,
-    config: Option<psyche_coordinator::CoordinatorConfig>,
-    model: Option<psyche_coordinator::model::Model>,
-    progress: Option<psyche_coordinator::CoordinatorProgress>,
+    metadata: Option<peregrine_solana_coordinator::RunMetadata>,
+    config: Option<peregrine_coordinator::CoordinatorConfig>,
+    model: Option<peregrine_coordinator::model::Model>,
+    progress: Option<peregrine_coordinator::CoordinatorProgress>,
 ) -> Instruction {
-    let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(run_id);
+    let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(run_id);
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::OwnerCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::OwnerCoordinatorAccounts {
             authority: *main_authority,
             coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::Update {
+        peregrine_solana_coordinator::instruction::Update {
             metadata,
             config,
             model,
@@ -85,15 +85,15 @@ pub fn coordinator_set_paused(
     main_authority: &Pubkey,
     paused: bool,
 ) -> Instruction {
-    let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(run_id);
+    let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(run_id);
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::OwnerCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::OwnerCoordinatorAccounts {
             authority: *main_authority,
             coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::SetPaused { paused },
+        peregrine_solana_coordinator::instruction::SetPaused { paused },
     )
 }
 
@@ -101,18 +101,18 @@ pub fn coordinator_join_run(
     coordinator_instance: &Pubkey,
     coordinator_account: &Pubkey,
     authorization: &Pubkey,
-    client_id: psyche_core::NodeIdentity,
+    client_id: peregrine_core::NodeIdentity,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::JoinRunAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::JoinRunAccounts {
             user: anchor_client::solana_sdk::pubkey::Pubkey::new_from_array(*client_id.signer()),
             authorization: *authorization,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::JoinRun {
-            params: psyche_solana_coordinator::logic::JoinRunParams { client_id },
+        peregrine_solana_coordinator::instruction::JoinRun {
+            params: peregrine_solana_coordinator::logic::JoinRunParams { client_id },
         },
     )
 }
@@ -123,13 +123,13 @@ pub fn coordinator_tick(
     user: &Pubkey,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
             user: *user,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::Tick {},
+        peregrine_solana_coordinator::instruction::Tick {},
     )
 }
 
@@ -137,17 +137,17 @@ pub fn coordinator_witness(
     coordinator_instance: &Pubkey,
     coordinator_account: &Pubkey,
     user: &Pubkey,
-    witness: psyche_coordinator::Witness,
-    metadata: psyche_coordinator::WitnessMetadata,
+    witness: peregrine_coordinator::Witness,
+    metadata: peregrine_coordinator::WitnessMetadata,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
             user: *user,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::Witness {
+        peregrine_solana_coordinator::instruction::Witness {
             proof: witness.proof,
             participant_bloom: witness.participant_bloom,
             broadcast_bloom: witness.broadcast_bloom,
@@ -161,16 +161,16 @@ pub fn coordinator_warmup_witness(
     coordinator_instance: &Pubkey,
     coordinator_account: &Pubkey,
     user: &Pubkey,
-    witness: psyche_coordinator::Witness,
+    witness: peregrine_coordinator::Witness,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
             user: *user,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::WarmupWitness {
+        peregrine_solana_coordinator::instruction::WarmupWitness {
             proof: witness.proof,
             participant_bloom: witness.participant_bloom,
             broadcast_bloom: witness.broadcast_bloom,
@@ -183,17 +183,17 @@ pub fn coordinator_health_check(
     coordinator_instance: &Pubkey,
     coordinator_account: &Pubkey,
     user: &Pubkey,
-    client_id: psyche_core::NodeIdentity,
-    check: psyche_coordinator::CommitteeProof,
+    client_id: peregrine_core::NodeIdentity,
+    check: peregrine_coordinator::CommitteeProof,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
             user: *user,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::HealthCheck {
+        peregrine_solana_coordinator::instruction::HealthCheck {
             id: client_id,
             committee: check.committee,
             position: check.position,
@@ -206,16 +206,16 @@ pub fn coordinator_checkpoint(
     coordinator_instance: &Pubkey,
     coordinator_account: &Pubkey,
     user: &Pubkey,
-    repo: psyche_coordinator::model::Checkpoint,
+    repo: peregrine_coordinator::model::Checkpoint,
 ) -> Instruction {
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::PermissionlessCoordinatorAccounts {
             user: *user,
             coordinator_instance: *coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::Checkpoint { repo },
+        peregrine_solana_coordinator::instruction::Checkpoint { repo },
     )
 }
 
@@ -225,15 +225,15 @@ pub fn coordinator_update_client_version(
     main_authority: &Pubkey,
     new_version: &str,
 ) -> Instruction {
-    let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(run_id);
+    let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(run_id);
     anchor_instruction(
-        psyche_solana_coordinator::ID,
-        psyche_solana_coordinator::accounts::OwnerCoordinatorAccounts {
+        peregrine_solana_coordinator::ID,
+        peregrine_solana_coordinator::accounts::OwnerCoordinatorAccounts {
             authority: *main_authority,
             coordinator_instance,
             coordinator_account: *coordinator_account,
         },
-        psyche_solana_coordinator::instruction::UpdateClientVersion {
+        peregrine_solana_coordinator::instruction::UpdateClientVersion {
             new_version: new_version.to_string(),
         },
     )
@@ -250,25 +250,25 @@ pub fn treasurer_run_create(
     main_authority: &Pubkey,
     join_authority: &Pubkey,
 ) -> Instruction {
-    let run = psyche_solana_treasurer::find_run(treasurer_index);
+    let run = peregrine_solana_treasurer::find_run(treasurer_index);
     let run_collateral = associated_token::get_associated_token_address(&run, collateral_mint);
-    let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(run_id);
+    let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(run_id);
     anchor_instruction(
-        psyche_solana_treasurer::ID,
-        psyche_solana_treasurer::accounts::RunCreateAccounts {
+        peregrine_solana_treasurer::ID,
+        peregrine_solana_treasurer::accounts::RunCreateAccounts {
             payer: *payer,
             run,
             run_collateral,
             collateral_mint: *collateral_mint,
             coordinator_instance,
             coordinator_account: *coordinator_account,
-            coordinator_program: psyche_solana_coordinator::ID,
+            coordinator_program: peregrine_solana_coordinator::ID,
             associated_token_program: associated_token::ID,
             token_program: token::ID,
             system_program: system_program::ID,
         },
-        psyche_solana_treasurer::instruction::RunCreate {
-            params: psyche_solana_treasurer::logic::RunCreateParams {
+        peregrine_solana_treasurer::instruction::RunCreate {
+            params: peregrine_solana_treasurer::logic::RunCreateParams {
                 index: treasurer_index,
                 main_authority: *main_authority,
                 join_authority: *join_authority,
@@ -284,20 +284,20 @@ pub fn treasurer_run_update(
     treasurer_index: u64,
     coordinator_account: &Pubkey,
     main_authority: &Pubkey,
-    params: psyche_solana_treasurer::logic::RunUpdateParams,
+    params: peregrine_solana_treasurer::logic::RunUpdateParams,
 ) -> Instruction {
-    let run = psyche_solana_treasurer::find_run(treasurer_index);
-    let coordinator_instance = psyche_solana_coordinator::find_coordinator_instance(run_id);
+    let run = peregrine_solana_treasurer::find_run(treasurer_index);
+    let coordinator_instance = peregrine_solana_coordinator::find_coordinator_instance(run_id);
     anchor_instruction(
-        psyche_solana_treasurer::ID,
-        psyche_solana_treasurer::accounts::RunUpdateAccounts {
+        peregrine_solana_treasurer::ID,
+        peregrine_solana_treasurer::accounts::RunUpdateAccounts {
             authority: *main_authority,
             run,
             coordinator_instance,
             coordinator_account: *coordinator_account,
-            coordinator_program: psyche_solana_coordinator::ID,
+            coordinator_program: peregrine_solana_coordinator::ID,
         },
-        psyche_solana_treasurer::instruction::RunUpdate { params },
+        peregrine_solana_treasurer::instruction::RunUpdate { params },
     )
 }
 
@@ -306,19 +306,19 @@ pub fn treasurer_participant_create(
     treasurer_index: u64,
     user: &Pubkey,
 ) -> Instruction {
-    let run = psyche_solana_treasurer::find_run(treasurer_index);
-    let participant = psyche_solana_treasurer::find_participant(&run, user);
+    let run = peregrine_solana_treasurer::find_run(treasurer_index);
+    let participant = peregrine_solana_treasurer::find_participant(&run, user);
     anchor_instruction(
-        psyche_solana_treasurer::ID,
-        psyche_solana_treasurer::accounts::ParticipantCreateAccounts {
+        peregrine_solana_treasurer::ID,
+        peregrine_solana_treasurer::accounts::ParticipantCreateAccounts {
             payer: *payer,
             run,
             participant,
             user: *user,
             system_program: system_program::ID,
         },
-        psyche_solana_treasurer::instruction::ParticipantCreate {
-            params: psyche_solana_treasurer::logic::ParticipantCreateParams {},
+        peregrine_solana_treasurer::instruction::ParticipantCreate {
+            params: peregrine_solana_treasurer::logic::ParticipantCreateParams {},
         },
     )
 }
@@ -331,12 +331,12 @@ pub fn treasurer_participant_claim(
     claim_earned_points: u64,
 ) -> Instruction {
     let user_collateral = associated_token::get_associated_token_address(user, collateral_mint);
-    let run = psyche_solana_treasurer::find_run(treasurer_index);
+    let run = peregrine_solana_treasurer::find_run(treasurer_index);
     let run_collateral = associated_token::get_associated_token_address(&run, collateral_mint);
-    let participant = psyche_solana_treasurer::find_participant(&run, user);
+    let participant = peregrine_solana_treasurer::find_participant(&run, user);
     anchor_instruction(
-        psyche_solana_treasurer::ID,
-        psyche_solana_treasurer::accounts::ParticipantClaimAccounts {
+        peregrine_solana_treasurer::ID,
+        peregrine_solana_treasurer::accounts::ParticipantClaimAccounts {
             user: *user,
             user_collateral,
             run,
@@ -345,8 +345,8 @@ pub fn treasurer_participant_claim(
             coordinator_account: *coordinator_account,
             token_program: token::ID,
         },
-        psyche_solana_treasurer::instruction::ParticipantClaim {
-            params: psyche_solana_treasurer::logic::ParticipantClaimParams {
+        peregrine_solana_treasurer::instruction::ParticipantClaim {
+            params: peregrine_solana_treasurer::logic::ParticipantClaimParams {
                 claim_earned_points,
             },
         },
@@ -359,17 +359,17 @@ pub fn authorizer_authorization_create(
     grantee: &Pubkey,
     scope: &[u8],
 ) -> Instruction {
-    let authorization = psyche_solana_authorizer::find_authorization(grantor, grantee, scope);
+    let authorization = peregrine_solana_authorizer::find_authorization(grantor, grantee, scope);
     anchor_instruction(
-        psyche_solana_authorizer::ID,
-        psyche_solana_authorizer::accounts::AuthorizationCreateAccounts {
+        peregrine_solana_authorizer::ID,
+        peregrine_solana_authorizer::accounts::AuthorizationCreateAccounts {
             payer: *payer,
             grantor: *grantor,
             authorization,
             system_program: system_program::ID,
         },
-        psyche_solana_authorizer::instruction::AuthorizationCreate {
-            params: psyche_solana_authorizer::logic::AuthorizationCreateParams {
+        peregrine_solana_authorizer::instruction::AuthorizationCreate {
+            params: peregrine_solana_authorizer::logic::AuthorizationCreateParams {
                 grantee: *grantee,
                 scope: scope.to_vec(),
             },
@@ -383,15 +383,15 @@ pub fn authorizer_authorization_grantor_update(
     scope: &[u8],
     active: bool,
 ) -> Instruction {
-    let authorization = psyche_solana_authorizer::find_authorization(grantor, grantee, scope);
+    let authorization = peregrine_solana_authorizer::find_authorization(grantor, grantee, scope);
     anchor_instruction(
-        psyche_solana_authorizer::ID,
-        psyche_solana_authorizer::accounts::AuthorizationGrantorUpdateAccounts {
+        peregrine_solana_authorizer::ID,
+        peregrine_solana_authorizer::accounts::AuthorizationGrantorUpdateAccounts {
             grantor: *grantor,
             authorization,
         },
-        psyche_solana_authorizer::instruction::AuthorizationGrantorUpdate {
-            params: psyche_solana_authorizer::logic::AuthorizationGrantorUpdateParams { active },
+        peregrine_solana_authorizer::instruction::AuthorizationGrantorUpdate {
+            params: peregrine_solana_authorizer::logic::AuthorizationGrantorUpdateParams { active },
         },
     )
 }
@@ -404,17 +404,17 @@ pub fn authorizer_authorization_grantee_update(
     delegates_clear: bool,
     delegates_added: Vec<Pubkey>,
 ) -> Instruction {
-    let authorization = psyche_solana_authorizer::find_authorization(grantor, grantee, scope);
+    let authorization = peregrine_solana_authorizer::find_authorization(grantor, grantee, scope);
     anchor_instruction(
-        psyche_solana_authorizer::ID,
-        psyche_solana_authorizer::accounts::AuthorizationGranteeUpdateAccounts {
+        peregrine_solana_authorizer::ID,
+        peregrine_solana_authorizer::accounts::AuthorizationGranteeUpdateAccounts {
             payer: *payer,
             grantee: *grantee,
             authorization,
             system_program: system_program::ID,
         },
-        psyche_solana_authorizer::instruction::AuthorizationGranteeUpdate {
-            params: psyche_solana_authorizer::logic::AuthorizationGranteeUpdateParams {
+        peregrine_solana_authorizer::instruction::AuthorizationGranteeUpdate {
+            params: peregrine_solana_authorizer::logic::AuthorizationGranteeUpdateParams {
                 delegates_clear,
                 delegates_added,
             },

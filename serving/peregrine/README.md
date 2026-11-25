@@ -89,15 +89,36 @@ Three consequences for this crate, stated because they have been got wrong:
 
 ## Dependencies
 
-Dependencies are git dependencies on a GitLab host, not crates.io. From `Cargo.toml`:
+The dependencies are git dependencies on GitHub, pinned to a full revision. From `Cargo.toml`:
 
 ```toml
-hashtrinity = { git = "https://gitlab.tas.twn.network/twn/ptyktos/hashtrinity.git", branch = "main", ... }
-modelfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/modelfold.git", branch = "main" }
+apeiron   = { git = "https://github.com/webfold-ai/apeiron",   rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+wirefold  = { git = "https://github.com/webfold-ai/wirefold",  rev = "28d875794d4541eb952d23984be411348dc3f1c0" }
+modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "bd6c5b108b2de91fd2face4e875fb526e46cd13a" }
 ```
 
-A build needs network access to that host. I have not built the crate off-network, so this
-README makes no claim about the exact failure.
+A build needs network access to that host.
+
+## The decision surface reads an image when it was fitted with one
+
+`/decide`, `/search` and `/v1/systemone` read text, and they read an image **only when the
+decider was fitted on images**: the image coordinates are part of the same Gram as the text, so
+the read can use both. The health surface says which: `"input_modalities": ["text","image"]` and
+`"max_images": 1` for an image-aware decider, `["text"]` and `0` for a text-only one.
+
+An image the decider cannot read is **refused** with `422` and a named reason
+(`image_input_unsupported`) rather than answered from the text alone — an ignored image field is
+an answer computed from missing evidence. So are the shapes the surface does not read: a list of
+images, and an image URL (nothing is fetched).
+
+The wire is one object: `{"image": {"width": W, "height": H, "channels": 3, "data_base64": "..."}}`
+— raw RGB, no URL, no decoder. The pixels are lifted by the fold-native image lift in
+`modelfold` (a Lloyd codebook over patches plus the leading coupling modes, fitted in one pass on
+the corpus' own images), and the coordinates join the text coordinates in the same basis.
+
+The full path — what the stack has, what is still missing, and what must not be claimed — is
+[`docs/IMAGE-DECISION-PATH.md`](docs/IMAGE-DECISION-PATH.md). The boundary tests and their
+reproducible gate are `src/serve/decider_image_tests.rs` and `scripts/verify_image_boundary.sh`.
 
 ## Vendored crates (Dynamo fork)
 

@@ -5,18 +5,18 @@ slow-timeout = { period = "30s", terminate-after = 3 }
 # the CI runs everything except parallel & decentralized,
 # and there's a decentralized & parallel section to cover the gap
 # parallelism tests require more than one gpu.
-# psyche-decentralized-testing tests are slow and laborious.
+# peregrine-decentralized-testing tests are slow and laborious.
 # run-manager tests require docker (solana-test-validator).
 
 [profile.ci]
 slow-timeout = { period = "60s", terminate-after = 3 }
-default-filter = 'not (package(psyche-modeling) and test(parallelism::)) and not package(psyche-decentralized-testing) and not package(run-manager)'
+default-filter = 'not (package(peregrine-modeling) and test(parallelism::)) and not package(peregrine-decentralized-testing) and not package(run-manager)'
 fail-fast = false
 
 [profile.decentralized]
 slow-timeout = { period = "60s", terminate-after = 3 }
-default-filter = 'package(psyche-decentralized-testing) or package(run-manager)'
+default-filter = 'package(peregrine-decentralized-testing) or package(run-manager)'
 
 [profile.parallelism]
 slow-timeout = { period = "30s", terminate-after = 3 }
-default-filter = 'package(psyche-modeling) and test(parallelism::)'
+default-filter = 'package(peregrine-modeling) and test(parallelism::)'

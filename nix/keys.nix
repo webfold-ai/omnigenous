@@ -4,8 +4,8 @@
 # which key -> which secret is determined in secrets.nix.
 rec {
 
-  # from garnix, a unique ssh key for PsycheFoundation/nousnet.
-  # this key can be obtained via `curl https://garnix.io/api/keys/PsycheFoundation/nousnet/repo-key.public`
+  # from garnix, a unique ssh key for PeregrineFoundation/nousnet.
+  # this key can be obtained via `curl https://garnix.io/api/keys/PeregrineFoundation/nousnet/repo-key.public`
   # it's used for decrypting secrets (rpc URLs, et al) at runtime in our indexer
   garnixRepoKey = "age13g40jg6u362ecacuqx9fmmhfmv38r5gdfemzre32xee66y84d3ksvagdmz⏎";
 

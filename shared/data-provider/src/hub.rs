@@ -7,8 +7,8 @@ use hf_hub::{
         tokio::{ApiError, UploadSource},
     },
 };
-use psyche_coordinator::model;
-use psyche_core::FixedString;
+use peregrine_coordinator::model;
+use peregrine_core::FixedString;
 use std::{path::PathBuf, time::Instant};
 use tokio::sync::mpsc;
 use tracing::{error, info};
@@ -17,7 +17,7 @@ const MODEL_EXTENSIONS: [&str; 3] = [".safetensors", ".json", ".py"];
 const DATASET_EXTENSIONS: [&str; 1] = [".parquet"];
 
 /// Strip leading/trailing whitespace and control characters from a repo identifier.
-/// TODO: Remove once https://github.com/PsycheFoundation/nousnet/pull/636 is merged
+/// TODO: Remove once https://github.com/PeregrineFoundation/nousnet/pull/636 is merged
 fn sanitize_repo_id(raw: &str) -> String {
     raw.trim_matches(|c: char| c.is_whitespace() || c.is_control())
         .to_string()

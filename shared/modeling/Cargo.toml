@@ -1,14 +1,12 @@
 [package]
-name = "psyche-modeling"
+name = "peregrine-modeling"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-webtrain-cli.workspace = true
-seed-format.workspace = true
-tokenizer.workspace = true
 # Native model primitives — the B/U accumulator tokenizer + .seed checkpoint format.
-# Always available: the native B/U accumulator tokenizer (one public dependency, apeiron).
+# Always available, zero external deps (the standalone `tokenizer` crate, which carries apeiron).
+tokenizer.workspace = true
 rand.workspace = true
 anyhow.workspace = true
 serde.workspace = true
@@ -16,11 +14,14 @@ serde_json.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
 tokio-util.workspace = true
-psyche-core.workspace = true
+peregrine-core.workspace = true
 flume.workspace = true
 tempfile = "3.15.0"
+# The `.seed` checkpoint format: `seed_format::Seed::load` is what `native_model.rs` reads.
+# A published source at a pinned rev, never a local path (caretaker `DEP-1`).
+seed-format = { git = "https://github.com/webfold-ai/seed-format", rev = "bac79ef9a65a1e9e77af88cb9d0138bb8dc8a683" }
 
-# Legacy tch/PyTorch path — optional. The native path (`seed-format` + `tokenizer`) is the default.
+# Legacy tch/PyTorch path — optional. The native path (`tokenizer`) is the default.
 tch = { workspace = true, optional = true }
 torch-sys = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
@@ -28,14 +29,11 @@ safetensors = { version = "0.3.0", optional = true }
 memmap2 = { workspace = true, optional = true }
 byteorder = { version = "1.4.3", optional = true }
 itertools = { version = "0.14", optional = true }
-pyo3 = { workspace = true, optional = true }
-pyo3-tch = { workspace = true, optional = true }
 
 [dev-dependencies]
-psyche-data-provider.workspace = true
-psyche-network.workspace = true
-psyche-python-extension-impl.workspace = true
-psyche-tui.workspace = true
+peregrine-data-provider.workspace = true
+peregrine-network.workspace = true
+peregrine-tui.workspace = true
 tokio.workspace = true
 
 [features]
@@ -44,4 +42,3 @@ default = []
 tch-models = ["dep:tch", "dep:torch-sys", "dep:memmap2", "dep:byteorder", "dep:itertools"]
 legacy-hf = ["tch-models", "dep:tokenizers", "dep:safetensors"]
 parallelism = ["tch-models", "tch/nccl", "torch-sys/nccl"]
-python = ["tch-models", "pyo3", "pyo3-tch"]

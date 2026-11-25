@@ -4,8 +4,8 @@ from transformers import AutoConfig, AutoTokenizer
 from torchtitan.config.job_config import PEFT
 from huggingface_hub import HfApi
 from torchtitan.config import JobConfig
-from psyche.models.hf_transformers import auto_config_from_dict
-from psyche.models.ttitan import TorchtitanAuto, TRAIN_SPEC_FN
+from peregrine.models.hf_transformers import auto_config_from_dict
+from peregrine.models.ttitan import TorchtitanAuto, TRAIN_SPEC_FN
 
 import argparse
 import torch

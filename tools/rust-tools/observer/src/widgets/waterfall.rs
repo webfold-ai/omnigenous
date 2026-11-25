@@ -1,4 +1,4 @@
-use psyche_event_sourcing::{
+use peregrine_event_sourcing::{
     events::{Client, EventData},
     timeline::{ClusterTimeline, TimelineEntry},
 };

@@ -12,7 +12,7 @@ use crate::{
     traits::{Document, LogLikelihoodTask},
 };
 use anyhow::Result;
-use psyche_data_provider::{Dataset, ListAccessor, Row, RowAccessor, Split};
+use peregrine_data_provider::{Dataset, ListAccessor, Row, RowAccessor, Split};
 use regex::Regex;
 use std::{collections::HashMap, fmt::Display};
 

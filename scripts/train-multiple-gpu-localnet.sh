@@ -16,17 +16,17 @@ for i in $(seq 1 "$num_clients"); do
         exit 1
     fi
 
-    if docker ps -a --format '{{.Names}}' | grep -q "^psyche-test-client-${i}$"; then
-        docker rm -f psyche-test-client-"${i}"
+    if docker ps -a --format '{{.Names}}' | grep -q "^peregrine-test-client-${i}$"; then
+        docker rm -f peregrine-test-client-"${i}"
     fi
 
     docker run -d \
-        --name psyche-test-client-"${i}" \
+        --name peregrine-test-client-"${i}" \
         --gpus "device=$gpu_id" \
         --env NVIDIA_DRIVER_CAPABILITIES=all \
         --env-file ./config/client/.env \
         --add-host=host.docker.internal:host-gateway \
-        psyche-test-client
+        peregrine-test-client
 
-    echo "Started psyche-test-client-${i} on GPU $gpu_id"
+    echo "Started peregrine-test-client-${i} on GPU $gpu_id"
 done

@@ -17,11 +17,11 @@ use axum::{
     routing::{get, post},
 };
 use iroh::EndpointAddr;
-use psyche_inference::{
+use peregrine_inference::{
     INFERENCE_ALPN, InferenceGossipMessage, InferenceMessage, InferenceRequest, InferenceResponse,
 };
-use psyche_metrics::ClientMetrics;
-use psyche_network::{
+use peregrine_metrics::ClientMetrics;
+use peregrine_network::{
     DiscoveryMode, EndpointId, NetworkConnection, NetworkEvent, RelayKind, allowlist,
 };
 use std::{collections::HashMap, fs, path::PathBuf, sync::Arc, time::Duration};
@@ -39,7 +39,7 @@ struct Args {
     /// what discovery to use - public n0 or local
     discovery_mode: DiscoveryMode,
 
-    /// what relays to use - public n0 or the private Psyche ones
+    /// what relays to use - public n0 or the private Peregrine ones
     relay_kind: RelayKind,
 
     bootstrap_peer_file: Option<PathBuf>,
@@ -49,7 +49,7 @@ struct Args {
 
 /// `--name value`/`--name=value` first, falling back to an explicitly-named env var, matching
 /// clap's own `#[arg(long, env = "...")]` resolution order (flag wins over env).
-fn value_or_env(args: &webtrain_cli::Args, flag: &str, env_var: &str) -> Option<String> {
+fn value_or_env(args: &peregrine_core::cli::Args, flag: &str, env_var: &str) -> Option<String> {
     args.value(flag)
         .map(String::from)
         .or_else(|| std::env::var(env_var).ok())
@@ -171,10 +171,10 @@ async fn handle_inference(
     );
     drop(nodes);
 
-    let messages: Vec<psyche_inference::ChatMessage> = req
+    let messages: Vec<peregrine_inference::ChatMessage> = req
         .messages
         .iter()
-        .map(|m| psyche_inference::ChatMessage {
+        .map(|m| peregrine_inference::ChatMessage {
             role: m.role.clone(),
             content: m.content.clone(),
         })
@@ -240,7 +240,7 @@ async fn handle_load_model(
     State(state): State<Arc<GatewayState>>,
     Json(req): Json<LoadModelRequest>,
 ) -> Result<String, AppError> {
-    use psyche_inference::ModelSource;
+    use peregrine_inference::ModelSource;
 
     info!(
         "Admin API: Received LoadModel request for model: {} (source: {:?})",
@@ -378,7 +378,7 @@ async fn run_gateway() -> Result<()> {
         )
         .init();
 
-    let cli = webtrain_cli::Args::parse(std::env::args().skip(1));
+    let cli = peregrine_core::cli::Args::parse(std::env::args().skip(1));
     let args = Args {
         listen_addr: cli.value_or("listen-addr", "0.0.0.0:8000").to_string(),
         discovery_mode: value_or_env(&cli, "discovery-mode", "IROH_DISCOVERY")
@@ -386,7 +386,7 @@ async fn run_gateway() -> Result<()> {
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         relay_kind: value_or_env(&cli, "relay-kind", "IROH_RELAY")
-            .unwrap_or_else(|| "psyche".to_string())
+            .unwrap_or_else(|| "peregrine".to_string())
             .parse()
             .map_err(|e: String| anyhow::anyhow!(e))?,
         bootstrap_peer_file: cli.value("bootstrap-peer-file").map(PathBuf::from),
@@ -398,7 +398,7 @@ async fn run_gateway() -> Result<()> {
     info!("  Discovery mode: {:?}", args.discovery_mode);
     info!("  Relay kind: {:?}", args.relay_kind);
 
-    let bootstrap_peers = psyche_inference_node::load_bootstrap_peers(
+    let bootstrap_peers = peregrine_inference_node::load_bootstrap_peers(
         args.bootstrap_peer_file.as_ref(),
         "No bootstrap peers configured (gateway will be a bootstrap node)",
     )?;
@@ -430,11 +430,11 @@ async fn run_gateway() -> Result<()> {
     info!("  Endpoint ID: {}", network.endpoint_id());
 
     // write endpoint to file if requested
-    let endpoint_file = if let Ok(file_path) = std::env::var("PSYCHE_GATEWAY_ENDPOINT_FILE") {
-        info!("Found PSYCHE_GATEWAY_ENDPOINT_FILE env var: {}", file_path);
+    let endpoint_file = if let Ok(file_path) = std::env::var("PEREGRINE_GATEWAY_ENDPOINT_FILE") {
+        info!("Found PEREGRINE_GATEWAY_ENDPOINT_FILE env var: {}", file_path);
         Some(PathBuf::from(file_path))
     } else {
-        info!("No PSYCHE_GATEWAY_ENDPOINT_FILE env var, checking CLI args");
+        info!("No PEREGRINE_GATEWAY_ENDPOINT_FILE env var, checking CLI args");
         args.write_endpoint_file.clone()
     };
 

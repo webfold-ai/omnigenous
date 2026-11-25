@@ -1,5 +1,5 @@
 services:
-  psyche-test-client:
+  peregrine-test-client:
     deploy:
       resources:
         reservations:

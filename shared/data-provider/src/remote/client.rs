@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
-use psyche_core::BatchId;
-use psyche_network::{SecretKey, TcpClient};
+use peregrine_core::BatchId;
+use peregrine_network::{SecretKey, TcpClient};
 use tracing::trace;
 
 use crate::{TokenizedData, TokenizedDataProvider};

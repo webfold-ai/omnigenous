@@ -1,0 +1,12 @@
+name: dep-sourcing
+on:
+  pull_request:
+  push:
+    branches: [main, "yokoszn/**"]
+jobs:
+  dep-sourcing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d # v4
+      - name: no local path dependencies
+        run: ./ci/check-dep-sourcing.sh

@@ -1,5 +1,5 @@
-use psyche_coordinator::model::HttpLLMTrainingDataLocation;
-use psyche_core::Shuffle;
+use peregrine_coordinator::model::HttpLLMTrainingDataLocation;
+use peregrine_core::Shuffle;
 
 use crate::http::{FileURLs, HttpDataProvider};
 
@@ -75,8 +75,8 @@ pub enum HttpProviderConfigs {
 #[cfg(test)]
 mod tests {
     use anyhow::Result;
-    use psyche_coordinator::model::{HttpLLMTrainingDataLocation, HttpTrainingDataLocation};
-    use psyche_core::{BatchId, Shuffle, TokenSize};
+    use peregrine_coordinator::model::{HttpLLMTrainingDataLocation, HttpTrainingDataLocation};
+    use peregrine_core::{BatchId, Shuffle, TokenSize};
     use std::{
         fs::{self, File},
         io::Write,

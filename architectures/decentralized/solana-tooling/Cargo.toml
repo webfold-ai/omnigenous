@@ -1,5 +1,5 @@
 [package]
-name = "psyche-solana-tooling"
+name = "peregrine-solana-tooling"
 edition = "2021"
 version.workspace = true
 
@@ -12,22 +12,22 @@ solana_toolbox_endpoint = "=0.4.4-solana-2.1.4"
 anchor-lang = { git = "https://github.com/coral-xyz/anchor.git", rev = "a7a23eea308440a9fa9cb79cee7bddd30ab163d5" }
 anchor-spl = { git = "https://github.com/coral-xyz/anchor.git", rev = "a7a23eea308440a9fa9cb79cee7bddd30ab163d5" }
 
-psyche-core = { path = "../../../shared/core" }
-psyche-coordinator = { path = "../../../shared/coordinator" }
+peregrine-core = { path = "../../../shared/core" }
+peregrine-coordinator = { path = "../../../shared/coordinator" }
 
-psyche-solana-authorizer = { path = "../solana-authorizer/programs/solana-authorizer", features = [
+peregrine-solana-authorizer = { path = "../solana-authorizer/programs/solana-authorizer", features = [
   "cpi",
 ] }
-psyche-solana-coordinator = { path = "../solana-coordinator/programs/solana-coordinator", features = [
+peregrine-solana-coordinator = { path = "../solana-coordinator/programs/solana-coordinator", features = [
   "cpi",
 ] }
-psyche-solana-treasurer = { path = "../solana-treasurer/programs/solana-treasurer", features = [
+peregrine-solana-treasurer = { path = "../solana-treasurer/programs/solana-treasurer", features = [
   "cpi",
 ] }
-psyche-solana-mining-pool = { path = "../solana-mining-pool/programs/solana-mining-pool", features = [
+peregrine-solana-mining-pool = { path = "../solana-mining-pool/programs/solana-mining-pool", features = [
   "cpi",
 ] }
-psyche-solana-distributor = { path = "../solana-distributor/programs/solana-distributor", features = [
+peregrine-solana-distributor = { path = "../solana-distributor/programs/solana-distributor", features = [
   "cpi",
 ] }
 

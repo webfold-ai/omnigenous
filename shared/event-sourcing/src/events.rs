@@ -3,8 +3,8 @@ use derive_more::Display;
 use first_class_variants::first_class_variants;
 use iroh::EndpointId;
 use iroh_blobs::Hash as BlobHash;
-use psyche_coordinator::RunState;
-use psyche_core::BatchId;
+use peregrine_coordinator::RunState;
+use peregrine_core::BatchId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Display)]
@@ -50,12 +50,12 @@ pub enum EventData {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Display)]
-#[display("run started: node {node_id} version {psyche_version} run {run_id}")]
+#[display("run started: node {node_id} version {peregrine_version} run {run_id}")]
 pub struct RunStarted {
     pub run_id: String,
     pub node_id: String,
     pub config: String,
-    pub psyche_version: String,
+    pub peregrine_version: String,
 }
 
 impl From<RunStarted> for EventData {
@@ -122,7 +122,7 @@ pub enum P2P {
     #[display("connection changed")]
     ConnectionChanged {
         endpoint_id: EndpointId,
-        connection_path: Option<psyche_metrics::SelectedPath>,
+        connection_path: Option<peregrine_metrics::SelectedPath>,
     },
     #[display("latency to {endpoint_id} changed: {latency_ms}ms")]
     ConnectionLatencyChanged {

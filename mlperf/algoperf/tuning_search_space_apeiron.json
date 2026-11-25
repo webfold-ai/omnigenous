@@ -1,0 +1,47 @@
+{
+  "fold_mode": {
+    "feasible_points": [
+      "int_grid"
+    ]
+  },
+  "lift_mode": {
+    "feasible_points": [
+      "spectral"
+    ]
+  },
+  "lift_min_rows": {
+    "feasible_points": [
+      2048
+    ]
+  },
+  "lift_ridge": {
+    "feasible_points": [
+      0.001
+    ]
+  },
+  "lift_scale": {
+    "feasible_points": [
+      1.0
+    ]
+  },
+  "nmax": {
+    "feasible_points": [
+      127
+    ]
+  },
+  "solve_period": {
+    "feasible_points": [
+      1
+    ]
+  },
+  "dropout_rate": {
+    "feasible_points": [
+      0.0
+    ]
+  },
+  "ridge_ratio": {
+    "feasible_points": [
+      0.001
+    ]
+  }
+}

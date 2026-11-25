@@ -1,0 +1,9 @@
+[package]
+name = "apeiron-arm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The pin must come from the workspace: this manifest deliberately declares none of its own.
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }

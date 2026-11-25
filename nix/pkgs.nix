@@ -6,7 +6,7 @@
 lib.makeScope pkgs.newScope (
   self:
   let
-    psycheLib = import ./lib.nix {
+    peregrineLib = import ./lib.nix {
       inherit pkgs inputs;
     };
     util = import ./util.nix;
@@ -88,7 +88,7 @@ lib.makeScope pkgs.newScope (
 
     # a packages.nix returns an attrset of packages (including examples)
     rustPackages = util.mergeAttrsetsNoConflicts "can't merge rust package sets." (
-      lib.map (pkg: import (pkg.path + "/packages.nix") { inherit psycheLib pkgs inputs; }) (
+      lib.map (pkg: import (pkg.path + "/packages.nix") { inherit peregrineLib pkgs inputs; }) (
         discoverCratesWithPackagesNix expandedMembers
       )
     );
@@ -102,22 +102,22 @@ lib.makeScope pkgs.newScope (
         ;
     };
 
-    psychePackages = (
-      util.mergeAttrsetsNoConflicts "can't merge psyche package sets." [
+    peregrinePackages = (
+      util.mergeAttrsetsNoConflicts "can't merge peregrine package sets." [
         {
-          psyche-website-shared = self.callPackage ../website/shared { };
+          peregrine-website-shared = self.callPackage ../website/shared { };
 
           # WASM packages use special build process
-          psyche-deserialize-zerocopy-wasm = psycheLib.buildRustWasmTsPackage "psyche-deserialize-zerocopy-wasm";
-          psyche-website-wasm = self.callPackage ../website/wasm { };
+          peregrine-deserialize-zerocopy-wasm = peregrineLib.buildRustWasmTsPackage "peregrine-deserialize-zerocopy-wasm";
+          peregrine-website-wasm = self.callPackage ../website/wasm { };
 
-          psyche-website-backend = self.callPackage ../website/backend { };
+          peregrine-website-backend = self.callPackage ../website/backend { };
 
           solana-coordinator-idl = self.callPackage ../architectures/decentralized/solana-coordinator { };
           solana-mining-pool-idl = self.callPackage ../architectures/decentralized/solana-mining-pool { };
           solana-distributor-idl = self.callPackage ../architectures/decentralized/solana-distributor { };
 
-          psyche-book = self.callPackage ../psyche-book { inherit rustPackages; };
+          peregrine-book = self.callPackage ../peregrine-book { inherit rustPackages; };
         }
         rustPackages
         externalRustPackages
@@ -126,7 +126,7 @@ lib.makeScope pkgs.newScope (
     );
   in
   {
-    inherit psycheLib psychePackages;
+    inherit peregrineLib peregrinePackages;
   }
-  // lib.mapAttrs (_: lib.id) psychePackages
+  // lib.mapAttrs (_: lib.id) peregrinePackages
 )

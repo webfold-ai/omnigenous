@@ -1,11 +1,11 @@
 use crate::app::{TAB_NAMES, Tabs, build_app};
 
 use anyhow::Result;
-use webtrain_cli::Args;
-use psyche_client::{TrainArgs, print_identity_keys, read_identity_secret_key};
-use psyche_event_sourcing::{EventStore, FileBackend, RunStarted};
-use psyche_network::SecretKey;
-use psyche_tui::{
+use peregrine_core::cli::Args;
+use peregrine_client::{TrainArgs, print_identity_keys, read_identity_secret_key};
+use peregrine_event_sourcing::{EventStore, FileBackend, RunStarted};
+use peregrine_network::SecretKey;
+use peregrine_tui::{
     LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
     maybe_start_render_loop,
@@ -39,7 +39,7 @@ async fn async_main() -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("--server-addr is required (or set $SERVER_ADDR)"))?;
             let args = TrainArgs::from_args(&args)?;
 
-            psyche_client::prepare_environment();
+            peregrine_client::prepare_environment();
 
             info!(
                 "============ Client Startup at {} ============",
@@ -57,7 +57,7 @@ async fn async_main() -> Result<()> {
                     run_id: args.run_id.clone(),
                     node_id,
                     config: format!("{args:?}"),
-                    psyche_version: env!("CARGO_PKG_VERSION").to_string(),
+                    peregrine_version: env!("CARGO_PKG_VERSION").to_string(),
                 };
                 EventStore::init(vec![Box::new(FileBackend::new(
                     &node_events_dir,
@@ -67,7 +67,7 @@ async fn async_main() -> Result<()> {
                 )?)]);
             }
 
-            let logger = psyche_tui::logging()
+            let logger = peregrine_tui::logging()
                 .with_output(args.logs)
                 .with_log_file(args.write_log.clone())
                 .with_metrics_destination(args.oltp_metrics_url.clone().map(|endpoint| {
@@ -92,9 +92,9 @@ async fn async_main() -> Result<()> {
                     })
                 }))
                 .with_service_info(ServiceInfo {
-                    name: "psyche-centralized-client".to_string(),
+                    name: "peregrine-centralized-client".to_string(),
                     instance_id: identity_secret_key.public().to_string(),
-                    namespace: "psyche".to_string(),
+                    namespace: "peregrine".to_string(),
                     deployment_environment: std::env::var("DEPLOYMENT_ENV")
                         .unwrap_or("development".to_string()),
                     run_id: Some(args.run_id.clone()),
@@ -123,7 +123,7 @@ async fn async_main() -> Result<()> {
 
 fn main() -> Result<()> {
     #[cfg(feature = "python")]
-    psyche_python_extension_impl::init_embedded_python()?;
+    peregrine_python_extension_impl::init_embedded_python()?;
 
     // let shutdown_handler =
     let runtime = Builder::new_multi_thread()

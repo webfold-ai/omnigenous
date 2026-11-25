@@ -1,11 +1,11 @@
 use std::time::Duration;
 
 use anyhow::{Error, Result};
-use psyche_centralized_client::app::App as ClientApp;
-use psyche_centralized_client::app::build_app as build_client_app;
-use psyche_client::NC;
-use psyche_client::RunInitConfig;
-use psyche_network::allowlist;
+use peregrine_centralized_client::app::App as ClientApp;
+use peregrine_centralized_client::app::build_app as build_client_app;
+use peregrine_client::NC;
+use peregrine_client::RunInitConfig;
+use peregrine_network::allowlist;
 use tokio::select;
 use tokio::task::JoinHandle;
 use tracing::debug;

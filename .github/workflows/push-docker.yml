@@ -27,11 +27,11 @@ jobs:
       - name: Wait for Garnix Image Build
         uses: ./.github/actions/wait-for-garnix
         with:
-          package: 'docker-psyche-solana-client [x86_64-linux]'
+          package: 'docker-peregrine-solana-client [x86_64-linux]'
 
       - name: Download image from Garnix cache
         run: |
-          nix build .#docker-psyche-solana-client --no-link --print-out-paths > image-path.txt
+          nix build .#docker-peregrine-solana-client --no-link --print-out-paths > image-path.txt
 
       - name: Push image to Docker Hub
         run: scripts/push-client-image.sh

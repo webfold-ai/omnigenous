@@ -1,21 +1,21 @@
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
-use psyche_coordinator::model::Checkpoint;
-use psyche_coordinator::model::HubRepo;
-use psyche_coordinator::model::LLM;
-use psyche_coordinator::model::LLMArchitecture;
-use psyche_coordinator::model::LLMTrainingDataLocation;
-use psyche_coordinator::model::LLMTrainingDataType;
-use psyche_coordinator::model::Model;
-use psyche_core::ConstantLR;
-use psyche_core::LearningRateSchedule;
-use psyche_core::OptimizerDefinition;
-use psyche_solana_coordinator::CoordinatorAccount;
-use psyche_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
-use psyche_solana_tooling::process_treasurer_instructions::process_treasurer_run_update;
-use psyche_solana_treasurer::logic::RunCreateParams;
-use psyche_solana_treasurer::logic::RunUpdateParams;
+use peregrine_coordinator::CoordinatorConfig;
+use peregrine_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
+use peregrine_coordinator::model::Checkpoint;
+use peregrine_coordinator::model::HubRepo;
+use peregrine_coordinator::model::LLM;
+use peregrine_coordinator::model::LLMArchitecture;
+use peregrine_coordinator::model::LLMTrainingDataLocation;
+use peregrine_coordinator::model::LLMTrainingDataType;
+use peregrine_coordinator::model::Model;
+use peregrine_core::ConstantLR;
+use peregrine_core::LearningRateSchedule;
+use peregrine_core::OptimizerDefinition;
+use peregrine_solana_coordinator::CoordinatorAccount;
+use peregrine_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
+use peregrine_solana_tooling::process_treasurer_instructions::process_treasurer_run_create;
+use peregrine_solana_tooling::process_treasurer_instructions::process_treasurer_run_update;
+use peregrine_solana_treasurer::logic::RunCreateParams;
+use peregrine_solana_treasurer::logic::RunUpdateParams;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
@@ -89,7 +89,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &peregrine_solana_coordinator::ID,
         )
         .await
         .unwrap();
@@ -193,7 +193,7 @@ pub async fn run() {
         .process_system_new_exempt(
             &payer,
             CoordinatorAccount::space_with_discriminator(),
-            &psyche_solana_coordinator::ID,
+            &peregrine_solana_coordinator::ID,
         )
         .await
         .unwrap();

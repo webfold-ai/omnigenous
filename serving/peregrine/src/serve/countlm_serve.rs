@@ -30,7 +30,7 @@
 use crate::countlm::{CountLM, Reader};
 use crate::serve::server::{
     chunk_json, esc, field, jbool, jnum, jstr, read_request, respond, sse_close, sse_frame,
-    sse_open,
+    sse_open, CAPABILITIES,
 };
 use std::io::Write;
 use std::net::TcpListener;
@@ -580,13 +580,13 @@ pub fn respond_countlm<W: Write>(
         ("GET", "/health") => respond(
             out,
             "200 OK",
-            r#"{"status":"ok","backend":"countlm"}"#,
+            &format!(r#"{{"status":"ok","backend":"countlm",{CAPABILITIES}}}"#),
         ),
         ("GET", "/v1/models") => respond(
             out,
             "200 OK",
             &format!(
-                r#"{{"object":"list","data":[{{"id":"{}","object":"model","owned_by":"peregrine-ng","countlm":{{"order":{},"vocab":256,"tokenizer":"byte"}}}}]}}"#,
+                r#"{{"object":"list","data":[{{"id":"{}","object":"model","owned_by":"peregrine-ng",{CAPABILITIES},"countlm":{{"order":{},"vocab":256,"tokenizer":"byte"}}}}]}}"#,
                 esc(&model.id),
                 model.order
             ),

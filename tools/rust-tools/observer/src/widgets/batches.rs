@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use psyche_core::BatchId;
-use psyche_event_sourcing::projection::{
+use peregrine_core::BatchId;
+use peregrine_event_sourcing::projection::{
     ClusterBatchView, ClusterSnapshot, DownloadStatus, NodeBatchStatus,
 };
 use ratatui::{
@@ -367,7 +367,7 @@ enum WitnessState {
 }
 
 fn witness_state(
-    ws: &psyche_event_sourcing::projection::WitnessStatus,
+    ws: &peregrine_event_sourcing::projection::WitnessStatus,
     coordinator_step: u64,
 ) -> WitnessState {
     // If the coordinator has moved past this witness's step, it's confirmed.

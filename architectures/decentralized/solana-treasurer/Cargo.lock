@@ -1601,21 +1601,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "psyche-coordinator"
+name = "peregrine-coordinator"
 version = "0.2.0"
 dependencies = [
  "anchor-lang",
  "async-trait",
  "bytemuck",
  "cfg_eval",
- "psyche-core",
+ "peregrine-core",
  "serde",
  "serde_with",
  "ts-rs",
 ]
 
 [[package]]
-name = "psyche-core"
+name = "peregrine-core"
 version = "0.2.0"
 dependencies = [
  "anchor-lang",
@@ -1634,7 +1634,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "psyche-solana-authorizer"
+name = "peregrine-solana-authorizer"
 version = "0.2.0"
 dependencies = [
  "anchor-lang",
@@ -1642,29 +1642,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "psyche-solana-coordinator"
+name = "peregrine-solana-coordinator"
 version = "0.2.0"
 dependencies = [
  "anchor-lang",
  "bytemuck",
- "psyche-coordinator",
- "psyche-core",
- "psyche-solana-authorizer",
+ "peregrine-coordinator",
+ "peregrine-core",
+ "peregrine-solana-authorizer",
  "serde",
  "ts-rs",
 ]
 
 [[package]]
-name = "psyche-solana-treasurer"
+name = "peregrine-solana-treasurer"
 version = "0.2.0"
 dependencies = [
  "anchor-lang",
  "anchor-spl",
  "bytemuck",
- "psyche-coordinator",
- "psyche-core",
- "psyche-solana-authorizer",
- "psyche-solana-coordinator",
+ "peregrine-coordinator",
+ "peregrine-core",
+ "peregrine-solana-authorizer",
+ "peregrine-solana-coordinator",
  "serde",
 ]
 

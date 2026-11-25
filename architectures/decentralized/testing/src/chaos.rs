@@ -180,7 +180,7 @@ async fn create_chaos_action_with_command(
 ) {
     let container_name = "pumba-chaos";
 
-    let network_name = "test_psyche-test-network";
+    let network_name = "test_peregrine-test-network";
     let host_config = HostConfig {
         network_mode: Some(network_name.to_string()),
         binds: Some(vec![

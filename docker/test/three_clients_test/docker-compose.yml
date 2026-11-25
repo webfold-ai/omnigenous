@@ -1,9 +1,9 @@
 services:
-  psyche-test-client-1:
-    container_name: test-psyche-test-client-1
-    image: psyche-test-client:latest
+  peregrine-test-client-1:
+    container_name: test-peregrine-test-client-1
+    image: peregrine-test-client:latest
     depends_on:
-      psyche-solana-test-validator:
+      peregrine-solana-test-validator:
         condition: service_started
     deploy:
       resources:
@@ -17,13 +17,13 @@ services:
     env_file:
       - '../../../config/client/.env.local'
     networks:
-      - psyche-test-network
+      - peregrine-test-network
 
-  psyche-test-client-2:
-    container_name: test-psyche-test-client-2
-    image: psyche-test-client:latest
+  peregrine-test-client-2:
+    container_name: test-peregrine-test-client-2
+    image: peregrine-test-client:latest
     depends_on:
-      psyche-solana-test-validator:
+      peregrine-solana-test-validator:
         condition: service_started
     deploy:
       resources:
@@ -37,13 +37,13 @@ services:
     env_file:
       - '../../../config/client/.env.local'
     networks:
-      - psyche-test-network
+      - peregrine-test-network
 
-  psyche-test-client-3:
-    container_name: test-psyche-test-client-3
-    image: psyche-test-client:latest
+  peregrine-test-client-3:
+    container_name: test-peregrine-test-client-3
+    image: peregrine-test-client:latest
     depends_on:
-      psyche-solana-test-validator:
+      peregrine-solana-test-validator:
         condition: service_started
     deploy:
       resources:
@@ -57,16 +57,16 @@ services:
     env_file:
       - '../../../config/client/.env.local'
     networks:
-      - psyche-test-network
+      - peregrine-test-network
 
-  psyche-solana-test-validator:
-    image: psyche_solana_validator
+  peregrine-solana-test-validator:
+    image: peregrine_solana_validator
     ports:
       - '8899:8899'
       - '8900:8900'
     networks:
-      - psyche-test-network
+      - peregrine-test-network
 
 networks:
-  psyche-test-network:
+  peregrine-test-network:
     driver: bridge

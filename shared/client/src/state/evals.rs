@@ -1,7 +1,7 @@
 use futures::future::try_join_all;
-use psyche_core::RunningAverage;
-use psyche_eval::{EvalTaskOptions, Task};
-use psyche_modeling::Trainer;
+use peregrine_core::RunningAverage;
+use peregrine_eval::{EvalTaskOptions, Task};
+use peregrine_modeling::Trainer;
 use rand::{Rng, seq::SliceRandom};
 use std::sync::Arc;
 use thiserror::Error;
@@ -31,7 +31,7 @@ pub enum EnumModelTask {
 
 #[derive(Debug)]
 pub struct EvalTask {
-    pub task: psyche_eval::PreparedTask,
+    pub task: peregrine_eval::PreparedTask,
     results: Arc<RunningAverage>,
     next_indices: std::sync::Mutex<Vec<usize>>,
 }

@@ -12,7 +12,7 @@ setting the client version in a run, toguether with the "sha256" part. For examp
 
 ## Docker version tag
 
-For setting a docker version tag, the image should be built with that tag set beforehand. This should be done in the `docker.nix` file, changing the `tag` field in the `docker-psyche-solana-client` docker package.
+For setting a docker version tag, the image should be built with that tag set beforehand. This should be done in the `docker.nix` file, changing the `tag` field in the `docker-peregrine-solana-client` docker package.
 
 ## Updating client docker version for a run
 

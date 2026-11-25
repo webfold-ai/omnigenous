@@ -1,11 +1,11 @@
-# Docker Psyche
+# Docker Peregrine
 
 This folder contains some of the docker related files and scripts, mostly entrypoint scripts for the docker containers.
 All the used docker images are created via nix docker-tools and can be found in the `packages.nix` file inside the `nix` directory.
 
 The purpose of using docker is two-fold:
 
-- compartmentalize psyche client to be deployed and used in testing and production environments easily.
+- compartmentalize peregrine client to be deployed and used in testing and production environments easily.
 - implementing end-to-end tests that are as close as possible to a production environment.
 
 There are three concrete use-cases for the docker containers:
@@ -19,39 +19,39 @@ There are three concrete use-cases for the docker containers:
 
 ## Docker images
 
-## Psyche Solana client
+## Peregrine Solana client
 
-The `docker-psyche-solana-client` package works as the dockerfile used to build the image for the client that would be used by
-end users, in a production-like environment `psyche-solana-cient binary` already built with nix.
+The `docker-peregrine-solana-client` package works as the dockerfile used to build the image for the client that would be used by
+end users, in a production-like environment `peregrine-solana-cient binary` already built with nix.
 The `train_entrypoint.sh` script runs as the default entrypoint for the container, which is no more than a
-call to the `psyche-solana-client` binary to start training, and some logic for restart the client in case it crashes.
+call to the `peregrine-solana-client` binary to start training, and some logic for restart the client in case it crashes.
 
-## Psyche Solana test client
+## Peregrine Solana test client
 
-The `docker-psyche-solana-test-client` package is essentially the same as the `docker-psyche-solana-client`, but adds a thin
+The `docker-peregrine-solana-test-client` package is essentially the same as the `docker-peregrine-solana-client`, but adds a thin
 layer of Solana dev tools like the Solana CLI to make things a little easier in testing scenarios.
 The `client_test_entrypoint.sh` script runs as the default entrypoint, which basically generates a Solana key pair,
 deposits some funds in it and then starts training. This is done only for convenience in testing scenarios.
 
-## Psyche Gateway Node
+## Peregrine Gateway Node
 
-The `docker-psyche-gateway-node` package builds the image for the gateway node that handles network
+The `docker-peregrine-gateway-node` package builds the image for the gateway node that handles network
 coordination between inference nodes and clients. It contains only the `gateway-node` binary and the
 CA certificate bundle — no Python or GPU dependencies are required.
 
-The binary (`bin-psyche-inference-node-gateway-node`) is set as the direct entrypoint; no wrapper
+The binary (`bin-peregrine-inference-node-gateway-node`) is set as the direct entrypoint; no wrapper
 shell script is used since the container does not include a shell. The gateway listens on port 8000
 by default and requires no arguments.
 
-## Psyche Solana test validator
+## Peregrine Solana test validator
 
-The `docker-psyche-solana-test-validator` is meant to build a Solana validator image which will be only used for testing
+The `docker-peregrine-solana-test-validator` is meant to build a Solana validator image which will be only used for testing
 when spawning a whole network using `docker compose`.
 Its main task is to spawn the `solana-test-validator` and deploy the coordinator Solana program.
 
 ---
 
-## Running a localnet using Psyche dockerized test clients
+## Running a localnet using Peregrine dockerized test clients
 
 ### Starting solana-test-validator and deploying Coordinator
 
@@ -111,7 +111,7 @@ where `<num_clients>` should be replaced with the number of clients you want spa
 As soon as you run the previous `just` command, you will be prompted with a message saying something like
 
 ```bash
-"<some_program_id>" is the address of the coordinator program that will be used in the psyche test client binary.
+"<some_program_id>" is the address of the coordinator program that will be used in the peregrine test client binary.
 Continue? [y/N]
 ```
 
@@ -144,12 +144,12 @@ just stop_test_infra
 
 ---
 
-## Running dockerized Psyche client in Solana Devnet/Mainnet
+## Running dockerized Peregrine client in Solana Devnet/Mainnet
 
 First, make sure that the Coordinator is deployed in the Solana devnet and that you have its address.
 It will be useful to know that things are going correctly.
 
-Start building the dockerized psyche client with
+Start building the dockerized peregrine client with
 
 ```bash
 just nix build-docker-solana-client
@@ -161,7 +161,7 @@ to `architectures/decentralized/solana-authorizer/programs/solana-authorizer/src
 Then try building again with the same command.
 
 Once the docker image is built, the next step is to create a training run. If the run was already created,
-go directly to the `Join training run with the dockerized Psyche client` step.
+go directly to the `Join training run with the dockerized Peregrine client` step.
 
 ### Creating a run in Devnet
 
@@ -177,15 +177,15 @@ Create an environment file in `config/client/.env`, if you don't already have on
 - `CONFIG_PATH`: The path to the configuration of the model to be trained
 
 You can make a copy of the `config/client/.env.example` and set your variables accordingly.
-Once everything is set, to create the run using the dockerized Psyche client, you should run
+Once everything is set, to create the run using the dockerized Peregrine client, you should run
 
 ```bash
-./docker/psyche_client_create_run.sh
+./docker/peregrine_client_create_run.sh
 ```
 
 watch the logs to know that everything worked correctly.
 
-### Join training run with the dockerized Psyche client
+### Join training run with the dockerized Peregrine client
 
 With the Coordinator deployed and the training run created in Devnet/Mainnet, now you can join the run to start training.
 You will need your environment file set in `config/client/.env` if you haven't already done it.
@@ -195,19 +195,19 @@ The environment variables that should be set are
 - `WS_RPC`: The url to the Solana websocket endpoint
 - `WALLET_FILE`: The path to your Solana keypair, used to pay for all transactions in the training process.
 - `RUN_ID`: A string representing the ID of the run to join
-- `RAW_WALLET_PRIVATE_KEY`: A string representing the Solana private key in base58 format that will be used to sign transactions in the Psyche client.
+- `RAW_WALLET_PRIVATE_KEY`: A string representing the Solana private key in base58 format that will be used to sign transactions in the Peregrine client.
 
 Once everything is set, you can join the run and start training with
 
 ```bash
-just run_docker_client --rm -it --name psyche-client --env-file ./config/client/.env
+just run_docker_client --rm -it --name peregrine-client --env-file ./config/client/.env
 ```
 
 ### Starting N dockerized clients with one GPU each
 
 #### Funding of accounts
 
-For running N instances of the Psyche client, you will need to fund N accounts. There is a convenience script you can use to
+For running N instances of the Peregrine client, you will need to fund N accounts. There is a convenience script you can use to
 do that. For using it, you will need some account with necessary funds for all of them.
 
 ```bash
@@ -224,7 +224,7 @@ This script will create the accounts if you don't provide them in a file.
 When the script ends, all the accounts will be funded with 1 SOL. The folder with the information about the accounts
 will be created in `./devnet_funded_accounts`.
 
-#### Running Psyche clients
+#### Running Peregrine clients
 
 Similar to previous sections in this document, you will need your environment file in `config/client/.env`.
 The variables that should be set are:
@@ -243,4 +243,4 @@ where `<NUM_CLIENTS>` is the number of clients you want to run and each one will
 The script will automatically use the Solana accounts in the `devnet_funded_accounts` folder for starting the clients.
 
 You can then check the clients logs using the `docker logs` command, each client will be spawned with the
-`psyche-client-i` name, where `i` goes from 1 to `N`.
+`peregrine-client-i` name, where `i` goes from 1 to `N`.

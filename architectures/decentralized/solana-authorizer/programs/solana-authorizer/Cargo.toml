@@ -1,12 +1,12 @@
 [package]
-name = "psyche-solana-authorizer"
+name = "peregrine-solana-authorizer"
 version = "0.2.0"
-description = "Psyche Solana Authorizer"
+description = "Peregrine Solana Authorizer"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "psyche_solana_authorizer"
+name = "peregrine_solana_authorizer"
 
 [features]
 default = []

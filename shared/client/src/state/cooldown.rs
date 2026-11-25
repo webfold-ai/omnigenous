@@ -1,13 +1,13 @@
 use crate::UploadInfo;
-use psyche_coordinator::{
+use peregrine_coordinator::{
     Coordinator,
     model::{self},
 };
-use psyche_data_provider::{GcsManifestMetadata, UploadError, upload_to_gcs, upload_to_hub};
-use psyche_event_sourcing::event;
+use peregrine_data_provider::{GcsManifestMetadata, UploadError, upload_to_gcs, upload_to_hub};
+use peregrine_event_sourcing::event;
 #[cfg(feature = "python")]
-use psyche_modeling::CausalLM;
-use psyche_modeling::{
+use peregrine_modeling::CausalLM;
+use peregrine_modeling::{
     SaveSafetensorsError, Trainer, TrainerThreadCommunicationError, save_tensors_into_safetensors,
 };
 use std::{

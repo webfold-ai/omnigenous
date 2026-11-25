@@ -1,6 +1,6 @@
 use crate::{TaskType, load_dataset, traits::Document, traits::LogLikelihoodTask};
 use anyhow::Result;
-use psyche_data_provider::{Dataset, Field, Row, RowAccessor, Split};
+use peregrine_data_provider::{Dataset, Field, Row, RowAccessor, Split};
 use std::{collections::HashMap, fmt::Display};
 
 struct Arc {

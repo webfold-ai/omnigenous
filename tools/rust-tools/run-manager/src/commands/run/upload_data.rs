@@ -2,13 +2,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use webtrain_cli::Args;
+use peregrine_core::cli::Args;
 use tokio::fs::File;
 use walkdir::WalkDir;
 
 use crate::cli_support::{FromArgs, parse_optional, parse_required};
 use crate::commands::Command;
-use psyche_solana_rpc::SolanaBackend;
+use peregrine_solana_rpc::SolanaBackend;
 
 use super::run_down_service;
 

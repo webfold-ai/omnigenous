@@ -10,19 +10,19 @@ pub use client::Client;
 pub use instance_state::CoordinatorInstanceState;
 use logic::*;
 pub use program_error::ProgramError;
-use psyche_coordinator::Committee;
-use psyche_coordinator::CommitteeProof;
-use psyche_coordinator::CoordinatorConfig;
-use psyche_coordinator::CoordinatorProgress;
-use psyche_coordinator::SOLANA_MAX_NUM_CLIENTS;
-use psyche_coordinator::SOLANA_MAX_STRING_LEN;
-use psyche_coordinator::Witness;
-use psyche_coordinator::WitnessBloom;
-use psyche_coordinator::WitnessMetadata;
-use psyche_coordinator::WitnessProof;
-use psyche_coordinator::model::Model;
-use psyche_core::MerkleRoot;
-use psyche_core::NodeIdentity;
+use peregrine_coordinator::Committee;
+use peregrine_coordinator::CommitteeProof;
+use peregrine_coordinator::CoordinatorConfig;
+use peregrine_coordinator::CoordinatorProgress;
+use peregrine_coordinator::SOLANA_MAX_NUM_CLIENTS;
+use peregrine_coordinator::SOLANA_MAX_STRING_LEN;
+use peregrine_coordinator::Witness;
+use peregrine_coordinator::WitnessBloom;
+use peregrine_coordinator::WitnessMetadata;
+use peregrine_coordinator::WitnessProof;
+use peregrine_coordinator::model::Model;
+use peregrine_core::MerkleRoot;
+use peregrine_core::NodeIdentity;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
@@ -162,10 +162,10 @@ impl CoordinatorInstance {
 }
 
 #[program]
-pub mod psyche_solana_coordinator {
+pub mod peregrine_solana_coordinator {
 
     use super::*;
-    use psyche_core::FixedString;
+    use peregrine_core::FixedString;
 
     pub fn init_coordinator(
         context: Context<InitCoordinatorAccounts>,
@@ -313,7 +313,7 @@ pub mod psyche_solana_coordinator {
 
     pub fn checkpoint(
         ctx: Context<PermissionlessCoordinatorAccounts>,
-        repo: psyche_coordinator::model::Checkpoint,
+        repo: peregrine_coordinator::model::Checkpoint,
     ) -> Result<()> {
         let mut account = ctx.accounts.coordinator_account.load_mut()?;
         account.increment_nonce();

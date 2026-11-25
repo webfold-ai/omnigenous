@@ -1,5 +1,5 @@
 [package]
-name = "psyche-core"
+name = "peregrine-core"
 version.workspace = true
 edition = "2021"
 
@@ -22,10 +22,7 @@ ts-rs.workspace = true
 data-encoding = "2.8.0"
 
 [target.'cfg(not(target_os = "solana"))'.dependencies]
-# The sovereign, zero-dep SHA-256 fold now lives in apeiron's in-tree port of the table
-# primitive (`apeiron::map::hashtrinity::crypto`). It was a `path` dependency pointing at
-# `../../../fold/hashtrinity-crypto` - outside this repository, so it broke every clean clone.
-apeiron.workspace = true
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
 
 [features]
 rand = ["dep:rand"]

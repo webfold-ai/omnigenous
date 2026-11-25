@@ -15,6 +15,6 @@
         }
       );
 
-      packages = lib.mapAttrs (_: lib.id) pkgs.psychePackages;
+      packages = lib.mapAttrs (_: lib.id) pkgs.peregrinePackages;
     };
 }

@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "mlperf/apeiron_arm",
   "architectures/centralized/*",
   "architectures/decentralized/solana-client",
   "architectures/decentralized/testing",
@@ -19,26 +20,27 @@ name = "webtrain-workspace"
 version = "0.2.0"
 
 [workspace.dependencies]
-psyche-coordinator = { path = "./shared/coordinator" }
-psyche-core = { path = "./shared/core" }
-psyche-client = { path = "./shared/client" }
-psyche-python-extension-impl = { path = "./python/extension-impl" }
-psyche-data-provider = { path = "./shared/data-provider" }
-psyche-eval = { path = "./shared/eval" }
-psyche-inference = { path = "./shared/inference" }
-psyche-network = { path = "./shared/network" }
-psyche-modeling = { path = "./shared/modeling" }
-psyche-tui = { path = "./shared/tui" }
-psyche-watcher = { path = "./shared/watcher" }
-psyche-metrics = { path = "./shared/metrics" }
-psyche-event-sourcing = { path = "./shared/event-sourcing" }
+# These keys must match the package names inherited by the member manifests.
+peregrine-coordinator = { path = "./shared/coordinator" }
+peregrine-core = { path = "./shared/core" }
+peregrine-client = { path = "./shared/client" }
+peregrine-data-provider = { path = "./shared/data-provider" }
+peregrine-eval = { path = "./shared/eval" }
+peregrine-inference = { path = "./shared/inference" }
+peregrine-network = { path = "./shared/network" }
+peregrine-modeling = { path = "./shared/modeling" }
+peregrine-tui = { path = "./shared/tui" }
+peregrine-watcher = { path = "./shared/watcher" }
+peregrine-metrics = { path = "./shared/metrics" }
+peregrine-event-sourcing = { path = "./shared/event-sourcing" }
+peregrine = { path = "./serving/peregrine" }
 
-psyche-solana-client = { path = "./architectures/decentralized/solana-client" }
-psyche-solana-rpc = { path = "./architectures/decentralized/solana-common" }
-psyche-solana-authorizer = { path = "./architectures/decentralized/solana-authorizer/programs/solana-authorizer" }
-psyche-solana-coordinator = { path = "./architectures/decentralized/solana-coordinator/programs/solana-coordinator" }
-psyche-solana-treasurer = { path = "./architectures/decentralized/solana-treasurer/programs/solana-treasurer" }
-psyche-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
+peregrine-solana-client = { path = "./architectures/decentralized/solana-client" }
+peregrine-solana-rpc = { path = "./architectures/decentralized/solana-common" }
+peregrine-solana-authorizer = { path = "./architectures/decentralized/solana-authorizer/programs/solana-authorizer" }
+peregrine-solana-coordinator = { path = "./architectures/decentralized/solana-coordinator/programs/solana-coordinator" }
+peregrine-solana-treasurer = { path = "./architectures/decentralized/solana-treasurer/programs/solana-treasurer" }
+peregrine-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
 run-manager = { path = "./tools/rust-tools/run-manager" }
 
 hf-hub = { git = "https://github.com/NousResearch/hf-hub.git", rev = "269dc3df4e194f9071ddbdbd25ed90d4990f9262" }
@@ -58,23 +60,11 @@ anyhow = "1.0.86"
 # flags/values/positionals/subcommand, hand-called at each binary's entry point (no derive macro;
 # see bedrock/src/cli.rs's own doc -- "no derive macro, no external crate, matching the zero-dep
 # default every other primitive in this ecosystem holds to").
-# The workspace's own CLI parser (path-internal), and the released stack crates that replace
-# the four things the private `bedrock` crate was used for.
-webtrain-cli = { path = "./shared/cli" }
-# Still private, still needed — but ONLY by the network layer, whose extraction is
-# incomplete (see docs/DEPENDENCY-MIGRATION.md). Everything else is off it.
-# `Ptyktos/bedrock` at its current main is UNRESOLVABLE: its own `memoryfold` dependency
-# names `github.com/Ptyktos/memoryfold`, which does not exist (the crate lives on the GitLab
-# mirror). Pinned here to the last rev that names the GitLab URL, which does resolve.
-# Only `shared/network` still depends on it - see docs/DEPENDENCY-MIGRATION.md.
-bedrock = { git = "https://github.com/Ptyktos/bedrock", rev = "54aaf1ef30925609dc43accfd45b4723ae468735" }
-# `psyche-client` is the package name of `shared/client`; five members inherit it from here,
-# and the alias is what makes the workspace load at all.
-transport = { git = "https://github.com/webfold-ai/transport", rev = "52d413a66305ca17d81061c67e8acb85e87df059" }
-seed-format = { git = "https://github.com/webfold-ai/seed-format", rev = "e9cb866662c3395bac5b71b14bf804907657a61c" }
+# The standalone transport crate (webfold-ai/transport). bedrock::transport was a copy of it;
+# every symbol network re-exports lives here, at the root and in native/gossip/bastion.
+iotadb = { git = "https://github.com/webfold-ai/iotadb", rev = "b1177d601eec0c9254163b131e058b04d9b27ea7" }
 tokenizer = { git = "https://github.com/webfold-ai/tokenizer", rev = "0871c54f831bdbbb69fcf717052dbcb8f4fbcf1c" }
-iotadb = { git = "https://github.com/webfold-ai/iotadb", rev = "9ecdbfc" }
-apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "09aa02b05825899556988cc29a3ce291b38798d6" }
+transport = { git = "https://github.com/webfold-ai/transport", rev = "52d413a66305ca17d81061c67e8acb85e87df059", features = ["runtime-tokio"] }
 serde = { version = "1.0.209", features = ["derive"] }
 serde_json = "1.0.28"
 tracing = { version = "0.1.40", features = ["std"] }
@@ -88,9 +78,7 @@ futures-util = "0.3.30"
 chrono = { version = "0.4.38", features = ["clock"] }
 fast-math = "0.1"
 async-trait = "0.1.82"
-# 1.0.2 pinned `ed25519-dalek =3.0.0-rc.0` - a release candidate - which blocks the
-# `rayon 1.12` that `modelfold` requires, so the whole graph could not resolve.
-iroh = { version = "1.0.3", features = ["metrics"] }
+iroh = { version = "1.0.2", features = ["metrics"] }
 iroh-relay = { version = "1.0.2", features = ["metrics"] }
 iroh-blobs = { version = "0.103", features = ["metrics"] }
 iroh-gossip = { version = "0.101.0" }
@@ -150,6 +138,7 @@ rstest = "0.25.0"
 opt-level = 1
 
 [profile.test]
+opt-level = 1
 
 
 [workspace.metadata.release]

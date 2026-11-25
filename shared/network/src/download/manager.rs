@@ -11,7 +11,7 @@ use iroh::PublicKey;
 use iroh_blobs::api::Tag;
 use iroh_blobs::api::downloader::DownloadProgressItem;
 use iroh_blobs::ticket::BlobTicket;
-use psyche_event_sourcing::event;
+use peregrine_event_sourcing::event;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 use tokio::{

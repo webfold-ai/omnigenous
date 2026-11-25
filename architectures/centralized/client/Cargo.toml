@@ -1,21 +1,20 @@
 [package]
-name = "psyche-centralized-client"
+name = "peregrine-centralized-client"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-webtrain-cli.workspace = true
-psyche-centralized-shared = { path = "../shared" }
-psyche-core.workspace = true
-psyche-client.workspace = true
-psyche-event-sourcing.workspace = true
-psyche-coordinator.workspace = true
-psyche-eval.workspace = true
-psyche-network.workspace = true
-psyche-tui.workspace = true
-psyche-watcher.workspace = true
-psyche-modeling.workspace = true
-psyche-metrics.workspace = true
+peregrine-centralized-shared = { path = "../shared" }
+peregrine-core.workspace = true
+peregrine-client.workspace = true
+peregrine-event-sourcing.workspace = true
+peregrine-coordinator.workspace = true
+peregrine-eval.workspace = true
+peregrine-network.workspace = true
+peregrine-tui.workspace = true
+peregrine-watcher.workspace = true
+peregrine-modeling.workspace = true
+peregrine-metrics.workspace = true
 rand.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
@@ -26,9 +25,7 @@ hf-hub.workspace = true
 time.workspace = true
 bytemuck.workspace = true
 hex = "0.4.3"
-psyche-python-extension-impl = { workspace = true, optional = true }
 tikv-jemallocator.workspace = true
 
 [features]
-parallelism = ["psyche-client/parallelism"]
-python = ["psyche-python-extension-impl"]
+parallelism = ["peregrine-client/parallelism"]

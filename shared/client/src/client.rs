@@ -5,17 +5,17 @@ use crate::{
 };
 use anyhow::anyhow;
 use anyhow::{Error, Result, bail};
-use psyche_coordinator::{Commitment, CommitteeSelection, Coordinator, RunState};
-use psyche_core::IntegrationTestLogMarker;
-use psyche_event_sourcing::event;
+use peregrine_coordinator::{Commitment, CommitteeSelection, Coordinator, RunState};
+use peregrine_core::IntegrationTestLogMarker;
+use peregrine_event_sourcing::event;
 
-use psyche_metrics::{ClientMetrics, ClientRoleInRound, PeerConnection};
-use psyche_network::{
+use peregrine_metrics::{ClientMetrics, ClientRoleInRound, PeerConnection};
+use peregrine_network::{
     DownloadComplete, DownloadSchedulerHandle, DownloadType, EndpointId, ModelRequestType,
     NetworkEvent, NetworkTUIState, PeerManagerHandle, RetryConfig, RetryQueueResult, SharableModel,
     TransmittableDownload, allowlist, blob_ticket_param_request_task, raw_p2p_verify,
 };
-use psyche_watcher::{Backend, BackendWatcher};
+use peregrine_watcher::{Backend, BackendWatcher};
 use crate::Tokenizer;
 
 use iroh_blobs::api::Tag;
@@ -764,7 +764,7 @@ fn ensure_gossip_connected(
     *last_connection_attempt = SystemTime::now();
 
     // TODO: maybe don't force connections if we're trying to join new peers already
-    // see https://github.com/PsycheFoundation/psyche/issues/78
+    // see https://github.com/PeregrineFoundation/peregrine/issues/78
     let gossip_neighbors: BTreeSet<_> = p2p.neighbors().collect();
     if gossip_neighbors.is_empty() {
         warn!("Not connected to any gossip peers! Trying to connect to some...");

@@ -1,4 +1,4 @@
-# Psyche Coordinator - Breaking Changes
+# Peregrine Coordinator - Breaking Changes
 
 ## Abstract
 

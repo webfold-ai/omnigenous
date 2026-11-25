@@ -187,8 +187,8 @@ concept, Rust library API (the daemon is the Rust surface; the measurement logic
   node); Modal refused (no Rust SDK).
 - `src/main.rs::execute()` builds the `RunRecord`; `cmd_run` enforces `check_budget(.., SAFETY_FACTOR=1.5)` before the run and
   stops when `spent >= budget_usd`. README: standalone crate, one dependency (hashtrinity), "no serde, no clap".
-- `webtrainer/shared/metrics/src/lib.rs` (Psyche client metrics): `nvml-wrapper = "0.11.0"` (`shared/metrics/Cargo.toml`),
-  OpenTelemetry gauges `psyche_gpu_usage_percent`, `psyche_gpu_memory`, `psyche_gpu_temp` (utilisation, memory, temperature
+- `webtrainer/shared/metrics/src/lib.rs` (Peregrine client metrics): `nvml-wrapper = "0.11.0"` (`shared/metrics/Cargo.toml`),
+  OpenTelemetry gauges `peregrine_gpu_usage_percent`, `peregrine_gpu_memory`, `peregrine_gpu_temp` (utilisation, memory, temperature
   only). **No power, no energy.** `telemetry/` (otel collector, prometheus, grafana dashboards) has no power panels (grep
   hits in dashboards were unrelated JSON).
 - `modelfold/src/gpu/vulkan.rs` `pub mod nvml` (line ~903) and `modelfold/examples/energy_bracket.rs`: hand-rolled
@@ -240,12 +240,12 @@ service (daemon). No new orchestrator (per `tasmanian-cloud/CLAUDE.md`).
 | 10 | Power-limit optimiser (`GlobalPowerLimitOptimizer`, selectors `Energy/Time/ZeusCost/MaxSlowdownConstraint`) | none; `plan`/`run` fix hardware per arm | No energy-aware knob | **RECREATE** selectors (about 60 lines) plus the state machine, but select on **dollars** (time rate + tariff x energy), see 6.6 | `energy-opt` module in `energy-meter`; driven by harness job spec `power_cap_w: [..]` expanding to arms | S-M |
 | 11 | Locked-clock controller (`FrequencyController`) | none | Needed by (10) variants and any DVFS arm | **RECREATE** (NVML `set_gpu_locked_clocks`, always reset on exit) | `energy-meter::control` (feature `control`, privileged) | S |
 | 12 | Batch-size optimiser + server (pruning, Gaussian Thompson sampling, FastAPI/SQL) | none | Requires recurring jobs with a convergence target and many runs; our harness budgets are $15-scale with few seeds | **SKIP** the server; keep `zeus_cost` idea via item 10. Revisit only if a recurring training service appears | n/a | n/a |
-| 13 | Perseus / pipeline frequency (client, server, `lowtime` solver) | none | Needs pipeline-parallel multi-GPU torch jobs; Psyche/webtrainer clients are data-parallel over the internet, and we have no multi-GPU PP fleet | **SKIP** (idea-only: "slow the non-critical waiters" could inform straggler handling in the decentralised DP loop; unverified applicability [U]) | n/a | n/a |
+| 13 | Perseus / pipeline frequency (client, server, `lowtime` solver) | none | Needs pipeline-parallel multi-GPU torch jobs; Peregrine/webtrainer clients are data-parallel over the internet, and we have no multi-GPU PP fleet | **SKIP** (idea-only: "slow the non-critical waiters" could inform straggler handling in the decentralised DP loop; unverified applicability [U]) | n/a | n/a |
 | 14 | Carbon accounting (`CarbonEmissionMonitor`, `ElectrictyMapsClient`, hourly buckets x gCO2/kWh) | `EsgRates.kg_co2_per_kwh` is one static 0.10; FMEA says a stale factor "silently wrong ... ~30%" | No time-varying intensity, no provenance per interval | **RECREATE** `CarbonIntensityProvider` trait in `cost-esg` with providers: `Static` (today), `AemoTas` (monthly/5-min NEM feed, the source the FMEA already names), optional `ElectricityMaps`. Do not lift the Python (no auth header, `requests`, multiprocessing) | `hosting-runtime/crates/cost-esg/src/carbon.rs` (capability) | S-M |
 | 15 | Electricity price / TOU (`EnergyCostMonitor`, `OpenEIClient`) | single blended 0.2389 AUD/kWh from Tariff 94 | Real tariff is time-of-use (peak/shoulder/off-peak figures are already in `launceston_tas.rs` comments) | **RECREATE** `TouTariff` (weekday/weekend schedule x rate), no OpenEI | `cost-esg/regions/launceston_tas.rs` | S |
 | 16 | Distributed power streaming (SSE, `PowerStreamingClient`) | `runtime-metrics` Prometheus-text registry; harness `telemetry/` | Node power not exported | **RECREATE** as Prometheus gauges (`energy_device_power_watts`) and counters (`energy_device_joules_total`, reset-aware); **SKIP** SSE for tenants | `energyd` `/metrics`; Grafana panels in `observability/grafana-dashboards` | S |
 | 17 | Device discovery (`GET /discover`: id, name, pci_address, `cumulative_energy_available`) | none | Need stable device identity and counter trust flag | **ADOPT** the concept (`DeviceInfo{uuid, pci, counter_trusted}`) | `energy-meter::device` | S |
-| 18 | Temperature monitor (`monitor/temperature.py`) | `shared/metrics` already exports `psyche_gpu_temp` | none | **SKIP** | n/a | n/a |
+| 18 | Temperature monitor (`monitor/temperature.py`) | `shared/metrics` already exports `peregrine_gpu_temp` | none | **SKIP** | n/a | n/a |
 | 19 | Python callback layer, torch/jax sync, pandas/sklearn log analysis | `PTYK_METRICS` stdout protocol | n/a | **SKIP** | n/a | n/a |
 | Beyond Zeus | Whole-node power (IPMI DCMI, Redfish, PDU) to ground-truth RAPL/model; per-VM attribution | FMEA row 5 asks for a PDU comparison; `config.rs` says a power meter is needed | Not in Zeus at all | **RECREATE** new sources behind the same `EnergySource` trait; attribution in `usage-collector` | `energy-meter::source::{ipmi,redfish,pdu}`; `usage-collector` | M-L |
 
@@ -293,7 +293,7 @@ and keeps the arm binaries (fold or gradient) ignorant of energy.
 
 ### 6.2 NVML: `nvml-wrapper` or dlopen
 
-- Use `nvml-wrapper` for `energyd` and the full library (zeusd uses `nvml-wrapper = "0.12"`; Psyche's `shared/metrics` uses
+- Use `nvml-wrapper` for `energyd` and the full library (zeusd uses `nvml-wrapper = "0.12"`; Peregrine's `shared/metrics` uses
   `0.11.0`; align to one version across the workspace). It loads `libnvidia-ml.so` at runtime and zeusd adds the fallback to
   `libnvidia-ml.so.1` when the unversioned symlink is missing (`init_nvml()`), which we should keep [R].
 - For the std-only core used by `energy-bracket` on arbitrary rented hosts, keep the existing hand-rolled dlopen from
