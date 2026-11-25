@@ -200,62 +200,44 @@ impl Lcg {
 
 // ── spectral mode extraction ─────────────────────────────────────────────────────────────────
 
-/// The `r` dominant eigenpairs of a symmetric matrix by deflated power iteration.
+/// The `r` dominant eigenpairs of a symmetric matrix - **apeiron's**, not a mirror of it.
 ///
-/// Returns `(eigenvalues, eigenvectors)` with the eigenvectors row-major `n × r`, each column
-/// unit-norm. Mirrors the iteration already used by `GramShard::cone_fraction`; the canonical
-/// implementations elsewhere in the family are `apeiron::learn::solve::eig::top_eigh` and
-/// `modelfold::spectral::top_modes`.
-fn top_modes(c: &[f64], n: usize, r: usize, iters: usize) -> (Vec<f64>, Vec<f64>) {
+/// `apeiron::learn::solve::eig::top_eigh` (`src/learn/solve/eig.rs:840`) is the one implementation
+/// in the family; this function only converts the caller's `f64` matrix into the core's Q32.32
+/// grid and back. It used to carry its own deflated power iteration, and its own doc said it
+/// "mirrors" the core's - that mirror is what this replaced.
+fn top_modes(c: &[f64], n: usize, r: usize, _iters: usize) -> (Vec<f64>, Vec<f64>) {
     let r = r.min(n);
-    let mut evals: Vec<f64> = Vec::with_capacity(r);
-    let mut evecs: Vec<f64> = Vec::with_capacity(n * r);
-    let mut a = c.to_vec();
-
-    for k in 0..r {
-        let mut v = vec![0.0_f64; n];
-        v[k % n] = 1.0;
-        // Orthogonalise the start against the modes already found.
-        for p in 0..k {
-            let dp = (0..n).map(|i| v[i] * evecs[p * n + i]).sum::<f64>();
-            for i in 0..n {
-                v[i] -= dp * evecs[p * n + i];
-            }
-        }
-        let mut lambda = 0.0;
-        for _ in 0..iters {
-            let mut w = vec![0.0_f64; n];
-            for i in 0..n {
-                let mut s = 0.0;
-                for j in 0..n {
-                    s += a[i * n + j] * v[j];
-                }
-                w[i] = s;
-            }
-            for p in 0..k {
-                let dp = (0..n).map(|i| w[i] * evecs[p * n + i]).sum::<f64>();
-                for i in 0..n {
-                    w[i] -= dp * evecs[p * n + i];
-                }
-            }
-            let nrm = w.iter().map(|x| x * x).sum::<f64>().sqrt();
-            if nrm <= 1e-12 {
-                break;
-            }
-            for i in 0..n {
-                v[i] = w[i] / nrm;
-            }
-            lambda = (0..n).map(|i| v[i] * w[i]).sum();
-        }
-        evals.push(lambda.max(0.0));
-        evecs.extend_from_slice(&v);
-        // Deflate: `a <- a - λ v vᵀ` so the next power iteration finds the next mode.
-        for i in 0..n {
-            for j in 0..n {
-                a[i * n + j] -= lambda * v[i] * v[j];
-            }
-        }
+    if n == 0 || r == 0 {
+        return (Vec::new(), Vec::new());
     }
+    // Scale by a power of two so the matrix sits inside the core's Q32.32 input bound. A positive
+    // scale leaves the eigenvectors unchanged and scales the eigenvalues back at the end.
+    let max = c.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let mut shift = 0_u32;
+    let mut scaled = max;
+    while scaled > 1.0e6 {
+        scaled *= 0.5;
+        shift += 1;
+    }
+    let mut a = vec![0_i64; n * n];
+    for (idx, &v) in c.iter().enumerate() {
+        let q = (v * (1_i64 << shift) as f64 * 4_294_967_296.0).round();
+        a[idx] = q as i64;
+    }
+    let Ok(top) = apeiron::learn::solve::eig::top_eigh(&a, n, r) else {
+        return (Vec::new(), Vec::new());
+    };
+    let evals = top
+        .evals
+        .iter()
+        .map(|v| (*v as f64) / 4_294_967_296.0 / (1_i64 << shift) as f64)
+        .collect();
+    let evecs = top
+        .evecs
+        .iter()
+        .map(|v| (*v as f64) / 4_294_967_296.0)
+        .collect();
     (evals, evecs)
 }
 
