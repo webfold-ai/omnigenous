@@ -66,3 +66,60 @@ guide, the round-trip fix and the harness adapter all live past it. The bump is 
 carries the `sangdb` rename and the new examples), so it is a PR with the workspace gates, not a
 sed - and `yokoszn/no-bpe-in-core` should land first or rebase on it, since that branch is the only
 thing here that is not already upstream.
+
+---
+
+# Two remotes, diverged: `sanguinehost/apeiron` vs `webfold-ai/apeiron`
+
+Measured 2026-11-24. There is not one upstream. There are two active remotes with **divergent
+histories**, and we pin one of them.
+
+| | |
+|---|---|
+| merge base | `56b7943` - "lint(tests): as_chunks, assert_eq!/assert_ne!, f64::midpoint, consts before statements" |
+| `sanguinehost/apeiron` `main` | `000baf5c` - "Merge remote-tracking branch 'github-ssh/main'" |
+| `webfold-ai/apeiron` `main` | `09aa02b0` - "Merge pull request #26 … iotadb-purge-apeiron" |
+| commits in sanguine only | **82** |
+| commits in webfold only | **73** |
+| content diff | **858 files, +78,672 / -145,388** |
+| our pin `85b404b` | **in webfold: yes. in sanguine: no.** |
+
+## What each lineage actually carries
+
+**sanguine = the engine.** Its 82 commits are the CPU port's performance line, and they are not in
+webfold at all: `engine/nq: fold every activation column inside one weight-row read`;
+`engine/nq: assemble the eight-column tile once per column group`; `engine/nq: fold eight activation
+columns per pooled weight read`; `nq: fold two activation columns per weight read; default block 8`;
+`engine/kern/nq: the activation pack is a column-band dispatch`; `engine/attn: tile the F32 prefill
+read with llama.cpp's flash_attn_ext_tiled shape`; `engine/attn: fold the i8 prefill read through the
+same 64-position tile`; `engine/step: scale the prefill block with the pool`;
+`engine/chart: probe quant_act's per-element cost`. Plus the README/introduction/CONTRIBUTING rewrite
+and "agents: write the llama.cpp CPU port mechanism".
+
+**webfold = the naming, the documentation and the benches.** Its 73 commits are `sangdb -> iotadb`,
+"the public names", the stack table and pointers, `docs/ATLAS-PATTERN.md`, examples moved to the
+reproduction package, the checkpoint round-trip (169 matrices, worst error 4.206e-6),
+`harness_adapter_model.rs`, and the MLPerf suite work.
+
+**By directory, what differs is 561 `bench/` files, 109 `src/`, 55 `tests/`, 30 `proof/`, 29 `tools/`,
+14 `examples/`, 12 `book/`, 9 `demo/`** - sanguine is the larger tree; webfold carries 145,388 fewer
+lines.
+
+## What this means, stated plainly
+
+1. **The engine we compile against is the lineage without the engine optimisation.** The `nq`
+   column-folding, the tiled prefill attention and the block scaling are all in the *other* remote,
+   past a merge base our pin does not include.
+2. **That is the real explanation for "the core already has it"** - not just staleness against one
+   remote, but two lineages that each hold work the other lacks. Fixing the pin only fixes half of it.
+3. **The decision this forces** (and it is a portfolio decision, not this repo's): which lineage is
+   upstream. If it is sanguine, the naming/atlas/round-trip work needs to be carried across the merge
+   base to it; if it is webfold, the engine work does. Both directions are a merge, not a bump.
+
+## The measure so this is never assumed again
+
+`ci/check-core-pins.sh` in this repo: for every `git = ..., rev = ...` pin it resolves the remote's
+`main` and answers three questions - is the pin `main`, is it an ancestor of `main`, and how far
+behind. It **fails** when a pin is not an ancestor of `main` (the divergent-fork case) and when a pin
+is more than `MAX_BEHIND` commits behind. Reporting the distance even when it passes is the point: "40
+behind" is the number I did not have when I started rebuilding what upstream already had.
