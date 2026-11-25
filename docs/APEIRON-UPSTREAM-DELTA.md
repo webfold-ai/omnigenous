@@ -123,3 +123,61 @@ lines.
 behind. It **fails** when a pin is not an ancestor of `main` (the divergent-fork case) and when a pin
 is more than `MAX_BEHIND` commits behind. Reporting the distance even when it passes is the point: "40
 behind" is the number I did not have when I started rebuilding what upstream already had.
+
+---
+
+# The recorded performance results, and on which weights
+
+Two receipt sets, two lineages, and they measure **different things**.
+
+## webfold (the lineage we pin): the round-trip, and a slow engine
+
+**Accuracy - `bench-results/roundtrip_whole_model_report.json`, Qwen2.5-0.5B-Instruct**
+(real HF safetensors -> GGUF q8_0 -> lift `(G_prior, R_prior = G_prior·W)` -> fold/unlearn -> solve ->
+safetensors):
+
+| | |
+|---|---|
+| tensors | **169 selected, 0 skipped** |
+| parameters | 493,961,216 |
+| worst reconstruction error | **4.205853e-6** (Q32.32 floor 2.33e-10, so ~1.8e4 x the floor) |
+| unlearn bit-exact | **true for every tensor** |
+| wall | 6,753.7 s (1 h 52 m), calib 1024 rows, seed 7, 4 threads |
+| where the time goes (`model.embed_tokens.weight`) | read 730.7 ms, **lift 267,161.5 ms, solve 420,931.3 ms**, fold+unlearn 907.4 ms |
+
+So the round-trip is accurate and the fold/unlearn is cheap; the **lift and the solve are the cost**
+(688 s of the 689 s on the embedding).
+
+**Speed - `bench-results/engine_profile_qwen2.5-0.5b.md`**, Qwen2.5-0.5B-Instruct q8_0, host
+Ryzen 7 5700X (8 cores), pp 200 / tg 64, 3 rounds, read ceiling 36.1 GB/s, llama.cpp `af6528e`:
+
+| metric | apeiron | llama.cpp | ratio |
+|---|---:|---:|---:|
+| pp (tok/s) | 32.14 | 421.62 | **0.07x** |
+| tg (tok/s) | 1.42 | 24.88 | **0.06x** |
+
+**Flagged**: "at least one round timed out" on the quiet gate, so this profile is weak evidence.
+
+## sanguine (the lineage with the engine): beating llama.cpp on its own host
+
+**`bench/cpu/w7-*` and `w6e-vs-llama-r3`**, Q8_0 GGUF, host **i9-14900KF (32 CPUs)**, pp 512 / tg 64,
+5 rounds, **quiet gate passed every round**, read ceiling 77.9 / 82.6 / 83.1 GB/s, llama.cpp
+`0324696b8` / `af6528e`:
+
+| weights (sha256 prefix) | apeiron pp | llama.cpp pp | ratio | tg ratio |
+|---|---:|---:|---:|---:|
+| Qwen2.5-0.5B Q8_0 (`62394c3a…`) | 1627.29 | 1064.36 | **1.56x** | **1.55x** |
+| Qwen 1.5B Q8_0 (`bcbdf6b4…`) | 584.23 | 305.22 | **1.91x** | **1.19x** |
+| Qwen3.5-0.8B Q8_0 (`37ae482d…`) | 1188.65 | 453.90 | **2.45x** | **1.68x** |
+| Qwen3.5-0.8B Q8_0 (`37ae482d…`, w6e r3) | 1227.43 | 560.39 | **2.17x** | **1.76x** |
+
+## The comparison that matters, and its limits
+
+**The hosts differ, so the honest comparison is the ratio to llama.cpp on the same host**: webfold
+sits at **0.07x prefill / 0.06x decode**, sanguine at **1.56-2.45x / 1.19-1.76x**. The `engine/nq`
+column-band work moved the engine from about **14x behind** llama.cpp to **1.5-2.5x ahead** of it.
+
+What cannot be compared directly: different CPUs (8-core Ryzen vs 32-CPU i9), different prompt lengths
+(pp 200 vs pp 512), different llama.cpp revs, and webfold's own profile carries a flagged quiet gate.
+Any claim that one absolute tok/s beats the other across these two receipts would be false - only the
+per-host ratio transfers.
