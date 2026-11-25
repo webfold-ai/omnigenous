@@ -209,3 +209,23 @@ delegation here.
 **Where the work actually is:** `modelfold` PR #27 (four factorisations -> the core) and this repo
 (`webtrainer-core`, `webtrainer-wasm`, and the deleted PyTorch training half). The tokenizer is a
 separate repo with a separate job, and the two tokenizers are not copies of each other.
+
+## 7. Correction: the tokenizer reader moved
+
+I recorded above that modelfold's `src/tokenizer.rs` was "not a duplicate, so it stays where it is".
+That was the wrong call. It is not a *copy* of the count fold - true - but "text to ids" is one home,
+and the home is the `tokenizer` crate. It moved there as `artifact` (1,509 lines, one public type),
+and modelfold now depends on `webfold-ai/tokenizer` at `5131052` and re-exports, with its own public
+API unchanged.
+
+The two types stay two types, and that is the structural distinction worth keeping:
+
+| | `tokenizer::Tokenizer` | `tokenizer::artifact::Tokenizer` |
+|---|---|---|
+| what it is | the count fold: context -> next-token counts | a reader for a **foreign** vocabulary |
+| where the vocabulary comes from | counting a corpus | `tokenizer.json` (byte-level BPE / cl100k `Split` / SentencePiece byte-fallback) or GGUF metadata |
+| cost per token | a fixed number of table probes | merges by rank, per the artifact's own rules |
+| what it is for | our own models | running somebody else's |
+
+Gates: tokenizer crate `cargo test` **14 passed, 0 failed** (+1 doc test); modelfold `cargo build
+--lib` Finished; `cargo test --lib tokenizer` 1 passed.
