@@ -258,3 +258,21 @@ primitive's home at all, so whatever it does, it does with its own arithmetic.
 prove the file is a copy. Each row above was read at least to its module header, and the rows where I
 had read further are marked. The rows I have not read line-by-line are the forward (`forward.rs`,
 `kvpool.rs`) and `quant.rs` - read them before moving, or the move is a guess.
+
+## 9. Done since §8 (with the numbers)
+
+| primitive | removed from | replaced by | evidence it was a copy |
+|---|---|---|---|
+| SIMT kernel layer | `modelfold/src/simt/{superblock,dp4a,gemv}.rs` - **~5,250 lines** | `pub use apeiron::gpu::simt::*` | identical module docs; superblock 2039 vs 2163 lines, dp4a 1687 vs 1687, gemv 1527 vs 1541 |
+| byte-level BPE | `apeiron/src/format/bpe.rs` - **1,266 lines** | the `tokenizer` crate's `artifact` module | **no users in any of our trees**; a tokenizer inside the core is the tokenizer repo's job |
+| foreign-tokenizer reader | `modelfold/src/tokenizer.rs` - **1,509 lines** | `tokenizer::artifact` (dep at `5131052`) | one home for "text to ids", two types because two laws |
+| SPD solve / ridge / inverse / upper factor | `foldtrain::solve_spd`, `dual::ridge_solve`, `harness::inv_ridge`, `quant::cholesky_upper` | `chol_solve`, `inv_factor_upper` | four local factorisations, one of them a Gauss-Jordan |
+
+**Gates**: apeiron `cargo build --lib` Finished; tokenizer `cargo test` 14 passed + 1 doc test; modelfold
+`cargo build --lib` Finished, `cargo test --lib` 1039 passed with 3 failures of which **two fail at base
+too** and the third (`artifact_roundtrip`) **passes in isolation** (a fixed `target/` path shared with
+another test) - so no regressions.
+
+**Corrected again by reading, not by name**: `peregrine/serve/model/q1.rs` is a *packer and row-dot* for
+`Q1_0`, while `apeiron::learn::onebit_bits` is *bit-budget accounting* (`bits_sign`, `total_bits`) - two
+different questions, **not a duplicate**. The §8 row was wrong.
