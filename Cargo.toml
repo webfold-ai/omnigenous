@@ -33,7 +33,6 @@ peregrine-tui = { path = "./shared/tui" }
 peregrine-watcher = { path = "./shared/watcher" }
 peregrine-metrics = { path = "./shared/metrics" }
 peregrine-event-sourcing = { path = "./shared/event-sourcing" }
-peregrine-python-extension-impl = { path = "./python/extension-impl" }
 peregrine = { path = "./serving/peregrine" }
 
 peregrine-solana-client = { path = "./architectures/decentralized/solana-client" }

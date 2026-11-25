@@ -29,13 +29,10 @@ safetensors = { version = "0.3.0", optional = true }
 memmap2 = { workspace = true, optional = true }
 byteorder = { version = "1.4.3", optional = true }
 itertools = { version = "0.14", optional = true }
-pyo3 = { workspace = true, optional = true }
-pyo3-tch = { workspace = true, optional = true }
 
 [dev-dependencies]
 peregrine-data-provider.workspace = true
 peregrine-network.workspace = true
-peregrine-python-extension-impl.workspace = true
 peregrine-tui.workspace = true
 tokio.workspace = true
 
@@ -45,4 +42,3 @@ default = []
 tch-models = ["dep:tch", "dep:torch-sys", "dep:memmap2", "dep:byteorder", "dep:itertools"]
 legacy-hf = ["tch-models", "dep:tokenizers", "dep:safetensors"]
 parallelism = ["tch-models", "tch/nccl", "torch-sys/nccl"]
-python = ["tch-models", "pyo3", "pyo3-tch"]
