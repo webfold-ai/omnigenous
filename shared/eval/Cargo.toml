@@ -5,9 +5,9 @@ edition = "2021"
 
 [features]
 default = []
-legacy-hf = ["dep:tch", "dep:torch-sys", "dep:tokenizers", "peregrine-modeling/tch-models"]
+legacy-hf = ["dep:tch", "dep:torch-sys", "dep:tokenizers"]
 parallelism = ["legacy-hf", "tch/nccl", "torch-sys/nccl"]
-python = ["legacy-hf", "pyo3", "pyo3-tch", "peregrine-modeling/python"]
+python = ["legacy-hf", "pyo3", "pyo3-tch"]
 
 [dependencies]
 peregrine-core.workspace = true
