@@ -13,7 +13,6 @@ peregrine-metrics.workspace = true
 peregrine-modeling.workspace = true
 peregrine-network.workspace = true
 peregrine-tui.workspace = true
-peregrine-python-extension-impl = { workspace = true, optional = true }
 peregrine-watcher.workspace = true
 postcard.workspace = true
 anyhow.workspace = true
@@ -45,4 +44,3 @@ legacy-hf = ["dep:tch", "dep:tokenizers", "dep:hf-hub", "dep:iroh-blobs",
             "peregrine-modeling/tch-models", "peregrine-eval/legacy-hf",
             "peregrine-data-provider/legacy-hf", "peregrine-network/legacy-iroh"]
 parallelism = ["legacy-hf", "peregrine-modeling/parallelism"]
-python = ["legacy-hf", "peregrine-python-extension-impl", "peregrine-modeling/python"]

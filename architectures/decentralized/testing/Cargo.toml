@@ -18,7 +18,6 @@ futures-util.workspace = true
 thiserror.workspace = true
 peregrine-client.workspace = true
 toml.workspace = true
-peregrine-python-extension-impl = { workspace = true, optional = true }
 
 [dev-dependencies]
 test-log.workspace = true
@@ -26,5 +25,4 @@ serial_test.workspace = true
 rstest.workspace = true
 
 [features]
-python = ["peregrine-python-extension-impl"]
 parallelism = ["peregrine-client/parallelism"]

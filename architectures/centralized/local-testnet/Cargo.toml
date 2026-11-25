@@ -10,7 +10,5 @@ rand.workspace = true
 serde = { workspace = true, features = ["derive"] }
 time.workspace = true
 toml = "0.8.19"
-peregrine-python-extension-impl = { workspace = true, optional = true }
 
 [features]
-python = ["peregrine-python-extension-impl"]

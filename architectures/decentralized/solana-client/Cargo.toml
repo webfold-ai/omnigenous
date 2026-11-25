@@ -28,9 +28,7 @@ time.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-peregrine-python-extension-impl = { workspace = true, optional = true }
 tikv-jemallocator.workspace = true
 
 [features]
 parallelism = ["peregrine-client/parallelism"]
-python = ["peregrine-python-extension-impl"]

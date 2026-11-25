@@ -10,7 +10,5 @@ peregrine-network.workspace = true
 anyhow.workspace = true
 postcard.workspace = true
 tch.workspace = true
-peregrine-python-extension-impl = { workspace = true, optional = true }
 
 [features]
-python = ["peregrine-python-extension-impl"]

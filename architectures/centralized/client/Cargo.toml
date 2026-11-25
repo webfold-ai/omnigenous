@@ -25,9 +25,7 @@ hf-hub.workspace = true
 time.workspace = true
 bytemuck.workspace = true
 hex = "0.4.3"
-peregrine-python-extension-impl = { workspace = true, optional = true }
 tikv-jemallocator.workspace = true
 
 [features]
 parallelism = ["peregrine-client/parallelism"]
-python = ["peregrine-python-extension-impl"]

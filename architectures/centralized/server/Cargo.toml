@@ -26,8 +26,6 @@ chrono.workspace = true
 futures.workspace = true
 bytemuck.workspace = true
 toml.workspace = true
-peregrine-python-extension-impl = { workspace = true, optional = true }
 tikv-jemallocator.workspace = true
 
 [features]
-python = ["peregrine-python-extension-impl"]
