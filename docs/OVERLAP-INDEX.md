@@ -229,3 +229,32 @@ The two types stay two types, and that is the structural distinction worth keepi
 
 Gates: tokenizer crate `cargo test` **14 passed, 0 failed** (+1 doc test); modelfold `cargo build
 --lib` Finished; `cargo test --lib tokenizer` 1 passed.
+
+## 8. What I was not mentioning (measured 2026-11-24, third pass)
+
+Evidence is the **ref count to the owner** in each file: 0 means the file does not call the
+primitive's home at all, so whatever it does, it does with its own arithmetic.
+
+| duplicate | where | refs to owner | what it does (the structural role) | where the primitive belongs |
+|---|---|---|---|---|
+| **SIMT / GPU kernels** | `modelfold/src/simt/{dp4a,gemv,superblock}.rs`, `src/simt_nn.rs` | **0 / 0 / 0 / 0** | the integer-dot (DP4A) chart GEMM, the float-carrier GEMM family, the row-tiled SUPERBLOCK kernels, and the transformer forward's glue | `apeiron::gpu::kern` (gemm), `gpu::limb` (DP4A), `gpu::nn` (fwd/attn/train). **The largest duplicate in the portfolio, and I had not named it once.** |
+| **byte-level BPE** | `apeiron/src/format/bpe.rs` | n/a - it is *in* the core | "Byte-level BPE tokenizer for the served Qwen/GPT-2-family checkpoints" | `tokenizer::artifact`. A tokenizer inside the core is a duplicate of the tokenizer repo, whoever wrote it |
+| **the tokenizer stage** | `modelfold/src/cast/quantize.rs` | 0 | "The tokenizer stage - a closed-form replacement" | `tokenizer` |
+| **the forward** | `peregrine/serving/peregrine/src/serve/model/{attn,forward,matvec,kvpool}.rs`, `shared/modeling/src/{rope,sampling,native_model}.rs` | attn 2, forward 0, matvec 21, kvpool 0, rope 0, sampling 0, native_model 0 | the CPU f64 reference forward, RoPE, the projection dispatch, the delta-gather KV pool, the tch-free model path | `apeiron::engine` (the exact forward) + `gpu::nn`. **Serving may keep its entry point; it may not keep its arithmetic.** |
+| **per-matmul Gram** | `peregrine/serving/peregrine/src/serve/model/calib.rs` | 0 | GPTQ/merge CALIBRATION: the per-matmul input Grams | `apeiron::learn::gram::gram_fold_i8` / `learn::solve::syrk::wsyrk` |
+| **safetensors reader** | `peregrine/serving/peregrine/src/serve/model/tensors.rs`, `shared/modeling/src/safetensor_utils.rs` | 1, 0 | the container reader and the f16/bf16 load-time numerics | `apeiron::format` (one container reader) |
+| **Q1_0 sign code** | `peregrine/serving/peregrine/src/serve/model/q1.rs` | 0 | the one-bit sign code, `QK1 = 128`, packer and row dots | `apeiron::learn::onebit_bits` |
+| **GPTQ / nanoquant** | `modelfold/src/quant.rs` | 3 (partial) | the weight packers: ternary/GPTQ, q4/q2 charts, superblock | `apeiron::learn::fold::fit` (the GPTQ-E8 transfer) + `learn::nanoquant` |
+
+**The order to fix them in** (largest duplicated arithmetic first, and each keeps its role):
+
+1. `modelfold/src/simt/*` + `simt_nn.rs` -> `apeiron::gpu::{kern,limb,nn}`;
+2. `apeiron/src/format/bpe.rs` -> `tokenizer::artifact`, and the core depends on the tokenizer crate;
+3. `peregrine`'s forward (`attn`, `forward`, `matvec`, `kvpool`, `rope`, `sampling`, `native_model`) -> `apeiron::engine` + `gpu::nn`;
+4. `calib.rs` -> `gram_fold_i8` / `wsyrk`; `q1.rs` -> `onebit_bits`; `tensors.rs` -> `format`;
+5. `modelfold/src/quant.rs` -> `learn::fold::fit` + `nanoquant`.
+
+**The one honest caveat**: a ref count of 0 proves a file does not *call* the owner; it does not alone
+prove the file is a copy. Each row above was read at least to its module header, and the rows where I
+had read further are marked. The rows I have not read line-by-line are the forward (`forward.rs`,
+`kvpool.rs`) and `quant.rs` - read them before moving, or the move is a guess.
