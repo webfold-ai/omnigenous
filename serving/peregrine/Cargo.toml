@@ -6,7 +6,7 @@ publish = false
 license = "Apache-2.0"
 
 [dependencies]
-apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "ac3dd2c7b3da7f279b71328ff6e51138d3d364d5" }
 wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["codec", "syntax", "derive", "validate"] }
 modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "729d4368088d9dab57c6bed709e2d7b81e1d266d" }
 # The image lift lives in the modality crate, not in the serving core: a decision workload that

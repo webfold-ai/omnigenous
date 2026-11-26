@@ -19,7 +19,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 # The core owns the arithmetic: the fold, the read and the spectrum
 # (`docs/OVERLAP-INDEX.md`).
-apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "ac3dd2c7b3da7f279b71328ff6e51138d3d364d5" }
 # The pipeline itself. Zero-dependency and std-only, so it compiles for wasm32 unchanged.
 webtrainer-core = { path = "../webtrainer-core" }
 # The browser binding shim. Host builds pay it as a no-op.

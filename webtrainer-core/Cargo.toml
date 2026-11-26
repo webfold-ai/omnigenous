@@ -14,4 +14,4 @@ categories = ["algorithms", "data-structures"]
 # is a second implementation of a proven law. The fold is
 # `apeiron::learn::gram::gram_fold_i8`, the read is `apeiron::learn::solve::chol::chol_solve`,
 # and `docs/OVERLAP-INDEX.md` lists the rest of the copies with their owners.
-apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "ac3dd2c7b3da7f279b71328ff6e51138d3d364d5" }
