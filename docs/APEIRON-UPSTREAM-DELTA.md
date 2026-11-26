@@ -278,3 +278,41 @@ That is what the webtrainer sharding was for, and nothing about the round-trip i
 state is `(G, B, rows)`, the merge is exact, and the retraction is exact, so a lift across N shards is
 N times fewer rows per shard and *the same numbers*. The 421 s solve is the price of the tensor, not of
 the shard count.
+
+---
+
+# The sharded lift, measured - and it does not pay (2026-11-26)
+
+I claimed the lift was "where the sharding pays". Measured, it is not. `webtrainer-core/examples/shard_bench.rs`,
+the round-trip's own calibration shape (1024 rows x 896 features, 1.8 M codes), real `std::thread`
+shards, merged with `GramShard::merge`:
+
+| shards | wall | speedup | state identical to 1 shard |
+|---|---:|---:|---|
+| 1 | 0.921 s | - | - |
+| 2 | 0.910 s | **1.01x** | G, B, rows: yes |
+| 4 | 1.223 s | **0.75x** | yes |
+| 8 | 1.856 s | **0.50x** | yes |
+
+**The state is bit-identical at every shard count** - the monoid law holds (`sharded_fold_equals_the_single_fold`
+asserts it for 2, 3, 7, 16 and 97 shards in the unit tests). **But more shards is slower.**
+
+The reason is `wsyrk`'s own contract: *"The output-block rows are split across the engine pool, one chunk
+per `width_global()` participant."* The primitive is **already parallel inside**; row-sharding stacks a
+second parallel split on top of it and pays the contention.
+
+## So where does the round-trip's 267 s per tensor actually go?
+
+Not to a missing shard. `embed_tokens` is `1024 x 896` against **k = 151936** output columns:
+
+```
+1024 x 896 x 151936  =  1.39e11 multiply-adds
+```
+
+At the 1-shard rate measured here (1.8 M codes in 0.92 s) that is the right order for the recorded
+267 s - the cost is **the output width**, not the shard count.
+
+**The two routes that could actually move it**: the device (`gpu::limb` already dispatches `wsyrk`-shaped
+products, and the engine's own GPU path took decode from 1.22 to 51.24 tok/s on the 3060), or fewer
+output columns per accumulate. Row sharding is neither, and this measurement is the reason not to build
+it into the round-trip.
