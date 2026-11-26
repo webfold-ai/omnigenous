@@ -188,9 +188,37 @@ what sanguine's own mechanism note demands ("measure paired. Same host, same mod
 and token counts, both binaries interleaved"). Without it the *size* of the nq improvement is unknown;
 only its sign is suggested.
 
-**Cannot be run today, stated plainly**: the box no longer holds the Qwen GGUF that receipt used (only
-an 8B MoE Q4 remains, and the box is at 35.9 GB free). The pairing needs a ~500 MB GGUF fetched first;
-`examples/engine_profile.rs` exists in both lineages, so it is one download and two builds away.
+## The paired run, done (2026-11-26, box 10.0.63.10, 8 cores)
+
+Both lineages' `examples/engine_profile` - the repo's own harness (interleaved protocol, quiet gate,
+JSON + Markdown receipts) - on the **same host, the same weights, the same prompt, pp 512 / tg 64,
+3 reps**, `--llama` omitted so the comparison is our-old against our-new and nothing else:
+
+| metric (tok/s), median (min-max) | **old engine** (webfold) | **new engine** (sanguine `engine/nq`) | ratio |
+|---|---:|---:|---:|
+| **prefill (pp)** | **18.41** (10.82-22.28) | **62.26** (32.92-64.61) | **3.38x** |
+| **decode (tg)** | **0.74** (0.37-1.21) | **1.22** (0.36-1.24) | **1.65x** |
+
+Weights: `/home/ctown-admin/models/q05b-q8_0.gguf` (Qwen2.5-0.5B-Instruct Q8_0, 644 MB, downloaded
+for this run). Receipts: `/home/ctown-admin/results/paired/{old-engine,new-engine}/*.json|md`.
+
+**So the answer to "which one is true" is now measured, not argued: on one host, the new engine is
+3.4x the prefill and 1.65x the decode of the old one.** The earlier two receipts compared different
+code on different hosts; this one compares different code on one host, which is the comparison that
+was missing.
+
+**Three caveats that belong with those numbers, not after them.**
+
+1. **The two arms were run in two calls, not interleaved** with each other. The harness interleaves our
+   arms against `llama-bench` *within* a run; it does not interleave my run A against my run B. So the
+   ratio carries whatever drift happened between the two.
+2. **This box is slower today than the box was for the recorded receipt**: the old engine measured
+   **18.41** pp here against **32.14** pp in `bench-results/engine_profile_qwen2.5-0.5b.md`, on the
+   same machine and the same weights, with only 3.5-3.8 of 8 cores busy. Absolute numbers move
+   run to run on a shared host; the paired ratio is the part that transfers.
+3. **Decode's low end did not improve** (min 0.37 -> 0.36) while its median did, and the new engine's
+   own attribution still reports **`pool.wait` 94.9%** - the pool is still idle most of the time. So
+   the nq win is real and it is not the end of the headroom.
 
 # The lift should be sharded, and it is the piece that is shaped exactly right for it
 
