@@ -207,6 +207,47 @@ for this run). Receipts: `/home/ctown-admin/results/paired/{old-engine,new-engin
 code on different hosts; this one compares different code on one host, which is the comparison that
 was missing.
 
+## The same protocol on the RTX 3060 (box 10.0.63.10), `--features gpu`
+
+The engine dispatches to the device when the problem is big enough
+(`src/engine/kern/limb.rs:276`: `if crate::gpu::limb::takes(rows, rows, n)`), so the CPU runs above were
+CPU because **the feature was off**, not because there is no GPU path. With `--features gpu` on the same
+box, same weights, same prompt, pp 512 / tg 64, 3 reps:
+
+| arm | prefill pp (tok/s) | decode tg (tok/s) |
+|---|---:|---:|
+| old engine, CPU | 18.41 | 0.74 |
+| new engine (`engine/nq`), CPU | 62.26 | 1.22 |
+| **new engine (`engine/nq`), GPU - RTX 3060 8 GiB, driver 580.178.04** | **125.34** | **51.24** |
+
+- **new-GPU vs new-CPU: 2.01x prefill, 42.0x decode.**
+- **new-GPU vs old-CPU: 6.8x prefill, 69x decode.**
+
+**The device genuinely engaged, and the receipt says so**: the dispatch count falls from **15,552 to
+388**, and `pool.wait` - the overlay that was **96.0%** of the CPU run - falls to **17.5%**. The 3060 is
+reachable because `nvidia_icd.json` is installed (driver 580.178.04); an earlier `ls | head -4` of the
+ICD directory truncated the list and made it look absent, which is the kind of shortcut that turns into
+a wrong claim.
+
+## The post-solve result, which I had not shown
+
+The conversion's *output* was measured for quality in PyTorch on the round-tripped matrices
+(`bench-results/behaviour_roundtrip_qwen2.5-0.5b.txt`, original vs round-tripped, 3 prompts):
+
+| quantity | value |
+|---|---|
+| **mean NLL, fixed reference text** | original **3.99543142** -> round-tripped **3.99710560**; **+1.674e-03 nats/token, 0.041902% of the original** |
+| max / mean '|dlogit|' at the last position | 0.122 / 0.0197 |
+| top-1 | **identical** (16 vs 16, 315 vs 315, 2014 vs 2014) |
+| top-10 overlap | **10/10 on every prompt** |
+| greedy 16 tokens | **identical on every prompt** |
+
+**What is still missing, and it is the one the question actually asks for**: the engine numbers above are
+on a **third-party Q8_0 GGUF**, not on the export *after* our lift and solve. The post-solve model has
+been measured for **quality** (0.042% NLL drift) but not for **throughput** - that needs the round-trip's
+safetensors export served by the engine, which is a full conversion run (1 h 52 m on this box) before the
+profile can even start.
+
 **Three caveats that belong with those numbers, not after them.**
 
 1. **The two arms were run in two calls, not interleaved** with each other. The harness interleaves our
