@@ -830,3 +830,31 @@ mod overlap_control {
         }
     }
 }
+
+#[cfg(test)]
+mod engine_shard_tests {
+    //! The engine's calibration accumulator (`apeiron::learn::fold::stats::capture::Grams`) merges
+    //! exactly, so the webtrainer coordinator can merge peers' engine shards the same way it merges
+    //! `GramShard`s. This pins that the pinned apeiron carries `merge` + the wire form.
+    use apeiron::learn::fold::stats::capture::Grams;
+    use apeiron::learn::grad::model::Config;
+
+    #[test]
+    fn empty_engine_shards_merge_and_round_trip_the_wire() {
+        let cfg = Config {
+            n_layer: 1,
+            n_head: 1,
+            n_head_kv: 1,
+            n_embd: 4,
+            n_ff: 6,
+            vocab: 8,
+            head_dim: 4,
+            eps: 1,
+            rope_theta: 10_000.0,
+        };
+        let mut a = Grams::new(&cfg).unwrap();
+        let b = Grams::new(&cfg).unwrap();
+        a.merge(&b).unwrap();
+        assert_eq!(Grams::from_wire(&a.to_wire()).unwrap(), a);
+    }
+}
