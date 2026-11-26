@@ -355,7 +355,11 @@ impl GramShard {
         }
         let g_all = apeiron::learn::solve::syrk::wsyrk(&design, None, rows, wz)
             .unwrap_or_else(|e| panic!("wsyrk refused: {e:?}"));
-        // entry = code * 2^24, so word = sum code^2 * 2^16; raw code counts are `word >> 16`.
+        // Verified by hand, not by reading: `wsyrk` with entries `code * 2^s` returns
+        // `code_i * code_j * 2^(2s - 32)`. With `s = 24` that is raw counts `<< 16`, so `word >> 16`
+        // is exact. (`webtrainer-core/examples/syrk_scale.rs`: `[3*2^16, 5*2^16]` returns exactly
+        // `[9, 15, 15, 25]` = raw counts; `[3, 5]` returns all zeros, so the scaling is load-bearing -
+        // a bare code of 3 rounds away in Q32.32.)
         let mut g = vec![0i64; d * d];
         let mut b = vec![0i64; d * out_dim];
         for i in 0..d {
