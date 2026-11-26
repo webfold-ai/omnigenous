@@ -378,6 +378,55 @@ impl GramShard {
         }
     }
 
+    /// Fold the calibration rows **in shards** and merge the shards - the same state, one accumulate
+    /// per shard.
+    ///
+    /// The row range is split into `shards` disjoint chunks, each is folded on its own, and the
+    /// chunks are merged with [`Self::merge`]. Because the merge is componentwise `i64` addition it is
+    /// associative, commutative and has [`Self::zeros`] as identity, the answer is **bit-identical**
+    /// to the single-shard fold - the law is asserted by
+    /// `sharded_fold_equals_the_single_fold`, not assumed. That is the point of the state being
+    /// `(G, B, rows)` rather than a matrix that a pass mutates: the rows can be handed to N shards, on N
+    /// threads or N peers, in any order, and the state they produce is the state one pass would have
+    /// produced.
+    ///
+    /// This is the lift's cost knob. On the recorded round-trip, `embed_tokens` spent **267 s** in the
+    /// lift against **0.9 s** in fold/unlearn - the accumulate is the expensive half, and it is the
+    /// half that shards exactly.
+    #[must_use]
+    pub fn from_quantized_codes_sharded(
+        xq: &[i64],
+        yq: &[i64],
+        rows: usize,
+        d: usize,
+        out_dim: usize,
+        nmax: u32,
+        shards: usize,
+    ) -> Self {
+        let shards = shards.max(1).min(rows.max(1));
+        if shards == 1 {
+            return Self::from_quantized_codes(xq, yq, rows, d, out_dim, nmax);
+        }
+        let per = rows.div_ceil(shards);
+        let mut acc = Self::zeros(d, out_dim, nmax);
+        let mut start = 0usize;
+        while start < rows {
+            let end = (start + per).min(rows);
+            let n = end - start;
+            let shard = Self::from_quantized_codes(
+                &xq[start * d..end * d],
+                &yq[start * out_dim..end * out_dim],
+                n,
+                d,
+                out_dim,
+                nmax,
+            );
+            acc.merge(&shard);
+            start = end;
+        }
+        acc
+    }
+
     /// Order-free monoid merge (`Sanguine.TrainingCollapse.gram_stack`): componentwise `i64`
     /// addition of `(G, B, rows)`. Bit-exact regardless of peer arrival order.
     pub fn merge(&mut self, other: &Self) {
@@ -808,6 +857,20 @@ mod overlap_control {
                     "B[{i}][{c}] is not the cross block of apeiron's fold"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn sharded_fold_equals_the_single_fold() {
+        let (rows, d, k, nmax) = (97usize, 5usize, 3usize, 127u32);
+        let xq = codes(rows * d, 127);
+        let yq = codes(rows * k, 127);
+        let whole = GramShard::from_quantized_codes(&xq, &yq, rows, d, k, nmax);
+        for shards in [2usize, 3, 7, 16, 97] {
+            let split = GramShard::from_quantized_codes_sharded(&xq, &yq, rows, d, k, nmax, shards);
+            assert_eq!(split.g, whole.g, "{shards} shards changed G");
+            assert_eq!(split.b, whole.b, "{shards} shards changed B");
+            assert_eq!(split.rows, whole.rows, "{shards} shards changed the row count");
         }
     }
 
