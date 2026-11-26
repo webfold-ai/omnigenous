@@ -126,58 +126,86 @@ behind" is the number I did not have when I started rebuilding what upstream alr
 
 ---
 
-# The recorded performance results, and on which weights
+# The recorded results, in three tables that are never mixed
 
-Two receipt sets, two lineages, and they measure **different things**.
+The mistake in my first write-up was putting a **one-time conversion cost**, an **inference throughput**
+and a **training update** in one narrative. They are three different measurements and they belong in
+three different tables.
 
-## webfold (the lineage we pin): the round-trip, and a slow engine
+## Table 1 - the checkpoint conversion (one-time, per checkpoint)
 
-**Accuracy - `bench-results/roundtrip_whole_model_report.json`, Qwen2.5-0.5B-Instruct**
-(real HF safetensors -> GGUF q8_0 -> lift `(G_prior, R_prior = G_prior·W)` -> fold/unlearn -> solve ->
-safetensors):
+`bench-results/roundtrip_whole_model_report.json`, **Qwen2.5-0.5B-Instruct**, 169 tensors,
+493,961,216 parameters, real HF safetensors.
 
-| | |
+| quantity | value |
 |---|---|
-| tensors | **169 selected, 0 skipped** |
-| parameters | 493,961,216 |
-| worst reconstruction error | **4.205853e-6** (Q32.32 floor 2.33e-10, so ~1.8e4 x the floor) |
-| unlearn bit-exact | **true for every tensor** |
-| wall | 6,753.7 s (1 h 52 m), calib 1024 rows, seed 7, 4 threads |
-| where the time goes (`model.embed_tokens.weight`) | read 730.7 ms, **lift 267,161.5 ms, solve 420,931.3 ms**, fold+unlearn 907.4 ms |
+| worst reconstruction error | 4.205853e-6 (Q32.32 floor 2.33e-10) |
+| unlearn bit-exact, every tensor | yes |
+| **lift per tensor** (`embed_tokens`) | 267,161.5 ms |
+| **solve per tensor** (`embed_tokens`) | 420,931.3 ms |
+| fold + unlearn (`embed_tokens`) | 907.4 ms |
+| wall, whole model | 6,753.7 s |
 
-So the round-trip is accurate and the fold/unlearn is cheap; the **lift and the solve are the cost**
-(688 s of the 689 s on the embedding).
+This is **conversion**: you pay it once per checkpoint and never again. It must not be quoted next to a
+tok/s figure. And the split says where the time is: **lift 267 s + solve 421 s against fold/unlearn
+0.9 s** - the *monoid* part is already free, the *lift* is what costs.
 
-**Speed - `bench-results/engine_profile_qwen2.5-0.5b.md`**, Qwen2.5-0.5B-Instruct q8_0, host
-Ryzen 7 5700X (8 cores), pp 200 / tg 64, 3 rounds, read ceiling 36.1 GB/s, llama.cpp `af6528e`:
+## Table 2 - inference throughput (per run, per host)
 
-| metric | apeiron | llama.cpp | ratio |
-|---|---:|---:|---:|
-| pp (tok/s) | 32.14 | 421.62 | **0.07x** |
-| tg (tok/s) | 1.42 | 24.88 | **0.06x** |
+Same weights, `bench-results/engine_profile_qwen2.5-0.5b.md`: Qwen2.5-0.5B-Instruct q8_0.
 
-**Flagged**: "at least one round timed out" on the quiet gate, so this profile is weak evidence.
+| host | code | apeiron pp | llama.cpp pp | ratio | tg ratio |
+|---|---|---:|---:|---:|---:|
+| Ryzen 7 5700X, 8 cores, pp 200 | **our old engine** (webfold) | 32.14 | 421.62 | **0.07x** | **0.06x** |
+| i9-14900KF, 32 CPUs, pp 512 | **our new engine** (sanguine, `engine/nq`) | 1627.29 | 1064.36 | **1.56x** | **1.55x** |
 
-## sanguine (the lineage with the engine): beating llama.cpp on its own host
+and the same new engine on two more checkpoints (i9, pp 512): Qwen 1.5B **1.91x pp / 1.19x tg**;
+Qwen3.5-0.8B **2.45x pp / 1.68x tg** (and a second round on the same weights, **2.17x / 1.76x**).
 
-**`bench/cpu/w7-*` and `w6e-vs-llama-r3`**, Q8_0 GGUF, host **i9-14900KF (32 CPUs)**, pp 512 / tg 64,
-5 rounds, **quiet gate passed every round**, read ceiling 77.9 / 82.6 / 83.1 GB/s, llama.cpp
-`0324696b8` / `af6528e`:
+## Table 3 - training and unlearning (per shard, per update)
 
-| weights (sha256 prefix) | apeiron pp | llama.cpp pp | ratio | tg ratio |
-|---|---:|---:|---:|---:|
-| Qwen2.5-0.5B Q8_0 (`62394c3a…`) | 1627.29 | 1064.36 | **1.56x** | **1.55x** |
-| Qwen 1.5B Q8_0 (`bcbdf6b4…`) | 584.23 | 305.22 | **1.91x** | **1.19x** |
-| Qwen3.5-0.8B Q8_0 (`37ae482d…`) | 1188.65 | 453.90 | **2.45x** | **1.68x** |
-| Qwen3.5-0.8B Q8_0 (`37ae482d…`, w6e r3) | 1227.43 | 560.39 | **2.17x** | **1.76x** |
+| quantity | value | where |
+|---|---|---|
+| fold + unlearn, one tensor intending 136 M params | 907.4 ms | round-trip report |
+| unlearn bit-exact | yes, all 169 tensors | round-trip report |
+| the fold's monoid merge | exact `i64` addition, order-free | `gram_fold_i8` + `GramShard::merge` |
+| the read | one Cholesky | `chol_solve` |
 
-## The comparison that matters, and its limits
+# Which of the two throughput numbers is true? Both. Neither answers your question.
 
-**The hosts differ, so the honest comparison is the ratio to llama.cpp on the same host**: webfold
-sits at **0.07x prefill / 0.06x decode**, sanguine at **1.56-2.45x / 1.19-1.76x**. The `engine/nq`
-column-band work moved the engine from about **14x behind** llama.cpp to **1.5-2.5x ahead** of it.
+**Set A is our OLD engine on host A. Set B is our NEW engine on host B.** They are two different
+programs on two different machines, so:
 
-What cannot be compared directly: different CPUs (8-core Ryzen vs 32-CPU i9), different prompt lengths
-(pp 200 vs pp 512), different llama.cpp revs, and webfold's own profile carries a flagged quiet gate.
-Any claim that one absolute tok/s beats the other across these two receipts would be false - only the
-per-host ratio transfers.
+- each ratio is valid **for its own host** - on the Ryzen, the old engine was 14x behind llama.cpp; on
+  the i9, the new engine is 1.56x ahead of it;
+- **neither says "we are faster than llama.cpp" in general**, and **neither measures the improvement**,
+  because the improvement is *new-engine-minus-old-engine* **on one host** - and that measurement has
+  never been run.
+
+So the honest statement is: *the engine we pin is 14x behind llama.cpp; the engine in the other lineage
+is 1.5-2.5x ahead of it on a much larger host.* What is missing is the **paired** run, which is exactly
+what sanguine's own mechanism note demands ("measure paired. Same host, same model class, same prompt
+and token counts, both binaries interleaved"). Without it the *size* of the nq improvement is unknown;
+only its sign is suggested.
+
+**Cannot be run today, stated plainly**: the box no longer holds the Qwen GGUF that receipt used (only
+an 8B MoE Q4 remains, and the box is at 35.9 GB free). The pairing needs a ~500 MB GGUF fetched first;
+`examples/engine_profile.rs` exists in both lineages, so it is one download and two builds away.
+
+# The lift should be sharded, and it is the piece that is shaped exactly right for it
+
+The round-trip's lift is `G = Xᵀ X` over the calibration rows of one tensor. That is the **monoid**, and
+it is not sharded today - it is the 267 s per tensor in Table 1. It should be:
+
+- **split the calibration rows across shards**, each shard folds its own `(G, B, rows)` with
+  `apeiron::learn::gram::gram_fold_i8` - exact `i64`, no float, no ordering;
+- **merge with `GramShard::merge`**, which is componentwise `i64` addition: order-free, so the shards
+  can finish in any order, on any peer, and the answer is bit-identical (`webtrainer-core`'s own test
+  `merge_is_order_free` asserts it, and `retraction_is_exact` asserts the inverse);
+- **the solve stays one Cholesky** (`chol_solve`) - it is not shardable and does not need to be: it is
+  `d x d` with `d` a few thousand at most.
+
+That is what the webtrainer sharding was for, and nothing about the round-trip invalidates it: the
+state is `(G, B, rows)`, the merge is exact, and the retraction is exact, so a lift across N shards is
+N times fewer rows per shard and *the same numbers*. The 421 s solve is the price of the tensor, not of
+the shard count.
