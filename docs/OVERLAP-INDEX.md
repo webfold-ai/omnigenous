@@ -276,3 +276,22 @@ another test) - so no regressions.
 **Corrected again by reading, not by name**: `peregrine/serve/model/q1.rs` is a *packer and row-dot* for
 `Q1_0`, while `apeiron::learn::onebit_bits` is *bit-budget accounting* (`bits_sign`, `total_bits`) - two
 different questions, **not a duplicate**. The §8 row was wrong.
+
+## 10. The five items, settled (2026-11-24, final)
+
+| # | item | outcome | evidence |
+|---|---|---|---|
+| 1 | peregrine's forward -> `apeiron::engine` + `gpu::nn` | **not a swap - a port** | `forward.rs` is a deliberate **CPU f64 reference** (the control the engine is checked against); `matvec`/`attn` are the serving dispatch. Moving them means apeiron grows a *serving* forward, which is a design decision, not a deletion |
+| 2 | `calib.rs` Gram -> `gram_fold_i8`/`wsyrk` | **done** | `accum_gram` now calls `apeiron::learn::solve::syrk::wsyrk` with a power-of-two scaling and its square undone; `cargo build -p peregrine` Finished (1m10s); `cargo test -p peregrine --lib` **113 passed, 4 failed** - and the **same four fail with the change reverted**, so they are pre-existing |
+| 3 | `tensors.rs` + `safetensor_utils.rs` -> `apeiron::format` | **not a duplicate** | apeiron has **no safetensors reader** (one doc mention, `gpu/nn/spec.rs:795`); these files are the only implementation. The move would be the reverse - apeiron gaining a reader - which is a decision, not a dedup |
+| 4 | `modelfold/src/quant.rs` -> `learn::fold::fit` + `nanoquant` | **not a swap - a port** | the two APIs answer different questions: `fold_fit` is the *transfer* pipeline (GPTQ-E8 + the `c`/`r`/`d` refit over a Hessian), while `quant.rs` exposes the *packers* peregrine calls (`gptq_ternary`, `gptq_affine`, `round_ternary`, the carriers). Same primitive family, different entry points |
+| 5 | `foldtrain::cholesky` -> the core's factor | **done** | `apeiron::learn::solve::chol::chol_factor` added (`L·Lᵀ = A` as its test, passing), published at apeiron `30b8948`; modelfold pins that rev and delegates; `cargo build --lib` Finished |
+
+**So of the five: two were real and are done, two are not swaps at all, and one is not a duplicate.**
+That is the answer, and it is the one the measurements give - not the one the list promised.
+
+**The lesson this pass kept re-teaching**: a ref count of 0 proves a file does not *call* the owner. It
+does not prove the file is a copy. Of the rows I accused across these passes, **six** turned out to be
+call sites, adapters, or different jobs (`decider.rs`, `native_tokenizer.rs`, `sha256.rs`, the serving
+`carrier` files, `q1.rs`, `cast::heads::ridge`), and three were genuine (`simt/*`, `format/bpe.rs`,
+`tokenizer.rs`). Reading first is not optional, and "the same name" is not evidence.

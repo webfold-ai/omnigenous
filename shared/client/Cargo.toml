@@ -41,6 +41,6 @@ iroh-blobs = { workspace = true, optional = true }
 [features]
 default = []
 legacy-hf = ["dep:tch", "dep:tokenizers", "dep:hf-hub", "dep:iroh-blobs",
-            "peregrine-modeling/tch-models", "peregrine-eval/legacy-hf",
+            "peregrine-eval/legacy-hf",
             "peregrine-data-provider/legacy-hf", "peregrine-network/legacy-iroh"]
-parallelism = ["legacy-hf", "peregrine-modeling/parallelism"]
+parallelism = ["legacy-hf"]

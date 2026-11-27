@@ -334,31 +334,42 @@ impl GramShard {
         out_dim: usize,
         nmax: u32,
     ) -> Self {
-        // The fold is apeiron's, and only apeiron's. One Gram over the concatenated `[X | Y]`
-        // design, so the cross-moment `B = XᵀY` falls out of the same fold instead of being a
-        // second loop here (`apeiron::learn::gram::gram_fold_i8`, `src/learn/gram.rs:123`).
-        assert!(
-            nmax <= 127,
-            "the apeiron grid is i8: nmax must be <= 127, got {nmax}"
-        );
+        // The accumulate is the core's `wsyrk` - the Gram **as an operation**, which is what
+        // survives in BOTH core lineages. `gram_fold_i8` is webfold-only: the new engine
+        // (`sanguinehost/apeiron`) deleted `learn/gram.rs` and has zero `gram_fold` references, so a
+        // shard built on it cannot run on the new engine. `syrk::wsyrk` is in both.
         let wz = d + out_dim;
-        let mut design = vec![0_i8; rows * wz];
+        // `wsyrk`'s input bound is enforced on the REAL value and refuses well below 2^36 raw, so the
+        // codes are scaled by 2^24 (`code / 256`, i.e. <= 0.5 for the i8 grid) - a wide margin. The
+        // Gram is quadratic in the scale, so it is undone by its square.
+        const CODE_SCALE_SHIFT: i64 = 24;
+        let f = 1i64 << CODE_SCALE_SHIFT;
+        let mut design = vec![0i64; rows * wz];
         for r in 0..rows {
             for i in 0..d {
-                design[r * wz + i] = xq[r * d + i] as i8;
+                design[r * wz + i] = xq[r * d + i] * f;
             }
             for c in 0..out_dim {
-                design[r * wz + d + c] = yq[r * out_dim + c] as i8;
+                design[r * wz + d + c] = yq[r * out_dim + c] * f;
             }
         }
-        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0_i64; wz * wz], &design, rows, wz)
-            .expect("gram_fold_i8: the shapes are constructed here");
-        let mut g = vec![0_i64; d * d];
-        let mut b = vec![0_i64; d * out_dim];
+        let g_all = apeiron::learn::solve::syrk::wsyrk(&design, None, rows, wz)
+            .unwrap_or_else(|e| panic!("wsyrk refused: {e:?}"));
+        // Verified by hand, not by reading: `wsyrk` with entries `code * 2^s` returns
+        // `code_i * code_j * 2^(2s - 32)`. With `s = 24` that is raw counts `<< 16`, so `word >> 16`
+        // is exact. (`webtrainer-core/examples/syrk_scale.rs`: `[3*2^16, 5*2^16]` returns exactly
+        // `[9, 15, 15, 25]` = raw counts; `[3, 5]` returns all zeros, so the scaling is load-bearing -
+        // a bare code of 3 rounds away in Q32.32.)
+        let mut g = vec![0i64; d * d];
+        let mut b = vec![0i64; d * out_dim];
         for i in 0..d {
-            g[i * d..i * d + d].copy_from_slice(&g_all[i * wz..i * wz + d]);
+            for j in 0..d {
+                g[i * d + j] =
+                    (i128::from(g_all[i * wz + j]) >> 16).try_into().unwrap_or(0);
+            }
             for c in 0..out_dim {
-                b[i * out_dim + c] = g_all[i * wz + d + c];
+                b[i * out_dim + c] =
+                    (i128::from(g_all[i * wz + d + c]) >> 16).try_into().unwrap_or(0);
             }
         }
         Self {
@@ -369,6 +380,55 @@ impl GramShard {
             g,
             b,
         }
+    }
+
+    /// Fold the calibration rows **in shards** and merge the shards - the same state, one accumulate
+    /// per shard.
+    ///
+    /// The row range is split into `shards` disjoint chunks, each is folded on its own, and the
+    /// chunks are merged with [`Self::merge`]. Because the merge is componentwise `i64` addition it is
+    /// associative, commutative and has [`Self::zeros`] as identity, the answer is **bit-identical**
+    /// to the single-shard fold - the law is asserted by
+    /// `sharded_fold_equals_the_single_fold`, not assumed. That is the point of the state being
+    /// `(G, B, rows)` rather than a matrix that a pass mutates: the rows can be handed to N shards, on N
+    /// threads or N peers, in any order, and the state they produce is the state one pass would have
+    /// produced.
+    ///
+    /// This is the lift's cost knob. On the recorded round-trip, `embed_tokens` spent **267 s** in the
+    /// lift against **0.9 s** in fold/unlearn - the accumulate is the expensive half, and it is the
+    /// half that shards exactly.
+    #[must_use]
+    pub fn from_quantized_codes_sharded(
+        xq: &[i64],
+        yq: &[i64],
+        rows: usize,
+        d: usize,
+        out_dim: usize,
+        nmax: u32,
+        shards: usize,
+    ) -> Self {
+        let shards = shards.max(1).min(rows.max(1));
+        if shards == 1 {
+            return Self::from_quantized_codes(xq, yq, rows, d, out_dim, nmax);
+        }
+        let per = rows.div_ceil(shards);
+        let mut acc = Self::zeros(d, out_dim, nmax);
+        let mut start = 0usize;
+        while start < rows {
+            let end = (start + per).min(rows);
+            let n = end - start;
+            let shard = Self::from_quantized_codes(
+                &xq[start * d..end * d],
+                &yq[start * out_dim..end * out_dim],
+                n,
+                d,
+                out_dim,
+                nmax,
+            );
+            acc.merge(&shard);
+            start = end;
+        }
+        acc
     }
 
     /// Order-free monoid merge (`Sanguine.TrainingCollapse.gram_stack`): componentwise `i64`
@@ -768,40 +828,53 @@ mod overlap_control {
     }
 
     #[test]
-    fn the_fold_is_gram_fold_i8() {
+    fn the_fold_is_the_direct_gram() {
         let (rows, d, k, nmax) = (64usize, 5usize, 3usize, 127u32);
         let xq = codes(rows * d, 127);
         let yq = codes(rows * k, 127);
         let shard = GramShard::from_quantized_codes(&xq, &yq, rows, d, k, nmax);
 
-        // the same codes, folded by apeiron directly
+        // the same codes, folded by the definition
         let wz = d + k;
-        let mut design = vec![0i8; rows * wz];
+        let mut direct = vec![0i64; wz * wz];
         for r in 0..rows {
-            for i in 0..d {
-                design[r * wz + i] = xq[r * d + i] as i8;
-            }
-            for c in 0..k {
-                design[r * wz + d + c] = yq[r * k + c] as i8;
+            for i in 0..wz {
+                let xi = if i < d { xq[r * d + i] } else { yq[r * k + i - d] };
+                for j in 0..wz {
+                    let xj = if j < d { xq[r * d + j] } else { yq[r * k + j - d] };
+                    direct[i * wz + j] += xi * xj;
+                }
             }
         }
-        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &design, rows, wz)
-            .expect("shapes");
         for i in 0..d {
             for j in 0..d {
                 assert_eq!(
                     shard.g[i * d + j],
-                    g_all[i * wz + j],
+                    direct[i * wz + j],
                     "G[{i}][{j}] is not apeiron's fold"
                 );
             }
             for c in 0..k {
                 assert_eq!(
                     shard.b[i * k + c],
-                    g_all[i * wz + d + c],
+                    direct[i * wz + d + c],
                     "B[{i}][{c}] is not the cross block of apeiron's fold"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn sharded_fold_equals_the_single_fold() {
+        let (rows, d, k, nmax) = (97usize, 5usize, 3usize, 127u32);
+        let xq = codes(rows * d, 127);
+        let yq = codes(rows * k, 127);
+        let whole = GramShard::from_quantized_codes(&xq, &yq, rows, d, k, nmax);
+        for shards in [2usize, 3, 7, 16, 97] {
+            let split = GramShard::from_quantized_codes_sharded(&xq, &yq, rows, d, k, nmax, shards);
+            assert_eq!(split.g, whole.g, "{shards} shards changed G");
+            assert_eq!(split.b, whole.b, "{shards} shards changed B");
+            assert_eq!(split.rows, whole.rows, "{shards} shards changed the row count");
         }
     }
 

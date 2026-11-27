@@ -1,0 +1,14 @@
+name: core-pins
+on:
+  pull_request:
+  push:
+    branches: [main, "yokoszn/**"]
+  schedule:
+    - cron: "0 6 * * 1"   # weekly: a pin goes stale on its own
+jobs:
+  core-pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d # v4
+      - name: every core pin is checked against its remote's main
+        run: ./ci/check-core-pins.sh
