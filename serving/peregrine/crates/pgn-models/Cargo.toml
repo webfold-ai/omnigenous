@@ -14,7 +14,7 @@ missing_docs = "allow"
 # token_countlm / evolve / safetensors / stats modules.
 modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "d6621e5bed36ec1d619d7ea59f10458ef836fa68" }
 # The decision engine (`auto`) moved from modelfold to verdict.
-verdict = { git = "https://github.com/webfold-ai/verdict", rev = "b81736b8c46592e76b613b5106f9ffa89ee316d6" }
+verdict = { git = "https://github.com/webfold-ai/verdict", rev = "a4be91c4f82853dcbb92812887c0cdae8ab2c73a" }
 guardfold = { git = "https://github.com/webfold-ai/guardfold", rev = "1c40b98fd1cceae7b94696feb56eda70c29ee365" }
 # Same pins modelfold carries, so the graph holds one copy of each.
 apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
