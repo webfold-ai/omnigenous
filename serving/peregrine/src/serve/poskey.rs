@@ -25,7 +25,7 @@
 //! paragraph. It is the one dial left in this path and it is named here so it can be attacked rather
 //! than forgotten.
 
-use modelfold::ColumnField;
+use pgn_models::ColumnField;
 
 /// Projected key dimension. Johnson–Lindenstrauss: distances survive a random projection into
 /// `O(log n / ε²)` dimensions, and 64 is comfortable for the column counts a conversation builds.

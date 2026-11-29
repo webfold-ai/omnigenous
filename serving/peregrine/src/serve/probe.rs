@@ -940,7 +940,7 @@ impl Engine {
         let mut lane = self
             .spectral
             .as_ref()
-            .map(|se| modelfold::SpectralLane::new(se.clone(), 8, 8, 8));
+            .map(|se| pgn_models::SpectralLane::new(se.clone(), 8, 8, 8));
         if let Some(l) = lane.as_mut() {
             let (u, w) = (
                 sess.toks.iter().map(|&t| t as u32).collect::<Vec<u32>>(),

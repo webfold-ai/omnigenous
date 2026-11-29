@@ -347,7 +347,7 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
         // `SERVEFOLD_RIDGE=<ledger.rfld>` attaches the closed-form weight-side finetune. Solving is
         // one `hidden×hidden` inversion at load, then the read is O(hidden·vocab) per token.
         let adapter = std::env::var("SERVEFOLD_RIDGE").ok().map(|p| {
-            let mut r = modelfold::RidgeFold::load(&p)
+            let mut r = pgn_models::RidgeFold::load(&p)
                 .unwrap_or_else(|e| panic!("SERVEFOLD_RIDGE {p}: {e}"));
             // the READ-side dials — λ (how much the frozen base is trusted over the domain) and β
             // (the delta's gain) are properties of the read, not the fold, so one ledger serves any
@@ -388,7 +388,7 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                 .map(|t| t as u32)
                 .collect();
             let t0 = std::time::Instant::now();
-            let mut se = modelfold::SpectralEmbed::from_cooccurrence_normalized(
+            let mut se = pgn_models::SpectralEmbed::from_cooccurrence_normalized(
                 &toks,
                 model.cfg.vocab,
                 8,
@@ -478,9 +478,9 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
     /// the closed-form weight-side finetune's ONE pass. No gradients, no epochs; the ledger is a
     /// `(B,U)` monoid, so shards merge (`gram_stack`) and any stage subtracts exactly
     /// (`stage_removal_exact`). Runs on the BASE model (the adapter, if any, is not fed back).
-    pub fn fold_ridge(&self, toks: &[usize], lam: f32, beta: f32) -> modelfold::RidgeFold {
+    pub fn fold_ridge(&self, toks: &[usize], lam: f32, beta: f32) -> pgn_models::RidgeFold {
         let c = &self.model.cfg;
-        let mut rf = modelfold::RidgeFold::new(c.hidden, c.vocab, lam, beta);
+        let mut rf = pgn_models::RidgeFold::new(c.hidden, c.vocab, lam, beta);
         let mut st = self.new_state();
         for (pos, w) in toks.windows(2).enumerate() {
             let h = cpu_hidden(&self.model, &mut st, pos, w[0], 0);

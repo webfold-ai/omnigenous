@@ -118,7 +118,7 @@ pub(crate) fn new_store(order_h: usize) -> ColdStore {
 ///
 /// One flag, one lane, both halves: with it set the prefill re-fold marks nothing ([`self_mask`] is
 /// still computed, so `GATHER_STATS[5]`/`[6]` read the same on both sides) and
-/// [`modelfold::ColdStore::skip_self_votes`] stays off, which is the pre-lane behaviour exactly —
+/// [`pgn_models::ColdStore::skip_self_votes`] stays off, which is the pre-lane behaviour exactly —
 /// `ROADMAP.md` DoD 3's standing requirement that a lane reproduce its baseline bit-for-bit when off.
 /// Distinct from `SERVEFOLD_SELFGATHER`, which is `589cdc9`'s SPAN lane: the two reads were measured
 /// separately and each owns its own control.
@@ -166,7 +166,7 @@ impl Session {
     }
 
     /// A span of the walker's own history with the generator's own output SUBTRACTED — the
-    /// history-indexed twin of [`modelfold::ColdStore::clip_self`], for the lane and track gathers.
+    /// history-indexed twin of [`pgn_models::ColdStore::clip_self`], for the lane and track gathers.
     ///
     /// `history` and the KEY store's stream are written by the same call in the same order
     /// ([`Engine::walk_prefill`]), so a history index IS a key-store position and the marks apply
@@ -242,7 +242,7 @@ impl Session {
 
     /// **The yank**: the span around the most recent place the current suffix occurred — `back` tokens
     /// before it and `ahead` after — to splice into the active window ("scroll up and re-read"). `None`
-    /// if the suffix was never seen. O(1) amortized ([`modelfold::ColdStore::find`]).
+    /// if the suffix was never seen. O(1) amortized ([`pgn_models::ColdStore::find`]).
     pub fn recall_span(&self, order: usize, back: usize, ahead: usize) -> Option<Vec<usize>> {
         let sub = self.sub.as_ref()?;
         let k = order.min(self.toks.len());
@@ -259,7 +259,7 @@ impl Session {
         )
     }
     /// **The address, as a position** — the most recent substrate position whose `recall_order`
-    /// context is exactly `key`'s tail ([`modelfold::ColdStore::find`]). `None` if never said.
+    /// context is exactly `key`'s tail ([`pgn_models::ColdStore::find`]). `None` if never said.
     ///
     /// [`Self::recall_span`] hard-codes the key to the session's own suffix and [`Self::rarest_key`]
     /// chooses it by rarity; a LOOK LOOP has to address a key it was handed (the referent it just
@@ -280,7 +280,7 @@ impl Session {
     /// for a query `q` — and `Σ_r length = zs.length`, one slot per token. An arbitrary `[lo, hi)`
     /// SPAN READ has no `q`, so neither conjunct is about it. What holds this call up is the
     /// stream's own append-only indexing, clamped to `sub.len()` here.
-    /// * **Proved (riding):** the KEYED half — that [`Self::find_key`]/[`modelfold::ColdStore::find`]
+    /// * **Proved (riding):** the KEYED half — that [`Self::find_key`]/[`pgn_models::ColdStore::find`]
     ///   return exactly the positions whose stored context matches, no eviction and no spurious hit.
     /// * **Interpreted (bridge):** that the theorem's `ctx : ℕ → K` position index is this
     ///   `ColdStore` over surface tokens (`STATE.md` failure mode 6 names exactly this theorem —
@@ -326,7 +326,7 @@ impl Session {
         };
         // the addresses index `history`, which is being cleared, so they go with it
         self.sem = (p.recall && sem_look()).then(|| {
-            modelfold::runtime::semantic::SemStore::new(self.sem.as_ref().map_or(0, |s| s.dim))
+            pgn_models::runtime::semantic::SemStore::new(self.sem.as_ref().map_or(0, |s| s.dim))
         });
         self.sem_sys = 0;
         // the encoder's KV indexes the history being cleared, so it goes with it
@@ -637,7 +637,7 @@ mod tests {
             "[WALK-3]: the user's line stays read text"
         );
 
-        let mut s = modelfold::ColdStore::new(1 << 12, 3);
+        let mut s = pgn_models::ColdStore::new(1 << 12, 3);
         s.skip_self = true;
         s.skip_self_votes = true;
         // decode-time copy of the reply, then the prefill re-fold of the whole window under the mask.
@@ -671,7 +671,7 @@ mod tests {
             "the yank lands on the user's line, not the reply"
         );
         // the same store with the prefill copy MISMARKED — the defect, asserted so the gate can fail.
-        let mut bad = modelfold::ColdStore::new(1 << 12, 3);
+        let mut bad = pgn_models::ColdStore::new(1 << 12, 3);
         bad.skip_self = true;
         bad.skip_self_votes = true;
         bad.fold_marked(&reply.iter().map(|&t| t as u32).collect::<Vec<_>>(), true);

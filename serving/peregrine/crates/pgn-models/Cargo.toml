@@ -1,0 +1,31 @@
+[package]
+name = "pgn-models"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Model architectures, runtime, training and data paths moved out of webfold-ai/modelfold (which keeps the raw kernels)."
+
+[lints.rust]
+missing_docs = "allow"
+
+[dependencies]
+# modelfold supplies the kernels these modules compose; the pin carries the lifted
+# token_countlm / evolve / safetensors / stats modules.
+modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "d6621e5bed36ec1d619d7ea59f10458ef836fa68" }
+# The decision engine (`auto`) moved from modelfold to verdict.
+verdict = { git = "https://github.com/webfold-ai/verdict", rev = "b81736b8c46592e76b613b5106f9ffa89ee316d6" }
+guardfold = { git = "https://github.com/webfold-ai/guardfold", rev = "1c40b98fd1cceae7b94696feb56eda70c29ee365" }
+# Same pins modelfold carries, so the graph holds one copy of each.
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["syntax", "derive"] }
+rayon = "1.12"
+libc = "0.2"
+serde_json = "1"
+
+[features]
+default = ["codec"]
+# forwards to modelfold's features of the same name
+codec = ["modelfold/codec"]
+gpu = ["modelfold/gpu"]
+

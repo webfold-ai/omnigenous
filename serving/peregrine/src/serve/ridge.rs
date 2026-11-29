@@ -8,19 +8,19 @@
 /// makes it exactly unlearnable (what a gradient LoRA cannot do).
 pub struct RidgeAdapter {
     /// The `(B,U)` ledger — the sufficient statistics, still mergeable and unfoldable.
-    pub rf: modelfold::RidgeFold,
+    pub rf: pgn_models::RidgeFold,
     u_inv: Vec<f32>,
 }
 
 impl RidgeAdapter {
     /// Solve the ledger's drag once (`ridgeHead_unique`) and keep `U⁻¹` for the per-token read.
-    pub fn new(rf: modelfold::RidgeFold) -> RidgeAdapter {
+    pub fn new(rf: pgn_models::RidgeFold) -> RidgeAdapter {
         let u_inv = rf.solve();
         RidgeAdapter { rf, u_inv }
     }
     /// Load a saved ledger and solve it.
     pub fn load(path: &str) -> std::io::Result<RidgeAdapter> {
-        Ok(RidgeAdapter::new(modelfold::RidgeFold::load(path)?))
+        Ok(RidgeAdapter::new(pgn_models::RidgeFold::load(path)?))
     }
     /// Add `β·Bᵀ(U⁻¹x)` to `logits` in place.
     pub(crate) fn apply(&self, hidden: &[f64], logits: &mut [f32]) {
@@ -50,7 +50,7 @@ pub(crate) fn surprisal_bits(logits: &[f32], next: usize) -> f32 {
 ///
 /// The third of the kinesin step's three folds (track / weights / carry). As the walker reads new
 /// text it folds each `(hidden, next token)` into the ridge ledger and rolls the inverse forward by
-/// Sherman–Morrison ([`modelfold::RidgeStream`]), so the adapter it reads at step `n+1` includes
+/// Sherman–Morrison ([`pgn_models::RidgeStream`]), so the adapter it reads at step `n+1` includes
 /// everything it read up to step `n`. No gradients, one pass, and the `(B,U)` ledger stays the
 /// artifact so `stage_removal_exact` still makes it exactly unlearnable.
 ///
@@ -60,17 +60,17 @@ pub(crate) fn surprisal_bits(logits: &[f32], next: usize) -> f32 {
 /// fold into it.
 pub struct SessionRidge {
     /// The `(B,U)` ledger — the sufficient statistics, mergeable and exactly unfoldable.
-    pub rf: modelfold::RidgeFold,
+    pub rf: pgn_models::RidgeFold,
     /// The processive `U⁻¹`, rolled forward one rank-1 update per observation.
-    pub rs: modelfold::RidgeStream,
+    pub rs: pgn_models::RidgeStream,
 }
 
 impl SessionRidge {
     /// A fresh per-session learner over `hidden × vocab`.
     pub fn new(hidden: usize, vocab: usize, lam: f32, beta: f32) -> SessionRidge {
         SessionRidge {
-            rf: modelfold::RidgeFold::new(hidden, vocab, lam, beta),
-            rs: modelfold::RidgeStream::new(hidden, lam),
+            rf: pgn_models::RidgeFold::new(hidden, vocab, lam, beta),
+            rs: pgn_models::RidgeStream::new(hidden, lam),
         }
     }
 

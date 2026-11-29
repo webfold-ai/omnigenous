@@ -390,7 +390,7 @@ Drop the flag, or serve those on a separate process."
             // The address rides with the substrate: it addresses positions the substrate holds, so
             // it cannot outlive it. `walk_columns`/`walk_lane` are separate arms and unaffected.
             sem: (p.recall && sem_look())
-                .then(|| modelfold::runtime::semantic::SemStore::new(c.hidden)),
+                .then(|| pgn_models::runtime::semantic::SemStore::new(c.hidden)),
             sem_sys: 0,
             sem_st: None,
             sem_carry: None,
@@ -406,14 +406,14 @@ Drop the flag, or serve those on a separate process."
                 .spectral
                 .as_ref()
                 .filter(|_| p.walk_lane)
-                .map(|se| modelfold::SpectralLane::new(se.clone(), 8, 8, 8)),
+                .map(|se| pgn_models::SpectralLane::new(se.clone(), 8, 8, 8)),
             // The vote lane shares the key space and the table geometry exactly — only the payload
             // differs — so `agree` means the same thing in both and the two arms are comparable.
             vlane: self
                 .spectral
                 .as_ref()
                 .filter(|_| p.vote_lane)
-                .map(|se| modelfold::SpectralLane::new(se.clone(), 8, 8, 8)),
+                .map(|se| pgn_models::SpectralLane::new(se.clone(), 8, 8, 8)),
             said: Vec::new(),
             ridge: p
                 .ttl

@@ -44,7 +44,10 @@ pub mod server;
 /// (a model primitive every token stream passes through, not a serving concern), so `modelfold`'s own
 /// examples can tokenize without a dependency cycle back through this crate. Path unchanged for
 /// callers: `bedrock::serve::tokenizer::…` / `bedrock::serve::Tokenizer` still resolve.
-pub use modelfold::tokenizer;
+pub mod tokenizer {
+    //! `modelfold::Tokenizer`, re-exported (modelfold no longer has a `tokenizer` module).
+    pub use modelfold::Tokenizer;
+}
 
 pub use countlm_serve::{serve_countlm, Backend, CountLmModel};
 pub use merge::{fold_merge, MergeReport, Stage};
@@ -53,7 +56,7 @@ pub use poskey::{PosKey, Track};
 pub use server::serve;
 pub use tokenizer::Tokenizer;
 
-use modelfold::ColdStore;
+use pgn_models::ColdStore;
 
 // ── THE SPLIT (2026-08-05) ───────────────────────────────────────────────────────────────────
 // This file was 5,703 lines holding the `Engine`, the `Session`, the walker, every retrieval read
@@ -163,7 +166,7 @@ pub struct Engine {
     /// CORPUS, not from a conversation — spectral modes over a few thousand tokens are noise; the
     /// corpus measured this on 8 MB of enwik8 (king/queen cos +0.96 → 27/48 agree, war/peace +0.16 →
     /// 4/48, matching Charikar's `1 − θ/π`).
-    pub spectral: Option<std::sync::Arc<modelfold::SpectralEmbed>>,
+    pub spectral: Option<std::sync::Arc<pgn_models::SpectralEmbed>>,
     /// The fold's closed-form WEIGHT-side finetune, if one is attached — `RidgeFold`'s `ΔW` read as
     /// a per-token logit delta. `None` = the base model, unchanged.
     pub adapter: Option<RidgeAdapter>,
@@ -260,7 +263,7 @@ pub struct GenParams {
     /// job `Option` does. Every keep value in `1..` is now requestable, and `None` reproduces the
     /// old behaviour bit-for-bit for callers that never set it (D3's standing null-control rule).
     pub cold_keep: Option<usize>,
-    /// `true` = attach the walker's **lossless SUBSTRATE** (`modelfold::ColdStore`) to the session: every
+    /// `true` = attach the walker's **lossless SUBSTRATE** (`pgn_models::ColdStore`) to the session: every
     /// token the session sees is folded into an unbounded content-addressed store (~10 B/tok, off-VRAM,
     /// COMPLETE recall on the KEYED read — `FinderRecall.cold_store_is_lossless_at_one_slot_per_token`,
     /// **Proved (riding)** for that read and for the one-slot-per-token cost; that its `ctx : ℕ → K`
@@ -601,7 +604,7 @@ pub struct Session {
     /// and the walker confabulated while the lossless store held the answer.
     ///
     /// `None` under the null control (`SERVEFOLD_LOOK=off`) or without `GenParams::recall`.
-    pub sem: Option<modelfold::runtime::semantic::SemStore>,
+    pub sem: Option<pgn_models::runtime::semantic::SemStore>,
     /// One past the end of the FIRST chat turn — the system card — in [`Self::history`]. Positions
     /// below it never bind: see [`Engine::sem_absorb`].
     sem_sys: usize,
@@ -618,13 +621,13 @@ pub struct Session {
     /// payload = the window's stream position, recall by the multi-table vote
     /// (`LSHRecall.clean_recall`, `CosineRecall.cosine_near_twin_recall`). This is `κ ≠ id` done the
     /// way the corpus proves and the metal measured, rather than the way I guessed.
-    pub lane: Option<modelfold::SpectralLane>,
+    pub lane: Option<pgn_models::SpectralLane>,
     /// **The vote lane** (`GenParams::vote_lane`) — the same `SpectralLane` machinery as [`Self::lane`]
     /// and the same key space, folded with a DIFFERENT PAYLOAD: the observed next TOKEN rather than the
     /// window's stream position. That one difference is what turns a span producer into a distribution
     /// producer, i.e. a boost rather than a projection. Kept as a second lane so `gather_lane`'s span
     /// path survives unchanged as a control arm.
-    pub vlane: Option<modelfold::SpectralLane>,
+    pub vlane: Option<pgn_models::SpectralLane>,
     /// **The sampler's RNG, CARRIED ACROSS TURNS.**
     ///
     /// `session_generate_stream` used to open with `let mut rng = p.seed | 1`, re-seeding to the same

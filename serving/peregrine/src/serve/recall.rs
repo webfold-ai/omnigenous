@@ -487,7 +487,7 @@ impl Engine {
 /// bought that. Owner's call, 2026-07-31: keep it on and fix the root cause instead.
 ///
 /// **The root cause was AUTHORSHIP, and it is fixed** ([`self_mask`],
-/// [`modelfold::ColdStore::skip_self_votes`], null control `SERVEFOLD_SELFVOTE=allow`). The prefill
+/// [`pgn_models::ColdStore::skip_self_votes`], null control `SERVEFOLD_SELFVOTE=allow`). The prefill
 /// re-folded the reassembled window into `sub` with a constant `mine = false`, so the model's own
 /// replies sat in the store marked as READ text 2–3× over, and `retrieve` — which never learned the
 /// bit `589cdc9` gave `find`/`occurrences` — voted every copy back. Filtering `retrieve` alone would

@@ -7,7 +7,7 @@ use super::stats::JUNCTION;
 use super::*;
 use std::sync::atomic::Ordering;
 
-/// Unnormalised `exp(l − max l)` — [`modelfold::runtime::semantic::SemStore::surprising`] normalises, so the
+/// Unnormalised `exp(l − max l)` — [`pgn_models::runtime::semantic::SemStore::surprising`] normalises, so the
 /// partition function is never formed twice.
 fn softmax64(l: &[f32]) -> Vec<f64> {
     let mx = l.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
@@ -327,7 +327,7 @@ impl Engine {
     /// next and the token it addresses bears a referent.
     ///
     /// The write gate is DERIVED, not tuned: `MirasCountLM.surprise_eq_info` says surprise `∇ℓ` IS
-    /// `−log₂ p`, and [`modelfold::runtime::semantic::SemStore::surprising`] binds iff the realised surprise
+    /// `−log₂ p`, and [`pgn_models::runtime::semantic::SemStore::surprising`] binds iff the realised surprise
     /// exceeds the same distribution's own entropy `H(p)` — two quantities one distribution
     /// produces, so there is no constant to tune. Measured here: **33.2 % of positions**.
     ///
@@ -460,7 +460,7 @@ impl Engine {
                         };
                         let p = softmax64(gl);
                         let bind =
-                            modelfold::runtime::semantic::SemStore::surprising(&p, delta[pos])
+                            pgn_models::runtime::semantic::SemStore::surprising(&p, delta[pos])
                                 && referent_bearing(delta[pos]);
                         hs.push((base + pos, gh.to_vec(), bind));
                     }
@@ -497,7 +497,7 @@ impl Engine {
                 for (r, h) in rows.iter().enumerate() {
                     let pos = i + r + usize::from(carry.is_none());
                     let p = softmax64(&logits[r * head..(r + 1) * head]);
-                    let bind = modelfold::runtime::semantic::SemStore::surprising(&p, delta[pos])
+                    let bind = pgn_models::runtime::semantic::SemStore::surprising(&p, delta[pos])
                         && referent_bearing(delta[pos]);
                     hs.push((base + pos, h.to_vec(), bind));
                 }
@@ -542,7 +542,7 @@ impl Engine {
         // has a nonzero kernel, `nNorm_is_the_two_flaw_product` says the score is `u·v` across the two
         // frames, and `one_reading_zero_kills_the_norm` says one frame at zero scores nothing however
         // strong the other is. Every other arm here — including the web's `adj` — pairs inside frame A.
-        sem.route = modelfold::runtime::semantic::Route::from_env();
+        sem.route = pgn_models::runtime::semantic::Route::from_env();
         // FRAME B — this delta's CONTEXT node. An additive fold of the delta's own hidden states, so
         // it is O(1) per token on a pass already being made (`hebb_comm`: additive, order-free), one
         // vector per turn rather than per position, and a different OBJECT from any single position's
@@ -551,7 +551,7 @@ impl Engine {
         // Built ONLY under `cross`: the arm is refuted on this path (0/9 against dot's 3/9, both
         // reproduced on one pinned binary) and an unconditional fold per delta is dead weight under the
         // default. `u32::MAX` is "no context", which makes `Cross` pointwise-identical to `Dot`.
-        let ctx_id = if sem.route != modelfold::runtime::semantic::Route::Cross {
+        let ctx_id = if sem.route != pgn_models::runtime::semantic::Route::Cross {
             u32::MAX
         } else {
             let d = sem.dim;
