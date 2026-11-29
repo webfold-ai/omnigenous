@@ -7866,7 +7866,7 @@ dependencies = [
  "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=d6621e5bed36ec1d619d7ea59f10458ef836fa68)",
  "rayon",
  "serde_json",
- "verdict 0.1.0 (git+https://github.com/webfold-ai/verdict?rev=b81736b8c46592e76b613b5106f9ffa89ee316d6)",
+ "verdict 0.1.0 (git+https://github.com/webfold-ai/verdict?rev=a4be91c4f82853dcbb92812887c0cdae8ab2c73a)",
  "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
 ]
 
@@ -14012,12 +14012,12 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "verdict"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/verdict?rev=b81736b8c46592e76b613b5106f9ffa89ee316d6#b81736b8c46592e76b613b5106f9ffa89ee316d6"
+source = "git+https://github.com/webfold-ai/verdict?rev=a4be91c4f82853dcbb92812887c0cdae8ab2c73a#a4be91c4f82853dcbb92812887c0cdae8ab2c73a"
 dependencies = [
  "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
  "guardfold",
  "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=d6621e5bed36ec1d619d7ea59f10458ef836fa68)",
- "verdict-derive 0.1.0 (git+https://github.com/webfold-ai/verdict?rev=b81736b8c46592e76b613b5106f9ffa89ee316d6)",
+ "verdict-derive 0.1.0 (git+https://github.com/webfold-ai/verdict?rev=a4be91c4f82853dcbb92812887c0cdae8ab2c73a)",
  "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
 ]
 
@@ -14033,7 +14033,7 @@ dependencies = [
 [[package]]
 name = "verdict-derive"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/verdict?rev=b81736b8c46592e76b613b5106f9ffa89ee316d6#b81736b8c46592e76b613b5106f9ffa89ee316d6"
+source = "git+https://github.com/webfold-ai/verdict?rev=a4be91c4f82853dcbb92812887c0cdae8ab2c73a#a4be91c4f82853dcbb92812887c0cdae8ab2c73a"
 dependencies = [
  "proc-macro2",
  "quote",
