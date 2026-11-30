@@ -1,6 +1,8 @@
-//! Save and reload the two-visit SmolLM2-135M-Instruct spinor adapter.
+//! Native spinor adapter checkpoints. The [`arloop`] module handles the ordered
+//! exterior-algebra adapter for ARLoop-1.2B. The functions here retain the
+//! two-visit SmolLM2-135M-Instruct checkpoint format.
 //!
-//! Call `verify_base` once when opening the frozen model. At the end of a fit,
+//! For SmolLM2, call `verify_base` once when opening the frozen model. At the end of a fit,
 //! call `save(path, &mixer::NAMES, mixer.tensors())`. In a fresh process,
 //! `load(path, &mixer::NAMES)` returns the parameters for
 //! `Mixer::new(576, 32, params, matrix_muon)`. Optimizer state belongs to the
@@ -15,6 +17,8 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use tempfile::NamedTempFile;
+
+pub mod arloop;
 
 const SPEC: &str = include_str!("spinor_checkpoint/smollm2-instruct.json");
 type Field = (&'static str, &'static [usize]);
@@ -89,11 +93,22 @@ pub fn verify_base(directory: &Path) -> io::Result<()> {
 /// Publish one complete inference checkpoint without overwriting an earlier fit.
 pub fn save(path: &Path, names: &[&str], params: &[Vec<f32>]) -> io::Result<()> {
     let fields = fields_for(names)?;
+    let slices: Vec<_> = params.iter().map(Vec::as_slice).collect();
+    let metadata = HashMap::from([("spec".to_owned(), SPEC.trim().to_owned())]);
+    save_fields(path, &fields, &slices, metadata)
+}
+
+fn save_fields(
+    path: &Path,
+    fields: &[Field],
+    params: &[&[f32]],
+    metadata: HashMap<String, String>,
+) -> io::Result<()> {
     if params.len() != fields.len() {
         return Err(invalid("wrong spinor tensor count"));
     }
     let mut buffers = Vec::with_capacity(fields.len());
-    for (&(key, shape), values) in fields.iter().zip(params) {
+    for (&(key, shape), &values) in fields.iter().zip(params) {
         if values.len() != shape.iter().product::<usize>() {
             return Err(invalid(format!("wrong size for {key}")));
         }
@@ -108,11 +123,10 @@ pub fn save(path: &Path, names: &[&str], params: &[Vec<f32>]) -> io::Result<()> 
         );
     }
     let mut views = Vec::with_capacity(fields.len());
-    for ((key, shape), bytes) in fields.into_iter().zip(&buffers) {
+    for (&(key, shape), bytes) in fields.iter().zip(&buffers) {
         let view = TensorView::new(Dtype::F32, shape.to_vec(), bytes).map_err(invalid)?;
         views.push((key, view));
     }
-    let metadata = HashMap::from([("spec".to_owned(), SPEC.trim().to_owned())]);
     let bytes = serialize(views, &Some(metadata)).map_err(invalid)?;
     let parent = path
         .parent()
@@ -131,17 +145,36 @@ pub fn save(path: &Path, names: &[&str], params: &[Vec<f32>]) -> io::Result<()> 
 /// Accepts the metadata and tensor ranks written by the original Python driver.
 pub fn load(path: &Path, names: &[&str]) -> io::Result<Vec<Vec<f32>>> {
     let fields = fields_for(names)?;
+    let (_, params) = load_fields(path, &fields, |metadata| {
+        let stored = metadata
+            .get("spec")
+            .ok_or_else(|| invalid("spinor checkpoint has no model specification"))?;
+        if serde_json::from_str::<Value>(stored).map_err(invalid)? != spec()? {
+            return Err(invalid(
+                "spinor checkpoint specifies a different base or architecture",
+            ));
+        }
+        Ok(())
+    })?;
+    Ok(params)
+}
+
+fn load_fields<T>(
+    path: &Path,
+    fields: &[Field],
+    parse_metadata: impl FnOnce(&HashMap<String, String>) -> io::Result<T>,
+) -> io::Result<(T, Vec<Vec<f32>>)> {
     let mut file = File::open(path)?;
     let file_len = file.metadata()?.len();
     let mut prefix = [0_u8; 8];
     file.read_exact(&mut prefix)?;
     let header_len = u64::from_le_bytes(prefix);
-    let payload_len: usize = FIELDS
+    let payload_len: usize = fields
         .iter()
         .map(|(_, dims)| dims.iter().product::<usize>() * 4)
         .sum();
     // The 100 MB limit comes from safetensors. Check the expected payload before
-    // reading so accidentally selecting the 269 MB base does not allocate it.
+    // reading so selecting a base weight shard never allocates the entire file.
     if header_len > 100_000_000 || header_len.checked_add(8 + payload_len as u64) != Some(file_len)
     {
         return Err(invalid("unexpected spinor header or payload size"));
@@ -152,23 +185,18 @@ pub fn load(path: &Path, names: &[&str]) -> io::Result<Vec<Vec<f32>>> {
         return Err(invalid("checkpoint size changed during read"));
     }
     let (header_len, header) = SafeTensors::read_metadata(&bytes).map_err(invalid)?;
-    let stored = header
+    let metadata = header
         .metadata()
         .as_ref()
-        .and_then(|metadata| metadata.get("spec"))
-        .ok_or_else(|| invalid("spinor checkpoint has no model specification"))?;
-    if serde_json::from_str::<Value>(stored).map_err(invalid)? != spec()? {
-        return Err(invalid(
-            "spinor checkpoint specifies a different base or architecture",
-        ));
-    }
+        .ok_or_else(|| invalid("spinor checkpoint has no metadata"))?;
+    let parsed = parse_metadata(metadata)?;
     let tensors = header.tensors();
     if tensors.len() != fields.len() {
         return Err(invalid("wrong number of tensors in spinor checkpoint"));
     }
     let payload = &bytes[8 + header_len..];
     let mut params = Vec::with_capacity(fields.len());
-    for (key, shape) in fields {
+    for &(key, shape) in fields {
         let info = tensors
             .get(key)
             .ok_or_else(|| invalid(format!("missing {key}")))?;
@@ -186,7 +214,7 @@ pub fn load(path: &Path, names: &[&str]) -> io::Result<Vec<Vec<f32>>> {
         }
         params.push(values);
     }
-    Ok(params)
+    Ok((parsed, params))
 }
 
 #[cfg(test)]
