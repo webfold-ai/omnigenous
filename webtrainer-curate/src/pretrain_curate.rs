@@ -28,7 +28,7 @@
 use apeiron::map::hashtrinity::{FoldExt, Table};
 
 use guardfold::guard::{jaccard_distance, Sketch};
-use apeiron::learn::count::Reader;
+use modelfold::countlm::Reader;
 use modelfold::spectral::Coupling;
 
 /// Bucket document indices by their sketch's single minimum word-hash — a one-band, cheap
@@ -176,7 +176,7 @@ pub fn diverse_sample(docs: &[String], r: usize, iters: usize, keep_n: usize) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apeiron::learn::count::CountLM;
+    use modelfold::CountLM;
 
     fn two_topic_corpus() -> Vec<String> {
         vec![

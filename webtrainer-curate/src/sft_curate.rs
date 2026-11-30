@@ -21,7 +21,7 @@
 
 use guardfold::guard::{Guard, Sketch};
 use autofold::dual::ConsensusVerdict;
-use apeiron::learn::count::Reader;
+use modelfold::countlm::Reader;
 
 /// Filter candidate instructions against an existing seed set: keep only those the calibrated
 /// guard does NOT admit (i.e. novel relative to what's already witnessed) — the Self-Instruct
@@ -98,7 +98,7 @@ pub fn self_improvement_action(verdict: ConsensusVerdict) -> SelfImprovementActi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apeiron::learn::count::CountLM;
+    use modelfold::CountLM;
 
     #[test]
     fn bootstrap_filter_drops_near_duplicates_of_the_seed_set() {
