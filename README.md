@@ -1,5 +1,7 @@
 # webtrainer
 
+![webtrainer: distributed transformer training in Rust (research preview)](assets/social-card.png)
+
 A Rust codebase for training transformer models across many machines, forked from Psyche Foundation's nousnet, with added cost and energy accounting, exact-integer training primitives and a Rust inference node.
 
 ## Status
