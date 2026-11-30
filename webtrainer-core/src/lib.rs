@@ -44,6 +44,9 @@
 /// this is the one honest concretization choice this port makes.
 pub type GH = (i64, i64);
 
+#[cfg(feature = "spinor-checkpoint")]
+pub mod spinor_checkpoint;
+
 /// The count monoid on [`GH`] — componentwise integer addition, the histogram merge.
 /// `Song.Boost.add`.
 #[must_use]
