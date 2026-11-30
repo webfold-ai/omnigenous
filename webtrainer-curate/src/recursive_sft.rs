@@ -20,7 +20,7 @@
 //! basis — recursive in name only.
 
 use super::sft_curate::{bootstrap_filter, keep_most_informative};
-use apeiron::learn::count::CountLM;
+use modelfold::CountLM; // modelfold still owns the CountLM its Evolver takes; moves to apeiron::learn::count::CountLM when modelfold re-exports it
 use modelfold::train::evolve::{Evolver, ModelCost};
 
 /// What happened in one curate → fold → measure round.
