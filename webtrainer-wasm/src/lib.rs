@@ -23,6 +23,10 @@
 //! here only because the wasm crate must not pull a git dependency into the browser build; it is
 //! marked for upstreaming into `webtrainer-core`.
 
+mod adam;
+#[cfg(feature = "recurrent-depth")]
+pub mod depth;
+
 use wasm_bindgen::prelude::*;
 
 use webtrainer_core::{GramShard, cb_assign, lloyd_fit, q_code};
@@ -1177,9 +1181,7 @@ impl FoldLm {
         let rows = self.rows.max(1) as usize;
 
         let mut w = vec![0.0_f64; d * v];
-        let mut m = vec![0.0_f64; d * v];
-        let mut vel = vec![0.0_f64; d * v];
-        let (b1, b2, eps) = (0.9_f64, 0.999_f64, 1e-8_f64);
+        let mut optimizer = adam::Adam::new(w.len());
         let batch = batch.max(1);
 
         for step in 0..steps {
@@ -1208,15 +1210,7 @@ impl FoldLm {
                     g[i * v + c] = (2.0 / batch as f64) * s + 2.0 * self.cfg.lambda * w[i * v + c];
                 }
             }
-            let bc1 = 1.0 - b1.powi(step as i32 + 1);
-            let bc2 = 1.0 - b2.powi(step as i32 + 1);
-            for k in 0..d * v {
-                m[k] = b1 * m[k] + (1.0 - b1) * g[k];
-                vel[k] = b2 * vel[k] + (1.0 - b2) * g[k] * g[k];
-                let mh = m[k] / bc1;
-                let vh = vel[k] / bc2;
-                w[k] -= lr * mh / (vh.sqrt() + eps);
-            }
+            optimizer.update(&mut w, &g, lr);
         }
         let ms = now_ms() - t;
 

@@ -1,0 +1,44 @@
+{
+  "splits": {
+    "train": {
+      "docs": 4414,
+      "bytes": 16028057,
+      "sha256": "58cd26e7153513c6f0ac159d4ce04eeb68762c7607dca4808db129aff596f22d",
+      "doc_manifest_sha256": "bf706870113c1811476a20758057f43d8416a05de0b6b3b9cfa0862bd76ccc52"
+    },
+    "val": {
+      "docs": 138,
+      "bytes": 500463,
+      "sha256": "bb12e62e2ac995a29cbd7b8788a47d6b0b02043cc89f50c75cf2f25b6de4c1cc",
+      "doc_manifest_sha256": "fcbdfbaac77336b69e90c08838888c2e6439fccf1ec121b697953fa158a86475"
+    },
+    "test": {
+      "docs": 140,
+      "bytes": 500297,
+      "sha256": "b4df64cbedd0590902609db7040a02e463a58325ef1c3b4cffa60dde62bd49e0",
+      "doc_manifest_sha256": "5ed316040ac5f93a5ecdf194aed343da1c64f199a238a9862d98115b5b3e1fb4"
+    }
+  },
+  "source_sha256": "8ef8d75b0e045dec4aa5123a671b4564466b0707086a7ed1ba8721626dfffbc9",
+  "old_aggregate_sha256": {
+    "train": "d0c4064717770fa13501742f155cbfa25a0907840ffd6cf5f758e9d20409c1de",
+    "val": "8137598f4ef1ceeaf88ea15607fbe13019174237780a71d8a87847f85b8fdf19",
+    "test": "0530214674f3b323e56931cec40a58c2c7c0361ad0b17c3487232545018f898b"
+  },
+  "earlier_study_prefix_bytes_verified": {
+    "train": 10000180,
+    "val": 2000107,
+    "test": 2000764
+  },
+  "older_unique_normalized_texts": 347917,
+  "new_cross_split_normalized_doc_overlap": 0,
+  "historical_full_split_normalized_doc_overlap": 0,
+  "historical_full_split_url_overlap": 0,
+  "eval_eight_word_overlaps_with_new_train_and_prior_study": 0,
+  "test_eight_word_overlaps_with_new_val": 0,
+  "heldout_rejected_shingles": {
+    "val": 49,
+    "test": 50
+  },
+  "candidate_source": "historically omitted whole documents; this conditions the sample on shared phrases with the upstream full-shard pool"
+}
