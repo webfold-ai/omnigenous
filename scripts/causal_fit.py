@@ -61,4 +61,3 @@ def fit_steps(model, dataloader, args, on_step=None):
                 f"lr: {scheduler.get_last_lr()[0]:.1e}, "
                 f"loss: {avg_loss:.4f}"
             )
-
