@@ -10,6 +10,10 @@
 //!
 //! Plus a same-design AdamW arm (the "standard" iterative read) and an exact-retraction check.
 
+#[cfg(feature = "recurrent-depth")]
+#[path = "bench/depth.rs"]
+mod depth;
+
 use std::time::Instant;
 
 use webtrainer_wasm::{Config, FoldLm, Lift, train_model};
@@ -41,6 +45,14 @@ fn main() {
         eprintln!("usage: bench <corpus> [max_rows] [ctx] [modes] [shards]");
         std::process::exit(2);
     });
+    #[cfg(feature = "recurrent-depth")]
+    if path == "depth" {
+        depth::run(args.collect()).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1)
+        });
+        return;
+    }
     let max_rows: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(400_000);
     let ctx: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(4);
     let modes: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(12);

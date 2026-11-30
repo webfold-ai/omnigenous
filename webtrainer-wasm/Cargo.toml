@@ -30,3 +30,11 @@ js-sys = "0.3"
 [dev-dependencies]
 wasm-bindgen = "0.2"
 js-sys = "0.3"
+
+[features]
+recurrent-depth = ["dep:seed-format"]
+
+[dependencies.seed-format]
+git = "https://github.com/webfold-ai/seed-format"
+rev = "bac79ef9a65a1e9e77af88cb9d0138bb8dc8a683"
+optional = true

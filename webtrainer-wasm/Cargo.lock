@@ -3,6 +3,22 @@
 version = 4
 
 [[package]]
+name = "apeiron"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "apeiron"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/apeiron?rev=af6c7ef9e76844feff5aed1911eeb4df6fe25eaa#af6c7ef9e76844feff5aed1911eeb4df6fe25eaa"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -50,6 +66,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "libc"
+version = "0.2.191"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -78,6 +100,14 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "seed-format"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/seed-format?rev=bac79ef9a65a1e9e77af88cb9d0138bb8dc8a683#bac79ef9a65a1e9e77af88cb9d0138bb8dc8a683"
+dependencies = [
+ "wirefold",
+]
 
 [[package]]
 name = "slab"
@@ -149,20 +179,25 @@ dependencies = [
 [[package]]
 name = "webtrainer-core"
 version = "0.1.0"
+dependencies = [
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=af6c7ef9e76844feff5aed1911eeb4df6fe25eaa)",
+]
 
 [[package]]
 name = "webtrainer-wasm"
 version = "0.1.0"
 dependencies = [
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=af6c7ef9e76844feff5aed1911eeb4df6fe25eaa)",
  "js-sys",
+ "seed-format",
  "wasm-bindgen",
  "webtrainer-core",
 ]
 
-[[patch.unused]]
-name = "guardfold"
+[[package]]
+name = "wirefold"
 version = "0.1.0"
-
-[[patch.unused]]
-name = "modelfold"
-version = "0.1.0"
+source = "git+https://github.com/webfold-ai/wirefold?rev=19f59c44bfe81fa80b6a976813dd0bf54c280bbb#19f59c44bfe81fa80b6a976813dd0bf54c280bbb"
+dependencies = [
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
+]
