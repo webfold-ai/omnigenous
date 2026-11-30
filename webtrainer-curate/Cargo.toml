@@ -1,0 +1,12 @@
+[package]
+name = "webtrainer-curate"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Training-side witness curation and the recursive curate/fold/measure loop for the Auto engine."
+
+[dependencies]
+autofold = { git = "https://github.com/webfold-ai/autofold", rev = "f651f9daef3b1e74c8a470f77548969835757fc5" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "b101b156b0924af19a8fd40dfcd5ab1ab7343ca6" }
+guardfold = { git = "https://github.com/webfold-ai/guardfold", rev = "1c40b98fd1cceae7b94696feb56eda70c29ee365" }
+modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "88a8c7f21f8f8d0e7034f0fdbb229ba597044900" }
