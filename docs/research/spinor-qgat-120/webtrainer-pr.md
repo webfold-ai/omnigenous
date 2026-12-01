@@ -7,8 +7,8 @@ Independent Cargo package `experiments/spinor-qgat` consumes immutable [`apeiron
 Tested fit source is [`bb64620c35b6bc6724eda38d1ac601ba8cbc860d`](https://github.com/webfold-ai/webtrainer/commit/bb64620c35b6bc6724eda38d1ac601ba8cbc860d); subsequent changes attach evidence, commands and a separate retrospective metadata exporter, not another fit/model change.
 
 ## Evidence
-- **7 native model/training/replay tests**; central differences over all 560 toy QGAT parameters (max abs `1.4378e-10`) and all 38 toy GATv2 parameters (`9.1459e-11`). Literal raw+projected equation, logits/segment weights/value aggregation, real angle updates and synthetic learning `0.71738063 → 0.08568327`.
-- Two parser tests plus pinned native PubMed ingestion. Apeiron's five tests cover independent dense-matrix complex phase/state/Z, entanglement, all 30 angle and 64 complex-input derivatives; executing-source mutation red101 / exact restoration green0.
+- **7 native tests (5 model/replay + 2 parser/split)**; central differences over all 560 toy QGAT parameters (max abs `1.4378e-10`) and all 38 toy GATv2 parameters (`9.1459e-11`). Literal raw+projected equation, logits/segment weights/value aggregation, real angle updates and synthetic learning `0.71738063 → 0.08568327`.
+- In addition, pinned native PubMed ingestion passed; both parser/split tests passed again at the schema-correction gate. Apeiron's five tests cover independent dense-matrix complex phase/state/Z, entanglement, all 30 angle and 64 complex-input derivatives; executing-source mutation red101 / exact restoration green0.
 - Companion **17 checked Lean statements**, standard-axiom audit, exact real/complex signs/order/norm, joint Z/readout and CNOT laws. **Not** f64 extraction/AD/optimizer/compiler/GPU correctness.
 - Native retrospective exporter: **3 tests**, six verified report/sidecar packages; no registry write or model evaluation in export.
 

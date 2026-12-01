@@ -100,7 +100,7 @@ including rebuild: 33.11 s, exit 0, +10 MiB disk. Both fit stages used one CPU, 
 
 ## Native and Lean evidence
 
-- `receipts/webtrainer-gate-01.log`: **7 native tests**, max absolute central-difference error
+- `receipts/webtrainer-gate-01.log`: **7 native tests (5 model/replay + 2 parser/split)**, max absolute central-difference error
   `1.4378e-10` over **all 560** toy QGAT parameters; `9.1459e-11` over **all 38** toy GATv2
   parameters. Literal raw+projected concatenation/logits/segment weights/value aggregation,
   angle/projection updates, synthetic loss **0.71738063 → 0.08568327**, exact interrupted
@@ -136,6 +136,7 @@ From the repository root, on an approved host:
 
 ```sh
 ROOT=$PWD
+sha256sum -c docs/research/spinor-qgat-120/receipts/pubmed/CHECKPOINT-SHA256SUMS
 cd experiments/spinor-qgat
 cargo test --locked -j1 -p spinor-qgat-experiment --lib --test native -- --nocapture
 cargo build --locked -j1 -p spinor-qgat-experiment --release --bin spinor-qgat-experiment

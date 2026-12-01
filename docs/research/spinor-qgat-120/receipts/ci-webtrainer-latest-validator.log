@@ -1,0 +1,2000 @@
+﻿2026-12-01T04:16:44.7678172Z Current runner version: '2.338.2'
+2026-12-01T04:16:44.7697507Z ##[group]Runner Image Provisioner
+2026-12-01T04:16:44.7698214Z Hosted Compute Agent
+2026-12-01T04:16:44.7698625Z Version: 20261111.635
+2026-12-01T04:16:44.7699105Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T04:16:44.7699925Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T04:16:44.7700446Z Worker ID: {21ebe966-111e-439f-b298-ad057ca78474}
+2026-12-01T04:16:44.7700966Z Region: us-west-2
+2026-12-01T04:16:44.7701362Z Cloud: AWS
+2026-12-01T04:16:44.7701733Z ##[endgroup]
+2026-12-01T04:16:44.7702753Z ##[group]Operating System
+2026-12-01T04:16:44.7703210Z Ubuntu
+2026-12-01T04:16:44.7703586Z 26.04.1
+2026-12-01T04:16:44.7703956Z LTS
+2026-12-01T04:16:44.7704316Z ##[endgroup]
+2026-12-01T04:16:44.7704741Z ##[group]Runner Image
+2026-12-01T04:16:44.7705187Z Image: ubuntu-26.04
+2026-12-01T04:16:44.7705692Z Version: 20261122.9.1
+2026-12-01T04:16:44.7706646Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-01T04:16:44.7707742Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-01T04:16:44.7708436Z ##[endgroup]
+2026-12-01T04:16:44.7709278Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T04:16:44.7711279Z Actions: write
+2026-12-01T04:16:44.7711723Z Contents: read
+2026-12-01T04:16:44.7712136Z Metadata: read
+2026-12-01T04:16:44.7712524Z ##[endgroup]
+2026-12-01T04:16:44.7714051Z Secret source: Actions
+2026-12-01T04:16:44.7714707Z Cache mode: write
+2026-12-01T04:16:44.7715215Z Prepare workflow directory
+2026-12-01T04:16:44.7949992Z Prepare all required actions
+2026-12-01T04:16:44.8002466Z Getting action download info
+2026-12-01T04:16:45.2871589Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-01T04:16:46.5180513Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-01T04:16:46.6983064Z Download action repository 'jlumbroso/free-disk-space@main' (SHA:cf1e78c50ca91e757bab3edc229027eebfc07871)
+2026-12-01T04:16:46.9411396Z Download action repository 'nixbuild/nix-quick-install-action@v31' (SHA:889f3180bb5f064ee9e3201428d04ae9e41d54ad)
+2026-12-01T04:16:47.3170014Z Uses: webfold-ai/webtrainer/.github/workflows/solana-build-anchor-programs.yml@refs/pull/27/merge (6b67910c0feac56452917f7791da6c6947a99bf1)
+2026-12-01T04:16:47.3173229Z Complete job name: build-validator / build-validator-image
+2026-12-01T04:16:47.3807298Z ##[group]Run actions/checkout@v4
+2026-12-01T04:16:47.3807862Z with:
+2026-12-01T04:16:47.3808114Z   fetch-depth: 1
+2026-12-01T04:16:47.3808449Z   repository: webfold-ai/webtrainer
+2026-12-01T04:16:47.3811026Z   token: ***
+2026-12-01T04:16:47.3811313Z   ssh-strict: true
+2026-12-01T04:16:47.3811606Z   ssh-user: git
+2026-12-01T04:16:47.3811940Z   persist-credentials: true
+2026-12-01T04:16:47.3812274Z   clean: true
+2026-12-01T04:16:47.3812560Z   sparse-checkout-cone-mode: true
+2026-12-01T04:16:47.3812866Z   fetch-tags: false
+2026-12-01T04:16:47.3813168Z   show-progress: true
+2026-12-01T04:16:47.3813437Z   lfs: false
+2026-12-01T04:16:47.3813723Z   submodules: false
+2026-12-01T04:16:47.3813990Z   set-safe-directory: true
+2026-12-01T04:16:47.3814278Z   allow-unsafe-pr-checkout: false
+2026-12-01T04:16:47.3814780Z ##[endgroup]
+2026-12-01T04:16:50.6398888Z Syncing repository: webfold-ai/webtrainer
+2026-12-01T04:16:50.6400430Z ##[group]Getting Git version info
+2026-12-01T04:16:50.6400992Z Working directory is '/home/runner/work/webtrainer/webtrainer'
+2026-12-01T04:16:50.6401601Z [command]/usr/bin/git version
+2026-12-01T04:16:50.6414266Z git version 2.56.1
+2026-12-01T04:16:50.6427285Z ##[endgroup]
+2026-12-01T04:16:50.6438689Z Temporarily overriding HOME='/home/runner/work/_temp/4b1eb32a-a783-41c4-bfd4-1440227d279e' before making global git config changes
+2026-12-01T04:16:50.6440078Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T04:16:50.6442742Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/webtrainer/webtrainer
+2026-12-01T04:16:50.6921744Z Deleting the contents of '/home/runner/work/webtrainer/webtrainer'
+2026-12-01T04:16:50.6923322Z ##[group]Initializing the repository
+2026-12-01T04:16:50.6930527Z [command]/usr/bin/git init /home/runner/work/webtrainer/webtrainer
+2026-12-01T04:16:50.7931123Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T04:16:50.7931895Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T04:16:50.7932430Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T04:16:50.7932872Z hint: call:
+2026-12-01T04:16:50.7933130Z hint:
+2026-12-01T04:16:50.7933436Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T04:16:50.7933752Z hint:
+2026-12-01T04:16:50.7934060Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T04:16:50.7934516Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T04:16:50.7934877Z hint:
+2026-12-01T04:16:50.7935101Z hint: 	git branch -m <name>
+2026-12-01T04:16:50.7935325Z hint:
+2026-12-01T04:16:50.7935655Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T04:16:50.7964829Z Initialized empty Git repository in /home/runner/work/webtrainer/webtrainer/.git/
+2026-12-01T04:16:50.7974726Z [command]/usr/bin/git remote add origin https://github.com/webfold-ai/webtrainer
+2026-12-01T04:16:50.8052428Z ##[endgroup]
+2026-12-01T04:16:50.8052891Z ##[group]Disabling automatic garbage collection
+2026-12-01T04:16:50.8054828Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T04:16:50.8079339Z ##[endgroup]
+2026-12-01T04:16:50.8084588Z ##[group]Setting up auth
+2026-12-01T04:16:50.8085030Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T04:16:50.8108949Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T04:16:51.3028459Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T04:16:51.3061609Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T04:16:51.3242648Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T04:16:51.3267307Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T04:16:51.3450100Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T04:16:51.3477087Z ##[endgroup]
+2026-12-01T04:16:51.3477731Z ##[group]Fetching the repository
+2026-12-01T04:16:51.3484005Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +6b67910c0feac56452917f7791da6c6947a99bf1:refs/remotes/pull/27/merge
+2026-12-01T04:16:52.8923845Z From https://github.com/webfold-ai/webtrainer
+2026-12-01T04:16:52.8924379Z  * [new ref]         6b67910c0feac56452917f7791da6c6947a99bf1 -> pull/27/merge
+2026-12-01T04:16:52.8927291Z ##[endgroup]
+2026-12-01T04:16:52.8927924Z ##[group]Determining the checkout info
+2026-12-01T04:16:52.8929242Z ##[endgroup]
+2026-12-01T04:16:52.8934212Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T04:16:52.8994264Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T04:16:52.9024354Z ##[group]Checking out the ref
+2026-12-01T04:16:52.9027790Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/27/merge
+2026-12-01T04:16:53.1684985Z Note: switching to 'refs/remotes/pull/27/merge'.
+2026-12-01T04:16:53.1685497Z 
+2026-12-01T04:16:53.1685790Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-01T04:16:53.1686595Z changes and commit them, and you can discard any commits you make in this
+2026-12-01T04:16:53.1687133Z state without impacting any branches by switching back to a branch.
+2026-12-01T04:16:53.1687424Z 
+2026-12-01T04:16:53.1687583Z If you want to create a new branch to retain commits you create, you may
+2026-12-01T04:16:53.1688037Z do so (now or later) by using -c with the switch command. Example:
+2026-12-01T04:16:53.1688241Z 
+2026-12-01T04:16:53.1688405Z   git switch -c <new-branch-name>
+2026-12-01T04:16:53.1688558Z 
+2026-12-01T04:16:53.1688675Z Or undo this operation with:
+2026-12-01T04:16:53.1688963Z 
+2026-12-01T04:16:53.1689061Z   git switch -
+2026-12-01T04:16:53.1689199Z 
+2026-12-01T04:16:53.1689401Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-01T04:16:53.1689913Z 
+2026-12-01T04:16:53.1690205Z HEAD is now at 6b67910 Merge 5422689d4666f8b0d11908424d0425258ee9c554 into 6a3d3dd6cfb3682955eed0e2749dbb47040911f8
+2026-12-01T04:16:53.1706604Z ##[endgroup]
+2026-12-01T04:16:53.1767490Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T04:16:53.1782667Z 6b67910c0feac56452917f7791da6c6947a99bf1
+2026-12-01T04:16:53.2718317Z ##[group]Run actions/cache@v4
+2026-12-01T04:16:53.2718611Z with:
+2026-12-01T04:16:53.2718836Z   path: validator-image.tar.gz
+2026-12-01T04:16:53.2719253Z   key: validator-image-Linux-b0514df25a7e7fe2a22c26c308399331ba667b1d1ed3dfbcd054007fec05d350
+2026-12-01T04:16:53.2719916Z   lookup-only: true
+2026-12-01T04:16:53.2720160Z   enableCrossOsArchive: false
+2026-12-01T04:16:53.2720486Z   fail-on-cache-miss: false
+2026-12-01T04:16:53.2720723Z   save-always: false
+2026-12-01T04:16:53.2720949Z ##[endgroup]
+2026-12-01T04:16:53.3526826Z (node:2382) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T04:16:53.3527426Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T04:16:53.7209287Z Cache not found for input keys: validator-image-Linux-b0514df25a7e7fe2a22c26c308399331ba667b1d1ed3dfbcd054007fec05d350
+2026-12-01T04:16:53.7389050Z ##[group]Run jlumbroso/free-disk-space@main
+2026-12-01T04:16:53.7389400Z with:
+2026-12-01T04:16:53.7389783Z   tool-cache: true
+2026-12-01T04:16:53.7390034Z   android: true
+2026-12-01T04:16:53.7390282Z   dotnet: true
+2026-12-01T04:16:53.7390492Z   haskell: true
+2026-12-01T04:16:53.7390716Z   large-packages: true
+2026-12-01T04:16:53.7390954Z   docker-images: true
+2026-12-01T04:16:53.7391206Z   preinstalled-runtimes: false
+2026-12-01T04:16:53.7391475Z   swap-storage: false
+2026-12-01T04:16:53.7391712Z ##[endgroup]
+2026-12-01T04:16:53.7444756Z ##[start-action display=Run # ======;id=__jlumbroso_free-disk-space.__run]
+2026-12-01T04:16:53.7477929Z ##[group]Run # ======
+2026-12-01T04:16:53.7478712Z [36;1m[0m
+2026-12-01T04:16:53.7478952Z [36;1m# ======[0m
+2026-12-01T04:16:53.7479161Z [36;1m# MACROS[0m
+2026-12-01T04:16:53.7479352Z [36;1m# ======[0m
+2026-12-01T04:16:53.7479842Z [36;1m[0m
+2026-12-01T04:16:53.7480078Z [36;1m# macro to print a line of equals[0m
+2026-12-01T04:16:53.7480486Z [36;1m# (silly but works)[0m
+2026-12-01T04:16:53.7480741Z [36;1mprintSeparationLine() {[0m
+2026-12-01T04:16:53.7481001Z [36;1m  str=${1:=}[0m
+2026-12-01T04:16:53.7481237Z [36;1m  num=${2:-80}[0m
+2026-12-01T04:16:53.7481449Z [36;1m  counter=1[0m
+2026-12-01T04:16:53.7481685Z [36;1m  output=""[0m
+2026-12-01T04:16:53.7481926Z [36;1m  while [ $counter -le $num ][0m
+2026-12-01T04:16:53.7482176Z [36;1m  do[0m
+2026-12-01T04:16:53.7482420Z [36;1m     output="${output}${str}"[0m
+2026-12-01T04:16:53.7482712Z [36;1m     counter=$((counter+1))[0m
+2026-12-01T04:16:53.7482973Z [36;1m  done[0m
+2026-12-01T04:16:53.7483185Z [36;1m  echo "${output}"[0m
+2026-12-01T04:16:53.7483458Z [36;1m}[0m
+2026-12-01T04:16:53.7483674Z [36;1m[0m
+2026-12-01T04:16:53.7483891Z [36;1m# macro to compute available space[0m
+2026-12-01T04:16:53.7484238Z [36;1m# REF: https://unix.stackexchange.com/a/42049/60849[0m
+2026-12-01T04:16:53.7484581Z [36;1m# REF: https://stackoverflow.com/a/450821/408734[0m
+2026-12-01T04:16:53.7485174Z [36;1mgetAvailableSpace() { echo $(df -a $1 | awk 'NR > 1 {avail+=$4} END {print avail}'); }[0m
+2026-12-01T04:16:53.7485591Z [36;1m[0m
+2026-12-01T04:16:53.7485853Z [36;1m# macro to make Kb human readable (assume the input is Kb)[0m
+2026-12-01T04:16:53.7486219Z [36;1m# REF: https://unix.stackexchange.com/a/44087/60849[0m
+2026-12-01T04:16:53.7486621Z [36;1mformatByteCount() { echo $(numfmt --to=iec-i --suffix=B --padding=7 $1'000'); }[0m
+2026-12-01T04:16:53.7486958Z [36;1m[0m
+2026-12-01T04:16:53.7487208Z [36;1m# macro to output saved space[0m
+2026-12-01T04:16:53.7487469Z [36;1mprintSavedSpace() {[0m
+2026-12-01T04:16:53.7487740Z [36;1m  saved=${1}[0m
+2026-12-01T04:16:53.7487961Z [36;1m  title=${2:-}[0m
+2026-12-01T04:16:53.7488166Z [36;1m[0m
+2026-12-01T04:16:53.7488395Z [36;1m  echo ""[0m
+2026-12-01T04:16:53.7488625Z [36;1m  printSeparationLine '*' 80[0m
+2026-12-01T04:16:53.7488885Z [36;1m  if [ ! -z "${title}" ]; then[0m
+2026-12-01T04:16:53.7489200Z [36;1m    echo "=> ${title}: Saved $(formatByteCount $saved)"[0m
+2026-12-01T04:16:53.7489486Z [36;1m  else[0m
+2026-12-01T04:16:53.7490222Z [36;1m    echo "=> Saved $(formatByteCount $saved)"[0m
+2026-12-01T04:16:53.7490546Z [36;1m  fi[0m
+2026-12-01T04:16:53.7491049Z [36;1m  printSeparationLine '*' 80[0m
+2026-12-01T04:16:53.7491321Z [36;1m  echo ""[0m
+2026-12-01T04:16:53.7491560Z [36;1m}[0m
+2026-12-01T04:16:53.7491772Z [36;1m[0m
+2026-12-01T04:16:53.7492006Z [36;1m# macro to print output of dh with caption[0m
+2026-12-01T04:16:53.7492265Z [36;1mprintDH() {[0m
+2026-12-01T04:16:53.7492510Z [36;1m  caption=${1:-}[0m
+2026-12-01T04:16:53.7492753Z [36;1m[0m
+2026-12-01T04:16:53.7493002Z [36;1m  printSeparationLine '=' 80[0m
+2026-12-01T04:16:53.7493255Z [36;1m  echo "${caption}"[0m
+2026-12-01T04:16:53.7493501Z [36;1m  echo ""[0m
+2026-12-01T04:16:53.7493799Z [36;1m  echo "$ dh -h /"[0m
+2026-12-01T04:16:53.7494100Z [36;1m  echo ""[0m
+2026-12-01T04:16:53.7494326Z [36;1m  df -h /[0m
+2026-12-01T04:16:53.7494726Z [36;1m  echo "$ dh -a /"[0m
+2026-12-01T04:16:53.7494979Z [36;1m  echo ""[0m
+2026-12-01T04:16:53.7495231Z [36;1m  df -a /[0m
+2026-12-01T04:16:53.7495446Z [36;1m  echo "$ dh -a"[0m
+2026-12-01T04:16:53.7495670Z [36;1m  echo ""[0m
+2026-12-01T04:16:53.7495896Z [36;1m  df -a[0m
+2026-12-01T04:16:53.7496130Z [36;1m  printSeparationLine '=' 80[0m
+2026-12-01T04:16:53.7496404Z [36;1m}[0m
+2026-12-01T04:16:53.7496604Z [36;1m[0m
+2026-12-01T04:16:53.7496788Z [36;1m[0m
+2026-12-01T04:16:53.7497004Z [36;1m[0m
+2026-12-01T04:16:53.7497222Z [36;1m# ======[0m
+2026-12-01T04:16:53.7497490Z [36;1m# SCRIPT[0m
+2026-12-01T04:16:53.7497694Z [36;1m# ======[0m
+2026-12-01T04:16:53.7497884Z [36;1m[0m
+2026-12-01T04:16:53.7498120Z [36;1m# Display initial disk space stats[0m
+2026-12-01T04:16:53.7498376Z [36;1m[0m
+2026-12-01T04:16:53.7498617Z [36;1mAVAILABLE_INITIAL=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7498941Z [36;1mAVAILABLE_ROOT_INITIAL=$(getAvailableSpace '/')[0m
+2026-12-01T04:16:53.7499248Z [36;1m[0m
+2026-12-01T04:16:53.7499470Z [36;1mprintDH "BEFORE CLEAN-UP:"[0m
+2026-12-01T04:16:53.7499936Z [36;1mecho ""[0m
+2026-12-01T04:16:53.7500165Z [36;1m[0m
+2026-12-01T04:16:53.7500362Z [36;1m[0m
+2026-12-01T04:16:53.7500576Z [36;1m# Option: Remove Android library[0m
+2026-12-01T04:16:53.7500836Z [36;1m[0m
+2026-12-01T04:16:53.7501048Z [36;1mif [[ "$ANDROID" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7501326Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7501599Z [36;1m  [0m
+2026-12-01T04:16:53.7501832Z [36;1m  sudo rm -rf /usr/local/lib/android || true[0m
+2026-12-01T04:16:53.7502137Z [36;1m[0m
+2026-12-01T04:16:53.7502345Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7502608Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7502906Z [36;1m  printSavedSpace $SAVED "Android library"[0m
+2026-12-01T04:16:53.7503174Z [36;1mfi[0m
+2026-12-01T04:16:53.7503370Z [36;1m[0m
+2026-12-01T04:16:53.7503589Z [36;1m# Option: Remove .NET runtime[0m
+2026-12-01T04:16:53.7503937Z [36;1m[0m
+2026-12-01T04:16:53.7504163Z [36;1mif [[ "$DOTNET" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7504507Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7504749Z [36;1m[0m
+2026-12-01T04:16:53.7505098Z [36;1m  # https://github.community/t/bigger-github-hosted-runners-disk-space/17267/11[0m
+2026-12-01T04:16:53.7505603Z [36;1m  sudo rm -rf /usr/share/dotnet || true[0m
+2026-12-01T04:16:53.7505886Z [36;1m  [0m
+2026-12-01T04:16:53.7506102Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7506348Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7506646Z [36;1m  printSavedSpace $SAVED ".NET runtime"[0m
+2026-12-01T04:16:53.7506954Z [36;1mfi[0m
+2026-12-01T04:16:53.7507162Z [36;1m[0m
+2026-12-01T04:16:53.7507369Z [36;1m# Option: Remove Haskell runtime[0m
+2026-12-01T04:16:53.7507605Z [36;1m[0m
+2026-12-01T04:16:53.7507842Z [36;1mif [[ "$HASKELL" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7508128Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7508384Z [36;1m[0m
+2026-12-01T04:16:53.7508610Z [36;1m  sudo rm -rf /opt/ghc || true[0m
+2026-12-01T04:16:53.7508885Z [36;1m  sudo rm -rf /usr/local/.ghcup || true[0m
+2026-12-01T04:16:53.7509183Z [36;1m  [0m
+2026-12-01T04:16:53.7509409Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7509821Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7510120Z [36;1m  printSavedSpace $SAVED "Haskell runtime"[0m
+2026-12-01T04:16:53.7510389Z [36;1mfi[0m
+2026-12-01T04:16:53.7510596Z [36;1m[0m
+2026-12-01T04:16:53.7510827Z [36;1m# Option: Remove large packages[0m
+2026-12-01T04:16:53.7511218Z [36;1m# REF: https://github.com/apache/flink/blob/master/tools/azure-pipelines/free_disk_space.sh[0m
+2026-12-01T04:16:53.7511628Z [36;1m[0m
+2026-12-01T04:16:53.7511883Z [36;1mif [[ "$LARGE_PACKAGES" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7512181Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7512438Z [36;1m[0m
+2026-12-01T04:16:53.7512809Z [36;1m  # PRECEDENCE: a specific subject-toggle outranks this general category.[0m
+2026-12-01T04:16:53.7513257Z [36;1m  # Setting `dotnet: false` keeps .NET everywhere, including the apt[0m
+2026-12-01T04:16:53.7513629Z [36;1m  # packages this block would otherwise sweep up.[0m
+2026-12-01T04:16:53.7513908Z [36;1m  #[0m
+2026-12-01T04:16:53.7514213Z [36;1m  # Reported by @gmij in #6 (2023), again by @ashleney in #33 (2024), and[0m
+2026-12-01T04:16:53.7514596Z [36;1m  # diagnosed with a workaround by @ax3l in #33 (2025).[0m
+2026-12-01T04:16:53.7514947Z [36;1m  #[0m
+2026-12-01T04:16:53.7515232Z [36;1m  # The policy is explicit; this applies it to .NET. A future subject[0m
+2026-12-01T04:16:53.7515657Z [36;1m  # option must add and test its own exemption here — there is no general[0m
+2026-12-01T04:16:53.7516020Z [36;1m  # mechanism that does it automatically.[0m
+2026-12-01T04:16:53.7516300Z [36;1m  if [[ "$DOTNET" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7516880Z [36;1m    sudo apt-get remove -y '^aspnetcore-.*' || echo "::warning::The command [sudo apt-get remove -y '^aspnetcore-.*'] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7517704Z [36;1m    sudo apt-get remove -y '^dotnet-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^dotnet-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7518263Z [36;1m  else[0m
+2026-12-01T04:16:53.7518644Z [36;1m    echo "::notice::dotnet: false — .NET packages exempted from large-packages (dotnet-*, aspnetcore-*)."[0m
+2026-12-01T04:16:53.7519037Z [36;1m  fi[0m
+2026-12-01T04:16:53.7519245Z [36;1m[0m
+2026-12-01T04:16:53.7519920Z [36;1m  sudo apt-get remove -y '^llvm-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^llvm-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7520768Z [36;1m  sudo apt-get remove -y 'php.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y 'php.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7521647Z [36;1m  sudo apt-get remove -y '^mongodb-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^mongodb-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7522466Z [36;1m  sudo apt-get remove -y '^mysql-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^mysql-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7523657Z [36;1m  sudo apt-get remove -y azure-cli google-chrome-stable firefox powershell mono-devel libgl1-mesa-dri --fix-missing || echo "::warning::The command [sudo apt-get remove -y azure-cli google-chrome-stable firefox powershell mono-devel libgl1-mesa-dri --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7524869Z [36;1m  sudo apt-get remove -y google-cloud-sdk --fix-missing || echo "::debug::The command [sudo apt-get remove -y google-cloud-sdk --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7525819Z [36;1m  sudo apt-get remove -y google-cloud-cli --fix-missing || echo "::debug::The command [sudo apt-get remove -y google-cloud-cli --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7526667Z [36;1m  sudo apt-get autoremove -y || echo "::warning::The command [sudo apt-get autoremove -y] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7527313Z [36;1m  sudo apt-get clean || echo "::warning::The command [sudo apt-get clean] failed to complete successfully. Proceeding..."[0m
+2026-12-01T04:16:53.7527779Z [36;1m[0m
+2026-12-01T04:16:53.7528030Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7528317Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7528635Z [36;1m  printSavedSpace $SAVED "Large misc. packages"[0m
+2026-12-01T04:16:53.7528934Z [36;1mfi[0m
+2026-12-01T04:16:53.7529166Z [36;1m[0m
+2026-12-01T04:16:53.7529504Z [36;1m# Option: Remove Docker images[0m
+2026-12-01T04:16:53.7529918Z [36;1m[0m
+2026-12-01T04:16:53.7530177Z [36;1mif [[ "$DOCKER_IMAGES" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7530481Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7530754Z [36;1m[0m
+2026-12-01T04:16:53.7531027Z [36;1m  sudo docker image prune --all --force || true[0m
+2026-12-01T04:16:53.7531305Z [36;1m[0m
+2026-12-01T04:16:53.7531565Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7531847Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7532185Z [36;1m  printSavedSpace $SAVED "Docker images"[0m
+2026-12-01T04:16:53.7532497Z [36;1mfi[0m
+2026-12-01T04:16:53.7532699Z [36;1m[0m
+2026-12-01T04:16:53.7532956Z [36;1m# Option: Remove tool cache[0m
+2026-12-01T04:16:53.7533373Z [36;1m# REF: https://github.com/actions/virtual-environments/issues/2875#issuecomment-1163392159[0m
+2026-12-01T04:16:53.7533770Z [36;1m[0m
+2026-12-01T04:16:53.7534100Z [36;1m# `tool-cache` was renamed `preinstalled-runtimes` in v2.0.0. The old[0m
+2026-12-01T04:16:53.7534539Z [36;1m# input is still honoured so no existing workflow breaks; either one[0m
+2026-12-01T04:16:53.7535006Z [36;1m# being true removes the directory. The warning fires only when someone[0m
+2026-12-01T04:16:53.7535471Z [36;1m# actually relies on the old name — an expected-absence stays quiet,[0m
+2026-12-01T04:16:53.7535842Z [36;1m# per the severity convention in docs/adr/0004.[0m
+2026-12-01T04:16:53.7536169Z [36;1mif [[ "$TOOL_CACHE" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7536766Z [36;1m  echo "::warning::The 'tool-cache' input is deprecated; it was renamed to 'preinstalled-runtimes'. It still works and will keep working until v3.0.0 — please rename it when convenient."[0m
+2026-12-01T04:16:53.7537337Z [36;1mfi[0m
+2026-12-01T04:16:53.7537557Z [36;1m[0m
+2026-12-01T04:16:53.7537866Z [36;1mif [[ "$PREINSTALLED_RUNTIMES" == 'true' || "$TOOL_CACHE" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7538245Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7538559Z [36;1m[0m
+2026-12-01T04:16:53.7538838Z [36;1m  sudo rm -rf "$AGENT_TOOLSDIRECTORY" || true[0m
+2026-12-01T04:16:53.7539106Z [36;1m[0m
+2026-12-01T04:16:53.7539329Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7539597Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7540036Z [36;1m  printSavedSpace $SAVED "Pre-installed runtimes"[0m
+2026-12-01T04:16:53.7540335Z [36;1mfi[0m
+2026-12-01T04:16:53.7540530Z [36;1m[0m
+2026-12-01T04:16:53.7540741Z [36;1m# Option: Remove Swap storage[0m
+2026-12-01T04:16:53.7541002Z [36;1m[0m
+2026-12-01T04:16:53.7541246Z [36;1mif [[ "$SWAP_STORAGE" == 'true' ]]; then[0m
+2026-12-01T04:16:53.7541529Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7541776Z [36;1m[0m
+2026-12-01T04:16:53.7541986Z [36;1m  sudo swapoff -a || true[0m
+2026-12-01T04:16:53.7542267Z [36;1m  sudo rm -f /mnt/swapfile || true[0m
+2026-12-01T04:16:53.7542527Z [36;1m  free -h[0m
+2026-12-01T04:16:53.7542738Z [36;1m  [0m
+2026-12-01T04:16:53.7542968Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7543240Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-01T04:16:53.7543548Z [36;1m  printSavedSpace $SAVED "Swap storage"[0m
+2026-12-01T04:16:53.7543811Z [36;1mfi[0m
+2026-12-01T04:16:53.7544038Z [36;1m[0m
+2026-12-01T04:16:53.7544235Z [36;1m[0m
+2026-12-01T04:16:53.7544440Z [36;1m[0m
+2026-12-01T04:16:53.7544740Z [36;1m# Output saved space statistic[0m
+2026-12-01T04:16:53.7544994Z [36;1m[0m
+2026-12-01T04:16:53.7545202Z [36;1mAVAILABLE_END=$(getAvailableSpace)[0m
+2026-12-01T04:16:53.7545594Z [36;1mAVAILABLE_ROOT_END=$(getAvailableSpace '/')[0m
+2026-12-01T04:16:53.7545920Z [36;1m[0m
+2026-12-01T04:16:53.7546130Z [36;1mecho ""[0m
+2026-12-01T04:16:53.7546399Z [36;1mprintDH "AFTER CLEAN-UP:"[0m
+2026-12-01T04:16:53.7546627Z [36;1m[0m
+2026-12-01T04:16:53.7546843Z [36;1mecho ""[0m
+2026-12-01T04:16:53.7547064Z [36;1mecho ""[0m
+2026-12-01T04:16:53.7547263Z [36;1m[0m
+2026-12-01T04:16:53.7547475Z [36;1mecho "/dev/root:"[0m
+2026-12-01T04:16:53.7547865Z [36;1mprintSavedSpace $((AVAILABLE_ROOT_END - AVAILABLE_ROOT_INITIAL))[0m
+2026-12-01T04:16:53.7548252Z [36;1mecho "overall:"[0m
+2026-12-01T04:16:53.7548538Z [36;1mprintSavedSpace $((AVAILABLE_END - AVAILABLE_INITIAL))[0m
+2026-12-01T04:16:54.1630219Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:54.1630742Z env:
+2026-12-01T04:16:54.1630971Z   ANDROID: true
+2026-12-01T04:16:54.1631192Z   DOTNET: true
+2026-12-01T04:16:54.1631411Z   HASKELL: true
+2026-12-01T04:16:54.1631637Z   LARGE_PACKAGES: true
+2026-12-01T04:16:54.1631893Z   DOCKER_IMAGES: true
+2026-12-01T04:16:54.1632134Z   PREINSTALLED_RUNTIMES: false
+2026-12-01T04:16:54.1632407Z   TOOL_CACHE: true
+2026-12-01T04:16:54.1632634Z   SWAP_STORAGE: false
+2026-12-01T04:16:54.1632853Z ##[endgroup]
+2026-12-01T04:16:54.1831237Z ================================================================================
+2026-12-01T04:16:54.1831621Z BEFORE CLEAN-UP:
+2026-12-01T04:16:54.1831843Z 
+2026-12-01T04:16:54.1831952Z $ dh -h /
+2026-12-01T04:16:54.1832095Z 
+2026-12-01T04:16:54.1838004Z Filesystem            Size  Used Avail Use% Mounted on
+2026-12-01T04:16:54.1838451Z /dev/mapper/cow-root  145G   55G   90G  38% /
+2026-12-01T04:16:54.1838794Z $ dh -a /
+2026-12-01T04:16:54.1838959Z 
+2026-12-01T04:16:54.1846627Z Filesystem           1K-blocks     Used Available Use% Mounted on
+2026-12-01T04:16:54.1847174Z /dev/mapper/cow-root 151361008 56986368  94358256  38% /
+2026-12-01T04:16:54.1847553Z $ dh -a
+2026-12-01T04:16:54.1847684Z 
+2026-12-01T04:16:54.1857674Z Filesystem           1K-blocks     Used Available Use% Mounted on
+2026-12-01T04:16:54.1858089Z tmpfs                  3215504     1152   3214352   1% /run
+2026-12-01T04:16:54.1858420Z /dev/mapper/cow-root 151361008 56986368  94358256  38% /
+2026-12-01T04:16:54.1858769Z devtmpfs               7141840        0   7141840   0% /dev
+2026-12-01T04:16:54.1859133Z tmpfs                  8038756        0   8038756   0% /dev/shm
+2026-12-01T04:16:54.1859953Z devpts                       0        0         0    - /dev/pts
+2026-12-01T04:16:54.1860283Z sysfs                        0        0         0    - /sys
+2026-12-01T04:16:54.1860607Z securityfs                   0        0         0    - /sys/kernel/security
+2026-12-01T04:16:54.1862025Z cgroup2                      0        0         0    - /sys/fs/cgroup
+2026-12-01T04:16:54.1862391Z none                         0        0         0    - /sys/fs/pstore
+2026-12-01T04:16:54.1862735Z efivarfs                   128        4       120   3% /sys/firmware/efi/efivars
+2026-12-01T04:16:54.1863128Z bpf                          0        0         0    - /sys/fs/bpf
+2026-12-01T04:16:54.1863439Z configfs                     0        0         0    - /sys/kernel/config
+2026-12-01T04:16:54.1863798Z proc                         0        0         0    - /proc
+2026-12-01T04:16:54.1864156Z systemd-1                    -        -         -    - /proc/sys/fs/binfmt_misc
+2026-12-01T04:16:54.1864550Z none                      1024        0      1024   0% /run/credentials/systemd-journald.service
+2026-12-01T04:16:54.1864940Z mqueue                       0        0         0    - /dev/mqueue
+2026-12-01T04:16:54.1865268Z hugetlbfs                    0        0         0    - /dev/hugepages
+2026-12-01T04:16:54.1865748Z fusectl                      0        0         0    - /sys/fs/fuse/connections
+2026-12-01T04:16:54.1866113Z debugfs                      0        0         0    - /sys/kernel/debug
+2026-12-01T04:16:54.1866477Z tracefs                      0        0         0    - /sys/kernel/tracing
+2026-12-01T04:16:54.1866970Z none                      1024        0      1024   0% /run/credentials/systemd-resolved.service
+2026-12-01T04:16:54.1867457Z /dev/loop0               75904    75904         0 100% /snap/core22/3129
+2026-12-01T04:16:54.1867919Z /dev/loop1               33408    33408         0 100% /snap/snapd/28332
+2026-12-01T04:16:54.1868388Z /dev/nvme0n1p13        1012140    99824    843556  11% /boot
+2026-12-01T04:16:54.1868954Z /dev/nvme0n1p15         106832     6414    100418   7% /boot/efi
+2026-12-01T04:16:54.1869453Z binfmt_misc                  0        0         0    - /proc/sys/fs/binfmt_misc
+2026-12-01T04:16:54.1870119Z none                      1024        0      1024   0% /run/credentials/systemd-networkd.service
+2026-12-01T04:16:54.1870669Z tmpfs                  1607748        8   1607740   1% /run/user/1001
+2026-12-01T04:16:54.1871162Z none                      1024        0      1024   0% /run/credentials/getty@tty1.service
+2026-12-01T04:16:54.1871654Z none                      1024        0      1024   0% /run/credentials/serial-getty@ttyS0.service
+2026-12-01T04:16:54.1872157Z ================================================================================
+2026-12-01T04:16:54.1872467Z 
+2026-12-01T04:18:43.3568053Z 
+2026-12-01T04:18:43.3573116Z ********************************************************************************
+2026-12-01T04:18:43.3637476Z => Android library: Saved 11GiB
+2026-12-01T04:18:43.3640593Z ********************************************************************************
+2026-12-01T04:18:43.3640844Z 
+2026-12-01T04:19:01.2305024Z 
+2026-12-01T04:19:01.2308666Z ********************************************************************************
+2026-12-01T04:19:01.2334843Z => .NET runtime: Saved 6.2GiB
+2026-12-01T04:19:01.2337492Z ********************************************************************************
+2026-12-01T04:19:01.2337855Z 
+2026-12-01T04:19:06.8116075Z 
+2026-12-01T04:19:06.8119079Z ********************************************************************************
+2026-12-01T04:19:06.8146211Z => Haskell runtime: Saved 3.6GiB
+2026-12-01T04:19:06.8148736Z ********************************************************************************
+2026-12-01T04:19:06.8149016Z 
+2026-12-01T04:19:16.2960755Z Reading package lists...
+2026-12-01T04:19:16.4501503Z Building dependency tree...
+2026-12-01T04:19:16.4518343Z Reading state information...
+2026-12-01T04:19:16.5514489Z Package 'aspnetcore-runtime-6.0' is not installed, so not removed
+2026-12-01T04:19:16.5516139Z Package 'aspnetcore-targeting-pack-6.0' is not installed, so not removed
+2026-12-01T04:19:16.5516634Z Package 'aspnetcore-runtime-10.0' is not installed, so not removed
+2026-12-01T04:19:16.5517091Z Package 'aspnetcore-runtime-dbg-10.0' is not installed, so not removed
+2026-12-01T04:19:16.5517635Z Package 'aspnetcore-targeting-pack-10.0' is not installed, so not removed
+2026-12-01T04:19:16.5998047Z Solving dependencies...
+2026-12-01T04:19:16.7187450Z 0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+2026-12-01T04:19:16.7347592Z Reading package lists...
+2026-12-01T04:19:16.8828398Z Building dependency tree...
+2026-12-01T04:19:16.8835630Z Reading state information...
+2026-12-01T04:19:16.9742586Z Package 'dotnet-apphost-pack-6.0' is not installed, so not removed
+2026-12-01T04:19:16.9743395Z Package 'dotnet-hostfxr-6.0' is not installed, so not removed
+2026-12-01T04:19:16.9743853Z Package 'dotnet-runtime-6.0' is not installed, so not removed
+2026-12-01T04:19:16.9744367Z Package 'dotnet-sdk-6.0' is not installed, so not removed
+2026-12-01T04:19:16.9744909Z Package 'dotnet-targeting-pack-6.0' is not installed, so not removed
+2026-12-01T04:19:16.9745454Z Package 'dotnet-templates-6.0' is not installed, so not removed
+2026-12-01T04:19:16.9746082Z Package 'dotnet-runtime-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9746647Z Package 'dotnet-apphost-pack-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9747131Z Package 'dotnet-host-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9747632Z Package 'dotnet-hostfxr-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9748154Z Package 'dotnet-runtime-dbg-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9748647Z Package 'dotnet-sdk-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9749171Z Package 'dotnet-targeting-pack-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9749868Z Package 'dotnet-templates-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9751254Z Package 'dotnet-sdk-aot-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9751763Z Package 'dotnet-sdk-dbg-10.0' is not installed, so not removed
+2026-12-01T04:19:16.9752308Z Package 'dotnet-sdk-10.0-source-built-artifacts' is not installed, so not removed
+2026-12-01T04:19:17.0224157Z Solving dependencies...
+2026-12-01T04:19:17.1254515Z 0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+2026-12-01T04:19:17.1406116Z Reading package lists...
+2026-12-01T04:19:17.2700170Z Building dependency tree...
+2026-12-01T04:19:17.2705466Z Reading state information...
+2026-12-01T04:19:17.3595522Z Package 'llvm-dpcpp' is not installed, so not removed
+2026-12-01T04:19:17.3596331Z Package 'llvm-17' is not installed, so not removed
+2026-12-01T04:19:17.3596706Z Package 'llvm-19' is not installed, so not removed
+2026-12-01T04:19:17.3597170Z Package 'llvm-17-linker-tools' is not installed, so not removed
+2026-12-01T04:19:17.3597669Z Package 'llvm-17-dev' is not installed, so not removed
+2026-12-01T04:19:17.3598197Z Package 'llvm-18-linker-tools' is not installed, so not removed
+2026-12-01T04:19:17.3598603Z Package 'llvm-18-dev' is not installed, so not removed
+2026-12-01T04:19:17.3598941Z Package 'llvm-19-linker-tools' is not installed, so not removed
+2026-12-01T04:19:17.3599275Z Package 'llvm-19-dev' is not installed, so not removed
+2026-12-01T04:19:17.3599915Z Package 'llvm-rocm-dev' is not installed, so not removed
+2026-12-01T04:19:17.3600257Z Package 'llvm-dpcpp-6' is not installed, so not removed
+2026-12-01T04:19:17.3600595Z Package 'llvm-rocm' is not installed, so not removed
+2026-12-01T04:19:17.3600905Z Package 'llvm-dev' is not installed, so not removed
+2026-12-01T04:19:17.3601206Z Package 'llvm-17-doc' is not installed, so not removed
+2026-12-01T04:19:17.3601546Z Package 'llvm-18-doc' is not installed, so not removed
+2026-12-01T04:19:17.3601856Z Package 'llvm-19-doc' is not installed, so not removed
+2026-12-01T04:19:17.3602159Z Package 'llvm-20-doc' is not installed, so not removed
+2026-12-01T04:19:17.3602835Z Package 'llvm-21-doc' is not installed, so not removed
+2026-12-01T04:19:17.3603178Z Package 'llvm-22-doc' is not installed, so not removed
+2026-12-01T04:19:17.3603510Z Package 'llvm-runtime' is not installed, so not removed
+2026-12-01T04:19:17.3603832Z Package 'llvm-spirv-18' is not installed, so not removed
+2026-12-01T04:19:17.3604165Z Package 'llvm-libunwind1' is not installed, so not removed
+2026-12-01T04:19:17.3604511Z Package 'llvm-17-runtime' is not installed, so not removed
+2026-12-01T04:19:17.3604859Z Package 'llvm-17-tools' is not installed, so not removed
+2026-12-01T04:19:17.3605227Z Package 'llvm-17-examples' is not installed, so not removed
+2026-12-01T04:19:17.3605567Z Package 'llvm-18' is not installed, so not removed
+2026-12-01T04:19:17.3605886Z Package 'llvm-18-runtime' is not installed, so not removed
+2026-12-01T04:19:17.3606218Z Package 'llvm-18-tools' is not installed, so not removed
+2026-12-01T04:19:17.3606563Z Package 'llvm-18-examples' is not installed, so not removed
+2026-12-01T04:19:17.3606910Z Package 'llvm-19-runtime' is not installed, so not removed
+2026-12-01T04:19:17.3607231Z Package 'llvm-19-tools' is not installed, so not removed
+2026-12-01T04:19:17.3607546Z Package 'llvm-19-examples' is not installed, so not removed
+2026-12-01T04:19:17.3607897Z Package 'llvm-20-examples' is not installed, so not removed
+2026-12-01T04:19:17.3608273Z Package 'llvm-21-examples' is not installed, so not removed
+2026-12-01T04:19:17.3608610Z Package 'llvm-22-examples' is not installed, so not removed
+2026-12-01T04:19:17.3608933Z Package 'llvm-bolt' is not installed, so not removed
+2026-12-01T04:19:17.3609260Z Package 'llvm-rocm-linker-tools' is not installed, so not removed
+2026-12-01T04:19:17.3609762Z Package 'llvm-rocm-runtime' is not installed, so not removed
+2026-12-01T04:19:17.3610132Z Package 'llvm-rocm-tools' is not installed, so not removed
+2026-12-01T04:19:17.3610464Z Package 'llvm-spirv-17' is not installed, so not removed
+2026-12-01T04:19:17.3610798Z Package 'llvm-spirv-19' is not installed, so not removed
+2026-12-01T04:19:17.3611230Z Package 'llvm-spirv-20' is not installed, so not removed
+2026-12-01T04:19:17.3611575Z Package 'llvm-spirv-21' is not installed, so not removed
+2026-12-01T04:19:17.3611911Z Package 'llvm-spirv-22' is not installed, so not removed
+2026-12-01T04:19:17.3612238Z Package 'llvm-tools' is not installed, so not removed
+2026-12-01T04:19:17.4055322Z Solving dependencies...
+2026-12-01T04:19:17.4988216Z The following packages will be REMOVED:
+2026-12-01T04:19:17.4988643Z   clang-20 clang-21 clang-22 clang-tidy-20 clang-tidy-21 clang-tidy-22
+2026-12-01T04:19:17.4993817Z   clang-tools-20 clang-tools-21 clang-tools-22 llvm-20 llvm-20-dev
+2026-12-01T04:19:17.4994382Z   llvm-20-linker-tools llvm-20-runtime llvm-20-tools llvm-21 llvm-21-dev
+2026-12-01T04:19:17.4996743Z   llvm-21-linker-tools llvm-21-runtime llvm-21-tools llvm-22 llvm-22-dev
+2026-12-01T04:19:17.4997231Z   llvm-22-linker-tools llvm-22-runtime llvm-22-tools
+2026-12-01T04:19:18.6695808Z 0 upgraded, 0 newly installed, 24 to remove and 1 not upgraded.
+2026-12-01T04:19:18.6696423Z After this operation, 1641 MB disk space will be freed.
+2026-12-01T04:19:18.8301045Z (Reading database ... 
+2026-12-01T04:19:18.8301683Z (Reading database ... 5%
+2026-12-01T04:19:18.8301980Z (Reading database ... 10%
+2026-12-01T04:19:18.8302337Z (Reading database ... 15%
+2026-12-01T04:19:18.8302574Z (Reading database ... 20%
+2026-12-01T04:19:18.8302795Z (Reading database ... 25%
+2026-12-01T04:19:18.8303065Z (Reading database ... 30%
+2026-12-01T04:19:18.8303308Z (Reading database ... 35%
+2026-12-01T04:19:18.8303564Z (Reading database ... 40%
+2026-12-01T04:19:18.8303808Z (Reading database ... 45%
+2026-12-01T04:19:18.8304036Z (Reading database ... 50%
+2026-12-01T04:19:19.0855992Z (Reading database ... 55%
+2026-12-01T04:19:19.1911541Z (Reading database ... 60%
+2026-12-01T04:19:19.3178130Z (Reading database ... 65%
+2026-12-01T04:19:19.4667009Z (Reading database ... 70%
+2026-12-01T04:19:19.5840542Z (Reading database ... 75%
+2026-12-01T04:19:20.8067087Z (Reading database ... 80%
+2026-12-01T04:19:21.7405953Z (Reading database ... 85%
+2026-12-01T04:19:22.1479509Z (Reading database ... 90%
+2026-12-01T04:19:23.2320037Z (Reading database ... 95%
+2026-12-01T04:19:23.2320471Z (Reading database ... 100%
+2026-12-01T04:19:23.2320893Z (Reading database ... 214064 files and directories currently installed.)
+2026-12-01T04:19:23.2363537Z Removing clang-tidy-20 (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.3351172Z Removing clang-tools-20 (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.4339461Z Removing clang-20 (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.4512439Z Removing clang-tidy-21 (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:23.4656738Z Removing clang-tools-21 (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:23.4891172Z Removing clang-21 (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:23.5360493Z Removing clang-tidy-22 (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:23.5491152Z Removing clang-tools-22 (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:23.5719532Z Removing clang-22 (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:23.5864040Z Removing llvm-20-dev (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.7623989Z Removing llvm-20 (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.7752472Z Removing llvm-20-linker-tools (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.7872117Z Removing llvm-20-runtime (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.8061635Z Removing llvm-20-tools (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:19:23.9000833Z Removing llvm-21-dev (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:24.0641137Z Removing llvm-21 (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:24.0774524Z Removing llvm-21-linker-tools (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:24.0870376Z Removing llvm-21-runtime (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:24.1040859Z Removing llvm-21-tools (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:19:24.2031701Z Removing llvm-22-dev (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:24.3740022Z Removing llvm-22 (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:24.3876203Z Removing llvm-22-linker-tools (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:24.3988895Z Removing llvm-22-runtime (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:24.4173709Z Removing llvm-22-tools (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:19:24.5235529Z Processing triggers for systemd (259.9-0ubuntu0.1) ...
+2026-12-01T04:19:24.6101847Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-01T04:19:24.6138656Z Not building database; man-db/auto-update is not 'true'.
+2026-12-01T04:19:24.6145274Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-01T04:19:31.6721401Z Reading package lists...
+2026-12-01T04:19:31.8176761Z Building dependency tree...
+2026-12-01T04:19:31.8182915Z Reading state information...
+2026-12-01T04:19:31.9133021Z Package 'php-imap' is not installed, so not removed
+2026-12-01T04:19:31.9133635Z Package 'php5.6-common' is not installed, so not removed
+2026-12-01T04:19:31.9134088Z Package 'php7.0-common' is not installed, so not removed
+2026-12-01T04:19:31.9134734Z Package 'php7.1-common' is not installed, so not removed
+2026-12-01T04:19:31.9135176Z Package 'php7.2-common' is not installed, so not removed
+2026-12-01T04:19:31.9136239Z Package 'php7.3-common' is not installed, so not removed
+2026-12-01T04:19:31.9136639Z Package 'php7.4-common' is not installed, so not removed
+2026-12-01T04:19:31.9137106Z Package 'php8.0-common' is not installed, so not removed
+2026-12-01T04:19:31.9137547Z Package 'php8.1-common' is not installed, so not removed
+2026-12-01T04:19:31.9137962Z Package 'php8.2-common' is not installed, so not removed
+2026-12-01T04:19:31.9138395Z Package 'php8.3-common' is not installed, so not removed
+2026-12-01T04:19:31.9138763Z Package 'php8.4-common' is not installed, so not removed
+2026-12-01T04:19:31.9139141Z Package 'php7.0-curl' is not installed, so not removed
+2026-12-01T04:19:31.9139479Z Package 'php7.2-sodium' is not installed, so not removed
+2026-12-01T04:19:31.9140086Z Package 'php-codesniffer' is not installed, so not removed
+2026-12-01T04:19:31.9140486Z Package 'php5-cli' is not installed, so not removed
+2026-12-01T04:19:31.9140799Z Package 'php5' is not installed, so not removed
+2026-12-01T04:19:31.9141555Z Package 'php5-pgsql' is not installed, so not removed
+2026-12-01T04:19:31.9141903Z Package 'php5-curl' is not installed, so not removed
+2026-12-01T04:19:31.9142217Z Package 'php5-ldap' is not installed, so not removed
+2026-12-01T04:19:31.9142622Z Package 'php-directorytree-imapengine' is not installed, so not removed
+2026-12-01T04:19:31.9143038Z Package 'gosa-plugin-phpgw' is not installed, so not removed
+2026-12-01T04:19:31.9143400Z Package 'gosa-plugin-phpgw-schema' is not installed, so not removed
+2026-12-01T04:19:31.9143818Z Package 'gosa-plugin-phpscheduleit' is not installed, so not removed
+2026-12-01T04:19:31.9144232Z Package 'gosa-plugin-phpscheduleit-schema' is not installed, so not removed
+2026-12-01T04:19:31.9144614Z Package 'php-apc' is not installed, so not removed
+2026-12-01T04:19:31.9144961Z Package 'php-suhosin' is not installed, so not removed
+2026-12-01T04:19:31.9145298Z Package 'libsparkline-php' is not installed, so not removed
+2026-12-01T04:19:31.9145796Z Package 'libapache2-mod-php5' is not installed, so not removed
+2026-12-01T04:19:31.9146147Z Package 'php5-fpm' is not installed, so not removed
+2026-12-01T04:19:31.9146473Z Package 'php-opcache' is not installed, so not removed
+2026-12-01T04:19:31.9146818Z Package 'libow-php7' is not installed, so not removed
+2026-12-01T04:19:31.9147142Z Package 'libow-php7t64' is not installed, so not removed
+2026-12-01T04:19:31.9147521Z Package 'php-decomplexity-sendoauth2' is not installed, so not removed
+2026-12-01T04:19:31.9147933Z Package 'php-greew-oauth2-azure-provider' is not installed, so not removed
+2026-12-01T04:19:31.9148335Z Package 'php-hayageek-oauth2-yahoo' is not installed, so not removed
+2026-12-01T04:19:31.9148784Z Package 'php-league-oauth2-google' is not installed, so not removed
+2026-12-01T04:19:31.9149173Z Package 'php-thenetworg-oauth2-azure' is not installed, so not removed
+2026-12-01T04:19:31.9149549Z Package 'phpphylotree' is not installed, so not removed
+2026-12-01T04:19:31.9150170Z Package 'php-xcache' is not installed, so not removed
+2026-12-01T04:19:31.9150491Z Package 'php-async-aws-s3' is not installed, so not removed
+2026-12-01T04:19:31.9150908Z Package 'php-paragonie-random-compat' is not installed, so not removed
+2026-12-01T04:19:31.9151270Z Package 'php-phpstan' is not installed, so not removed
+2026-12-01T04:19:31.9151636Z Package 'php-alcaeus-mongo-php-adapter' is not installed, so not removed
+2026-12-01T04:19:31.9152075Z Package 'php-doctrine-mongodb-odm' is not installed, so not removed
+2026-12-01T04:19:31.9152446Z Package 'php-doctrine-phpcr-odm' is not installed, so not removed
+2026-12-01T04:19:31.9152881Z Package 'php-mtdowling-cron-expression' is not installed, so not removed
+2026-12-01T04:19:31.9153264Z Package 'php-semsol-arc2' is not installed, so not removed
+2026-12-01T04:19:31.9153603Z Package 'libnusoap-php' is not installed, so not removed
+2026-12-01T04:19:31.9153954Z Package 'php-fzaninotto-faker' is not installed, so not removed
+2026-12-01T04:19:31.9154296Z Package 'php7.4' is not installed, so not removed
+2026-12-01T04:19:31.9154632Z Package 'php7.4-cli' is not installed, so not removed
+2026-12-01T04:19:31.9154983Z Package 'php-com-dotnet' is not installed, so not removed
+2026-12-01T04:19:31.9155302Z Package 'php-rar' is not installed, so not removed
+2026-12-01T04:19:31.9155664Z Package 'php-laminas-httphandlerrunner' is not installed, so not removed
+2026-12-01T04:19:31.9156064Z Package 'php-cordoval-hamcrest-php' is not installed, so not removed
+2026-12-01T04:19:31.9156512Z Package 'php-davedevelopment-hamcrest-php' is not installed, so not removed
+2026-12-01T04:19:31.9156923Z Package 'php-kodova-hamcrest-php' is not installed, so not removed
+2026-12-01T04:19:31.9157270Z Package 'php-aws-sdk-php' is not installed, so not removed
+2026-12-01T04:19:31.9157687Z Package 'php-guzzlehttp-ringphp' is not installed, so not removed
+2026-12-01T04:19:31.9158072Z Package 'php-league-uri-schemes' is not installed, so not removed
+2026-12-01T04:19:31.9158551Z Package 'php-jeremykendall-php-domain-parser' is not installed, so not removed
+2026-12-01T04:19:31.9158949Z Package 'php-php-64bit' is not installed, so not removed
+2026-12-01T04:19:31.9159261Z Package 'php-mdb2' is not installed, so not removed
+2026-12-01T04:19:31.9159597Z Package 'php-sqlite' is not installed, so not removed
+2026-12-01T04:19:31.9160090Z Package 'php-lzf' is not installed, so not removed
+2026-12-01T04:19:31.9160520Z Package 'php-pnctl' is not installed, so not removed
+2026-12-01T04:19:31.9161116Z Package 'php-barnabywalters-mf-cleaner' is not installed, so not removed
+2026-12-01T04:19:31.9161675Z Package 'php-graylog2-gelf-php' is not installed, so not removed
+2026-12-01T04:19:31.9162433Z Package 'php-doctrine-couchdb' is not installed, so not removed
+2026-12-01T04:19:31.9162909Z Package 'php-ruflin-elastica' is not installed, so not removed
+2026-12-01T04:19:31.9163383Z Package 'php-elasticsearch' is not installed, so not removed
+2026-12-01T04:19:31.9163813Z Package 'php-rollbar' is not installed, so not removed
+2026-12-01T04:19:31.9164250Z Package 'php-nette-finder' is not installed, so not removed
+2026-12-01T04:19:31.9164703Z Package 'php-dbase' is not installed, so not removed
+2026-12-01T04:19:31.9165113Z Package 'php-libsodium' is not installed, so not removed
+2026-12-01T04:19:31.9165515Z Package 'php-relay' is not installed, so not removed
+2026-12-01T04:19:31.9165972Z Package 'php-ocramius-proxy-manager' is not installed, so not removed
+2026-12-01T04:19:31.9166388Z Package 'php-zendframework-zend-stdlib' is not installed, so not removed
+2026-12-01T04:19:31.9166819Z Package 'php-rhumsaa-uuid' is not installed, so not removed
+2026-12-01T04:19:31.9167191Z Package 'php-paragonie-random-lib' is not installed, so not removed
+2026-12-01T04:19:31.9167569Z Package 'php-ramsey-uuid-doctrine' is not installed, so not removed
+2026-12-01T04:19:31.9167942Z Package 'php-crypt-blowfish' is not installed, so not removed
+2026-12-01T04:19:31.9168275Z Package 'php-compat' is not installed, so not removed
+2026-12-01T04:19:31.9168709Z Package 'libssh2-php' is not installed, so not removed
+2026-12-01T04:19:31.9169052Z Package 'php-amphp-amp' is not installed, so not removed
+2026-12-01T04:19:31.9169385Z Package 'php-symfony-flex' is not installed, so not removed
+2026-12-01T04:19:31.9169974Z Package 'php-amphp-socket' is not installed, so not removed
+2026-12-01T04:19:31.9170356Z Package 'php-php-http-discovery' is not installed, so not removed
+2026-12-01T04:19:31.9170703Z Package 'php-nesbot-carbon' is not installed, so not removed
+2026-12-01T04:19:31.9171069Z Package 'php-numbers-words' is not installed, so not removed
+2026-12-01T04:19:31.9171402Z Package 'php7.0-thrift' is not installed, so not removed
+2026-12-01T04:19:31.9171730Z Package 'php7.2-thrift' is not installed, so not removed
+2026-12-01T04:19:31.9172097Z Package 'php-container-interop' is not installed, so not removed
+2026-12-01T04:19:31.9172507Z Package 'php-zendframework-zend-eventmanager' is not installed, so not removed
+2026-12-01T04:19:31.9172935Z Package 'php-recode' is not installed, so not removed
+2026-12-01T04:19:31.9173244Z Package 'php-gd2' is not installed, so not removed
+2026-12-01T04:19:31.9173599Z Package 'php-pragmarx-google2fa-qrcode' is not installed, so not removed
+2026-12-01T04:19:31.9174026Z Package 'php-bjeavons-zxcvbn-php' is not installed, so not removed
+2026-12-01T04:19:31.9174391Z Package 'php-pimlie-php-dkim' is not installed, so not removed
+2026-12-01T04:19:31.9174735Z Package 'php-radius' is not installed, so not removed
+2026-12-01T04:19:31.9175052Z Package 'php-php-gettext' is not installed, so not removed
+2026-12-01T04:19:31.9175364Z Package 'php5-mysql' is not installed, so not removed
+2026-12-01T04:19:31.9175763Z Package 'libapache2-mod-php7.4' is not installed, so not removed
+2026-12-01T04:19:31.9176101Z Package 'php7.4-fpm' is not installed, so not removed
+2026-12-01T04:19:31.9176425Z Package 'php-crypt-gpg' is not installed, so not removed
+2026-12-01T04:19:31.9176762Z Package 'libapache2-mod-php' is not installed, so not removed
+2026-12-01T04:19:31.9177188Z Package 'libapache2-mod-php8.5' is not installed, so not removed
+2026-12-01T04:19:31.9177557Z Package 'php-json' is not installed, so not removed
+2026-12-01T04:19:31.9177856Z Package 'php' is not installed, so not removed
+2026-12-01T04:19:31.9178163Z Package 'php-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9178506Z Package 'php-cgi' is not installed, so not removed
+2026-12-01T04:19:31.9178796Z Package 'php-cli' is not installed, so not removed
+2026-12-01T04:19:31.9179136Z Package 'php-amqp' is not installed, so not removed
+2026-12-01T04:19:31.9179434Z Package 'php-apcu' is not installed, so not removed
+2026-12-01T04:19:31.9179965Z Package 'php-ast' is not installed, so not removed
+2026-12-01T04:19:31.9180320Z Package 'php-ds' is not installed, so not removed
+2026-12-01T04:19:31.9180664Z Package 'php-excimer' is not installed, so not removed
+2026-12-01T04:19:31.9181015Z Package 'php-gearman' is not installed, so not removed
+2026-12-01T04:19:31.9181326Z Package 'php-gmagick' is not installed, so not removed
+2026-12-01T04:19:31.9181674Z Package 'php-gnupg' is not installed, so not removed
+2026-12-01T04:19:31.9181998Z Package 'php-igbinary' is not installed, so not removed
+2026-12-01T04:19:31.9182315Z Package 'php-imagick' is not installed, so not removed
+2026-12-01T04:19:31.9182667Z Package 'php-libvirt-php' is not installed, so not removed
+2026-12-01T04:19:31.9182999Z Package 'php-mailparse' is not installed, so not removed
+2026-12-01T04:19:31.9183312Z Package 'php-maxminddb' is not installed, so not removed
+2026-12-01T04:19:31.9183649Z Package 'php-mcrypt' is not installed, so not removed
+2026-12-01T04:19:31.9183966Z Package 'php-memcache' is not installed, so not removed
+2026-12-01T04:19:31.9184339Z Package 'php-memcached' is not installed, so not removed
+2026-12-01T04:19:31.9184660Z Package 'php-mongodb' is not installed, so not removed
+2026-12-01T04:19:31.9184962Z Package 'php-msgpack' is not installed, so not removed
+2026-12-01T04:19:31.9185286Z Package 'php-oauth' is not installed, so not removed
+2026-12-01T04:19:31.9185771Z Package 'php-pcov' is not installed, so not removed
+2026-12-01T04:19:31.9186111Z Package 'php-pq' is not installed, so not removed
+2026-12-01T04:19:31.9186416Z Package 'php-ps' is not installed, so not removed
+2026-12-01T04:19:31.9186710Z Package 'php-psr' is not installed, so not removed
+2026-12-01T04:19:31.9187054Z Package 'php-raphf' is not installed, so not removed
+2026-12-01T04:19:31.9187369Z Package 'php-redis' is not installed, so not removed
+2026-12-01T04:19:31.9187666Z Package 'php-rrd' is not installed, so not removed
+2026-12-01T04:19:31.9187981Z Package 'php-smbclient' is not installed, so not removed
+2026-12-01T04:19:31.9188287Z Package 'php-solr' is not installed, so not removed
+2026-12-01T04:19:31.9188592Z Package 'php-ssh2' is not installed, so not removed
+2026-12-01T04:19:31.9188908Z Package 'php-stomp' is not installed, so not removed
+2026-12-01T04:19:31.9189197Z Package 'php-uopz' is not installed, so not removed
+2026-12-01T04:19:31.9189551Z Package 'php-uploadprogress' is not installed, so not removed
+2026-12-01T04:19:31.9190053Z Package 'php-uuid' is not installed, so not removed
+2026-12-01T04:19:31.9190369Z Package 'php-xdebug' is not installed, so not removed
+2026-12-01T04:19:31.9190691Z Package 'php-xmlrpc' is not installed, so not removed
+2026-12-01T04:19:31.9190979Z Package 'php-yac' is not installed, so not removed
+2026-12-01T04:19:31.9191299Z Package 'php-yaml' is not installed, so not removed
+2026-12-01T04:19:31.9191591Z Package 'php-zmq' is not installed, so not removed
+2026-12-01T04:19:31.9191886Z Package 'php-zstd' is not installed, so not removed
+2026-12-01T04:19:31.9192207Z Package 'php-curl' is not installed, so not removed
+2026-12-01T04:19:31.9192519Z Package 'php-dev' is not installed, so not removed
+2026-12-01T04:19:31.9192833Z Package 'php-gd' is not installed, so not removed
+2026-12-01T04:19:31.9193128Z Package 'php-gmp' is not installed, so not removed
+2026-12-01T04:19:31.9193420Z Package 'php-ldap' is not installed, so not removed
+2026-12-01T04:19:31.9193802Z Package 'php-mysql' is not installed, so not removed
+2026-12-01T04:19:31.9194105Z Package 'php-odbc' is not installed, so not removed
+2026-12-01T04:19:31.9194409Z Package 'php-xml' is not installed, so not removed
+2026-12-01T04:19:31.9194706Z Package 'php-pgsql' is not installed, so not removed
+2026-12-01T04:19:31.9195118Z Package 'php-snmp' is not installed, so not removed
+2026-12-01T04:19:31.9195453Z Package 'php-sqlite3' is not installed, so not removed
+2026-12-01T04:19:31.9195754Z Package 'php-tidy' is not installed, so not removed
+2026-12-01T04:19:31.9196073Z Package 'php-tokenizer' is not installed, so not removed
+2026-12-01T04:19:31.9196401Z Package 'pkg-php-tools' is not installed, so not removed
+2026-12-01T04:19:31.9196698Z Package 'dh-php' is not installed, so not removed
+2026-12-01T04:19:31.9197039Z Package 'php-mbstring' is not installed, so not removed
+2026-12-01T04:19:31.9197355Z Package 'php-readline' is not installed, so not removed
+2026-12-01T04:19:31.9197704Z Package 'php-fpm' is not installed, so not removed
+2026-12-01T04:19:31.9198021Z Package 'libphp-phpmailer' is not installed, so not removed
+2026-12-01T04:19:31.9198386Z Package 'php-phpmyadmin-motranslator' is not installed, so not removed
+2026-12-01T04:19:31.9198795Z Package 'php-phpseclib' is not installed, so not removed
+2026-12-01T04:19:31.9199107Z Package 'php-twig' is not installed, so not removed
+2026-12-01T04:19:31.9199429Z Package 'php-mapscript-ng' is not installed, so not removed
+2026-12-01T04:19:31.9199934Z Package 'php-composer-ca-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9200338Z Package 'php-composer-class-map-generator' is not installed, so not removed
+2026-12-01T04:19:31.9200827Z Package 'php-composer-metadata-minifier' is not installed, so not removed
+2026-12-01T04:19:31.9201214Z Package 'php-composer-semver' is not installed, so not removed
+2026-12-01T04:19:31.9201583Z Package 'php-composer-spdx-licenses' is not installed, so not removed
+2026-12-01T04:19:31.9202045Z Package 'php-composer-xdebug-handler' is not installed, so not removed
+2026-12-01T04:19:31.9202481Z Package 'php-json-schema' is not installed, so not removed
+2026-12-01T04:19:31.9202821Z Package 'php-psr-log' is not installed, so not removed
+2026-12-01T04:19:31.9203163Z Package 'php-symfony-console' is not installed, so not removed
+2026-12-01T04:19:31.9203512Z Package 'php-symfony-filesystem' is not installed, so not removed
+2026-12-01T04:19:31.9203911Z Package 'php-symfony-finder' is not installed, so not removed
+2026-12-01T04:19:31.9204283Z Package 'php-symfony-process' is not installed, so not removed
+2026-12-01T04:19:31.9204642Z Package 'php-react-promise' is not installed, so not removed
+2026-12-01T04:19:31.9204978Z Package 'php-composer-pcre' is not installed, so not removed
+2026-12-01T04:19:31.9205330Z Package 'php-seld-signal-handler' is not installed, so not removed
+2026-12-01T04:19:31.9205687Z Package 'php-intl' is not installed, so not removed
+2026-12-01T04:19:31.9206017Z Package 'php-zip' is not installed, so not removed
+2026-12-01T04:19:31.9206330Z Package 'libawl-php' is not installed, so not removed
+2026-12-01T04:19:31.9206691Z Package 'libphp-simplepie' is not installed, so not removed
+2026-12-01T04:19:31.9207022Z Package 'php-constant-time' is not installed, so not removed
+2026-12-01T04:19:31.9207362Z Package 'php-geshi' is not installed, so not removed
+2026-12-01T04:19:31.9207719Z Package 'php-kissifrot-php-ixr' is not installed, so not removed
+2026-12-01T04:19:31.9208072Z Package 'php-phpseclib3' is not installed, so not removed
+2026-12-01T04:19:31.9208414Z Package 'php-random-compat' is not installed, so not removed
+2026-12-01T04:19:31.9208744Z Package 'php-bcmath' is not installed, so not removed
+2026-12-01T04:19:31.9209073Z Package 'elpa-php-mode' is not installed, so not removed
+2026-12-01T04:19:31.9209440Z Package 'phpunit' is not installed, so not removed
+2026-12-01T04:19:31.9209902Z Package 'php-geos' is not installed, so not removed
+2026-12-01T04:19:31.9210295Z Package 'golang-github-phpdave11-gofpdi-dev' is not installed, so not removed
+2026-12-01T04:19:31.9210733Z Package 'php-fpdf' is not installed, so not removed
+2026-12-01T04:19:31.9211076Z Package 'icinga-php-library' is not installed, so not removed
+2026-12-01T04:19:31.9211452Z Package 'icinga-php-thirdparty' is not installed, so not removed
+2026-12-01T04:19:31.9211781Z Package 'php-soap' is not installed, so not removed
+2026-12-01T04:19:31.9212112Z Package 'php-icinga' is not installed, so not removed
+2026-12-01T04:19:31.9212425Z Package 'php-tcpdf' is not installed, so not removed
+2026-12-01T04:19:31.9212860Z Package 'node-codemirror-lang-php' is not installed, so not removed
+2026-12-01T04:19:31.9213268Z Package 'php-codeigniter-framework' is not installed, so not removed
+2026-12-01T04:19:31.9213649Z Package 'php-giggsey-libphonenumber' is not installed, so not removed
+2026-12-01T04:19:31.9214041Z Package 'php-league-csv' is not installed, so not removed
+2026-12-01T04:19:31.9214398Z Package 'php-datto-json-rpc-http' is not installed, so not removed
+2026-12-01T04:19:31.9214771Z Package 'php-econea-nusoap' is not installed, so not removed
+2026-12-01T04:19:31.9215138Z Package 'kdevelop-php' is not installed, so not removed
+2026-12-01T04:19:31.9215470Z Package 'kdevelop-php-l10n' is not installed, so not removed
+2026-12-01T04:19:31.9215843Z Package 'php-monolog' is not installed, so not removed
+2026-12-01T04:19:31.9216195Z Package 'php-voku-portable-ascii' is not installed, so not removed
+2026-12-01T04:19:31.9216531Z Package 'less.php' is not installed, so not removed
+2026-12-01T04:19:31.9217016Z Package 'libphp-serialization-perl' is not installed, so not removed
+2026-12-01T04:19:31.9217428Z Package 'libhtml-wikiconverter-phpwiki-perl' is not installed, so not removed
+2026-12-01T04:19:31.9217869Z Package 'libjs-php-date-formatter' is not installed, so not removed
+2026-12-01T04:19:31.9218229Z Package 'libmarkdown-php' is not installed, so not removed
+2026-12-01T04:19:31.9218617Z Package 'libow-php' is not installed, so not removed
+2026-12-01T04:19:31.9219015Z Package 'libownet-php' is not installed, so not removed
+2026-12-01T04:19:31.9219334Z Package 'libphp-adodb' is not installed, so not removed
+2026-12-01T04:19:31.9219805Z Package 'php-sybase' is not installed, so not removed
+2026-12-01T04:19:31.9220148Z Package 'libphp-embed' is not installed, so not removed
+2026-12-01T04:19:31.9220501Z Package 'libphp8.5-embed' is not installed, so not removed
+2026-12-01T04:19:31.9220842Z Package 'libphp-jabber' is not installed, so not removed
+2026-12-01T04:19:31.9221179Z Package 'libphp-jpgraph' is not installed, so not removed
+2026-12-01T04:19:31.9221576Z Package 'libphp-jpgraph-examples' is not installed, so not removed
+2026-12-01T04:19:31.9221912Z Package 'php-mf2' is not installed, so not removed
+2026-12-01T04:19:31.9222255Z Package 'libphp-snoopy' is not installed, so not removed
+2026-12-01T04:19:31.9222627Z Package 'librust-tree-sitter-php-dev' is not installed, so not removed
+2026-12-01T04:19:31.9223010Z Package 'libxrdcephposix0' is not installed, so not removed
+2026-12-01T04:19:31.9223359Z Package 'php-sparkline' is not installed, so not removed
+2026-12-01T04:19:31.9223716Z Package 'php-matomo-component-cache' is not installed, so not removed
+2026-12-01T04:19:31.9224132Z Package 'php-matomo-component-decompress' is not installed, so not removed
+2026-12-01T04:19:31.9224593Z Package 'php-matomo-device-detector' is not installed, so not removed
+2026-12-01T04:19:31.9224967Z Package 'matomo-php-tracker' is not installed, so not removed
+2026-12-01T04:19:31.9225368Z Package 'php-matomo-component-network' is not installed, so not removed
+2026-12-01T04:19:31.9225813Z Package 'php-spyc' is not installed, so not removed
+2026-12-01T04:19:31.9226130Z Package 'php-di' is not installed, so not removed
+2026-12-01T04:19:31.9226506Z Package 'php-symfony-event-dispatcher' is not installed, so not removed
+2026-12-01T04:19:31.9226902Z Package 'php-symfony-monolog-bridge' is not installed, so not removed
+2026-12-01T04:19:31.9227259Z Package 'php-jshrink' is not installed, so not removed
+2026-12-01T04:19:31.9227718Z Package 'php-wikidiff2' is not installed, so not removed
+2026-12-01T04:19:31.9228038Z Package 'php-luasandbox' is not installed, so not removed
+2026-12-01T04:19:31.9228401Z Package 'mlmmj-php-web' is not installed, so not removed
+2026-12-01T04:19:31.9228747Z Package 'mlmmj-php-web-admin' is not installed, so not removed
+2026-12-01T04:19:31.9229092Z Package 'php-net-socket' is not installed, so not removed
+2026-12-01T04:19:31.9229796Z Package 'node-lezer-php' is not installed, so not removed
+2026-12-01T04:19:31.9230124Z Package 'phpmyadmin' is not installed, so not removed
+2026-12-01T04:19:31.9230482Z Package 'phpunit-version' is not installed, so not removed
+2026-12-01T04:19:31.9230856Z Package 'php-symfony-string' is not installed, so not removed
+2026-12-01T04:19:31.9231226Z Package 'php-symfony-yaml' is not installed, so not removed
+2026-12-01T04:19:31.9231594Z Package 'php-guzzlehttp-guzzle' is not installed, so not removed
+2026-12-01T04:19:31.9231927Z Package 'php-mail' is not installed, so not removed
+2026-12-01T04:19:31.9232266Z Package 'php-mail-mime' is not installed, so not removed
+2026-12-01T04:19:31.9232617Z Package 'php-codecoverage' is not installed, so not removed
+2026-12-01T04:19:31.9232970Z Package 'php-symfony-stopwatch' is not installed, so not removed
+2026-12-01T04:19:31.9233372Z Package 'php-algo26-idna-convert' is not installed, so not removed
+2026-12-01T04:19:31.9233827Z Package 'php-jakeasmith-http-build-url' is not installed, so not removed
+2026-12-01T04:19:31.9234234Z Package 'php-amqp-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9234569Z Package 'php-amqplib' is not installed, so not removed
+2026-12-01T04:19:31.9234907Z Package 'php-apcu-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9235311Z Package 'php-arthurhoaro-web-thumbnailer' is not installed, so not removed
+2026-12-01T04:19:31.9235700Z Package 'php-text-template' is not installed, so not removed
+2026-12-01T04:19:31.9236099Z Package 'php8.5-ast' is not installed, so not removed
+2026-12-01T04:19:31.9236431Z Package 'php-ast-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9236802Z Package 'php-async-aws-core' is not installed, so not removed
+2026-12-01T04:19:31.9237171Z Package 'php-psr-cache' is not installed, so not removed
+2026-12-01T04:19:31.9237555Z Package 'php-symfony-deprecation-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9237975Z Package 'php-symfony-http-client' is not installed, so not removed
+2026-12-01T04:19:31.9238379Z Package 'php-symfony-http-client-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9238784Z Package 'php-symfony-service-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9239214Z Package 'php-async-aws-dynamo-db' is not installed, so not removed
+2026-12-01T04:19:31.9239602Z Package 'php-async-aws-ses' is not installed, so not removed
+2026-12-01T04:19:31.9240096Z Package 'php-async-aws-sns' is not installed, so not removed
+2026-12-01T04:19:31.9240447Z Package 'php-async-aws-sqs' is not installed, so not removed
+2026-12-01T04:19:31.9240767Z Package 'php-auth-sasl' is not installed, so not removed
+2026-12-01T04:19:31.9241146Z Package 'php-bacon-qr-code' is not installed, so not removed
+2026-12-01T04:19:31.9241483Z Package 'php-dasprid-enum' is not installed, so not removed
+2026-12-01T04:19:31.9241820Z Package 'php-brick-math' is not installed, so not removed
+2026-12-01T04:19:31.9242177Z Package 'php-brick-varexporter' is not installed, so not removed
+2026-12-01T04:19:31.9242537Z Package 'php-parser' is not installed, so not removed
+2026-12-01T04:19:31.9242889Z Package 'php-bz2' is not installed, so not removed
+2026-12-01T04:19:31.9243243Z Package 'php-cache-integration-tests' is not installed, so not removed
+2026-12-01T04:19:31.9243626Z Package 'php-cache-tag-interop' is not installed, so not removed
+2026-12-01T04:19:31.9243971Z Package 'php-cas' is not installed, so not removed
+2026-12-01T04:19:31.9244370Z Package 'php-christianriesen-base32' is not installed, so not removed
+2026-12-01T04:19:31.9244856Z Package 'php-christianriesen-otp' is not installed, so not removed
+2026-12-01T04:19:31.9245240Z Package 'php-code-lts-u2f-php-server' is not installed, so not removed
+2026-12-01T04:19:31.9245640Z Package 'php-file-iterator' is not installed, so not removed
+2026-12-01T04:19:31.9245997Z Package 'phpunit-complexity' is not installed, so not removed
+2026-12-01T04:19:31.9246372Z Package 'phpunit-environment' is not installed, so not removed
+2026-12-01T04:19:31.9246738Z Package 'phpunit-lines-of-code' is not installed, so not removed
+2026-12-01T04:19:31.9247121Z Package 'php-codeigniter-framework-doc' is not installed, so not removed
+2026-12-01T04:19:31.9247506Z Package 'php-console-commandline' is not installed, so not removed
+2026-12-01T04:19:31.9247893Z Package 'php-dapphp-radius' is not installed, so not removed
+2026-12-01T04:19:31.9248247Z Package 'php-date' is not installed, so not removed
+2026-12-01T04:19:31.9248607Z Package 'php-datto-json-rpc' is not installed, so not removed
+2026-12-01T04:19:31.9248937Z Package 'php-db' is not installed, so not removed
+2026-12-01T04:19:31.9249233Z Package 'php-decimal' is not installed, so not removed
+2026-12-01T04:19:31.9249574Z Package 'php8.5-decimal' is not installed, so not removed
+2026-12-01T04:19:31.9250097Z Package 'php-decimal-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9250444Z Package 'php-deepcopy' is not installed, so not removed
+2026-12-01T04:19:31.9250813Z Package 'php-dflydev-dot-access-data' is not installed, so not removed
+2026-12-01T04:19:31.9251187Z Package 'php-psr-container' is not installed, so not removed
+2026-12-01T04:19:31.9251552Z Package 'php-di-invoker' is not installed, so not removed
+2026-12-01T04:19:31.9251951Z Package 'php-laravel-serializable-closure' is not installed, so not removed
+2026-12-01T04:19:31.9252349Z Package 'php-directory-scanner' is not installed, so not removed
+2026-12-01T04:19:31.9252686Z Package 'php-doc' is not installed, so not removed
+2026-12-01T04:19:31.9253090Z Package 'php-doctrine-annotations' is not installed, so not removed
+2026-12-01T04:19:31.9253467Z Package 'php-doctrine-lexer' is not installed, so not removed
+2026-12-01T04:19:31.9253830Z Package 'php-doctrine-cache' is not installed, so not removed
+2026-12-01T04:19:31.9254182Z Package 'php-doctrine-collections' is not installed, so not removed
+2026-12-01T04:19:31.9254609Z Package 'php-doctrine-deprecations' is not installed, so not removed
+2026-12-01T04:19:31.9254977Z Package 'php-doctrine-common' is not installed, so not removed
+2026-12-01T04:19:31.9255348Z Package 'php-doctrine-persistence' is not installed, so not removed
+2026-12-01T04:19:31.9255752Z Package 'php-doctrine-data-fixtures' is not installed, so not removed
+2026-12-01T04:19:31.9256180Z Package 'php-doctrine-orm' is not installed, so not removed
+2026-12-01T04:19:31.9256546Z Package 'php-doctrine-dbal' is not installed, so not removed
+2026-12-01T04:19:31.9256909Z Package 'php-doctrine-event-manager' is not installed, so not removed
+2026-12-01T04:19:31.9257291Z Package 'php-doctrine-inflector' is not installed, so not removed
+2026-12-01T04:19:31.9257725Z Package 'php-doctrine-instantiator' is not installed, so not removed
+2026-12-01T04:19:31.9258090Z Package 'php-symfony-var-exporter' is not installed, so not removed
+2026-12-01T04:19:31.9258469Z Package 'php-symfony-cache' is not installed, so not removed
+2026-12-01T04:19:31.9258861Z Package 'php-dragonmantank-cron-expression' is not installed, so not removed
+2026-12-01T04:19:31.9259267Z Package 'php-webmozart-assert' is not installed, so not removed
+2026-12-01T04:19:31.9259748Z Package 'php8.5-ds' is not installed, so not removed
+2026-12-01T04:19:31.9260088Z Package 'php-ds-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9260434Z Package 'php-easyrdf' is not installed, so not removed
+2026-12-01T04:19:31.9260785Z Package 'php-ml-json-ld' is not installed, so not removed
+2026-12-01T04:19:31.9261142Z Package 'php-eluceo-ical' is not installed, so not removed
+2026-12-01T04:19:31.9261553Z Package 'php-email-validator' is not installed, so not removed
+2026-12-01T04:19:31.9261884Z Package 'php-embed' is not installed, so not removed
+2026-12-01T04:19:31.9262245Z Package 'php-oscarotero-html-parser' is not installed, so not removed
+2026-12-01T04:19:31.9262621Z Package 'php-psr-http-message' is not installed, so not removed
+2026-12-01T04:19:31.9262986Z Package 'php-psr-http-client' is not installed, so not removed
+2026-12-01T04:19:31.9263363Z Package 'php-psr-http-factory' is not installed, so not removed
+2026-12-01T04:19:31.9263753Z Package 'php-symfony-css-selector' is not installed, so not removed
+2026-12-01T04:19:31.9264116Z Package 'php-enchant' is not installed, so not removed
+2026-12-01T04:19:31.9264422Z Package 'php-enum' is not installed, so not removed
+2026-12-01T04:19:31.9264747Z Package 'php8.5-excimer' is not installed, so not removed
+2026-12-01T04:19:31.9265106Z Package 'php-excimer-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9265434Z Package 'php-faker' is not installed, so not removed
+2026-12-01T04:19:31.9265873Z Package 'php-fig-http-message-util' is not installed, so not removed
+2026-12-01T04:19:31.9266258Z Package 'php-fig-link-util' is not installed, so not removed
+2026-12-01T04:19:31.9266632Z Package 'php-psr-link' is not installed, so not removed
+2026-12-01T04:19:31.9266984Z Package 'php-fig-log-test' is not installed, so not removed
+2026-12-01T04:19:31.9267316Z Package 'php-font-lib' is not installed, so not removed
+2026-12-01T04:19:31.9267663Z Package 'php-fruitcake-php-cors' is not installed, so not removed
+2026-12-01T04:19:31.9268057Z Package 'php-symfony-http-foundation' is not installed, so not removed
+2026-12-01T04:19:31.9268446Z Package 'php8.5-gearman' is not installed, so not removed
+2026-12-01T04:19:31.9268797Z Package 'php-gearman-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9269146Z Package 'php-getallheaders' is not installed, so not removed
+2026-12-01T04:19:31.9269506Z Package 'php-getid3' is not installed, so not removed
+2026-12-01T04:19:31.9270069Z Package 'php-gettext-languages' is not installed, so not removed
+2026-12-01T04:19:31.9270433Z Package 'php-oscarotero-gettext' is not installed, so not removed
+2026-12-01T04:19:31.9270811Z Package 'php-giggsey-locale' is not installed, so not removed
+2026-12-01T04:19:31.9271149Z Package 'php8.5-gmagick' is not installed, so not removed
+2026-12-01T04:19:31.9271479Z Package 'php-gmagick-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9271839Z Package 'php8.5-gnupg' is not installed, so not removed
+2026-12-01T04:19:31.9272192Z Package 'php-gnupg-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9272574Z Package 'php-google-protobuf' is not installed, so not removed
+2026-12-01T04:19:31.9272928Z Package 'php-google-recaptcha' is not installed, so not removed
+2026-12-01T04:19:31.9273304Z Package 'php-graham-campbell-result-type' is not installed, so not removed
+2026-12-01T04:19:31.9273728Z Package 'php-phpoption' is not installed, so not removed
+2026-12-01T04:19:31.9274075Z Package 'php-gregwar-captcha' is not installed, so not removed
+2026-12-01T04:19:31.9274408Z Package 'php-guestfs' is not installed, so not removed
+2026-12-01T04:19:31.9274763Z Package 'php-guzzlehttp-promises' is not installed, so not removed
+2026-12-01T04:19:31.9275132Z Package 'php-guzzlehttp-psr7' is not installed, so not removed
+2026-12-01T04:19:31.9275559Z Package 'php-guzzlehttp-uri-template' is not installed, so not removed
+2026-12-01T04:19:31.9275926Z Package 'php-hamcrest' is not installed, so not removed
+2026-12-01T04:19:31.9276253Z Package 'php-htmlawed' is not installed, so not removed
+2026-12-01T04:19:31.9276593Z Package 'php-htmlpurifier' is not installed, so not removed
+2026-12-01T04:19:31.9276917Z Package 'php-http' is not installed, so not removed
+2026-12-01T04:19:31.9277261Z Package 'php8.5-http' is not installed, so not removed
+2026-12-01T04:19:31.9277589Z Package 'php-http-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9277960Z Package 'php-raphf-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9278356Z Package 'php-http-httplug' is not installed, so not removed
+2026-12-01T04:19:31.9278698Z Package 'php-http-promise' is not installed, so not removed
+2026-12-01T04:19:31.9279117Z Package 'php-http-interop-http-factory-tests' is not installed, so not removed
+2026-12-01T04:19:31.9279535Z Package 'php-http-message-factory' is not installed, so not removed
+2026-12-01T04:19:31.9280064Z Package 'php-http-psr7-integration-tests' is not installed, so not removed
+2026-12-01T04:19:31.9280477Z Package 'php-httpful' is not installed, so not removed
+2026-12-01T04:19:31.9280821Z Package 'php-igbinary-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9281224Z Package 'php-image-text' is not installed, so not removed
+2026-12-01T04:19:31.9281568Z Package 'php-imagick-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9281886Z Package 'php-inotify' is not installed, so not removed
+2026-12-01T04:19:31.9282229Z Package 'php8.5-inotify' is not installed, so not removed
+2026-12-01T04:19:31.9282578Z Package 'php-inotify-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9282937Z Package 'php-interbase' is not installed, so not removed
+2026-12-01T04:19:31.9283261Z Package 'php-invoker' is not installed, so not removed
+2026-12-01T04:19:31.9283606Z Package 'php-jolicode-jolinotif' is not installed, so not removed
+2026-12-01T04:19:31.9284022Z Package 'php-jolicode-php-os-helper' is not installed, so not removed
+2026-12-01T04:19:31.9284375Z Package 'php-klogger' is not installed, so not removed
+2026-12-01T04:19:31.9284729Z Package 'php-lcobucci-clock' is not installed, so not removed
+2026-12-01T04:19:31.9285078Z Package 'php-psr-clock' is not installed, so not removed
+2026-12-01T04:19:31.9285414Z Package 'php-lcobucci-jwt' is not installed, so not removed
+2026-12-01T04:19:31.9285774Z Package 'php-league-commonmark' is not installed, so not removed
+2026-12-01T04:19:31.9286126Z Package 'php-league-config' is not installed, so not removed
+2026-12-01T04:19:31.9286556Z Package 'php-psr-event-dispatcher' is not installed, so not removed
+2026-12-01T04:19:31.9286965Z Package 'php-nette-schema' is not installed, so not removed
+2026-12-01T04:19:31.9287313Z Package 'php-league-flysystem' is not installed, so not removed
+2026-12-01T04:19:31.9287709Z Package 'php-league-mime-type-detection' is not installed, so not removed
+2026-12-01T04:19:31.9288137Z Package 'php-league-html-to-markdown' is not installed, so not removed
+2026-12-01T04:19:31.9288493Z Package 'php-league-uri' is not installed, so not removed
+2026-12-01T04:19:31.9288867Z Package 'php-league-uri-interfaces' is not installed, so not removed
+2026-12-01T04:19:31.9289250Z Package 'php-league-uri-components' is not installed, so not removed
+2026-12-01T04:19:31.9289756Z Package 'php-libvirt-php-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9290207Z Package 'php-litespeed' is not installed, so not removed
+2026-12-01T04:19:31.9290535Z Package 'php8.5-litespeed' is not installed, so not removed
+2026-12-01T04:19:31.9290890Z Package 'php-log' is not installed, so not removed
+2026-12-01T04:19:31.9291217Z Package 'php-lorenzo-pinky' is not installed, so not removed
+2026-12-01T04:19:31.9291556Z Package 'php-net-smtp' is not installed, so not removed
+2026-12-01T04:19:31.9291911Z Package 'php8.5-mailparse' is not installed, so not removed
+2026-12-01T04:19:31.9292268Z Package 'php-mailparse-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9292635Z Package 'php-malkusch-lock' is not installed, so not removed
+2026-12-01T04:19:31.9292992Z Package 'php-predis' is not installed, so not removed
+2026-12-01T04:19:31.9293330Z Package 'php-mariadb-mysql-kbs' is not installed, so not removed
+2026-12-01T04:19:31.9293718Z Package 'php-masterminds-html5' is not installed, so not removed
+2026-12-01T04:19:31.9294092Z Package 'php-matomo-doctrine-cache' is not installed, so not removed
+2026-12-01T04:19:31.9294490Z Package 'php-matthiasmullie-minify' is not installed, so not removed
+2026-12-01T04:19:31.9294899Z Package 'php-matthiasmullie-path-converter' is not installed, so not removed
+2026-12-01T04:19:31.9295380Z Package 'php-maxmind-web-service-common' is not installed, so not removed
+2026-12-01T04:19:31.9295809Z Package 'php8.5-maxminddb' is not installed, so not removed
+2026-12-01T04:19:31.9296184Z Package 'php-maxminddb-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9296543Z Package 'php8.5-mcrypt' is not installed, so not removed
+2026-12-01T04:19:31.9296880Z Package 'php-mcrypt-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9297224Z Package 'php-memcache-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9297621Z Package 'php-memcached-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9297978Z Package 'php-msgpack-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9298337Z Package 'php-mikey179-vfsstream' is not installed, so not removed
+2026-12-01T04:19:31.9298691Z Package 'php-ml-iri' is not installed, so not removed
+2026-12-01T04:19:31.9299019Z Package 'php-mock' is not installed, so not removed
+2026-12-01T04:19:31.9299382Z Package 'php-mock-phpunit' is not installed, so not removed
+2026-12-01T04:19:31.9299838Z Package 'php-mock-integration' is not installed, so not removed
+2026-12-01T04:19:31.9300191Z Package 'php-mockery' is not installed, so not removed
+2026-12-01T04:19:31.9300530Z Package 'php-mockery-doc' is not installed, so not removed
+2026-12-01T04:19:31.9300881Z Package 'php-mongodb-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9301251Z Package 'php-net-dns2' is not installed, so not removed
+2026-12-01T04:19:31.9301577Z Package 'php-net-ldap2' is not installed, so not removed
+2026-12-01T04:19:31.9301927Z Package 'php-net-ldap3' is not installed, so not removed
+2026-12-01T04:19:31.9302258Z Package 'php-net-sieve' is not installed, so not removed
+2026-12-01T04:19:31.9302616Z Package 'php-net-url2' is not installed, so not removed
+2026-12-01T04:19:31.9303013Z Package 'php-netscape-bookmark-parser' is not installed, so not removed
+2026-12-01T04:19:31.9303434Z Package 'php-nette-utils' is not installed, so not removed
+2026-12-01T04:19:31.9303773Z Package 'php-nikic-fast-route' is not installed, so not removed
+2026-12-01T04:19:31.9304155Z Package 'php-nunomaduro-termwind' is not installed, so not removed
+2026-12-01T04:19:31.9304512Z Package 'php-nyholm-psr7' is not installed, so not removed
+2026-12-01T04:19:31.9304892Z Package 'php8.5-oauth' is not installed, so not removed
+2026-12-01T04:19:31.9305223Z Package 'php-oauth-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9305552Z Package 'php-opis-closure' is not installed, so not removed
+2026-12-01T04:19:31.9306005Z Package 'php-parsedown' is not installed, so not removed
+2026-12-01T04:19:31.9306368Z Package 'php-parsedown-extra' is not installed, so not removed
+2026-12-01T04:19:31.9306713Z Package 'php-pclzip' is not installed, so not removed
+2026-12-01T04:19:31.9307047Z Package 'php-pcov-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9307402Z Package 'php-pda-pheanstalk' is not installed, so not removed
+2026-12-01T04:19:31.9307794Z Package 'php-phar-io-manifest' is not installed, so not removed
+2026-12-01T04:19:31.9308163Z Package 'php-phar-io-version' is not installed, so not removed
+2026-12-01T04:19:31.9308494Z Package 'php-phpdbg' is not installed, so not removed
+2026-12-01T04:19:31.9308888Z Package 'php-phpdocumentor-reflection-common' is not installed, so not removed
+2026-12-01T04:19:31.9309348Z Package 'php-phpdocumentor-reflection-docblock' is not installed, so not removed
+2026-12-01T04:19:31.9309960Z Package 'php-phpdocumentor-type-resolver' is not installed, so not removed
+2026-12-01T04:19:31.9310396Z Package 'php-phpstan-phpdoc-parser' is not installed, so not removed
+2026-12-01T04:19:31.9310837Z Package 'php-symfony-expression-language' is not installed, so not removed
+2026-12-01T04:19:31.9311249Z Package 'php-phpmyadmin-shapefile' is not installed, so not removed
+2026-12-01T04:19:31.9311631Z Package 'php-phpmyadmin-sql-parser' is not installed, so not removed
+2026-12-01T04:19:31.9312058Z Package 'php-seclib' is not installed, so not removed
+2026-12-01T04:19:31.9312416Z Package 'php-phpspec-prophecy' is not installed, so not removed
+2026-12-01T04:19:31.9312759Z Package 'phpunit-comparator' is not installed, so not removed
+2026-12-01T04:19:31.9313145Z Package 'phpunit-recursion-context' is not installed, so not removed
+2026-12-01T04:19:31.9313547Z Package 'php-phpspec-prophecy-phpunit' is not installed, so not removed
+2026-12-01T04:19:31.9313948Z Package 'php8.5-pq' is not installed, so not removed
+2026-12-01T04:19:31.9314294Z Package 'php-pq-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9314626Z Package 'php-proxy-manager' is not installed, so not removed
+2026-12-01T04:19:31.9314979Z Package 'php8.5-ps' is not installed, so not removed
+2026-12-01T04:19:31.9315305Z Package 'php-ps-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9315628Z Package 'php8.5-psr' is not installed, so not removed
+2026-12-01T04:19:31.9315996Z Package 'php-psr-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9316354Z Package 'php-psr-simple-cache' is not installed, so not removed
+2026-12-01T04:19:31.9316778Z Package 'php-pubsubhubbub-publisher' is not installed, so not removed
+2026-12-01T04:19:31.9317159Z Package 'php-ramsey-collection' is not installed, so not removed
+2026-12-01T04:19:31.9317562Z Package 'php-ramsey-uuid' is not installed, so not removed
+2026-12-01T04:19:31.9317931Z Package 'php8.5-raphf' is not installed, so not removed
+2026-12-01T04:19:31.9318275Z Package 'php-redis-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9318614Z Package 'php-remctl' is not installed, so not removed
+2026-12-01T04:19:31.9318966Z Package 'php-roundcube-rtf-html-php' is not installed, so not removed
+2026-12-01T04:19:31.9319313Z Package 'php8.5-rrd' is not installed, so not removed
+2026-12-01T04:19:31.9319824Z Package 'php-rrd-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9320173Z Package 'php-sabre-vobject' is not installed, so not removed
+2026-12-01T04:19:31.9320590Z Package 'php-shellcommand' is not installed, so not removed
+2026-12-01T04:19:31.9320929Z Package 'php-slim-psr7' is not installed, so not removed
+2026-12-01T04:19:31.9321248Z Package 'php8.5-smbclient' is not installed, so not removed
+2026-12-01T04:19:31.9321688Z Package 'php-smbclient-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9322104Z Package 'php8.5-solr' is not installed, so not removed
+2026-12-01T04:19:31.9322670Z Package 'php-solr-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9323122Z Package 'php8.5-ssh2' is not installed, so not removed
+2026-12-01T04:19:31.9323588Z Package 'php-ssh2-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9324051Z Package 'php-staabm-side-effects-detector' is not installed, so not removed
+2026-12-01T04:19:31.9324422Z Package 'php8.5-stomp' is not installed, so not removed
+2026-12-01T04:19:31.9324781Z Package 'php-stomp-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9325130Z Package 'php-swiftmailer' is not installed, so not removed
+2026-12-01T04:19:31.9325469Z Package 'php-symfony' is not installed, so not removed
+2026-12-01T04:19:31.9325808Z Package 'php-symfony-asset' is not installed, so not removed
+2026-12-01T04:19:31.9326181Z Package 'php-symfony-asset-mapper' is not installed, so not removed
+2026-12-01T04:19:31.9326577Z Package 'php-symfony-browser-kit' is not installed, so not removed
+2026-12-01T04:19:31.9326935Z Package 'php-symfony-clock' is not installed, so not removed
+2026-12-01T04:19:31.9327291Z Package 'php-symfony-config' is not installed, so not removed
+2026-12-01T04:19:31.9327684Z Package 'php-symfony-dependency-injection' is not installed, so not removed
+2026-12-01T04:19:31.9328142Z Package 'php-symfony-debug-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9328539Z Package 'php-symfony-doctrine-bridge' is not installed, so not removed
+2026-12-01T04:19:31.9328927Z Package 'php-symfony-dom-crawler' is not installed, so not removed
+2026-12-01T04:19:31.9329392Z Package 'php-symfony-dotenv' is not installed, so not removed
+2026-12-01T04:19:31.9329895Z Package 'php-symfony-emoji' is not installed, so not removed
+2026-12-01T04:19:31.9330268Z Package 'php-symfony-error-handler' is not installed, so not removed
+2026-12-01T04:19:31.9330649Z Package 'php-symfony-form' is not installed, so not removed
+2026-12-01T04:19:31.9331023Z Package 'php-symfony-framework-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9331419Z Package 'php-symfony-http-kernel' is not installed, so not removed
+2026-12-01T04:19:31.9331797Z Package 'php-symfony-intl' is not installed, so not removed
+2026-12-01T04:19:31.9332148Z Package 'php-symfony-json-path' is not installed, so not removed
+2026-12-01T04:19:31.9332592Z Package 'php-symfony-json-streamer' is not installed, so not removed
+2026-12-01T04:19:31.9332951Z Package 'php-symfony-ldap' is not installed, so not removed
+2026-12-01T04:19:31.9333293Z Package 'php-symfony-lock' is not installed, so not removed
+2026-12-01T04:19:31.9333668Z Package 'php-symfony-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9334019Z Package 'php-symfony-messenger' is not installed, so not removed
+2026-12-01T04:19:31.9334367Z Package 'php-symfony-mime' is not installed, so not removed
+2026-12-01T04:19:31.9334723Z Package 'php-symfony-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9335111Z Package 'php-symfony-object-mapper' is not installed, so not removed
+2026-12-01T04:19:31.9335536Z Package 'php-symfony-options-resolver' is not installed, so not removed
+2026-12-01T04:19:31.9335944Z Package 'php-symfony-password-hasher' is not installed, so not removed
+2026-12-01T04:19:31.9336339Z Package 'php-symfony-property-access' is not installed, so not removed
+2026-12-01T04:19:31.9336738Z Package 'php-symfony-property-info' is not installed, so not removed
+2026-12-01T04:19:31.9337129Z Package 'php-symfony-rate-limiter' is not installed, so not removed
+2026-12-01T04:19:31.9337517Z Package 'php-symfony-remote-event' is not installed, so not removed
+2026-12-01T04:19:31.9337934Z Package 'php-symfony-routing' is not installed, so not removed
+2026-12-01T04:19:31.9338320Z Package 'php-symfony-scheduler' is not installed, so not removed
+2026-12-01T04:19:31.9338788Z Package 'php-symfony-security-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9339190Z Package 'php-symfony-security-core' is not installed, so not removed
+2026-12-01T04:19:31.9339603Z Package 'php-symfony-security-csrf' is not installed, so not removed
+2026-12-01T04:19:31.9340117Z Package 'php-symfony-security-http' is not installed, so not removed
+2026-12-01T04:19:31.9340496Z Package 'php-symfony-semaphore' is not installed, so not removed
+2026-12-01T04:19:31.9340934Z Package 'php-symfony-serializer' is not installed, so not removed
+2026-12-01T04:19:31.9341327Z Package 'php-symfony-translation' is not installed, so not removed
+2026-12-01T04:19:31.9341772Z Package 'php-symfony-twig-bridge' is not installed, so not removed
+2026-12-01T04:19:31.9342165Z Package 'php-symfony-twig-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9342536Z Package 'php-symfony-type-info' is not installed, so not removed
+2026-12-01T04:19:31.9342942Z Package 'php-symfony-uid' is not installed, so not removed
+2026-12-01T04:19:31.9343312Z Package 'php-symfony-validator' is not installed, so not removed
+2026-12-01T04:19:31.9343693Z Package 'php-symfony-var-dumper' is not installed, so not removed
+2026-12-01T04:19:31.9344088Z Package 'php-symfony-web-link' is not installed, so not removed
+2026-12-01T04:19:31.9344497Z Package 'php-symfony-web-profiler-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9344977Z Package 'php-symfony-webhook' is not installed, so not removed
+2026-12-01T04:19:31.9345350Z Package 'php-symfony-workflow' is not installed, so not removed
+2026-12-01T04:19:31.9345809Z Package 'php-symfony-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9346230Z Package 'php-symfony-polyfill-php85' is not installed, so not removed
+2026-12-01T04:19:31.9346726Z Package 'php-symfony-aha-send-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9347192Z Package 'php-symfony-all-my-sms-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9347646Z Package 'php-symfony-amazon-dynamo-db-lock' is not installed, so not removed
+2026-12-01T04:19:31.9348117Z Package 'php-symfony-amazon-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9348548Z Package 'php-symfony-amazon-sns-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9348990Z Package 'php-symfony-amazon-sqs-messenger' is not installed, so not removed
+2026-12-01T04:19:31.9349490Z Package 'php-symfony-amqp-messenger' is not installed, so not removed
+2026-12-01T04:19:31.9350028Z Package 'php-symfony-azure-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9350425Z Package 'php-symfony-bandwidth-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9350870Z Package 'php-symfony-beanstalkd-messenger' is not installed, so not removed
+2026-12-01T04:19:31.9351292Z Package 'php-symfony-bluesky-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9351738Z Package 'php-symfony-brevo-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9352120Z Package 'php-symfony-brevo-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9352495Z Package 'php-symfony-cache-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9352911Z Package 'php-symfony-chatwork-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9353319Z Package 'php-symfony-click-send-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9353751Z Package 'php-symfony-clickatell-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9354193Z Package 'php-symfony-contact-everyone-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9354672Z Package 'php-symfony-event-dispatcher-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9355149Z Package 'php-symfony-translation-contracts' is not installed, so not removed
+2026-12-01T04:19:31.9355687Z Package 'php-symfony-crowdin-translation-provider' is not installed, so not removed
+2026-12-01T04:19:31.9356147Z Package 'php-symfony-discord-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9356562Z Package 'php-symfony-doctrine-messenger' is not installed, so not removed
+2026-12-01T04:19:31.9356975Z Package 'php-symfony-engagespot-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9357397Z Package 'php-symfony-esendex-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9357806Z Package 'php-symfony-expo-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9358222Z Package 'php-symfony-fake-chat-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9358630Z Package 'php-symfony-fake-sms-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9359029Z Package 'php-symfony-firebase-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9359464Z Package 'php-symfony-forty-six-elks-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9360122Z Package 'php-symfony-runtime' is not installed, so not removed
+2026-12-01T04:19:31.9360529Z Package 'php-symfony-free-mobile-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9360996Z Package 'php-symfony-gateway-api-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9361454Z Package 'php-symfony-go-ip-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9361888Z Package 'php-symfony-google-chat-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9362332Z Package 'php-symfony-google-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9362720Z Package 'php-symfony-html-sanitizer' is not installed, so not removed
+2026-12-01T04:19:31.9363159Z Package 'php-symfony-infobip-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9363580Z Package 'php-symfony-infobip-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9363990Z Package 'php-symfony-iqsms-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9364501Z Package 'php-symfony-isendpro-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9364953Z Package 'php-symfony-joli-notif-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9365431Z Package 'php-symfony-kaz-info-teh-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9365876Z Package 'php-symfony-light-sms-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9366302Z Package 'php-symfony-line-bot-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9366764Z Package 'php-symfony-line-notify-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9367203Z Package 'php-symfony-linked-in-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9367671Z Package 'php-symfony-loco-translation-provider' is not installed, so not removed
+2026-12-01T04:19:31.9368195Z Package 'php-symfony-lokalise-translation-provider' is not installed, so not removed
+2026-12-01T04:19:31.9368658Z Package 'php-symfony-lox24-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9369113Z Package 'php-symfony-mail-pace-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9369535Z Package 'php-symfony-mailchimp-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9370130Z Package 'php-symfony-mailer-send-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9370579Z Package 'php-symfony-mailgun-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9370957Z Package 'php-symfony-mailjet-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9371415Z Package 'php-symfony-mailjet-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9371814Z Package 'php-symfony-mailomat-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9372219Z Package 'php-symfony-mailtrap-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9372613Z Package 'php-symfony-mastodon-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9372994Z Package 'php-symfony-matrix-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9373489Z Package 'php-symfony-mattermost-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9373883Z Package 'php-symfony-mercure' is not installed, so not removed
+2026-12-01T04:19:31.9374260Z Package 'php-symfony-mercure-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9374688Z Package 'php-symfony-mercure-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9375109Z Package 'php-symfony-message-bird-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9375565Z Package 'php-symfony-message-media-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9375999Z Package 'php-symfony-microsoft-graph-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9376441Z Package 'php-symfony-microsoft-teams-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9376870Z Package 'php-symfony-mobyt-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9377271Z Package 'php-symfony-novu-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9377689Z Package 'php-symfony-ntfy-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9378077Z Package 'php-symfony-octopush-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9378482Z Package 'php-symfony-one-signal-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9378902Z Package 'php-symfony-orange-sms-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9379333Z Package 'php-symfony-ovh-cloud-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9379859Z Package 'php-symfony-pager-duty-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9380263Z Package 'php-symfony-phpunit-bridge' is not installed, so not removed
+2026-12-01T04:19:31.9380725Z Package 'php-symfony-phrase-translation-provider' is not installed, so not removed
+2026-12-01T04:19:31.9381250Z Package 'php-symfony-plivo-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9381659Z Package 'php-symfony-polyfill' is not installed, so not removed
+2026-12-01T04:19:31.9382129Z Package 'php-symfony-polyfill-apcu' is not installed, so not removed
+2026-12-01T04:19:31.9382541Z Package 'php-symfony-polyfill-ctype' is not installed, so not removed
+2026-12-01T04:19:31.9382936Z Package 'php-symfony-polyfill-php73' is not installed, so not removed
+2026-12-01T04:19:31.9383370Z Package 'php-symfony-polyfill-php74' is not installed, so not removed
+2026-12-01T04:19:31.9383788Z Package 'php-symfony-polyfill-php80' is not installed, so not removed
+2026-12-01T04:19:31.9384244Z Package 'php-symfony-polyfill-php81' is not installed, so not removed
+2026-12-01T04:19:31.9384649Z Package 'php-symfony-polyfill-php82' is not installed, so not removed
+2026-12-01T04:19:31.9385040Z Package 'php-symfony-polyfill-php83' is not installed, so not removed
+2026-12-01T04:19:31.9385484Z Package 'php-symfony-polyfill-php84' is not installed, so not removed
+2026-12-01T04:19:31.9385959Z Package 'php-symfony-polyfill-iconv' is not installed, so not removed
+2026-12-01T04:19:31.9386491Z Package 'php-symfony-polyfill-intl-grapheme' is not installed, so not removed
+2026-12-01T04:19:31.9386958Z Package 'php-symfony-polyfill-intl-icu' is not installed, so not removed
+2026-12-01T04:19:31.9387432Z Package 'php-symfony-polyfill-intl-messageformatter' is not installed, so not removed
+2026-12-01T04:19:31.9387963Z Package 'php-symfony-polyfill-intl-idn' is not installed, so not removed
+2026-12-01T04:19:31.9388417Z Package 'php-symfony-polyfill-intl-normalizer' is not installed, so not removed
+2026-12-01T04:19:31.9388861Z Package 'php-symfony-polyfill-mbstring' is not installed, so not removed
+2026-12-01T04:19:31.9389285Z Package 'php-symfony-polyfill-util' is not installed, so not removed
+2026-12-01T04:19:31.9389808Z Package 'php-symfony-polyfill-uuid' is not installed, so not removed
+2026-12-01T04:19:31.9390272Z Package 'php-symfony-postal-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9390683Z Package 'php-symfony-postmark-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9391250Z Package 'php-symfony-primotexto-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9391692Z Package 'php-symfony-psr-http-message-bridge' is not installed, so not removed
+2026-12-01T04:19:31.9392114Z Package 'php-symfony-pushover-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9392533Z Package 'php-symfony-pushy-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9392922Z Package 'php-symfony-redis-messenger' is not installed, so not removed
+2026-12-01T04:19:31.9393304Z Package 'php-symfony-redlink-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9393724Z Package 'php-symfony-resend-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9394124Z Package 'php-symfony-ring-central-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9394600Z Package 'php-symfony-rocket-chat-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9395003Z Package 'php-symfony-scaleway-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9395380Z Package 'php-symfony-security-acl' is not installed, so not removed
+2026-12-01T04:19:31.9395797Z Package 'php-symfony-sendberry-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9396197Z Package 'php-symfony-sendgrid-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9396606Z Package 'php-symfony-sevenio-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9397030Z Package 'php-symfony-simple-textin-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9397459Z Package 'php-symfony-sinch-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9397866Z Package 'php-symfony-sipgate-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9398258Z Package 'php-symfony-slack-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9398677Z Package 'php-symfony-sms-biuras-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9399101Z Package 'php-symfony-sms-factor-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9399501Z Package 'php-symfony-sms-sluzba-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9400110Z Package 'php-symfony-sms77-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9400512Z Package 'php-symfony-smsapi-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9400918Z Package 'php-symfony-smsbox-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9401311Z Package 'php-symfony-smsc-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9401758Z Package 'php-symfony-smsense-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9402179Z Package 'php-symfony-smsmode-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9402613Z Package 'php-symfony-spot-hit-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9403011Z Package 'php-symfony-sweego-mailer' is not installed, so not removed
+2026-12-01T04:19:31.9403436Z Package 'php-symfony-sweego-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9403883Z Package 'php-symfony-telegram-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9404313Z Package 'php-symfony-telnyx-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9404736Z Package 'php-symfony-termii-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9405140Z Package 'php-symfony-turbo-sms-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9405582Z Package 'php-symfony-twilio-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9405993Z Package 'php-symfony-twitter-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9406408Z Package 'php-symfony-unifonic-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9406851Z Package 'php-symfony-vonage-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9407304Z Package 'php-symfony-webpack-encore-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9407768Z Package 'php-symfony-yunpian-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9408179Z Package 'php-symfony-zendesk-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9408649Z Package 'php-symfony-zulip-notifier' is not installed, so not removed
+2026-12-01T04:19:31.9409069Z Package 'php-text-captcha' is not installed, so not removed
+2026-12-01T04:19:31.9409444Z Package 'php-text-password' is not installed, so not removed
+2026-12-01T04:19:31.9409970Z Package 'php-text-figlet' is not installed, so not removed
+2026-12-01T04:19:31.9410366Z Package 'php-thrift' is not installed, so not removed
+2026-12-01T04:19:31.9410778Z Package 'php-tijsverkoyen-css-to-inline-styles' is not installed, so not removed
+2026-12-01T04:19:31.9411218Z Package 'php-timer' is not installed, so not removed
+2026-12-01T04:19:31.9411559Z Package 'php-twig-doc' is not installed, so not removed
+2026-12-01T04:19:31.9412068Z Package 'php-twig-cache-extra' is not installed, so not removed
+2026-12-01T04:19:31.9412450Z Package 'php-twig-cssinliner-extra' is not installed, so not removed
+2026-12-01T04:19:31.9412870Z Package 'php-twig-extra-bundle' is not installed, so not removed
+2026-12-01T04:19:31.9413254Z Package 'php-twig-html-extra' is not installed, so not removed
+2026-12-01T04:19:31.9413619Z Package 'php-twig-i18n-extension' is not installed, so not removed
+2026-12-01T04:19:31.9413994Z Package 'php-twig-inky-extra' is not installed, so not removed
+2026-12-01T04:19:31.9414346Z Package 'php-twig-intl-extra' is not installed, so not removed
+2026-12-01T04:19:31.9414694Z Package 'php-twig-markdown-extra' is not installed, so not removed
+2026-12-01T04:19:31.9415097Z Package 'php-twig-string-extra' is not installed, so not removed
+2026-12-01T04:19:31.9415440Z Package 'php8.5-uopz' is not installed, so not removed
+2026-12-01T04:19:31.9415806Z Package 'php-uopz-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9416157Z Package 'php8.5-uploadprogress' is not installed, so not removed
+2026-12-01T04:19:31.9416535Z Package 'php-uploadprogress-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9416919Z Package 'php8.5-uuid' is not installed, so not removed
+2026-12-01T04:19:31.9417309Z Package 'php-uuid-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9417655Z Package 'php-vlucas-phpdotenv' is not installed, so not removed
+2026-12-01T04:19:31.9418006Z Package 'php-wmerrors' is not installed, so not removed
+2026-12-01T04:19:31.9418361Z Package 'php-xdebug-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9418738Z Package 'php8.5-xmlrpc' is not installed, so not removed
+2026-12-01T04:19:31.9419074Z Package 'php-xmlrpc-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9419409Z Package 'php8.5-yac' is not installed, so not removed
+2026-12-01T04:19:31.9419851Z Package 'php-yac-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9420217Z Package 'php-yaml-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9420574Z Package 'php-zend-code' is not installed, so not removed
+2026-12-01T04:19:31.9420916Z Package 'php-zend-eventmanager' is not installed, so not removed
+2026-12-01T04:19:31.9421253Z Package 'php-zend-stdlib' is not installed, so not removed
+2026-12-01T04:19:31.9421632Z Package 'php-zeroc-ice' is not installed, so not removed
+2026-12-01T04:19:31.9421971Z Package 'php-zeta-base' is not installed, so not removed
+2026-12-01T04:19:31.9422324Z Package 'php-zeta-console-tools' is not installed, so not removed
+2026-12-01T04:19:31.9422679Z Package 'php-zeta-unit-test' is not installed, so not removed
+2026-12-01T04:19:31.9423071Z Package 'php-zmq-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9423446Z Package 'php8.5-zstd' is not installed, so not removed
+2026-12-01T04:19:31.9423813Z Package 'php-zstd-all-dev' is not installed, so not removed
+2026-12-01T04:19:31.9424195Z Package 'php-zumba-json-serializer' is not installed, so not removed
+2026-12-01T04:19:31.9424636Z Package 'php8.5-libvirt-php' is not installed, so not removed
+2026-12-01T04:19:31.9424966Z Package 'phpab' is not installed, so not removed
+2026-12-01T04:19:31.9425321Z Package 'phpldapadmin' is not installed, so not removed
+2026-12-01T04:19:31.9425813Z Package 'phpliteadmin' is not installed, so not removed
+2026-12-01T04:19:31.9426191Z Package 'phpliteadmin-themes' is not installed, so not removed
+2026-12-01T04:19:31.9426564Z Package 'phppgadmin' is not installed, so not removed
+2026-12-01T04:19:31.9426900Z Package 'phpqrcode' is not installed, so not removed
+2026-12-01T04:19:31.9427245Z Package 'phpsysinfo' is not installed, so not removed
+2026-12-01T04:19:31.9427647Z Package 'phpunit-cli-parser' is not installed, so not removed
+2026-12-01T04:19:31.9428002Z Package 'phpunit-diff' is not installed, so not removed
+2026-12-01T04:19:31.9428364Z Package 'phpunit-exporter' is not installed, so not removed
+2026-12-01T04:19:31.9428738Z Package 'phpunit-global-state' is not installed, so not removed
+2026-12-01T04:19:31.9429167Z Package 'phpunit-object-enumerator' is not installed, so not removed
+2026-12-01T04:19:31.9429547Z Package 'phpunit-type' is not installed, so not removed
+2026-12-01T04:19:31.9430030Z Package 'phpunit-code-unit' is not installed, so not removed
+2026-12-01T04:19:31.9430477Z Package 'phpunit-code-unit-reverse-lookup' is not installed, so not removed
+2026-12-01T04:19:31.9430943Z Package 'phpunit-object-reflector' is not installed, so not removed
+2026-12-01T04:19:31.9431378Z Package 'phpunit-resource-operations' is not installed, so not removed
+2026-12-01T04:19:31.9431767Z Package 'phpwebcounter' is not installed, so not removed
+2026-12-01T04:19:31.9432119Z Package 'phpwebcounter-extra' is not installed, so not removed
+2026-12-01T04:19:31.9432536Z Package 'prometheus-phpfpm-exporter' is not installed, so not removed
+2026-12-01T04:19:31.9432924Z Package 'python3-phply' is not installed, so not removed
+2026-12-01T04:19:31.9433553Z Package 'python3-phpserialize' is not installed, so not removed
+2026-12-01T04:19:31.9433950Z Package 'python3-sphinxcontrib.phpdomain' is not installed, so not removed
+2026-12-01T04:19:31.9434377Z Package 'simplesamlphp' is not installed, so not removed
+2026-12-01T04:19:31.9434702Z Package 'slbackup-php' is not installed, so not removed
+2026-12-01T04:19:31.9435108Z Package 'tree-sitter-php-src' is not installed, so not removed
+2026-12-01T04:19:31.9435486Z Package 'uwsgi-plugin-php' is not installed, so not removed
+2026-12-01T04:19:31.9435817Z Package 'weechat-php' is not installed, so not removed
+2026-12-01T04:19:31.9436152Z Package 'zabbix-frontend-php' is not installed, so not removed
+2026-12-01T04:19:31.9436501Z Package 'php-mythtv' is not installed, so not removed
+2026-12-01T04:19:31.9827858Z Solving dependencies...
+2026-12-01T04:19:32.0837182Z The following packages will be REMOVED:
+2026-12-01T04:19:32.0837840Z   php-common php-pear php8.5 php8.5-amqp php8.5-apcu php8.5-bcmath php8.5-bz2
+2026-12-01T04:19:32.0838600Z   php8.5-cgi php8.5-cli php8.5-common php8.5-curl php8.5-dba php8.5-dev
+2026-12-01T04:19:32.0839002Z   php8.5-enchant php8.5-fpm php8.5-gd php8.5-gmp php8.5-igbinary
+2026-12-01T04:19:32.0839394Z   php8.5-imagick php8.5-interbase php8.5-intl php8.5-ldap php8.5-mbstring
+2026-12-01T04:19:32.0840151Z   php8.5-memcache php8.5-memcached php8.5-mongodb php8.5-msgpack php8.5-mysql
+2026-12-01T04:19:32.0840576Z   php8.5-odbc php8.5-pcov php8.5-pgsql php8.5-phpdbg php8.5-pspell
+2026-12-01T04:19:32.0840946Z   php8.5-readline php8.5-redis php8.5-snmp php8.5-soap php8.5-sqlite3
+2026-12-01T04:19:32.0841364Z   php8.5-sybase php8.5-tidy php8.5-xdebug php8.5-xml php8.5-xsl php8.5-yaml
+2026-12-01T04:19:32.0841713Z   php8.5-zip php8.5-zmq
+2026-12-01T04:19:32.2822299Z 0 upgraded, 0 newly installed, 46 to remove and 1 not upgraded.
+2026-12-01T04:19:32.2822858Z After this operation, 96.9 MB disk space will be freed.
+2026-12-01T04:19:32.2927927Z (Reading database ... 
+2026-12-01T04:19:32.2928266Z (Reading database ... 5%
+2026-12-01T04:19:32.2928516Z (Reading database ... 10%
+2026-12-01T04:19:32.2928765Z (Reading database ... 15%
+2026-12-01T04:19:32.2929089Z (Reading database ... 20%
+2026-12-01T04:19:32.2929352Z (Reading database ... 25%
+2026-12-01T04:19:32.2929802Z (Reading database ... 30%
+2026-12-01T04:19:32.2930141Z (Reading database ... 35%
+2026-12-01T04:19:32.2930685Z (Reading database ... 40%
+2026-12-01T04:19:32.2930939Z (Reading database ... 45%
+2026-12-01T04:19:32.2950372Z (Reading database ... 50%
+2026-12-01T04:19:32.2951006Z (Reading database ... 55%
+2026-12-01T04:19:32.2962769Z (Reading database ... 60%
+2026-12-01T04:19:32.2978481Z (Reading database ... 65%
+2026-12-01T04:19:32.2992805Z (Reading database ... 70%
+2026-12-01T04:19:32.3011247Z (Reading database ... 75%
+2026-12-01T04:19:32.3133569Z (Reading database ... 80%
+2026-12-01T04:19:32.3250805Z (Reading database ... 85%
+2026-12-01T04:19:32.3261757Z (Reading database ... 90%
+2026-12-01T04:19:32.3488616Z (Reading database ... 95%
+2026-12-01T04:19:32.3489065Z (Reading database ... 100%
+2026-12-01T04:19:32.3489911Z (Reading database ... 204043 files and directories currently installed.)
+2026-12-01T04:19:32.3525176Z Removing php8.5-zip (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:32.5086762Z Removing php8.5-sybase (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:32.6507922Z Removing php-pear (1:1.10.16+submodules+notgz-3ubuntu1) ...
+2026-12-01T04:19:32.7137614Z Removing php8.5 (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:32.7246407Z Removing php8.5-amqp (2.1.2-5ubuntu1) ...
+2026-12-01T04:19:32.8625862Z Removing php8.5-apcu (5.1.24-1ubuntu1) ...
+2026-12-01T04:19:32.9734999Z Removing php8.5-bcmath (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:33.0853614Z Removing php8.5-bz2 (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:33.1964165Z Removing php8.5-pspell (3:1.0.1-3ubuntu1) ...
+2026-12-01T04:19:33.3042464Z Removing php8.5-zmq (1.1.3-30ubuntu1) ...
+2026-12-01T04:19:33.4474525Z Removing php8.5-cgi (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:35.1665845Z apache2_invoke php8.5-cgi prerm: No action required
+2026-12-01T04:19:35.1846351Z Removing php8.5-dev (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:35.2661704Z Removing php8.5-yaml (2.2.4-1ubuntu1) ...
+2026-12-01T04:19:35.3558055Z Removing php8.5-phpdbg (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:36.6854700Z Removing php8.5-xdebug (3.5.0-0ubuntu3) ...
+2026-12-01T04:19:36.7547729Z Removing php8.5-xsl (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:36.7641627Z Removing php8.5-soap (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:36.8820908Z Removing php8.5-curl (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:36.9543644Z Removing php8.5-dba (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:37.0260243Z Removing php8.5-enchant (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:37.0979565Z Removing php8.5-redis (6.2.0-1ubuntu1) ...
+2026-12-01T04:19:37.1664373Z Removing php8.5-fpm (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.4117438Z apache2_invoke php8.5-fpm prerm: No action required
+2026-12-01T04:19:38.4404453Z Removing php8.5-gd (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.4934090Z Removing php8.5-gmp (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.5449372Z Removing php8.5-memcached (3.4.0-0ubuntu1) ...
+2026-12-01T04:19:38.5947119Z Removing php8.5-igbinary (3.2.16-4ubuntu1) ...
+2026-12-01T04:19:38.6946182Z Removing php8.5-imagick (3.8.0-3ubuntu1) ...
+2026-12-01T04:19:38.7448910Z Removing php8.5-interbase (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.7973412Z Removing php8.5-intl (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.8505398Z Removing php8.5-ldap (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.9363699Z Removing php8.5-mbstring (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:38.9904996Z Removing php8.5-memcache (8.2-5ubuntu1) ...
+2026-12-01T04:19:39.0416076Z Removing php8.5-mongodb (2.1.7-0ubuntu1) ...
+2026-12-01T04:19:39.1335093Z Removing php8.5-msgpack (1:3.0.0-1ubuntu1) ...
+2026-12-01T04:19:39.2200650Z Removing php8.5-mysql (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.3295897Z Removing php8.5-odbc (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.4101718Z Removing php8.5-pcov (1.0.12-1ubuntu1) ...
+2026-12-01T04:19:39.4503636Z Removing php8.5-pgsql (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.5336064Z Removing php8.5-snmp (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.5856093Z Removing php8.5-sqlite3 (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.6689190Z Removing php8.5-tidy (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.7222971Z Removing php8.5-xml (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:39.9245439Z Removing php8.5-cli (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:40.3966072Z Removing php8.5-readline (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:40.4274558Z Removing php8.5-common (8.5.4-0ubuntu1.6) ...
+2026-12-01T04:19:40.5935745Z Removing php-common (2:99ubuntu1) ...
+2026-12-01T04:19:40.6146979Z Stopping 'phpsessionclean.service', but its triggering units are still active:
+2026-12-01T04:19:40.6147443Z 
+2026-12-01T04:19:40.6147598Z phpsessionclean.timer
+2026-12-01T04:19:40.6147760Z 
+2026-12-01T04:19:40.9997700Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-01T04:19:41.0009943Z Not building database; man-db/auto-update is not 'true'.
+2026-12-01T04:19:41.7950548Z Reading package lists...
+2026-12-01T04:19:41.9308839Z Building dependency tree...
+2026-12-01T04:19:41.9315118Z Reading state information...
+2026-12-01T04:19:42.0231807Z Package 'mongodb-mongosh' is not installed, so not removed
+2026-12-01T04:19:42.0232258Z Package 'mongodb-server' is not installed, so not removed
+2026-12-01T04:19:42.0666875Z Solving dependencies...
+2026-12-01T04:19:42.1700610Z 0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+2026-12-01T04:19:42.1854055Z Reading package lists...
+2026-12-01T04:19:42.3261878Z Building dependency tree...
+2026-12-01T04:19:42.3267667Z Reading state information...
+2026-12-01T04:19:42.4147195Z Package 'mysql-client-core-5.5' is not installed, so not removed
+2026-12-01T04:19:42.4148029Z Package 'mysql-client-core-5.6' is not installed, so not removed
+2026-12-01T04:19:42.4148482Z Package 'mysql-client-core-5.7' is not installed, so not removed
+2026-12-01T04:19:42.4149034Z Package 'mysql-client-core-8.0' is not installed, so not removed
+2026-12-01T04:19:42.4149528Z Package 'mysql-client-5.5' is not installed, so not removed
+2026-12-01T04:19:42.4150246Z Package 'mysql-client-5.6' is not installed, so not removed
+2026-12-01T04:19:42.4150757Z Package 'mysql-client-5.7' is not installed, so not removed
+2026-12-01T04:19:42.4151211Z Package 'mysql-client-8.0' is not installed, so not removed
+2026-12-01T04:19:42.4152305Z Package 'mysql-server-5.5' is not installed, so not removed
+2026-12-01T04:19:42.4152761Z Package 'mysql-server-5.7' is not installed, so not removed
+2026-12-01T04:19:42.4153232Z Package 'mysql-server-core-8.0' is not installed, so not removed
+2026-12-01T04:19:42.4153839Z Package 'mysql-cluster-community-client-plugins' is not installed, so not removed
+2026-12-01T04:19:42.4154438Z Package 'mysql-server-core-5.5' is not installed, so not removed
+2026-12-01T04:19:42.4154974Z Package 'mysql-server-core-5.6' is not installed, so not removed
+2026-12-01T04:19:42.4155470Z Package 'mysql-server-core-5.7' is not installed, so not removed
+2026-12-01T04:19:42.4155897Z Package 'mysql-server-5.6' is not installed, so not removed
+2026-12-01T04:19:42.4156341Z Package 'mysql-server-8.0' is not installed, so not removed
+2026-12-01T04:19:42.4156821Z Package 'mysql-client-5.0' is not installed, so not removed
+2026-12-01T04:19:42.4157251Z Package 'mysql-client-5.1' is not installed, so not removed
+2026-12-01T04:19:42.4157756Z Package 'mysql-client-core-5.0' is not installed, so not removed
+2026-12-01T04:19:42.4158240Z Package 'mysql-client-core-5.1' is not installed, so not removed
+2026-12-01T04:19:42.4158758Z Package 'mysql-server-5.0' is not installed, so not removed
+2026-12-01T04:19:42.4159248Z Package 'mysql-server-core-5.0' is not installed, so not removed
+2026-12-01T04:19:42.4159934Z Package 'mysql-server-core-5.1' is not installed, so not removed
+2026-12-01T04:19:42.4160467Z Package 'mysql-testsuite-5.5' is not installed, so not removed
+2026-12-01T04:19:42.4160939Z Package 'mysql-testsuite-5.6' is not installed, so not removed
+2026-12-01T04:19:42.4161369Z Package 'mysql-testsuite-5.7' is not installed, so not removed
+2026-12-01T04:19:42.4161819Z Package 'mysql-testsuite-8.0' is not installed, so not removed
+2026-12-01T04:19:42.4162279Z Package 'mysql-testsuite' is not installed, so not removed
+2026-12-01T04:19:42.4162774Z Package 'mysql-router' is not installed, so not removed
+2026-12-01T04:19:42.4163429Z Package 'mysql-sandbox' is not installed, so not removed
+2026-12-01T04:19:42.4163851Z Package 'mysql-shell' is not installed, so not removed
+2026-12-01T04:19:42.4164320Z Package 'mysql-source' is not installed, so not removed
+2026-12-01T04:19:42.4592192Z Solving dependencies...
+2026-12-01T04:19:42.5507587Z The following packages will be REMOVED:
+2026-12-01T04:19:42.5510277Z   libmysqlclient-dev libmysqlclient24 mysql-client mysql-client-core
+2026-12-01T04:19:42.5511648Z   mysql-common mysql-server mysql-server-core
+2026-12-01T04:19:42.7384952Z 0 upgraded, 0 newly installed, 7 to remove and 1 not upgraded.
+2026-12-01T04:19:42.7385475Z After this operation, 195 MB disk space will be freed.
+2026-12-01T04:19:42.7487828Z (Reading database ... 
+2026-12-01T04:19:42.7488330Z (Reading database ... 5%
+2026-12-01T04:19:42.7488573Z (Reading database ... 10%
+2026-12-01T04:19:42.7488822Z (Reading database ... 15%
+2026-12-01T04:19:42.7489279Z (Reading database ... 20%
+2026-12-01T04:19:42.7489515Z (Reading database ... 25%
+2026-12-01T04:19:42.7490109Z (Reading database ... 30%
+2026-12-01T04:19:42.7490337Z (Reading database ... 35%
+2026-12-01T04:19:42.7490561Z (Reading database ... 40%
+2026-12-01T04:19:42.7490791Z (Reading database ... 45%
+2026-12-01T04:19:42.7491017Z (Reading database ... 50%
+2026-12-01T04:19:42.7507760Z (Reading database ... 55%
+2026-12-01T04:19:42.7520508Z (Reading database ... 60%
+2026-12-01T04:19:42.7536151Z (Reading database ... 65%
+2026-12-01T04:19:42.7552255Z (Reading database ... 70%
+2026-12-01T04:19:42.7568693Z (Reading database ... 75%
+2026-12-01T04:19:42.7690528Z (Reading database ... 80%
+2026-12-01T04:19:42.7806921Z (Reading database ... 85%
+2026-12-01T04:19:42.7823549Z (Reading database ... 90%
+2026-12-01T04:19:42.8054132Z (Reading database ... 95%
+2026-12-01T04:19:42.8054453Z (Reading database ... 100%
+2026-12-01T04:19:42.8054899Z (Reading database ... 203056 files and directories currently installed.)
+2026-12-01T04:19:42.8091427Z Removing libmysqlclient-dev (8.4.13-0ubuntu0.26.04.2) ...
+2026-12-01T04:19:42.8578940Z Removing libmysqlclient24:amd64 (8.4.13-0ubuntu0.26.04.2) ...
+2026-12-01T04:19:42.8671609Z Removing mysql-server (8.4.13-0ubuntu0.26.04.2) ...
+2026-12-01T04:19:43.2617805Z update-alternatives: using /etc/mysql/my.cnf.fallback to provide /etc/mysql/my.cnf (my.cnf) in auto mode
+2026-12-01T04:19:43.4563994Z Removing mysql-client (8.4.13-0ubuntu0.26.04.2) ...
+2026-12-01T04:19:43.4656097Z Removing mysql-client-core (8.4.13-0ubuntu0.26.04.2) ...
+2026-12-01T04:19:43.4743426Z Removing mysql-common (5.8+1.1.1ubuntu2) ...
+2026-12-01T04:19:43.5088060Z Removing mysql-server-core (8.4.13-0ubuntu0.26.04.2) ...
+2026-12-01T04:19:43.6532883Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-01T04:19:43.6543969Z Not building database; man-db/auto-update is not 'true'.
+2026-12-01T04:19:43.6663349Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-01T04:19:44.4850623Z Reading package lists...
+2026-12-01T04:19:44.6228960Z Building dependency tree...
+2026-12-01T04:19:44.6235438Z Reading state information...
+2026-12-01T04:19:44.6528614Z Package 'powershell' is not installed, so not removed
+2026-12-01T04:19:44.6529088Z Package 'mono-devel' is not installed, so not removed
+2026-12-01T04:19:44.6956521Z Solving dependencies...
+2026-12-01T04:19:44.7880806Z The following packages will be REMOVED:
+2026-12-01T04:19:44.7881983Z   azure-cli firefox google-chrome-stable libgl1 libgl1-mesa-dri libglx-mesa0
+2026-12-01T04:19:44.7886069Z   libglx0 xvfb
+2026-12-01T04:19:44.9813937Z 0 upgraded, 0 newly installed, 8 to remove and 0 not upgraded.
+2026-12-01T04:19:44.9814381Z After this operation, 1456 MB disk space will be freed.
+2026-12-01T04:19:44.9920461Z (Reading database ... 
+2026-12-01T04:19:44.9920744Z (Reading database ... 5%
+2026-12-01T04:19:44.9921063Z (Reading database ... 10%
+2026-12-01T04:19:44.9921386Z (Reading database ... 15%
+2026-12-01T04:19:44.9921564Z (Reading database ... 20%
+2026-12-01T04:19:44.9921735Z (Reading database ... 25%
+2026-12-01T04:19:44.9921916Z (Reading database ... 30%
+2026-12-01T04:19:44.9930950Z (Reading database ... 35%
+2026-12-01T04:19:44.9931186Z (Reading database ... 40%
+2026-12-01T04:19:44.9931362Z (Reading database ... 45%
+2026-12-01T04:19:44.9931534Z (Reading database ... 50%
+2026-12-01T04:19:44.9942224Z (Reading database ... 55%
+2026-12-01T04:19:44.9954644Z (Reading database ... 60%
+2026-12-01T04:19:44.9970807Z (Reading database ... 65%
+2026-12-01T04:19:44.9987584Z (Reading database ... 70%
+2026-12-01T04:19:45.0006115Z (Reading database ... 75%
+2026-12-01T04:19:45.0138900Z (Reading database ... 80%
+2026-12-01T04:19:45.0261224Z (Reading database ... 85%
+2026-12-01T04:19:45.0278620Z (Reading database ... 90%
+2026-12-01T04:19:45.0537738Z (Reading database ... 95%
+2026-12-01T04:19:45.0538015Z (Reading database ... 100%
+2026-12-01T04:19:45.0538304Z (Reading database ... 202820 files and directories currently installed.)
+2026-12-01T04:19:45.0576500Z Removing azure-cli (2.93.0-1~resolute) ...
+2026-12-01T04:19:50.3266742Z Removing firefox (160.0.1+build1-0ubuntu0.26.04.1~mt1) ...
+2026-12-01T04:19:50.5314209Z Removing google-chrome-stable (158.0.8127.36-1) ...
+2026-12-01T04:19:50.7554842Z Removing xvfb (2:21.1.22-1ubuntu1.3) ...
+2026-12-01T04:19:50.7649969Z Removing libgl1:amd64 (1.7.0-3) ...
+2026-12-01T04:19:50.7762678Z Removing libglx0:amd64 (1.7.0-3) ...
+2026-12-01T04:19:50.7871035Z Removing libglx-mesa0:amd64 (26.0.8-1ubuntu0.3) ...
+2026-12-01T04:19:50.8293250Z Removing libgl1-mesa-dri:amd64 (26.0.8-1ubuntu0.3) ...
+2026-12-01T04:19:50.8666558Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-01T04:19:50.8746109Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-01T04:19:50.8758345Z Not building database; man-db/auto-update is not 'true'.
+2026-12-01T04:19:50.8764838Z Processing triggers for hicolor-icon-theme (0.18-2build1) ...
+2026-12-01T04:19:52.5380163Z Reading package lists...
+2026-12-01T04:19:52.6729591Z Building dependency tree...
+2026-12-01T04:19:52.6735725Z Reading state information...
+2026-12-01T04:19:52.7045452Z Package 'google-cloud-sdk' is not installed, so not removed
+2026-12-01T04:19:52.7471092Z Solving dependencies...
+2026-12-01T04:19:52.8545804Z 0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+2026-12-01T04:19:52.8705071Z Reading package lists...
+2026-12-01T04:19:53.0288775Z Building dependency tree...
+2026-12-01T04:19:53.0294829Z Reading state information...
+2026-12-01T04:19:53.1113705Z Solving dependencies...
+2026-12-01T04:19:53.2071156Z The following packages will be REMOVED:
+2026-12-01T04:19:53.2077647Z   google-cloud-cli
+2026-12-01T04:19:53.4014173Z 0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.
+2026-12-01T04:19:53.4014569Z After this operation, 455 MB disk space will be freed.
+2026-12-01T04:19:53.4126610Z (Reading database ... 
+2026-12-01T04:19:53.4127162Z (Reading database ... 5%
+2026-12-01T04:19:53.4127917Z (Reading database ... 10%
+2026-12-01T04:19:53.4128157Z (Reading database ... 15%
+2026-12-01T04:19:53.4128336Z (Reading database ... 20%
+2026-12-01T04:19:53.4128511Z (Reading database ... 25%
+2026-12-01T04:19:53.4128723Z (Reading database ... 30%
+2026-12-01T04:19:53.4128903Z (Reading database ... 35%
+2026-12-01T04:19:53.4129069Z (Reading database ... 40%
+2026-12-01T04:19:53.4129234Z (Reading database ... 45%
+2026-12-01T04:19:53.4129396Z (Reading database ... 50%
+2026-12-01T04:19:53.4147191Z (Reading database ... 55%
+2026-12-01T04:19:53.4160012Z (Reading database ... 60%
+2026-12-01T04:19:53.4176431Z (Reading database ... 65%
+2026-12-01T04:19:53.4192410Z (Reading database ... 70%
+2026-12-01T04:19:53.4211061Z (Reading database ... 75%
+2026-12-01T04:19:53.4341265Z (Reading database ... 80%
+2026-12-01T04:19:53.4358397Z (Reading database ... 85%
+2026-12-01T04:19:53.4374434Z (Reading database ... 90%
+2026-12-01T04:19:53.4602810Z (Reading database ... 95%
+2026-12-01T04:19:53.4603103Z (Reading database ... 100%
+2026-12-01T04:19:53.4603369Z (Reading database ... 172304 files and directories currently installed.)
+2026-12-01T04:19:53.4633898Z Removing google-cloud-cli (594.0.1-0) ...
+2026-12-01T04:20:07.4816050Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-01T04:20:08.2898141Z Reading package lists...
+2026-12-01T04:20:08.4419423Z Building dependency tree...
+2026-12-01T04:20:08.4425994Z Reading state information...
+2026-12-01T04:20:08.5184503Z Solving dependencies...
+2026-12-01T04:20:08.6182625Z The following packages will be REMOVED:
+2026-12-01T04:20:08.6183602Z   dictionaries-common emacsen-common firebird4.0-common firebird4.0-common-doc
+2026-12-01T04:20:08.6184288Z   freetds-common hunspell-en-us imagemagick-7-common lib32gcc-s1 lib32stdc++6
+2026-12-01T04:20:08.6184915Z   libargon2-1 libaspell15 libc6-i386 libcanberra0 libcgi-fast-perl
+2026-12-01T04:20:08.6185729Z   libcgi-pm-perl libclang-common-20-dev libclang-common-21-dev
+2026-12-01T04:20:08.6186365Z   libclang-common-22-dev libclang-rt-20-dev libclang-rt-21-dev
+2026-12-01T04:20:08.6187069Z   libclang-rt-22-dev libclang1-20 libclang1-22 libclone-perl libdbusmenu-glib4
+2026-12-01T04:20:08.6187690Z   libdbusmenu-gtk3-4 libdeflate0 libenchant-2-2 libencode-locale-perl
+2026-12-01T04:20:08.6188304Z   libfbclient2 libfcgi-bin libfcgi-perl libfcgi0t64 libffi-dev
+2026-12-01T04:20:08.6188888Z   libfftw3-double3 libfontenc1 libgc1 libgd3 libglvnd0 libgoogle-perftools4t64
+2026-12-01T04:20:08.6189513Z   libhashkit2t64 libhtml-parser-perl libhtml-tagset-perl libhtml-template-perl
+2026-12-01T04:20:08.6190410Z   libhttp-date-perl libhttp-message-perl libhunspell-1.7-0 libice6
+2026-12-01T04:20:08.6191032Z   libimagequant0 libio-html-perl libjbig0 libjpeg-turbo8 libjpeg8 liblerc4
+2026-12-01T04:20:08.6191632Z   liblqr-1-0 libltdl7 liblwp-mediatypes-perl liblzma-dev
+2026-12-01T04:20:08.6192178Z   libmagickcore-7.q16-10 libmagickwand-7.q16-10 libmecab2 libmemcached11t64
+2026-12-01T04:20:08.6192793Z   libncurses-dev libnorm1t64 libobjc-15-dev libobjc4 libodbc2 libogg0
+2026-12-01T04:20:08.6193382Z   libopenjp2-7 libpcre2-16-0 libpcre2-32-0 libpcre2-dev libpcre2-posix3
+2026-12-01T04:20:08.6193965Z   libpfm4 libpgm-5.3-0t64 libprotobuf-lite32t64 libqdbm14t64 librabbitmq4
+2026-12-01T04:20:08.6195269Z   libraw23t64 libsm6 libsnappy1v5 libsybdb5 libtcmalloc-minimal4t64 libtdb1
+2026-12-01T04:20:08.6195914Z   libtidy58 libtiff6 libtimedate-perl libtommath1 liburi-perl libvorbis0a
+2026-12-01T04:20:08.6196587Z   libvorbisfile3 libwebp7 libwebpdemux2 libwebpmux3 libxaw7 libxcb-glx0
+2026-12-01T04:20:08.6197217Z   libxfont2 libxkbfile1 libxml2-dev libxmu6 libxpm4 libxt6t64 libxxf86vm1
+2026-12-01T04:20:08.6197841Z   libz3-dev libzip5 libzmq5 libzstd-dev shtool sound-theme-freedesktop
+2026-12-01T04:20:08.6198354Z   x11-xkb-utils xserver-common xul-ext-ubufox
+2026-12-01T04:20:08.8155553Z 0 upgraded, 0 newly installed, 112 to remove and 0 not upgraded.
+2026-12-01T04:20:08.8155935Z After this operation, 349 MB disk space will be freed.
+2026-12-01T04:20:08.8267337Z (Reading database ... 
+2026-12-01T04:20:08.8267581Z (Reading database ... 5%
+2026-12-01T04:20:08.8267761Z (Reading database ... 10%
+2026-12-01T04:20:08.8267937Z (Reading database ... 15%
+2026-12-01T04:20:08.8268102Z (Reading database ... 20%
+2026-12-01T04:20:08.8268312Z (Reading database ... 25%
+2026-12-01T04:20:08.8268732Z (Reading database ... 30%
+2026-12-01T04:20:08.8268901Z (Reading database ... 35%
+2026-12-01T04:20:08.8269067Z (Reading database ... 40%
+2026-12-01T04:20:08.8269236Z (Reading database ... 45%
+2026-12-01T04:20:08.8269399Z (Reading database ... 50%
+2026-12-01T04:20:08.8287678Z (Reading database ... 55%
+2026-12-01T04:20:08.8299776Z (Reading database ... 60%
+2026-12-01T04:20:08.8316310Z (Reading database ... 65%
+2026-12-01T04:20:08.8332956Z (Reading database ... 70%
+2026-12-01T04:20:08.8352610Z (Reading database ... 75%
+2026-12-01T04:20:08.8498866Z (Reading database ... 80%
+2026-12-01T04:20:08.8515194Z (Reading database ... 85%
+2026-12-01T04:20:08.8536383Z (Reading database ... 90%
+2026-12-01T04:20:08.8625351Z (Reading database ... 95%
+2026-12-01T04:20:08.8625780Z (Reading database ... 100%
+2026-12-01T04:20:08.8626181Z (Reading database ... 130437 files and directories currently installed.)
+2026-12-01T04:20:08.8651239Z Removing libenchant-2-2:amd64 (2.8.2+dfsg1-3build1) ...
+2026-12-01T04:20:08.8763509Z Removing hunspell-en-us (1:2020.12.07-4build1) ...
+2026-12-01T04:20:08.9111141Z Removing dictionaries-common (1.31.4) ...
+2026-12-01T04:20:08.9946224Z Removing 'diversion of /usr/share/dict/words to /usr/share/dict/words.pre-dictionaries-common by dictionaries-common'
+2026-12-01T04:20:09.0080180Z Removing emacsen-common (3.0.8build1) ...
+2026-12-01T04:20:09.0472534Z Removing libfbclient2:amd64 (4.0.6.3221.ds6-2build2) ...
+2026-12-01T04:20:09.0575868Z Removing firebird4.0-common (4.0.6.3221.ds6-2build2) ...
+2026-12-01T04:20:09.0752561Z Removing firebird4.0-common-doc (4.0.6.3221.ds6-2build2) ...
+2026-12-01T04:20:09.0825501Z Removing libsybdb5:amd64 (1.5.5+ds-1) ...
+2026-12-01T04:20:09.0908538Z Removing freetds-common (1.5.5+ds-1) ...
+2026-12-01T04:20:09.1370117Z Removing libmagickwand-7.q16-10:amd64 (8:7.1.2.18+dfsg1-1) ...
+2026-12-01T04:20:09.1463230Z Removing libmagickcore-7.q16-10:amd64 (8:7.1.2.18+dfsg1-1) ...
+2026-12-01T04:20:09.2764352Z Removing imagemagick-7-common (8:7.1.2.18+dfsg1-1) ...
+2026-12-01T04:20:09.2851466Z Removing libclang-rt-22-dev (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:20:09.3031505Z Removing libclang-rt-21-dev (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:20:09.3215340Z Removing libargon2-1:amd64 (0~20190702+dfsg-5) ...
+2026-12-01T04:20:09.3296965Z Removing libaspell15:amd64 (0.60.8.2-3) ...
+2026-12-01T04:20:09.3409766Z Removing libclang-rt-20-dev (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:20:09.3999607Z Removing libcanberra0:amd64 (0.30-18ubuntu3) ...
+2026-12-01T04:20:09.4092218Z Removing libcgi-fast-perl (1:2.17-1) ...
+2026-12-01T04:20:09.4194968Z Removing libhtml-template-perl (2.97-2build1) ...
+2026-12-01T04:20:09.4313281Z Removing libcgi-pm-perl (4.71-1build1) ...
+2026-12-01T04:20:09.4450364Z Removing libclang-common-20-dev:amd64 (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:20:09.5331303Z Removing libclang-common-21-dev:amd64 (1:21.1.8-6ubuntu1) ...
+2026-12-01T04:20:09.5532503Z Removing libclang-common-22-dev:amd64 (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:20:09.5741834Z Removing libclang1-20 (1:20.1.8-2ubuntu8) ...
+2026-12-01T04:20:09.5824385Z Removing libclang1-22 (1:22.1.2-1ubuntu1) ...
+2026-12-01T04:20:09.5911501Z Removing libhttp-message-perl (7.01-1ubuntu1) ...
+2026-12-01T04:20:09.6021147Z Removing libclone-perl:amd64 (0.47-1) ...
+2026-12-01T04:20:09.6105183Z Removing libdbusmenu-gtk3-4:amd64 (18.10.20180917~bzr492+repack1-4build1) ...
+2026-12-01T04:20:09.6197123Z Removing libdbusmenu-glib4:amd64 (18.10.20180917~bzr492+repack1-4build1) ...
+2026-12-01T04:20:09.6275425Z Removing libgd3:amd64 (2.3.3-13ubuntu2) ...
+2026-12-01T04:20:09.6360384Z Removing libtiff6:amd64 (4.7.0-3ubuntu5) ...
+2026-12-01T04:20:09.6443904Z Removing libdeflate0:amd64 (1.23-2ubuntu1) ...
+2026-12-01T04:20:09.6524219Z Removing libencode-locale-perl (1.05-3) ...
+2026-12-01T04:20:09.6590341Z Removing libfcgi-bin (2.4.5-0.1build2) ...
+2026-12-01T04:20:09.6666974Z Removing libfcgi-perl (0.82+ds-3build3) ...
+2026-12-01T04:20:09.6749463Z Removing libfcgi0t64:amd64 (2.4.5-0.1build2) ...
+2026-12-01T04:20:09.6868765Z Removing libffi-dev:amd64 (3.5.2-4) ...
+2026-12-01T04:20:09.6992845Z Removing libfftw3-double3:amd64 (3.3.10-2fakesync1build3) ...
+2026-12-01T04:20:09.7076053Z Removing libxfont2:amd64 (1:2.0.6-2ubuntu0.2) ...
+2026-12-01T04:20:09.7154634Z Removing libfontenc1:amd64 (1:1.1.8-1build2) ...
+2026-12-01T04:20:09.7234348Z Removing libobjc-15-dev:amd64 (15.2.0-16ubuntu1) ...
+2026-12-01T04:20:09.7343313Z Removing libobjc4:amd64 (16-20260322-1ubuntu1) ...
+2026-12-01T04:20:09.7416690Z Removing libgc1:amd64 (1:8.2.12-1) ...
+2026-12-01T04:20:09.7558729Z Removing libglvnd0:amd64 (1.7.0-3) ...
+2026-12-01T04:20:09.7643197Z Removing libgoogle-perftools4t64:amd64 (2.18.1-1) ...
+2026-12-01T04:20:09.7736156Z Removing libmemcached11t64:amd64 (1.1.4-1.1build5) ...
+2026-12-01T04:20:09.7824706Z Removing libhashkit2t64:amd64 (1.1.4-1.1build5) ...
+2026-12-01T04:20:09.7897188Z Removing libhtml-parser-perl:amd64 (3.83-1ubuntu0.1) ...
+2026-12-01T04:20:09.8362160Z Removing libhtml-tagset-perl (3.24-1) ...
+2026-12-01T04:20:09.8435955Z Removing libhttp-date-perl (6.06-1ubuntu0.26.04.1) ...
+2026-12-01T04:20:09.8507189Z Removing libhunspell-1.7-0:amd64 (1.7.2+really1.7.2-11) ...
+2026-12-01T04:20:09.8585045Z Removing xserver-common (2:21.1.22-1ubuntu1.3) ...
+2026-12-01T04:20:09.8667038Z Removing x11-xkb-utils (7.7+9build1) ...
+2026-12-01T04:20:09.8745693Z Removing libxaw7:amd64 (2:1.0.16-1build1) ...
+2026-12-01T04:20:09.8823268Z Removing libxmu6:amd64 (2:1.1.3-4) ...
+2026-12-01T04:20:09.8896832Z Removing libxt6t64:amd64 (1:1.2.1-1.3build1) ...
+2026-12-01T04:20:09.8971722Z Removing libsm6:amd64 (2:1.2.6-1build1) ...
+2026-12-01T04:20:09.9046510Z Removing libice6:amd64 (2:1.1.1-1build1) ...
+2026-12-01T04:20:09.9124147Z Removing libimagequant0:amd64 (4.4.1-1) ...
+2026-12-01T04:20:09.9201908Z Removing libio-html-perl (1.004-3) ...
+2026-12-01T04:20:09.9272075Z Removing libjbig0:amd64 (2.1-6.1ubuntu3) ...
+2026-12-01T04:20:09.9352007Z Removing libraw23t64:amd64 (0.21.5b-1ubuntu1.1) ...
+2026-12-01T04:20:09.9430173Z Removing libjpeg8:amd64 (8c-2ubuntu12) ...
+2026-12-01T04:20:09.9500257Z Removing libjpeg-turbo8:amd64 (2.1.5-4ubuntu4) ...
+2026-12-01T04:20:09.9581001Z Removing liblerc4:amd64 (4.0.0+ds-5ubuntu2) ...
+2026-12-01T04:20:09.9667360Z Removing liblqr-1-0:amd64 (0.4.2-2.2) ...
+2026-12-01T04:20:09.9748258Z Removing libodbc2:amd64 (2.3.14-1) ...
+2026-12-01T04:20:09.9830580Z Removing libltdl7:amd64 (2.5.4-9) ...
+2026-12-01T04:20:10.0275876Z Removing liblwp-mediatypes-perl (6.04-2) ...
+2026-12-01T04:20:10.0360938Z Removing libxml2-dev:amd64 (2.15.2+dfsg-0.1ubuntu0.3) ...
+2026-12-01T04:20:10.0460732Z Removing liblzma-dev:amd64 (5.8.3-1ubuntu0.1) ...
+2026-12-01T04:20:10.0557434Z Removing libmecab2:amd64 (0.996-15.1build4) ...
+2026-12-01T04:20:10.0676669Z Removing libncurses-dev:amd64 (6.6+20251231-1) ...
+2026-12-01T04:20:10.0765334Z Removing libzmq5:amd64 (4.3.5-1build3) ...
+2026-12-01T04:20:10.0842007Z Removing libnorm1t64:amd64 (1.5.9+dfsg-4) ...
+2026-12-01T04:20:10.0917462Z Removing libvorbisfile3:amd64 (1.3.7-3build2) ...
+2026-12-01T04:20:10.0995698Z Removing libvorbis0a:amd64 (1.3.7-3build2) ...
+2026-12-01T04:20:10.1060832Z Removing libogg0:amd64 (1.3.6-2) ...
+2026-12-01T04:20:10.1134544Z Removing libopenjp2-7:amd64 (2.5.4-1ubuntu0.1) ...
+2026-12-01T04:20:10.1207258Z Removing libpcre2-dev:amd64 (10.46-1ubuntu0.1) ...
+2026-12-01T04:20:10.1302642Z Removing libpcre2-16-0:amd64 (10.46-1ubuntu0.1) ...
+2026-12-01T04:20:10.1377522Z Removing libpcre2-32-0:amd64 (10.46-1ubuntu0.1) ...
+2026-12-01T04:20:10.1452982Z Removing libpcre2-posix3:amd64 (10.46-1ubuntu0.1) ...
+2026-12-01T04:20:10.1526347Z Removing libpfm4:amd64 (4.13.0+git106-g3e4031b-1ubuntu0.1) ...
+2026-12-01T04:20:10.1603146Z Removing libpgm-5.3-0t64:amd64 (5.3.128~dfsg-2.1build2) ...
+2026-12-01T04:20:10.1679436Z Removing libprotobuf-lite32t64:amd64 (3.21.12-15ubuntu1.1) ...
+2026-12-01T04:20:10.2120250Z Removing libqdbm14t64 (1.8.78-15) ...
+2026-12-01T04:20:10.2210020Z Removing librabbitmq4:amd64 (0.15.0-1ubuntu0.26.04.2) ...
+2026-12-01T04:20:10.2293698Z Removing libsnappy1v5:amd64 (1.2.2-2) ...
+2026-12-01T04:20:10.2376300Z Removing libtcmalloc-minimal4t64:amd64 (2.18.1-1) ...
+2026-12-01T04:20:10.2449415Z Removing libtdb1:amd64 (2:1.4.14+samba4.23.6+dfsg-1ubuntu2.2) ...
+2026-12-01T04:20:10.2527036Z Removing libtidy58:amd64 (2:5.8.0-2.1) ...
+2026-12-01T04:20:10.2610549Z Removing libtimedate-perl (2.3300-2) ...
+2026-12-01T04:20:10.2703056Z Removing libtommath1:amd64 (1.3.0-1build1) ...
+2026-12-01T04:20:10.2778758Z Removing liburi-perl (5.34-2build1) ...
+2026-12-01T04:20:10.2877295Z Removing libwebpmux3:amd64 (1.5.0-0.1build1) ...
+2026-12-01T04:20:10.3312002Z Removing libwebpdemux2:amd64 (1.5.0-0.1build1) ...
+2026-12-01T04:20:10.3391106Z Removing libwebp7:amd64 (1.5.0-0.1build1) ...
+2026-12-01T04:20:10.3464367Z Removing libxcb-glx0:amd64 (1.17.0-2ubuntu1) ...
+2026-12-01T04:20:10.3916621Z Removing libxkbfile1:amd64 (1:1.1.0-1build5) ...
+2026-12-01T04:20:10.3992949Z Removing libxpm4:amd64 (1:3.5.17-1ubuntu0.26.04.2) ...
+2026-12-01T04:20:10.4067036Z Removing libxxf86vm1:amd64 (1:1.1.4-2) ...
+2026-12-01T04:20:10.4138738Z Removing libz3-dev:amd64 (4.13.3-1build1) ...
+2026-12-01T04:20:10.4220097Z Removing libzip5:amd64 (1.11.4-2) ...
+2026-12-01T04:20:10.4296401Z Removing libzstd-dev:amd64 (1.5.7+dfsg-3) ...
+2026-12-01T04:20:10.4399789Z Removing shtool (2.0.8-10ubuntu2) ...
+2026-12-01T04:20:10.4479253Z Removing sound-theme-freedesktop (0.8-7build1) ...
+2026-12-01T04:20:10.4566002Z Removing xul-ext-ubufox (3.4-0ubuntu1.17.10.4) ...
+2026-12-01T04:20:10.4861125Z Removing lib32stdc++6 (16-20260322-1ubuntu1) ...
+2026-12-01T04:20:10.4962808Z Removing lib32gcc-s1 (16-20260322-1ubuntu1) ...
+2026-12-01T04:20:10.5031134Z Removing libc6-i386 (2.43-2ubuntu2.7) ...
+2026-12-01T04:20:10.5678402Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-01T04:20:10.5690247Z Not building database; man-db/auto-update is not 'true'.
+2026-12-01T04:20:10.5697087Z Processing triggers for postgresql-common (297.pgdg26.04+1) ...
+2026-12-01T04:20:10.6474522Z Building PostgreSQL dictionaries from installed myspell/hunspell packages...
+2026-12-01T04:20:10.6474927Z Removing obsolete dictionary files:
+2026-12-01T04:20:10.6479244Z   /var/cache/postgresql/dicts/en_us.affix
+2026-12-01T04:20:10.6479774Z   /var/cache/postgresql/dicts/en_us.dict
+2026-12-01T04:20:10.6485832Z   /usr/share/postgresql/18/tsearch_data/en_us.affix
+2026-12-01T04:20:10.6486130Z   /usr/share/postgresql/18/tsearch_data/en_us.dict
+2026-12-01T04:20:10.6619745Z Processing triggers for install-info (7.2-5ubuntu2) ...
+2026-12-01T04:20:10.9099019Z Processing triggers for base-files (14ubuntu6.3) ...
+2026-12-01T04:20:10.9178200Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-01T04:20:11.7512752Z 
+2026-12-01T04:20:11.7516459Z ********************************************************************************
+2026-12-01T04:20:11.7541552Z => Large misc. packages: Saved 4.5GiB
+2026-12-01T04:20:11.7544996Z ********************************************************************************
+2026-12-01T04:20:11.7545251Z 
+2026-12-01T04:20:28.9113824Z Deleted Images:
+2026-12-01T04:20:28.9114172Z untagged: ghcr.io/dependabot/dependabot-updater-core:latest
+2026-12-01T04:20:28.9114544Z deleted: sha256:02e4641ea31f58c2faa0a4a8d6f311346a792afa093794a1b426ff8d8a5fde28
+2026-12-01T04:20:28.9114882Z untagged: ghcr.io/github/gh-aw-firewall/agent:latest
+2026-12-01T04:20:28.9115207Z deleted: sha256:271aa6f147ef9b4a29b479fd1077fec834bb60f6a998c0ac46ff666de5ca20f5
+2026-12-01T04:20:28.9115577Z deleted: sha256:f98c5000b132b72644c7e17e5754939a9af2c3d022f12bd321499a6217ca62e6
+2026-12-01T04:20:28.9115944Z deleted: sha256:b891d5dc29ff6ccf6ea06db4801b40121bbf0d414aa87364c6da7c1dda58289c
+2026-12-01T04:20:28.9116277Z untagged: ghcr.io/github/gh-aw-firewall/api-proxy:latest
+2026-12-01T04:20:28.9116603Z deleted: sha256:04779d40ad81abcce125ceb3ef8cda5cd4a049fe760d3fe1f0e4c3a39307573e
+2026-12-01T04:20:28.9116966Z deleted: sha256:35c76257967731413b863b5251c998ef69e50c913e9873c383840c73a5f20665
+2026-12-01T04:20:28.9117322Z deleted: sha256:a3cbd924eb9f6c36e17e653e242e0571df37404b57232dcef364ae8634406c72
+2026-12-01T04:20:28.9117698Z untagged: ghcr.io/github/gh-aw-firewall/squid:latest
+2026-12-01T04:20:28.9118011Z deleted: sha256:00fa6db859de828472056f4f74fdf36d03574c8b620eb9f8a2030891ca06802e
+2026-12-01T04:20:28.9118377Z deleted: sha256:79260a4edaa1cf0eedecd159000df6147817c6c1a413766ea2b71b3f96c24490
+2026-12-01T04:20:28.9118861Z deleted: sha256:85ea6626aa11bf87353eaf42cb73b337fb309b69d28db5e1476c0852b4e3f228
+2026-12-01T04:20:28.9119207Z untagged: ghcr.io/github/gh-aw-mcpg:latest
+2026-12-01T04:20:28.9119528Z deleted: sha256:3223d0c575227d859f18f390e70f17fcbef81db6ef2c7949a1fac4b04cd201dc
+2026-12-01T04:20:28.9120083Z deleted: sha256:86d127dce231d45f213445a601dfbdba50ca1e113dfa9cc07f771fd5e5775519
+2026-12-01T04:20:28.9120487Z deleted: sha256:58f6c5ffa85b45a88102fe2c8298810d5caca29c52f2e2eb56a26947c6ef9106
+2026-12-01T04:20:28.9120842Z untagged: ghcr.io/github/github-mcp-server:latest
+2026-12-01T04:20:28.9121178Z deleted: sha256:040c4e99810076035eb1d9beb4b4a96fcf589c43cefed6ff51a46a553eb4e174
+2026-12-01T04:20:28.9121950Z deleted: sha256:45a8760348da5606c768cfdcaabe45f1c2b5cc0d8b04400a02904de4e4d2d297
+2026-12-01T04:20:28.9122355Z deleted: sha256:47907acb14568c2833bb914f4821e6ef3b4838f94634c0e06ab02292365dea4e
+2026-12-01T04:20:28.9122632Z 
+2026-12-01T04:20:28.9122918Z Total reclaimed space: 956.9MB
+2026-12-01T04:20:28.9162499Z 
+2026-12-01T04:20:28.9165755Z ********************************************************************************
+2026-12-01T04:20:28.9193619Z => Docker images: Saved 3.4GiB
+2026-12-01T04:20:28.9197020Z ********************************************************************************
+2026-12-01T04:20:28.9197266Z 
+2026-12-01T04:20:28.9219892Z ##[warning]The 'tool-cache' input is deprecated; it was renamed to 'preinstalled-runtimes'. It still works and will keep working until v3.0.0 — please rename it when convenient.
+2026-12-01T04:21:09.1059413Z 
+2026-12-01T04:21:09.1062614Z ********************************************************************************
+2026-12-01T04:21:09.1091118Z => Pre-installed runtimes: Saved 5.4GiB
+2026-12-01T04:21:09.1093804Z ********************************************************************************
+2026-12-01T04:21:09.1094029Z 
+2026-12-01T04:21:09.1137688Z 
+2026-12-01T04:21:09.1141885Z ================================================================================
+2026-12-01T04:21:09.1142313Z AFTER CLEAN-UP:
+2026-12-01T04:21:09.1142419Z 
+2026-12-01T04:21:09.1142489Z $ dh -h /
+2026-12-01T04:21:09.1142583Z 
+2026-12-01T04:21:09.1148733Z Filesystem            Size  Used Avail Use% Mounted on
+2026-12-01T04:21:09.1149097Z /dev/mapper/cow-root  145G   20G  125G  14% /
+2026-12-01T04:21:09.1150833Z $ dh -a /
+2026-12-01T04:21:09.1151025Z 
+2026-12-01T04:21:09.1156917Z Filesystem           1K-blocks     Used Available Use% Mounted on
+2026-12-01T04:21:09.1157252Z /dev/mapper/cow-root 151361008 20931084 130413540  14% /
+2026-12-01T04:21:09.1157912Z $ dh -a
+2026-12-01T04:21:09.1158026Z 
+2026-12-01T04:21:09.1168021Z Filesystem           1K-blocks     Used Available Use% Mounted on
+2026-12-01T04:21:09.1168880Z tmpfs                  3215504     1148   3214356   1% /run
+2026-12-01T04:21:09.1169275Z /dev/mapper/cow-root 151361008 20931084 130413540  14% /
+2026-12-01T04:21:09.1169841Z devtmpfs               7141840        0   7141840   0% /dev
+2026-12-01T04:21:09.1170227Z tmpfs                  8038756        0   8038756   0% /dev/shm
+2026-12-01T04:21:09.1170618Z devpts                       0        0         0    - /dev/pts
+2026-12-01T04:21:09.1170988Z sysfs                        0        0         0    - /sys
+2026-12-01T04:21:09.1171386Z securityfs                   0        0         0    - /sys/kernel/security
+2026-12-01T04:21:09.1171816Z cgroup2                      0        0         0    - /sys/fs/cgroup
+2026-12-01T04:21:09.1172209Z none                         0        0         0    - /sys/fs/pstore
+2026-12-01T04:21:09.1172627Z efivarfs                   128        4       120   3% /sys/firmware/efi/efivars
+2026-12-01T04:21:09.1173042Z bpf                          0        0         0    - /sys/fs/bpf
+2026-12-01T04:21:09.1173441Z configfs                     0        0         0    - /sys/kernel/config
+2026-12-01T04:21:09.1173821Z proc                         0        0         0    - /proc
+2026-12-01T04:21:09.1174224Z systemd-1                    -        -         -    - /proc/sys/fs/binfmt_misc
+2026-12-01T04:21:09.1174722Z none                      1024        0      1024   0% /run/credentials/systemd-journald.service
+2026-12-01T04:21:09.1175185Z mqueue                       0        0         0    - /dev/mqueue
+2026-12-01T04:21:09.1175581Z hugetlbfs                    0        0         0    - /dev/hugepages
+2026-12-01T04:21:09.1176005Z fusectl                      0        0         0    - /sys/fs/fuse/connections
+2026-12-01T04:21:09.1176429Z debugfs                      0        0         0    - /sys/kernel/debug
+2026-12-01T04:21:09.1176837Z tracefs                      0        0         0    - /sys/kernel/tracing
+2026-12-01T04:21:09.1177450Z none                      1024        0      1024   0% /run/credentials/systemd-resolved.service
+2026-12-01T04:21:09.1177944Z /dev/loop0               75904    75904         0 100% /snap/core22/3129
+2026-12-01T04:21:09.1178382Z /dev/loop1               33408    33408         0 100% /snap/snapd/28332
+2026-12-01T04:21:09.1178800Z /dev/nvme0n1p13        1012140    99824    843556  11% /boot
+2026-12-01T04:21:09.1179181Z /dev/nvme0n1p15         106832     6414    100418   7% /boot/efi
+2026-12-01T04:21:09.1179550Z binfmt_misc                  0        0         0    - /proc/sys/fs/binfmt_misc
+2026-12-01T04:21:09.1180123Z none                      1024        0      1024   0% /run/credentials/systemd-networkd.service
+2026-12-01T04:21:09.1180506Z tmpfs                  1607748        8   1607740   1% /run/user/1001
+2026-12-01T04:21:09.1180852Z none                      1024        0      1024   0% /run/credentials/getty@tty1.service
+2026-12-01T04:21:09.1181182Z none                      1024        0      1024   0% /run/credentials/serial-getty@ttyS0.service
+2026-12-01T04:21:09.1182439Z ================================================================================
+2026-12-01T04:21:09.1182649Z 
+2026-12-01T04:21:09.1182662Z 
+2026-12-01T04:21:09.1182728Z /dev/root:
+2026-12-01T04:21:09.1182832Z 
+2026-12-01T04:21:09.1182935Z ********************************************************************************
+2026-12-01T04:21:09.1205462Z => Saved 34GiB
+2026-12-01T04:21:09.1208954Z ********************************************************************************
+2026-12-01T04:21:09.1209213Z 
+2026-12-01T04:21:09.1209312Z overall:
+2026-12-01T04:21:09.1209425Z 
+2026-12-01T04:21:09.1212880Z ********************************************************************************
+2026-12-01T04:21:09.1238699Z => Saved 34GiB
+2026-12-01T04:21:09.1242221Z ********************************************************************************
+2026-12-01T04:21:09.1242462Z 
+2026-12-01T04:21:09.1257243Z ##[end-action id=__jlumbroso_free-disk-space.__run;outcome=success;conclusion=success;duration_ms=255381]
+2026-12-01T04:21:09.1331675Z ##[group]Run nixbuild/nix-quick-install-action@v31
+2026-12-01T04:21:09.1331939Z with:
+2026-12-01T04:21:09.1333068Z   nix_conf: download-buffer-size = 524288000
+accept-flake-config = true
+substituters = https://cache.nixos.org/ https://cache.garnix.io/ https://nix-community.cachix.org
+trusted-public-keys = cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
+
+2026-12-01T04:21:09.1334185Z   nix_version: 2.29.0
+2026-12-01T04:21:09.1336185Z   github_access_token: ***
+2026-12-01T04:21:09.1336375Z   nix_on_tmpfs: false
+2026-12-01T04:21:09.1336545Z   enable_kvm: true
+2026-12-01T04:21:09.1336707Z ##[endgroup]
+2026-12-01T04:21:09.1342101Z ##[start-action display=Install Nix in single-user mode;id=__nixbuild_nix-quick-install-action.__run]
+2026-12-01T04:21:09.1355810Z ##[group]Run /home/runner/work/_actions/nixbuild/nix-quick-install-action/v31/nix-quick-install.sh
+2026-12-01T04:21:09.1356340Z [36;1m/home/runner/work/_actions/nixbuild/nix-quick-install-action/v31/nix-quick-install.sh[0m
+2026-12-01T04:21:09.1378909Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:21:09.1379194Z env:
+2026-12-01T04:21:09.1379471Z   RELEASE_FILE: /home/runner/work/_actions/nixbuild/nix-quick-install-action/v31/RELEASE
+2026-12-01T04:21:09.1379971Z   NIX_VERSION: 2.29.0
+2026-12-01T04:21:09.1381081Z   NIX_CONF: download-buffer-size = 524288000
+accept-flake-config = true
+substituters = https://cache.nixos.org/ https://cache.garnix.io/ https://nix-community.cachix.org
+trusted-public-keys = cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
+
+2026-12-01T04:21:09.1382191Z   NIX_ARCHIVES_URL: 
+2026-12-01T04:21:09.1382361Z   NIX_ON_TMPFS: false
+2026-12-01T04:21:09.1384424Z   GITHUB_ACCESS_TOKEN: ***
+2026-12-01T04:21:09.1384640Z   ENABLE_KVM: true
+2026-12-01T04:21:09.1384801Z ##[endgroup]
+2026-12-01T04:21:09.1533521Z KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"
+2026-12-01T04:21:09.1834494Z Enabled KVM
+2026-12-01T04:21:09.1928673Z Fetching nix archives from https://github.com/nixbuild/nix-quick-install-action/releases/download/v31/nix-2.29.0-x86_64-linux.tar.zstd
+2026-12-01T04:21:10.2026283Z installing 'nix-2.29.0'
+2026-12-01T04:21:10.2070291Z building '/nix/store/wp3v020xwk181wahyvq8cwbgc8w7kbxf-user-environment.drv'...
+2026-12-01T04:21:10.2124197Z ##[end-action id=__nixbuild_nix-quick-install-action.__run;outcome=success;conclusion=success;duration_ms=1078]
+2026-12-01T04:21:10.2147295Z ##[group]Run echo "Building Solana Coordinator"
+2026-12-01T04:21:10.2147599Z [36;1mecho "Building Solana Coordinator"[0m
+2026-12-01T04:21:10.2147978Z [36;1mnix develop --command bash -c "cd architectures/decentralized/solana-coordinator && anchor build"[0m
+2026-12-01T04:21:10.2148331Z [36;1m[0m
+2026-12-01T04:21:10.2148499Z [36;1mecho "Building Solana Authorizer"[0m
+2026-12-01T04:21:10.2148843Z [36;1mnix develop --command bash -c "cd architectures/decentralized/solana-authorizer && anchor build"[0m
+2026-12-01T04:21:10.2149168Z [36;1m[0m
+2026-12-01T04:21:10.2149330Z [36;1mecho "Built Coordinator artifacts"[0m
+2026-12-01T04:21:10.2149793Z [36;1mls -la architectures/decentralized/solana-coordinator/target/deploy/[0m
+2026-12-01T04:21:10.2150144Z [36;1m[0m
+2026-12-01T04:21:10.2150301Z [36;1mecho "Built Authorizer artifacts"[0m
+2026-12-01T04:21:10.2150632Z [36;1mls -la architectures/decentralized/solana-authorizer/target/deploy/[0m
+2026-12-01T04:21:10.2174298Z shell: /usr/bin/bash -e {0}
+2026-12-01T04:21:10.2174517Z env:
+2026-12-01T04:21:10.2174755Z   NIX_PROFILES: /nix/var/nix/profiles/default /home/runner/.nix-profile
+2026-12-01T04:21:10.2175081Z   NIX_USER_PROFILE_DIR: /nix/var/nix/profiles/per-user/runner
+2026-12-01T04:21:10.2175356Z   NIX_SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+2026-12-01T04:21:10.2175706Z ##[endgroup]
+2026-12-01T04:21:10.2210774Z Building Solana Coordinator
+2026-12-01T04:21:10.4807037Z warning: error: unable to download 'https://cache.garnix.io/nix-cache-info': Could not resolve hostname (6) Could not resolve host: cache.garnix.io; retrying in 269 ms
+2026-12-01T04:21:10.7509273Z warning: error: unable to download 'https://cache.garnix.io/nix-cache-info': Could not resolve hostname (6) Could not resolve host: cache.garnix.io; retrying in 611 ms
+2026-12-01T04:21:11.3635502Z warning: error: unable to download 'https://cache.garnix.io/nix-cache-info': Could not resolve hostname (6) Could not resolve host: cache.garnix.io; retrying in 1026 ms
+2026-12-01T04:21:12.3914140Z warning: error: unable to download 'https://cache.garnix.io/nix-cache-info': Could not resolve hostname (6) Could not resolve host: cache.garnix.io; retrying in 2667 ms
+2026-12-01T04:21:15.0613647Z warning: unable to download 'https://cache.garnix.io/nix-cache-info': Could not resolve hostname (6) Could not resolve host: cache.garnix.io
+2026-12-01T04:21:15.2712565Z unpacking 'github:hercules-ci/flake-parts/80daad04eddbbf5a4d883996a73f3f542fa437ac?narHash=sha256-PVvu7OqHBGWN16zSi6tEmPwwHQ4rLPU9Plvs8/1TUBY%3D' into the Git cache...
+2026-12-01T04:21:15.7282613Z copying path '/nix/store/m6ji2a8jp7w4ck7vvrjh4grs4p3n7r26-source' from 'https://cache.nixos.org'...
+2026-12-01T04:21:23.3665527Z unpacking 'github:aciceri/agenix-shell/3342bc91c76fead722b3b9d9d0193aceae8f00fd?narHash=sha256-sroxc6suWIzNDB/wkKRjJCAg%2BYpF3zNz33EyMATF2ks%3D' into the Git cache...
+2026-12-01T04:21:23.9453103Z copying path '/nix/store/lv0bqf2djab8qk4ar7izg5hvpyndwmll-source' from 'https://nix-community.cachix.org'...
+2026-12-01T04:21:24.4475496Z unpacking 'github:cachix/git-hooks.nix/80479b6ec16fefd9c1db3ea13aeb038c60530f46?narHash=sha256-2Y53NGIX2vxfie1rOW0Qb86vjRZ7ngizoo%2BbnXU9D9k%3D' into the Git cache...
+2026-12-01T04:21:24.9807655Z copying path '/nix/store/bnswhsxlbaf17xfsacm6xbj23g7g9j5b-source' from 'https://nix-community.cachix.org'...
+2026-12-01T04:21:25.2062056Z unpacking 'github:cachix/git-hooks.nix/a1ef738813b15cf8ec759bdff5761b027e3e1d23?narHash=sha256-Efs3VUPelRduf3PpfPP2ovEB4CXT7vHf8W%2Bxc49RL/U%3D' into the Git cache...
+2026-12-01T04:21:25.7623562Z unpacking 'github:arilotter/nix-gl-host-rs/e21534aea9b9f9bbd55d30e1fc93f7c7d9aec636?narHash=sha256-aCIdU5lzTacNOcIfFhtDtEGrl5VNTtWSCwdLV8SZ7z8%3D' into the Git cache...
+2026-12-01T04:21:26.5585956Z unpacking 'github:oxalica/rust-overlay/131e22d6a6d54ab72aeef6a5a661ab7005b4c596?narHash=sha256-Jj/vIHjiu4OdDIrDXZ3xOPCJrMZZKzhE2UIVXV/NYzY%3D' into the Git cache...
+2026-12-01T04:21:30.2001691Z unpacking 'github:ipetkov/crane/0bda7e7d005ccb5522a76d11ccfbf562b71953ca?narHash=sha256-CfyzdaeLNGkyAHp3kT5vjvXhA1pVVK7nyDziYxCPsNk%3D' into the Git cache...
+2026-12-01T04:21:30.9329970Z unpacking 'github:pyproject-nix/pyproject.nix/c372512cad744dbdeb65dba864376a0a5ab339a7?narHash=sha256-Q/5ICDALWlG%2BMbfLoghvXb3K9S0jqGt0mj8Y8RN%2B60k%3D' into the Git cache...
+2026-12-01T04:21:31.5701047Z unpacking 'github:pyproject-nix/build-system-pkgs/042904167604c681a090c07eb6967b4dd4dae88c?narHash=sha256-4bocaOyLa3AfiS8KrWjZQYu%2BIAta05u3gYZzZ6zXbT0%3D' into the Git cache...
+2026-12-01T04:21:32.0860863Z unpacking 'github:pyproject-nix/uv2nix/273ce18f913d8559e0d04f820d724308966d7c4d?narHash=sha256-HAmm1GBS1myZCFuog0DC2ZLaynvZtiUI2Crmo%2BcdQI0%3D' into the Git cache...
+2026-12-01T04:21:32.7228273Z unpacking 'github:nix-community/pyproject.nix/02e9418fd4af638447dca4b17b1280da95527fc9?narHash=sha256-amLaLNwKSZPShQHzfgmc/9o76dU8xzN0743dWgvYlr8%3D' into the Git cache...
+2026-12-01T04:21:33.4816872Z unpacking 'github:pyproject-nix/uv2nix/1b8f4d4c874f909de24639142c1141c84119b0f0?narHash=sha256-uT0ICn7tknFtdOP7zhkgOkusq38EcttqUCS5Ho7nIvc%3D' into the Git cache...
+2026-12-01T04:21:33.8963030Z error:
+2026-12-01T04:21:33.8963734Z        … while calling the 'derivationStrict' builtin
+2026-12-01T04:21:33.8964312Z          at <nix/derivation-internal.nix>:37:12:
+2026-12-01T04:21:33.8964615Z            36|
+2026-12-01T04:21:33.8965158Z            37|   strict = derivationStrict drvAttrs;
+2026-12-01T04:21:33.8965433Z              |            ^
+2026-12-01T04:21:33.8965640Z            38|
+2026-12-01T04:21:33.8965747Z 
+2026-12-01T04:21:33.8965908Z        … while evaluating derivation 'nix-shell'
+2026-12-01T04:21:33.8966578Z          whose name attribute is located at /nix/store/m6ji2a8jp7w4ck7vvrjh4grs4p3n7r26-source/pkgs/stdenv/generic/make-derivation.nix:541:13
+2026-12-01T04:21:33.8967058Z 
+2026-12-01T04:21:33.8967292Z        … while evaluating attribute 'NIX_LDFLAGS' of derivation 'nix-shell'
+2026-12-01T04:21:33.8967554Z 
+2026-12-01T04:21:33.8967764Z        (stack trace truncated; use '--show-trace' to show the full, detailed trace)
+2026-12-01T04:21:33.8968037Z 
+2026-12-01T04:21:33.8968350Z        error: opening file '/nix/store/q6hcvzqhy575w3vfphkzzyjn8mi2dwxc-source/python/uv.lock': No such file or directory
+2026-12-01T04:21:33.9084347Z ##[error]Process completed with exit code 1.
+2026-12-01T04:21:33.9174951Z Post job cleanup.
+2026-12-01T04:21:33.9861998Z [command]/usr/bin/git version
+2026-12-01T04:21:33.9889879Z git version 2.56.1
+2026-12-01T04:21:33.9917844Z Temporarily overriding HOME='/home/runner/work/_temp/5cee993f-4dab-4ca5-a61d-cd05c1fd437c' before making global git config changes
+2026-12-01T04:21:33.9918814Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T04:21:33.9921246Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/webtrainer/webtrainer
+2026-12-01T04:21:33.9960320Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T04:21:33.9988592Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T04:21:34.0199076Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T04:21:34.0219261Z http.https://github.com/.extraheader
+2026-12-01T04:21:34.0233611Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-01T04:21:34.0258962Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T04:21:34.0466204Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T04:21:34.0488679Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T04:21:34.0808052Z Cleaning up orphan processes
+2026-12-01T04:21:34.1064131Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@v4, actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
