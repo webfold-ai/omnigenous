@@ -1,0 +1,63 @@
+utc_start=2026-12-01T03:42:45Z
+ed0f69be1eaa2d18369c8a501b7c983b21ef59c6
+[box-run] box free: 10700 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=60 sh item120-gate.sh cargo clippy --locked -j1 -p apeiron-spinor --all-targets -- -D warnings
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=60 free_mib=10701 mem_kib=63528752 baseline_mib=114
+command: cargo clippy --locked -j1 -p apeiron-spinor --all-targets -- -D warnings
+    Checking apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+error: manual `Range::contains` implementation
+   --> spinor/tests/../../tests/spinor.rs:133:13
+    |
+133 |     assert!(purity < 0.99 && purity >= 0.5 - 1e-13, "purity {purity}");
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `(0.5 - 1e-13..0.99).contains(&purity)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_range_contains
+    = note: `-D clippy::manual-range-contains` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_range_contains)]`
+
+error: the loop variable `q` is used to index `z`
+   --> spinor/tests/../../tests/spinor.rs:144:14
+    |
+144 |     for q in 0..WIRES {
+    |              ^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
+help: consider using an iterator and enumerate()
+    |
+144 -     for q in 0..WIRES {
+144 +     for (q, <item>) in z.iter().enumerate().take(WIRES) {
+    |
+
+error: could not compile `apeiron-spinor` (test "spinor") due to 2 previous errors
+Command exited with non-zero status 101
+	Command being timed: "cargo clippy --locked -j1 -p apeiron-spinor --all-targets -- -D warnings"
+	User time (seconds): 0.17
+	System time (seconds): 0.11
+	Percent of CPU this job got: 98%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.29
+	Average shared texitem120 child_exit=101
+83	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+t size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 137928
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 34941
+	Voluntary context switches: 76
+	Involuntary context switches: 60
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 264
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 101
+[box-run] exit 101
+utc_finish=2026-12-01T03:42:53Z raw_exit=101

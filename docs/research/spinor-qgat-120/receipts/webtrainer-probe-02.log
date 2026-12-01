@@ -1,0 +1,67 @@
+[box-run] box free: 10818 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: sh item120-gate.sh sh item120-probe.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=10819 mem_kib=63533080 baseline_mib=211
+command: sh item120-probe.sh
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `test` profile [unoptimized] target(s) in 0.41s
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/spinor_qgat_experiment-c430e51679ebbeb2)
+
+running 2 tests
+test data::tests::malformed_native_arrays_refuse ... ok
+test data::tests::split_replay_and_disjointness ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `test` profile [unoptimized] target(s) in 0.97s
+     Running tests/native.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/native-d56bd1041fcd34be)
+
+running 1 test
+test pinned_pubmed_native_ingestion ... native pinned PubMed: nodes=19717 edges=108365 nnz=988031
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.81s
+
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `release` profile [optimized] target(s) in 3.56s
+NATIVE PROBE RESULTS
+/home/ctown-admin/factory/webtrainer-item120-b9795bc1/.box/probe/gatv2-backward.json
+{"destinations":8,"edges":45,"edges_per_second":2694.7382540850735,"forward_backward_seconds":0.01669921,"gradient_l2":0.10333878288146735,"includes_full_graph_projection_cache":true,"input_sha256":"7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f","kind":"gatv2","loss":1.0997271831220528,"parameters":12015,"peak_process_rss_kib":59136}
+
+/home/ctown-admin/factory/webtrainer-item120-b9795bc1/.box/probe/ingestion.json
+{"classes":3,"edges_with_self_loops":108365,"feature_nonzeros":988031,"features":500,"input_sha256":"7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f","native_ingestion_seconds":0.071530788,"nodes":19717,"peak_rss_kib":59136,"split_sha256":"ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8"}
+
+/home/ctown-admin/factory/webtrainer-item120-b9795bc1/.box/probe/qgat-backward.json
+{"destinations":8,"edges":45,"edges_per_second":869.7374506163076,"forward_backward_seconds":0.051739752,"gradient_l2":0.10336146282628096,"includes_full_graph_projection_cache":true,"input_sha256":"7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f","kind":"qgat","loss":1.0997304086961814,"parameters":38801,"peak_process_rss_kib":59136}
+
+af01f1997b1ea32463b4ece9300d546c90f1b6597ea8961e1cf735cf72e23ce3  /home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/release/spinor-qgat-experiment
+b7cf67d93f7acd5c8d77e799af7a5962f75696f85bb5b67abcf26cdb8f574fa2  Cargo.lock
+	Command being timed: "sh item120-probe.sh"
+	User time (seconds): item120 child_exit=0
+103	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+109	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+5.52
+	System time (seconds): 0.64
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:06.16
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 258172
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 21
+	Minor (reclaiming a frame) page faults: 222789
+	Voluntary context switches: 979
+	Involuntary context switches: 849
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 35440
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[box-run] fetched .box/probe
+[box-run] exit 0

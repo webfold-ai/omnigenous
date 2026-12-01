@@ -2,7 +2,7 @@
 set -eu
 cargo test --locked -j1 -p spinor-qgat-experiment --lib data::tests
 cargo test --locked -j1 -p spinor-qgat-experiment --test native pinned_pubmed_native_ingestion -- --ignored --nocapture
-cargo build --locked -j1 -p spinor-qgat-experiment --release
+cargo build --locked -j1 -p spinor-qgat-experiment --release --bin spinor-qgat-experiment
 BIN="$CARGO_TARGET_DIR/release/spinor-qgat-experiment"
 mkdir -p "$BOXRUN_WORK/probe"
 "$BIN" inspect pubmed.npz > "$BOXRUN_WORK/probe/ingestion.json"

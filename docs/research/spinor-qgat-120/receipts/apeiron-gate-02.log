@@ -1,0 +1,45 @@
+[box-run] box free: 11036 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: sh item120-gate.sh cargo test --locked -j1 -p apeiron-spinor --test spinor
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=11037 mem_kib=61941364 baseline_mib=99
+command: cargo test --locked -j1 -p apeiron-spinor --test spinor
+   Compiling apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+error[E0583]: file not found for module `spinor`
+   --> spinor/src/../../src/numeric/register.rs:100:1
+    |
+100 | pub mod spinor;
+    | ^^^^^^^^^^^^^^^
+    |
+    = help: to create the module `spinor`, create file "spinor/src/../../src/numeric/spinor.rs" or "spinor/src/../../src/numeric/spinor/mod.rs"
+    = note: if there is a `mod spinor` elsewhere in the crate already, import it with `use crate::...` instead
+
+For more information about this error, try `rustc --explain E0583`.
+error: could not compile `apeiron-spinor` (lib) due to 1 previous error
+Command exited with non-zero status 101
+	Command being timed: "cargo test --locked -j1 -p apeiron-spinor --test spinor"
+	User time (seconds): 0.04
+	System time (seconds): 0.04
+	Percent of CPU this job got: 97%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.09
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 106980
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 12731
+	Voluntary context switches: 20
+	Involuntary context switches: 15
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 24
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096item120 child_exit=101
+70	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+29	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+
+	Exit status: 101
+[box-run] exit 101

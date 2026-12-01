@@ -1,0 +1,70 @@
+{
+  "architecture": {
+    "blocks": 2,
+    "dropout": 0.0,
+    "dtype": "f64",
+    "heads": 4,
+    "layers": 1,
+    "merge": "mean",
+    "output": "class logits",
+    "ranges": [
+      1,
+      2
+    ],
+    "value_width_per_head": 3,
+    "weight_decay": 0.0,
+    "wires": 5
+  },
+  "circuit_angles": 30,
+  "config": {
+    "epochs": 100,
+    "heads": 4,
+    "learning_rate": 0.02,
+    "seed": 120,
+    "split_seed": 120
+  },
+  "edge_throughput_scope": "logical supervised destination-source edges per update / forward+analytic backward+Adam wall time; includes all-node projection preparation; excludes validation/test/checkpoint IO",
+  "final_parameter_sha256": "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf",
+  "graph": {
+    "classes": 3,
+    "directed_edges_with_self_loops": 108365,
+    "feature_nonzeros": 988031,
+    "features": 500,
+    "nodes": 19717
+  },
+  "held_out_test_accuracy": 0.704,
+  "held_out_test_loss": 0.7968057494545603,
+  "initial_train_loss": 1.098840243046387,
+  "input_sha256": "7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f",
+  "kind": "qgat",
+  "limitations": [
+    "single seed pilot; experimental stratified split, not paper or public Planetoid split",
+    "one final graph-attention layer, not paper's two-layer tuned architecture",
+    "no dropout, residual or hyperparameter search in either arm",
+    "classical exact state-vector simulation on CPU, not quantum hardware",
+    "no claim of quantum advantage or reproduction of published accuracy"
+  ],
+  "max_angle_update_abs": 0.8924299239433364,
+  "max_attention_projection_update_abs": 2.032824198135926,
+  "max_value_projection_update_abs": 2.591879503471111,
+  "parameters": 38801,
+  "peak_process_rss_kib": 59008,
+  "schema": "native-spinor-qgat-v1",
+  "selected_epoch": 100,
+  "selected_parameter_sha256": "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf",
+  "selected_train_loss": 0.3459931626119065,
+  "selected_validation_accuracy": 0.674,
+  "selected_validation_loss": 0.8133144534793068,
+  "selection": "minimum validation cross-entropy, including epoch 0; strict improvement; earliest tie",
+  "split_counts": {
+    "test": 1000,
+    "train": 60,
+    "validation": 500
+  },
+  "split_sha256": "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8",
+  "training_edge_passes": 24500,
+  "training_edges_per_second": 4798.50999347014,
+  "training_seconds": 5.105751584,
+  "updates_executed": 100,
+  "validation_selection_seconds": 5.132854270999999
+}

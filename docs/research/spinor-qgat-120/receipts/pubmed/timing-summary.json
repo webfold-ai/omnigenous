@@ -1,0 +1,104 @@
+[
+  {
+    "kind": "gatv2",
+    "timing_repetitions": 3,
+    "unique_initialization_seeds": [
+      120
+    ],
+    "training_seconds": [
+      1.5335604450000004,
+      1.5135060599999997,
+      1.5415596310000004
+    ],
+    "training_seconds_mean": 1.5295420453333335,
+    "training_seconds_range": [
+      1.5135060599999997,
+      1.5415596310000004
+    ],
+    "edges_per_second": [
+      15975.894579101507,
+      16187.579718048837,
+      15892.99531936173
+    ],
+    "edges_per_second_mean": 16018.823205504023,
+    "rss_kib": [
+      59136,
+      59136,
+      59136
+    ],
+    "validation_seconds": [
+      1.492647861,
+      1.475547592,
+      1.4908127469999999
+    ],
+    "validation_seconds_mean": 1.4863360666666665,
+    "parameter_sha256": [
+      "19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e"
+    ],
+    "split_sha256": [
+      "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8"
+    ],
+    "selected_epochs": [
+      100,
+      100,
+      100
+    ],
+    "test_accuracy": [
+      0.702
+    ],
+    "test_cross_entropy": [
+      0.7792283651223099
+    ]
+  },
+  {
+    "kind": "qgat",
+    "timing_repetitions": 3,
+    "unique_initialization_seeds": [
+      120
+    ],
+    "training_seconds": [
+      4.729375588,
+      4.526701480999998,
+      5.105751584
+    ],
+    "training_seconds_mean": 4.787276217666666,
+    "training_seconds_range": [
+      4.526701480999998,
+      5.105751584
+    ],
+    "edges_per_second": [
+      5180.387885065558,
+      5412.329508105244,
+      4798.50999347014
+    ],
+    "edges_per_second_mean": 5130.409128880314,
+    "rss_kib": [
+      59136,
+      59008,
+      59008
+    ],
+    "validation_seconds": [
+      4.772772707,
+      4.5447829120000005,
+      5.132854270999999
+    ],
+    "validation_seconds_mean": 4.8168032966666665,
+    "parameter_sha256": [
+      "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf"
+    ],
+    "split_sha256": [
+      "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8"
+    ],
+    "selected_epochs": [
+      100,
+      100,
+      100
+    ],
+    "test_accuracy": [
+      0.704
+    ],
+    "test_cross_entropy": [
+      0.7968057494545603
+    ]
+  }
+]

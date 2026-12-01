@@ -1,0 +1,360 @@
+[box-run] box free: 10805 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=900 ITEM120_RAM_KIB=4194304 ITEM120_DISK_MIB=1024 sh item120-gate.sh sh item120-repeat.sh
+item120 gate cpu=0 ram_kib=4194304 disk_increment_mib=1024 seconds=900 free_mib=10806 mem_kib=63536932 baseline_mib=218
+command: sh item120-repeat.sh
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/release/spinor-qgat-experiment: OK
+pubmed.npz: OK
+    Finished `release` profile [optimized] target(s) in 3.58s
+Qgat epoch=10 validation_loss=1.050908 train_seconds=0.458
+Qgat epoch=20 validation_loss=1.006927 train_seconds=0.914
+Qgat epoch=30 validation_loss=0.967206 train_seconds=1.365
+Qgat epoch=40 validation_loss=0.932311 train_seconds=1.815
+Qgat epoch=50 validation_loss=0.902737 train_seconds=2.263
+Qgat epoch=60 validation_loss=0.877755 train_seconds=2.713
+Qgat epoch=70 validation_loss=0.857291 train_seconds=3.163
+Qgat epoch=80 validation_loss=0.840572 train_seconds=3.619
+Qgat epoch=90 validation_loss=0.825690 train_seconds=4.077
+Qgat epoch=100 validation_loss=0.813314 train_seconds=4.527
+ARM COMPLETED: qgat
+{
+  "architecture": {
+    "blocks": 2,
+    "dropout": 0.0,
+    "dtype": "f64",
+    "heads": 4,
+    "layers": 1,
+    "merge": "mean",
+    "output": "class logits",
+    "ranges": [
+      1,
+      2
+    ],
+    "value_width_per_head": 3,
+    "weight_decay": 0.0,
+    "wires": 5
+  },
+  "circuit_angles": 30,
+  "config": {
+    "epochs": 100,
+    "heads": 4,
+    "learning_rate": 0.02,
+    "seed": 120,
+    "split_seed": 120
+  },
+  "edge_throughput_scope": "logical supervised destination-source edges per update / forward+analytic backward+Adam wall time; includes all-node projection preparation; excludes validation/test/checkpoint IO",
+  "final_parameter_sha256": "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf",
+  "graph": {
+    "classes": 3,
+    "directed_edges_with_self_loops": 108365,
+    "feature_nonzeros": 988031,
+    "features": 500,
+    "nodes": 19717
+  },
+  "held_out_test_accuracy": 0.704,
+  "held_out_test_loss": 0.7968057494545603,
+  "initial_train_loss": 1.098840243046387,
+  "input_sha256": "7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f",
+  "kind": "qgat",
+  "limitations": [
+    "single seed pilot; experimental stratified split, not paper or public Planetoid split",
+    "one final graph-attention layer, not paper's two-layer tuned architecture",
+    "no dropout, residual or hyperparameter search in either arm",
+    "classical exact state-vector simulation on CPU, not quantum hardware",
+    "no claim of quantum advantage or reproduction of published accuracy"
+  ],
+  "max_angle_update_abs": 0.8924299239433364,
+  "max_attention_projection_update_abs": 2.032824198135926,
+  "max_value_projection_update_abs": 2.591879503471111,
+  "parameters": 38801,
+  "peak_process_rss_kib": 59008,
+  "schema": "native-spinor-qgat-v1",
+  "selected_epoch": 100,
+  "selected_parameter_sha256": "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf",
+  "selected_train_loss": 0.3459931626119065,
+  "selected_validation_accuracy": 0.674,
+  "selected_validation_loss": 0.8133144534793068,
+  "selection": "minimum validation cross-entropy, including epoch 0; strict improvement; earliest tie",
+  "split_counts": {
+    "test": 1000,
+    "train": 60,
+    "validation": 500
+  },
+  "split_sha256": "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8",
+  "training_edge_passes": 24500,
+  "training_edges_per_second": 5412.329508105244,
+  "training_seconds": 4.526701480999998,
+  "updates_executed": 100,
+  "validation_selection_seconds": 4.5447829120000005
+}
+Gatv2 epoch=10 validation_loss=1.051628 train_seconds=0.154
+Gatv2 epoch=20 validation_loss=1.009148 train_seconds=0.306
+Gatv2 epoch=30 validation_loss=0.970076 train_seconds=0.458
+Gatv2 epoch=40 validation_loss=0.933993 train_seconds=0.609
+Gatv2 epoch=50 validation_loss=0.900907 train_seconds=0.760
+Gatv2 epoch=60 validation_loss=0.871083 train_seconds=0.910
+Gatv2 epoch=70 validation_loss=0.844890 train_seconds=1.061
+Gatv2 epoch=80 validation_loss=0.822410 train_seconds=1.212
+Gatv2 epoch=90 validation_loss=0.803862 train_seconds=1.363
+Gatv2 epoch=100 validation_loss=0.788409 train_seconds=1.514
+ARM COMPLETED: gatv2
+{
+  "architecture": {
+    "blocks": null,
+    "dropout": 0.0,
+    "dtype": "f64",
+    "heads": 4,
+    "layers": 1,
+    "merge": "mean",
+    "output": "class logits",
+    "ranges": null,
+    "value_width_per_head": 3,
+    "weight_decay": 0.0,
+    "wires": null
+  },
+  "circuit_angles": 0,
+  "config": {
+    "epochs": 100,
+    "heads": 4,
+    "learning_rate": 0.02,
+    "seed": 120,
+    "split_seed": 120
+  },
+  "edge_throughput_scope": "logical supervised destination-source edges per update / forward+analytic backward+Adam wall time; includes all-node projection preparation; excludes validation/test/checkpoint IO",
+  "final_parameter_sha256": "19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e",
+  "graph": {
+    "classes": 3,
+    "directed_edges_with_self_loops": 108365,
+    "feature_nonzeros": 988031,
+    "features": 500,
+    "nodes": 19717
+  },
+  "held_out_test_accuracy": 0.702,
+  "held_out_test_loss": 0.7792283651223099,
+  "initial_train_loss": 1.0988547093594796,
+  "input_sha256": "7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f",
+  "kind": "gatv2",
+  "limitations": [
+    "single seed pilot; experimental stratified split, not paper or public Planetoid split",
+    "one final graph-attention layer, not paper's two-layer tuned architecture",
+    "no dropout, residual or hyperparameter search in either arm",
+    "classical exact state-vector simulation on CPU, not quantum hardware",
+    "no claim of quantum advantage or reproduction of published accuracy"
+  ],
+  "max_angle_update_abs": null,
+  "max_attention_projection_update_abs": 2.601301571583711,
+  "max_value_projection_update_abs": 2.92123569468944,
+  "parameters": 12015,
+  "peak_process_rss_kib": 59136,
+  "schema": "native-spinor-qgat-v1",
+  "selected_epoch": 100,
+  "selected_parameter_sha256": "19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e",
+  "selected_train_loss": 0.34902477369482815,
+  "selected_validation_accuracy": 0.694,
+  "selected_validation_loss": 0.7884087322102791,
+  "selection": "minimum validation cross-entropy, including epoch 0; strict improvement; earliest tie",
+  "split_counts": {
+    "test": 1000,
+    "train": 60,
+    "validation": 500
+  },
+  "split_sha256": "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8",
+  "training_edge_passes": 24500,
+  "training_edges_per_second": 16187.579718048837,
+  "training_seconds": 1.5135060599999997,
+  "updates_executed": 100,
+  "validation_selection_seconds": 1.475547592
+}
+deterministic parameter replay: trial=2 arm=qgat sha256=cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf
+deterministic parameter replay: trial=2 arm=gatv2 sha256=19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e
+Qgat epoch=10 validation_loss=1.050908 train_seconds=0.500
+Qgat epoch=20 validation_loss=1.006927 train_seconds=0.997
+Qgat epoch=30 validation_loss=0.967206 train_seconds=1.500
+Qgat epoch=40 validation_loss=0.932311 train_seconds=2.001
+Qgat epoch=50 validation_loss=0.902737 train_seconds=2.504
+Qgat epoch=60 validation_loss=0.877755 train_seconds=3.011
+Qgat epoch=70 validation_loss=0.857291 train_seconds=3.538
+Qgat epoch=80 validation_loss=0.840572 train_seconds=4.071
+Qgat epoch=90 validation_loss=0.825690 train_seconds=4.600
+Qgat epoch=100 validation_loss=0.813314 train_seconds=5.106
+ARM COMPLETED: qgat
+{
+  "architecture": {
+    "blocks": 2,
+    "dropout": 0.0,
+    "dtype": "f64",
+    "heads": 4,
+    "layers": 1,
+    "merge": "mean",
+    "output": "class logits",
+    "ranges": [
+      1,
+      2
+    ],
+    "value_width_per_head": 3,
+    "weight_decay": 0.0,
+    "wires": 5
+  },
+  "circuit_angles": 30,
+  "config": {
+    "epochs": 100,
+    "heads": 4,
+    "learning_rate": 0.02,
+    "seed": 120,
+    "split_seed": 120
+  },
+  "edge_throughput_scope": "logical supervised destination-source edges per update / forward+analytic backward+Adam wall time; includes all-node projection preparation; excludes validation/test/checkpoint IO",
+  "final_parameter_sha256": "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf",
+  "graph": {
+    "classes": 3,
+    "directed_edges_with_self_loops": 108365,
+    "feature_nonzeros": 988031,
+    "features": 500,
+    "nodes": 19717
+  },
+  "held_out_test_accuracy": 0.704,
+  "held_out_test_loss": 0.7968057494545603,
+  "initial_train_loss": 1.098840243046387,
+  "input_sha256": "7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f",
+  "kind": "qgat",
+  "limitations": [
+    "single seed pilot; experimental stratified split, not paper or public Planetoid split",
+    "one final graph-attention layer, not paper's two-layer tuned architecture",
+    "no dropout, residual or hyperparameter search in either arm",
+    "classical exact state-vector simulation on CPU, not quantum hardware",
+    "no claim of quantum advantage or reproduction of published accuracy"
+  ],
+  "max_angle_update_abs": 0.8924299239433364,
+  "max_attention_projection_update_abs": 2.032824198135926,
+  "max_value_projection_update_abs": 2.591879503471111,
+  "parameters": 38801,
+  "peak_process_rss_kib": 59008,
+  "schema": "native-spinor-qgat-v1",
+  "selected_epoch": 100,
+  "selected_parameter_sha256": "cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf",
+  "selected_train_loss": 0.3459931626119065,
+  "selected_validation_accuracy": 0.674,
+  "selected_validation_loss": 0.8133144534793068,
+  "selection": "minimum validation cross-entropy, including epoch 0; strict improvement; earliest tie",
+  "split_counts": {
+    "test": 1000,
+    "train": 60,
+    "validation": 500
+  },
+  "split_sha256": "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8",
+  "training_edge_passes": 24500,
+  "training_edges_per_second": 4798.50999347014,
+  "training_seconds": 5.105751584,
+  "updates_executed": 100,
+  "validation_selection_seconds": 5.132854270999999
+}
+Gatv2 epoch=10 validation_loss=1.051628 train_seconds=0.155
+Gatv2 epoch=20 validation_loss=1.009148 train_seconds=0.306
+Gatv2 epoch=30 validation_loss=0.970076 train_seconds=0.459
+Gatv2 epoch=40 validation_loss=0.933993 train_seconds=0.613
+Gatv2 epoch=50 validation_loss=0.900907 train_seconds=0.767
+Gatv2 epoch=60 validation_loss=0.871083 train_seconds=0.926
+Gatv2 epoch=70 validation_loss=0.844890 train_seconds=1.085
+Gatv2 epoch=80 validation_loss=0.822410 train_seconds=1.239
+Gatv2 epoch=90 validation_loss=0.803862 train_seconds=1.389
+Gatv2 epoch=100 validation_loss=0.788409 train_seconds=1.542
+ARM COMPLETED: gatv2
+{
+  "architecture": {
+    "blocks": null,
+    "dropout": 0.0,
+    "dtype": "f64",
+    "heads": 4,
+    "layers": 1,
+    "merge": "mean",
+    "output": "class logits",
+    "ranges": null,
+    "value_width_per_head": 3,
+    "weight_decay": 0.0,
+    "wires": null
+  },
+  "circuit_angles": 0,
+  "config": {
+    "epochs": 100,
+    "heads": 4,
+    "learning_rate": 0.02,
+    "seed": 120,
+    "split_seed": 120
+  },
+  "edge_throughput_scope": "logical supervised destination-source edges per update / forward+analytic backward+Adam wall time; includes all-node projection preparation; excludes validation/test/checkpoint IO",
+  "final_parameter_sha256": "19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e",
+  "graph": {
+    "classes": 3,
+    "directed_edges_with_self_loops": 108365,
+    "feature_nonzeros": 988031,
+    "features": 500,
+    "nodes": 19717
+  },
+  "held_out_test_accuracy": 0.702,
+  "held_out_test_loss": 0.7792283651223099,
+  "initial_train_loss": 1.0988547093594796,
+  "input_sha256": "7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f",
+  "kind": "gatv2",
+  "limitations": [
+    "single seed pilot; experimental stratified split, not paper or public Planetoid split",
+    "one final graph-attention layer, not paper's two-layer tuned architecture",
+    "no dropout, residual or hyperparameter search in either arm",
+    "classical exact state-vector simulation on CPU, not quantum hardware",
+    "no claim of quantum advantage or reproduction of published accuracy"
+  ],
+  "max_angle_update_abs": null,
+  "max_attention_projection_update_abs": 2.601301571583711,
+  "max_value_projection_update_abs": 2.92123569468944,
+  "parameters": 12015,
+  "peak_process_rss_kib": 59136,
+  "schema": "native-spinor-qgat-v1",
+  "selected_epoch": 100,
+  "selected_parameter_sha256": "19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e",
+  "selected_train_loss": 0.34902477369482815,
+  "selected_validation_accuracy": 0.694,
+  "selected_validation_loss": 0.7884087322102791,
+  "selection": "minimum validation cross-entropy, including epoch 0; strict improvement; earliest tie",
+  "split_counts": {
+    "test": 1000,
+    "train": 60,
+    "validation": 500
+  },
+  "split_sha256": "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8",
+  "training_edge_passes": 24500,
+  "training_edges_per_second": 15892.99531936173,
+  "training_seconds": 1.5415596310000004,
+  "updates_executed": 100,
+  "validation_selection_seconds": 1.4908127469999999
+}
+deterministic parameter replay: trial=3 arm=qgat sha256=cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf
+deterministic parameter replay: trial=3 arm=gatv2 sha256=19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e
+	Command being timed: "sh item120-repeat.sh"
+	User time (seconds): 31.69
+	System time (seconds): 1.41
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:33.11
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 257848
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 5
+	Minor (reclaiming a frame) page faults: 149419
+	Voluntary context switches: 214
+	Involuntary context switches: 404
+	Swaps: 0
+	File system inputs: 96
+	File system outputs: 2117328
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit statitem120 child_exit=0
+119	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+109	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+us: 0
+[box-run] fetched .box/timing-2
+[box-run] fetched .box/timing-3
+[box-run] exit 0

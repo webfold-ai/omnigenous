@@ -1,0 +1,1146 @@
+Clippy Linter	Run clippy	﻿2026-12-01T03:24:40.6033748Z ##[group]Run cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6034703Z [36;1mcargo clippy --workspace --all-features --all-targets --locked -- -D warnings[0m
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6068768Z shell: /usr/bin/bash -e {0}
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6069165Z env:
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6069470Z   CARGO_HOME: /home/runner/.cargo
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6069943Z   CARGO_INCREMENTAL: 0
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6070309Z   CARGO_TERM_COLOR: always
+Clippy Linter	Run clippy	2026-12-01T03:24:40.6070874Z ##[endgroup]
+Clippy Linter	Run clippy	2026-12-01T03:24:40.8099557Z [1m[92m   Compiling[0m apeiron-derive v0.1.0 (/home/runner/work/apeiron/apeiron/derive)
+Clippy Linter	Run clippy	2026-12-01T03:24:40.8119476Z [1m[92m    Checking[0m apeiron-spinor v0.1.0 (/home/runner/work/apeiron/apeiron/spinor)
+Clippy Linter	Run clippy	2026-12-01T03:24:40.9982266Z [1m[91merror[0m[1m: this lint expectation is unfulfilled[0m
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0021426Z    [1m[94m--> [0mspinor/src/../../src/cell.rs:139:9
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0051318Z     [1m[94m|[0m
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0085788Z [1m[94m139[0m [1m[94m|[0m         clippy::should_implement_trait,
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0101604Z     [1m[94m|[0m         [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0115070Z     [1m[94m|[0m
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0116809Z     [1m[94m= [0m[1mnote[0m: `mul` cannot be `Mul` because it takes the dial, and a pair where one half is an operator and the other a method reads as two different kinds of thing
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0118743Z     [1m[94m= [0m[1mnote[0m: `-D unfulfilled-lint-expectations` implied by `-D warnings`
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0120162Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(unfulfilled_lint_expectations)]`
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0121213Z 
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0122057Z [1m[91merror[0m: could not compile `apeiron-spinor` (lib) due to 1 previous error
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0151672Z [1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+Clippy Linter	Run clippy	2026-12-01T03:24:41.0253667Z [1m[91merror[0m: could not compile `apeiron-spinor` (lib test) due to 1 previous error
+Clippy Linter	Run clippy	2026-12-01T03:24:41.1486990Z ##[error]Process completed with exit code 101.
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	﻿2026-12-01T03:29:56.2694267Z ##[group]Run proof/bootstrap.sh --step-timeout 3000
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2694668Z [36;1mproof/bootstrap.sh --step-timeout 3000[0m
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2718756Z shell: /usr/bin/bash -e {0}
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2719033Z env:
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2719257Z   APEIRON_OPAMROOT: /tmp/apeiron-opam
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2719592Z   APEIRON_AENEAS_BUILD_ROOT: /home/runner/aeneas-build
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2719912Z   ELAN_VERSION: v4.2.3
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2720287Z   ELAN_SHA256: df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2720643Z ##[endgroup]
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:56.2823679Z bootstrap: archive: fetching https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.09.09-505b6ca/aeneas-linux-x86_64.tar.gz
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:29:59.3516213Z bootstrap: archive: fetched sha256=d5ba53b1370d30866bcd86de5e34abfbadf09e76b3689a7f70f458cd0c133591 == pinned
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:02.2856369Z bootstrap: aeneas: materialised /home/runner/aeneas-build/aeneas @ 505b6ca35217e7be5c96c3e2f8045edfbdf47291
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.1117788Z bootstrap: charon: materialised /home/runner/aeneas-build/charon @ b104e24fea7d721b71e6c39fd70f26ff20bc0980
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.1124124Z bootstrap: verifying pinned sources against PINS
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.2299120Z charon: /home/runner/work/apeiron/apeiron/proof/patches/charon-repeat-optional-trait.patch applies to b104e24fea7d721b71e6c39fd70f26ff20bc0980
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.2300413Z aeneas: /home/runner/work/apeiron/apeiron/proof/patches/aeneas-array-repeat.patch applies to 505b6ca35217e7be5c96c3e2f8045edfbdf47291
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.2301198Z patches apply to pinned base
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.2783599Z charon: applied
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.2818452Z aeneas: applied
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.2818836Z pinned tool sources patched
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:30:03.4068444Z bootstrap: aeneas: dune build -j 16 (timeout 3000s) at /home/runner/aeneas-build/aeneas
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:31:40.1587630Z translator-identity: the identity recorded for /tmp/apeiron-opam/default/lib/ocaml is 93c997dd4fec76bd1c26dbc10acd7796582d681ead5467c2db2124df621530ce, this build measured b882c2f3a11f21ca337257453a287ce487c04e37a9111438590c63e2d423f635
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:31:40.1589296Z bootstrap: the translator identity check failed for /tmp/apeiron-opam/default/lib/ocaml (see the diagnostic above; the canonical identity 93c997dd4fec76bd1c26dbc10acd7796582d681ead5467c2db2124df621530ce belongs to /tmp/apeiron-opam/default/lib/ocaml)
+Proof (extraction + Lean)	Aeneas and Charon (pinned, stripped digests)	2026-12-01T03:31:40.1601099Z ##[error]Process completed with exit code 1.
+Format Check	Check code formatting	﻿2026-12-01T03:24:38.6876128Z ##[group]Run cargo fmt --all -- --check
+Format Check	Check code formatting	2026-12-01T03:24:38.6876530Z [36;1mcargo fmt --all -- --check[0m
+Format Check	Check code formatting	2026-12-01T03:24:38.6894366Z shell: /usr/bin/bash -e {0}
+Format Check	Check code formatting	2026-12-01T03:24:38.6894725Z env:
+Format Check	Check code formatting	2026-12-01T03:24:38.6895010Z   CARGO_HOME: /home/runner/.cargo
+Format Check	Check code formatting	2026-12-01T03:24:38.6895305Z   CARGO_INCREMENTAL: 0
+Format Check	Check code formatting	2026-12-01T03:24:38.6895594Z   CARGO_TERM_COLOR: always
+Format Check	Check code formatting	2026-12-01T03:24:38.6895892Z ##[endgroup]
+Format Check	Check code formatting	2026-12-01T03:24:38.7330238Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:143:
+Format Check	Check code formatting	2026-12-01T03:24:38.7330959Z  ///
+Format Check	Check code formatting	2026-12-01T03:24:38.7331431Z  /// The header is a flat JSON object; this scans it for the three fields it needs per
+Format Check	Check code formatting	2026-12-01T03:24:38.7332070Z  /// tensor (dtype, shape, data_offsets) and refuses anything it does not understand.
+Format Check	Check code formatting	2026-12-01T03:24:38.7332847Z -fn parse_safetensors_header(bytes: &[u8]) -> Result<BTreeMap<String, (String, Vec<usize>, usize, usize)>, Box<dyn Error>> {
+Format Check	Check code formatting	2026-12-01T03:24:38.7333338Z +fn parse_safetensors_header(
+Format Check	Check code formatting	2026-12-01T03:24:38.7333754Z +    bytes: &[u8],
+Format Check	Check code formatting	2026-12-01T03:24:38.7334111Z +) -> Result<BTreeMap<String, (String, Vec<usize>, usize, usize)>, Box<dyn Error>> {
+Format Check	Check code formatting	2026-12-01T03:24:38.7338778Z      let text = std::str::from_utf8(bytes)?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7339186Z      let mut out = BTreeMap::new();
+Format Check	Check code formatting	2026-12-01T03:24:38.7339479Z      let mut i = 0usize;
+Format Check	Check code formatting	2026-12-01T03:24:38.7339912Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:150:
+Format Check	Check code formatting	2026-12-01T03:24:38.7340327Z      while i < text.len() {
+Format Check	Check code formatting	2026-12-01T03:24:38.7340803Z          // Find the next key: a '"' followed by a name, then '":'.
+Format Check	Check code formatting	2026-12-01T03:24:38.7341190Z -        let Some(quote) = text[i..].find('"') else { break };
+Format Check	Check code formatting	2026-12-01T03:24:38.7341560Z +        let Some(quote) = text[i..].find('"') else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7341877Z +            break;
+Format Check	Check code formatting	2026-12-01T03:24:38.7342126Z +        };
+Format Check	Check code formatting	2026-12-01T03:24:38.7342379Z          let start = i + quote;
+Format Check	Check code formatting	2026-12-01T03:24:38.7342689Z          let after = start + 1;
+Format Check	Check code formatting	2026-12-01T03:24:38.7343059Z -        let Some(rel_end) = text[after..].find('"') else { break };
+Format Check	Check code formatting	2026-12-01T03:24:38.7343493Z +        let Some(rel_end) = text[after..].find('"') else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7343836Z +            break;
+Format Check	Check code formatting	2026-12-01T03:24:38.7344094Z +        };
+Format Check	Check code formatting	2026-12-01T03:24:38.7344383Z          let end = after + rel_end;
+Format Check	Check code formatting	2026-12-01T03:24:38.7344699Z          let name = text[after..end].to_string();
+Format Check	Check code formatting	2026-12-01T03:24:38.7345019Z          let mut j = end + 1;
+Format Check	Check code formatting	2026-12-01T03:24:38.7345414Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:191:
+Format Check	Check code formatting	2026-12-01T03:24:38.7345833Z          let body = &text[obj..close];
+Format Check	Check code formatting	2026-12-01T03:24:38.7346172Z          i = close + 1;
+Format Check	Check code formatting	2026-12-01T03:24:38.7346547Z          // A header may carry a "__metadata__" object; a tensor entry must have a dtype.
+Format Check	Check code formatting	2026-12-01T03:24:38.7347194Z -        let Some(dtype) = body.split("\"dtype\":\"").nth(1).and_then(|s| s.split('"').next()) else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7347628Z +        let Some(dtype) = body
+Format Check	Check code formatting	2026-12-01T03:24:38.7347944Z +            .split("\"dtype\":\"")
+Format Check	Check code formatting	2026-12-01T03:24:38.7348260Z +            .nth(1)
+Format Check	Check code formatting	2026-12-01T03:24:38.7348547Z +            .and_then(|s| s.split('"').next())
+Format Check	Check code formatting	2026-12-01T03:24:38.7348839Z +        else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7349108Z              continue;
+Format Check	Check code formatting	2026-12-01T03:24:38.7349411Z          };
+Format Check	Check code formatting	2026-12-01T03:24:38.7349804Z -        let Some(shape_txt) = body.split("\"shape\":[").nth(1).and_then(|s| s.split(']').next()) else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7350262Z +        let Some(shape_txt) = body
+Format Check	Check code formatting	2026-12-01T03:24:38.7350554Z +            .split("\"shape\":[")
+Format Check	Check code formatting	2026-12-01T03:24:38.7350859Z +            .nth(1)
+Format Check	Check code formatting	2026-12-01T03:24:38.7351160Z +            .and_then(|s| s.split(']').next())
+Format Check	Check code formatting	2026-12-01T03:24:38.7351457Z +        else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7351853Z              return Err(format!("safetensors: tensor {name} has no shape").into());
+Format Check	Check code formatting	2026-12-01T03:24:38.7352222Z          };
+Format Check	Check code formatting	2026-12-01T03:24:38.7352525Z          let shape: Vec<usize> = shape_txt
+Format Check	Check code formatting	2026-12-01T03:24:38.7352938Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:202:
+Format Check	Check code formatting	2026-12-01T03:24:38.7353616Z              .filter(|s| !s.trim().is_empty())
+Format Check	Check code formatting	2026-12-01T03:24:38.7354072Z              .map(|s| s.trim().parse::<usize>())
+Format Check	Check code formatting	2026-12-01T03:24:38.7354397Z              .collect::<Result<Vec<_>, _>>()?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7354877Z -        let Some(off_txt) = body.split("\"data_offsets\":[").nth(1).and_then(|s| s.split(']').next()) else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7355309Z +        let Some(off_txt) = body
+Format Check	Check code formatting	2026-12-01T03:24:38.7355602Z +            .split("\"data_offsets\":[")
+Format Check	Check code formatting	2026-12-01T03:24:38.7355939Z +            .nth(1)
+Format Check	Check code formatting	2026-12-01T03:24:38.7356220Z +            .and_then(|s| s.split(']').next())
+Format Check	Check code formatting	2026-12-01T03:24:38.7356543Z +        else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7357223Z              return Err(format!("safetensors: tensor {name} has no data_offsets").into());
+Format Check	Check code formatting	2026-12-01T03:24:38.7357758Z          };
+Format Check	Check code formatting	2026-12-01T03:24:38.7358122Z          let mut offs = off_txt.split(',');
+Format Check	Check code formatting	2026-12-01T03:24:38.7358532Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:414:
+Format Check	Check code formatting	2026-12-01T03:24:38.7358952Z      }
+Format Check	Check code formatting	2026-12-01T03:24:38.7359202Z  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7359455Z  
+Format Check	Check code formatting	2026-12-01T03:24:38.7359715Z -
+Format Check	Check code formatting	2026-12-01T03:24:38.7360010Z  /// An f64 Cholesky solve over the same exact integer Gram.
+Format Check	Check code formatting	2026-12-01T03:24:38.7360345Z  ///
+Format Check	Check code formatting	2026-12-01T03:24:38.7360742Z  /// The exact-integer path (`chol_solve`) is Q32.32 and it **overflows on the wide
+Format Check	Check code formatting	2026-12-01T03:24:38.7361225Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:487:
+Format Check	Check code formatting	2026-12-01T03:24:38.7361617Z              .collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7361885Z          mats.sort();
+Format Check	Check code formatting	2026-12-01T03:24:38.7362171Z          let _n_total = index.len();
+Format Check	Check code formatting	2026-12-01T03:24:38.7362586Z -        let source = Source::Safe { path, header_len: hlen, tensors: index };
+Format Check	Check code formatting	2026-12-01T03:24:38.7363001Z +        let source = Source::Safe {
+Format Check	Check code formatting	2026-12-01T03:24:38.7363416Z +            path,
+Format Check	Check code formatting	2026-12-01T03:24:38.7363689Z +            header_len: hlen,
+Format Check	Check code formatting	2026-12-01T03:24:38.7363984Z +            tensors: index,
+Format Check	Check code formatting	2026-12-01T03:24:38.7364288Z +        };
+Format Check	Check code formatting	2026-12-01T03:24:38.7364582Z          (source, mats, format!("safetensors dir {}", dir))
+Format Check	Check code formatting	2026-12-01T03:24:38.7365373Z      } else if let Some(path) = a.input.strip_prefix("gguf:") {
+Format Check	Check code formatting	2026-12-01T03:24:38.7365785Z          let gguf = Gguf::open(path)?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7366223Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:525:
+Format Check	Check code formatting	2026-12-01T03:24:38.7366844Z      for name in &names {
+Format Check	Check code formatting	2026-12-01T03:24:38.7367208Z          let t0 = Instant::now();
+Format Check	Check code formatting	2026-12-01T03:24:38.7367518Z          let mat = match &source {
+Format Check	Check code formatting	2026-12-01T03:24:38.7367998Z -            Source::Safe { path, header_len, tensors } => read_safetensors(path, *header_len, tensors, name)?,
+Format Check	Check code formatting	2026-12-01T03:24:38.7368483Z +            Source::Safe {
+Format Check	Check code formatting	2026-12-01T03:24:38.7368773Z +                path,
+Format Check	Check code formatting	2026-12-01T03:24:38.7369051Z +                header_len,
+Format Check	Check code formatting	2026-12-01T03:24:38.7369323Z +                tensors,
+Format Check	Check code formatting	2026-12-01T03:24:38.7369725Z +            } => read_safetensors(path, *header_len, tensors, name)?,
+Format Check	Check code formatting	2026-12-01T03:24:38.7370188Z              Source::Gguf { gguf } => read_gguf(gguf, name)?,
+Format Check	Check code formatting	2026-12-01T03:24:38.7370511Z          };
+Format Check	Check code formatting	2026-12-01T03:24:38.7370796Z          let Matrix { d, m, data: w } = mat;
+Format Check	Check code formatting	2026-12-01T03:24:38.7371241Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:619:
+Format Check	Check code formatting	2026-12-01T03:24:38.7371660Z                      }
+Format Check	Check code formatting	2026-12-01T03:24:38.7371951Z                      Err(e2) => {
+Format Check	Check code formatting	2026-12-01T03:24:38.7372261Z                          solve_path = "f64";
+Format Check	Check code formatting	2026-12-01T03:24:38.7372602Z -                let mut g_f64: Vec<f64> = g_raw
+Format Check	Check code formatting	2026-12-01T03:24:38.7372934Z -                    .iter()
+Format Check	Check code formatting	2026-12-01T03:24:38.7373271Z -                    .map(|&v| v as f64 / scale)
+Format Check	Check code formatting	2026-12-01T03:24:38.7373605Z -                    .collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7373907Z -                for i in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7374223Z -                    g_f64[i * d + i] += 1e-4;
+Format Check	Check code formatting	2026-12-01T03:24:38.7374531Z -                }
+Format Check	Check code formatting	2026-12-01T03:24:38.7374836Z -                let mut r_f64 = vec![0f64; d * m];
+Format Check	Check code formatting	2026-12-01T03:24:38.7375331Z -                for i in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7375614Z -                    for c in 0..m {
+Format Check	Check code formatting	2026-12-01T03:24:38.7376043Z -                        let mut acc = 0f64;
+Format Check	Check code formatting	2026-12-01T03:24:38.7376356Z -                        for k in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7376883Z -                            acc += g_f64[i * d + k] * f64::from(w[k * m + c]);
+Format Check	Check code formatting	2026-12-01T03:24:38.7377367Z +                        let mut g_f64: Vec<f64> = g_raw.iter().map(|&v| v as f64 / scale).collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7377754Z +                        for i in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7378115Z +                            g_f64[i * d + i] += 1e-4;
+Format Check	Check code formatting	2026-12-01T03:24:38.7378431Z                          }
+Format Check	Check code formatting	2026-12-01T03:24:38.7378750Z -                        r_f64[i * m + c] = acc;
+Format Check	Check code formatting	2026-12-01T03:24:38.7379059Z -                    }
+Format Check	Check code formatting	2026-12-01T03:24:38.7379334Z -                }
+Format Check	Check code formatting	2026-12-01T03:24:38.7379661Z +                        let mut r_f64 = vec![0f64; d * m];
+Format Check	Check code formatting	2026-12-01T03:24:38.7380002Z +                        for i in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7380331Z +                            for c in 0..m {
+Format Check	Check code formatting	2026-12-01T03:24:38.7380675Z +                                let mut acc = 0f64;
+Format Check	Check code formatting	2026-12-01T03:24:38.7381009Z +                                for k in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7381416Z +                                    acc += g_f64[i * d + k] * f64::from(w[k * m + c]);
+Format Check	Check code formatting	2026-12-01T03:24:38.7381820Z +                                }
+Format Check	Check code formatting	2026-12-01T03:24:38.7382193Z +                                r_f64[i * m + c] = acc;
+Format Check	Check code formatting	2026-12-01T03:24:38.7382516Z +                            }
+Format Check	Check code formatting	2026-12-01T03:24:38.7382795Z +                        }
+Format Check	Check code formatting	2026-12-01T03:24:38.7383194Z                          let x = chol_solve_f64(&g_f64, &r_f64, d, m).ok_or_else(|| {
+Format Check	Check code formatting	2026-12-01T03:24:38.7383797Z                              format!("chol_solve (q32 {e:?}, q32-scaled {e2:?} and f64) all refused")
+Format Check	Check code formatting	2026-12-01T03:24:38.7384204Z                          })?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7491225Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:112:
+Format Check	Check code formatting	2026-12-01T03:24:38.7491760Z              .unwrap_or(rest.len());
+Format Check	Check code formatting	2026-12-01T03:24:38.7492261Z          Ok(rest[..end].parse::<f64>()?)
+Format Check	Check code formatting	2026-12-01T03:24:38.7492606Z      };
+Format Check	Check code formatting	2026-12-01T03:24:38.7492936Z -    Ok((
+Format Check	Check code formatting	2026-12-01T03:24:38.7493241Z -        num("rows")? as usize,
+Format Check	Check code formatting	2026-12-01T03:24:38.7493647Z -        num("dim")? as usize,
+Format Check	Check code formatting	2026-12-01T03:24:38.7493993Z -        num("scale")?,
+Format Check	Check code formatting	2026-12-01T03:24:38.7494319Z -    ))
+Format Check	Check code formatting	2026-12-01T03:24:38.7494706Z +    Ok((num("rows")? as usize, num("dim")? as usize, num("scale")?))
+Format Check	Check code formatting	2026-12-01T03:24:38.7495043Z  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7495291Z  
+Format Check	Check code formatting	2026-12-01T03:24:38.7495622Z  /// A safetensors writer: `<u64 header_len><json header><data>`.
+Format Check	Check code formatting	2026-12-01T03:24:38.7496062Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:228:
+Format Check	Check code formatting	2026-12-01T03:24:38.7496493Z              targets[row * 4 + 2],
+Format Check	Check code formatting	2026-12-01T03:24:38.7497081Z              targets[row * 4 + 3],
+Format Check	Check code formatting	2026-12-01T03:24:38.7497382Z          ]) as usize;
+Format Check	Check code formatting	2026-12-01T03:24:38.7497763Z -        let col = if t < col_of.len() { col_of[t] } else { u32::MAX };
+Format Check	Check code formatting	2026-12-01T03:24:38.7498208Z +        let col = if t < col_of.len() {
+Format Check	Check code formatting	2026-12-01T03:24:38.7498547Z +            col_of[t]
+Format Check	Check code formatting	2026-12-01T03:24:38.7498812Z +        } else {
+Format Check	Check code formatting	2026-12-01T03:24:38.7499069Z +            u32::MAX
+Format Check	Check code formatting	2026-12-01T03:24:38.7499358Z +        };
+Format Check	Check code formatting	2026-12-01T03:24:38.7499604Z          if col == u32::MAX {
+Format Check	Check code formatting	2026-12-01T03:24:38.7499919Z              continue;
+Format Check	Check code formatting	2026-12-01T03:24:38.7500170Z          }
+Format Check	Check code formatting	2026-12-01T03:24:38.7500529Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:283:
+Format Check	Check code formatting	2026-12-01T03:24:38.7500971Z      let mut ids: Vec<i32> = Vec::with_capacity(k);
+Format Check	Check code formatting	2026-12-01T03:24:38.7501288Z      for c in 0..k {
+Format Check	Check code formatting	2026-12-01T03:24:38.7501591Z          let o = c * 4;
+Format Check	Check code formatting	2026-12-01T03:24:38.7501995Z -        ids.push(i32::from_le_bytes([vocab[o], vocab[o + 1], vocab[o + 2], vocab[o + 3]]));
+Format Check	Check code formatting	2026-12-01T03:24:38.7502437Z +        ids.push(i32::from_le_bytes([
+Format Check	Check code formatting	2026-12-01T03:24:38.7502903Z +            vocab[o],
+Format Check	Check code formatting	2026-12-01T03:24:38.7503191Z +            vocab[o + 1],
+Format Check	Check code formatting	2026-12-01T03:24:38.7503478Z +            vocab[o + 2],
+Format Check	Check code formatting	2026-12-01T03:24:38.7503836Z +            vocab[o + 3],
+Format Check	Check code formatting	2026-12-01T03:24:38.7504085Z +        ]));
+Format Check	Check code formatting	2026-12-01T03:24:38.7504352Z      }
+Format Check	Check code formatting	2026-12-01T03:24:38.7504647Z      w.add_i32("token_ids", vec![k], &ids);
+Format Check	Check code formatting	2026-12-01T03:24:38.7504976Z      w.add_f32("B", vec![d, a.rank], &b_fac);
+Format Check	Check code formatting	2026-12-01T03:24:38.7505396Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:334:
+Format Check	Check code formatting	2026-12-01T03:24:38.7505830Z          wr.add_f32("B", vec![d, a.rank], &b_rev);
+Format Check	Check code formatting	2026-12-01T03:24:38.7506189Z          wr.add_f32("A", vec![a.rank, k], &a_rev);
+Format Check	Check code formatting	2026-12-01T03:24:38.7506583Z          wr.write(&format!("{}/lora_revoked.safetensors", a.out))?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7507239Z -        println!("wrote {}/lora_revoked.safetensors (retained energy {energy_rev:.6})", a.out);
+Format Check	Check code formatting	2026-12-01T03:24:38.7507707Z +        println!(
+Format Check	Check code formatting	2026-12-01T03:24:38.7508067Z +            "wrote {}/lora_revoked.safetensors (retained energy {energy_rev:.6})",
+Format Check	Check code formatting	2026-12-01T03:24:38.7508448Z +            a.out
+Format Check	Check code formatting	2026-12-01T03:24:38.7508714Z +        );
+Format Check	Check code formatting	2026-12-01T03:24:38.7509100Z          // The exactness control: the Gram after the subtraction must equal a refit over
+Format Check	Check code formatting	2026-12-01T03:24:38.7509513Z          // the remaining rows, bit for bit.
+Format Check	Check code formatting	2026-12-01T03:24:38.7509922Z          let mut x_rest: Vec<i8> = Vec::with_capacity((train_rows - 1) * d);
+Format Check	Check code formatting	2026-12-01T03:24:38.7510439Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:358:
+Format Check	Check code formatting	2026-12-01T03:24:38.7510875Z      let mut report = BTreeMap::new();
+Format Check	Check code formatting	2026-12-01T03:24:38.7511210Z      report.insert("rows".to_string(), rows.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7511634Z      report.insert("train_rows".to_string(), train_rows.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7512255Z -    report.insert("held_out_segments".to_string(), (segments - train_segments).to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7512768Z +    report.insert(
+Format Check	Check code formatting	2026-12-01T03:24:38.7513102Z +        "held_out_segments".to_string(),
+Format Check	Check code formatting	2026-12-01T03:24:38.7513457Z +        (segments - train_segments).to_string(),
+Format Check	Check code formatting	2026-12-01T03:24:38.7513820Z +    );
+Format Check	Check code formatting	2026-12-01T03:24:38.7514130Z      report.insert("dim".to_string(), d.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7514567Z      report.insert("vocab_columns".to_string(), k.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7515048Z      report.insert("rows_in_vocab".to_string(), covered.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7515548Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:365:
+Format Check	Check code formatting	2026-12-01T03:24:38.7516112Z      report.insert("lambda".to_string(), format!("{:.3e}", a.lambda));
+Format Check	Check code formatting	2026-12-01T03:24:38.7516571Z      report.insert("rank".to_string(), a.rank.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7517215Z      report.insert("delta_max_abs".to_string(), format!("{max_err:.6e}"));
+Format Check	Check code formatting	2026-12-01T03:24:38.7518024Z -    report.insert("rank_projection_retained_energy".to_string(), format!("{energy:.6}"));
+Format Check	Check code formatting	2026-12-01T03:24:38.7518518Z +    report.insert(
+Format Check	Check code formatting	2026-12-01T03:24:38.7518885Z +        "rank_projection_retained_energy".to_string(),
+Format Check	Check code formatting	2026-12-01T03:24:38.7519285Z +        format!("{energy:.6}"),
+Format Check	Check code formatting	2026-12-01T03:24:38.7519611Z +    );
+Format Check	Check code formatting	2026-12-01T03:24:38.7519981Z      report.insert("solve_ms".to_string(), format!("{solve_ms:.3}"));
+Format Check	Check code formatting	2026-12-01T03:24:38.7520511Z      report.insert("rank_projection_ms".to_string(), format!("{proj_ms:.3}"));
+Format Check	Check code formatting	2026-12-01T03:24:38.7520985Z      report.insert("lora_bytes".to_string(), bytes.to_string());
+Format Check	Check code formatting	2026-12-01T03:24:38.7521509Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:404:
+Format Check	Check code formatting	2026-12-01T03:24:38.7522060Z      // The Gram is a sum of outer products of i8 values, so its total is rows * 127^2 * d.
+Format Check	Check code formatting	2026-12-01T03:24:38.7522705Z      // Recover the row count from the trace: trace(G) = rows * E[x^2] ~ rows * 127^2 * d / 3.
+Format Check	Check code formatting	2026-12-01T03:24:38.7523319Z      let trace: i64 = (0..d).map(|i| g_i64[i * d + i]).sum();
+Format Check	Check code formatting	2026-12-01T03:24:38.7523805Z -    let rows_est = (trace as f64 / ((127.0 * 127.0) * d as f64 / 3.0)).round().max(1.0);
+Format Check	Check code formatting	2026-12-01T03:24:38.7524541Z +    let rows_est = (trace as f64 / ((127.0 * 127.0) * d as f64 / 3.0))
+Format Check	Check code formatting	2026-12-01T03:24:38.7525085Z +        .round()
+Format Check	Check code formatting	2026-12-01T03:24:38.7525416Z +        .max(1.0);
+Format Check	Check code formatting	2026-12-01T03:24:38.7525726Z      let _ = rows;
+Format Check	Check code formatting	2026-12-01T03:24:38.7526071Z      let scale_norm = rows_est * (127.0 * 127.0);
+Format Check	Check code formatting	2026-12-01T03:24:38.7526495Z      let mut g_q32: Vec<i64> = g_i64
+Format Check	Check code formatting	2026-12-01T03:24:38.7527308Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:429:
+Format Check	Check code formatting	2026-12-01T03:24:38.7527747Z      }
+Format Check	Check code formatting	2026-12-01T03:24:38.7528114Z      let solved = chol_solve(&g_q32, &b_q32, d, k)
+Format Check	Check code formatting	2026-12-01T03:24:38.7528557Z          .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7528952Z -    let delta: Vec<f64> = solved
+Format Check	Check code formatting	2026-12-01T03:24:38.7529318Z -        .x
+Format Check	Check code formatting	2026-12-01T03:24:38.7529597Z -        .iter()
+Format Check	Check code formatting	2026-12-01T03:24:38.7529905Z -        .map(|&v| v as f64 / Q32_ONE)
+Format Check	Check code formatting	2026-12-01T03:24:38.7530235Z -        .collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7530694Z +    let delta: Vec<f64> = solved.x.iter().map(|&v| v as f64 / Q32_ONE).collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7531210Z      Ok((solved.residual_max, b_q32, delta))
+Format Check	Check code formatting	2026-12-01T03:24:38.7531578Z  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7531860Z  
+Format Check	Check code formatting	2026-12-01T03:24:38.7532322Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:458:
+Format Check	Check code formatting	2026-12-01T03:24:38.7533091Z              g[j * d + i] = acc;
+Format Check	Check code formatting	2026-12-01T03:24:38.7533435Z          }
+Format Check	Check code formatting	2026-12-01T03:24:38.7533704Z      }
+Format Check	Check code formatting	2026-12-01T03:24:38.7533998Z -    let mut g_q32: Vec<i64> = g
+Format Check	Check code formatting	2026-12-01T03:24:38.7534318Z -        .iter()
+Format Check	Check code formatting	2026-12-01T03:24:38.7534862Z -        .map(|&v| (v * Q32_ONE).round() as i64)
+Format Check	Check code formatting	2026-12-01T03:24:38.7535252Z -        .collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7535709Z +    let mut g_q32: Vec<i64> = g.iter().map(|&v| (v * Q32_ONE).round() as i64).collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7536188Z      let lam_q32 = (1e-9 * Q32_ONE).round() as i64;
+Format Check	Check code formatting	2026-12-01T03:24:38.7536499Z      for i in 0..d {
+Format Check	Check code formatting	2026-12-01T03:24:38.7537058Z          g_q32[i * d + i] = g_q32[i * d + i].saturating_add(lam_q32);
+Format Check	Check code formatting	2026-12-01T03:24:38.7759627Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:52:
+Format Check	Check code formatting	2026-12-01T03:24:38.7760420Z  extern "C" fn issue(ctx: *mut c_void, ids: *const u64, idx: *const u64, n: usize) {
+Format Check	Check code formatting	2026-12-01T03:24:38.7760948Z      // SAFETY: ctx is the `Arc<Queue>` leaked in main; ids/idx hold n entries for this call.
+Format Check	Check code formatting	2026-12-01T03:24:38.7761376Z      let queue = unsafe { &*(ctx as *const Queue) };
+Format Check	Check code formatting	2026-12-01T03:24:38.7761887Z -    let (ids, idx) = unsafe { (std::slice::from_raw_parts(ids, n), std::slice::from_raw_parts(idx, n)) };
+Format Check	Check code formatting	2026-12-01T03:24:38.7762321Z +    let (ids, idx) = unsafe {
+Format Check	Check code formatting	2026-12-01T03:24:38.7762607Z +        (
+Format Check	Check code formatting	2026-12-01T03:24:38.7762881Z +            std::slice::from_raw_parts(ids, n),
+Format Check	Check code formatting	2026-12-01T03:24:38.7763210Z +            std::slice::from_raw_parts(idx, n),
+Format Check	Check code formatting	2026-12-01T03:24:38.7763554Z +        )
+Format Check	Check code formatting	2026-12-01T03:24:38.7763822Z +    };
+Format Check	Check code formatting	2026-12-01T03:24:38.7764093Z      let mut g = queue.q.lock().unwrap();
+Format Check	Check code formatting	2026-12-01T03:24:38.7764398Z      for i in 0..n {
+Format Check	Check code formatting	2026-12-01T03:24:38.7764737Z          g.0.push_back((ids[i], idx[i]));
+Format Check	Check code formatting	2026-12-01T03:24:38.7765403Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:61:
+Format Check	Check code formatting	2026-12-01T03:24:38.7765824Z  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7766061Z  
+Format Check	Check code formatting	2026-12-01T03:24:38.7766369Z  fn arg(a: &[String], k: &str) -> Option<String> {
+Format Check	Check code formatting	2026-12-01T03:24:38.7766944Z -    a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned()
+Format Check	Check code formatting	2026-12-01T03:24:38.7767358Z +    a.iter()
+Format Check	Check code formatting	2026-12-01T03:24:38.7767618Z +        .position(|x| x == k)
+Format Check	Check code formatting	2026-12-01T03:24:38.7767919Z +        .and_then(|i| a.get(i + 1))
+Format Check	Check code formatting	2026-12-01T03:24:38.7768216Z +        .cloned()
+Format Check	Check code formatting	2026-12-01T03:24:38.7768464Z  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7768722Z  
+Format Check	Check code formatting	2026-12-01T03:24:38.7768981Z  fn main() -> Result<(), Box<dyn Error>> {
+Format Check	Check code formatting	2026-12-01T03:24:38.7769342Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:75:
+Format Check	Check code formatting	2026-12-01T03:24:38.7769812Z      let engine = Arc::new(Engine::open(&req("--model")?)?);
+Format Check	Check code formatting	2026-12-01T03:24:38.7770146Z      let n = prompts.len();
+Format Check	Check code formatting	2026-12-01T03:24:38.7770709Z      eprintln!("mlperf_sut: {n} prompts loaded, model open");
+Format Check	Check code formatting	2026-12-01T03:24:38.7771181Z -    let queue = Arc::new(Queue { q: Mutex::new((VecDeque::new(), false)), cv: Condvar::new() });
+Format Check	Check code formatting	2026-12-01T03:24:38.7771649Z +    let queue = Arc::new(Queue {
+Format Check	Check code formatting	2026-12-01T03:24:38.7771985Z +        q: Mutex::new((VecDeque::new(), false)),
+Format Check	Check code formatting	2026-12-01T03:24:38.7772303Z +        cv: Condvar::new(),
+Format Check	Check code formatting	2026-12-01T03:24:38.7772588Z +    });
+Format Check	Check code formatting	2026-12-01T03:24:38.7772901Z      let server = req("--scenario")? == "Server";
+Format Check	Check code formatting	2026-12-01T03:24:38.7773199Z      let worker = {
+Format Check	Check code formatting	2026-12-01T03:24:38.7773542Z          let (queue, engine) = (queue.clone(), engine.clone());
+Format Check	Check code formatting	2026-12-01T03:24:38.7773970Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:96:
+Format Check	Check code formatting	2026-12-01T03:24:38.7774358Z              let p = &prompts[idx as usize];
+Format Check	Check code formatting	2026-12-01T03:24:38.7774694Z              let t0 = Instant::now();
+Format Check	Check code formatting	2026-12-01T03:24:38.7775094Z              let mut st = engine.state(p.len() + MAX_NEW).expect("state");
+Format Check	Check code formatting	2026-12-01T03:24:38.7775643Z -            let mut next = engine.prefill_state(&mut st, p, KernelMode::Q8Act).expect("prefill");
+Format Check	Check code formatting	2026-12-01T03:24:38.7776062Z +            let mut next = engine
+Format Check	Check code formatting	2026-12-01T03:24:38.7776460Z +                .prefill_state(&mut st, p, KernelMode::Q8Act)
+Format Check	Check code formatting	2026-12-01T03:24:38.7777028Z +                .expect("prefill");
+Format Check	Check code formatting	2026-12-01T03:24:38.7777362Z              let tp = t0.elapsed().as_secs_f64();
+Format Check	Check code formatting	2026-12-01T03:24:38.7777728Z              let mut out: Vec<i32> = Vec::new();
+Format Check	Check code formatting	2026-12-01T03:24:38.7778069Z              let mut first_sent = false;
+Format Check	Check code formatting	2026-12-01T03:24:38.7778425Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:111:
+Format Check	Check code formatting	2026-12-01T03:24:38.7778822Z                      first_sent = true;
+Format Check	Check code formatting	2026-12-01T03:24:38.7779114Z                  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7779431Z                  if out.len() < MAX_NEW {
+Format Check	Check code formatting	2026-12-01T03:24:38.7779874Z -                    next = engine.next_token_state(&mut st, next, KernelMode::Q8Act).expect("step");
+Format Check	Check code formatting	2026-12-01T03:24:38.7780270Z +                    next = engine
+Format Check	Check code formatting	2026-12-01T03:24:38.7780670Z +                        .next_token_state(&mut st, next, KernelMode::Q8Act)
+Format Check	Check code formatting	2026-12-01T03:24:38.7781035Z +                        .expect("step");
+Format Check	Check code formatting	2026-12-01T03:24:38.7781326Z                  }
+Format Check	Check code formatting	2026-12-01T03:24:38.7781602Z              }
+Format Check	Check code formatting	2026-12-01T03:24:38.7781861Z              eprintln!(
+Format Check	Check code formatting	2026-12-01T03:24:38.7782244Z Diff in /home/runner/work/apeiron/apeiron/examples/prefill_vs_decode.rs:10:
+Format Check	Check code formatting	2026-12-01T03:24:38.7782634Z  
+Format Check	Check code formatting	2026-12-01T03:24:38.7782931Z  fn main() -> Result<(), Box<dyn std::error::Error>> {
+Format Check	Check code formatting	2026-12-01T03:24:38.7783326Z      let a: Vec<String> = std::env::args().collect();
+Format Check	Check code formatting	2026-12-01T03:24:38.7783754Z -    let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
+Format Check	Check code formatting	2026-12-01T03:24:38.7784159Z +    let get = |k: &str| {
+Format Check	Check code formatting	2026-12-01T03:24:38.7784429Z +        a.iter()
+Format Check	Check code formatting	2026-12-01T03:24:38.7784684Z +            .position(|x| x == k)
+Format Check	Check code formatting	2026-12-01T03:24:38.7785032Z +            .and_then(|i| a.get(i + 1))
+Format Check	Check code formatting	2026-12-01T03:24:38.7785327Z +            .cloned()
+Format Check	Check code formatting	2026-12-01T03:24:38.7785625Z +    };
+Format Check	Check code formatting	2026-12-01T03:24:38.7785903Z      let model = get("--model").ok_or("--model")?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7786300Z      let ids: Vec<u32> = std::fs::read_to_string(get("--ids").ok_or("--ids")?)?
+Format Check	Check code formatting	2026-12-01T03:24:38.7786859Z          .split_whitespace()
+Format Check	Check code formatting	2026-12-01T03:24:38.7787274Z Diff in /home/runner/work/apeiron/apeiron/examples/prefill_vs_decode.rs:32:
+Format Check	Check code formatting	2026-12-01T03:24:38.7787728Z          for &t in &p[1..] {
+Format Check	Check code formatting	2026-12-01T03:24:38.7788069Z              tb = engine.next_token_state(&mut sb, t, mode)?;
+Format Check	Check code formatting	2026-12-01T03:24:38.7788459Z          }
+Format Check	Check code formatting	2026-12-01T03:24:38.7788948Z -        println!("len {n:4}: prefill next {ta:6}  decode-fed next {tb:6}  {}", if ta == tb { "SAME" } else { "DIFFERENT" });
+Format Check	Check code formatting	2026-12-01T03:24:38.7789395Z +        println!(
+Format Check	Check code formatting	2026-12-01T03:24:38.7789730Z +            "len {n:4}: prefill next {ta:6}  decode-fed next {tb:6}  {}",
+Format Check	Check code formatting	2026-12-01T03:24:38.7790133Z +            if ta == tb { "SAME" } else { "DIFFERENT" }
+Format Check	Check code formatting	2026-12-01T03:24:38.7790711Z +        );
+Format Check	Check code formatting	2026-12-01T03:24:38.7790985Z      }
+Format Check	Check code formatting	2026-12-01T03:24:38.7791227Z      Ok(())
+Format Check	Check code formatting	2026-12-01T03:24:38.7791451Z  }
+Format Check	Check code formatting	2026-12-01T03:24:39.3064772Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:75:
+Format Check	Check code formatting	2026-12-01T03:24:39.3065776Z              }
+Format Check	Check code formatting	2026-12-01T03:24:39.3066322Z              j += 1;
+Format Check	Check code formatting	2026-12-01T03:24:39.3067719Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.3068292Z -        Ok(RopeTable { head_dim, turns, adjacent: false })
+Format Check	Check code formatting	2026-12-01T03:24:39.3068926Z +        Ok(RopeTable {
+Format Check	Check code formatting	2026-12-01T03:24:39.3069408Z +            head_dim,
+Format Check	Check code formatting	2026-12-01T03:24:39.3069840Z +            turns,
+Format Check	Check code formatting	2026-12-01T03:24:39.3070362Z +            adjacent: false,
+Format Check	Check code formatting	2026-12-01T03:24:39.3070863Z +        })
+Format Check	Check code formatting	2026-12-01T03:24:39.3071291Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.3071694Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.3072515Z      /// Build the table from an explicit turn vector.
+Format Check	Check code formatting	2026-12-01T03:24:39.3073243Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:95:
+Format Check	Check code formatting	2026-12-01T03:24:39.3073889Z          if turns.len() != head_dim / 2 {
+Format Check	Check code formatting	2026-12-01T03:24:39.3074482Z              return Err(RopeError::TableLength);
+Format Check	Check code formatting	2026-12-01T03:24:39.3074890Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.3075324Z -        Ok(RopeTable { head_dim, turns, adjacent: false })
+Format Check	Check code formatting	2026-12-01T03:24:39.3075801Z +        Ok(RopeTable {
+Format Check	Check code formatting	2026-12-01T03:24:39.3076133Z +            head_dim,
+Format Check	Check code formatting	2026-12-01T03:24:39.3076506Z +            turns,
+Format Check	Check code formatting	2026-12-01T03:24:39.3076990Z +            adjacent: false,
+Format Check	Check code formatting	2026-12-01T03:24:39.3077328Z +        })
+Format Check	Check code formatting	2026-12-01T03:24:39.3077629Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.3077923Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.3078459Z      /// Divide each pair's turn frequency by a per-pair factor given as a Q32.32 word
+Format Check	Check code formatting	2026-12-01T03:24:39.3079142Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:128:
+Format Check	Check code formatting	2026-12-01T03:24:39.3079789Z              #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+Format Check	Check code formatting	2026-12-01T03:24:39.3080434Z              turns.push(q.round() as u64);
+Format Check	Check code formatting	2026-12-01T03:24:39.3080865Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.3081341Z -        Ok(RopeTable { head_dim: self.head_dim, turns, adjacent: self.adjacent })
+Format Check	Check code formatting	2026-12-01T03:24:39.3081861Z +        Ok(RopeTable {
+Format Check	Check code formatting	2026-12-01T03:24:39.3082205Z +            head_dim: self.head_dim,
+Format Check	Check code formatting	2026-12-01T03:24:39.3082679Z +            turns,
+Format Check	Check code formatting	2026-12-01T03:24:39.3083057Z +            adjacent: self.adjacent,
+Format Check	Check code formatting	2026-12-01T03:24:39.3083456Z +        })
+Format Check	Check code formatting	2026-12-01T03:24:39.3083763Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.3084042Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.3084594Z      /// The same table rotating adjacent pairs `(2j, 2j+1)`: the ggml `NORM` rope of a `llama` GGUF,
+Format Check	Check code formatting	2026-12-01T03:24:39.3085347Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:255:
+Format Check	Check code formatting	2026-12-01T03:24:39.3086057Z              let phase = ((self.turns[j] as u128 * pos as u128) & u64::MAX as u128) as u64;
+Format Check	Check code formatting	2026-12-01T03:24:39.3087220Z              match fixed_sin_cos(turn_to_radians(phase)) {
+Format Check	Check code formatting	2026-12-01T03:24:39.3087721Z                  Ok(sc) => {
+Format Check	Check code formatting	2026-12-01T03:24:39.3088273Z -                    let (i0, i1) = if self.adjacent { (2 * j, 2 * j + 1) } else { (j, j + d2) };
+Format Check	Check code formatting	2026-12-01T03:24:39.3088897Z +                    let (i0, i1) = if self.adjacent {
+Format Check	Check code formatting	2026-12-01T03:24:39.3089341Z +                        (2 * j, 2 * j + 1)
+Format Check	Check code formatting	2026-12-01T03:24:39.3089805Z +                    } else {
+Format Check	Check code formatting	2026-12-01T03:24:39.3090143Z +                        (j, j + d2)
+Format Check	Check code formatting	2026-12-01T03:24:39.3090518Z +                    };
+Format Check	Check code formatting	2026-12-01T03:24:39.3090849Z                      let x0 = x[i0];
+Format Check	Check code formatting	2026-12-01T03:24:39.3091255Z                      let x1 = x[i1];
+Format Check	Check code formatting	2026-12-01T03:24:39.3091738Z                      let p00 = i128::from(x0) * i128::from(sc.cos);
+Format Check	Check code formatting	2026-12-01T03:24:39.3092303Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:328:
+Format Check	Check code formatting	2026-12-01T03:24:39.3092889Z          assert_eq!(&half.turns()[1..], &t.turns()[1..]);
+Format Check	Check code formatting	2026-12-01T03:24:39.3093460Z          // controls: wrong length and a non-positive factor are refused
+Format Check	Check code formatting	2026-12-01T03:24:39.3094546Z          assert_eq!(t.divided_by_q32(&[ONE; 3]), Err(RopeError::TableLength));
+Format Check	Check code formatting	2026-12-01T03:24:39.3095303Z -        assert_eq!(t.divided_by_q32(&[0, ONE, ONE, ONE]), Err(RopeError::OutOfRange));
+Format Check	Check code formatting	2026-12-01T03:24:39.3096340Z +        assert_eq!(
+Format Check	Check code formatting	2026-12-01T03:24:39.3096995Z +            t.divided_by_q32(&[0, ONE, ONE, ONE]),
+Format Check	Check code formatting	2026-12-01T03:24:39.3097708Z +            Err(RopeError::OutOfRange)
+Format Check	Check code formatting	2026-12-01T03:24:39.3098060Z +        );
+Format Check	Check code formatting	2026-12-01T03:24:39.3098371Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.3098642Z  }
+Format Check	Check code formatting	2026-12-01T03:24:39.3098934Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.3638945Z Diff in /home/runner/work/apeiron/apeiron/src/format/mod.rs:26:
+Format Check	Check code formatting	2026-12-01T03:24:39.3639672Z                lints stay on for the rest of the crate."
+Format Check	Check code formatting	2026-12-01T03:24:39.3640258Z  )]
+Format Check	Check code formatting	2026-12-01T03:24:39.3640579Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.3640912Z -pub mod nq;
+Format Check	Check code formatting	2026-12-01T03:24:39.3641255Z  pub mod gguf;
+Format Check	Check code formatting	2026-12-01T03:24:39.3641558Z +pub mod nq;
+Format Check	Check code formatting	2026-12-01T03:24:39.3641894Z  pub mod packing;
+Format Check	Check code formatting	2026-12-01T03:24:39.3642231Z  pub mod quant;
+Format Check	Check code formatting	2026-12-01T03:24:39.3642555Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.6495185Z Diff in /home/runner/work/apeiron/apeiron/src/learn/count.rs:2051:
+Format Check	Check code formatting	2026-12-01T03:24:39.6496490Z              assert!((total - 1.0).abs() < 1e-9, "sums to {total}");
+Format Check	Check code formatting	2026-12-01T03:24:39.6497113Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.6497455Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.6497794Z -
+Format Check	Check code formatting	2026-12-01T03:24:39.6498229Z  }
+Format Check	Check code formatting	2026-12-01T03:24:39.6498558Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.7845858Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model/tests.rs:533:
+Format Check	Check code formatting	2026-12-01T03:24:39.7846788Z      for s in &shards[1..] {
+Format Check	Check code formatting	2026-12-01T03:24:39.7847258Z          for (a, b) in reference.layers.iter_mut().zip(&s.layers) {
+Format Check	Check code formatting	2026-12-01T03:24:39.7847801Z              for (x, y) in [
+Format Check	Check code formatting	2026-12-01T03:24:39.7848292Z -                (&mut a.wq, &b.wq), (&mut a.wk, &b.wk), (&mut a.wv, &b.wv), (&mut a.wo, &b.wo),
+Format Check	Check code formatting	2026-12-01T03:24:39.7848972Z -                (&mut a.w_gate, &b.w_gate), (&mut a.w_up, &b.w_up), (&mut a.w_down, &b.w_down),
+Format Check	Check code formatting	2026-12-01T03:24:39.7849645Z -                (&mut a.attn_norm, &b.attn_norm), (&mut a.ffn_norm, &b.ffn_norm),
+Format Check	Check code formatting	2026-12-01T03:24:39.7850187Z -                (&mut a.bq, &b.bq), (&mut a.bk, &b.bk), (&mut a.bv, &b.bv),
+Format Check	Check code formatting	2026-12-01T03:24:39.7850752Z +                (&mut a.wq, &b.wq),
+Format Check	Check code formatting	2026-12-01T03:24:39.7851139Z +                (&mut a.wk, &b.wk),
+Format Check	Check code formatting	2026-12-01T03:24:39.7851529Z +                (&mut a.wv, &b.wv),
+Format Check	Check code formatting	2026-12-01T03:24:39.7851996Z +                (&mut a.wo, &b.wo),
+Format Check	Check code formatting	2026-12-01T03:24:39.7852374Z +                (&mut a.w_gate, &b.w_gate),
+Format Check	Check code formatting	2026-12-01T03:24:39.7852792Z +                (&mut a.w_up, &b.w_up),
+Format Check	Check code formatting	2026-12-01T03:24:39.7853190Z +                (&mut a.w_down, &b.w_down),
+Format Check	Check code formatting	2026-12-01T03:24:39.7853583Z +                (&mut a.attn_norm, &b.attn_norm),
+Format Check	Check code formatting	2026-12-01T03:24:39.7854073Z +                (&mut a.ffn_norm, &b.ffn_norm),
+Format Check	Check code formatting	2026-12-01T03:24:39.7854506Z +                (&mut a.bq, &b.bq),
+Format Check	Check code formatting	2026-12-01T03:24:39.7855124Z +                (&mut a.bk, &b.bk),
+Format Check	Check code formatting	2026-12-01T03:24:39.7855479Z +                (&mut a.bv, &b.bv),
+Format Check	Check code formatting	2026-12-01T03:24:39.7855811Z              ] {
+Format Check	Check code formatting	2026-12-01T03:24:39.7856289Z                  for (p, q) in x.iter_mut().zip(y) {
+Format Check	Check code formatting	2026-12-01T03:24:39.7856839Z                      *p += q;
+Format Check	Check code formatting	2026-12-01T03:24:39.7857566Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model/tests.rs:569:
+Format Check	Check code formatting	2026-12-01T03:24:39.7858104Z      left.merge(&right).unwrap();
+Format Check	Check code formatting	2026-12-01T03:24:39.7858687Z      let mut wire = Grads::from_wire(&shards[0].to_wire()).unwrap();
+Format Check	Check code formatting	2026-12-01T03:24:39.7859198Z      for s in &shards[1..] {
+Format Check	Check code formatting	2026-12-01T03:24:39.7859645Z -        wire.merge(&Grads::from_wire(&s.to_wire()).unwrap()).unwrap();
+Format Check	Check code formatting	2026-12-01T03:24:39.7860218Z +        wire.merge(&Grads::from_wire(&s.to_wire()).unwrap())
+Format Check	Check code formatting	2026-12-01T03:24:39.7860679Z +            .unwrap();
+Format Check	Check code formatting	2026-12-01T03:24:39.7860994Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.7861378Z      assert_eq!(fwd, reference, "forward merge");
+Format Check	Check code formatting	2026-12-01T03:24:39.7861839Z      assert_eq!(rev, reference, "reverse merge");
+Format Check	Check code formatting	2026-12-01T03:24:39.7885001Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:428:
+Format Check	Check code formatting	2026-12-01T03:24:39.7885835Z          let mut v: Vec<&Vec<i64>> = Vec::new();
+Format Check	Check code formatting	2026-12-01T03:24:39.7886383Z          for l in &self.layers {
+Format Check	Check code formatting	2026-12-01T03:24:39.7886931Z              v.extend([
+Format Check	Check code formatting	2026-12-01T03:24:39.7887863Z -                &l.attn_norm, &l.wq, &l.bq, &l.wk, &l.bk, &l.wv, &l.bv, &l.wo, &l.ffn_norm,
+Format Check	Check code formatting	2026-12-01T03:24:39.7888579Z -                &l.w_gate, &l.w_up, &l.w_down,
+Format Check	Check code formatting	2026-12-01T03:24:39.7889033Z +                &l.attn_norm,
+Format Check	Check code formatting	2026-12-01T03:24:39.7889436Z +                &l.wq,
+Format Check	Check code formatting	2026-12-01T03:24:39.7889765Z +                &l.bq,
+Format Check	Check code formatting	2026-12-01T03:24:39.7890079Z +                &l.wk,
+Format Check	Check code formatting	2026-12-01T03:24:39.7890436Z +                &l.bk,
+Format Check	Check code formatting	2026-12-01T03:24:39.7890762Z +                &l.wv,
+Format Check	Check code formatting	2026-12-01T03:24:39.7891127Z +                &l.bv,
+Format Check	Check code formatting	2026-12-01T03:24:39.7891455Z +                &l.wo,
+Format Check	Check code formatting	2026-12-01T03:24:39.7891786Z +                &l.ffn_norm,
+Format Check	Check code formatting	2026-12-01T03:24:39.7892171Z +                &l.w_gate,
+Format Check	Check code formatting	2026-12-01T03:24:39.7892552Z +                &l.w_up,
+Format Check	Check code formatting	2026-12-01T03:24:39.7892938Z +                &l.w_down,
+Format Check	Check code formatting	2026-12-01T03:24:39.7893282Z              ]);
+Format Check	Check code formatting	2026-12-01T03:24:39.7893636Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.7894101Z          v.extend([&self.output_norm, &self.token_embd, &self.lm_head]);
+Format Check	Check code formatting	2026-12-01T03:24:39.7894699Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:440:
+Format Check	Check code formatting	2026-12-01T03:24:39.7895288Z          let mut v: Vec<&mut Vec<i64>> = Vec::new();
+Format Check	Check code formatting	2026-12-01T03:24:39.7895736Z          for l in &mut self.layers {
+Format Check	Check code formatting	2026-12-01T03:24:39.7896102Z              v.extend([
+Format Check	Check code formatting	2026-12-01T03:24:39.7896596Z -                &mut l.attn_norm, &mut l.wq, &mut l.bq, &mut l.wk, &mut l.bk, &mut l.wv,
+Format Check	Check code formatting	2026-12-01T03:24:39.7897397Z -                &mut l.bv, &mut l.wo, &mut l.ffn_norm, &mut l.w_gate, &mut l.w_up, &mut l.w_down,
+Format Check	Check code formatting	2026-12-01T03:24:39.7897942Z +                &mut l.attn_norm,
+Format Check	Check code formatting	2026-12-01T03:24:39.7898346Z +                &mut l.wq,
+Format Check	Check code formatting	2026-12-01T03:24:39.7898686Z +                &mut l.bq,
+Format Check	Check code formatting	2026-12-01T03:24:39.7899033Z +                &mut l.wk,
+Format Check	Check code formatting	2026-12-01T03:24:39.7899372Z +                &mut l.bk,
+Format Check	Check code formatting	2026-12-01T03:24:39.7899714Z +                &mut l.wv,
+Format Check	Check code formatting	2026-12-01T03:24:39.7900051Z +                &mut l.bv,
+Format Check	Check code formatting	2026-12-01T03:24:39.7900433Z +                &mut l.wo,
+Format Check	Check code formatting	2026-12-01T03:24:39.7900786Z +                &mut l.ffn_norm,
+Format Check	Check code formatting	2026-12-01T03:24:39.7901150Z +                &mut l.w_gate,
+Format Check	Check code formatting	2026-12-01T03:24:39.7901545Z +                &mut l.w_up,
+Format Check	Check code formatting	2026-12-01T03:24:39.7901924Z +                &mut l.w_down,
+Format Check	Check code formatting	2026-12-01T03:24:39.7902259Z              ]);
+Format Check	Check code formatting	2026-12-01T03:24:39.7902539Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.7903019Z -        v.extend([&mut self.output_norm, &mut self.token_embd, &mut self.lm_head]);
+Format Check	Check code formatting	2026-12-01T03:24:39.7903566Z +        v.extend([
+Format Check	Check code formatting	2026-12-01T03:24:39.7903902Z +            &mut self.output_norm,
+Format Check	Check code formatting	2026-12-01T03:24:39.7904380Z +            &mut self.token_embd,
+Format Check	Check code formatting	2026-12-01T03:24:39.7904728Z +            &mut self.lm_head,
+Format Check	Check code formatting	2026-12-01T03:24:39.7905093Z +        ]);
+Format Check	Check code formatting	2026-12-01T03:24:39.7905405Z          v
+Format Check	Check code formatting	2026-12-01T03:24:39.7905684Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.7905965Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.7906375Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:463:
+Format Check	Check code formatting	2026-12-01T03:24:39.7907283Z      pub fn merge(&mut self, other: &Grads) -> Result<(), ModelError> {
+Format Check	Check code formatting	2026-12-01T03:24:39.7907843Z          let (a, b) = (self.buffers(), other.buffers());
+Format Check	Check code formatting	2026-12-01T03:24:39.7908534Z          if a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| x.len() != y.len()) {
+Format Check	Check code formatting	2026-12-01T03:24:39.7909191Z -            return Err(ModelError::Shape("Grads::merge: layouts differ".to_string()));
+Format Check	Check code formatting	2026-12-01T03:24:39.7909725Z +            return Err(ModelError::Shape(
+Format Check	Check code formatting	2026-12-01T03:24:39.7910168Z +                "Grads::merge: layouts differ".to_string(),
+Format Check	Check code formatting	2026-12-01T03:24:39.7910601Z +            ));
+Format Check	Check code formatting	2026-12-01T03:24:39.7910886Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.7911425Z -        if a.iter().zip(&b).any(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| p.checked_add(*q).is_none())) {
+Format Check	Check code formatting	2026-12-01T03:24:39.7912027Z +        if a.iter().zip(&b).any(|(x, y)| {
+Format Check	Check code formatting	2026-12-01T03:24:39.7912425Z +            x.iter()
+Format Check	Check code formatting	2026-12-01T03:24:39.7912831Z +                .zip(y.iter())
+Format Check	Check code formatting	2026-12-01T03:24:39.7913206Z +                .any(|(p, q)| p.checked_add(*q).is_none())
+Format Check	Check code formatting	2026-12-01T03:24:39.7913896Z +        }) {
+Format Check	Check code formatting	2026-12-01T03:24:39.7914565Z              return Err(ModelError::Overflow);
+Format Check	Check code formatting	2026-12-01T03:24:39.7915094Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.7915474Z          for (x, y) in self.buffers_mut().into_iter().zip(b) {
+Format Check	Check code formatting	2026-12-01T03:24:39.7916036Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:514:
+Format Check	Check code formatting	2026-12-01T03:24:39.7916567Z              w.copy_from_slice(s);
+Format Check	Check code formatting	2026-12-01T03:24:39.7917127Z              Some(u64::from_le_bytes(w))
+Format Check	Check code formatting	2026-12-01T03:24:39.7917572Z          };
+Format Check	Check code formatting	2026-12-01T03:24:39.7918095Z -        let n_layer = usize::try_from(rd(5).ok_or_else(|| bad("header"))?).map_err(|_| bad("layers"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7918661Z +        let n_layer =
+Format Check	Check code formatting	2026-12-01T03:24:39.7919154Z +            usize::try_from(rd(5).ok_or_else(|| bad("header"))?).map_err(|_| bad("layers"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7919675Z          let mut at = 13usize;
+Format Check	Check code formatting	2026-12-01T03:24:39.7920145Z          let mut take = |at: &mut usize| -> Result<Vec<i64>, ModelError> {
+Format Check	Check code formatting	2026-12-01T03:24:39.7920863Z -            let len = usize::try_from(rd(*at).ok_or_else(|| bad("truncated length"))?).map_err(|_| bad("length"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7921604Z +            let len = usize::try_from(rd(*at).ok_or_else(|| bad("truncated length"))?)
+Format Check	Check code formatting	2026-12-01T03:24:39.7922280Z +                .map_err(|_| bad("length"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7922664Z              *at += 8;
+Format Check	Check code formatting	2026-12-01T03:24:39.7923222Z -            let end = len.checked_mul(8).and_then(|n| at.checked_add(n)).ok_or_else(|| bad("length overflow"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7923864Z +            let end = len
+Format Check	Check code formatting	2026-12-01T03:24:39.7924213Z +                .checked_mul(8)
+Format Check	Check code formatting	2026-12-01T03:24:39.7924604Z +                .and_then(|n| at.checked_add(n))
+Format Check	Check code formatting	2026-12-01T03:24:39.7925116Z +                .ok_or_else(|| bad("length overflow"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7925670Z              let body = bytes.get(*at..end).ok_or_else(|| bad("truncated words"))?;
+Format Check	Check code formatting	2026-12-01T03:24:39.7926231Z              *at = end;
+Format Check	Check code formatting	2026-12-01T03:24:39.7926922Z -            Ok(body.chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect())
+Format Check	Check code formatting	2026-12-01T03:24:39.7927497Z +            Ok(body
+Format Check	Check code formatting	2026-12-01T03:24:39.7927841Z +                .chunks_exact(8)
+Format Check	Check code formatting	2026-12-01T03:24:39.7928289Z +                .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
+Format Check	Check code formatting	2026-12-01T03:24:39.7928758Z +                .collect())
+Format Check	Check code formatting	2026-12-01T03:24:39.7929097Z          };
+Format Check	Check code formatting	2026-12-01T03:24:39.7929434Z          let mut layers = Vec::with_capacity(n_layer);
+Format Check	Check code formatting	2026-12-01T03:24:39.7929911Z          for _ in 0..n_layer {
+Format Check	Check code formatting	2026-12-01T03:24:39.7930401Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:529:
+Format Check	Check code formatting	2026-12-01T03:24:39.7931031Z              layers.push(LayerGrads {
+Format Check	Check code formatting	2026-12-01T03:24:39.7931505Z -                attn_norm: take(&mut at)?, wq: take(&mut at)?, bq: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7932109Z -                wk: take(&mut at)?, bk: take(&mut at)?, wv: take(&mut at)?, bv: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7932772Z -                wo: take(&mut at)?, ffn_norm: take(&mut at)?, w_gate: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7933357Z -                w_up: take(&mut at)?, w_down: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7934554Z +                attn_norm: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7935031Z +                wq: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7935427Z +                bq: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7935827Z +                wk: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7936202Z +                bk: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7936559Z +                wv: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7937078Z +                bv: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7937510Z +                wo: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7937879Z +                ffn_norm: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7938283Z +                w_gate: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7938693Z +                w_up: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7939075Z +                w_down: take(&mut at)?,
+Format Check	Check code formatting	2026-12-01T03:24:39.7939426Z              });
+Format Check	Check code formatting	2026-12-01T03:24:39.7939747Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.7940274Z          let g = Grads {
+Format Check	Check code formatting	2026-12-01T03:24:39.8158336Z Diff in /home/runner/work/apeiron/apeiron/src/learn/solve/chol.rs:479:
+Format Check	Check code formatting	2026-12-01T03:24:39.8159516Z      for i in 0..n {
+Format Check	Check code formatting	2026-12-01T03:24:39.8159871Z          for j in 0..=i {
+Format Check	Check code formatting	2026-12-01T03:24:39.8160413Z              let prod = i128::from(d[i]) * i128::from(l_hat[i * n + j]);
+Format Check	Check code formatting	2026-12-01T03:24:39.8161009Z -            l[i * n + j] = narrow(crate::learn::solve::q32::rshift_rne(prod, 32).ok_or(SolveError::Overflow)?)
+Format Check	Check code formatting	2026-12-01T03:24:39.8161520Z -                .ok_or(SolveError::Overflow)?;
+Format Check	Check code formatting	2026-12-01T03:24:39.8161887Z +            l[i * n + j] =
+Format Check	Check code formatting	2026-12-01T03:24:39.8162374Z +                narrow(crate::learn::solve::q32::rshift_rne(prod, 32).ok_or(SolveError::Overflow)?)
+Format Check	Check code formatting	2026-12-01T03:24:39.8162993Z +                    .ok_or(SolveError::Overflow)?;
+Format Check	Check code formatting	2026-12-01T03:24:39.8163380Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.8163653Z      }
+Format Check	Check code formatting	2026-12-01T03:24:39.8163976Z      Ok(l)
+Format Check	Check code formatting	2026-12-01T03:24:39.8164443Z Diff in /home/runner/work/apeiron/apeiron/src/learn/solve/chol.rs:934:
+Format Check	Check code formatting	2026-12-01T03:24:39.8164988Z                  for k in 0..n {
+Format Check	Check code formatting	2026-12-01T03:24:39.8165719Z                      acc += i128::from(l[i * n + k]) * i128::from(l[j * n + k]);
+Format Check	Check code formatting	2026-12-01T03:24:39.8166259Z                  }
+Format Check	Check code formatting	2026-12-01T03:24:39.8167093Z -                let got = narrow(crate::learn::solve::q32::rshift_rne(acc, 32).expect("shift")).expect("narrow");
+Format Check	Check code formatting	2026-12-01T03:24:39.8167853Z +                let got = narrow(crate::learn::solve::q32::rshift_rne(acc, 32).expect("shift"))
+Format Check	Check code formatting	2026-12-01T03:24:39.8168448Z +                    .expect("narrow");
+Format Check	Check code formatting	2026-12-01T03:24:39.8168855Z                  let want = a[i * n + j];
+Format Check	Check code formatting	2026-12-01T03:24:39.8169371Z                  let tol = one / 1024; // a few LSB of Q32.32 against an entry of order 6
+Format Check	Check code formatting	2026-12-01T03:24:39.8169908Z                  assert!(
+Format Check	Check code formatting	2026-12-01T03:24:39.8269649Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:436:
+Format Check	Check code formatting	2026-12-01T03:24:39.8270369Z      ///
+Format Check	Check code formatting	2026-12-01T03:24:39.8270676Z      /// # Errors
+Format Check	Check code formatting	2026-12-01T03:24:39.8271101Z      /// [`crate::learn::solve::eig::EigError`] from the core's eigensolver.
+Format Check	Check code formatting	2026-12-01T03:24:39.8271598Z -    pub fn cone_fraction(
+Format Check	Check code formatting	2026-12-01T03:24:39.8272013Z -        &self,
+Format Check	Check code formatting	2026-12-01T03:24:39.8272318Z -        r: usize,
+Format Check	Check code formatting	2026-12-01T03:24:39.8272680Z -    ) -> Result<f64, crate::learn::solve::eig::EigError> {
+Format Check	Check code formatting	2026-12-01T03:24:39.8273231Z +    pub fn cone_fraction(&self, r: usize) -> Result<f64, crate::learn::solve::eig::EigError> {
+Format Check	Check code formatting	2026-12-01T03:24:39.8273807Z          let d = self.d;
+Format Check	Check code formatting	2026-12-01T03:24:39.8274150Z          if d == 0 {
+Format Check	Check code formatting	2026-12-01T03:24:39.8274478Z              return Ok(0.0);
+Format Check	Check code formatting	2026-12-01T03:24:39.8274927Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:468:
+Format Check	Check code formatting	2026-12-01T03:24:39.8275371Z      ///
+Format Check	Check code formatting	2026-12-01T03:24:39.8275708Z      /// # Errors
+Format Check	Check code formatting	2026-12-01T03:24:39.8276043Z      /// [`SolveError`] from the Cholesky.
+Format Check	Check code formatting	2026-12-01T03:24:39.8276834Z -    pub fn solve(&self, ridge_ratio: f64) -> Result<Vec<i64>, crate::learn::solve::chol::SolveError> {
+Format Check	Check code formatting	2026-12-01T03:24:39.8277431Z +    pub fn solve(
+Format Check	Check code formatting	2026-12-01T03:24:39.8277729Z +        &self,
+Format Check	Check code formatting	2026-12-01T03:24:39.8278069Z +        ridge_ratio: f64,
+Format Check	Check code formatting	2026-12-01T03:24:39.8278515Z +    ) -> Result<Vec<i64>, crate::learn::solve::chol::SolveError> {
+Format Check	Check code formatting	2026-12-01T03:24:39.8278927Z          let d = self.d;
+Format Check	Check code formatting	2026-12-01T03:24:39.8279295Z          let k = self.out_dim;
+Format Check	Check code formatting	2026-12-01T03:24:39.8279690Z          let n = i128::from(self.rows.max(1));
+Format Check	Check code formatting	2026-12-01T03:24:39.8280183Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:522:
+Format Check	Check code formatting	2026-12-01T03:24:39.8280629Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.8280905Z          let (a, b) = (32usize, 32usize);
+Format Check	Check code formatting	2026-12-01T03:24:39.8281504Z          let s1 = SyrkI8Shard::from_codes(&xq[..a * d], &yq[..a * k], a, d, k, 127).expect("s1");
+Format Check	Check code formatting	2026-12-01T03:24:39.8282012Z -        let s2 =
+Format Check	Check code formatting	2026-12-01T03:24:39.8282455Z -            SyrkI8Shard::from_codes(&xq[a * d..], &yq[a * k..], b, d, k, 127).expect("s2");
+Format Check	Check code formatting	2026-12-01T03:24:39.8283159Z +        let s2 = SyrkI8Shard::from_codes(&xq[a * d..], &yq[a * k..], b, d, k, 127).expect("s2");
+Format Check	Check code formatting	2026-12-01T03:24:39.8283998Z  
+Format Check	Check code formatting	2026-12-01T03:24:39.8284326Z          let mut forward = s1.clone();
+Format Check	Check code formatting	2026-12-01T03:24:39.8284795Z          forward.merge(&s2).expect("merge");
+Format Check	Check code formatting	2026-12-01T03:24:39.8285280Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:563:
+Format Check	Check code formatting	2026-12-01T03:24:39.8285780Z                  }
+Format Check	Check code formatting	2026-12-01T03:24:39.8286102Z                  acc += lam * ((w[i * k + c] as f64) / one);
+Format Check	Check code formatting	2026-12-01T03:24:39.8286607Z                  let rhs = (shard.b[i * k + c] as f64) / denom;
+Format Check	Check code formatting	2026-12-01T03:24:39.8287379Z -                assert!((acc - rhs).abs() <= 1e-9 + 1e-6 * rhs.abs(), "row {i} col {c}");
+Format Check	Check code formatting	2026-12-01T03:24:39.8287961Z +                assert!(
+Format Check	Check code formatting	2026-12-01T03:24:39.8288368Z +                    (acc - rhs).abs() <= 1e-9 + 1e-6 * rhs.abs(),
+Format Check	Check code formatting	2026-12-01T03:24:39.8288807Z +                    "row {i} col {c}"
+Format Check	Check code formatting	2026-12-01T03:24:39.8289167Z +                );
+Format Check	Check code formatting	2026-12-01T03:24:39.8289443Z              }
+Format Check	Check code formatting	2026-12-01T03:24:39.8289732Z          }
+Format Check	Check code formatting	2026-12-01T03:24:39.8290068Z      }
+Format Check	Check code formatting	2026-12-01T03:24:40.3095146Z ##[error]Process completed with exit code 1.
+Test Suite	Run tests	﻿2026-12-01T03:24:40.8786870Z ##[group]Run cargo test --workspace --all-features --locked
+Test Suite	Run tests	2026-12-01T03:24:40.8787327Z [36;1mcargo test --workspace --all-features --locked[0m
+Test Suite	Run tests	2026-12-01T03:24:40.8817179Z shell: /usr/bin/bash -e {0}
+Test Suite	Run tests	2026-12-01T03:24:40.8817401Z env:
+Test Suite	Run tests	2026-12-01T03:24:40.8817587Z   VK_ICD_FILENAMES: /nonexistent
+Test Suite	Run tests	2026-12-01T03:24:40.8817809Z   CARGO_HOME: /home/runner/.cargo
+Test Suite	Run tests	2026-12-01T03:24:40.8818016Z   CARGO_INCREMENTAL: 0
+Test Suite	Run tests	2026-12-01T03:24:40.8818211Z   CARGO_TERM_COLOR: always
+Test Suite	Run tests	2026-12-01T03:24:40.8818403Z ##[endgroup]
+Test Suite	Run tests	2026-12-01T03:24:41.0448265Z [1m[92m   Compiling[0m typenum v1.20.1
+Test Suite	Run tests	2026-12-01T03:24:41.0464697Z [1m[92m   Compiling[0m apeiron-derive v0.1.0 (/home/runner/work/apeiron/apeiron/derive)
+Test Suite	Run tests	2026-12-01T03:24:41.0465326Z [1m[92m   Compiling[0m libc v0.2.190
+Test Suite	Run tests	2026-12-01T03:24:41.0465751Z [1m[92m   Compiling[0m cfg-if v1.0.5
+Test Suite	Run tests	2026-12-01T03:24:41.0707654Z [1m[92m   Compiling[0m arrayvec v0.7.8
+Test Suite	Run tests	2026-12-01T03:24:41.1884824Z [1m[92m   Compiling[0m cpufeatures v0.2.17
+Test Suite	Run tests	2026-12-01T03:24:41.2250028Z [1m[92m   Compiling[0m constant_time_eq v0.4.2
+Test Suite	Run tests	2026-12-01T03:24:41.3462800Z [1m[92m   Compiling[0m cpufeatures v0.3.1
+Test Suite	Run tests	2026-12-01T03:24:41.3720076Z [1m[92m   Compiling[0m blake3 v1.8.7
+Test Suite	Run tests	2026-12-01T03:24:41.3738553Z [1m[92m   Compiling[0m apeiron-spinor v0.1.0 (/home/runner/work/apeiron/apeiron/spinor)
+Test Suite	Run tests	2026-12-01T03:24:41.7255049Z [1m[92m   Compiling[0m generic-array v0.14.7
+Test Suite	Run tests	2026-12-01T03:24:41.9586312Z [1m[92m   Compiling[0m apeiron v0.1.0 (/home/runner/work/apeiron/apeiron)
+Test Suite	Run tests	2026-12-01T03:24:42.1192016Z [1m[92m   Compiling[0m crypto-common v0.1.7
+Test Suite	Run tests	2026-12-01T03:24:42.1192856Z [1m[92m   Compiling[0m block-buffer v0.10.4
+Test Suite	Run tests	2026-12-01T03:24:42.1594277Z [1m[92m   Compiling[0m digest v0.10.7
+Test Suite	Run tests	2026-12-01T03:24:42.2333095Z [1m[92m   Compiling[0m sha2 v0.10.9
+Test Suite	Run tests	2026-12-01T03:24:42.7802848Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7803952Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+Test Suite	Run tests	2026-12-01T03:24:42.7804611Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7811645Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7812873Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `POOL_FILL_NPART` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7813553Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7813969Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7814711Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `POOL_FILL_NPART` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7815320Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7815773Z    [1m[94m= [0m[1mnote[0m: `#[warn(ambiguous_glob_reexports)]` on by default
+Test Suite	Run tests	2026-12-01T03:24:42.7816143Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7816383Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7816860Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+Test Suite	Run tests	2026-12-01T03:24:42.7817246Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7817636Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7818428Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `pool_fill_groups` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7819134Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7819523Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7820304Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `pool_fill_groups` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7820808Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7821045Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7821623Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+Test Suite	Run tests	2026-12-01T03:24:42.7821990Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7822352Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7823076Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `pool_fill_module` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7823692Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7824049Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7824818Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `pool_fill_module` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7825617Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7825855Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7826334Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+Test Suite	Run tests	2026-12-01T03:24:42.7826731Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7827100Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7827780Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `pool_fill_bytes` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7828405Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7828763Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7829435Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `pool_fill_bytes` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7829937Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7857720Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7858224Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+Test Suite	Run tests	2026-12-01T03:24:42.7859114Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7859516Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7860185Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `POOL_FILL_NPART` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7860800Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7861174Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7862136Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `POOL_FILL_NPART` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7862661Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7862895Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7863310Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+Test Suite	Run tests	2026-12-01T03:24:42.7863620Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7863965Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7864645Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `pool_fill_groups` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7865244Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7865577Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7866272Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `pool_fill_groups` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7866752Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7866951Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7867337Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+Test Suite	Run tests	2026-12-01T03:24:42.7867630Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7867933Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7868543Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `pool_fill_module` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7869073Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7869396Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7870059Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `pool_fill_module` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7870506Z 
+Test Suite	Run tests	2026-12-01T03:24:42.7870709Z [1m[33mwarning[0m[1m: ambiguous glob re-exports[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7871102Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+Test Suite	Run tests	2026-12-01T03:24:42.7871582Z    [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7871909Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7872561Z    [1m[94m|[0m         [1m[33m^^^^^^^[0m [1m[33mthe name `pool_fill_bytes` in the value namespace is first re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7873148Z [1m[94m...[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7873495Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+Test Suite	Run tests	2026-12-01T03:24:42.7874175Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `pool_fill_bytes` in the value namespace is also re-exported here[0m
+Test Suite	Run tests	2026-12-01T03:24:42.7874642Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7151187Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7152265Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:132:39
+Test Suite	Run tests	2026-12-01T03:24:44.7152658Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7153082Z [1m[94m132[0m [1m[94m|[0m               k.loop_u(c0, chd4, |k, w| {
+Test Suite	Run tests	2026-12-01T03:24:44.7153666Z     [1m[94m|[0m [1m[91m _______________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7154255Z [1m[94m133[0m [1m[94m|[0m [1m[91m|[0m                 let row = k.iadd(kbase, w);
+Test Suite	Run tests	2026-12-01T03:24:44.7154876Z [1m[94m134[0m [1m[94m|[0m [1m[91m|[0m                 let srow = k.imul(row, ctm);
+Test Suite	Run tests	2026-12-01T03:24:44.7155498Z [1m[94m135[0m [1m[94m|[0m [1m[91m|[0m                 let drow = k.imul(row, cpb);
+Test Suite	Run tests	2026-12-01T03:24:44.7155979Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7156401Z [1m[94m143[0m [1m[94m|[0m [1m[91m|[0m                 });
+Test Suite	Run tests	2026-12-01T03:24:44.7156855Z [1m[94m144[0m [1m[94m|[0m [1m[91m|[0m             });
+Test Suite	Run tests	2026-12-01T03:24:44.7157396Z     [1m[94m|[0m [1m[91m|_____________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7157854Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7158523Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7158933Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7159256Z [1m[94m143[0m [92m~ [0m                });
+Test Suite	Run tests	2026-12-01T03:24:44.7159650Z [1m[94m144[0m [92m+                 k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7160001Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7160148Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7160381Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7160816Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:109:36
+Test Suite	Run tests	2026-12-01T03:24:44.7161177Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7161714Z [1m[94m109[0m [1m[94m|[0m           k.loop_u(c0, nfill, |k, f| {
+Test Suite	Run tests	2026-12-01T03:24:44.7162250Z     [1m[94m|[0m [1m[91m ____________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7162770Z [1m[94m110[0m [1m[94m|[0m [1m[91m|[0m             let c1 = k.cu(1);
+Test Suite	Run tests	2026-12-01T03:24:44.7163313Z [1m[94m111[0m [1m[94m|[0m [1m[91m|[0m             let c2 = k.cu(2);
+Test Suite	Run tests	2026-12-01T03:24:44.7163891Z [1m[94m112[0m [1m[94m|[0m [1m[91m|[0m             let cmf = k.cu(maxfill);
+Test Suite	Run tests	2026-12-01T03:24:44.7164369Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7164781Z [1m[94m173[0m [1m[94m|[0m [1m[91m|[0m             });
+Test Suite	Run tests	2026-12-01T03:24:44.7165255Z [1m[94m174[0m [1m[94m|[0m [1m[91m|[0m         });
+Test Suite	Run tests	2026-12-01T03:24:44.7165796Z     [1m[94m|[0m [1m[91m|_________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7166255Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7166630Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7167044Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7167353Z [1m[94m173[0m [92m~ [0m            });
+Test Suite	Run tests	2026-12-01T03:24:44.7167741Z [1m[94m174[0m [92m+             k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7168080Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7168216Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7168425Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7168872Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:107:24
+Test Suite	Run tests	2026-12-01T03:24:44.7169251Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7169607Z [1m[94m107[0m [1m[94m|[0m       k.iff(inrange, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7170053Z     [1m[94m|[0m [1m[91m ________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7170593Z [1m[94m108[0m [1m[94m|[0m [1m[91m|[0m         let nfill = k.load_u(nfillb, kvh);
+Test Suite	Run tests	2026-12-01T03:24:44.7171212Z [1m[94m109[0m [1m[94m|[0m [1m[91m|[0m         k.loop_u(c0, nfill, |k, f| {
+Test Suite	Run tests	2026-12-01T03:24:44.7171946Z [1m[94m110[0m [1m[94m|[0m [1m[91m|[0m             let c1 = k.cu(1);
+Test Suite	Run tests	2026-12-01T03:24:44.7172388Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7172784Z [1m[94m174[0m [1m[94m|[0m [1m[91m|[0m         });
+Test Suite	Run tests	2026-12-01T03:24:44.7173233Z [1m[94m175[0m [1m[94m|[0m [1m[91m|[0m     });
+Test Suite	Run tests	2026-12-01T03:24:44.7173738Z     [1m[94m|[0m [1m[91m|_____^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7174171Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7174548Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7175186Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7175491Z [1m[94m174[0m [92m~ [0m        });
+Test Suite	Run tests	2026-12-01T03:24:44.7175863Z [1m[94m175[0m [92m+         k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7176189Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7176339Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7176580Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7177023Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:329:36
+Test Suite	Run tests	2026-12-01T03:24:44.7177381Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7177770Z [1m[94m329[0m [1m[94m|[0m                       k.iff(had, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7178288Z     [1m[94m|[0m [1m[91m ____________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7178913Z [1m[94m330[0m [1m[94m|[0m [1m[91m|[0m                         let bidx = k.iadd(pb, s0pre);
+Test Suite	Run tests	2026-12-01T03:24:44.7179615Z [1m[94m331[0m [1m[94m|[0m [1m[91m|[0m                         k.store_u(block_at, bidx, cempty);
+Test Suite	Run tests	2026-12-01T03:24:44.7180207Z [1m[94m332[0m [1m[94m|[0m [1m[91m|[0m                     });
+Test Suite	Run tests	2026-12-01T03:24:44.7181011Z     [1m[94m|[0m [1m[91m|_____________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7181658Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7182040Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7182449Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7182885Z [1m[94m331[0m [92m~ [0m                        k.store_u(block_at, bidx, cempty);
+Test Suite	Run tests	2026-12-01T03:24:44.7183418Z [1m[94m332[0m [92m+                         k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7183801Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7183952Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7184169Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7184611Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:298:37
+Test Suite	Run tests	2026-12-01T03:24:44.7184981Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7185390Z [1m[94m298[0m [1m[94m|[0m                   k.iff(unsealed, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7185915Z     [1m[94m|[0m [1m[91m _____________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7186349Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7186877Z [1m[94m333[0m [1m[94m|[0m [1m[91m|[0m                     k.store_u(slot_of, sidx, cempty);
+Test Suite	Run tests	2026-12-01T03:24:44.7187469Z [1m[94m334[0m [1m[94m|[0m [1m[91m|[0m                 });
+Test Suite	Run tests	2026-12-01T03:24:44.7188054Z     [1m[94m|[0m [1m[91m|_________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7188527Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7188899Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7189308Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7189736Z [1m[94m333[0m [92m~ [0m                    k.store_u(slot_of, sidx, cempty);
+Test Suite	Run tests	2026-12-01T03:24:44.7190224Z [1m[94m334[0m [92m+                     k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7190579Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7190729Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7190928Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7191375Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:337:32
+Test Suite	Run tests	2026-12-01T03:24:44.7191909Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7192290Z [1m[94m337[0m [1m[94m|[0m                   k.iff(hit, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7192790Z     [1m[94m|[0m [1m[91m ________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7193386Z [1m[94m338[0m [1m[94m|[0m [1m[91m|[0m                     let lidx = k.iadd(pb, s0);
+Test Suite	Run tests	2026-12-01T03:24:44.7194055Z [1m[94m339[0m [1m[94m|[0m [1m[91m|[0m                     k.store_u(last_used, lidx, step);
+Test Suite	Run tests	2026-12-01T03:24:44.7194625Z [1m[94m340[0m [1m[94m|[0m [1m[91m|[0m                 });
+Test Suite	Run tests	2026-12-01T03:24:44.7195217Z     [1m[94m|[0m [1m[91m|_________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7195687Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7196071Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7196475Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7196863Z [1m[94m339[0m [92m~ [0m                    k.store_u(last_used, lidx, step);
+Test Suite	Run tests	2026-12-01T03:24:44.7197557Z [1m[94m340[0m [92m+                     k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7197914Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7198061Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7198332Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7198766Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:286:38
+Test Suite	Run tests	2026-12-01T03:24:44.7199118Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7199531Z [1m[94m286[0m [1m[94m|[0m           k.loop_u(c0, cgroup, |k, hr| {
+Test Suite	Run tests	2026-12-01T03:24:44.7200037Z     [1m[94m|[0m [1m[91m ______________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7200574Z [1m[94m287[0m [1m[94m|[0m [1m[91m|[0m             let h = k.iadd(hbase, hr);
+Test Suite	Run tests	2026-12-01T03:24:44.7201153Z [1m[94m288[0m [1m[94m|[0m [1m[91m|[0m             let n = k.load_u(nkept, h);
+Test Suite	Run tests	2026-12-01T03:24:44.7201894Z [1m[94m289[0m [1m[94m|[0m [1m[91m|[0m             let krow = k.imul(h, cnb);
+Test Suite	Run tests	2026-12-01T03:24:44.7202335Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7202746Z [1m[94m343[0m [1m[94m|[0m [1m[91m|[0m             });
+Test Suite	Run tests	2026-12-01T03:24:44.7203400Z [1m[94m344[0m [1m[94m|[0m [1m[91m|[0m         });
+Test Suite	Run tests	2026-12-01T03:24:44.7203911Z     [1m[94m|[0m [1m[91m|_________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7204330Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7204712Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7205122Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7205422Z [1m[94m343[0m [92m~ [0m            });
+Test Suite	Run tests	2026-12-01T03:24:44.7205766Z [1m[94m344[0m [92m+             k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7206102Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7206235Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7206437Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7206864Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:384:55
+Test Suite	Run tests	2026-12-01T03:24:44.7207205Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7207613Z [1m[94m384[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(better, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7208171Z     [1m[94m|[0m [1m[91m _________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7208787Z [1m[94m385[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_var(bestv, lu);
+Test Suite	Run tests	2026-12-01T03:24:44.7209483Z [1m[94m386[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_var(best, t);
+Test Suite	Run tests	2026-12-01T03:24:44.7210128Z [1m[94m387[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+Test Suite	Run tests	2026-12-01T03:24:44.7210745Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7211203Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7211711Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7212128Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7212631Z [1m[94m386[0m [92m~ [0m                                        k.store_var(best, t);
+Test Suite	Run tests	2026-12-01T03:24:44.7213163Z [1m[94m387[0m [92m+                                         k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7213552Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7213706Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7213903Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7214329Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:381:53
+Test Suite	Run tests	2026-12-01T03:24:44.7214680Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7215107Z [1m[94m381[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(free_now, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7215671Z     [1m[94m|[0m [1m[91m ___________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7216309Z [1m[94m382[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let bv = k.load_var_u(bestv);
+Test Suite	Run tests	2026-12-01T03:24:44.7217078Z [1m[94m383[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let better = k.ult(lu, bv);
+Test Suite	Run tests	2026-12-01T03:24:44.7217784Z [1m[94m384[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.iff(better, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7218274Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7218749Z [1m[94m387[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       });
+Test Suite	Run tests	2026-12-01T03:24:44.7219544Z [1m[94m388[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+Test Suite	Run tests	2026-12-01T03:24:44.7220155Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7220634Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7221005Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7221403Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7221908Z [1m[94m387[0m [92m~ [0m                                    });
+Test Suite	Run tests	2026-12-01T03:24:44.7222398Z [1m[94m388[0m [92m+                                     k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7222792Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7222929Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7223185Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7223623Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:377:53
+Test Suite	Run tests	2026-12-01T03:24:44.7223972Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7224426Z [1m[94m377[0m [1m[94m|[0m   [1m[94m...[0m                   k.loop_u(c0, cp, |k, t| {
+Test Suite	Run tests	2026-12-01T03:24:44.7225196Z     [1m[94m|[0m [1m[91m _______________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7225838Z [1m[94m378[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let lidx = k.iadd(pb, t);
+Test Suite	Run tests	2026-12-01T03:24:44.7226598Z [1m[94m379[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let lu = k.load_u(last_used, lidx);
+Test Suite	Run tests	2026-12-01T03:24:44.7227322Z [1m[94m380[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let free_now = k.ult(lu, step);
+Test Suite	Run tests	2026-12-01T03:24:44.7227850Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7228317Z [1m[94m388[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       });
+Test Suite	Run tests	2026-12-01T03:24:44.7228885Z [1m[94m389[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+Test Suite	Run tests	2026-12-01T03:24:44.7229479Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7229961Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7230340Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7230743Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7231097Z [1m[94m388[0m [92m~ [0m                                });
+Test Suite	Run tests	2026-12-01T03:24:44.7231722Z [1m[94m389[0m [92m+                                 k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7232088Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7232224Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7232432Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7232848Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:398:50
+Test Suite	Run tests	2026-12-01T03:24:44.7233205Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7233627Z [1m[94m398[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(none_free, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7234197Z     [1m[94m|[0m [1m[91m ____________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7234823Z [1m[94m399[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let oi = k.iadd(cnkv, kvh);
+Test Suite	Run tests	2026-12-01T03:24:44.7235571Z [1m[94m400[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let prev = k.load_u(nfill, oi);
+Test Suite	Run tests	2026-12-01T03:24:44.7236303Z [1m[94m401[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let nx = k.iadd(prev, c1);
+Test Suite	Run tests	2026-12-01T03:24:44.7237016Z [1m[94m402[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_u(nfill, oi, nx);
+Test Suite	Run tests	2026-12-01T03:24:44.7237657Z [1m[94m403[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+Test Suite	Run tests	2026-12-01T03:24:44.7238271Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7238736Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7239102Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7239507Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7239901Z [1m[94m402[0m [92m~ [0m                                k.store_u(nfill, oi, nx);
+Test Suite	Run tests	2026-12-01T03:24:44.7240425Z [1m[94m403[0m [92m+                                 k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7241088Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7241238Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7241582Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7241979Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:409:47
+Test Suite	Run tests	2026-12-01T03:24:44.7242321Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7242740Z [1m[94m409[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(hasold, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7243321Z     [1m[94m|[0m [1m[91m _________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7243948Z [1m[94m410[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let oidx = k.iadd(sob, oldb);
+Test Suite	Run tests	2026-12-01T03:24:44.7244657Z [1m[94m411[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_u(slot_of, oidx, cempty);
+Test Suite	Run tests	2026-12-01T03:24:44.7245287Z [1m[94m412[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+Test Suite	Run tests	2026-12-01T03:24:44.7245939Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7246585Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7246953Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7247342Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7247762Z [1m[94m411[0m [92m~ [0m                                k.store_u(slot_of, oidx, cempty);
+Test Suite	Run tests	2026-12-01T03:24:44.7248270Z [1m[94m412[0m [92m+                                 k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7248629Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7248768Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7248957Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7249374Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:419:45
+Test Suite	Run tests	2026-12-01T03:24:44.7249711Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7250129Z [1m[94m419[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(room, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7250695Z     [1m[94m|[0m [1m[91m _______________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7251331Z [1m[94m420[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let e = k.iadd(fb, n0);
+Test Suite	Run tests	2026-12-01T03:24:44.7252254Z [1m[94m421[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let e2 = k.imul(e, c2);
+Test Suite	Run tests	2026-12-01T03:24:44.7252960Z [1m[94m422[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_u(fills, e2, b);
+Test Suite	Run tests	2026-12-01T03:24:44.7253468Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7253958Z [1m[94m426[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_var(nf, n1);
+Test Suite	Run tests	2026-12-01T03:24:44.7254566Z [1m[94m427[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+Test Suite	Run tests	2026-12-01T03:24:44.7255190Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7255652Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7256022Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7256432Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7256839Z [1m[94m426[0m [92m~ [0m                                k.store_var(nf, n1);
+Test Suite	Run tests	2026-12-01T03:24:44.7257389Z [1m[94m427[0m [92m+                                 k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7257774Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7257918Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7258109Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7258614Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:371:42
+Test Suite	Run tests	2026-12-01T03:24:44.7258986Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7259379Z [1m[94m371[0m [1m[94m|[0m                           k.iff(still, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7259918Z     [1m[94m|[0m [1m[91m __________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7260636Z [1m[94m372[0m [1m[94m|[0m [1m[91m|[0m                             // the least-recently-selected slot NOT stamped by this step
+Test Suite	Run tests	2026-12-01T03:24:44.7261576Z [1m[94m373[0m [1m[94m|[0m [1m[91m|[0m                             let best = k.fvar_u();
+Test Suite	Run tests	2026-12-01T03:24:44.7262203Z [1m[94m374[0m [1m[94m|[0m [1m[91m|[0m                             k.store_var(best, c0);
+Test Suite	Run tests	2026-12-01T03:24:44.7262886Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7263384Z [1m[94m428[0m [1m[94m|[0m [1m[91m|[0m                             k.store_var(sv, bs);
+Test Suite	Run tests	2026-12-01T03:24:44.7263969Z [1m[94m429[0m [1m[94m|[0m [1m[91m|[0m                         });
+Test Suite	Run tests	2026-12-01T03:24:44.7264581Z     [1m[94m|[0m [1m[91m|_________________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7265059Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7265439Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7265825Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7266206Z [1m[94m428[0m [92m~ [0m                            k.store_var(sv, bs);
+Test Suite	Run tests	2026-12-01T03:24:44.7266684Z [1m[94m429[0m [92m+                             k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7267076Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7267217Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7267421Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7267861Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:361:37
+Test Suite	Run tests	2026-12-01T03:24:44.7268405Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7268797Z [1m[94m361[0m [1m[94m|[0m                       k.iff(miss, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7269339Z     [1m[94m|[0m [1m[91m _____________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7270015Z [1m[94m362[0m [1m[94m|[0m [1m[91m|[0m                         let b = k.load_u(kept, ki);
+Test Suite	Run tests	2026-12-01T03:24:44.7270702Z [1m[94m363[0m [1m[94m|[0m [1m[91m|[0m                         let sidx = k.iadd(sob, b);
+Test Suite	Run tests	2026-12-01T03:24:44.7271181Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7271810Z [1m[94m433[0m [1m[94m|[0m [1m[91m|[0m                         k.store_u(slot, ki, sfin);
+Test Suite	Run tests	2026-12-01T03:24:44.7272372Z [1m[94m434[0m [1m[94m|[0m [1m[91m|[0m                     });
+Test Suite	Run tests	2026-12-01T03:24:44.7272942Z     [1m[94m|[0m [1m[91m|_____________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7273411Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7273789Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7274204Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7274601Z [1m[94m433[0m [92m~ [0m                        k.store_u(slot, ki, sfin);
+Test Suite	Run tests	2026-12-01T03:24:44.7275096Z [1m[94m434[0m [92m+                         k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7275438Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7275584Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7275769Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7276248Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:357:40
+Test Suite	Run tests	2026-12-01T03:24:44.7276609Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7276984Z [1m[94m357[0m [1m[94m|[0m                   k.loop_u(c0, n, |k, j| {
+Test Suite	Run tests	2026-12-01T03:24:44.7277490Z     [1m[94m|[0m [1m[91m ________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7278061Z [1m[94m358[0m [1m[94m|[0m [1m[91m|[0m                     let ki = k.iadd(krow, j);
+Test Suite	Run tests	2026-12-01T03:24:44.7278696Z [1m[94m359[0m [1m[94m|[0m [1m[91m|[0m                     let cur = k.load_u(slot, ki);
+Test Suite	Run tests	2026-12-01T03:24:44.7279343Z [1m[94m360[0m [1m[94m|[0m [1m[91m|[0m                     let miss = k.ult(cpm1, cur);
+Test Suite	Run tests	2026-12-01T03:24:44.7279836Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7280270Z [1m[94m434[0m [1m[94m|[0m [1m[91m|[0m                     });
+Test Suite	Run tests	2026-12-01T03:24:44.7280766Z [1m[94m435[0m [1m[94m|[0m [1m[91m|[0m                 });
+Test Suite	Run tests	2026-12-01T03:24:44.7281319Z     [1m[94m|[0m [1m[91m|_________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7281919Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7282282Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7282677Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7282985Z [1m[94m434[0m [92m~ [0m                    });
+Test Suite	Run tests	2026-12-01T03:24:44.7283380Z [1m[94m435[0m [92m+                     k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7283730Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7283871Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7284067Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7284707Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:353:42
+Test Suite	Run tests	2026-12-01T03:24:44.7285074Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7285488Z [1m[94m353[0m [1m[94m|[0m               k.loop_u(c0, cgroup, |k, hr| {
+Test Suite	Run tests	2026-12-01T03:24:44.7286028Z     [1m[94m|[0m [1m[91m __________________________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7286593Z [1m[94m354[0m [1m[94m|[0m [1m[91m|[0m                 let h = k.iadd(hbase, hr);
+Test Suite	Run tests	2026-12-01T03:24:44.7287208Z [1m[94m355[0m [1m[94m|[0m [1m[91m|[0m                 let n = k.load_u(nkept, h);
+Test Suite	Run tests	2026-12-01T03:24:44.7287808Z [1m[94m356[0m [1m[94m|[0m [1m[91m|[0m                 let krow = k.imul(h, cnb);
+Test Suite	Run tests	2026-12-01T03:24:44.7288285Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7288703Z [1m[94m435[0m [1m[94m|[0m [1m[91m|[0m                 });
+Test Suite	Run tests	2026-12-01T03:24:44.7289178Z [1m[94m436[0m [1m[94m|[0m [1m[91m|[0m             });
+Test Suite	Run tests	2026-12-01T03:24:44.7289720Z     [1m[94m|[0m [1m[91m|_____________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7290348Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7290709Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7291097Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7291585Z [1m[94m435[0m [92m~ [0m                });
+Test Suite	Run tests	2026-12-01T03:24:44.7291998Z [1m[94m436[0m [92m+                 k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7292337Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7292480Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7292667Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7293074Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:352:25
+Test Suite	Run tests	2026-12-01T03:24:44.7293431Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7293755Z [1m[94m352[0m [1m[94m|[0m           k.iff(solo, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7294190Z     [1m[94m|[0m [1m[91m _________________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7294708Z [1m[94m353[0m [1m[94m|[0m [1m[91m|[0m             k.loop_u(c0, cgroup, |k, hr| {
+Test Suite	Run tests	2026-12-01T03:24:44.7295341Z [1m[94m354[0m [1m[94m|[0m [1m[91m|[0m                 let h = k.iadd(hbase, hr);
+Test Suite	Run tests	2026-12-01T03:24:44.7295959Z [1m[94m355[0m [1m[94m|[0m [1m[91m|[0m                 let n = k.load_u(nkept, h);
+Test Suite	Run tests	2026-12-01T03:24:44.7296429Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7296906Z [1m[94m438[0m [1m[94m|[0m [1m[91m|[0m             k.store_u(nfill, kvh, nfv);
+Test Suite	Run tests	2026-12-01T03:24:44.7297431Z [1m[94m439[0m [1m[94m|[0m [1m[91m|[0m         });
+Test Suite	Run tests	2026-12-01T03:24:44.7297938Z     [1m[94m|[0m [1m[91m|_________^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7298382Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7298763Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7299153Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7299507Z [1m[94m438[0m [92m~ [0m            k.store_u(nfill, kvh, nfv);
+Test Suite	Run tests	2026-12-01T03:24:44.7299946Z [1m[94m439[0m [92m+             k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7300270Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7300415Z 
+Test Suite	Run tests	2026-12-01T03:24:44.7300611Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7301035Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:273:21
+Test Suite	Run tests	2026-12-01T03:24:44.7301384Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7301890Z [1m[94m273[0m [1m[94m|[0m       k.iff(live, |k| {
+Test Suite	Run tests	2026-12-01T03:24:44.7302321Z     [1m[94m|[0m [1m[91m _____________________^[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7302912Z [1m[94m274[0m [1m[94m|[0m [1m[91m|[0m         let sob = k.imul(kvh, cmb); // this head's slot_of base
+Test Suite	Run tests	2026-12-01T03:24:44.7303649Z [1m[94m275[0m [1m[94m|[0m [1m[91m|[0m         let pb = k.imul(kvh, cp); // this head's pool base
+Test Suite	Run tests	2026-12-01T03:24:44.7304412Z [1m[94m276[0m [1m[94m|[0m [1m[91m|[0m         let fb = k.imul(kvh, cmf); // this head's fill-list base
+Test Suite	Run tests	2026-12-01T03:24:44.7304945Z [1m[94m...[0m   [1m[91m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7305336Z [1m[94m439[0m [1m[94m|[0m [1m[91m|[0m         });
+Test Suite	Run tests	2026-12-01T03:24:44.7305764Z [1m[94m440[0m [1m[94m|[0m [1m[91m|[0m     });
+Test Suite	Run tests	2026-12-01T03:24:44.7306270Z     [1m[94m|[0m [1m[91m|_____^[0m [1m[91mexpected `Kb`, found `()`[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7306913Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7307288Z [1m[96mhelp[0m: consider returning the local binding `k`
+Test Suite	Run tests	2026-12-01T03:24:44.7307676Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7307976Z [1m[94m439[0m [92m~ [0m        });
+Test Suite	Run tests	2026-12-01T03:24:44.7308328Z [1m[94m440[0m [92m+         k[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7308643Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:44.7308787Z 
+Test Suite	Run tests	2026-12-01T03:24:47.9428295Z [1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+Test Suite	Run tests	2026-12-01T03:24:47.9429141Z    [1m[94m--> [0msrc/learn/grad/model.rs:519:13
+Test Suite	Run tests	2026-12-01T03:24:47.9429632Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:47.9430300Z [1m[94m519[0m [1m[94m|[0m         let mut take = |at: &mut usize| -> Result<Vec<i64>, ModelError> {
+Test Suite	Run tests	2026-12-01T03:24:47.9431080Z     [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^^[0m
+Test Suite	Run tests	2026-12-01T03:24:47.9431787Z     [1m[94m|[0m             [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:47.9432323Z     [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+Test Suite	Run tests	2026-12-01T03:24:47.9433122Z     [1m[94m|[0m
+Test Suite	Run tests	2026-12-01T03:24:47.9433634Z     [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+Test Suite	Run tests	2026-12-01T03:24:47.9434031Z 
+Test Suite	Run tests	2026-12-01T03:24:49.2555089Z [1mFor more information about this error, try `rustc --explain E0308`.[0m
+Test Suite	Run tests	2026-12-01T03:24:49.2985307Z [1m[33mwarning[0m: `apeiron` (lib) generated 9 warnings
+Test Suite	Run tests	2026-12-01T03:24:49.3002780Z [1m[91merror[0m: could not compile `apeiron` (lib) due to 19 previous errors; 9 warnings emitted
+Test Suite	Run tests	2026-12-01T03:24:49.3003667Z [1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+Test Suite	Run tests	2026-12-01T03:24:53.9536083Z [1m[33mwarning[0m: `apeiron` (lib test) generated 9 warnings (9 duplicates)
+Test Suite	Run tests	2026-12-01T03:24:53.9536715Z [1m[91merror[0m: could not compile `apeiron` (lib test) due to 19 previous errors; 9 warnings emitted
+Test Suite	Run tests	2026-12-01T03:24:53.9627057Z ##[error]Process completed with exit code 101.

@@ -3,15 +3,17 @@
 set -eu
 BIN="$CARGO_TARGET_DIR/release/spinor-qgat-experiment"
 [ -x "$BIN" ]
-mkdir -p "$BOXRUN_WORK/pilot"
-sha256sum Cargo.toml Cargo.lock src/*.rs tests/native.rs > "$BOXRUN_WORK/pilot/source.sha256"
-sha256sum "$BIN" pubmed.npz > "$BOXRUN_WORK/pilot/input-binary.sha256"
+OUT=${ITEM120_RESULT_DIR:-"$BOXRUN_WORK/pilot"}
+case "$OUT" in "$BOXRUN_WORK"/*) ;; *) exit 70;; esac
+mkdir -p "$OUT"
+sha256sum Cargo.toml Cargo.lock src/*.rs tests/native.rs > "$OUT/source.sha256"
+sha256sum "$BIN" pubmed.npz > "$OUT/input-binary.sha256"
 for arm in qgat gatv2; do
-    mkdir -p "$BOXRUN_WORK/pilot/$arm"
-    /usr/bin/time -v -o "$BOXRUN_WORK/pilot/$arm/process-time.txt" \
-        "$BIN" train pubmed.npz "$arm" "$BOXRUN_WORK/pilot/$arm" 100 120 \
-        > "$BOXRUN_WORK/pilot/$arm/stdout.json"
+    mkdir -p "$OUT/$arm"
+    /usr/bin/time -v -o "$OUT/$arm/process-time.txt" \
+        "$BIN" train pubmed.npz "$arm" "$OUT/$arm" 100 120 \
+        > "$OUT/$arm/stdout.json"
     echo "ARM COMPLETED: $arm"
-    head -c 16384 "$BOXRUN_WORK/pilot/$arm/receipt.json"
+    head -c 16384 "$OUT/$arm/receipt.json"
     printf '\n'
 done

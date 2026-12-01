@@ -1,0 +1,41 @@
+[box-run] box free: 10794 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: sh item120-gate.sh cargo test --locked -j1 -p apeiron-spinor --test spinor phase_entanglement_and_chronological_dense_parity
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=10795 mem_kib=63530684 baseline_mib=114
+command: cargo test --locked -j1 -p apeiron-spinor --test spinor phase_entanglement_and_chronological_dense_parity
+   Compiling apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running tests/spinor.rs (/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1/debug/deps/spinor-18957ea16d0dd95d)
+
+running 1 test
+test parity::phase_entanglement_and_chronological_dense_parity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s
+
+	Command being timed: "cargo test --locked -j1 -p apeiron-spinor --test spinor phase_entanglement_and_chronological_dense_parity"
+	User time (seconds): 0.20
+	System time (seconds): 0.09
+	Percent of CPU this job got: 99%
+	Elapsed (wall cloitem120 child_exit=0
+83	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+ck) time (h:mm:ss or m:ss): 0:00.30
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 141444
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 6
+	Minor (reclaiming a frame) page faults: 30343
+	Voluntary context switches: 203
+	Involuntary context switches: 174
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 4424
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[box-run] exit 0

@@ -1,0 +1,24 @@
+[box-run] box free: 11029 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: sh item120-gate.sh sh tools/spinor-lean-gate.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=11030 mem_kib=63514208 baseline_mib=106
+command: sh tools/spinor-lean-gate.sh
+unchanged verified import: proof/canonical/Apeiron/Linter/Registry.lean
+6f58a59a077fbe609c996f3961361f61f0a01c9f9d6c80f10d3d5801ece05533  proof/canonical/Apeiron/Linter/Registry.lean
+548ca59e62625f2f44052565b16dadc0ef11973a3ca5db8353cde80eeaf1d8e6  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Registry.olean
+unchanged verified import: proof/canonical/Apeiron/Linter/Notation.lean
+6f0240545713dd749dba984dcb4eaa581e98a505fffe0a8535157da3b773558e  proof/canonical/Apeiron/Linter/Notation.lean
+224b134eb3eb8f37e17a1f2bddbf2f988fb0b70d1ed5b3ace6f5dc66848b745b  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Notation.olean
+unchanged verified import: proof/canonical/Apeiron/Linter/Citations.lean
+4b0d882f68f46bb30c21ba3bdccc13dccf81aa216fd6a7f06338bf5ae8af5141  proof/canonical/Apeiron/Linter/Citations.lean
+a9a51c98e10f2b4bcd7b645137100a150f50c4d5a563a4499cbb1e36ffd0d045  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Citations.olean
+unchanged verified import: proof/canonical/Apeiron/Linter/Citation.lean
+c01caed01562bdb30561ca30dd46a3bc62eddad1ac4b4023f8945a83452cd0bb  proof/canonical/Apeiron/Linter/Citation.lean
+c52224f0619dd6b0c57aa2ba4beeab2df1971063c7ad37f43b44fc1fd1ea9267  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Citation.olean
+CHECK proof/canonical/Apeiron/Trichotomy/AnyRing.lean
+item120 child_exit=143
+ITEM120 job cap: rss=3520400 increment=0 free=11030
+Terminated
+75	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+[box-run] exit 143

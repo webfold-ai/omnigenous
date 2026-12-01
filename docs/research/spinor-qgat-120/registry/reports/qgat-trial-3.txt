@@ -1,0 +1,72 @@
+family: native-graph-attention-item120
+benchmark: pubmed
+recording_mode: retrospective derived report, NOT original stdout or a new fit
+original_run_start: unknown, not instrumented
+original_run_finish: unknown, not instrumented
+original_receipt_mtime_utc: UTC 2026-12-01T03:26:09.070650249Z
+timestamp_provenance: rsync-preserved receipt file mtime, not process start/finish
+webtrainer_revision: git:bb64620c35b6bc6724eda38d1ac601ba8cbc860d
+apeiron_runtime_revision: git:51ea4af041a5d3e4f7485219df3dd1bcc828bcc8
+source_manifest_sha256: sha256:c570d0c379dd18b8e2bd7b9e517690ec4b115b8e50be2426725dd755b6fd90af
+binary_sha256: sha256:af01f1997b1ea32463b4ece9300d546c90f1b6597ea8961e1cf735cf72e23ce3
+dataset_sha256: sha256:7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f
+config_digest: sha256:3c50b759098085408e253b12e76186192cdc49af93b6d803a3cfa7afbc5e32ee
+original_receipt_sha256: sha256:136f076772f0b802cbc50cd5c35a41a0a57322f4b326276e097d7b11bded5f82
+original_stdout_sha256: sha256:4e6db18ea6c6db123538cbe884a2325e4b44922de00bc824e754356b1a9cbf46
+split_sha256: sha256:ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8
+selected_parameter_sha256: sha256:cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf
+final_parameter_sha256: sha256:cfad7d30a03ed1d5e21a22370235a959d2d5b3d837d0bcb833004ee2928417cf
+original_process_time_sha256: sha256:aab744c1b78aad44b4cabe269a59af14b569dedd90c01233a1a5f02eeaa4b0ce
+argv: /home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/release/spinor-qgat-experiment train pubmed.npz qgat /home/ctown-admin/factory/webtrainer-item120-b9795bc1/.box/timing-3/qgat 100 120
+candidate_framework: Rust training/evaluation; QGAT has a checked Lean real-complex law map; no Python
+qgat_recipe: joint32 complex five-wire; ZYZ/CNOT blocks ranges1,2 chronological controls0..4, mu3 first
+proof_scope: QGAT exact real-complex cell/SU2 signs/order/norm, joint Z and CNOT laws; NOT f64 extraction, native indexing, normalization/AD/optimizer/compiler/GPU correctness
+proof_source_sha256: sha256:d4b8f4f34da61d05c2d8b1c9f73db1eeaf419d2aa5fe82fe915cdd2c6e75d036
+comparison_limits: single seed, one layer, declared split; no quantum advantage or tuned-paper accuracy reproduction
+evidence: https://github.com/webfold-ai/webtrainer/pull/27 ; https://github.com/webfold-ai/apeiron/pull/43
+cpu_host: ctown-admin@10.0.63.10, AMD Ryzen7 5700X, affinity CPU0
+measurement_scope: f64 one-layer pilot, single unique seed; trial is timing repetition only
+training_timing_scope: forward+backward+Adam including full-graph projections, excluding validation/test/checkpoint IO
+memory_scope: process VmHWM including ingestion/evaluation; independently confirmed by time-v
+selection: validation cross-entropy minimum only, epoch0 included, strict improvement/earliest tie
+timing_trial: 3
+architecture_blocks: 2
+architecture_dropout: 0.0
+architecture_heads: 4
+architecture_layers: 1
+architecture_value_width_per_head: 3
+architecture_weight_decay: 0.0
+architecture_wires: 5
+circuit_angles: 30
+config_epochs: 100
+config_heads: 4
+config_learning_rate: 0.02
+config_seed: 120
+config_split_seed: 120
+graph_classes: 3
+graph_directed_edges_with_self_loops: 108365
+graph_feature_nonzeros: 988031
+graph_features: 500
+graph_nodes: 19717
+held_out_test_accuracy: 0.704
+held_out_test_loss: 0.7968057494545603
+initial_train_loss: 1.098840243046387
+max_angle_update_abs: 0.8924299239433364
+max_attention_projection_update_abs: 2.032824198135926
+max_value_projection_update_abs: 2.591879503471111
+parameters: 38801
+peak_process_rss_kib: 59008
+selected_epoch: 100
+selected_train_loss: 0.3459931626119065
+selected_validation_accuracy: 0.674
+selected_validation_loss: 0.8133144534793068
+split_counts_test: 1000
+split_counts_train: 60
+split_counts_validation: 500
+training_edge_passes: 24500
+training_edges_per_second: 4798.50999347014
+training_seconds: 5.105751584
+updates_executed: 100
+validation_selection_seconds: 5.132854270999999
+full_process_wall_seconds: 11.76
+time_v_peak_rss_kib: 59008

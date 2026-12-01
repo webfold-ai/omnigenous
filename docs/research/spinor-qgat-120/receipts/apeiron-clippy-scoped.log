@@ -1,0 +1,5 @@
+[box-run] box free: 10700 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: sh item120-gate.sh cargo clippy --locked -j1 -p apeiron-spinor --all-targets -- -D warnings
+BUSY cargo lock: yielded
+[box-run] exit 75

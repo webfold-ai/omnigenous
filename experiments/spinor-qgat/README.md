@@ -57,16 +57,17 @@ An initial schema mismatch (integer adjacency weights) was rejected, then fixed 
 Split: SplitMix64/Fisher–Yates, split seed 120; 20 training nodes/class (60 total), 500 validation,
 1,000 held-out test, all disjoint. This is a declared experimental split, **not** the paper's or
 Planetoid's public split. Full source neighborhoods are retained, not an induced 60-node subgraph.
-The serialized split and digest accompany the receipts. Test labels are used only after selecting
-minimum validation cross-entropy (epoch 0 included; strict improvement/earliest tie).
+The serialized split and digest accompany the receipts. Label-stratified partitions are fixed
+before either fit. Held-out test scores are computed only after selecting minimum validation
+cross-entropy (epoch 0 included; strict improvement/earliest tie), never to choose weights.
 
 ## Reproduce (on an approved build/fit host)
 
 ```sh
 cd experiments/spinor-qgat
 cargo test --locked -j1 -p spinor-qgat-experiment --lib --test native -- --nocapture
-cargo build --locked -j1 -p spinor-qgat-experiment --release
-BIN=target/release/spinor-qgat-experiment
+cargo build --locked -j1 -p spinor-qgat-experiment --release --bin spinor-qgat-experiment
+BIN=${CARGO_TARGET_DIR:-target}/release/spinor-qgat-experiment
 "$BIN" fetch pubmed.npz
 cargo test --locked -j1 -p spinor-qgat-experiment --test native pinned_pubmed_native_ingestion -- --ignored --nocapture
 "$BIN" inspect pubmed.npz
@@ -103,6 +104,13 @@ preparation but excluding validation/test/checkpoint IO. Memory is per-process L
 independent `/usr/bin/time -v`, including ingestion/evaluation, not falsely labeled training-only memory.
 The fit is single seed and update-matched, not time- or parameter-matched. Exact Z logits lie in
 [-1,1], limiting any pairwise attention-weight ratio in a segment to exp(2); this is a real restriction.
+The five last-block mu1 Z rotations are measurement-redundant through the CNOT permutation;
+25/30 angle updates exceed 1e-8 in the measured fit, not all 30 independent observable directions.
 
 The Lean native-law map has explicit real/complex versus f64/extraction/AD exclusions. Do not infer
 floating-point training correctness from the older i64 register refinement or from a norm-only check.
+
+`src/bin/registry_export.rs` is a separate native metadata tool: it exports already-retained
+receipts/captures to iotaDB's existing `ptyktos-experiments` adapter, explicitly retrospectively.
+It does not fit/evaluate or write the shared registry. See the evidence directory's registry package
+for source contracts, original timestamp provenance and the required separate ingest/readback.

@@ -1,0 +1,521 @@
+[box-run] box free: 11134 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: sh item120-gate.sh cargo test --locked -j1 -p apeiron --test spinor
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=11081 mem_kib=61946528 baseline_mib=56
+command: cargo test --locked -j1 -p apeiron --test spinor
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded cfg-if v1.0.5
+  Downloaded block-buffer v0.10.4
+  Downloaded arrayvec v0.7.8
+  Downloaded cpufeatures v0.3.1
+  Downloaded version_check v0.9.5
+  Downloaded crypto-common v0.1.7
+  Downloaded generic-array v0.14.7
+  Downloaded cpufeatures v0.2.17
+  Downloaded digest v0.10.7
+  Downloaded shlex v2.0.1
+  Downloaded sha2 v0.10.9
+  Downloaded find-msvc-tools v0.1.14
+  Downloaded constant_time_eq v0.4.2
+  Downloaded blake3 v1.8.7
+  Downloaded typenum v1.20.1
+  Downloaded cc v1.6.0
+  Downloaded libc v0.2.190
+   Compiling version_check v0.9.5
+   Compiling generic-array v0.14.7
+   Compiling typenum v1.20.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling shlex v2.0.1
+   Compiling cc v1.6.0
+   Compiling libc v0.2.190
+   Compiling blake3 v1.8.7
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling cfg-if v1.0.5
+   Compiling digest v0.10.7
+   Compiling arrayvec v0.7.8
+   Compiling cpufeatures v0.2.17
+   Compiling constant_time_eq v0.4.2
+   Compiling cpufeatures v0.3.1
+   Compiling sha2 v0.10.9
+   Compiling apeiron v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1)
+warning: unused import: `place::pin_beside_worker`
+  --> src/engine/chart/pool.rs:70:16
+   |
+70 | pub(crate) use place::pin_beside_worker;
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/attn/mod.rs:21:9
+   |
+ 5 | use super::*;
+   |     -------- but the name `POOL_FILL_NPART` in the value namespace is also re-exported here
+...
+21 | pub use pool::*;
+   |         ^^^^^^^ the name `POOL_FILL_NPART` in the value namespace is first re-exported here
+   |
+   = note: `#[warn(ambiguous_glob_reexports)]` on by default
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/attn/mod.rs:21:9
+   |
+ 5 | use super::*;
+   |     -------- but the name `pool_fill_groups` in the value namespace is also re-exported here
+...
+21 | pub use pool::*;
+   |         ^^^^^^^ the name `pool_fill_groups` in the value namespace is first re-exported here
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/attn/mod.rs:21:9
+   |
+ 5 | use super::*;
+   |     -------- but the name `pool_fill_module` in the value namespace is also re-exported here
+...
+21 | pub use pool::*;
+   |         ^^^^^^^ the name `pool_fill_module` in the value namespace is first re-exported here
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/attn/mod.rs:21:9
+   |
+ 5 | use super::*;
+   |     -------- but the name `pool_fill_bytes` in the value namespace is also re-exported here
+...
+21 | pub use pool::*;
+   |         ^^^^^^^ the name `pool_fill_bytes` in the value namespace is first re-exported here
+
+warning: unused import: `super::super::*`
+  --> src/gpu/nn/fwd/lin.rs:19:5
+   |
+19 | use super::super::*;
+   |     ^^^^^^^^^^^^^^^
+
+warning: unused import: `lin::*`
+  --> src/gpu/nn/fwd/mod.rs:11:9
+   |
+11 | pub use lin::*;
+   |         ^^^^^^
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/mod.rs:71:9
+   |
+71 | pub use attn::*;
+   |         ^^^^^^^ the name `POOL_FILL_NPART` in the value namespace is first re-exported here
+...
+82 | pub use pool::*;
+   |         ------- but the name `POOL_FILL_NPART` in the value namespace is also re-exported here
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/mod.rs:71:9
+   |
+71 | pub use attn::*;
+   |         ^^^^^^^ the name `pool_fill_groups` in the value namespace is first re-exported here
+...
+82 | pub use pool::*;
+   |         ------- but the name `pool_fill_groups` in the value namespace is also re-exported here
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/mod.rs:71:9
+   |
+71 | pub use attn::*;
+   |         ^^^^^^^ the name `pool_fill_module` in the value namespace is first re-exported here
+...
+82 | pub use pool::*;
+   |         ------- but the name `pool_fill_module` in the value namespace is also re-exported here
+
+warning: ambiguous glob re-exports
+  --> src/gpu/nn/mod.rs:71:9
+   |
+71 | pub use attn::*;
+   |         ^^^^^^^ the name `pool_fill_bytes` in the value namespace is first re-exported here
+...
+82 | pub use pool::*;
+   |         ------- but the name `pool_fill_bytes` in the value namespace is also re-exported here
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:132:39
+    |
+132 |               k.loop_u(c0, chd4, |k, w| {
+    |  _______________________________________^
+133 | |                 let row = k.iadd(kbase, w);
+134 | |                 let srow = k.imul(row, ctm);
+135 | |                 let drow = k.imul(row, cpb);
+...   |
+143 | |                 });
+144 | |             });
+    | |_____________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+143 ~                 });
+144 +                 k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:109:36
+    |
+109 |           k.loop_u(c0, nfill, |k, f| {
+    |  ____________________________________^
+110 | |             let c1 = k.cu(1);
+111 | |             let c2 = k.cu(2);
+112 | |             let cmf = k.cu(maxfill);
+...   |
+173 | |             });
+174 | |         });
+    | |_________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+173 ~             });
+174 +             k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:107:24
+    |
+107 |       k.iff(inrange, |k| {
+    |  ________________________^
+108 | |         let nfill = k.load_u(nfillb, kvh);
+109 | |         k.loop_u(c0, nfill, |k, f| {
+110 | |             let c1 = k.cu(1);
+...   |
+174 | |         });
+175 | |     });
+    | |_____^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+174 ~         });
+175 +         k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:329:36
+    |
+329 |                       k.iff(had, |k| {
+    |  ____________________________________^
+330 | |                         let bidx = k.iadd(pb, s0pre);
+331 | |                         k.store_u(block_at, bidx, cempty);
+332 | |                     });
+    | |_____________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+331 ~                         k.store_u(block_at, bidx, cempty);
+332 +                         k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:298:37
+    |
+298 |                   k.iff(unsealed, |k| {
+    |  _____________________________________^
+...   |
+333 | |                     k.store_u(slot_of, sidx, cempty);
+334 | |                 });
+    | |_________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+333 ~                     k.store_u(slot_of, sidx, cempty);
+334 +                     k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:337:32
+    |
+337 |                   k.iff(hit, |k| {
+    |  ________________________________^
+338 | |                     let lidx = k.iadd(pb, s0);
+339 | |                     k.store_u(last_used, lidx, step);
+340 | |                 });
+    | |_________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+339 ~                     k.store_u(last_used, lidx, step);
+340 +                     k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:286:38
+    |
+286 |           k.loop_u(c0, cgroup, |k, hr| {
+    |  ______________________________________^
+287 | |             let h = k.iadd(hbase, hr);
+288 | |             let n = k.load_u(nkept, h);
+289 | |             let krow = k.imul(h, cnb);
+...   |
+343 | |             });
+344 | |         });
+    | |_________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+343 ~             });
+344 +             k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:384:55
+    |
+384 |   ...                   k.iff(better, |k| {
+    |  _________________________________________^
+385 | | ...                       k.store_var(bestv, lu);
+386 | | ...                       k.store_var(best, t);
+387 | | ...                   });
+    | |_______________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+386 ~                                         k.store_var(best, t);
+387 +                                         k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:381:53
+    |
+381 |   ...                   k.iff(free_now, |k| {
+    |  ___________________________________________^
+382 | | ...                       let bv = k.load_var_u(bestv);
+383 | | ...                       let better = k.ult(lu, bv);
+384 | | ...                       k.iff(better, |k| {
+...   |
+387 | | ...                       });
+388 | | ...                   });
+    | |_______________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+387 ~                                     });
+388 +                                     k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:377:53
+    |
+377 |   ...                   k.loop_u(c0, cp, |k, t| {
+    |  _______________________________________________^
+378 | | ...                       let lidx = k.iadd(pb, t);
+379 | | ...                       let lu = k.load_u(last_used, lidx);
+380 | | ...                       let free_now = k.ult(lu, step);
+...   |
+388 | | ...                       });
+389 | | ...                   });
+    | |_______________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+388 ~                                 });
+389 +                                 k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:398:50
+    |
+398 |   ...                   k.iff(none_free, |k| {
+    |  ____________________________________________^
+399 | | ...                       let oi = k.iadd(cnkv, kvh);
+400 | | ...                       let prev = k.load_u(nfill, oi);
+401 | | ...                       let nx = k.iadd(prev, c1);
+402 | | ...                       k.store_u(nfill, oi, nx);
+403 | | ...                   });
+    | |_______________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+402 ~                                 k.store_u(nfill, oi, nx);
+403 +                                 k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:409:47
+    |
+409 |   ...                   k.iff(hasold, |k| {
+    |  _________________________________________^
+410 | | ...                       let oidx = k.iadd(sob, oldb);
+411 | | ...                       k.store_u(slot_of, oidx, cempty);
+412 | | ...                   });
+    | |_______________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+411 ~                                 k.store_u(slot_of, oidx, cempty);
+412 +                                 k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:419:45
+    |
+419 |   ...                   k.iff(room, |k| {
+    |  _______________________________________^
+420 | | ...                       let e = k.iadd(fb, n0);
+421 | | ...                       let e2 = k.imul(e, c2);
+422 | | ...                       k.store_u(fills, e2, b);
+...   |
+426 | | ...                       k.store_var(nf, n1);
+427 | | ...                   });
+    | |_______________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+426 ~                                 k.store_var(nf, n1);
+427 +                                 k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:371:42
+    |
+371 |                           k.iff(still, |k| {
+    |  __________________________________________^
+372 | |                             // the least-recently-selected slot NOT stamped by this step
+373 | |                             let best = k.fvar_u();
+374 | |                             k.store_var(best, c0);
+...   |
+428 | |                             k.store_var(sv, bs);
+429 | |                         });
+    | |_________________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+428 ~                             k.store_var(sv, bs);
+429 +                             k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:361:37
+    |
+361 |                       k.iff(miss, |k| {
+    |  _____________________________________^
+362 | |                         let b = k.load_u(kept, ki);
+363 | |                         let sidx = k.iadd(sob, b);
+...   |
+433 | |                         k.store_u(slot, ki, sfin);
+434 | |                     });
+    | |_____________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+433 ~                         k.store_u(slot, ki, sfin);
+434 +                         k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:357:40
+    |
+357 |                   k.loop_u(c0, n, |k, j| {
+    |  ________________________________________^
+358 | |                     let ki = k.iadd(krow, j);
+359 | |                     let cur = k.load_u(slot, ki);
+360 | |                     let miss = k.ult(cpm1, cur);
+...   |
+434 | |                     });
+435 | |                 });
+    | |_________________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+434 ~                     });
+435 +                     k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:353:42
+    |
+353 |               k.loop_u(c0, cgroup, |k, hr| {
+    |  __________________________________________^
+354 | |                 let h = k.iadd(hbase, hr);
+355 | |                 let n = k.load_u(nkept, h);
+356 | |                 let krow = k.imul(h, cnb);
+...   |
+435 | |                 });
+436 | |             });
+    | |_____________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+435 ~                 });
+436 +                 k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:352:25
+    |
+352 |           k.iff(solo, |k| {
+    |  _________________________^
+353 | |             k.loop_u(c0, cgroup, |k, hr| {
+354 | |                 let h = k.iadd(hbase, hr);
+355 | |                 let n = k.load_u(nkept, h);
+...   |
+438 | |             k.store_u(nfill, kvh, nfv);
+439 | |         });
+    | |_________^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+438 ~             k.store_u(nfill, kvh, nfv);
+439 +             k
+    |
+
+error[E0308]: mismatched types
+   --> src/gpu/nn/pool.rs:273:21
+    |
+273 |       k.iff(live, |k| {
+    |  _____________________^
+274 | |         let sob = k.imul(kvh, cmb); // this head's slot_of base
+275 | |         let pb = k.imul(kvh, cp); // this head's pool base
+276 | |         let fb = k.imul(kvh, cmf); // this head's fill-list base
+...   |
+439 | |         });
+440 | |     });
+    | |_____^ expected `Kb`, found `()`
+    |
+help: consider returning the local binding `k`
+    |
+439 ~         });
+440 +         k
+    |
+
+warning: variable does not need to be mutable
+   --> src/learn/grad/model.rs:519:13
+    |
+519 |         let mut take = |at: &mut usize| -> Result<Vec<i64>, ModelError> {
+    |             ----^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `apeiron` (lib) generated 12 warnings
+error: could not compile `apeiron` (lib) due to 19 previous errors; 12 warnings emitted
+Command exited with non-zero status 101
+	Command being timed: "cargo test --locked -j1 -p apeiron --test spinor"
+	User time (seconds): 7.83
+	System time (seconds): 1.39
+	Percent of CPU this job got: 94%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:09.71
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 750576
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) paitem120 child_exit=101
+70	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+29	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+ge faults: 10
+	Minor (reclaiming a frame) page faults: 475459
+	Voluntary context switches: 1767
+	Involuntary context switches: 1137
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 117312
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 101
+[box-run] exit 101

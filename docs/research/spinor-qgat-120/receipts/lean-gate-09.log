@@ -1,0 +1,75 @@
+[box-run] box free: 10805 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: env ITEM120_RAM_KIB=6291456 ITEM120_LEAN_HEAP_MB=5500 sh item120-gate.sh sh tools/spinor-lean-gate.sh
+item120 gate cpu=0 ram_kib=6291456 disk_increment_mib=1536 seconds=600 free_mib=10806 mem_kib=63543212 baseline_mib=114
+command: sh tools/spinor-lean-gate.sh
+unchanged verified import: proof/canonical/Apeiron/Linter/Registry.lean
+6f58a59a077fbe609c996f3961361f61f0a01c9f9d6c80f10d3d5801ece05533  proof/canonical/Apeiron/Linter/Registry.lean
+548ca59e62625f2f44052565b16dadc0ef11973a3ca5db8353cde80eeaf1d8e6  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Registry.olean
+unchanged verified import: proof/canonical/Apeiron/Linter/Notation.lean
+6f0240545713dd749dba984dcb4eaa581e98a505fffe0a8535157da3b773558e  proof/canonical/Apeiron/Linter/Notation.lean
+224b134eb3eb8f37e17a1f2bddbf2f988fb0b70d1ed5b3ace6f5dc66848b745b  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Notation.olean
+unchanged verified import: proof/canonical/Apeiron/Linter/Citations.lean
+4b0d882f68f46bb30c21ba3bdccc13dccf81aa216fd6a7f06338bf5ae8af5141  proof/canonical/Apeiron/Linter/Citations.lean
+a9a51c98e10f2b4bcd7b645137100a150f50c4d5a563a4499cbb1e36ffd0d045  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Citations.olean
+unchanged verified import: proof/canonical/Apeiron/Linter/Citation.lean
+c01caed01562bdb30561ca30dd46a3bc62eddad1ac4b4023f8945a83452cd0bb  proof/canonical/Apeiron/Linter/Citation.lean
+c52224f0619dd6b0c57aa2ba4beeab2df1971063c7ad37f43b44fc1fd1ea9267  proof/canonical/.lake/build/lib/lean/Apeiron/Linter/Citation.olean
+unchanged verified import: proof/canonical/Apeiron/Trichotomy/AnyRing.lean
+decbba9dc965bbf94f83beb982d468e27ddee69c024ecf923740a30217445428  proof/canonical/Apeiron/Trichotomy/AnyRing.lean
+ded6788b12a30a2927b3dce4f35204ab24c5f7e921ad0c533896e2fbb8c56c3a  proof/canonical/.lake/build/lib/lean/Apeiron/Trichotomy/AnyRing.olean
+unchanged verified import: proof/corpus/Numeric/Quantum/Qubit.lean
+70e0f355e596bfa1bb9aa7f92b14af99b7ed5e94e6e3d004711bb69e2e667cde  proof/corpus/Numeric/Quantum/Qubit.lean
+29e2c53d5b578aa8f0c82139d9510a680f41f53161c4c9713db3794d0501cb3f  proof/corpus/.lake/build/lib/lean/Numeric/Quantum/Qubit.olean
+CHECK proof/corpus/Numeric/Quantum/SpinorCircuit.lean
+project lean=/home/ctown-admin/.elan/toolchains/leanprover--lean4---v4.31.0/bin/lean
+Lean (version 4.31.0, x86_64-unknown-linux-gnu, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)
+Numeric/Quantum/SpinorCircuit.lean:127:2: error: 'all_goals ring' tactic does nothing
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+'Numeric.SpinorCircuit.elliptic_mul_complex' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.elliptic_norm_complex' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.ryNative_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.rzNative_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.zyz_order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.ry_norm' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.rz_norm' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.zyz_norm' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.joint_dimension' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.native_range_one' depends on axioms: [propext]
+'Numeric.SpinorCircuit.native_range_two' depends on axioms: [propext]
+'Numeric.SpinorCircuit.density_inner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.joint_z_expectation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.cnot_involutive' depends on axioms: [propext, Quot.sound]
+'Numeric.SpinorCircuit.cnot_state_involutive' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.cnot_total_norm' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Numeric.SpinorCircuit.orderedEntanglers_cons' depends on axioms: [propext, Classical.choice, Quot.sound]
+Command exited with non-zero status 1
+	Command being timed: "sh tools/spinor-lean-gate.sh"
+	User time (seconds): 2.45
+	System time (seconds): 1.72
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:04.18
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident seitem120 child_exit=1
+83	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+t size (kbytes): 3588092
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 147991
+	Voluntary context switches: 4752
+	Involuntary context switches: 3161
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1
+[box-run] fetched .box/lean-resources
+[box-run] exit 1

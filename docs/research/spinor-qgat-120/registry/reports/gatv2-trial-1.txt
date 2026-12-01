@@ -1,0 +1,69 @@
+family: native-graph-attention-item120
+benchmark: pubmed
+recording_mode: retrospective derived report, NOT original stdout or a new fit
+original_run_start: unknown, not instrumented
+original_run_finish: unknown, not instrumented
+original_receipt_mtime_utc: UTC 2026-12-01T03:10:26.738116455Z
+timestamp_provenance: rsync-preserved receipt file mtime, not process start/finish
+webtrainer_revision: git:bb64620c35b6bc6724eda38d1ac601ba8cbc860d
+apeiron_runtime_revision: git:51ea4af041a5d3e4f7485219df3dd1bcc828bcc8
+source_manifest_sha256: sha256:c570d0c379dd18b8e2bd7b9e517690ec4b115b8e50be2426725dd755b6fd90af
+binary_sha256: sha256:af01f1997b1ea32463b4ece9300d546c90f1b6597ea8961e1cf735cf72e23ce3
+dataset_sha256: sha256:7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f
+config_digest: sha256:067f8a0100dbd2e35188338c28039edacf12fcb212737bf812c520250f26bc08
+original_receipt_sha256: sha256:624e38f9bcde968b6c237555adb39289c8fa8f093b294bdb8173345120b8cab1
+original_stdout_sha256: sha256:0d880ab7e5e089f4a5f25f87ac21312da309abb63d4f51b1329869e2e51128c7
+split_sha256: sha256:ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8
+selected_parameter_sha256: sha256:19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e
+final_parameter_sha256: sha256:19ff3799bd5b998debdca8d2ea1160acbb3ccd152fef877a99a9afa0230e1e7e
+original_process_time_sha256: sha256:bad00e18f2e58773affc575ab2dfbb3c4a0ee40d7a9a837e087a41ef3f21f7e5
+argv: /home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/release/spinor-qgat-experiment train pubmed.npz gatv2 /home/ctown-admin/factory/webtrainer-item120-b9795bc1/.box/pilot/gatv2 100 120
+candidate_framework: Rust training/evaluation; QGAT has a checked Lean real-complex law map; no Python
+qgat_recipe: joint32 complex five-wire; ZYZ/CNOT blocks ranges1,2 chronological controls0..4, mu3 first
+proof_scope: QGAT exact real-complex cell/SU2 signs/order/norm, joint Z and CNOT laws; NOT f64 extraction, native indexing, normalization/AD/optimizer/compiler/GPU correctness
+proof_source_sha256: sha256:d4b8f4f34da61d05c2d8b1c9f73db1eeaf419d2aa5fe82fe915cdd2c6e75d036
+comparison_limits: single seed, one layer, declared split; no quantum advantage or tuned-paper accuracy reproduction
+evidence: https://github.com/webfold-ai/webtrainer/pull/27 ; https://github.com/webfold-ai/apeiron/pull/43
+cpu_host: ctown-admin@10.0.63.10, AMD Ryzen7 5700X, affinity CPU0
+measurement_scope: f64 one-layer pilot, single unique seed; trial is timing repetition only
+training_timing_scope: forward+backward+Adam including full-graph projections, excluding validation/test/checkpoint IO
+memory_scope: process VmHWM including ingestion/evaluation; independently confirmed by time-v
+selection: validation cross-entropy minimum only, epoch0 included, strict improvement/earliest tie
+timing_trial: 1
+architecture_dropout: 0.0
+architecture_heads: 4
+architecture_layers: 1
+architecture_value_width_per_head: 3
+architecture_weight_decay: 0.0
+circuit_angles: 0
+config_epochs: 100
+config_heads: 4
+config_learning_rate: 0.02
+config_seed: 120
+config_split_seed: 120
+graph_classes: 3
+graph_directed_edges_with_self_loops: 108365
+graph_feature_nonzeros: 988031
+graph_features: 500
+graph_nodes: 19717
+held_out_test_accuracy: 0.702
+held_out_test_loss: 0.7792283651223099
+initial_train_loss: 1.0988547093594796
+max_attention_projection_update_abs: 2.601301571583711
+max_value_projection_update_abs: 2.92123569468944
+parameters: 12015
+peak_process_rss_kib: 59136
+selected_epoch: 100
+selected_train_loss: 0.34902477369482815
+selected_validation_accuracy: 0.694
+selected_validation_loss: 0.7884087322102791
+split_counts_test: 1000
+split_counts_train: 60
+split_counts_validation: 500
+training_edge_passes: 24500
+training_edges_per_second: 15975.894579101507
+training_seconds: 1.5335604450000004
+updates_executed: 100
+validation_selection_seconds: 1.492647861
+full_process_wall_seconds: 3.56
+time_v_peak_rss_kib: 59136

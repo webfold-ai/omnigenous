@@ -1,0 +1,47 @@
+[box-run] box free: 10699 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: sh item120-gate.sh sh item120-registry-export.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=10698 mem_kib=63536304 baseline_mib=231
+command: sh item120-registry-export.sh
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+
+running 3 tests
+test tests::adapter_numbers_have_no_exponent_and_keep_roundtrip_bits ... ok
+test tests::independent_process_metrics_reject_nonzero_exits ... ok
+test tests::metric_export_never_guesses_numbers_from_hashes_or_dates ...     Finished `test` profile [unoptimized] target(s) in 0.79s
+     Running unittests src/bin/registry_export.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/registry_export-b07e355a4a5c33ab)
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+prepared 6 retrospective reports and sidecars; NO registry write, no assigned IDs
+    Finished `release` profile [optimized] target(s) in 0.98s
+	Command being timed: "sh item120-registry-export.sh"
+	User time (seconds): 1.59
+	System time (seconds): 0.26
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01.87item120 child_exit=0
+122	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+111	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 202384
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 9
+	Minor (reclaiming a frame) page faults: 80867
+	Voluntary context switches: 384
+	Involuntary context switches: 284
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 18280
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[box-run] fetched .box/retrospective
+[box-run] exit 0
