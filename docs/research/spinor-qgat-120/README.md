@@ -1,4 +1,10 @@
-# Native trainable QGAT — item 120 result
+# Native trainable QGAT — historical one-layer PubMed pilot
+
+## Interpretation for the paper
+
+The pilot verified the joint five-wire circuit and the derivatives of a one-layer model. It omitted the hidden graph-attention layer. Each update visited 245 inbound edges at 60 labeled destinations, so a feature two hops away could never change a target logit. Both arms also tied head width to the number of classes, capped heads at five, and used a custom split and fixed-rate Adam. The held-out counts and timings below describe that implementation. We withdraw their use as a comparison with Table 1 of the original study.
+
+The authors report five-run PubMed accuracy of 79.2 ± 0.62% for QGAT and 78.5 ± 0.38% for GATv2. Their protocol uses two graph-attention layers, AdamW and a cosine schedule. A corrected result requires a separately identified run on the matched graph workload. [Table 1 and Appendix A.2](https://arxiv.org/pdf/2508.17630)
 
 Operately `item-120-native-trainable-Bck9r0ZRBgDbya7THpCoKg`.
 [Webtrainer PR #27](https://github.com/webfold-ai/webtrainer/pull/27) ·
