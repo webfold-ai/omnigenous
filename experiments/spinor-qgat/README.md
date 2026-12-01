@@ -3,9 +3,27 @@
 Operately: `item-120-native-trainable-Bck9r0ZRBgDbya7THpCoKg`.
 This independent Cargo package stays inside Webtrainer but does **not** resolve/build the large
 serving workspace. It consumes the immutable `apeiron-spinor` git package in `Cargo.toml`/`Cargo.lock`.
-There is no path override, Python bootstrap, foreign ML runtime, tensor/autograd engine or converted dataset.
+Candidate paths contain no path override, Python bootstrap, foreign ML runtime, tensor/autograd
+engine or converted dataset. Python under `controls/` is an isolated **independent reference**, not
+a candidate ingestion, training, conversion or initialization dependency.
 
-## Candidate and baseline
+## Corrective two-layer implementation (v3; evaluation pending)
+
+`src/layers.rs` and `src/network.rs` now provide full-graph two-layer native QGAT/GATv2,
+class-independent hidden channels, concatenation/ELU/explicit residual placement, feature and
+after-softmax attention dropout, final head mean, and complete analytic second-hop VJPs.
+`src/optimization.rs` adds matched AdamW/cosine. The pinned Apeiron revision `6b02161` includes
+stable factored normalization and fallible VJPs. Named-wire projection order is explicit;
+`[6,4]` is tested under a declared chunk/shared-angle reconstruction convention, not claimed
+author code. Both whole models match independent PennyLane/PyG logits, all parameter/input
+gradients and one optimizer update; see the [correction receipts and limitations](../../docs/research/spinor-qgat-120/correction/README.md).
+
+**No corrected PubMed fit has run at this milestone.** Its runner, proven data/mask mapping,
+prospective five-seed protocol and resource reservation are still pending. `train`/`resume`
+below still select the **historical one-layer** CLI; do not call them a corrected experiment.
+The old checkpoint replay requires its immutable executing source, not the newly pinned binary.
+
+## Historical candidate and baseline
 
 Based on [arXiv:2508.17630v1](https://arxiv.org/html/2508.17630v1), Fig.1 and §3.2:
 

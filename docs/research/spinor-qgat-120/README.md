@@ -1,10 +1,16 @@
 # Native trainable QGAT — historical one-layer PubMed pilot
 
+**SUPERSEDED as a paper accuracy/throughput comparison.** The immutable pilot below is a
+methods/limitations control. [Corrective two-layer code and independent controls](correction/README.md)
+are tracked separately; they are not new PubMed fit results or a shared-registry declaration.
+
 ## Interpretation for the paper
 
 The pilot verified the joint five-wire circuit and the derivatives of a one-layer model. It omitted the hidden graph-attention layer. Each update visited 245 inbound edges at 60 labeled destinations, so a feature two hops away could never change a target logit. Both arms also tied head width to the number of classes, capped heads at five, and used a custom split and fixed-rate Adam. The held-out counts and timings below describe that implementation. We withdraw their use as a comparison with Table 1 of the original study.
 
-The authors report five-run PubMed accuracy of 79.2 ± 0.62% for QGAT and 78.5 ± 0.38% for GATv2. Their protocol uses two graph-attention layers, AdamW and a cosine schedule. A corrected result requires a separately identified run on the matched graph workload. [Table 1 and Appendix A.2](https://arxiv.org/pdf/2508.17630)
+**Methods/limitations case:** the register and toy gradients passed numerical tests, yet training evaluated only 245 incoming edges per update at 60 labeled centers and contained no hidden message-passing layer. Layer depth, split, head width, dropout and optimizer differed together; this pilot cannot assign a causal accuracy penalty to any one of them. Preserve and cite its [executed source](https://github.com/webfold-ai/webtrainer/commit/bb64620c35b6bc6724eda38d1ac601ba8cbc860d), [split](receipts/pubmed/trial-1/qgat/split.json), [timing receipts](receipts/pubmed/timing-summary.json) and [checkpoints](#checkpoint--replay-links) as a historical engineering control, not a paper accuracy/throughput comparison.
+
+The authors report five-run PubMed accuracy of 79.2 ± 0.62% for QGAT and 78.5 ± 0.38% for GATv2. Their protocol uses two graph-attention layers, AdamW and a cosine schedule. A corrected result requires a separately identified run on the matched graph workload. [Table 1 and Appendix A.2, v3](https://arxiv.org/pdf/2508.17630v3)
 
 Operately `item-120-native-trainable-Bck9r0ZRBgDbya7THpCoKg`.
 [Webtrainer PR #27](https://github.com/webfold-ai/webtrainer/pull/27) ·
@@ -18,8 +24,9 @@ Operately `item-120-native-trainable-Bck9r0ZRBgDbya7THpCoKg`.
   [`apeiron-spinor@51ea4af041a5d3e4f7485219df3dd1bcc828bcc8`](https://github.com/webfold-ai/apeiron/commit/51ea4af041a5d3e4f7485219df3dd1bcc828bcc8).
 - Checked law-map source:
   [`d0b98a75daac25bbd3bd821bf4955d2ea4f0dfe6`](https://github.com/webfold-ai/apeiron/commit/d0b98a75daac25bbd3bd821bf4955d2ea4f0dfe6).
-  Later Apeiron changes scope an inherited private-module lint expectation and adjust test-only
-  style; the native arithmetic is unchanged. No path-only dependency is substituted for the git pin.
+  Historical proof/lint evidence through `d178274` did not change the executed arithmetic.
+  The later [normalization correction](correction/README.md) at `6b02161` is separate and did
+  **not** execute these fits. No path-only dependency is substituted for either immutable git pin.
 - `receipts/pubmed/trial-*/{source,input-binary}.sha256` pin exact Rust/Cargo/test and binary/data
   bytes. The timing-repeat stage rebuilds first and refuses to fit unless binary/input hashes
   reproduce the original. All six arm/repetition final parameter digests match their arm's original.
@@ -141,9 +148,12 @@ and remaining optimizer updates, not just final-state reload.
 From the repository root, on an approved host:
 
 ```sh
+# Run from this evidence checkout; set a SEPARATE approved historical source checkout.
 ROOT=$PWD
 sha256sum -c docs/research/spinor-qgat-120/receipts/pubmed/CHECKPOINT-SHA256SUMS
-cd experiments/spinor-qgat
+: "${HISTORICAL_SOURCE_ROOT:?Set the approved checkout of the historical executing source}"
+test "$(git -C "$HISTORICAL_SOURCE_ROOT" rev-parse HEAD)" = bb64620c35b6bc6724eda38d1ac601ba8cbc860d
+cd "$HISTORICAL_SOURCE_ROOT/experiments/spinor-qgat"
 cargo test --locked -j1 -p spinor-qgat-experiment --lib --test native -- --nocapture
 cargo build --locked -j1 -p spinor-qgat-experiment --release --bin spinor-qgat-experiment
 BIN=${CARGO_TARGET_DIR:-target}/release/spinor-qgat-experiment

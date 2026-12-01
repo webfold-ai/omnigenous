@@ -1,0 +1,60 @@
+{
+  "schema": "item120-corrective-sources-v1",
+  "operately_task": "item-120-native-trainable-Bck9r0ZRBgDbya7THpCoKg",
+  "audit_date_utc": "2026-12-01",
+  "status": "independent synthetic model controls passed; data identity and prospective evaluation pending",
+  "paper": {
+    "identifier": "arXiv:2508.17630v3",
+    "pdf_url": "https://arxiv.org/pdf/2508.17630v3",
+    "pdf_sha256": "0944d7f3b3aedc3d6ad27b9b7bfe590b089d386ecf2267410309b8689582dba8",
+    "html_url": "https://arxiv.org/html/2508.17630v3",
+    "html_sha256": "f3586f4c11739c47a4270697a96ce4c53251549b799235f592b0fcaeab68cef2",
+    "source_url": "https://arxiv.org/src/2508.17630v3",
+    "source_archive_sha256": "4632d251a04381ea26ead69a5e19f127bb5628fe7b0332d351f94deed8af5048",
+    "sections": ["Figure 1", "equations 9-15", "section 3.2", "Algorithm 1", "Appendix A.2"],
+    "author_code_attribution": "not established by inspected paper/source links and saved public identifier/title/author searches; no author contacted",
+    "winning_configuration": null
+  },
+  "native_spinor_revision": "6b02161d5bd71503858da2ef8d43e7a618717a64",
+  "independent_controls": {
+    "pennylane": "0.42.3",
+    "torch": "2.7.1+cpu",
+    "torch_geometric": "2.6.1",
+    "numpy": "2.2.6",
+    "scipy": "1.15.3",
+    "precision": "float64/complex128, one CPU thread, shots=None, no AMP",
+    "spinor_generator_sha256": "792d5ac231689d0b4da731241363a7532e4f7237af61677e3a80249f8e7e2d42",
+    "network_generator_sha256": "4e80bc32ed4d6b6622abfbfb7792a309b113f38a226a641f5ed901940df488a0",
+    "spinor_fixture_sha256": "1688af0e5471907fdb3497869c3958374a1024483744d39021475722a30fab25",
+    "network_fixture_sha256": "179af3f0ebfd66486e36402df6dbf0a73677a251918c70c5b3a20bf284828c8a"
+  },
+  "candidate_archive": {
+    "source": "abojchevski/graph2gauss",
+    "revision": "240248289d38c22ba28ea8e56b7d6873e291499b",
+    "path": "data/pubmed.npz",
+    "sha256": "7e671409fd689d45ef0715b75be43cacbf416e14d4d84beadb5965ef2e5d028f"
+  },
+  "canonical_reference_files_for_identity_audit": {
+    "source": "kimiyoung/planetoid",
+    "revision": "af6abf468a772cc055bec88c52e4d6f51b7c37e3",
+    "url_prefix": "https://raw.githubusercontent.com/kimiyoung/planetoid/af6abf468a772cc055bec88c52e4d6f51b7c37e3/data/",
+    "sha256": {
+      "ind.pubmed.x": "fbe9cb5c47200d1b7769a26e579be3b7130b556831f9d850e77c4c74f2599b33",
+      "ind.pubmed.tx": "4eb5f5d0f30f26497eb0ac6ac9719d09c67e284f1ed0385c93f3ef27a671da3d",
+      "ind.pubmed.allx": "508e538e2abdccdd54c4d3e9f49d638b4af7107d85845f66ddea5a5152658b7e",
+      "ind.pubmed.y": "e6c807633307a07ed659249006536a147c7999c797f11a2560752990181b41b3",
+      "ind.pubmed.ty": "ee2e0d4819d9fbcc403689c3bf2e49face401b605932f093bc58ab6461130fdd",
+      "ind.pubmed.ally": "0c37bbe3b5014ec365e9d393cf4791925e5ed94fb194305d74f064a8d7b50f0e",
+      "ind.pubmed.graph": "5b89f0036ca22909471f1e6558eb42fa06e0c730a577bde5b058b40638f81dc9",
+      "ind.pubmed.test.index": "b101d421688bbaecbd82e8a18f1e282378d6830f3a37666f28ebc47f844341b5"
+    },
+    "row_mapping_status": "pending; equal dimensions do not authorize mask transfer",
+    "is_attributed_qgat_author_code": false
+  },
+  "registry": {
+    "prospective_git_protocol": "not yet frozen at this milestone",
+    "shared_declaration": null,
+    "shared_ingest_or_readback": null,
+    "historical_backfill": "separate unchanged retrospective package under ../registry/"
+  }
+}

@@ -1,0 +1,67 @@
+enclosing_start_utc=2026-12-01T05:21:56Z
+247a19a2893e7c6a223688a79ed43bf82f3a70cd4a22f294ecf7c04a61e39bab  /home/ctown/orca/workspaces/apeiron/spinor-qgat-120/src/numeric/register/spinor.rs
+708732d7fc7ced72e5c88c5d3f59a3c7d05b6a29bba9a6b5c358154999168eb3  /home/ctown/orca/workspaces/apeiron/spinor-qgat-120/tests/spinor.rs
+[box-run] box free: 10694 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=60 sh item120-gate.sh cargo test --locked -j1 -p apeiron-spinor --test spinor normalizes_ -- --nocapture
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=60 free_mib=10695 mem_kib=63521108 baseline_mib=114
+command: cargo test --locked -j1 -p apeiron-spinor --test spinor normalizes_ -- --nocapture
+   Compiling apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running tests/spinor.rs (/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1/debug/deps/spinor-18957ea16d0dd95d)
+
+running 3 tests
+test parity::normalizes_large_finite_nonzero_components ... FAILED
+test parity::normalizes_small_finite_nonzero_components ... FAILED
+test parity::normalizes_when_euclidean_norm_is_not_representable ... FAILED
+
+failures:
+
+failures:
+    parity::normalizes_large_finite_nonzero_components
+    parity::normalizes_small_finite_nonzero_components
+    parity::normalizes_when_euclidean_norm_is_not_representable
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+thread 'parity::normalizes_large_finite_nonzero_components' (563239) panicked at spinor/tests/../../tests/spinor.rs:271:37:
+squared-norm overflow must not erase a direction: "nonfinite or zero spinor norm"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'parity::normalizes_small_finite_nonzero_components' (563240) panicked at spinor/tests/../../tests/spinor.rs:261:37:
+finite nonzero input has a direction: "nonfinite or zero spinor norm"
+
+thread 'parity::normalizes_when_euclidean_norm_is_not_representable' (563241) panicked at spinor/tests/../../tests/spinor.rs:279:37:
+finite direction despite unrepresentable scalar norm: "nonfinite or zero spinor norm"
+error: test failed, to rerun pass `-p apeiron-spinor --test spinor`
+item120 child_exit=101
+83	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+Command exited with non-zero status 101
+	Command being timed: "cargo test --locked -j1 -p apeiron-spinor --test spinor normalizes_ -- --nocapture"
+	User time (seconds): 0.12
+	System time (seconds): 0.07
+	Percent of CPU this job got: 97%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.20
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 142600
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 6
+	Minor (reclaiming a frame) page faults: 20660
+	Voluntary context switches: 114
+	Involuntary context switches: 69
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 3200
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 101
+[box-run] exit 101
+wrapper_raw_exit=101
+enclosing_end_utc=2026-12-01T05:22:04Z

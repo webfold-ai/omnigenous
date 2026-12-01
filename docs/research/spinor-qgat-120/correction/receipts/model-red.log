@@ -1,0 +1,43 @@
+enclosing_start_utc=2026-12-01T05:22:04Z
+ed54713a8ebb58cf58bd15977bee4c41e63b47e335b2caef10aa45e95a6d4558  experiments/spinor-qgat/src/model.rs
+04065fff58dde1ea429d855816680b11136c586c49644a066905fd31b1ba78db  experiments/spinor-qgat/tests/correction.rs
+[box-run] box free: 10694 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=60 sh item120-gate.sh sh -c cd experiments/spinor-qgat && cargo test --locked -j1 --test correction -- --nocapture
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=60 free_mib=10695 mem_kib=63523456 baseline_mib=233
+command: sh -c cd experiments/spinor-qgat
+	Command being timed: "sh -c cd experiments/spinor-qgat"
+	User time (seconds): 0.00
+	System time (seconds): 0.00
+	Percent of CPU this job got: 87%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00
+	Aveitem120 child_exit=0
+122	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+rage shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1792
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 78
+	Voluntary context switches: 1
+	Involuntary context switches: 0
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 0
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+111	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+    Updating git repository `https://github.com/webfold-ai/apeiron.git`
+From github.com:webfold-ai/apeiron
+ * [new ref]         51ea4af041a5d3e4f7485219df3dd1bcc828bcc8 -> refs/commit/51ea4af041a5d3e4f7485219df3dd1bcc828bcc8
+error: no test target named `correction` in default-run packages
+help: available test targets:
+    native
+[box-run] exit 101
+wrapper_raw_exit=101
+enclosing_end_utc=2026-12-01T05:22:12Z

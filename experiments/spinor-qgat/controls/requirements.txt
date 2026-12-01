@@ -1,0 +1,7 @@
+# Independent controls only. Never a candidate runtime or bootstrap dependency.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.7.1+cpu
+PennyLane==0.42.3
+torch-geometric==2.6.1
+numpy==2.2.6
+scipy==1.15.3

@@ -1,0 +1,62 @@
+enclosing_start_utc=2026-12-01T05:23:45Z
+ed54713a8ebb58cf58bd15977bee4c41e63b47e335b2caef10aa45e95a6d4558  experiments/spinor-qgat/src/model.rs
+04065fff58dde1ea429d855816680b11136c586c49644a066905fd31b1ba78db  experiments/spinor-qgat/tests/correction.rs
+[box-run] box free: 10637 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=60 sh item120-gate.sh cargo test --locked -j1 -p spinor-qgat-experiment --test correction -- --nocapture
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=60 free_mib=10638 mem_kib=63506772 baseline_mib=233
+command: cargo test --locked -j1 -p spinor-qgat-experiment --test correction -- --nocapture
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `test` profile [unoptimized] target(s) in 0.48s
+
+running 2 tests
+test gatv2_six_heads_forward_and_backward_are_not_wire_limited ... FAILED
+test two_hop_reference_target ... FAILED
+
+failures:
+
+failures:
+    gatv2_six_heads_forward_and_backward_are_not_wire_limited
+    two_hop_reference_target
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/correction.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/correction-2970c5a6243de917)
+
+thread 'gatv2_six_heads_forward_and_backward_are_not_wire_limited' (565575) panicked at tests/correction.rs:8:10:
+classical attention has no five-qubit restriction: "require features>0, classes>=2, 1<=heads<=5"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'two_hop_reference_target' (565576) panicked at tests/correction.rs:38:5:
+two-hop reference [0.0, 0.0]
+error: test failed, to rerun pass `-p spinor-qgat-experiment --test correction`
+Command exited with non-zero status 101
+	Command being timed: "cargo test --locked -j1 -p spinor-qgat-experiment --test correction -- --nocapture"
+	User time (seconds): 0.32
+	System time (seconds): 0.19
+	Percent of CPU this job got: 98%item120 child_exit=101
+122	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.52
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 155900
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 18
+	Minor (reclaiming a frame) page faults: 61517
+	Voluntary context switches: 566
+	Involuntary context switches: 455
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 12296
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 101
+114	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+[box-run] exit 101
+wrapper_raw_exit=101
+enclosing_end_utc=2026-12-01T05:23:53Z

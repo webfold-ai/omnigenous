@@ -3,7 +3,7 @@
 //! factored into per-node linear endpoint caches to avoid redundant sparse projections.
 use crate::data::{Graph, Result, Rng};
 use apeiron_spinor::numeric::register::spinor::{
-    amplitude, normalize, normalize_vjp, Circuit, State, ANGLES, DIM, WIRES,
+    amplitude, normalize, normalize_vjp, Circuit, Normalization, State, ANGLES, DIM, WIRES,
 };
 use serde::{Deserialize, Serialize};
 
@@ -107,8 +107,8 @@ impl Model {
         heads: usize,
         seed: u64,
     ) -> Result<Self> {
-        if features == 0 || classes < 2 || heads == 0 || heads > WIRES {
-            return Err("require features>0, classes>=2, 1<=heads<=5".into());
+        if features == 0 || classes < 2 || heads == 0 || (kind == Kind::Qgat && heads > WIRES) {
+            return Err("require features>0, classes>=2, heads>0; historical QGAT heads<=5".into());
         }
         let mut model = Self {
             kind,
@@ -198,7 +198,7 @@ impl Model {
         }
         Ok(cache)
     }
-    pub fn encoded(cache: &Cache, dst: usize, src: usize) -> Result<(State, f64)> {
+    pub fn encoded(cache: &Cache, dst: usize, src: usize) -> Result<(State, Normalization)> {
         Ok(normalize(&std::array::from_fn(|k| {
             amplitude(cache.left[dst * DIM + k] + cache.right[src * DIM + k], 0.0)
         }))?)
@@ -257,10 +257,10 @@ impl Model {
         let hc = self.heads * self.classes;
         let mut output = self.parameters[l.bias..l.bias + self.classes].to_vec();
         for (j, &src) in sources.iter().enumerate() {
-            for h in 0..self.heads {
-                for c in 0..self.classes {
-                    output[c] += weights[j][h] * cache.values[src * hc + h * self.classes + c]
-                        / self.heads as f64;
+            for (h, &weight) in weights[j].iter().enumerate() {
+                for (c, value) in output.iter_mut().enumerate() {
+                    *value +=
+                        weight * cache.values[src * hc + h * self.classes + c] / self.heads as f64;
                 }
             }
         }
@@ -355,23 +355,23 @@ impl Model {
                 }
             }
             for (j, &src) in segment.sources.iter().enumerate() {
-                let mut dlogit = [0.0; WIRES];
-                for h in 0..self.heads {
-                    for c in 0..self.classes {
+                let mut dlogit = vec![0.0; self.heads.max(WIRES)];
+                for (h, dl) in dlogit.iter_mut().take(self.heads).enumerate() {
+                    for (c, &dc) in dout.iter().enumerate() {
                         let k = h * self.classes + c;
-                        gvalues[src * hc + k] +=
-                            dout[c] * segment.weights[j][h] / self.heads as f64;
-                        dlogit[h] += dout[c]
-                            * segment.weights[j][h]
-                            * (cache.values[src * hc + k] - means[k])
+                        gvalues[src * hc + k] += dc * segment.weights[j][h] / self.heads as f64;
+                        *dl += dc * segment.weights[j][h] * (cache.values[src * hc + k] - means[k])
                             / self.heads as f64;
                     }
                 }
                 match self.kind {
                     Kind::Qgat => {
                         let (unit, norm) = Self::encoded(&cache, dst, src)?;
-                        let (ga, gi) = circuit.as_ref().unwrap().vjp(&unit, &dlogit);
-                        let gi = normalize_vjp(&unit, norm, &gi);
+                        let (ga, gi) = circuit
+                            .as_ref()
+                            .unwrap()
+                            .vjp(&unit, dlogit[..WIRES].try_into()?);
+                        let gi = normalize_vjp(&unit, norm, &gi)?;
                         for k in 0..ANGLES {
                             grad[l.angles + k] += ga[k];
                         }
@@ -381,13 +381,13 @@ impl Model {
                         }
                     }
                     Kind::Gatv2 => {
-                        for h in 0..self.heads {
+                        for (h, &dl) in dlogit.iter().take(self.heads).enumerate() {
                             for c in 0..self.classes {
                                 let k = h * self.classes + c;
                                 let pre = cache.left[dst * hc + k] + cache.values[src * hc + k];
                                 grad[l.attention + k] +=
-                                    dlogit[h] * if pre < 0.0 { 0.2 * pre } else { pre };
-                                let gp = dlogit[h]
+                                    dl * if pre < 0.0 { 0.2 * pre } else { pre };
+                                let gp = dl
                                     * self.parameters[l.attention + k]
                                     * if pre < 0.0 { 0.2 } else { 1.0 };
                                 gleft[dst * hc + k] += gp;

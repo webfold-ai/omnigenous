@@ -1,0 +1,41 @@
+enclosing_start_utc=2026-12-01T06:25:40Z
+[box-run] box free: 9340 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=600 sh item120-gate.sh sh oracle-stage.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=9341 mem_kib=63654056 baseline_mib=1483
+command: sh oracle-stage.sh
+Independent full-model fixtures: [('qgat', False, 4842, 2.2081526981402066, [-0.0, 0.04525774149033859, 0.03824495606497856]), ('gatv2', False, 584, 1.151084473223316, [-0.0, -0.0021320378776097898, 0.0]), ('qgat', True, 4842, 2.234828600308789, [-0.0, 0.042287435843190314, 0.040518422017073515]), ('gatv2', True, 584, 1.167850204031617, [-0.0, -0.0009802274431751875, 0.0])]
+792d5ac231689d0b4da731241363a7532e4f7237af61677e3a80249f8e7e2d42  controls/spinor_reference.py
+4e80bc32ed4d6b6622abfbfb7792a309b113f38a226a641f5ed901940df488a0  controls/network_reference.py
+1688af0e5471907fdb3497869c3958374a1024483744d39021475722a30fab25  controls/fixtures/spinor-reference.json
+179af3f0ebfd66486e36402df6dbf0a73677a251918c70c5b3a20bf284828c8a  controls/fixtures/network-reference.json
+	Command being timed: "sh oracle-stage.sh"
+	User time (seconds): 2.37
+	System time (seconds): 0.32
+	Percent of CPU this job got: 99%
+	Elapseditem120 child_exit=0
+ (wall clock) time (h:mm:ss or m:ss): 0:02.70
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 386612
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 78691
+	Voluntary context switches: 8
+	Involuntary context switches: 66
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 4856
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+1362	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+124	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+[box-run] fetched controls/fixtures/network-reference.json
+[box-run] exit 0
+wrapper_raw_exit=0
+enclosing_end_utc=2026-12-01T06:25:51Z

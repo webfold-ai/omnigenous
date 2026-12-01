@@ -1,10 +1,35 @@
-## Item 120 — runnable native candidate and measured comparison
+## Item 120 — corrective native two-layer models; evaluation pending
+
+**Do not merge.** Current corrective code is separate from the withdrawn one-layer paper comparison.
+[Correction source/evidence](https://github.com/webfold-ai/webtrainer/blob/yokoszn/spinor-qgat-120/docs/research/spinor-qgat-120/correction/README.md)
+tracks actual two-layer full-graph QGAT/GATv2, hidden per-head channels, complete second-hop VJPs,
+replayable feature/attention dropout, explicit residual/merge policy, AdamW/cosine, native named-wire
+mapping, classical arbitrary heads, and stable normalization pinned to Apeiron `6b02161`.
+
+Independent PennyLane/PyG whole-model logits/loss/all-parameter/input gradients and one AdamW
+update match in f64 (largest QGAT gradient error `4.44e-16`, GATv2 `1.67e-16`). Directed two-hop
+and transferred-mask permutation regressions pass. Scoped fmt/Clippy and **14 native Rust tests**
+pass at `native-qa-03.log`, including full central differences over 4,842 QGAT/584 GATv2 parameters
+(max errors `5.19e-10`/`2.01e-10`) and all raw inputs. `[6,4]` controls use a declared projection-chunk
+extension, not attributed author code; the prospective bounded fit will use unambiguous `[4,4]`.
+
+**No corrected PubMed fit yet.** The corrected persisted runner, verified canonical data/mask
+identity, prospective five-seed protocol, registry routing, adequate fit reservation and Lean
+layer mapping remain pending. Existing `train`/`resume` are still historical one-layer commands.
+Python is independent-reference-only, never candidate ingestion/training/conversion/bootstrap.
+
+## Archived historical PR description — SUPERSEDED comparison
+
+The text and numbers below describe the immutable pilot, not the current branch model or a
+paper/public-split accuracy or full-graph throughput comparison. Its source, receipts and
+checkpoints remain methods/limitations evidence.
+
 Operately: `item-120-native-trainable-Bck9r0ZRBgDbya7THpCoKg`. **Do not merge.**
 
 Independent Cargo package `experiments/spinor-qgat` consumes immutable [`apeiron-spinor@51ea4af041a5d3e4f7485219df3dd1bcc828bcc8`](https://github.com/webfold-ai/apeiron/commit/51ea4af041a5d3e4f7485219df3dd1bcc828bcc8), companion [Apeiron PR #43](https://github.com/webfold-ai/apeiron/pull/43). Joint 32-complex-amplitude/five-wire register, two explicit Z-Y-Z/CNOT blocks/ranges/order, raw+projected endpoint path, normalized amplitude encoding, Z logits, segment softmax and trainable values. Native analytic backward/Adam, GATv2, numeric NPZ ingestion and exact interrupted-checkpoint replay. No Python/foreign ML runtime, independent-Bloch surrogate or Item-119 frozen candidate evidence.
 
 **[Committed result, full receipts and replay commands](https://github.com/webfold-ai/webtrainer/blob/yokoszn/spinor-qgat-120/docs/research/spinor-qgat-120/README.md)** · [Implementation/CLI guide](https://github.com/webfold-ai/webtrainer/blob/yokoszn/spinor-qgat-120/experiments/spinor-qgat/README.md).
-Tested fit source is [`bb64620c35b6bc6724eda38d1ac601ba8cbc860d`](https://github.com/webfold-ai/webtrainer/commit/bb64620c35b6bc6724eda38d1ac601ba8cbc860d); subsequent changes attach evidence, commands and a separate retrospective metadata exporter, not another fit/model change.
+Historical tested fit source is [`bb64620c35b6bc6724eda38d1ac601ba8cbc860d`](https://github.com/webfold-ai/webtrainer/commit/bb64620c35b6bc6724eda38d1ac601ba8cbc860d). Subsequent historical commits through `10ddf22` attached evidence, commands and a retrospective metadata exporter; the corrective model above is separate and has not produced another PubMed fit.
 
 ## Evidence
 - **7 native tests (5 model/replay + 2 parser/split)**; central differences over all 560 toy QGAT parameters (max abs `1.4378e-10`) and all 38 toy GATv2 parameters (`9.1459e-11`). Literal raw+projected equation, logits/segment weights/value aggregation, real angle updates and synthetic learning `0.71738063 → 0.08568327`.

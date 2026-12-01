@@ -9,7 +9,7 @@ rust-version = "1.89"
 [workspace]
 
 [dependencies]
-apeiron-spinor = { git = "https://github.com/webfold-ai/apeiron.git", rev = "51ea4af041a5d3e4f7485219df3dd1bcc828bcc8" }
+apeiron-spinor = { git = "https://github.com/webfold-ai/apeiron.git", rev = "6b02161d5bd71503858da2ef8d43e7a618717a64" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10.9"

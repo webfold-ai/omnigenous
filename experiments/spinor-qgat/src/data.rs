@@ -232,6 +232,9 @@ impl Graph {
             input_sha256: digest,
         })
     }
+    pub fn nodes(&self) -> usize {
+        self.features.len()
+    }
     pub fn edges(&self) -> usize {
         self.neighbors.iter().map(Vec::len).sum()
     }

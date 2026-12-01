@@ -1,0 +1,100 @@
+enclosing_start_utc=2026-12-01T07:02:57Z
+[box-run] box free: 9184 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=600 sh lock-aware-qa.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=9185 mem_kib=63654116 baseline_mib=1501
+command: sh corrected-qa-stage.sh
+    Checking spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `dev` profile [unoptimized] target(s) in 2.00s
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+
+running 2 tests
+test data::tests::malformed_native_arrays_refuse ... ok
+test data::tests::split_replay_and_disjointness ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test all_projection_angle_value_and_gatv2_gradients_central_difference ...     Finished `test` profile [unoptimized] target(s) in 2.04s
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/spinor_qgat_experiment-7c84d968d280f52a)
+     Running tests/native.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/native-7a0c5eea0b9be966)
+Qgat: checked 560 parameters, max_abs_gradient_error=2.0291438687192014e-10
+Gatv2: checked 38 parameters, max_abs_gradient_error=9.145856121051121e-11
+ok
+test checkpoint_resume_is_bitwise_replay_and_digest_corruption_refuses ... ok
+test heads_and_budget_boundaries_are_explicit ... ok
+test logits_segment_softmax_raw_path_and_learned_aggregation ... ok
+test pinned_pubmed_native_ingestion ... ignored, Requires the pinned archive; run the native fetch command, then this test with --ignored
+test toy_learning_and_actual_angle_updates_in_both_arms ... Qgat: native loss 0.71738063 -> 0.08568327; selected_epoch=100
+Gatv2: native loss 0.71580417 -> 0.06786323; selected_epoch=100
+ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.48s
+
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `test` profile [unoptimized] target(s) in 0.55s
+     Running tests/correction.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/correction-878ad072c2178f14)
+
+running 3 tests
+test gatv2_six_heads_forward_and_backward_are_not_wire_limited ... ok
+test historical_one_layer_cannot_satisfy_the_two_hop_reference ... ok
+test two_hop_reference_target ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/reference.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/reference-cd40fbdb0039b3d1)
+
+running 4 tests
+test all_two_layer_parameters_and_inputs_finite_differences ... ignored, separate bounded native finite-difference gate; no evaluated fit
+test fixed_mask_node_and_loss_mask_permutation_is_equivariant ... ok
+test pennylane_named_wires_joint_state_and_adjoints ... {"independent_spinor":{"angles_max_abs":1.700029006457271e-16,"cases":4,"complex_input_max_abs":9.020562075079397e-17,"state_max_abs":2.1510571102112408e-16,"unmapped_z_max_abs":0.19429396189508508,"z_max_abs":3.0531133177191805e-16}}
+ok
+test pennylane_pyg_two_layer_forward_reverse_and_adamw ... {"independent_two_layer":{"adamw_first_max_abs":4.163336342344337e-17,"adamw_parameters_max_abs":1.3877787807814457e-17,"adamw_second_max_abs":1.734723475976807e-18,"all_parameters_max_abs":4.440892098500626e-16,"angles_max_abs":6.418476861114186e-17,"first_width":18,"heads":[6,4],"hidden_max_abs":2.220446049250313e-16,"inputs_max_abs":2.220446049250313e-16,"kind":"qgat","logits_max_abs":2.220446049250313e-16,"loss_abs":4.440892098500626e-16,"parameters":4842,"residual_after_activation":false,"visits":[{"backward_edges":9,"circuit_adjoint_executions":18,"circuit_forward_executions":36,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":9,"circuit_forward_executions":18,"forward_edges":9,"projected_nodes":4}]}}
+{"independent_two_layer":{"adamw_first_max_abs":1.3877787807814457e-17,"adamw_parameters_max_abs":2.7755575615628914e-17,"adamw_second_max_abs":8.673617379884035e-19,"all_parameters_max_abs":5.551115123125783e-17,"angles_max_abs":null,"first_width":18,"heads":[6,4],"hidden_max_abs":5.551115123125783e-17,"inputs_max_abs":5.551115123125783e-17,"kind":"gatv2","logits_max_abs":1.1102230246251565e-16,"loss_abs":0.0,"parameters":584,"residual_after_activation":false,"visits":[{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4}]}}
+{"independent_two_layer":{"adamw_first_max_abs":2.7755575615628914e-17,"adamw_parameters_max_abs":1.3877787807814457e-17,"adamw_second_max_abs":1.734723475976807e-18,"all_parameters_max_abs":2.220446049250313e-16,"angles_max_abs":5.551115123125783e-17,"first_width":18,"heads":[6,4],"hidden_max_abs":2.220446049250313e-16,"inputs_max_abs":2.220446049250313e-16,"kind":"qgat","logits_max_abs":2.220446049250313e-16,"loss_abs":4.440892098500626e-16,"parameters":4842,"residual_after_activation":true,"visits":[{"backward_edges":9,"circuit_adjoint_executions":18,"circuit_forward_executions":36,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":9,"circuit_forward_executions":18,"forward_edges":9,"projected_nodes":4}]}}
+{"independent_two_layer":{"adamw_first_max_abs":1.3877787807814457e-17,"adamw_parameters_max_abs":0.0,"adamw_second_max_abs":8.673617379884035e-19,"all_parameters_max_abs":1.6653345369377348e-16,"angles_max_abs":null,"first_width":18,"heads":[6,4],"hidden_max_abs":5.551115123125783e-17,"inputs_max_abs":1.3877787807814457e-16,"kind":"gatv2","logits_max_abs":1.1102230246251565e-16,"loss_abs":0.0,"parameters":584,"residual_after_activation":true,"visits":[{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4}]}}
+ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+    Finished `test` profile [unoptimized] target(s) in 0.02s
+     Running tests/reference.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/reference-cd40fbdb0039b3d1)
+
+running 1 test
+test all_two_layer_parameters_and_inputs_finite_differences ... {"two_layer_finite_differences":{"epsilon":1e-6,"input_max_abs":1.5428047728249794e-10,"inputs":12,"kind":"qgat","parameter_max_abs":5.191183878160838e-10,"parameters":4842}}
+{"two_layer_finite_differences":{"epsilon":1e-6,"input_max_abs":1.711199515419537e-10,"inputs":12,"kind":"gatv2","parameter_max_abs":2.0067359579600819e-10,"parameters":584}}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 10.74s
+
+	Command being timed: "sh corrected-qa-stage.sh"
+	User time (seconds): 16.27
+	System time (seconds): 0.98
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:17.28
+	Averageitem120 child_exit=0
+ shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 224032
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 36
+	Minor (reclaiming a frame) page faults: 311396
+	Voluntary context switches: 1588
+	Involuntary context switches: 1492
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 59176
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+1362	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+144	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+[box-run] fetched src/model.rs
+[box-run] exit 0
+wrapper_raw_exit=0
+enclosing_end_utc=2026-12-01T07:03:21Z
