@@ -6,11 +6,39 @@ checkpoints, split, timing repeats and retrospective registry packet remain unch
 Neither [Webtrainer #27](https://github.com/webfold-ai/webtrainer/pull/27) nor
 [Apeiron #43](https://github.com/webfold-ai/apeiron/pull/43) is to be merged by this worker.
 
-**Status (2026-12-01): native two-layer forward/backward and independent controls pass.
-No corrected PubMed fit or held-out outcome exists yet.** The corrected fit runner,
-data/mask identity certificate, prospective five-seed protocol, resource reservation and
-Lean graph-layer mapping are still work in progress. Git evidence is not a shared-registry
-declaration; no shared experiment ID or successful ingest/readback is claimed.
+The Rust experiment's `train` and `resume` commands use the two-layer network. The historical
+pilot is available through `pilot-train` and `pilot-resume`. The study is paused. The last
+published PubMed scores belong to the historical pilot.
+
+## Training command
+
+```text
+spinor-qgat-experiment train pubmed.npz ind.pubmed.test.index OUT CONFIG.json
+spinor-qgat-experiment resume pubmed.npz ind.pubmed.test.index OUT
+```
+
+Supply the pinned numeric archive and the original [Planetoid public test indices](https://github.com/kimiyoung/planetoid/blob/af6abf468a772cc055bec88c52e4d6f51b7c37e3/data/ind.pubmed.test.index).
+The loader verifies the ordered features, labels, prepared graph and public split. Training
+uses the public training labels. Each completed step saves both layers, AdamW moments, the
+cosine clock and dropout settings in `OUT/last.checkpoint.json`. Resume continues from the
+next update. The driver saves the final requested update and does no held-out scoring.
+
+The configuration below illustrates the file format. Choose the model (`gatv2` or `qgat`),
+architecture and training settings explicitly. These example values carry no benchmark claim.
+
+```json
+{
+  "kind": "gatv2",
+  "architecture": {
+    "hidden_per_head": 2, "heads": [2, 2], "merges": ["concat", "mean"],
+    "bias": true, "residual": true, "residual_after_activation": true
+  },
+  "seed": 43,
+  "schedule": {"base": 0.002, "minimum": 0.0001, "updates": 2},
+  "adamw": {"beta1": 0.9, "beta2": 0.999, "epsilon": 1e-8, "weight_decay": 0.01},
+  "feature_dropout": 0.1, "attention_dropout": 0.1
+}
+```
 
 ## First corrected code slice
 
@@ -46,9 +74,7 @@ declaration; no shared experiment ID or successful ingest/readback is claimed.
   proposed update is checked before mutating parameters/moments. No gradient clipping or
   hidden bias/angle decay exemption is introduced.
 - The historical `Model` also no longer applies a quantum head cap to GATv2 or indexes a
-  five-entry cotangent buffer for six classical heads. **The old `train`/`resume` CLI remains
-  the historical one-layer path at this milestone; this library slice is not a completed
-  corrected evaluation runner.**
+  five-entry cotangent buffer for six classical heads.
 
 ## Independent controls actually executed
 
@@ -152,10 +178,6 @@ saved public identifier/title/author searches; no author was contacted. Figure 1
 CNOT template is the implemented variant; §3.2's controlled-phase/additional-Ry description
 is not silently combined with it. The original winning experiment remains unidentifiable.
 
-A corrected bounded protocol will therefore be labeled a **reconstruction**, use a prospectively
-committed fixed configuration and five distinct paired training seeds, and state every precision,
-architecture, dataset and selection difference. Equal PubMed dimensions do not authorize copying
-masks. Canonical Planetoid files are pinned for an independent row/feature/edge/label audit;
-that identity/mapping is **not yet certified at this milestone**. No test accuracy is being used
-to choose the reconstruction. The existing Lean circuit laws remain exact real/complex laws;
-neither those laws nor these numerical controls prove f64/compiler/optimizer refinement.
+The experiment accepts a caller-specified reconstruction. Its public masks are tied to digests
+of the original feature rows, labels, prepared edges and test indices. The cohort runs proposed
+in December remain paused. The existing Lean circuit laws apply to exact real/complex arithmetic.

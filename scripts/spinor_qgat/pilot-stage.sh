@@ -11,7 +11,7 @@ sha256sum "$BIN" pubmed.npz > "$OUT/input-binary.sha256"
 for arm in qgat gatv2; do
     mkdir -p "$OUT/$arm"
     /usr/bin/time -v -o "$OUT/$arm/process-time.txt" \
-        "$BIN" train pubmed.npz "$arm" "$OUT/$arm" 100 120 \
+        "$BIN" pilot-train pubmed.npz "$arm" "$OUT/$arm" 100 120 \
         > "$OUT/$arm/stdout.json"
     echo "ARM COMPLETED: $arm"
     head -c 16384 "$OUT/$arm/receipt.json"

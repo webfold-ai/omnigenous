@@ -32,6 +32,92 @@ pub struct Split {
     pub test: Vec<usize>,
 }
 
+pub const PLANETOID_REVISION: &str = "af6abf468a772cc055bec88c52e4d6f51b7c37e3";
+pub const PUBLIC_TEST_INDEX_SHA256: &str =
+    "b101d421688bbaecbd82e8a18f1e282378d6830f3a37666f28ebc47f844341b5";
+pub const CANONICAL_RAW_FEATURES: &str =
+    "dbdf814a8cb40fae948a664a3181166d76691ecb93c9e1c352f92cee83bb0620";
+pub const CANONICAL_NORMALIZED_FEATURES: &str =
+    "ca124f6f170c21270ca89069855e87ed72a62a3a8453749d15451b7c90678b71";
+pub const CANONICAL_LABELS: &str =
+    "f1e3e32b20e5873a8dbc46893fd765f5bcf4dcb8adfdf31b159d83b0b6ef2985";
+pub const CANONICAL_EDGES: &str =
+    "6e71aabcdf3d4adf3deb6dda0de9c215f4cdb90c69e51a4c7ed2f1e9970bb0dc";
+pub const PUBLIC_SPLIT_SHA256: &str =
+    "222e42abc3669835d8e1b307d2305e3a214e70ba5324fb67f478a015b9dad7d3";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DataCertificate {
+    pub schema: String,
+    pub archive_sha256: String,
+    pub canonical_revision: String,
+    pub test_index_sha256: String,
+    pub raw_features_sha256: String,
+    pub normalized_features_sha256: String,
+    pub labels_sha256: String,
+    pub prepared_edges_sha256: String,
+    pub split_sha256: String,
+    pub nodes: usize,
+    pub features: usize,
+    pub classes: usize,
+    pub feature_nonzeros: usize,
+    pub attention_edges: usize,
+    pub preprocessing: String,
+    pub node_mapping: String,
+}
+
+/// Canonical ordered CSR signature, independently specified by the Python/PyG data control.
+/// Nonzero rows must already be sorted/coalesced; all integer fields are little-endian u64.
+pub fn csr_signature(rows: &[Vec<(usize, f64)>], columns: usize) -> String {
+    let mut h = Sha256::new();
+    h.update(b"item120-csr-u64-f64-v1\0");
+    h.update((rows.len() as u64).to_le_bytes());
+    h.update((columns as u64).to_le_bytes());
+    h.update(((rows.len() + 1) as u64).to_le_bytes());
+    h.update(0u64.to_le_bytes());
+    let mut nonzeros = 0usize;
+    for row in rows {
+        nonzeros += row.len();
+        h.update((nonzeros as u64).to_le_bytes());
+    }
+    h.update((nonzeros as u64).to_le_bytes());
+    for row in rows {
+        for &(column, _) in row {
+            h.update((column as u64).to_le_bytes());
+        }
+    }
+    h.update((nonzeros as u64).to_le_bytes());
+    for row in rows {
+        for &(_, value) in row {
+            h.update(value.to_le_bytes());
+        }
+    }
+    format!("{h:x}", h = h.finalize())
+}
+fn label_signature(labels: &[usize]) -> String {
+    let mut h = Sha256::new();
+    h.update(b"item120-labels-u64-v1\0");
+    h.update((labels.len() as u64).to_le_bytes());
+    for &label in labels {
+        h.update((label as u64).to_le_bytes());
+    }
+    format!("{h:x}", h = h.finalize())
+}
+impl Split {
+    pub fn validate(&self, graph: &Graph) -> Result<()> {
+        let all = [&self.train, &self.validation, &self.test];
+        let length: usize = all.iter().map(|ids| ids.len()).sum();
+        let unique: BTreeSet<_> = all.iter().flat_map(|ids| ids.iter().copied()).collect();
+        if all.iter().any(|ids| ids.is_empty())
+            || unique.len() != length
+            || unique.iter().any(|&id| id >= graph.nodes())
+        {
+            return Err("invalid, overlapping or duplicate split indices".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rng {
     pub state: u64,
@@ -159,7 +245,11 @@ fn csr(ptr: &[usize], idx: &[usize], data: &[f64], rows: usize, cols: usize) -> 
     Ok(())
 }
 impl Graph {
+    /// Historical unit-L1 preprocessing; kept distinct for pilot/toy regression replay.
     pub fn pubmed(path: &Path) -> Result<Self> {
+        Ok(Self::pubmed_prepared(path, false)?.0)
+    }
+    fn pubmed_prepared(path: &Path, canonical_pyg: bool) -> Result<(Self, String)> {
         let bytes = fs::read(path)?;
         let digest = sha256(&bytes);
         if digest != PUBMED_SHA256 {
@@ -180,6 +270,7 @@ impl Graph {
         let idx = integers(get("attr_indices.npy")?, "<i4", 4)?;
         let values = floats(get("attr_data.npy")?)?;
         csr(&ptr, &idx, &values, shape[0], shape[1])?;
+        let mut raw_features = Vec::new();
         let mut features = Vec::with_capacity(shape[0]);
         for row in 0..shape[0] {
             let mut x: BTreeMap<usize, f64> = BTreeMap::new();
@@ -190,12 +281,20 @@ impl Graph {
                 return Err("negative PubMed feature".into());
             }
             let sum: f64 = x.values().sum();
-            features.push(
-                x.into_iter()
-                    .filter(|(_, v)| *v != 0.0)
-                    .map(|(i, v)| (i, if sum == 0.0 { 0.0 } else { v / sum }))
-                    .collect(),
-            );
+            if !sum.is_finite() {
+                return Err("nonfinite feature row sum".into());
+            }
+            if canonical_pyg {
+                let row: Vec<_> = x.into_iter().filter(|(_, v)| *v != 0.0).collect();
+                features.push(row.iter().map(|&(i, v)| (i, v / sum.max(1.0))).collect());
+                raw_features.push(row);
+            } else {
+                features.push(
+                    x.into_iter()
+                        .map(|(i, v)| (i, if sum == 0.0 { 0.0 } else { v / sum }))
+                        .collect(),
+                );
+            }
         }
         let labels = integers(get("labels.npy")?, "<i8", 8)?;
         if labels.len() != shape[0] || labels.iter().any(|&y| y >= 3) {
@@ -220,17 +319,88 @@ impl Graph {
                 }
             }
         }
-        Ok(Self {
-            features,
-            labels,
-            neighbors: neighbors
-                .into_iter()
-                .map(|x| x.into_iter().collect())
-                .collect(),
-            dims: shape[1],
-            classes: 3,
-            input_sha256: digest,
-        })
+        Ok((
+            Self {
+                features,
+                labels,
+                neighbors: neighbors
+                    .into_iter()
+                    .map(|x| x.into_iter().collect())
+                    .collect(),
+                dims: shape[1],
+                classes: 3,
+                input_sha256: digest,
+            },
+            csr_signature(&raw_features, shape[1]),
+        ))
+    }
+    /// Native ingestion of original numeric NPZ + original plaintext public test indices.
+    /// All ordered raw features, labels and prepared edges must match the independently pinned
+    /// canonical Planetoid control BEFORE public-mask transfer is accepted. No Python payload.
+    pub fn pubmed_corrected(
+        path: &Path,
+        test_index: &Path,
+    ) -> Result<(Self, Split, DataCertificate)> {
+        let (graph, raw_features_sha256) = Self::pubmed_prepared(path, true)?;
+        let index_bytes = fs::read(test_index)?;
+        let test_index_sha256 = sha256(&index_bytes);
+        if test_index_sha256 != PUBLIC_TEST_INDEX_SHA256 {
+            return Err("public test.index digest mismatch".into());
+        }
+        let mut test: Vec<usize> = std::str::from_utf8(&index_bytes)?
+            .lines()
+            .map(|line| line.trim().parse().map_err(Into::into))
+            .collect::<Result<_>>()?;
+        test.sort_unstable();
+        let split = Split {
+            train: (0..60).collect(),
+            validation: (60..560).collect(),
+            test,
+        };
+        split.validate(&graph)?;
+        let edges: Vec<Vec<_>> = graph
+            .neighbors
+            .iter()
+            .map(|row| row.iter().map(|&id| (id, 1.0)).collect())
+            .collect();
+        let certificate = DataCertificate {
+            schema: "item120-native-pubmed-certificate-v1".into(),
+            archive_sha256: graph.input_sha256.clone(),
+            canonical_revision: PLANETOID_REVISION.into(), test_index_sha256,
+            raw_features_sha256,
+            normalized_features_sha256: csr_signature(&graph.features, graph.dims),
+            labels_sha256: label_signature(&graph.labels),
+            prepared_edges_sha256: csr_signature(&edges, graph.nodes()),
+            split_sha256: sha256(&serde_json::to_vec(&split)?),
+            nodes: graph.nodes(), features: graph.dims, classes: graph.classes,
+            feature_nonzeros: graph.features.iter().map(Vec::len).sum(), attention_edges: graph.edges(),
+            preprocessing: "canonical PyG: original float32 values exactly promoted to f64, row sum clamped at 1; symmetric unique incoming edges, one self-loop".into(),
+            node_mapping: "identity; complete ordered raw features, labels and prepared edges certified, not inferred from dimensions".into(),
+        };
+        for (actual, expected) in [
+            (&certificate.raw_features_sha256, CANONICAL_RAW_FEATURES),
+            (
+                &certificate.normalized_features_sha256,
+                CANONICAL_NORMALIZED_FEATURES,
+            ),
+            (&certificate.labels_sha256, CANONICAL_LABELS),
+            (&certificate.prepared_edges_sha256, CANONICAL_EDGES),
+            (&certificate.split_sha256, PUBLIC_SPLIT_SHA256),
+        ] {
+            if actual != expected {
+                return Err(
+                    format!("canonical ordered digest mismatch: {actual} != {expected}").into(),
+                );
+            }
+        }
+        let mut counts = vec![0usize; graph.classes];
+        for &node in &split.train {
+            counts[graph.labels[node]] += 1;
+        }
+        if counts != [20, 20, 20] || split.test.len() != 1000 {
+            return Err("canonical public-mask cardinality/class mismatch".into());
+        }
+        Ok((graph, split, certificate))
     }
     pub fn nodes(&self) -> usize {
         self.features.len()

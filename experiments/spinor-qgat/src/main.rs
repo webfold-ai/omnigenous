@@ -34,7 +34,15 @@ fn run() -> Result<()> {
             let m=Model::new(k,g.dims,g.classes,4,120)?;let start=Instant::now();let out=m.compute(&g,&split.train[..n],true)?;let seconds=start.elapsed().as_secs_f64();
             println!("{}",serde_json::json!({"kind":k,"input_sha256":g.input_sha256,"destinations":n,"edges":out.edges,"loss":out.loss,"gradient_l2":out.gradient.iter().map(|v|v*v).sum::<f64>().sqrt(),"forward_backward_seconds":seconds,"edges_per_second":out.edges as f64/seconds,"peak_process_rss_kib":train::peak_rss_kib(),"parameters":m.parameters.len(),"includes_full_graph_projection_cache":true}));
         },
-        Some("train") if args.len()==6=>{
+        Some("train") if args.len()==5=>{
+            let (graph,split,_)=Graph::pubmed_corrected(Path::new(&args[1]),Path::new(&args[2]))?;
+            spinor_qgat_experiment::fit::run(&graph,&split,Path::new(&args[3]),Some(Path::new(&args[4])))?;
+        },
+        Some("resume") if args.len()==4=>{
+            let (graph,split,_)=Graph::pubmed_corrected(Path::new(&args[1]),Path::new(&args[2]))?;
+            spinor_qgat_experiment::fit::run(&graph,&split,Path::new(&args[3]),None)?;
+        },
+        Some("pilot-train") if args.len()==6=>{
             let g=Graph::pubmed(Path::new(&args[1]))?;let k=kind(&args[2])?;let dir=Path::new(&args[3]);fs::create_dir_all(dir)?;
             let cfg=Config{epochs:args[4].parse()?,seed:args[5].parse()?,..Config::default()};let split=g.split(cfg.split_seed)?;let mut state=State::new(&g,k,cfg,split)?;
             state.save(&dir.join("last.checkpoint.json"))?;
@@ -45,7 +53,7 @@ fn run() -> Result<()> {
             json(&dir.join("edge-evidence.json"),&serde_json::to_value(selected.segment(&g,&cache,state.split.test[0],circuit.as_ref())?)?)?;
             println!("{}",serde_json::to_string(&report)?);
         },
-        Some("resume") if args.len()==4=>{
+        Some("pilot-resume") if args.len()==4=>{
             let g=Graph::pubmed(Path::new(&args[1]))?;let mut state=State::load(Path::new(&args[2]),&g)?;let dir=Path::new(&args[3]);fs::create_dir_all(dir)?;
             while state.epoch<state.config.epochs{state.step(&g)?;state.save(&dir.join("last.checkpoint.json"))?;}
             let report=train::report(&g,&state)?;json(&dir.join("receipt.json"),&report)?;println!("{}",report);
@@ -59,7 +67,7 @@ fn run() -> Result<()> {
                 json(&dir.join(format!("{name}-receipt.json")),&report)?;state.save(&dir.join(format!("{name}.checkpoint.json")))?;println!("{}",report);
             }
         },
-        _=>return Err("usage: spinor-qgat-experiment fetch FILE | inspect FILE | bench FILE qgat|gatv2 N | train FILE qgat|gatv2 OUT EPOCHS SEED | resume FILE CHECKPOINT OUT | toy OUT".into()),
+        _=>return Err("usage: spinor-qgat-experiment train FILE TEST_INDEX OUT CONFIG.json | resume FILE TEST_INDEX OUT | pilot-train FILE qgat|gatv2 OUT EPOCHS SEED | pilot-resume FILE CHECKPOINT OUT | fetch FILE | inspect FILE | bench FILE qgat|gatv2 N | toy OUT".into()),
     }
     Ok(())
 }

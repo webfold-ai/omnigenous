@@ -18,9 +18,9 @@ stable factored normalization and fallible VJPs. Named-wire projection order is 
 author code. Both whole models match independent PennyLane/PyG logits, all parameter/input
 gradients and one optimizer update; see the [correction receipts and limitations](../../docs/research/spinor-qgat-120/correction/README.md).
 
-**No corrected PubMed fit has run at this milestone.** Its runner, proven data/mask mapping,
-prospective five-seed protocol and resource reservation are still pending. `train`/`resume`
-below still select the **historical one-layer** CLI; do not call them a corrected experiment.
+**The corrected PubMed study is paused.** The experiment's `train` and `resume` commands
+run the two-layer network using a caller-supplied training configuration and verified public
+indices. See the [command and configuration](../../docs/research/spinor-qgat-120/correction/README.md#training-command).
 The old checkpoint replay requires its immutable executing source, not the newly pinned binary.
 
 ## Historical candidate and baseline
@@ -91,9 +91,9 @@ cargo test --locked -j1 -p spinor-qgat-experiment --test native pinned_pubmed_na
 "$BIN" inspect pubmed.npz
 "$BIN" bench pubmed.npz qgat 8
 "$BIN" bench pubmed.npz gatv2 8
-"$BIN" train pubmed.npz qgat qgat-result 100 120
-"$BIN" train pubmed.npz gatv2 gatv2-result 100 120
-"$BIN" resume pubmed.npz qgat-result/last.checkpoint.json resumed-result
+"$BIN" pilot-train pubmed.npz qgat qgat-result 100 120
+"$BIN" pilot-train pubmed.npz gatv2 gatv2-result 100 120
+"$BIN" pilot-resume pubmed.npz qgat-result/last.checkpoint.json resumed-result
 ```
 
 Set `CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1 CARGO_INCREMENTAL=0`.
