@@ -109,3 +109,14 @@ licence = "Apache-2.0"
 role = "precondition"
 measures = ["provenance"]
 note = "l8k: NIC/GPU topology discovery, Network Operator resources, data-plane connectivity validation (SR-IOV, RDMA, InfiniBand, Spectrum-X)"
+
+# item 194: uzu, read and forked on the build box 10.0.63.10.
+[[incumbent]]
+name = "uzu"
+repo = "https://github.com/trymirai/uzu"
+commit = "c8b1acda666bf4fed15c3b0efe3e55d0fd3af074"
+licence = "MIT"
+licence_file = "webtrainer/serving/peregrine/crates/LICENSE.uzu"
+taken = ["crates/uzu-engine-macros (forked as pgn-uzu-macros)", "encodable_block + Any* config algebra (structure, read on the box)"]
+refused = ["GPU backends (metal, slang, webgpu/naga)", "clang-ast Metal codegen", ".slang kernels", "crates/legacy", "apps", "dependency chain", "uzu-engine MoE/weaver code (ours is authoritative)"]
+evidence = "webtrainer/serving/peregrine/crates/UPSTREAM.md"

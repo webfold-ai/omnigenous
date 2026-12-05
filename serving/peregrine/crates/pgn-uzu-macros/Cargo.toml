@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+# SPDX-License-Identifier: MIT
+#
+# Hard fork of uzu-engine-macros (trymirai/uzu, crates/uzu-engine-macros). See ../UPSTREAM.md for
+# the commit and the changes. Standalone crate with its own workspace, so it builds and tests
+# without peregrine-ng's private git dependencies.
+[workspace]
+
+[package]
+name = "pgn-uzu-macros"
+description = "The kernel variant DSL: one kernel body expanding per specialisation (fork of uzu-engine-macros)"
+version = "0.1.0"
+edition = "2024"
+authors = ["Mirai Tech Inc."]
+license = "MIT"
+repository = "https://github.com/trymirai/uzu.git"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+quote = "1.0.47"
+syn = { version = "3.0.10", features = ["full", "fold", "visit-mut", "extra-traits"] }

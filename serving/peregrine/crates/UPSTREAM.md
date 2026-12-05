@@ -124,3 +124,53 @@ Tests: 11 in `tests/engine.rs` (exact timing under the fixed model, formula chec
 LRU and suffix-first eviction, preemption, chunking, FIFO blocking, concurrency limit, rejections) and 10 in `tests/cluster.rs`
 (determinism and input-order independence, invariants under random workloads for every policy, no block leaks, rejection exactness,
 policy behaviour, KV-aware versus round robin hit rate and TTFT on a shared-prefix workload, empty stream).
+
+
+## uzu
+
+The crates in this directory are hard forks of code from trymirai/uzu, used under the MIT License
+(`LICENSE.uzu`, the upstream LICENSE file unchanged).
+
+| Here | Upstream path | Upstream commit |
+|---|---|---|
+| `pgn-uzu-macros` | `crates/uzu-engine-macros` (crate `uzu-engine-macros`): `src/dsl.rs`, `src/lib.rs`, `src/uzu_config.rs`, `src/uzu_test.rs` | `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074` |
+
+Upstream: https://github.com/trymirai/uzu , MIT License, Copyright (c) 2025 Mirai Tech Inc.
+The upstream licence file is kept unchanged beside the crates as `LICENSE.uzu`. Every copied source
+file carries an SPDX header (upstream's own files carry none).
+
+### `pgn-uzu-macros` — Changes from upstream
+
+1. **The per-variant expansion is now conditional** (`src/dsl.rs`). Upstream ALWAYS includes the
+   per-variant file its own build script wrote into `OUT_DIR`. That build script
+   (`uzu-engine/build`) also drives the Metal, Slang, Slang-Vulkan and WebGPU shader backends, which
+   we do not take, so a fork that hard-requires it is a macro that cannot expand for us. The fork
+   includes the variant file when the consumer's build script has written it (upstream's behaviour
+   exactly) and otherwise leaves the kernel body standing — the single-variant case our SPIR-V
+   builders consume first. No other semantic change.
+2. **SPDX headers added to every copied file**: `Copyright (c) 2025 Mirai Tech Inc.`,
+   `SPDX-License-Identifier: MIT`, plus the upstream path and commit.
+3. **Crate renamed** `uzu-engine-macros` → `pgn-uzu-macros`, description "(fork of
+   uzu-engine-macros)". Its `Cargo.toml` was rewritten to stand alone, in the same shape as the
+   Dynamo forks: workspace-inherited fields replaced by their values, workspace dependencies
+   replaced by the versions upstream's root manifest pins (`quote` 1.0.47, `syn` 3.0.10 with
+   `full`, `fold`, `visit-mut`, `extra-traits`), and an empty `[workspace]` table so the crate
+   builds and tests on its own without peregrine's private git dependencies.
+4. **Added, not from upstream**: `pgn-uzu-macros/tests/variant_expansion.rs` — the fork's own test,
+   which pins the conditional expansion (a kernel body with no variant file still compiles and
+   runs).
+
+### Not taken from uzu, and why
+
+| Upstream | Why not |
+|---|---|
+| `crates/uzu-engine`'s GPU backends (`metal/`, `slang/`, `vulkan/` via Slang, `webgpu/`), the clang-ast Metal codegen, the `.slang` kernels | our substrate is Vulkan/SPIR-V over apeiron's own hand-built SPIR-V builders; Slang is a queued correspondence milestone, not the release path |
+| `crates/uzu-engine/build`'s shader compilers and its traitgen | same reason: they exist to emit the shader sources we refuse |
+| `crates/legacy` (the bindings/ABI layer: napi/pyo3/wasm/uniffi), the apps, the dependency chain (shoji et al.) | no engine value for us; we fork the crates we need, not their tree |
+| `crates/uzu-engine`'s `encodable_block` / MoE / weaver CODE | **our own MoE work stays authoritative**: `apeiron::src/gpu/nn/moe.rs` (`gemv_dp4a_moe`, `moe_topk_module`, `silu_mul_q_slot_module`), `apeiron::src/engine/ops/moe.rs`, and webtrainer's served MoE dialect (`src/serve/model/moe.rs`). uzu's structure was READ on the build box and is recorded in `docs/OVERLAP-INDEX.md`; taking its code would add a second, Slang-bound implementation and retire nothing |
+
+### Where the fork goes next
+
+The generator that writes the per-variant files is OURS (upstream's lives in the build script we
+refuse). It will emit apeiron's SPIR-V builder calls for the GPU variant and the CPU reference for
+the other, which is the fusion problem `apeiron::src/gpu/decode/model.rs` states.
