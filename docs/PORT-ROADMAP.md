@@ -117,3 +117,18 @@ core. Per VERF-9 they license nothing about apeiron's fold until they are re-mea
 4. The AlgoPerf arm is then a **Rust binary** driven by the harness as a subprocess (the harness's API
    is Python; the boundary is a process and an `npz` exchange, never a Python fold).
 5. Every number in the old row is relabelled as the Python port until step 4 re-measures it.
+
+
+## uzu (item 194)
+
+- [x] `crates/uzu-engine-macros` forked as `serving/peregrine/crates/pgn-uzu-macros` (standalone
+      manifest, empty `[workspace]`, `LICENSE.uzu` unchanged beside it, SPDX headers on every
+      copied file, upstream commit `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074`).
+- [x] The per-variant expansion made conditional so the DSL does not depend on uzu's Slang/Metal
+      build script; upstream's behaviour is kept whenever a generator is present.
+- [ ] The consumer-side generator that writes the per-variant files — OURS, emitting apeiron's
+      SPIR-V builder calls for the GPU variant and the CPU reference for the other. This is the
+      fusion seam `apeiron::src/gpu/decode/model.rs` needs.
+- [ ] uzu's MoE/weaver STRUCTURE re-expressed on our own primitives only if it is strictly better
+      than `apeiron::src/gpu/nn/moe.rs` + `serving/peregrine/src/serve/model/moe.rs`; the three
+      readings are in `docs/OVERLAP-INDEX.md`.

@@ -180,3 +180,10 @@ are the official ones; the arm is ours; and where the run cannot be valid, the r
 of producing a number. What it would take to turn each into a number is listed in the MLPerf report
 (`webtrainer` PR #18) - chiefly 4xA100-class hardware, MLCommons R2 access for the BERT corpus, and a
 Muon submission upstream for the column we cannot get today.
+
+
+## uzu (trymirai/uzu) — item 194
+
+| incumbent | version | licence | what we took | what we refused | evidence |
+|---|---|---|---|---|---|
+| trymirai/uzu | `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074` | MIT, Copyright (c) 2025 Mirai Tech Inc. | `crates/uzu-engine-macros` → `pgn-uzu-macros` (the kernel variant DSL), the `encodable_block`/config-algebra STRUCTURE (read on the build box) | the GPU backends and shader toolchain (Metal/Slang/WebGPU/naga, clang-ast), `crates/legacy`, the apps, the dependency chain, uzu-engine's MoE/weaver code (ours is authoritative) | `serving/peregrine/crates/UPSTREAM.md`, `LICENSE.uzu`, `docs/OVERLAP-INDEX.md` |

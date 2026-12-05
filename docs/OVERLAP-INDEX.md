@@ -295,3 +295,41 @@ does not prove the file is a copy. Of the rows I accused across these passes, **
 call sites, adapters, or different jobs (`decider.rs`, `native_tokenizer.rs`, `sha256.rs`, the serving
 `carrier` files, `q1.rs`, `cast::heads::ridge`), and three were genuine (`simt/*`, `format/bpe.rs`,
 `tokenizer.rs`). Reading first is not optional, and "the same name" is not evidence.
+
+
+## uzu (trymirai/uzu, MIT, Copyright (c) 2025 Mirai Tech Inc.)
+
+Upstream commit taken: `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074` (read and forked on the build
+box 10.0.63.10).
+
+**Taken as code** — `crates/uzu-engine-macros` → `webtrainer/serving/peregrine/crates/pgn-uzu-macros`
+(the kernel variant DSL: `#[kernel]`, `#[gpu_type]`, `#[uzu_config]`/`#[uzu_config_abstract]`,
+`#[uzu_test]`/`#[uzu_bench]`), with upstream's per-variant expansion made conditional so it does
+not depend on uzu's Slang/Metal build script.
+
+**Taken as structure, read on the box (not as code)** — the `encodable_block` abstraction
+(`transformer`, `mixer/attention`, `mlp/moe`, `residual`, stream ops, `linear`, `weaver`) and the
+generated `Any*` config algebra. Three readings, with receipts:
+
+1. **Weaver selection semantics** (`encodable_block/weaver.rs`, `weaver_layer.rs`): `top_children`,
+   `top_children_with_prune_noise` and `frontier_select` are a STRUCTURED selection over a
+   frontier buffer (`frontier: B::GlobalGpuBuffer`), not a plain top-k. It therefore does NOT map
+   onto the Qwen3.5/3.6 softmax top-k contract our served path implements; it is a candidate only
+   for structured-expert models.
+2. **Expert-weight placement** (`GlobalBufferCpuGpu` in `safetensors.rs`, `encodable_block/mlp/moe.rs`,
+   `engine/language_model/stream/stream.rs`): a CPU/GPU buffer duality — the same SSD+RAM+VRAM
+   residency question our expert cache has to answer (llama.cpp's `-ncmoe` is a STATIC split, so
+   the cache is ours to build), not a ready-made tiering.
+3. **Matmul scheduling** (`backends/common/kernel/matmul/{routing.rs,plan}`): the scheduling our
+   GEMM planning is compared against.
+
+**Refused** — uzu-engine's GPU backends and shader toolchain (Metal, Slang, Slang-Vulkan,
+WebGPU/naga, clang-ast), `crates/legacy`, the apps, the dependency chain, and uzu-engine's
+MoE/weaver CODE (ours is authoritative: `apeiron::src/gpu/nn/moe.rs`,
+`apeiron::src/engine/ops/moe.rs`, `serving/peregrine/src/serve/model/moe.rs`). The router-bias
+rule stays ours: the bias steers SELECTION and must never enter the mixture weight.
+
+**Licence evidence** — `serving/peregrine/crates/LICENSE.uzu` is upstream's MIT licence file
+unchanged; every copied file carries an SPDX header with
+`Copyright (c) 2025 Mirai Tech Inc.` and `SPDX-License-Identifier: MIT`; the provenance row is in
+`serving/peregrine/crates/UPSTREAM.md`.
