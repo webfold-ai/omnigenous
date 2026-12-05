@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+// SPDX-License-Identifier: MIT
+use pgn_uzu_macros::uzu_config_abstract;
+
+use crate::backends::common::gpu_types::activation_type::ActivationType;
+
+pub mod gelu;
+pub mod identity;
+pub mod sigmoid;
+pub mod silu;
+
+#[uzu_config_abstract(silu::SiLU, gelu::GELU, identity::Identity, sigmoid::Sigmoid)]
+pub struct Activation;
+
+impl AnyActivation {
+    pub fn act_type(&self) -> ActivationType {
+        match self {
+            AnyActivation::SiLU(silu::SiLU {
+                soft_cap: Some(_),
+                ..
+            }) => todo!("soft-capped SiLU activation"),
+            AnyActivation::SiLU(_) => ActivationType::SILU,
+            AnyActivation::GELU(gelu::GELU {
+                approximate: true,
+                ..
+            }) => ActivationType::GELUApprox,
+            AnyActivation::GELU(gelu::GELU {
+                approximate: false,
+                ..
+            }) => ActivationType::GELUExact,
+            AnyActivation::Identity(_) => ActivationType::IDENTITY,
+            AnyActivation::Sigmoid(_) => ActivationType::SIGMOID,
+        }
+    }
+
+    pub fn alpha(&self) -> f32 {
+        match self {
+            AnyActivation::SiLU(config) => config.alpha,
+            AnyActivation::GELU(_) | AnyActivation::Identity(_) | AnyActivation::Sigmoid(_) => 1.0,
+        }
+    }
+
+    /// Non-default activation slope encoded by kernels that specialize it.
+    pub fn custom_alpha(&self) -> Option<f32> {
+        match self {
+            AnyActivation::SiLU(config) if config.alpha != 1.0 => Some(config.alpha),
+            _ => None,
+        }
+    }
+}

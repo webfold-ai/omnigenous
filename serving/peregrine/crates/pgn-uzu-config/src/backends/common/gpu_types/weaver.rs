@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+// SPDX-License-Identifier: MIT
+pub const CANDIDATES_MAX: u32 = 512;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeaverSelectionMode {
+    Children,
+    Frontier,
+    Fused,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum FrontierIdx {
+    TokenId,
+    ParentSlot,
+    Depth,
+    PathLogprobBits,
+    EdgeLogprobBits,
+    PathScoreKey,
+    Active,
+}
+
+impl FrontierIdx {
+    pub const COUNT: usize = Self::Active as usize + 1;
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum TreeIdx {
+    TokenId,
+    ParentSlot,
+    Depth,
+    PathLogprobBits,
+    EdgeLogprobBits,
+    Valid,
+}
+
+impl TreeIdx {
+    pub const COUNT: usize = Self::Valid as usize + 1;
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum MetadataIdx {
+    Depth,
+    AncestorCount,
+    TreeSlot,
+}
+
+impl MetadataIdx {
+    pub const COUNT: usize = Self::TreeSlot as usize + 1;
+}
+
+pub const FRONTIER_NO_WINNER: u32 = !0;
+pub const FRONTIER_MAX_SLOTS: u32 = 2048;
+pub const FRONTIER_MAX_WIDTH: u32 = 32;
+pub const PADDING_DEPTH: u32 = 0;

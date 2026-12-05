@@ -1,0 +1,26 @@
+[package]
+name = "pgn-uzu-config"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "Model-configuration algebra: activation, weight-matrix and routing specs with their Any* enums (fork of uzu-engine's config module)"
+publish = false
+
+[dependencies]
+pgn-uzu-macros = { path = "../pgn-uzu-macros", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+monostate = "0.1"
+num-traits = "0.2"
+half = { version = "2", features = ["num-traits", "bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+libm = "0.2"
+bitflags = { version = "2", features = ["serde"] }
+derive_more = { version = "2", features = ["debug", "deref", "from", "display"] }
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "warn"

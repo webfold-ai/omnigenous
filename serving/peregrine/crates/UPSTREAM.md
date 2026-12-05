@@ -139,6 +139,34 @@ Upstream: https://github.com/trymirai/uzu , MIT License, Copyright (c) 2025 Mira
 The upstream licence file is kept unchanged beside the crates as `LICENSE.uzu`. Every copied source
 file carries an SPDX header (upstream's own files carry none).
 
+### `pgn-uzu-config` — the model-configuration algebra
+
+| Here | Upstream path | Upstream commit |
+|---|---|---|
+| `pgn-uzu-config` | `crates/uzu-engine/src/config/**`, `src/data_type.rs`, `src/utils/strict_serde.rs`, `src/backends/mod.rs`, `src/backends/common/**` | `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074` |
+
+Changes from upstream:
+
+1. **The module tree keeps its original paths.** `crate::config`, `crate::data_type`, `crate::utils::strict_serde`
+   and `crate::backends::*` are re-declared in `src/lib.rs` exactly as upstream had them, so the copied sources
+   needed no path rewrites.
+2. **Not taken, and why.** `config/token_codec/**` imports uzu's unpublished `shoji` workspace crate.
+   `config/model/**` reaches into `crate::engine` and `crate::encodable_block`, which are the next fork, not this
+   one. `backends/{metal,vulkan,webgpu,cpu}` and their kernels, the Slang/Metal/WGSL shader sources and the shader
+   build generators are not taken: our substrate is apeiron's Vulkan/SPIR-V path. `backends/common/gpu_types/moe.rs`
+   is not taken because its device-side MoE types need the full `Backend` trait surface (`GlobalGpuBuffer`) that
+   lives with those backend implementations - it comes with the encodable-block fork.
+3. **The macro crate is renamed.** Upstream's `#[uzu_config]`/`#[uzu_config_abstract]` expansions emit paths
+   naming `uzu_engine_macros`; our fork of that crate is `pgn-uzu-macros`, so `src/lib.rs` carries
+   `extern crate pgn_uzu_macros as uzu_engine_macros;` and every macro use site stays byte-identical to upstream.
+   No upstream file's logic was edited for this.
+4. **Crate renamed** `uzu-engine` → `pgn-uzu-config`, description "(fork of uzu-engine's config module)",
+   `publish = false`, and its `Cargo.toml` written to stand alone with exactly the dependencies the copied modules
+   use.
+5. **SPDX headers added** to every copied file; upstream's carry none.
+6. **Measured**: `cargo check` on the build box (10.0.63.10, rustc 1.96.1) is green for the crate, one dead-code
+   warning (`config/clipping.rs::into_pair` unused). Nothing in it is wired into our serving path yet.
+
 ### `pgn-uzu-macros` — Changes from upstream
 
 1. **The per-variant expansion is now conditional** (`src/dsl.rs`). Upstream ALWAYS includes the

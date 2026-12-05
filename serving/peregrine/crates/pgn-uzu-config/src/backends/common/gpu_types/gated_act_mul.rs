@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+// SPDX-License-Identifier: MIT
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GatedActMulOp {
+    FullPrecision,
+    Quantize,
+    QuantizeWithGroupSums,
+    PackHalf,
+}
