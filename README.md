@@ -2,7 +2,7 @@
 
 ![webtrainer: distributed transformer training in Rust (research preview)](assets/social-card.png)
 
-A Rust codebase for training transformer models across many machines, forked from Psyche Foundation's nousnet, with added cost and energy accounting, exact-integer training primitives and a Rust inference node.
+A Rust codebase for training transformer models across many machines with added cost and energy accounting, exact-integer training primitives and a Rust inference node.
 
 ## Status
 
@@ -42,12 +42,13 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 ## Attribution
 
-This is a hard fork of [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet) (Apache-2.0). It is not a GitHub fork, so GitHub does not show the link. The upstream licence is kept in `LICENSE`. Adapted cost-stack crates carry their own `NOTICE` files. The integer primitives, the accounting and the Rust inference node are Webfold work.
+
 
 The serving crates under `serving/peregrine/crates/` are hard forks of two upstream serving engines. Each keeps its upstream licence file unchanged beside it, every copied source file keeps its upstream SPDX header, and each `Cargo.toml` was rewritten to stand alone. The provenance table - our crate, the upstream path, the upstream commit and the numbered list of changes from upstream - is [`serving/peregrine/crates/UPSTREAM.md`](serving/peregrine/crates/UPSTREAM.md).
 
 - **NVIDIA Dynamo** - <https://github.com/ai-dynamo/dynamo>, Apache-2.0, Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES, upstream commit `c3b7504607b1e138807bbdf71cb47e52c868471e`, licence kept as `LICENSE.dynamo`. `pgn-tokens` (fork of `dynamo-tokens`), `pgn-kv-hashing` (fork of `dynamo-kv-hashing`), `pgn-kv-score` (fork of `dynamo-kv-router`'s scheduling selector, overlap scores and protocols), `pgn-mocker` (fork of `dynamo-mocker`'s core, whose engine is the separately published `aisimulate-core`).
 - **uzu** - <https://github.com/trymirai/uzu>, MIT, Copyright (c) 2025 Mirai Tech Inc., upstream commit `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074`, licence kept as `LICENSE.uzu`. `pgn-uzu-macros` (fork of `uzu-engine-macros`: the kernel variant DSL and the config and test macros).
+- **nousenet** [PsycheFoundation/nousnet](https://github.com/PsycheFoundation/nousnet) (Apache-2.0). It is not a GitHub fork, so GitHub does not show the link. The upstream licence is kept in `LICENSE`. Adapted cost-stack crates carry their own `NOTICE` files. The integer primitives, the accounting and the Rust inference node are Webfold work.
 
 Their integration into our inference and serving path is Webfold work and is described in [docs/EVAL-INCUMBENTS.md](docs/EVAL-INCUMBENTS.md) and [docs/OVERLAP-INDEX.md](docs/OVERLAP-INDEX.md). There is no ATTRIBUTION.md.
 
