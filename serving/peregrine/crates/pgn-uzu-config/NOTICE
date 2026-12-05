@@ -1,0 +1,14 @@
+pgn-uzu-config
+Copyright (c) the webtrainer authors.
+
+This crate is a hard fork, modified, of the model-configuration module of trymirai/uzu's `uzu-engine`
+crate: MIT License, Copyright (c) 2025 Mirai Tech Inc. The upstream licence text is kept unchanged
+beside this crate as ../LICENSE.uzu. Every copied source file carries the upstream SPDX header.
+
+Upstream: https://github.com/trymirai/uzu
+Upstream commit: c8b1acda666bf4fed15c3b0efe3e55d0fd3af074
+Upstream paths taken: crates/uzu-engine/src/config/** (except config/token_codec/** and config/model/**),
+crates/uzu-engine/src/data_type.rs, crates/uzu-engine/src/utils/strict_serde.rs,
+crates/uzu-engine/src/backends/mod.rs, and crates/uzu-engine/src/backends/common/** (except
+gpu_types/moe.rs).
+Provenance table and the numbered list of changes: UPSTREAM.md beside this crate.
