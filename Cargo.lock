@@ -417,7 +417,7 @@ dependencies = [
 [[package]]
 name = "apeiron"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc"
+source = "git+https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac#676eb23cc8886a108be6ff9570a2b67a4a58d8ac"
 dependencies = [
  "libc",
 ]
@@ -425,7 +425,7 @@ dependencies = [
 [[package]]
 name = "apeiron"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/apeiron?rev=95a273271b5db50b23c373a388db2573d182f7a5#95a273271b5db50b23c373a388db2573d182f7a5"
+source = "git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc"
 dependencies = [
  "libc",
 ]
@@ -466,7 +466,7 @@ dependencies = [
 name = "apeiron-arm"
 version = "0.1.0"
 dependencies = [
- "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=95a273271b5db50b23c373a388db2573d182f7a5)",
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac)",
 ]
 
 [[package]]
@@ -7338,7 +7338,7 @@ dependencies = [
 name = "peregrine"
 version = "0.1.0"
 dependencies = [
- "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=95a273271b5db50b23c373a388db2573d182f7a5)",
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac)",
  "libc",
  "modalities",
  "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=729d4368088d9dab57c6bed709e2d7b81e1d266d)",
@@ -14359,7 +14359,7 @@ dependencies = [
 name = "webtrainer-core"
 version = "0.1.0"
 dependencies = [
- "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=95a273271b5db50b23c373a388db2573d182f7a5)",
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac)",
 ]
 
 [[package]]
