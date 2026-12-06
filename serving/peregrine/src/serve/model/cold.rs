@@ -168,7 +168,7 @@ pub fn cpu_hidden_cold(
             x[i] += o[i];
         }
         let h2 = cpu_rms(&x, &lw.ln2, c.eps);
-        let d = cpu_ffn(c, lw, &h2);
+        let d = cpu_ffn(c, lw, l, &h2);
         for i in 0..c.hidden {
             x[i] += d[i];
         }
@@ -795,7 +795,7 @@ pub fn cpu_hidden_cold_live(m: &Model, cd: &mut ColdDecode, pos: usize, tok: usi
             x[i] += o[i];
         }
         let h2 = cpu_rms(&x, &lw.ln2, c.eps);
-        let d = cpu_ffn(c, lw, &h2);
+        let d = cpu_ffn(c, lw, l, &h2);
         for i in 0..c.hidden {
             x[i] += d[i];
         }
@@ -985,7 +985,7 @@ pub fn cpu_hidden_cold_tree(
             x[i] += o[i];
         }
         let h2 = cpu_rms(&x, &lw.ln2, c.eps);
-        let d = cpu_ffn(c, lw, &h2);
+        let d = cpu_ffn(c, lw, l, &h2);
         for i in 0..c.hidden {
             x[i] += d[i];
         }

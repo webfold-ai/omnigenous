@@ -17,6 +17,8 @@ use modelfold::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
 use modelfold::simt_nn::*;
 use std::sync::OnceLock;
 
+use crate::serve::{chart_bytes, chart_bytes_tl};
+
 static LOCAL_CELL: OnceLock<u32> = OnceLock::new();
 pub fn local_wg() -> u32 {
     *LOCAL_CELL.get_or_init(|| envu("DEC_LOCAL", 128))
@@ -70,38 +72,6 @@ pub struct Gemv {
     /// is really "is it slow at THIS m", and one aggregated row cannot answer it.
     pub m: u32,
     pub k: u32,
-}
-
-/// Chart bytes for one `m×k` projection: `k/pack` code words + `k/32` scale words, per row.
-/// `prefill_tile` computes the identical quantity at `gpu.rs:2072`; it lives here so the profiler
-/// and the tiler cannot drift apart.
-pub fn chart_bytes(m: u32, k: u32, carrier: Carrier) -> u64 {
-    chart_bytes_tl(m, k, carrier, false)
-}
-
-/// [`chart_bytes`] with the scale face declared. The two-level face (`tl_face`) stores a `(d8, l8)`
-/// BYTE pair per (block, row) packed two rows to a word, plus one f16 super-pair per row — half the
-/// per-32 scale stream, and the whole point of the face.
-///
-/// This is the roofline's DENOMINATOR, so getting it wrong does not just misreport a number: it
-/// reports a kernel as closer to the card's limit than it is. The first version of the two-level
-/// face left this at the single-level formula, and `DEC_PROF` on the 27B duly claimed 11 735 MB of
-/// weight traffic against 11.60 GB actually resident.
-pub fn chart_bytes_tl(m: u32, k: u32, carrier: Carrier, two_level: bool) -> u64 {
-    if carrier.is_chart() {
-        // `code_words_per_row` and not `k / pack`: Carrier::Q3 is TWO planes, and `pack()` only
-        // describes the first. Using `pack()` here would undercount the 3-bit chart by a third and
-        // report its gemvs as a third closer to the roofline than they are.
-        let codes = carrier.code_words_per_row(k) as u64 * m as u64 * 4;
-        let scales = if two_level {
-            (k / 32) as u64 * m.div_ceil(2) as u64 * 4 + m as u64 * 4
-        } else {
-            (k / 32) as u64 * m as u64 * 4
-        };
-        codes + scales
-    } else {
-        m as u64 * k as u64 * 4 / carrier.pack() as u64
-    }
 }
 
 /// Bytes ONE row-sweep of the SUPERBLOCK chart moves: 2 bits per weight of codes plus one f16 per

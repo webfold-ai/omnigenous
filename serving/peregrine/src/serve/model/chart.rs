@@ -2,6 +2,7 @@
 //! single-ROW chart read.
 
 use super::*;
+use modelfold::simt::Carrier;
 
 pub fn f32_to_bf16(x: f32) -> u16 {
     let b = x.to_bits();
@@ -70,4 +71,42 @@ pub fn chart_get_row(p: &Proj, row: usize) -> Vec<f64> {
             (unpack_d(b) * q + unpack_lo(b)) as f64
         })
         .collect()
+}
+
+// ── chart byte accounting ───────────────────────────────────────────────────────────────────────
+// Moved verbatim from `serve/gpu.rs`, whose whole module sits behind the `gpu` feature: the MoE
+// planner's format choice (`serve/model/moe.rs`) prices candidate carriers with `chart_bytes` on
+// the HOST, off the hot path, and the host must not need the gpu feature to run it. Same numbers,
+// one definition, two readers — `prefill_tile` and the profiler keep computing the same quantity.
+
+/// Chart bytes for one `m×k` projection: `k/pack` code words + `k/32` scale words, per row.
+/// `prefill_tile` computes the identical quantity at `gpu.rs:2072`; it lives here so the profiler
+/// and the tiler cannot drift apart.
+pub fn chart_bytes(m: u32, k: u32, carrier: Carrier) -> u64 {
+    chart_bytes_tl(m, k, carrier, false)
+}
+
+/// [`chart_bytes`] with the scale face declared. The two-level face (`tl_face`) stores a `(d8, l8)`
+/// BYTE pair per (block, row) packed two rows to a word, plus one f16 super-pair per row — half the
+/// per-32 scale stream, and the whole point of the face.
+///
+/// This is the roofline's DENOMINATOR, so getting it wrong does not just misreport a number: it
+/// reports a kernel as closer to the card's limit than it is. The first version of the two-level
+/// face left this at the single-level formula, and `DEC_PROF` on the 27B duly claimed 11 735 MB of
+/// weight traffic against 11.60 GB actually resident.
+pub fn chart_bytes_tl(m: u32, k: u32, carrier: Carrier, two_level: bool) -> u64 {
+    if carrier.is_chart() {
+        // `code_words_per_row` and not `k / pack`: Carrier::Q3 is TWO planes, and `pack()` only
+        // describes the first. Using `pack()` here would undercount the 3-bit chart by a third and
+        // report its gemvs as a third closer to the roofline than they are.
+        let codes = carrier.code_words_per_row(k) as u64 * m as u64 * 4;
+        let scales = if two_level {
+            (k / 32) as u64 * m.div_ceil(2) as u64 * 4 + m as u64 * 4
+        } else {
+            (k / 32) as u64 * m as u64 * 4
+        };
+        codes + scales
+    } else {
+        m as u64 * k as u64 * 4 / carrier.pack() as u64
+    }
 }

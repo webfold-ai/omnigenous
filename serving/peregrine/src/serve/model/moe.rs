@@ -21,6 +21,8 @@
 //! still loads correctly.
 
 use super::*;
+use apeiron::engine::{choose_format, tally_routes, PlannerError};
+use modelfold::simt::Carrier;
 
 /// How the router turns logits into weights. Softmax normalises across ALL experts before the
 /// top-k; sigmoid scores each expert independently, which is why the sigmoid family always
@@ -246,6 +248,212 @@ fn route_stability(cfg: &Config, lw: &LayerW, h2: &[f64], sel: &[(usize, f64)]) 
     );
 }
 
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// THE APEIRON MoE PLANNER, steps 1 and 2 of the integration map (`SERVEFOLD_MOE_PLANNER=1`).
+//
+// The planner primitives live in the pinned apeiron: `tally_routes` counts a window of routed
+// selections into per-expert traffic (law T), `choose_format` names the carrier of least chart
+// bytes whose reconstruction error is within a bound (law C). Both read exactly what the serving
+// path already computes — `route_topk`'s selections and a projection's `m×k` — so the integration
+// is instrumentation on this file, not a second engine: per layer, `cpu_ffn` feeds the tally; per
+// expert, the load loop prices the format. One flag arms both; with the variable unset the only
+// cost is the flag read, exactly as for `route_stability` above. Neither instrument changes a
+// packing or placement decision yet — the traffic vector is what `apeiron::engine::plan_tiers`
+// will price tiers with, and the format print is the readout the calibration lane replaces.
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+/// **`SERVEFOLD_MOE_PLANNER=1` — feed the apeiron MoE planner from the serving path.** With the
+/// variable unset nothing below runs.
+static PLANNER_ON: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var_os("SERVEFOLD_MOE_PLANNER").is_some());
+
+fn planner_on() -> bool {
+    *PLANNER_ON
+}
+
+/// Selections one layer accumulates before its window is folded through
+/// `apeiron::engine::tally_routes`: 4096 selections = 2048 tokens at the usual top-2.
+const ROUTE_WINDOW: usize = 4096;
+
+/// **The route tally: per-(layer, expert) hit counts, folded through `apeiron::engine::tally_routes`.**
+///
+/// [`cpu_ffn`] feeds every `route_topk` selection into one shared tally behind
+/// `SERVEFOLD_MOE_PLANNER`. A layer's selections buffer up to [`ROUTE_WINDOW`]; when the buffer
+/// fills, the window is folded through `tally_routes` (law T) and its counts are added into the
+/// per-expert traffic. That traffic vector is exactly the `traffic` argument
+/// `apeiron::engine::plan_tiers` prices storage tiers with, which is why a selection outside
+/// `0..n_experts` surfaces the planner's own refusal instead of being dropped or clamped: the
+/// count a tier plan would be computed from must not silently diverge from what was routed.
+pub struct RouteTally {
+    /// the expert count every selection is checked against
+    n_experts: usize,
+    /// the window a layer buffers before its counts are folded in
+    window: usize,
+    /// per layer: the selections not yet folded
+    sel: Vec<Vec<u32>>,
+    /// per layer: per-expert hit counts over every completed window
+    traffic: Vec<Vec<u64>>,
+    /// per layer: completed windows
+    windows: Vec<usize>,
+}
+
+impl RouteTally {
+    /// A tally for `n_layers` MoE layers over `n_experts` experts, folding every `window`
+    /// selections.
+    pub fn new(n_layers: usize, n_experts: usize, window: usize) -> RouteTally {
+        RouteTally {
+            n_experts,
+            window,
+            sel: vec![Vec::new(); n_layers],
+            traffic: vec![vec![0u64; n_experts]; n_layers],
+            windows: vec![0; n_layers],
+        }
+    }
+
+    /// Feeds one token's [`route_topk`] selection at `layer` — the `(expert, weight)` pairs as the
+    /// router emitted them; the mixture weight is not traffic and is dropped. When the layer's
+    /// buffer reaches `window` selections it is folded through `tally_routes`, the counts are
+    /// added into [`RouteTally::traffic_of`], and the buffer clears for the next window.
+    ///
+    /// # Errors
+    ///
+    /// The planner's refusals pass through unchanged: [`PlannerError::IndexOutOfRange`] for a
+    /// selected index at or past the expert count (checked by `tally_routes` itself, so the tally
+    /// never decides what counts as an expert), and [`PlannerError::Overflow`] when a selection
+    /// leaves `u32` or a count leaves `u64`.
+    pub fn feed(&mut self, layer: usize, sel: &[(usize, f64)]) -> Result<(), PlannerError> {
+        let buf = &mut self.sel[layer];
+        for &(e, _) in sel {
+            buf.push(u32::try_from(e).map_err(|_| PlannerError::Overflow)?);
+        }
+        if buf.len() >= self.window {
+            self.fold_window(layer)?;
+        }
+        Ok(())
+    }
+
+    /// Folds the layer's buffered window through `apeiron::engine::tally_routes` and adds the
+    /// counts into the traffic.
+    ///
+    /// # Errors
+    ///
+    /// [`PlannerError::IndexOutOfRange`]/[`PlannerError::Overflow`] from `tally_routes`, and
+    /// [`PlannerError::Overflow`] when an accumulated count would leave `u64` (law T3's checked
+    /// addition, on the accumulator too).
+    fn fold_window(&mut self, layer: usize) -> Result<(), PlannerError> {
+        let counts = tally_routes(&self.sel[layer], self.n_experts)?;
+        for (t, c) in self.traffic[layer].iter_mut().zip(counts) {
+            *t = t.checked_add(c).ok_or(PlannerError::Overflow)?;
+        }
+        self.sel[layer].clear();
+        self.windows[layer] += 1;
+        eprintln!(
+            "[moe-plan] layer {layer} window {} traffic {:?}",
+            self.windows[layer], self.traffic[layer]
+        );
+        Ok(())
+    }
+
+    /// The per-expert hit counts counted so far at `layer` — the `traffic` argument
+    /// `apeiron::engine::plan_tiers` places tiers by. Counts accumulate across completed windows;
+    /// a layer's trailing partial window is not in here yet.
+    pub fn traffic_of(&self, layer: usize) -> &[u64] {
+        &self.traffic[layer]
+    }
+}
+
+/// One tally per process, like `route_stability`'s counters: the decode loop and the batched
+/// prefill both reach [`cpu_ffn`], and a tally that split by caller would split the traffic. A
+/// `OnceLock` and not a `LazyLock` because the shape arrives with the first feed — `cfg` is the
+/// runtime input the initializer needs.
+static ROUTE_TALLY: std::sync::OnceLock<std::sync::Mutex<RouteTally>> = std::sync::OnceLock::new();
+
+/// Feeds the process tally, creating it against this model's shape on first use. A refusal is
+/// printed and dropped HERE — it already passed through [`RouteTally::feed`] verbatim, and a
+/// diagnostic must not take the token down with it.
+fn moe_tally_feed(cfg: &Config, layer: usize, sel: &[(usize, f64)]) {
+    let tally = ROUTE_TALLY.get_or_init(|| {
+        std::sync::Mutex::new(RouteTally::new(cfg.layers, cfg.n_experts, ROUTE_WINDOW))
+    });
+    let mut tally = tally
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Err(err) = tally.feed(layer, sel) {
+        eprintln!("[moe-plan] layer {layer}: route tally refused: {err:?}");
+    }
+}
+
+/// The candidate carriers the format choice prices, widest first — the order is the caller's to
+/// name, and `choose_format` returns an index into it, with law C2's tie rule going to the lower
+/// index. The four faces the `Precision` dial serves.
+const FORMAT_CARRIERS: &[Carrier] = &[Carrier::F16, Carrier::Q8, Carrier::Q4, Carrier::Q2];
+
+/// Stand-in per-candidate reconstruction errors for the diagnostic call site, until the
+/// calibration lane lands a measured table: wider carriers are assumed finer. `choose_format`'s
+/// `err` argument is a parameter of [`choose_expert_format`] — nothing in a decision path reads
+/// this constant, and no packing decision changes until a measured table replaces it.
+const FORMAT_NOMINAL_ERR: &[i64] = &[0, 1, 2, 3];
+
+/// The bound the diagnostic call site prices against: everything nominal is admissible, so the
+/// print shows law C's least-bytes end.
+const FORMAT_BOUND: i64 = 15;
+
+/// The carrier of least chart bytes whose reconstruction error is at most `bound`, over
+/// [`FORMAT_CARRIERS`] priced with [`chart_bytes`] — `apeiron::engine::choose_format` (law C)
+/// applied to one expert's `m×k` chart. Returns the chosen index into the candidate order and its
+/// byte size.
+///
+/// # Errors
+///
+/// [`PlannerError::Overflow`] when `m` or `k` leaves `u32` — the planner's own narrowing error —
+/// and otherwise `choose_format`'s refusals verbatim: [`PlannerError::EmptyTable`] is unreachable
+/// (the candidate table is a non-empty constant), [`PlannerError::LengthMismatch`] when `err` does
+/// not have one entry per candidate, and [`PlannerError::NoAdmissibleFormat`] when every
+/// candidate's error is above the bound.
+pub fn choose_expert_format(
+    err: &[i64],
+    m: usize,
+    k: usize,
+    bound: i64,
+) -> Result<(usize, u64), PlannerError> {
+    let m = u32::try_from(m).map_err(|_| PlannerError::Overflow)?;
+    let k = u32::try_from(k).map_err(|_| PlannerError::Overflow)?;
+    let bytes: Vec<u64> = FORMAT_CARRIERS
+        .iter()
+        .map(|&c| chart_bytes(m, k, c))
+        .collect();
+    let at = choose_format(err, &bytes, bound)?;
+    Ok((at, bytes[at]))
+}
+
+/// Prints the format [`choose_expert_format`] picks for one expert's gateup chart, ONCE per
+/// (layer, expert): the choice reads only `m`, `k` and the error table, all fixed per expert, so
+/// repeating it per token would print the same line. A refusal is printed the way the planner
+/// named it, not swallowed.
+fn price_expert_format(layer: usize, e: usize, p: &Proj) {
+    static PRICED: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashSet<(usize, usize)>>,
+    > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+    let mut seen = PRICED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !seen.insert((layer, e)) {
+        return;
+    }
+    match choose_expert_format(FORMAT_NOMINAL_ERR, p.m, p.k, FORMAT_BOUND) {
+        Ok((at, bytes)) => eprintln!(
+            "[moe-plan] layer {layer} expert {e}: {:?} at {bytes} B ({}×{}, {} candidates)",
+            FORMAT_CARRIERS[at],
+            p.m,
+            p.k,
+            FORMAT_CARRIERS.len(),
+        ),
+        Err(err) => {
+            eprintln!("[moe-plan] layer {layer} expert {e}: format choice refused: {err:?}")
+        }
+    }
+}
+
 /// SwiGLU through one weight pair. The dense body, shared by every branch.
 fn swiglu(gateup: &Proj, down: &Proj, h2: &[f64], dff: usize) -> Vec<f64> {
     let gu = cpu_matvec(gateup, h2);
@@ -257,10 +465,13 @@ fn swiglu(gateup: &Proj, down: &Proj, h2: &[f64], dff: usize) -> Vec<f64> {
 
 /// **The FFN block: normed hidden in, residual delta out.**
 ///
+/// `layer` is the layer's index in the stack, read only by the `SERVEFOLD_MOE_PLANNER`
+/// instrumentation above.
+///
 /// Dense when this LAYER has no experts — byte-identical arithmetic to the call sites this
 /// replaced. The branch is on the layer, not the model, because a per-layer dense/MoE mix is
 /// normal (DeepSeek's leading dense layers, Qwen2-MoE's `decoder_sparse_step`).
-pub fn cpu_ffn(cfg: &Config, lw: &LayerW, h2: &[f64]) -> Vec<f64> {
+pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> {
     if lw.experts.is_empty() {
         return swiglu(&lw.gateup, &lw.down, h2, lw.dff);
     }
@@ -268,9 +479,15 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, h2: &[f64]) -> Vec<f64> {
     let logits = cpu_matvec(&lw.router, h2);
     let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
     route_stability(cfg, lw, h2, &sel);
+    if planner_on() {
+        moe_tally_feed(cfg, layer, &sel);
+    }
 
     let mut out = vec![0f64; cfg.hidden];
     for &(e, w) in &sel {
+        if planner_on() {
+            price_expert_format(layer, e, &lw.experts[e].gateup);
+        }
         let ex = &lw.experts[e];
         let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
         for i in 0..cfg.hidden {

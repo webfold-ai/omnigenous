@@ -276,7 +276,7 @@ fn cpu_prefill_batched_core(
         // minutes). The parallelism is inside the expert matvecs, where the rows are.
         if !lw.experts.is_empty() {
             for i in 0..n {
-                let d = cpu_ffn(c, lw, &h[i * hid..(i + 1) * hid]);
+                let d = cpu_ffn(c, lw, l, &h[i * hid..(i + 1) * hid]);
                 for (v, &o) in x[i * hid..(i + 1) * hid].iter_mut().zip(&d) {
                     *v += o;
                 }

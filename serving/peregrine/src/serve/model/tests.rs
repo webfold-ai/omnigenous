@@ -1,6 +1,7 @@
 //! Unit tests for the model modules — moved verbatim from the single-file `model.rs`.
 
 use super::*;
+use apeiron::engine::PlannerError;
 use modelfold::simt::Carrier;
 
 /// A deterministic f64 stream in `[-1, 1)` — no rand dependency, and the same draws every run.
@@ -1207,6 +1208,147 @@ fn sigmoid_routing_always_renormalises() {
     assert!((s - 1.0).abs() < 1e-12, "sigmoid top-k weights sum to {s}");
 }
 
+// ══ THE APEIRON PLANNER WIRING (steps 1 and 2 of the integration map) ══════════════════════════
+// These fixtures build the MoE layer `cpu_ffn` routes over from packed charts, so the route tally
+// and the format choice are tested the way serving runs them — no model files, no env gate.
+
+/// A one-layer MoE fixture: `n` packed experts of `dff` width under a packed Q4 router over the
+/// 64-wide hidden — every face `cpu_ffn`'s MoE branch reads, with the dense faces left over from
+/// [`tiny_model`] (the MoE branch never touches them).
+fn moe_fixture(n: usize, k: usize, dff: usize) -> (Config, LayerW) {
+    let mut cfg = moe_cfg(n, k, MoeScoring::Softmax, true);
+    cfg.moe_dff = dff;
+    let mut st = 0x9e37_79b9_7f4a_7c15u64;
+    let mut rnd = move || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let proj = |m_rows: usize, kk: usize, r: &mut dyn FnMut() -> f32| {
+        let w: Vec<f32> = (0..m_rows * kk).map(|_| r()).collect();
+        let bf: Vec<u16> = w.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+        pack_proj(Carrier::Q4, &[&bf], kk, true)
+    };
+    let base = tiny_model(1, 64, 4, 2, 16, 96, 128).layers.pop().unwrap();
+    let lw = LayerW {
+        router: proj(n, 64, &mut rnd),
+        experts: (0..n)
+            .map(|_| ExpertW {
+                gateup: proj(2 * dff, 64, &mut rnd),
+                down: proj(64, dff, &mut rnd),
+            })
+            .collect(),
+        ..base
+    };
+    (cfg, lw)
+}
+
+/// **THE ROUTE TALLY COUNTS WHAT THE ROUTER SELECTED — per expert, exactly.** The fixture routes
+/// four tokens of top-2 at the same hidden through a window of eight, so the counts must say
+/// exactly 4 hits per selected expert, 0 for the unselected, and 8 in sum: tokens × experts-used.
+/// Four tokens more fold a second window into the same accumulator, so the sum doubles —
+/// accumulation across windows is what `plan_tiers`' traffic vector reads.
+#[test]
+fn route_tally_counts_tokens_times_experts_used() {
+    let (cfg, lw) = moe_fixture(4, 2, 96);
+    let h2 = vec![0.25f64; cfg.hidden];
+    let logits = cpu_matvec(&lw.router, &h2);
+    let ids: Vec<usize> = route_topk(&cfg, &logits, lw.router_bias.as_deref())
+        .iter()
+        .map(|&(e, _)| e)
+        .collect();
+    assert_eq!(ids.len(), 2, "the fixture routes top-2");
+
+    let mut tally = RouteTally::new(1, cfg.n_experts, 8);
+    for _ in 0..4 {
+        let sel = route_topk(&cfg, &logits, lw.router_bias.as_deref());
+        tally
+            .feed(0, &sel)
+            .expect("the router only selects experts below the expert count");
+    }
+    let traffic = tally.traffic_of(0);
+    let sum: u64 = traffic.iter().sum();
+    assert_eq!(sum, 8, "tally sum {sum} != 4 tokens × 2 experts");
+    for (e, hits) in traffic.iter().enumerate() {
+        let want = u64::from(ids.contains(&e)) * 4;
+        assert_eq!(*hits, want, "expert {e}: counted {hits}, routed {want}");
+    }
+
+    for _ in 0..4 {
+        let sel = route_topk(&cfg, &logits, lw.router_bias.as_deref());
+        tally
+            .feed(0, &sel)
+            .expect("same selections, still in range");
+    }
+    let sum: u64 = tally.traffic_of(0).iter().sum();
+    assert_eq!(sum, 16, "the second window must fold into the same traffic");
+}
+
+/// **THE PLANNER'S REFUSAL PASSES THROUGH THE TALLY UNCHANGED** — the tally never decides what
+/// counts as an expert, so an out-of-range selection comes back as `tally_routes`' own
+/// `IndexOutOfRange`, with the index and the expert count the planner named.
+#[test]
+fn route_tally_passes_the_planners_refusal_through() {
+    let mut tally = RouteTally::new(1, 4, 2);
+    tally
+        .feed(0, &[(1, 0.5)])
+        .expect("in-range selections buffer, they do not refuse");
+    let err = tally
+        .feed(0, &[(7, 0.5)])
+        .expect_err("index 7 is past the 4 experts");
+    assert_eq!(
+        err,
+        PlannerError::IndexOutOfRange {
+            index: 7,
+            n_experts: 4
+        }
+    );
+}
+
+/// **THE FORMAT CHOICE NAMES THE ADMISSIBLE CARRIER OF LEAST CHART BYTES, AND REFUSES LIKE THE
+/// PLANNER.** Over the candidate table `[F16, Q8, Q4, Q2]` at a 1024×4096 chart (every `k` count
+/// divides), an all-admissible table takes Q2 — least bytes; a bound that cuts the finer carriers
+/// takes the least-bytes carrier still in range, Q8; and `NoAdmissibleFormat` and
+/// `LengthMismatch` come back verbatim from `apeiron::engine::choose_format`.
+#[test]
+fn expert_format_choice_is_admissible_and_least_bytes() {
+    let (m, k) = (1024usize, 4096usize);
+    let (at, bytes) =
+        choose_expert_format(&[0, 1, 2, 3], m, k, 15).expect("every candidate is admissible");
+    assert_eq!(at, 3, "Q2 is the least-bytes candidate at every m×k");
+    assert_eq!(bytes, chart_bytes(m as u32, k as u32, Carrier::Q2));
+
+    // the bound cuts Q4 and Q2 (errors 2 and 3 above 1): the least-bytes carrier still in range
+    // is Q8, against F16's wider chart
+    let (at, bytes) =
+        choose_expert_format(&[0, 1, 2, 3], m, k, 1).expect("F16 and Q8 are admissible");
+    assert_eq!(at, 1);
+    assert_eq!(bytes, chart_bytes(m as u32, k as u32, Carrier::Q8));
+    assert!(bytes < chart_bytes(m as u32, k as u32, Carrier::F16));
+
+    assert_eq!(
+        choose_expert_format(&[0, 1], m, k, 15),
+        Err(PlannerError::LengthMismatch { left: 2, right: 4 })
+    );
+    assert_eq!(
+        choose_expert_format(&[16, 17, 18, 19], m, k, 15),
+        Err(PlannerError::NoAdmissibleFormat)
+    );
+}
+
+/// **THE MOE FIXTURE ROUTES**: `cpu_ffn` over the fixture takes the expert branch and returns a
+/// finite hidden — the shape check the two planner tests lean on, and the seam the `layer`
+/// argument enters at.
+#[test]
+fn cpu_ffn_routes_the_moe_fixture() {
+    let (cfg, lw) = moe_fixture(4, 2, 96);
+    let h2 = vec![0.25f64; cfg.hidden];
+    let out = cpu_ffn(&cfg, &lw, 0, &h2);
+    assert_eq!(out.len(), cfg.hidden);
+    assert!(out.iter().all(|v| v.is_finite()));
+}
+
 /// A dense LAYER inside a MoE stack routes through the dense arithmetic — the branch is on the
 /// layer's own experts, not on the model, which is what makes DeepSeek's leading dense layers and
 /// Qwen2-MoE's `decoder_sparse_step` gaps work without a config key.
@@ -1219,7 +1361,7 @@ fn cpu_ffn_branches_on_the_layer_not_the_model() {
     // the layer itself has no experts, so this must take the dense path and not index `experts`
     assert!(m.layers[0].experts.is_empty());
     let h2 = vec![0.25f64; cfg.hidden];
-    let out = cpu_ffn(&cfg, &m.layers[0], &h2);
+    let out = cpu_ffn(&cfg, &m.layers[0], 0, &h2);
     assert_eq!(out.len(), cfg.hidden);
     assert!(out.iter().all(|v| v.is_finite()));
 }

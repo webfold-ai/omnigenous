@@ -221,7 +221,7 @@ pub fn cpu_step_qwen35(m: &Model, st: &mut HybridState, tok: usize) -> Vec<f64> 
             x[i] += d[i];
         }
         let h2 = cpu_rms(&x, &lw.ln2, c.eps);
-        let f = cpu_ffn(c, lw, &h2);
+        let f = cpu_ffn(c, lw, l, &h2);
         for i in 0..c.hidden {
             x[i] += f[i];
         }
@@ -429,7 +429,7 @@ pub fn cpu_step_qwen35_cold(m: &Model, st: &mut HybridCold, tok: usize) -> Vec<f
             x[i] += d[i];
         }
         let h2 = cpu_rms(&x, &lw.ln2, c.eps);
-        let f = cpu_ffn(c, lw, &h2);
+        let f = cpu_ffn(c, lw, l, &h2);
         for i in 0..c.hidden {
             x[i] += f[i];
         }
