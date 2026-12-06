@@ -2,6 +2,8 @@
 
 use super::*;
 
+use std::sync::atomic::Ordering::Relaxed;
+
 /// Resident set size of THIS process, in bytes — `/proc/self/statm` field 2 × page size. Zero on a
 /// platform without procfs.
 pub fn rss_bytes() -> usize {
@@ -102,6 +104,52 @@ pub fn mem_report(m: &Model, label: &str) {
         kv_per_tok,
         kv_cap()
     );
+    // THE MOE TIER FACE (`SERVEFOLD_MOE_TIERS`): resident bytes and expert counts per storage
+    // tier, then the fetch cost the tier moved. Gate off → no lines, so the report is
+    // byte-identical to the pre-tiers one. Resident bytes here are FACE bytes (what is actually
+    // held), not the plan bytes the caps are denominated in — see `tiers.rs`'s accountancy note.
+    let tiered: Vec<&TierTable> = m.layers.iter().filter_map(|l| l.tiers.as_ref()).collect();
+    if !tiered.is_empty() {
+        let mut counts = [0usize; 3];
+        let mut resident = [0usize; 3];
+        for l in &m.layers {
+            if let Some(t) = &l.tiers {
+                for (e, slot) in l.experts.iter().enumerate() {
+                    let tier = usize::from(t.tier[e]);
+                    counts[tier] += 1;
+                    if let Some(w) = slot.resident() {
+                        let face = |p: &Proj| p.face_bytes().iter().map(|(_, b)| *b).sum::<usize>();
+                        resident[tier] += face(&w.gateup) + face(&w.down);
+                    }
+                }
+            }
+        }
+        let cache: u64 = tiered.iter().map(|t| t.cache_bytes()).sum();
+        let entries: usize = tiered.iter().map(|t| t.cache_entries()).sum();
+        eprintln!(
+            "  {:<16} tier0 {} experts {:>9.3} GB · tier1 {} experts {:>9.3} GB · tier2 {} experts {:>9.3} GB ({} of {} layers tiered)",
+            "moe-tiers",
+            counts[0],
+            gb(resident[0]),
+            counts[1],
+            gb(resident[1]),
+            counts[2],
+            gb(resident[2]),
+            tiered.len(),
+            m.layers.len()
+        );
+        eprintln!(
+            "  {:<16} {} uses of non-resident experts ({} disk fetches, {} cache hits, {} evictions), {:.3} GB fetched; LRU {} experts {:.3} GB",
+            "moe-fetch",
+            TIER_FETCHES.load(Relaxed),
+            TIER_FETCH_MISSES.load(Relaxed),
+            TIER_CACHE_HITS.load(Relaxed),
+            TIER_EVICTIONS.load(Relaxed),
+            gb(TIER_FETCH_BYTES.load(Relaxed) as usize),
+            entries,
+            gb(cache as usize)
+        );
+    }
     eprintln!("  {:<16} {:>9.3} GB   RSS now", "RSS", gb(rss));
     eprintln!("  {:<16} {:>9.3} GB   VmHWM (load peak)", "PEAK", gb(hwm));
     eprintln!(

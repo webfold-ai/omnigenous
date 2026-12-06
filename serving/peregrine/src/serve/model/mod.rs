@@ -37,6 +37,7 @@ mod state;
 mod stress;
 mod tensors;
 mod tier;
+mod tiers;
 mod types;
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -87,6 +88,7 @@ pub use stress::*;
 pub use tensors::*;
 pub use tern3_io::*;
 pub use tier::*;
+pub use tiers::*;
 pub use types::*;
 pub use vision::*;
 
@@ -94,3 +96,5 @@ pub use vision::*;
 mod chunk_prefill_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tiers_tests;

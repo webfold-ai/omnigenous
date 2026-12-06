@@ -3,6 +3,7 @@
 
 use super::deltanet::{DeltaNetCfg, DeltaNetW};
 use super::moe::MoeScoring;
+use super::tiers::TierTable;
 
 // ── the model on the host ───────────────────────────────────────────────────────────────────────
 
@@ -321,12 +322,21 @@ pub struct LayerW {
     /// **MoE router** — `[n_experts, hidden]`, the logits the top-k selection reads. Empty when
     /// dense.
     pub router: Proj,
-    /// **MoE experts**, one entry per expert, each holding its OWN `gateup`/`down`. Deliberately
-    /// not one fused `[n_experts * moe_dff, hidden]` chart: the chart word layout is
-    /// `words[(kk/pack)*m + rr]`, so fusing would stride each expert's bytes across the whole
-    /// tensor, and `results/moe-route-locality.md` prices a cache whose whole premise is that ONE
-    /// expert is ONE contiguous 1.5 MB transfer (measured at 96% of bulk PCIe bandwidth).
-    pub experts: Vec<ExpertW>,
+    /// **MoE experts**, one slot per expert, index-stable with the router's output: a resident
+    /// slot holds the expert's own packed `gateup`/`down` (deliberately per-expert and contiguous
+    /// — not one fused `[n_experts * moe_dff, hidden]` chart, whose word layout
+    /// `words[(kk/pack)*m + rr]` would stride each expert's bytes across the whole tensor, while
+    /// `results/moe-route-locality.md` prices a cache whose whole premise is that ONE expert is
+    /// ONE contiguous 1.5 MB transfer, measured at 96% of bulk PCIe bandwidth). A non-resident
+    /// slot — only behind `SERVEFOLD_MOE_TIERS` — holds the file location instead and costs zero
+    /// resident bytes until it is fetched.
+    pub experts: Vec<ExpertSlot>,
+    /// **The MoE tier table** (`SERVEFOLD_MOE_TIERS=<bytes>`): one tier id per expert beside the
+    /// list above (0 = device budget, 1 = CPU-resident budget, 2 = disk), the per-expert plan
+    /// bytes the plan was priced at, and the fetch path (checkpoint reader + per-layer LRU).
+    /// `None` = the gate is off: every slot above is [`ExpertSlot::Resident`] and the model is
+    /// byte-for-byte the pre-tiers one.
+    pub tiers: Option<TierTable>,
     /// **The always-on shared expert**, run for every token outside the top-k. `None` when the
     /// model has none (Mixtral) — present on Qwen2/3-MoE, DeepSeek, GLM.
     pub shared: Option<ExpertW>,
@@ -346,6 +356,70 @@ pub struct LayerW {
 pub struct ExpertW {
     pub gateup: Proj,
     pub down: Proj,
+}
+
+/// Where a NON-resident expert's weights live: the checkpoint directory the loader read it from,
+/// its index in its layer, and the three tensor names — everything a fetch needs to re-read and
+/// re-pack the expert exactly as the load loop did.
+#[derive(Clone, Debug)]
+pub struct ExpertLoc {
+    pub dir: String,
+    pub layer: usize,
+    pub expert: usize,
+    pub gate: String,
+    pub up: String,
+    pub down: String,
+}
+
+/// One expert slot on [`LayerW`]: resident ([`ExpertW`], packed, per-expert contiguous) or a file
+/// location ([`ExpertLoc`], boxed — the cold variant — fetched on demand behind
+/// `SERVEFOLD_MOE_TIERS`).
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the resident slot IS the payload: `ExpertW` stays inline so one expert's packed \
+              charts stay one contiguous block (the premise `results/moe-route-locality.md` \
+              prices), and boxing it would put a pointer hop on the FFN hot path. `ExpertLoc` \
+              is already boxed; the size difference is the tiered slice's whole point."
+)]
+pub enum ExpertSlot {
+    Resident(ExpertW),
+    OnDisk(Box<ExpertLoc>),
+}
+
+impl ExpertSlot {
+    /// The packed weights, when this slot is resident.
+    pub fn resident(&self) -> Option<&ExpertW> {
+        match self {
+            ExpertSlot::Resident(w) => Some(w),
+            ExpertSlot::OnDisk(_) => None,
+        }
+    }
+    /// Mutable variant, for the load-time face sheds.
+    pub fn resident_mut(&mut self) -> Option<&mut ExpertW> {
+        match self {
+            ExpertSlot::Resident(w) => Some(w),
+            ExpertSlot::OnDisk(_) => None,
+        }
+    }
+    /// The file location, when this slot is non-resident.
+    pub fn loc(&self) -> Option<&ExpertLoc> {
+        match self {
+            ExpertSlot::Resident(_) => None,
+            ExpertSlot::OnDisk(loc) => Some(loc),
+        }
+    }
+}
+
+impl LayerW {
+    /// The resident experts, in expert order — what the byte walkers and the device upload read.
+    /// A non-resident slot holds no packed weights and contributes nothing.
+    pub fn resident_experts(&self) -> Vec<&ExpertW> {
+        self.experts.iter().filter_map(|s| s.resident()).collect()
+    }
+    /// True when some expert of this layer is a file location.
+    pub fn has_on_disk_experts(&self) -> bool {
+        self.experts.iter().any(|s| s.loc().is_some())
+    }
 }
 
 impl Model {
@@ -376,8 +450,10 @@ impl Model {
                 freed += p.release_cpu_mirrors();
             }
             for e in &mut l.experts {
-                freed += e.gateup.release_cpu_mirrors();
-                freed += e.down.release_cpu_mirrors();
+                if let Some(w) = e.resident_mut() {
+                    freed += w.gateup.release_cpu_mirrors();
+                    freed += w.down.release_cpu_mirrors();
+                }
             }
             if let Some(d) = l.dn.as_mut() {
                 for p in [&mut d.qkv, &mut d.z, &mut d.beta, &mut d.alpha, &mut d.out] {
@@ -451,8 +527,10 @@ impl Model {
                 add(p);
             }
             for e in &l.experts {
-                add(&e.gateup);
-                add(&e.down);
+                if let Some(w) = e.resident() {
+                    add(&w.gateup);
+                    add(&w.down);
+                }
             }
             if let Some(sh) = &l.shared {
                 add(&sh.gateup);
@@ -486,9 +564,15 @@ impl Model {
                 }
             }
             // the routed half: `n_experts_used` of them, averaged over which ones (they are
-            // uniform in shape, so any `used` experts stream the same bytes)
+            // uniform in shape, so any `used` experts stream the same bytes). The estimate reads
+            // the packed resident face; a non-resident expert is a file location until its first
+            // fetch prices its bytes into the tier report instead.
             if !l.experts.is_empty() {
-                let per = l.experts[0].gateup.served_bytes() + l.experts[0].down.served_bytes();
+                let per = l
+                    .experts
+                    .iter()
+                    .find_map(|s| s.resident())
+                    .map_or(0, |w| w.gateup.served_bytes() + w.down.served_bytes());
                 b += per * self.cfg.n_experts_used.min(l.experts.len());
             }
         }

@@ -114,6 +114,7 @@ pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
                 .then(|| f32_vec(&sh.get(&format!("{p}self_attn.k_norm.weight")))),
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -159,8 +160,10 @@ fn shed_layer(lw: &mut LayerW, keep_mirror: bool) {
         shed_dead_faces(p, keep_mirror);
     }
     for e in &mut lw.experts {
-        shed_dead_faces(&mut e.gateup, keep_mirror);
-        shed_dead_faces(&mut e.down, keep_mirror);
+        if let Some(w) = e.resident_mut() {
+            shed_dead_faces(&mut w.gateup, keep_mirror);
+            shed_dead_faces(&mut w.down, keep_mirror);
+        }
     }
     if let Some(s) = &mut lw.shared {
         shed_dead_faces(&mut s.gateup, keep_mirror);
@@ -232,6 +235,18 @@ pub fn is_hybrid_checkpoint(path: &str) -> bool {
 /// by layer and expert by expert — the order the checkpoint is written in. Any other order re-reads
 /// multi-GB shards per tensor.
 pub fn load_model_moe(dir: &str, carrier: Carrier, mirror: bool) -> Model {
+    load_model_moe_tiers(dir, carrier, mirror, tier_opts_from_env())
+}
+
+/// [`load_model_moe`] with the tier plan supplied explicitly: `None` is the gate-off path; `Some`
+/// prices and applies the plan WITHOUT reading the environment or the process route tally. Tests
+/// use this to pin budgets and traffic; the env-gated entry point is [`load_model_moe`].
+pub(crate) fn load_model_moe_tiers(
+    dir: &str,
+    carrier: Carrier,
+    mirror: bool,
+    tier_opts: Option<TierOpts>,
+) -> Model {
     let cfg_s = std::fs::read_to_string(format!("{dir}/config.json")).expect("config.json");
     let mut sh = Shards::open(dir);
     let nh = json_num(&cfg_s, "num_attention_heads").unwrap() as usize;
@@ -343,6 +358,7 @@ pub fn load_model_moe(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         let mut router = Proj::empty();
         let mut router_bias = None;
         let mut experts = Vec::new();
+        let mut tier_table: Option<TierTable> = None;
         let mut shared = None;
         let mut shared_gate = Proj::empty();
         let mut layer_dff = moe_dff;
@@ -384,31 +400,110 @@ pub fn load_model_moe(dir: &str, carrier: Carrier, mirror: bool) -> Model {
                     router_bias = Some(f32_vec(&sh.get(&nm.block_of(l, b))));
                 }
 
+                // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`): where each expert of this layer lives.
+                // Traffic from the caller when a prior pass completed a window (else uniform),
+                // bytes from `chart_bytes` on the carriers packed below, caps from the device
+                // constant, the tier-1 budget and the unbounded disk tier. A refusal falls back
+                // to all-resident and is logged, never swallowed — unreachable through this
+                // loader (disk is unbounded), which is why the refusal itself is exercised on
+                // `plan_expert_tiers` directly.
+                if let Some(o) = tier_opts.as_ref() {
+                    let per_expert = expert_plan_bytes(carrier, &keep, cfg.hidden, cfg.moe_dff);
+                    let bytes = vec![per_expert; cfg.n_experts];
+                    let traffic = o.traffic.as_ref().map_or_else(
+                        || vec![1u64; cfg.n_experts],
+                        |per_layer| {
+                            assert!(
+                                per_layer[l].len() == cfg.n_experts,
+                                "tier traffic row {} has {} entries, want {}",
+                                l,
+                                per_layer[l].len(),
+                                cfg.n_experts
+                            );
+                            per_layer[l].clone()
+                        },
+                    );
+                    let caps = tier_caps(o.device_budget, o.cpu_budget);
+                    let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
+                        Ok(p) => p,
+                        Err(err) => {
+                            eprintln!(
+                                "[moe-tiers] layer {l}: planner refused ({err:?}) — all {} experts resident",
+                                cfg.n_experts
+                            );
+                            vec![1u32; cfg.n_experts]
+                        }
+                    };
+                    let mut per_tier = [0usize; 3];
+                    for &t in &plan {
+                        per_tier[usize::from(u8::try_from(t).expect("a tier id fits u8"))] += 1;
+                    }
+                    eprintln!(
+                        "[moe-tiers] layer {l}: {} experts → tier0 {}, tier1 {}, tier2 {} (caps {} B / {} B / disk)",
+                        cfg.n_experts,
+                        per_tier[0],
+                        per_tier[1],
+                        per_tier[2],
+                        o.device_budget,
+                        o.cpu_budget
+                    );
+                    tier_table = Some(TierTable {
+                        tier: plan
+                            .iter()
+                            .map(|&t| u8::try_from(t).expect("a tier id fits u8"))
+                            .collect(),
+                        bytes,
+                        device_budget: o.device_budget,
+                        cpu_budget: o.cpu_budget,
+                        gateup_carrier: carrier_of(carrier, "gateup", &keep),
+                        down_carrier: carrier_of(carrier, "down", &keep),
+                        mirror,
+                        hidden: cfg.hidden,
+                        moe_dff: cfg.moe_dff,
+                        src: std::sync::Mutex::new(TierSource::open(dir)),
+                        cache: std::sync::Mutex::new(TierCache::default()),
+                    });
+                }
+
                 // SERVEFOLD_CODEBOOK_BITS fits the ROUTED experts here, and only them: the dense
-                // arm above and the shared expert below keep their carrier.
+                // arm above and the shared expert below keep their carrier. On the tiered path a
+                // tier-2 expert is NOT read here: its slot keeps the file location and costs zero
+                // resident bytes; it is fetched on demand through this same read-and-pack body.
                 experts.reserve(cfg.n_experts);
                 for e in 0..cfg.n_experts {
-                    let gw = sh.get(&nm.expert_of(l, e, &nm.gate));
-                    let uw = sh.get(&nm.expert_of(l, e, &nm.up));
-                    let eg = pack_proj_codebook(
-                        carrier_of(carrier, "gateup", &keep),
-                        &[&gw, &uw],
-                        cfg.hidden,
-                        mirror,
-                    );
-                    drop((gw, uw));
-                    let dw = sh.get(&nm.expert_of(l, e, &nm.down));
-                    let ed = pack_proj_codebook(
-                        carrier_of(carrier, "down", &keep),
-                        &[&dw],
-                        moe_dff,
-                        mirror,
-                    );
-                    drop(dw);
-                    experts.push(ExpertW {
-                        gateup: eg,
-                        down: ed,
-                    });
+                    let home = tier_table.as_ref().map_or(0, |t| t.tier[e]);
+                    if home <= 1 {
+                        let gw = sh.get(&nm.expert_of(l, e, &nm.gate));
+                        let uw = sh.get(&nm.expert_of(l, e, &nm.up));
+                        let eg = pack_proj_codebook(
+                            carrier_of(carrier, "gateup", &keep),
+                            &[&gw, &uw],
+                            cfg.hidden,
+                            mirror,
+                        );
+                        drop((gw, uw));
+                        let dw = sh.get(&nm.expert_of(l, e, &nm.down));
+                        let ed = pack_proj_codebook(
+                            carrier_of(carrier, "down", &keep),
+                            &[&dw],
+                            moe_dff,
+                            mirror,
+                        );
+                        drop(dw);
+                        experts.push(ExpertSlot::Resident(ExpertW {
+                            gateup: eg,
+                            down: ed,
+                        }));
+                    } else {
+                        experts.push(ExpertSlot::OnDisk(Box::new(ExpertLoc {
+                            dir: dir.to_string(),
+                            layer: l,
+                            expert: e,
+                            gate: nm.expert_of(l, e, &nm.gate),
+                            up: nm.expert_of(l, e, &nm.up),
+                            down: nm.expert_of(l, e, &nm.down),
+                        })));
+                    }
                 }
 
                 if let Some(s) = &nm.shared {
@@ -458,6 +553,7 @@ pub fn load_model_moe(dir: &str, carrier: Carrier, mirror: bool) -> Model {
             down,
             router,
             experts,
+            tiers: tier_table,
             shared,
             shared_gate,
             router_bias,
@@ -734,6 +830,7 @@ pub fn load_model_tern3(dir: &str, ncalib: usize, gptq: bool) -> Model {
             k_norm: lw.k_norm,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -951,6 +1048,7 @@ pub fn load_model_tern3_lean(dir: &str) -> Model {
                 .then(|| f(&mut sh, "self_attn.k_norm.weight")),
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -1115,6 +1213,7 @@ pub fn load_model_bonsai(dir: &str) -> Model {
             k_norm: None,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -1195,6 +1294,7 @@ where
             k_norm: lw.k_norm.clone(),
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -1427,6 +1527,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
             down,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -1644,6 +1745,7 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
             down,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,

@@ -958,6 +958,7 @@ fn tiny_model(
             dff,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
@@ -1234,9 +1235,11 @@ fn moe_fixture(n: usize, k: usize, dff: usize) -> (Config, LayerW) {
     let lw = LayerW {
         router: proj(n, 64, &mut rnd),
         experts: (0..n)
-            .map(|_| ExpertW {
-                gateup: proj(2 * dff, 64, &mut rnd),
-                down: proj(64, dff, &mut rnd),
+            .map(|_| {
+                ExpertSlot::Resident(ExpertW {
+                    gateup: proj(2 * dff, 64, &mut rnd),
+                    down: proj(64, dff, &mut rnd),
+                })
             })
             .collect(),
         ..base

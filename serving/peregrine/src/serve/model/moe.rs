@@ -370,8 +370,9 @@ static ROUTE_TALLY: std::sync::OnceLock<std::sync::Mutex<RouteTally>> = std::syn
 
 /// Feeds the process tally, creating it against this model's shape on first use. A refusal is
 /// printed and dropped HERE — it already passed through [`RouteTally::feed`] verbatim, and a
-/// diagnostic must not take the token down with it.
-fn moe_tally_feed(cfg: &Config, layer: usize, sel: &[(usize, f64)]) {
+/// diagnostic must not take the token down with it. `pub(crate)` so the tier tests can complete
+/// a window in the process tally and read it back through [`stored_traffic`].
+pub(crate) fn moe_tally_feed(cfg: &Config, layer: usize, sel: &[(usize, f64)]) {
     let tally = ROUTE_TALLY.get_or_init(|| {
         std::sync::Mutex::new(RouteTally::new(cfg.layers, cfg.n_experts, ROUTE_WINDOW))
     });
@@ -381,6 +382,19 @@ fn moe_tally_feed(cfg: &Config, layer: usize, sel: &[(usize, f64)]) {
     if let Err(err) = tally.feed(layer, sel) {
         eprintln!("[moe-plan] layer {layer}: route tally refused: {err:?}");
     }
+}
+
+/// The traffic the process tally holds — per layer, per expert — when at least one layer has
+/// completed a window; `None` before any data exists, which is the seam the tier loader plans
+/// uniform traffic at. This is the `traffic` input [`crate::serve::model::tiers::plan_expert_tiers`]
+/// prices tiers with on a RE-load: a first serving pass accumulates the tally, a gated reload
+/// turns it into the plan.
+pub(crate) fn stored_traffic() -> Option<Vec<Vec<u64>>> {
+    let held = ROUTE_TALLY.get()?;
+    let tally = held
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (tally.windows.iter().any(|&w| w > 0)).then(|| tally.traffic.clone())
 }
 
 /// The candidate carriers the format choice prices, widest first — the order is the caller's to
@@ -486,9 +500,26 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     let mut out = vec![0f64; cfg.hidden];
     for &(e, w) in &sel {
         if planner_on() {
-            price_expert_format(layer, e, &lw.experts[e].gateup);
+            if let Some(ex) = lw.experts[e].resident() {
+                price_expert_format(layer, e, &ex.gateup);
+            }
         }
-        let ex = &lw.experts[e];
+        let fetched;
+        let ex: &ExpertW = match &lw.experts[e] {
+            ExpertSlot::Resident(x) => x,
+            ExpertSlot::OnDisk(loc) => {
+                // THE TIERED SLOT (`SERVEFOLD_MOE_TIERS`): fetch through the loader's own expert
+                // body, behind the layer's LRU, before the swiglu below. The table is present
+                // whenever an OnDisk slot is — only the gated loader builds them.
+                let table = lw.tiers.as_ref().unwrap_or_else(|| {
+                    panic!(
+                        "layer {layer} expert {e} is a file location with no tier table — OnDisk slots are only built behind SERVEFOLD_MOE_TIERS"
+                    )
+                });
+                fetched = fetch_expert(table, layer, e, loc);
+                &fetched
+            }
+        };
         let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
         for i in 0..cfg.hidden {
             out[i] += w * d[i];
