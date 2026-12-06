@@ -134,6 +134,77 @@ impl Engine {
                     _ => 0,
                 };
 
+                // ── THE CHUNKED HYBRID PREFILL (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`) ─────────
+                // `batches()` admits Hybrid/HybridCold ONLY under the dial, so this branch IS the
+                // consumer of that arm — the two must stay wired together (the Spine defect below
+                // is the record of what happens when they are not; the exhaustive `other` panic in
+                // the match further down is the backstop). The delta-net quarter composes per
+                // chunk through apeiron's `delta_head_chunk`; conv, the four projections and the
+                // attention quarter stay per token at the positions this loop already walks. The
+                // per-position bookkeeping below is the fallback loop's, verbatim. Gate off, this
+                // branch is not entered and the hybrid faces prefill one token at a time, exactly
+                // as before.
+                if matches!(
+                    &sess.st,
+                    DecodeState::Hybrid(_) | DecodeState::HybridCold(_)
+                ) {
+                    let rows = match &mut sess.st {
+                        DecodeState::Hybrid(s) => {
+                            assert_eq!(
+                                s.pos, sess.pos,
+                                "hybrid decode state is at {} but was asked for position {} — the \
+delta-net carry is destructive and cannot be rewound or replayed out of order",
+                                s.pos, sess.pos
+                            );
+                            crate::serve::model::cpu_prefill_qwen35_chunked(&self.model, s, &chunk)
+                        }
+                        DecodeState::HybridCold(s) => {
+                            assert_eq!(
+                                s.pos, sess.pos,
+                                "hybrid cold decode state is at {} but was asked for position {} — \
+the delta-net carry is destructive and cannot be rewound or replayed out of order",
+                                s.pos, sess.pos
+                            );
+                            crate::serve::model::set_pool_diag_armed(true);
+                            let _pool_disarm = crate::serve::decode::PoolDisarm;
+                            crate::serve::model::cpu_prefill_qwen35_cold_chunked(
+                                &self.model,
+                                s,
+                                &chunk,
+                            )
+                        }
+                        _ => unreachable!("guarded by the matches! above"),
+                    };
+                    for (j, row) in rows.into_iter().enumerate() {
+                        let t = chunk[j];
+                        if beta_folds() {
+                            sess.beta.fold(&sess.last_logits, t);
+                        }
+                        if let (Some(r), Some(h)) = (sess.ridge.as_mut(), sess.last_hidden.as_ref())
+                        {
+                            let w = surprisal_bits(&sess.last_logits, t) / p.ttl_surprise.max(1e-6);
+                            r.learn(h, t, w);
+                        }
+                        let l: Vec<f32> = row.iter().map(|&x| x as f32).collect();
+                        // the hybrid read carries no hidden — its head ran inside the forward, so
+                        // like `advance_h`'s `Hybrid` arm there is no ridge APPLY and no adapter
+                        // here; the learn above already read the PREVIOUS hidden.
+                        sess.last_hidden = None;
+                        sess.last_logits = l;
+                        sess.pos += 1;
+                        sess.toks.push(t);
+                        self.route_prefill(
+                            sess,
+                            p,
+                            smask.get(i + j).copied().unwrap_or(false),
+                            apply_mine,
+                        );
+                        self.route_resonance(sess, p);
+                    }
+                    i += n;
+                    continue;
+                }
+
                 // `SERVEFOLD_PREFILL_STACK` takes the chunk WHOLE on the device (one upload, one
                 // submit, one readback). `SERVEFOLD_PREFILL_GPU` is the older projections-only
                 // offload — every layer round-trips the activation through the host, which

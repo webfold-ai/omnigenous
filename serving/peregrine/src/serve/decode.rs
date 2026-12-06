@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 /// Disarms `POOL_DIAG` on scope exit — an early return or a panic must not leave it armed
 /// through the next prefill, which would fold prefill selections into a decode-only number.
-struct PoolDisarm;
+pub(crate) struct PoolDisarm;
 impl Drop for PoolDisarm {
     fn drop(&mut self) {
         crate::serve::model::set_pool_diag_armed(false);
@@ -64,6 +64,43 @@ impl Engine {
     ) -> (Vec<f32>, Option<Vec<f64>>) {
         if toks.is_empty() {
             return (Vec::new(), None);
+        }
+        // ── THE CHUNKED HYBRID PREFILL (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`) ────────────────
+        // apeiron's composed kernel `delta_head_chunk` carries one head across up to 64 steps of a
+        // chunk — exact against its own step oracle at C = 1, within its stated bound B(C) above —
+        // which is precisely the piece the "hybrid does not batch" argument below said did not
+        // exist. Under the dial the delta-net quarter composes per chunk
+        // (`cpu_prefill_qwen35_chunked`); conv, the four projections and the attention quarter
+        // stay per token, exactly as the fallback loop runs them. Unset, this block is not
+        // entered and everything below is today's schedule byte for byte — pinned by
+        // `chunk_prefill_tests::gate_off_prefill_is_the_committed_sequential_path`; the measured
+        // equivalence numbers live beside that test, not in this comment.
+        if crate::serve::model::chunked_prefill_chunk() > 0 {
+            let rows =
+                match st {
+                    DecodeState::Hybrid(s) => Some(
+                        crate::serve::model::cpu_prefill_qwen35_chunked(&self.model, s, toks),
+                    ),
+                    DecodeState::HybridCold(s) => {
+                        crate::serve::model::set_pool_diag_armed(true);
+                        let _pool_disarm = PoolDisarm;
+                        Some(crate::serve::model::cpu_prefill_qwen35_cold_chunked(
+                            &self.model,
+                            s,
+                            toks,
+                        ))
+                    }
+                    _ => None,
+                };
+            if let Some(rows) = rows {
+                // the hybrid read returns LOGITS (its head ran inside the forward), like the
+                // fallback arm below — no hidden, so the ridge adapter does not apply here either.
+                let l = rows
+                    .last()
+                    .map(|row| row.iter().map(|&x| x as f32).collect())
+                    .unwrap_or_default();
+                return (l, None);
+            }
         }
         // ONE policy, not two: `DecodeState::batches()` already decides which faces the batched
         // kernel can drive, and it is a TOTAL match precisely so this question cannot be answered

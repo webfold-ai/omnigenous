@@ -524,14 +524,22 @@ impl DecodeState {
     fn batches(&self) -> bool {
         match self {
             DecodeState::Kv(_) | DecodeState::Spinor(_, _) => true,
-            // ❌ HYBRID DOES NOT BATCH, and the reason is the architecture, not an unwritten kernel.
-            // A gated-delta-net block carries a recurrent state that every token DECAYS, corrects by
-            // a rank-1 update and reads back, plus a causal conv whose history shifts by one per
-            // token. Token `t+1`'s state is a function of token `t`'s POST-update state, so there is
-            // no reordering that computes them together — unlike `Spine`, whose projections were
-            // separable from its eviction. The attention quarter would batch; the recurrent three
-            // quarters set the schedule.
-            DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => false,
+            // ❌ HYBRID DOES NOT BATCH — its recurrent state every token decays, corrects by a
+            // rank-1 update and reads back, plus a causal conv whose history shifts by one per
+            // token, so token `t+1`'s state is a function of token `t`'s POST-update state.
+            // ✅ HYBRID BATCHES UNDER THE DIAL (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`): apeiron's
+            // composed kernel `delta_head_chunk` is exactly the "different kernel" this argument
+            // said would be needed. It composes up to 64 steps of one head (exact at C = 1,
+            // within its stated bound B(C) above), so the delta-net quarter composes per chunk
+            // (`cpu_prefill_qwen35_chunked`) while conv and the four projections stay per token.
+            // The dial OFF leaves both faces on the one-token-at-a-time loop below, byte-identical
+            // to before — pinned by `chunk_prefill_tests::gate_off_prefill_is_the_committed_
+            // sequential_path`. The consumer of this arm lives in the batched block of
+            // `generate.rs` (and `Engine::prefill`); those two must be changed together — the
+            // Spine defect below is the record of what happens when they are not.
+            DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => {
+                crate::serve::model::chunked_prefill_chunk() > 0
+            }
             // ✅ SPINE BATCHES (2026-08-05, `fb8b25f`). The line below used to read that Spine's
             // eviction "is genuinely per-step, so it does not batch without a different argument."
             // The argument was found and it is narrower than the claim: **eviction binds the

@@ -91,4 +91,6 @@ pub use types::*;
 pub use vision::*;
 
 #[cfg(test)]
+mod chunk_prefill_tests;
+#[cfg(test)]
 mod tests;

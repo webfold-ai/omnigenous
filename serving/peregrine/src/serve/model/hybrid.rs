@@ -242,6 +242,162 @@ pub fn cpu_step_qwen35(m: &Model, st: &mut HybridState, tok: usize) -> Vec<f64> 
     cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
 }
 
+// ── THE CHUNKED PREFILL (`SERVEFOLD_CHUNKED_PREFILL`) ───────────────────────────────────────────
+
+/// Positions per chunked hybrid prefill chunk (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`, unset or `0`
+/// = the sequential prefill). Upper bound is apeiron's `CHUNK_MAX` — the composed kernel refuses
+/// anything longer, so a larger value must be a refusal, not a silent narrow. Read once.
+pub(crate) fn chunked_prefill_chunk() -> usize {
+    let v = CHUNKED_PREFILL.load(std::sync::atomic::Ordering::Relaxed);
+    if v != usize::MAX {
+        return v;
+    }
+    let e = match std::env::var("SERVEFOLD_CHUNKED_PREFILL") {
+        Err(_) => 0,
+        Ok(s) => match s.trim().parse::<usize>() {
+            Ok(n) => n,
+            Err(_) => panic!(
+                "SERVEFOLD_CHUNKED_PREFILL={s:?} is not a number — refusing rather than silently \
+                 running the sequential prefill"
+            ),
+        },
+    };
+    assert!(
+        e <= CHUNK_MAX,
+        "SERVEFOLD_CHUNKED_PREFILL={e} is above CHUNK_MAX ({}) — the kernel composes at most that \
+         many steps per call",
+        CHUNK_MAX
+    );
+    CHUNKED_PREFILL.store(e, std::sync::atomic::Ordering::Relaxed);
+    e
+}
+
+static CHUNKED_PREFILL: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// Set the chunked hybrid prefill chunk at runtime (`0` = the sequential prefill). Mirrors
+/// [`crate::serve::set_prefill_batch`]: the equivalence gate needs both settings inside ONE
+/// process, and a `OnceLock` env read would freeze whichever the first test touched.
+pub fn set_chunked_prefill(n: usize) {
+    assert!(
+        n <= CHUNK_MAX,
+        "chunk {n} is above CHUNK_MAX ({})",
+        CHUNK_MAX
+    );
+    CHUNKED_PREFILL.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// **The chunked hybrid prefill** — [`cpu_prefill_qwen35_chunked_with`] at the dial's width.
+/// Unset dial (`0`) returns the empty schedule; callers must fall back to the sequential loop.
+pub(crate) fn cpu_prefill_qwen35_chunked(
+    m: &Model,
+    st: &mut HybridState,
+    toks: &[usize],
+) -> Vec<Vec<f64>> {
+    let chunk = chunked_prefill_chunk();
+    if chunk == 0 {
+        return Vec::new();
+    }
+    cpu_prefill_qwen35_chunked_with(m, st, toks, chunk)
+}
+
+/// **A prompt of tokens through the hybrid stack in chunks of at most `chunk`.** The f64 LOGITS
+/// per position (the head ran inside the forward, like [`cpu_step_qwen35`]).
+///
+/// Per chunk of at most `chunk` tokens: the attention layers run token by token exactly as the
+/// sequential step does (same rope position, same growing KV); the delta-net layers run conv and
+/// their four projections per token, then ONE [`deltanet_chunk`] call per layer — the composed
+/// kernel carrying the whole chunk per head. `st.pos` and every conv history are left exactly as
+/// the same tokens through `cpu_step_qwen35` would leave them; the recurrent carry is the
+/// composed exit state on the f32 grid.
+pub(crate) fn cpu_prefill_qwen35_chunked_with(
+    m: &Model,
+    st: &mut HybridState,
+    toks: &[usize],
+    chunk: usize,
+) -> Vec<Vec<f64>> {
+    assert!(
+        (1..=CHUNK_MAX).contains(&chunk),
+        "chunk {chunk} outside 1..=CHUNK_MAX ({})",
+        CHUNK_MAX
+    );
+    let mut out = Vec::with_capacity(toks.len());
+    for sub in toks.chunks(chunk) {
+        out.extend(hybrid_chunk_forward(m, st, sub));
+    }
+    out
+}
+
+/// One chunk of at most `CHUNK_MAX` tokens through the hybrid stack. `st.pos` on entry is the
+/// first position of the chunk; on exit it is advanced by the chunk length.
+fn hybrid_chunk_forward(m: &Model, st: &mut HybridState, toks: &[usize]) -> Vec<Vec<f64>> {
+    let c = &m.cfg;
+    let dnc = c.dn.expect("hybrid forward on a non-hybrid model");
+    let n = toks.len();
+    let base_pos = st.pos;
+
+    let mut x: Vec<Vec<f64>> = toks
+        .iter()
+        .map(|&t| {
+            (0..c.hidden)
+                .map(|i| m.embed.cpu[t * c.hidden + i] as f64)
+                .collect()
+        })
+        .collect();
+
+    for (l, lw) in m.layers.iter().enumerate() {
+        match &lw.dn {
+            Some(w) => {
+                // norms + four projections per token, then one composed kernel call per head
+                let hs: Vec<Vec<f64>> = x.iter().map(|xi| cpu_rms(xi, &lw.ln1, c.eps)).collect();
+                let qkv: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.qkv, h)).collect();
+                let z: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.z, h)).collect();
+                let beta_raw: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.beta, h)).collect();
+                let alpha: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.alpha, h)).collect();
+                let oo = deltanet_chunk(&dnc, w, &qkv, &z, &beta_raw, &alpha, &mut st.dn[l]);
+                for (xt, ot) in x.iter_mut().zip(&oo) {
+                    let d = cpu_matvec(&w.out, ot);
+                    for (xi, di) in xt.iter_mut().zip(&d) {
+                        *xi += *di;
+                    }
+                    let h2 = cpu_rms(xt, &lw.ln2, c.eps);
+                    let f = cpu_ffn(c, lw, l, &h2);
+                    for (xi, fi) in xt.iter_mut().zip(&f) {
+                        *xi += *fi;
+                    }
+                }
+            }
+            None => {
+                // attention, token by token: `attn_step` reads `st.pos` for rope and extends the
+                // KV at that position, so the chunk walks positions base..base+n in order —
+                // exactly what the sequential loop does.
+                for (t, xt) in x.iter_mut().enumerate() {
+                    st.pos = base_pos + t;
+                    let h = cpu_rms(xt, &lw.ln1, c.eps);
+                    let d = attn_step(c, lw, &h, st, l);
+                    for (xi, di) in xt.iter_mut().zip(&d) {
+                        *xi += *di;
+                    }
+                    let h2 = cpu_rms(xt, &lw.ln2, c.eps);
+                    let f = cpu_ffn(c, lw, l, &h2);
+                    for (xi, fi) in xt.iter_mut().zip(&f) {
+                        *xi += *fi;
+                    }
+                }
+            }
+        }
+    }
+    st.pos = base_pos + n;
+
+    toks.iter()
+        .enumerate()
+        .map(|(t, _)| {
+            let hn = cpu_rms(&x[t], &m.final_norm, c.eps);
+            cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
+        })
+        .collect()
+}
+
 // ── THE COLD TIER ON THE ATTENTION QUARTER ──────────────────────────────────────────────────────
 
 /// **The hybrid state with its KV in a cold tier** — the 1M-context form of [`HybridState`].
@@ -438,4 +594,101 @@ pub fn cpu_step_qwen35_cold(m: &Model, st: &mut HybridCold, tok: usize) -> Vec<f
 
     let hn = cpu_rms(&x, &m.final_norm, c.eps);
     cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
+}
+
+/// **The chunked hybrid prefill over the cold tier** — [`cpu_prefill_qwen35_cold_chunked_with`] at
+/// the dial's width. Unset dial (`0`) returns the empty schedule; callers fall back to the
+/// sequential loop.
+pub(crate) fn cpu_prefill_qwen35_cold_chunked(
+    m: &Model,
+    st: &mut HybridCold,
+    toks: &[usize],
+) -> Vec<Vec<f64>> {
+    let chunk = chunked_prefill_chunk();
+    if chunk == 0 {
+        return Vec::new();
+    }
+    cpu_prefill_qwen35_cold_chunked_with(m, st, toks, chunk)
+}
+
+/// [`cpu_prefill_qwen35_chunked_with`] for the cold tier: identical delta-net schedule, and the
+/// attention quarter goes through [`attn_step_cold`] at the same positions the sequential cold
+/// step would write, so the tier sees exactly the KV N sequential steps would have left.
+pub(crate) fn cpu_prefill_qwen35_cold_chunked_with(
+    m: &Model,
+    st: &mut HybridCold,
+    toks: &[usize],
+    chunk: usize,
+) -> Vec<Vec<f64>> {
+    assert!(
+        (1..=CHUNK_MAX).contains(&chunk),
+        "chunk {chunk} outside 1..=CHUNK_MAX ({})",
+        CHUNK_MAX
+    );
+    let c = &m.cfg;
+    let dnc = c.dn.expect("hybrid cold forward on a non-hybrid model");
+
+    let mut out = Vec::with_capacity(toks.len());
+    for sub in toks.chunks(chunk) {
+        let n = sub.len();
+        let base_pos = st.pos;
+
+        let mut x: Vec<Vec<f64>> = sub
+            .iter()
+            .map(|&t| {
+                (0..c.hidden)
+                    .map(|i| m.embed.cpu[t * c.hidden + i] as f64)
+                    .collect()
+            })
+            .collect();
+
+        for (l, lw) in m.layers.iter().enumerate() {
+            match &lw.dn {
+                Some(w) => {
+                    let hs: Vec<Vec<f64>> =
+                        x.iter().map(|xi| cpu_rms(xi, &lw.ln1, c.eps)).collect();
+                    let qkv: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.qkv, h)).collect();
+                    let z: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.z, h)).collect();
+                    let beta_raw: Vec<Vec<f64>> =
+                        hs.iter().map(|h| cpu_matvec(&w.beta, h)).collect();
+                    let alpha: Vec<Vec<f64>> = hs.iter().map(|h| cpu_matvec(&w.alpha, h)).collect();
+                    let oo = deltanet_chunk(&dnc, w, &qkv, &z, &beta_raw, &alpha, &mut st.dn[l]);
+                    for (xt, ot) in x.iter_mut().zip(&oo) {
+                        let d = cpu_matvec(&w.out, ot);
+                        for (xi, di) in xt.iter_mut().zip(&d) {
+                            *xi += *di;
+                        }
+                        let h2 = cpu_rms(xt, &lw.ln2, c.eps);
+                        let f = cpu_ffn(c, lw, l, &h2);
+                        for (xi, fi) in xt.iter_mut().zip(&f) {
+                            *xi += *fi;
+                        }
+                    }
+                }
+                None => {
+                    let li = st.attn_ix[l];
+                    debug_assert_ne!(li, usize::MAX, "layer {l} attends but has no cold slot");
+                    for (t, xt) in x.iter_mut().enumerate() {
+                        let h = cpu_rms(xt, &lw.ln1, c.eps);
+                        let d =
+                            attn_step_cold(c, lw, &h, &mut st.cold, &st.cfg_attn, li, base_pos + t);
+                        for (xi, di) in xt.iter_mut().zip(&d) {
+                            *xi += *di;
+                        }
+                        let h2 = cpu_rms(xt, &lw.ln2, c.eps);
+                        let f = cpu_ffn(c, lw, l, &h2);
+                        for (xi, fi) in xt.iter_mut().zip(&f) {
+                            *xi += *fi;
+                        }
+                    }
+                }
+            }
+        }
+        st.pos = base_pos + n;
+        for xt in &x {
+            let hn = cpu_rms(xt, &m.final_norm, c.eps);
+            out.push(cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn));
+        }
+    }
+    out
 }
