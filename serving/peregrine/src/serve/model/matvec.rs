@@ -469,6 +469,16 @@ pub fn cpu_matvec_f32_rows_with(
             })
             .collect();
     }
+    // ── CODEBOOK face: the same kernel and activation prep as `cpu_matvec_f32_with`'s arm,
+    // restricted to the requested rows. There is only ONE codebook kernel (portable), so unlike
+    // the q4/q2 charts this switch cannot re-associate anything.
+    if !w.cb.is_empty() {
+        let (xq, xs) = quantize_act_cb(&xf);
+        return rows
+            .iter()
+            .map(|&r| row_dot_cb_portable(&w.cb, &w.cbc[r * k..(r + 1) * k], &xq, &xs))
+            .collect();
+    }
     // ── SUPERBLOCK 2-bit chart ──
     if !w.rowq2s.is_empty() {
         let nsb = q2sb_scales_per_row(k);
@@ -603,6 +613,34 @@ pub fn cpu_matvec_f32_rows_with(
 pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> Vec<f32> {
     let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
     let (m, k) = (w.m, w.k);
+    // **CODEBOOK face** — the Lloyd carrier (`Proj::cb`/`Proj::cbc`, fit at load behind
+    // `SERVEFOLD_CODEBOOK_BITS`): quantize the activation the same way the packed charts do,
+    // then one table-lookup row dot per row. `Proj::cpu_face` names this arm FIRST for the same
+    // reason the branch sits first: the fit releases every chart it replaces, so a non-empty
+    // `cb` is the whole serving face.
+    if !w.cb.is_empty() {
+        let (xq, xs) = quantize_act_cb(&xf);
+        let row_dot =
+            |r: usize| -> f32 { row_dot_cb_portable(&w.cb, &w.cbc[r * k..(r + 1) * k], &xq, &xs) };
+        let mut out = vec![0f32; m];
+        let pool = apeiron::map::hashtrinity::par::Pool::global();
+        let nt = pool.width().min(m.div_ceil(64)).max(1);
+        let per = m.div_ceil(nt);
+        let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
+        pool.dispatch(nt, |t| {
+            let (r0, r1) = (t * per, ((t + 1) * per).min(m));
+            if r0 >= r1 {
+                return;
+            }
+            // SAFETY: task t writes only rows r0..r1 (disjoint by construction); the dispatch
+            // barrier orders every write before `out` is read.
+            let ochunk = unsafe { std::slice::from_raw_parts_mut(optr.add(r0), r1 - r0) };
+            for (dr, r) in ochunk.iter_mut().zip(r0..r1) {
+                *dr = row_dot(r);
+            }
+        });
+        return out;
+    }
     // FULL-PRECISION serving chart (`rowh`, row-major f16): the first-class path for unquantized
     // tensors (Bonsai's lm_head). Row-partitioned on the pool like the packed charts; per row one
     // f16 stream (cvtph+FMA on AVX2/F16C, scalar widen otherwise).

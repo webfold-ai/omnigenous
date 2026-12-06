@@ -1541,3 +1541,247 @@ fn q4_direct_matches_the_two_pass_chart() {
     assert_eq!(two.lofr, direct.lofr, "the f16 offsets must be identical");
     assert_eq!(direct.cpu_face(), declared_cpu_face(Carrier::Q4));
 }
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// The Lloyd codebook carrier (`SERVEFOLD_CODEBOOK_BITS`): the Q32.32 rounding, kernel vs dequant
+// reference, fit determinism and the L1 tie law, dispatch through `cpu_matvec`, byte accounting.
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+
+/// **The bound `row_dot_cb_portable`'s rounding contract implies**, in the two pieces it has:
+/// * ACTIVATION — `|x_j − xs_b·q_j| ≤ xs_b/2` (int8 absmax, nearest), so the quantized activation
+///   can move the dot by at most `Σ_j |w_j|·xs_b(j)/2`;
+/// * KERNEL — the per-block integer dot `q_b` is exact in `i128`, and folding it by the Q32.32
+///   word scale `2^-32` is an exact power-of-two f32 multiply; the real roundings are `q_b as
+///   f32` (≤ 2^-24 relative), the `xs·` product (≤ 2^-24), and f32 accumulation of ≤ `blocks`
+///   terms (each add moves the value by ≤ 2·2^-24·Σ|terms|), i.e.
+///   `≤ (2 + 2·blocks)·2^-24·Σ xs_b·|q_b|·2^-32`.
+fn codebook_dot_bound(cb: &[i64], codes: &[u8], xs: &[f32], xq: &[i8]) -> (f64, f64) {
+    let mut qsum = 0f64;
+    for (b, cblk) in codes.chunks(32).enumerate() {
+        let mut q = 0i128;
+        for (j, &c) in cblk.iter().enumerate() {
+            q += i128::from(cb[usize::from(c)]) * i128::from(xq[b * 32 + j]);
+        }
+        qsum += f64::from(xs[b]) * (q as f64).abs() / 4294967296.0;
+    }
+    let act = 0.5
+        * codes
+            .iter()
+            .enumerate()
+            .map(|(j, &c)| (cb[usize::from(c)] as f64 / 4294967296.0).abs() * f64::from(xs[j / 32]))
+            .sum::<f64>();
+    let kernel = (2.0 + 2.0 * xs.len() as f64) * 2f64.powi(-24) * qsum;
+    (act, kernel)
+}
+
+#[test]
+fn to_q32_32_rounds_half_away_from_zero() {
+    let q = |v: f32| to_q32_32(&[v])[0];
+    assert_eq!(q(1.0), 1 << 32);
+    assert_eq!(q(-1.0), -(1i64 << 32));
+    let half = 1.0 / (1u64 << 33) as f32; // exactly half a Q32.32 quantum — THE tie
+    assert_eq!(q(half), 1, "positive tie must round away from zero");
+    assert_eq!(q(-half), -1, "negative tie must round away from zero");
+    let three_halves = 1.5 / (1u64 << 32) as f32;
+    assert_eq!(q(three_halves), 2);
+    assert_eq!(q(-three_halves), -2);
+    assert_eq!(
+        q(0.49 / (1u64 << 32) as f32),
+        0,
+        "under the tie rounds to zero"
+    );
+}
+
+#[test]
+fn lloyd_fit_deterministic_and_nearest_tie_is_lowest_index() {
+    use apeiron::learn::code::lloyd::nearest_index;
+    let slab: Vec<f32> = lcg(7, 4096).iter().map(|&d| (d * 0.5) as f32).collect();
+    let a = fit_codebook(&slab, 4, 8).unwrap();
+    let b = fit_codebook(&slab, 4, 8).unwrap();
+    assert_eq!(
+        a.0, b.0,
+        "two fits on one input must give byte-identical codebooks"
+    );
+    assert_eq!(
+        a.1, b.1,
+        "two fits on one input must give byte-identical codes"
+    );
+
+    // L1's lowest-index tie law against brute force, with duplicated words so ties really occur.
+    for t in 0..200u64 {
+        let draws = lcg(10_000 + t, 16);
+        let mut cb: Vec<i64> = draws.iter().map(|&d| (d * 8.0) as i64 * 65536).collect();
+        if t % 2 == 0 {
+            cb[3] = cb[7]; // a guaranteed tie pair
+        }
+        let x: i64 = (lcg(20_000 + t, 1)[0] * 8.0) as i64 * 65536;
+        let got = nearest_index(x, &cb).unwrap();
+        let brute = (0..cb.len())
+            .map(|j| (i128::abs_diff(i128::from(x), i128::from(cb[j])), j))
+            .min_by_key(|&(d, j)| (d, j))
+            .unwrap()
+            .1;
+        assert_eq!(
+            got, brute,
+            "nearest_index must be the ascending-scan argmin (lowest index on ties)"
+        );
+    }
+    // the explicit equidistant tie, both orders: the LOWEST INDEX wins, whichever word it holds —
+    // with `&[4, 0]` the winner is the 4, proving selection is by index and not by value
+    assert_eq!(nearest_index(2, &[0, 4]).unwrap(), 0);
+    assert_eq!(nearest_index(2, &[4, 0]).unwrap(), 0);
+}
+
+#[test]
+fn codebook_row_dot_matches_f32_dequant_reference() {
+    let mut max_diff = 0f64;
+    let mut max_bound = 0f64;
+    for trial in 0..16u64 {
+        let k = [96usize, 64, 70, 32][(trial % 4) as usize]; // 70 keeps a short tail block
+        let nk = 16usize;
+        let weights: Vec<f32> = lcg(1000 + trial, nk)
+            .iter()
+            .map(|&d| (d * 2.0) as f32)
+            .collect();
+        let cb = to_q32_32(&weights);
+        let codes: Vec<u8> = lcg(2000 + trial, k)
+            .iter()
+            .map(|&d| (((d + 1.0) * 0.5) * nk as f64).floor() as u8)
+            .collect();
+        let xf: Vec<f32> = lcg(3000 + trial, k)
+            .iter()
+            .map(|&d| (d * 3.0) as f32)
+            .collect();
+        let (xq, xs) = quantize_act_cb(&xf);
+
+        let got = row_dot_cb_portable(&cb, &codes, &xq, &xs);
+        // the f64 dequant reference over the ORIGINAL f32 activations
+        let reference: f64 = codes
+            .iter()
+            .zip(xf.iter())
+            .map(|(&c, &x)| (cb[usize::from(c)] as f64 / 4294967296.0) * f64::from(x))
+            .sum();
+        let (act, kernel) = codebook_dot_bound(&cb, &codes, &xs, &xq);
+        let bound = act + kernel;
+        let diff = (f64::from(got) - reference).abs();
+        assert!(
+            diff <= bound * (1.0 + 1e-12),
+            "trial {trial}: |kernel − dequant ref| = {diff:.3e} exceeds the contract bound {bound:.3e}"
+        );
+        max_diff = max_diff.max(diff);
+        max_bound = max_bound.max(bound);
+    }
+    println!(
+        "codebook row dot vs f64 dequant reference: max |Δ| = {max_diff:.3e}, contract bound ≤ {max_bound:.3e}"
+    );
+}
+
+#[test]
+fn cpu_matvec_codebook_face_matches_reference_matvec() {
+    let (m, k) = (8usize, 128usize);
+    let slab: Vec<f32> = lcg(31, m * k).iter().map(|&d| (d * 0.3) as f32).collect();
+    let (cb, codes) = fit_codebook(&slab, 4, 8).unwrap();
+    let mut p = Proj::empty();
+    p.m = m;
+    p.k = k;
+    p.cb = cb;
+    p.cbc = codes;
+    assert_eq!(
+        p.cpu_face(),
+        "codebook",
+        "dispatch must name the codebook arm"
+    );
+
+    let x: Vec<f64> = lcg(32, k);
+    let out = cpu_matvec_f32_forced(&p, &x, false);
+    let out_portable = cpu_matvec_f32_forced(&p, &x, true);
+    for (a, b) in out.iter().zip(out_portable.iter()) {
+        assert_eq!(
+            a.to_bits(),
+            b.to_bits(),
+            "the codebook kernel is portable-only: both switches must be bit-identical"
+        );
+    }
+
+    // the fit's MEASURED quantization error against the f32 slab — printed, as the contract asks
+    // (‖x − deq‖/‖x‖ over the whole projection)
+    let (mut num, mut den) = (0f64, 0f64);
+    for (i, &v) in slab.iter().enumerate() {
+        let d = f64::from(v) - p.cb[usize::from(p.cbc[i])] as f64 / 4294967296.0;
+        num += d * d;
+        den += f64::from(v) * f64::from(v);
+    }
+    let rel = num.max(0.0).sqrt() / den.max(1e-30).sqrt();
+    println!(
+        "codebook cpu_matvec: measured fit relative reconstruction error = {rel:.3e} ({:.3}%)",
+        100.0 * rel
+    );
+
+    // per row: the matvec must sit inside the same contract bound the kernel test derives
+    let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
+    let (xq, xs) = quantize_act_cb(&xf);
+    let mut max_diff = 0f64;
+    let mut max_bound = 0f64;
+    for r in 0..m {
+        let row = &p.cbc[r * k..(r + 1) * k];
+        let reference: f64 = (0..k)
+            .map(|kk| p.cb[usize::from(row[kk])] as f64 / 4294967296.0 * f64::from(x[kk]))
+            .sum();
+        let (act, kernel) = codebook_dot_bound(&p.cb, row, &xs, &xq);
+        let bound = act + kernel;
+        let diff = (f64::from(out[r]) - reference).abs();
+        assert!(
+            diff <= bound * (1.0 + 1e-12),
+            "row {r}: |out − ref| = {diff:.3e} exceeds the contract bound {bound:.3e}"
+        );
+        max_diff = max_diff.max(diff);
+        max_bound = max_bound.max(bound);
+    }
+    println!(
+        "codebook cpu_matvec vs f64 reference matvec: max |Δ| = {max_diff:.3e}, contract bound ≤ {max_bound:.3e}"
+    );
+}
+
+#[test]
+fn codebook_faces_are_accounted_exactly() {
+    let (m, k) = (4usize, 64usize);
+    let mut p = Proj::empty();
+    let before: usize = p.face_bytes().iter().map(|(_, b)| *b).sum();
+    p.m = m;
+    p.k = k;
+    p.cb = vec![1i64; 16];
+    p.cbc = vec![0u8; m * k];
+    let face = 8 * p.cb.len() + p.cbc.len();
+    let after: usize = p.face_bytes().iter().map(|(_, b)| *b).sum();
+    assert_eq!(
+        after - before,
+        face,
+        "face_bytes must grow by exactly 8·cb.len() + cbc.len()"
+    );
+    assert_eq!(
+        p.served_bytes(),
+        face,
+        "served_bytes must grow by exactly the same face"
+    );
+    let fb = p.face_bytes();
+    assert!(
+        fb.iter().any(|&(n, b)| n == "cb" && b == 8 * 16),
+        "cb must be named once with its own bytes"
+    );
+    assert!(
+        fb.iter().any(|&(n, b)| n == "cbc" && b == m * k),
+        "cbc must be named once with its own bytes"
+    );
+    // the codebook arm outranks the row charts in the byte accounting and in the dispatch name —
+    // a state the fit never leaves behind, but the priority is the contract, so pin it
+    let mut q = Proj::empty();
+    q.cb = vec![0i64; 4];
+    q.cbc = vec![0u8; 8];
+    q.rowq = vec![0u8; 100];
+    assert_eq!(q.served_bytes(), 8 * 4 + 8);
+    assert_eq!(q.cpu_face(), "codebook");
+    // release_cpu_mirrors names them: here it frees exactly the codebook face's bytes
+    let freed = p.release_cpu_mirrors();
+    assert_eq!(freed, face);
+    assert!(p.cb.is_empty() && p.cbc.is_empty());
+}

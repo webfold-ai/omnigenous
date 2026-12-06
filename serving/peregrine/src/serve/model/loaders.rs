@@ -384,11 +384,13 @@ pub fn load_model_moe(dir: &str, carrier: Carrier, mirror: bool) -> Model {
                     router_bias = Some(f32_vec(&sh.get(&nm.block_of(l, b))));
                 }
 
+                // SERVEFOLD_CODEBOOK_BITS fits the ROUTED experts here, and only them: the dense
+                // arm above and the shared expert below keep their carrier.
                 experts.reserve(cfg.n_experts);
                 for e in 0..cfg.n_experts {
                     let gw = sh.get(&nm.expert_of(l, e, &nm.gate));
                     let uw = sh.get(&nm.expert_of(l, e, &nm.up));
-                    let eg = pack_proj(
+                    let eg = pack_proj_codebook(
                         carrier_of(carrier, "gateup", &keep),
                         &[&gw, &uw],
                         cfg.hidden,
@@ -396,7 +398,12 @@ pub fn load_model_moe(dir: &str, carrier: Carrier, mirror: bool) -> Model {
                     );
                     drop((gw, uw));
                     let dw = sh.get(&nm.expert_of(l, e, &nm.down));
-                    let ed = pack_proj(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
+                    let ed = pack_proj_codebook(
+                        carrier_of(carrier, "down", &keep),
+                        &[&dw],
+                        moe_dff,
+                        mirror,
+                    );
                     drop(dw);
                     experts.push(ExpertW {
                         gateup: eg,
@@ -1047,6 +1054,8 @@ pub fn load_model_bonsai(dir: &str) -> Model {
     };
     let full = |cpu: Vec<f32>, m: usize, k: usize| -> Proj {
         Proj {
+            cb: Vec::new(),
+            cbc: Vec::new(),
             words: vec![],
             dm: vec![],
             dmf: vec![],
@@ -1303,6 +1312,11 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         rope_dims: ((hd as f64) * prf) as usize,
     };
 
+    // Every projection below packs through `pack_proj_codebook`: with `SERVEFOLD_CODEBOOK_BITS`
+    // set it fits the Lloyd codebook face from the same sources and releases the chart it
+    // replaces. Two exemptions are deliberate: the embed (a GATHER out of the f32 mirror, not a
+    // matvec — a carrier face would be dead weight and a lying `served_bytes`), and the dial's
+    // experts-only rule in the MoE loader (routed experts only).
     let keep = q2_keep_set();
     let mut lws = Vec::with_capacity(cfg.layers);
     for l in 0..cfg.layers {
@@ -1316,19 +1330,23 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         if recurrent {
             let g = |sh: &mut Shards, n: &str| sh.get(&format!("{p}linear_attn.{n}"));
             let t = g(&mut sh, "in_proj_qkv.weight");
-            let qkvp = pack_proj(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
+            let qkvp =
+                pack_proj_codebook(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
             drop(t);
             let t = g(&mut sh, "in_proj_z.weight");
-            let z = pack_proj(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
+            let z =
+                pack_proj_codebook(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
             drop(t);
             let t = g(&mut sh, "in_proj_b.weight");
-            let beta = pack_proj(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
+            let beta =
+                pack_proj_codebook(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
             drop(t);
             let t = g(&mut sh, "in_proj_a.weight");
-            let alpha = pack_proj(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
+            let alpha =
+                pack_proj_codebook(carrier_of(carrier, "qkv", &keep), &[&t], cfg.hidden, mirror);
             drop(t);
             let t = g(&mut sh, "out_proj.weight");
-            let out = pack_proj(
+            let out = pack_proj_codebook(
                 carrier_of(carrier, "o", &keep),
                 &[&t],
                 dncfg.value_dim(),
@@ -1356,7 +1374,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         } else {
             let mut g = |suf: &str| sh.get(&format!("{p}self_attn.{suf}"));
             let (qw, kw, vw) = (g("q_proj.weight"), g("k_proj.weight"), g("v_proj.weight"));
-            qkv = pack_proj(
+            qkv = pack_proj_codebook(
                 carrier_of(carrier, "qkv", &keep),
                 &[&qw, &kw, &vw],
                 cfg.hidden,
@@ -1364,7 +1382,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
             );
             drop((qw, kw, vw));
             let ow = sh.get(&format!("{p}self_attn.o_proj.weight"));
-            o = pack_proj(
+            o = pack_proj_codebook(
                 carrier_of(carrier, "o", &keep),
                 &[&ow],
                 cfg.nh * cfg.hd,
@@ -1383,7 +1401,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
             sh.get(&format!("{p}mlp.gate_proj.weight")),
             sh.get(&format!("{p}mlp.up_proj.weight")),
         );
-        let gateup = pack_proj(
+        let gateup = pack_proj_codebook(
             carrier_of(carrier, "gateup", &keep),
             &[&gw, &uw],
             cfg.hidden,
@@ -1391,7 +1409,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         );
         drop((gw, uw));
         let dw = sh.get(&format!("{p}mlp.down_proj.weight"));
-        let down = pack_proj(carrier_of(carrier, "down", &keep), &[&dw], cfg.dff, mirror);
+        let down = pack_proj_codebook(carrier_of(carrier, "down", &keep), &[&dw], cfg.dff, mirror);
         drop(dw);
 
         let mut lw = LayerW {
@@ -1440,7 +1458,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
     drop(et);
     let lm = sh.has("lm_head.weight").then(|| {
         let t = sh.get("lm_head.weight");
-        let mut q = pack_proj(carrier_of(carrier, "lm", &keep), &[&t], cfg.hidden, mirror);
+        let mut q = pack_proj_codebook(carrier_of(carrier, "lm", &keep), &[&t], cfg.hidden, mirror);
         shed_dead_faces(&mut q, false);
         q
     });

@@ -644,6 +644,36 @@ pub(crate) fn row_dot_q2sb(
     row_dot_q2sb_portable(rq, xq, xs, ysum, dsb, k)
 }
 
+/// One row's **CODEBOOK** dot — the Lloyd carrier's kernel, portable by construction (there is
+/// no AVX2 twin in this slice: a `2^bits`-entry table of 64-bit words is not expressible through
+/// any intrinsic helper the existing kernels share, unlike the nibble unpack `row_dot_q4_avx2`
+/// factors into `maddubs` planes).
+///
+/// Same input contract as [`row_dot_portable`](super::matvec::row_dot_portable): `xq` is the
+/// activation quantized to int8 per 32-block with absmax scale ([`quantize_act_cb`] makes it),
+/// `xs[b]` that block's scale, and the accumulator is the same per-block f32 scale-and-add. The
+/// weight half differs: there is no nibble unpack and no `(d, lo)` affine — `w = cb[codes[kk]]`
+/// is a WHOLE Q32.32 word, so the block dot is exact in `i128` (`|Σ cb·xq| ≤ 32·(2^63−1)·127 <
+/// 2^75`, far inside `i128`), is folded by the word scale `2^-32` — an EXACT power-of-two f32
+/// multiply, the piece the q4 chart carries in its per-block `d` — and then pays the same
+/// roundings as [`row_dot_portable`](super::matvec::row_dot_portable): `xs[b] * (·)`, one `a +=`
+/// per block. The `lo` epilogue is gone because a codebook word has no affine split: there is no
+/// `Σ lo·Σx` term and no `xsum_b` argument.
+pub(crate) fn row_dot_cb_portable(cb: &[i64], codes: &[u8], xq: &[i8], xs: &[f32]) -> f32 {
+    const WORD_SCALE: f32 = 1.0 / 4294967296.0; // 2^-32, exact in f32
+    let mut a = 0f32;
+    let mut off = 0usize;
+    for (b, cblk) in codes.chunks(32).enumerate() {
+        let mut q = 0i128;
+        for (j, &c) in cblk.iter().enumerate() {
+            q += i128::from(cb[usize::from(c)]) * i128::from(xq[off + j]);
+        }
+        a += xs[b] * (q as f32 * WORD_SCALE);
+        off += cblk.len();
+    }
+    a
+}
+
 /// One row's f16 dot (the full-precision serving kernel): 16 halves per step through two
 /// `cvtph_ps` + FMA chains (two accumulators hide the FMA latency), horizontal sum at the end.
 /// Streams 2 B/weight — half the f32 mirror the reference path reads.

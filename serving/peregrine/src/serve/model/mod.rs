@@ -16,6 +16,7 @@
 mod attn;
 mod batch;
 mod calib;
+mod codebook;
 mod cold;
 mod cold_diag;
 mod deltanet;
@@ -62,6 +63,7 @@ pub use attn::*;
 pub use batch::*;
 pub use calib::*;
 pub use chart::*;
+pub use codebook::*;
 pub use cold::*;
 pub use cold_diag::*;
 pub use deltanet::*;

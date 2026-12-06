@@ -123,6 +123,15 @@ pub struct Proj {
     /// Empty unless built by [`f16_row_proj`]. The f32 `cpu` mirror stays a REFERENCE face —
     /// serving never dispatches on it when `rowh` is present.
     pub rowh: Vec<u16>,
+    /// **Lloyd CODEBOOK carrier** — the codebook as `2^bits` Q32.32 `i64` words (apeiron
+    /// `learn::code::lloyd`, laws L1–L7) and, beside it, one code per weight. Filled ONLY at load
+    /// by `codebook::apply_codebook_fit`, behind `SERVEFOLD_CODEBOOK_BITS` (2..=8; unset = off;
+    /// `SERVEFOLD_CODEBOOK_ITERS`, default 8) — and the fit releases every chart face it
+    /// replaces, so a non-empty `cb` is the projection's whole serving face. The row kernel
+    /// streams `w = cb[code]`: a whole word per weight, no nibble unpack, no `(d, lo)` affine.
+    pub cb: Vec<i64>,
+    /// The codebook face's codes, ROW MAJOR: `cbc[row * k + kk]` indexes [`Proj::cb`].
+    pub cbc: Vec<u8>,
     /// Row-major per-(row, block) scales `d` / offset `lo` (the col-major dmf strides `m` per
     /// block in a row-streaming kernel — these are its cache-friendly twins).
     /// Row-major per-(row, block) scale `d` / offset `lo`, stored as **f16 bits** (the chart's scales
@@ -171,16 +180,25 @@ impl Proj {
     /// `words`, `dm` and `planes` are KEPT: `carrier_of` inspects their lengths to decide a
     /// projection's carrier, and re-deriving that would be a second opinion on a question the pack
     /// already answered.
+    ///
+    /// `cb`/`cbc` join `rowq` in the dropped group: both are CPU faces with no device chart, so
+    /// under `SERVEFOLD_GPU_ONLY` a codebook-carried projection — which has nothing else — is
+    /// left with no face at all. That is the flag's documented trade ("makes the CPU decode paths
+    /// unable to run") taken one step further, and it is stated here rather than discovered.
     pub fn release_cpu_mirrors(&mut self) -> usize {
         let freed = self.dmf.capacity() * 4
             + self.rowq.capacity()
             + self.rowq2.capacity()
+            + self.cb.capacity() * 8
+            + self.cbc.capacity()
             + self.qsub.capacity()
             + self.qsup.capacity() * 2
             + self.cpu.capacity() * 4;
         self.dmf = Vec::new();
         self.rowq = Vec::new();
         self.rowq2 = Vec::new();
+        self.cb = Vec::new();
+        self.cbc = Vec::new();
         self.qsub = Vec::new();
         self.qsup = Vec::new();
         self.cpu = Vec::new();
@@ -200,6 +218,8 @@ impl Proj {
             qsub: vec![],
             qsup: vec![],
             rowh: vec![],
+            cb: vec![],
+            cbc: vec![],
             dfr: vec![],
             lofr: vec![],
             cpu: vec![],
@@ -223,8 +243,14 @@ impl Proj {
     /// *"tern3 now IS a Q8 chart … run it through the normal Q8 path"*. On the CPU there are exactly
     /// two row kernels, `row_dot_q4_avx2` and `row_dot_q2_avx2`, so the old rule classed `Q8` as a
     /// defect for a chart it does not have on this side of the machine.
+    ///
+    /// **`"codebook"`** — the Lloyd codebook face (`Proj::cb`/`Proj::cbc`, fit at load behind
+    /// `SERVEFOLD_CODEBOOK_BITS`) — sits FIRST: the fit releases every chart face it replaces,
+    /// so a non-empty `cb` is the whole serving face and no chart can compete with it.
     pub fn cpu_face(&self) -> &'static str {
-        if !self.rowh.is_empty() {
+        if !self.cb.is_empty() {
+            "codebook"
+        } else if !self.rowh.is_empty() {
             "rowh"
         } else if !self.rowq2s.is_empty() {
             "rowq2s"
@@ -241,7 +267,7 @@ impl Proj {
     /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
     /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap
     /// between this total and RSS rather than being silently uncounted.
-    pub fn face_bytes(&self) -> [(&'static str, usize); 12] {
+    pub fn face_bytes(&self) -> [(&'static str, usize); 14] {
         let sz = |n: usize, w: usize| n * w;
         [
             ("words", sz(self.words.len(), 4)),
@@ -252,6 +278,8 @@ impl Proj {
             ("rowq2s", self.rowq2s.len()),
             ("dsb", sz(self.dsb.len(), 2)),
             ("rowh", sz(self.rowh.len(), 2)),
+            ("cb", sz(self.cb.len(), 8)),
+            ("cbc", self.cbc.len()),
             ("dfr", sz(self.dfr.len(), 2)),
             ("lofr", sz(self.lofr.len(), 2)),
             ("cpu-f32-mirror", sz(self.cpu.len(), 4)),
@@ -377,6 +405,11 @@ impl Proj {
     /// counting it makes every carrier look like 32 bits/weight, which is how a sweep once reported
     /// Q4 at 37 bits/weight — *wider than F32*, the tell that the wrong thing was being measured.
     pub fn served_bytes(&self) -> usize {
+        if !self.cb.is_empty() {
+            // the codebook face: `2^bits` Q32.32 words + one code byte per weight. The fit
+            // released every chart it replaced, so this IS the narrow face a token streams.
+            return self.cb.len() * 8 + self.cbc.len();
+        }
         if !self.rowq.is_empty() || !self.rowq2.is_empty() || !self.rowq2s.is_empty() {
             self.rowq.len()
                 + self.rowq2.len()
