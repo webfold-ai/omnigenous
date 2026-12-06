@@ -565,3 +565,185 @@ fn tiers_fixture_residency_numbers() {
     );
     rm_fixture(&dir);
 }
+
+// ── (g) the freq policy (`SERVEFOLD_TIER_POLICY`) ───────────────────────────────────────────────
+
+/// **THE SAME SERVING SEQUENCE UNDER BOTH POLICIES IS BIT-IDENTICAL, AND THE FETCH COUNTS ARE
+/// THE POLICYS OWN.** The fixture routes 17 uses of on-disk experts
+
+// ── (g) the freq policy (`SERVEFOLD_TIER_POLICY`) ───────────────────────────────────────────────
+
+/// **THE SAME SERVING SEQUENCE UNDER BOTH POLICIES IS BIT-IDENTICAL, AND THE FETCH COUNTS ARE
+/// THE POLICY'S OWN.** The fixture routes 17 uses of on-disk experts; the cache holds exactly
+/// one expert per layer (one on-disk expert, a one-slot budget) so neither policy ever evicts:
+/// both fetch each layer's on-disk expert exactly once (2 fetches, 15 hits). The policy is read
+/// when the loader builds each layer's tier cache, so the env flip between the two loads
+/// selects it. The `[tiers-freq]` lines print the per-policy fetch counts the slice reports.
+#[test]
+fn tiers_serving_with_fetches_is_bit_identical_under_freq() {
+    let dir = moe_dir("freq", 2, 4);
+    let bpe = fixture_expert_bytes();
+    let base = load_model_moe_tiers(dir.to_str().unwrap(), Carrier::Q4, false, None);
+    let opts = TierOpts {
+        device_budget: 2 * bpe,
+        cpu_budget: bpe,
+        traffic: None,
+    };
+    let _env = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "freq");
+    let gated_freq = load_model_moe_tiers(
+        dir.to_str().unwrap(),
+        Carrier::Q4,
+        false,
+        Some(opts.clone()),
+    );
+    std::env::remove_var("SERVEFOLD_TIER_POLICY");
+    let gated_lru = load_model_moe_tiers(dir.to_str().unwrap(), Carrier::Q4, false, Some(opts));
+    assert!(
+        gated_freq.layers.iter().all(|l| l
+            .tiers
+            .as_ref()
+            .is_some_and(|t| t.cache_policy() == PolicyKind::Freq)),
+        "the env flip must select freq for every layer's cache"
+    );
+    assert!(
+        gated_lru.layers.iter().all(|l| l
+            .tiers
+            .as_ref()
+            .is_some_and(|t| t.cache_policy() == PolicyKind::Lru)),
+        "the unset gate is lru"
+    );
+    drop(_env);
+
+    let cfg = base.cfg.clone();
+    let mut st = 0xf00d_1234_5678_9abcu64;
+    let tokens: Vec<Vec<f64>> = (0..16)
+        .map(|_| (0..cfg.hidden).map(|_| next_f64(&mut st)).collect())
+        .collect();
+    // the routed uses of tier-2 experts the sequence makes, per the gated plan — the 17 the
+    // slice quotes
+    let mut want_uses = 0usize;
+    for l in 0..cfg.layers {
+        let t = gated_lru.layers[l].tiers.as_ref().expect("gate on");
+        assert_eq!(t.tier, vec![0, 0, 1, 2]);
+        for h2 in &tokens {
+            let logits = cpu_matvec(&gated_lru.layers[l].router, h2);
+            for &(e, _) in &route_topk(&cfg, &logits, gated_lru.layers[l].router_bias.as_deref()) {
+                if t.tier[e] == 2 {
+                    want_uses += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(
+        want_uses, 17,
+        "the fixture must route the 17 uses the slice quotes"
+    );
+
+    let _g = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let snap = || {
+        (
+            TIER_FETCHES.load(Relaxed),
+            TIER_FETCH_MISSES.load(Relaxed),
+            TIER_CACHE_HITS.load(Relaxed),
+            TIER_EVICTIONS.load(Relaxed),
+        )
+    };
+    let before = snap();
+    let mut want_base = Vec::new();
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            want_base.push(cpu_ffn(&cfg, &base.layers[l], l, h2));
+        }
+    }
+    let mut got_lru = Vec::new();
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            got_lru.push(cpu_ffn(&cfg, &gated_lru.layers[l], l, h2));
+        }
+    }
+    let after_lru = snap();
+    let mut got_freq = Vec::new();
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            got_freq.push(cpu_ffn(&cfg, &gated_freq.layers[l], l, h2));
+        }
+    }
+    let after_freq = snap();
+    drop(_g);
+    assert_eq!(
+        got_freq, want_base,
+        "freq must reproduce the resident model"
+    );
+    assert_eq!(got_lru, want_base, "lru must reproduce the resident model");
+    let report = |name: &str, from: (u64, u64, u64, u64), to: (u64, u64, u64, u64)| {
+        let (uses, misses, hits, evictions) = (
+            (to.0 - from.0) as usize,
+            (to.1 - from.1) as usize,
+            (to.2 - from.2) as usize,
+            (to.3 - from.3) as usize,
+        );
+        eprintln!(
+            "[tiers-freq] policy {name}: {uses} uses, {misses} fetches (misses), {hits} hits, {evictions} evictions"
+        );
+        (uses, misses, hits, evictions)
+    };
+    let lru = report("lru ", before, after_lru);
+    let freq = report("freq", after_lru, after_freq);
+    for (name, (uses, misses, hits, evictions)) in [("lru ", lru), ("freq", freq)] {
+        assert_eq!(
+            uses, want_uses,
+            "{name}: fetch count must equal the routed uses"
+        );
+        assert_eq!(
+            misses, cfg.layers,
+            "{name}: one on-disk expert per layer, one-slot cache, nothing competes — each layer fetches exactly once"
+        );
+        assert_eq!(hits, uses - misses);
+        assert_eq!(
+            evictions, 0,
+            "{name}: the sole cached expert is never evicted"
+        );
+    }
+    for t in [&gated_lru, &gated_freq]
+        .iter()
+        .flat_map(|m| m.layers.iter().filter_map(|l| l.tiers.as_ref()))
+    {
+        assert!(t.cache_bytes() <= t.cpu_budget, "over budget");
+        assert!(t.cache_entries() <= 1, "one-slot budget");
+    }
+    rm_fixture(&dir);
+}
+
+/// **THE POLICY GATE PARSES LIKE THE BUDGET GATE.** `lru` and `freq` select; unset and empty
+/// mean lru; junk refuses loudly.
+#[test]
+fn tiers_env_gate_parses_the_policy() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::remove_var("SERVEFOLD_TIER_POLICY");
+    assert_eq!(tier_policy_from_env(), PolicyKind::Lru, "unset is lru");
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "freq");
+    assert_eq!(tier_policy_from_env(), PolicyKind::Freq);
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "lru");
+    assert_eq!(tier_policy_from_env(), PolicyKind::Lru);
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "  freq  ");
+    assert_eq!(tier_policy_from_env(), PolicyKind::Freq, "the gate trims");
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "");
+    assert_eq!(tier_policy_from_env(), PolicyKind::Lru, "empty is unset");
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "lfu");
+    let r = std::panic::catch_unwind(tier_policy_from_env);
+    std::env::remove_var("SERVEFOLD_TIER_POLICY");
+    let err = r.expect_err("a mistyped policy gate must refuse");
+    let msg = err
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| err.downcast_ref::<&str>().map(|s| (*s).to_string()))
+        .expect("a string panic");
+    assert!(msg.contains("not a tier policy"), "got: {msg}");
+}

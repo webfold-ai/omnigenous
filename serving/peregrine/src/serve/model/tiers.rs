@@ -24,8 +24,11 @@
 //!
 //! Serving: `cpu_ffn` reads the slot; a non-resident expert is fetched through the loader's own
 //! expert body (the same read and the same `pack_proj_codebook` call, at the same carriers) into
-//! a small per-layer LRU bounded by the tier-1 budget, fetching evicting the least recently used
-//! cached expert of that layer. [`TIER_FETCHES`] counts every routed USE of a non-resident
+//! a small per-layer fetch cache bounded by the tier-1 budget, the fetched evicting whichever
+//! cached expert the cache's policy names. The policy is selectable inside the tier path:
+//! `SERVEFOLD_TIER_POLICY=lru` (the default, least-recently-used) or `freq` — frequency classes
+//! with a half-life in tokens and LRU inside a class, the pure component in
+//! [`super::expert_cache`]. [`TIER_FETCHES`] counts every routed USE of a non-resident
 //! expert — the quantity the planner's traffic prices (law T), and what `SERVEFOLD_MEM`
 //! reports; [`TIER_FETCH_MISSES`] counts the subset that actually re-packed from disk,
 //! [`TIER_CACHE_HITS`] the rest, and [`TIER_FETCH_BYTES`] prices every use at the expert's plan
@@ -101,6 +104,22 @@ pub fn tier_opts_from_env() -> Option<TierOpts> {
     })
 }
 
+/// The tier caches' eviction policy: `SERVEFOLD_TIER_POLICY=lru` (today's behaviour, the
+/// default) or `freq` — the recency + frequency policy of [`super::expert_cache`]. Meaningful
+/// only inside the tier path (`SERVEFOLD_MOE_TIERS` set builds the caches; unset builds none).
+/// An empty value is the unset gate; anything unparsable refuses loudly, the way a mistyped gate
+/// must. Read when a tier cache is BUILT — [`TierCache::default`] — once per cache, no ambient
+/// state afterwards.
+pub fn tier_policy_from_env() -> PolicyKind {
+    let Ok(v) = std::env::var("SERVEFOLD_TIER_POLICY") else {
+        return PolicyKind::Lru;
+    };
+    if v.trim().is_empty() {
+        return PolicyKind::Lru;
+    }
+    PolicyKind::parse(v.trim()).unwrap_or_else(|e| panic!("SERVEFOLD_TIER_POLICY={v}: {e}"))
+}
+
 /// The tier table's caps, hottest first: device, CPU, unbounded disk.
 pub fn tier_caps(device_budget: u64, cpu_budget: u64) -> [u64; 3] {
     [device_budget, cpu_budget, u64::MAX]
@@ -156,18 +175,30 @@ pub struct TierTable {
     pub moe_dff: usize,
     /// the checkpoint reader: header-only until the first fetch.
     pub src: Mutex<TierSource>,
-    /// the per-layer LRU of fetched experts, bounded by `cpu_budget`.
+    /// the per-layer fetch cache of experts that were not resident at load, bounded by
+    /// `cpu_budget`, run by the policy `SERVEFOLD_TIER_POLICY` selected at load.
     pub cache: Mutex<TierCache>,
 }
 
 impl TierTable {
-    /// Bytes the LRU currently holds (the plan-byte measure, like the budget).
+    /// Bytes the fetch cache currently holds (the plan-byte measure, like the budget).
     pub fn cache_bytes(&self) -> u64 {
         tier_lock(&self.cache).resident_bytes()
     }
-    /// How many fetched experts the LRU currently holds.
+    /// How many fetched experts the fetch cache currently holds.
     pub fn cache_entries(&self) -> usize {
         tier_lock(&self.cache).entries_len()
+    }
+    /// The eviction policy the fetch cache runs — `SERVEFOLD_TIER_POLICY` at load time.
+    pub fn cache_policy(&self) -> PolicyKind {
+        tier_lock(&self.cache).policy()
+    }
+    /// Steps the fetch cache's token clock: ONE routed token passed through this layer.
+    /// `cpu_ffn` calls this per token, so the frequency policy's half-life is denominated in
+    /// tokens, not in routed uses — an expert picked at most once per token ages on the same
+    /// scale the measured policy's 128-token half-life assumes.
+    pub fn advance_token(&self) {
+        tier_lock(&self.cache).advance();
     }
 }
 
@@ -265,37 +296,142 @@ impl TierSource {
     }
 }
 
-/// The per-layer LRU of FETCHED experts: `(expert, weights, plan bytes)` with vec order as LRU
-/// order (back = hottest). Bounded by the tier-1 budget; an expert wider than the whole budget
-/// still caches alone, because evicting it would make every use a refetch.
-#[derive(Default)]
+/// The per-layer cache of FETCHED experts: `(expert, weights, plan bytes)`, vec order as LRU
+/// order under the `lru` policy (back = hottest). Bounded by the tier-1 budget; an expert wider
+/// than the whole budget still caches alone, because evicting it would make every use a refetch.
+/// Under `SERVEFOLD_TIER_POLICY=freq` the vec is only a payload store and the eviction order is
+/// [`ExpertCache`]'s — frequency classes with a half-life in tokens, LRU inside a class.
+///
+/// The `Default` impl is the seam the loader builds through (`TierCache::default()` in
+/// `loaders.rs`), which is why the policy gate is read HERE, at construction: one env read per
+/// built cache, no ambient state afterwards.
 pub struct TierCache {
+    policy: PolicyKind,
+    /// the token clock: [`TierTable::advance_token`] steps it once per routed token per layer,
+    /// and `touch`/`insert` read it as the frequency policy's notion of now.
+    token: u64,
     entries: Vec<(usize, Arc<ExpertW>, u64)>,
     bytes: u64,
+    /// the frequency policy, built lazily on the first insert — the slot capacity is the byte
+    /// budget over the inserted expert's plan bytes. Per-layer experts share shapes, so the
+    /// estimate is exact in practice; the byte loop in `insert` is the hard bound regardless.
+    freq: Option<ExpertCache>,
+}
+
+impl Default for TierCache {
+    /// The loader's constructor: the policy comes from `SERVEFOLD_TIER_POLICY`.
+    fn default() -> TierCache {
+        TierCache {
+            policy: tier_policy_from_env(),
+            token: 0,
+            entries: Vec::new(),
+            bytes: 0,
+            freq: None,
+        }
+    }
+}
+
+/// Drops one expert's payload from the vec store, returning whether it was there. A free
+/// function over the fields so the freq path can call it while holding `&mut` into `self.freq`.
+fn take_payload(
+    entries: &mut Vec<(usize, Arc<ExpertW>, u64)>,
+    bytes: &mut u64,
+    expert: usize,
+) -> bool {
+    let Some(at) = entries.iter().position(|&(e, _, _)| e == expert) else {
+        return false;
+    };
+    let old = entries.remove(at);
+    *bytes -= old.2;
+    true
 }
 
 impl TierCache {
-    /// Bumps `expert` to hottest and returns its weights, when cached.
-    fn touch(&mut self, expert: usize) -> Option<Arc<ExpertW>> {
-        let at = self.entries.iter().position(|&(e, _, _)| e == expert)?;
-        let entry = self.entries.remove(at);
-        let weights = entry.1.clone();
-        self.entries.push(entry);
-        Some(weights)
+    /// The policy the cache was built with.
+    pub fn policy(&self) -> PolicyKind {
+        self.policy
     }
 
-    /// Inserts at hottest, evicting least-recently-used entries until the budget holds again.
-    fn insert(&mut self, expert: usize, weights: Arc<ExpertW>, bytes: u64, budget: u64) {
-        if let Some(at) = self.entries.iter().position(|&(e, _, _)| e == expert) {
-            let old = self.entries.remove(at);
-            self.bytes -= old.2;
+    /// Steps the token clock one routed token.
+    fn advance(&mut self) {
+        self.token = self.token.wrapping_add(1);
+    }
+
+    /// Bumps `expert` to hottest and returns its weights, when cached. Under `freq` the hit
+    /// itself is a frequency signal — this is where the use stream is fed.
+    fn touch(&mut self, expert: usize) -> Option<Arc<ExpertW>> {
+        match self.policy {
+            PolicyKind::Lru => {
+                let at = self.entries.iter().position(|&(e, _, _)| e == expert)?;
+                let entry = self.entries.remove(at);
+                let weights = entry.1.clone();
+                self.entries.push(entry);
+                Some(weights)
+            }
+            PolicyKind::Freq => {
+                let e = u32::try_from(expert).expect("expert id fits u32");
+                let token = self.token;
+                // no policy cache yet ⟺ nothing was ever inserted ⟹ a miss, slot free
+                let decision = match &mut self.freq {
+                    Some(cache) => cache.touch(e, token),
+                    None => CacheDecision::MissInsert { evict: None },
+                };
+                if decision != CacheDecision::Hit {
+                    return None;
+                }
+                let at = self.entries.iter().position(|&(x, _, _)| x == expert)?;
+                Some(self.entries[at].1.clone())
+            }
         }
-        self.bytes += bytes;
-        self.entries.push((expert, weights, bytes));
-        while self.bytes > budget && self.entries.len() > 1 {
-            let evicted = self.entries.remove(0);
-            self.bytes -= evicted.2;
-            TIER_EVICTIONS.fetch_add(1, Relaxed);
+    }
+
+    /// Inserts at hottest, evicting until the budget holds again — under `lru` the least
+    /// recently used entries, under `freq` whichever experts the policy names (lowest frequency
+    /// class, least recently used inside the class).
+    fn insert(&mut self, expert: usize, weights: Arc<ExpertW>, bytes: u64, budget: u64) {
+        match self.policy {
+            PolicyKind::Lru => {
+                if let Some(at) = self.entries.iter().position(|&(e, _, _)| e == expert) {
+                    let old = self.entries.remove(at);
+                    self.bytes -= old.2;
+                }
+                self.bytes += bytes;
+                self.entries.push((expert, weights, bytes));
+                while self.bytes > budget && self.entries.len() > 1 {
+                    let evicted = self.entries.remove(0);
+                    self.bytes -= evicted.2;
+                    TIER_EVICTIONS.fetch_add(1, Relaxed);
+                }
+            }
+            PolicyKind::Freq => {
+                let slots = ((budget / bytes.max(1)) as usize).max(1);
+                let cache = self.freq.get_or_insert_with(|| ExpertCache::new(slots));
+                let token = self.token;
+                let e = u32::try_from(expert).expect("expert id fits u32");
+                if let Some(at) = self.entries.iter().position(|&(x, _, _)| x == expert) {
+                    let old = self.entries.remove(at);
+                    self.bytes -= old.2;
+                }
+                let victim = cache.insert(e, token);
+                if let Some(v) = victim {
+                    take_payload(&mut self.entries, &mut self.bytes, v as usize);
+                    TIER_EVICTIONS.fetch_add(1, Relaxed);
+                }
+                self.bytes += bytes;
+                self.entries.push((expert, weights, bytes));
+                while self.bytes > budget && self.entries.len() > 1 {
+                    let Some(v) = cache.next_victim(token) else {
+                        break;
+                    };
+                    if take_payload(&mut self.entries, &mut self.bytes, v as usize) {
+                        TIER_EVICTIONS.fetch_add(1, Relaxed);
+                    } else {
+                        // the policy holds a resident id whose payload is already gone — drop
+                        // the reservation so the policy and the vec agree again
+                        cache.evict(v);
+                    }
+                }
+            }
         }
     }
 
@@ -310,8 +446,8 @@ impl TierCache {
 
 /// Fetch one non-resident expert through the loader's own expert body: the same tensor read and
 /// the same `pack_proj_codebook` call at the same carriers the load loop used, shed the same way,
-/// behind the layer's LRU. A hit never touches the checkpoint; a miss packs from disk and then
-/// evicts, so the cache holds at most the tier-1 budget.
+/// behind the layer's fetch cache and its policy. A hit never touches the checkpoint; a miss
+/// packs from disk and then evicts, so the cache holds at most the tier-1 budget.
 pub fn fetch_expert(
     table: &TierTable,
     layer: usize,

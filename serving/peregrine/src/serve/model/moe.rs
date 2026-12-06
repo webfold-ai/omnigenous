@@ -496,6 +496,12 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     if planner_on() {
         moe_tally_feed(cfg, layer, &sel);
     }
+    // THE TIER CLOCK (`SERVEFOLD_MOE_TIERS`): one step per routed token per layer, so the fetch
+    // cache's frequency half-life is denominated in tokens. Absent with the gate off — a dense
+    // layer returns above and a gated-off model has no tier table.
+    if let Some(table) = &lw.tiers {
+        table.advance_token();
+    }
 
     let mut out = vec![0f64; cfg.hidden];
     for &(e, w) in &sel {

@@ -20,6 +20,7 @@ mod codebook;
 mod cold;
 mod cold_diag;
 mod deltanet;
+mod expert_cache;
 mod forward;
 mod instrument;
 pub mod kvpool;
@@ -68,6 +69,7 @@ pub use codebook::*;
 pub use cold::*;
 pub use cold_diag::*;
 pub use deltanet::*;
+pub use expert_cache::*;
 pub use fastweight::*;
 pub use forward::*;
 pub use glm::*;
@@ -94,6 +96,8 @@ pub use vision::*;
 
 #[cfg(test)]
 mod chunk_prefill_tests;
+#[cfg(test)]
+mod expert_cache_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
