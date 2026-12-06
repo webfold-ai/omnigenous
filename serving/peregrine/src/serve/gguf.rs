@@ -43,6 +43,9 @@ pub const PQ2_0_BLOCK_BYTES: usize = 34;
 pub const GGML_TYPE_F32: u32 = 0;
 /// ggml `F16`.
 pub const GGML_TYPE_F16: u32 = 1;
+/// ggml `BF16` — an f32 truncated to its top 16 bits, widened as `f32::from_bits(b << 16)`.
+/// Qwen4's indexer and PLE projections ship in it.
+pub const GGML_TYPE_BF16: u32 = 30;
 
 // ── the k-quant / i-quant super-block family ────────────────────────────────────────────────────
 //
@@ -62,6 +65,26 @@ pub const Q2_K_BLOCK_BYTES: usize = QK_K / 16 + QK_K / 4 + 4;
 pub const GGML_TYPE_Q3_K: u32 = 11;
 /// Bytes per Q3_K super-block.
 pub const Q3_K_BLOCK_BYTES: usize = QK_K / 8 + QK_K / 4 + 12 + 2;
+/// ggml `Q4_K` — `{ f16 d; f16 dmin; u8 scales[12]; u8 qs[128] }`, 144 bytes, 4.5 bpw. The twelve
+/// scale bytes pack eight 6-bit `(scale, min)` pairs ([`q4k_scale_min`]); `qs` holds 4-bit codes as
+/// 32 low nibbles then 32 high nibbles per 64-weight group. Qwen4's `ffn_*_exps` ship in it.
+pub const GGML_TYPE_Q4_K: u32 = 12;
+/// Bytes per Q4_K super-block.
+pub const Q4_K_BLOCK_BYTES: usize = 2 + 2 + K_SCALE_SIZE + QK_K / 2;
+/// ggml `Q5_K` — `{ f16 d; f16 dmin; u8 scales[12]; u8 qh[32]; u8 qs[128] }`, 176 bytes, 5.5 bpw.
+/// Q4_K plus one high bit per weight. The `qh` plane is NOT walked per group: bit `2j` (low
+/// nibbles) and bit `2j+1` (high nibbles) of `qh[l]` serve group `j` at position `l`.
+pub const GGML_TYPE_Q5_K: u32 = 13;
+/// Bytes per Q5_K super-block.
+pub const Q5_K_BLOCK_BYTES: usize = Q4_K_BLOCK_BYTES + QK_K / 8;
+/// ggml `Q6_K` — `{ u8 ql[128]; u8 qh[64]; i8 scales[16]; f16 d }`, 210 bytes, 6.5625 bpw. The
+/// super-block scale lives LAST (the Q2_K surprise, bigger); codes are 6-bit sign-magnitude biased
+/// by −32. Qwen4's `output` head ships in it.
+pub const GGML_TYPE_Q6_K: u32 = 14;
+/// Bytes per Q6_K super-block.
+pub const Q6_K_BLOCK_BYTES: usize = QK_K / 2 + QK_K / 4 + QK_K / 16 + 2;
+/// Packed 6-bit `(scale, min)` bytes shared by Q4_K and Q5_K — ggml's `K_SCALE_SIZE`.
+pub const K_SCALE_SIZE: usize = 12;
 /// ggml `IQ3_XXS` — `{ f16 d; u8 qs[96] }`, 98 bytes, 3.0625 bpw. `qs[0..64]` are `iq3xxs_grid`
 /// indices; `qs[64..96]` are eight `u32` words each carrying a 4-bit scale and 4×7 sign bits.
 pub const GGML_TYPE_IQ3_XXS: u32 = 18;
@@ -81,10 +104,18 @@ pub const GGML_TYPE_IQ4_XS: u32 = 23;
 /// Bytes per IQ4_XS super-block.
 pub const IQ4_XS_BLOCK_BYTES: usize = 2 + 2 + QK_K / 64 + QK_K / 2;
 /// ggml `IQ1_M` — `{ u8 qs[32]; u8 qh[16]; u8 scales[8] }`, 56 bytes, 1.75 bpw. No `f16` field: the
-/// super-block scale is four nibbles stolen from the tops of `scales` read as four `u16`.
+/// super-block scale is four nibbles stolen from the tops of `scales[8]` read as four `u16`.
 pub const GGML_TYPE_IQ1_M: u32 = 29;
 /// Bytes per IQ1_M super-block.
 pub const IQ1_M_BLOCK_BYTES: usize = QK_K / 8 + QK_K / 16 + QK_K / 32;
+/// ggml `IQ4_NL` — the NON-super-block 4-bit i-quant: 32 weights per block as
+/// `{ f16 d; u8 qs[16] }`, 18 bytes, 4.5 bpw, values `d·kvalues_iq4nl[nibble]`. Qwen4's
+/// `token_embd` and the 11.5 GB PLE table ship in it.
+pub const GGML_TYPE_IQ4_NL: u32 = 20;
+/// Weights per IQ4_NL block.
+pub const IQ4_NL_QK: usize = 32;
+/// Bytes per IQ4_NL block: one f16 scale plus 16 bytes of nibbles.
+pub const IQ4_NL_BLOCK_BYTES: usize = 2 + IQ4_NL_QK / 2;
 
 /// ggml `IQ1S_DELTA` — the constant offset added to every `iq1s_grid` code before scaling, its sign
 /// carried per group of 8 by a bit of `qh`.
@@ -258,8 +289,12 @@ pub fn block_geom(t: u32) -> Option<(usize, usize)> {
     Some(match t {
         GGML_TYPE_F32 => (1, 4),
         GGML_TYPE_F16 => (1, 2),
+        GGML_TYPE_BF16 => (1, 2),
         GGML_TYPE_Q8_0 => (Q8_0_QK, Q8_0_BLOCK_BYTES),
         GGML_TYPE_PQ2_0 => (PQ2_0_QK, PQ2_0_BLOCK_BYTES),
+        // IQ4_NL is a 32-weight block type, NOT a 256-weight super-block — it must be named here
+        // ahead of the super-block fallback, whose QK_K stride would mis-size every offset.
+        GGML_TYPE_IQ4_NL => (IQ4_NL_QK, IQ4_NL_BLOCK_BYTES),
         _ => (QK_K, super_block_bytes(t)?),
     })
 }
@@ -270,6 +305,9 @@ pub fn super_block_bytes(t: u32) -> Option<usize> {
     Some(match t {
         GGML_TYPE_Q2_K => Q2_K_BLOCK_BYTES,
         GGML_TYPE_Q3_K => Q3_K_BLOCK_BYTES,
+        GGML_TYPE_Q4_K => Q4_K_BLOCK_BYTES,
+        GGML_TYPE_Q5_K => Q5_K_BLOCK_BYTES,
+        GGML_TYPE_Q6_K => Q6_K_BLOCK_BYTES,
         GGML_TYPE_IQ3_XXS => IQ3_XXS_BLOCK_BYTES,
         GGML_TYPE_IQ3_S => IQ3_S_BLOCK_BYTES,
         GGML_TYPE_IQ2_S => IQ2_S_BLOCK_BYTES,
@@ -365,6 +403,12 @@ pub struct Gguf {
     /// Tensor directory in file order.
     pub tensors: Vec<GTensor>,
     tidx: Table<String, usize>,
+    /// Sibling splits (`split.count > 1`), each opened metadata-only by [`Gguf::open`] and merged
+    /// into the tensor lookup below. Split tensor names are disjoint across the set — llama.cpp
+    /// distributes whole tensors over whole files — so the fall-through order is irrelevant. Qwen4
+    /// ships as `…-00001-of-00002.gguf` + `…-00002-of-00002.gguf`, the second holding ONLY the PLE
+    /// table (11.5 GB), so a single-file open would make every PLE read "no tensor".
+    pub splits: Vec<Gguf>,
     /// `general.alignment` (default 32).
     pub alignment: u64,
     /// File offset where the tensor data section begins.
@@ -383,10 +427,31 @@ fn read_prefix(path: &str, n: usize) -> std::io::Result<(Vec<u8>, u64)> {
     Ok((buf, len))
 }
 
+/// Seek `path` to `at` and read exactly `n` bytes. The one disk read every block-range read goes
+/// through; a range past EOF fails here as a plain io error.
+fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+    f.seek(SeekFrom::Start(at))
+        .map_err(|e| format!("{path}: {e}"))?;
+    let mut buf = vec![0u8; n as usize];
+    f.read_exact(&mut buf).map_err(|e| format!("{path}: {e}"))?;
+    Ok(buf)
+}
+
 impl Gguf {
     /// Read and parse a GGUF file's metadata. The prefix read grows (8 MB → … → whole file) until
-    /// the header parses, so a model with a huge embedded vocabulary still opens.
+    /// the header parses, so a model with a huge embedded vocabulary still opens. A split set
+    /// (`split.count > 1`) opens its siblings here too, metadata-only; a missing or unopenable
+    /// sibling is an error naming it, never a silent half-set.
     pub fn open(path: &str) -> Result<Gguf, String> {
+        let mut g = Gguf::open_single(path)?;
+        g.open_splits()?;
+        Ok(g)
+    }
+
+    /// [`Gguf::open`] for ONE file, never following its own `split.*` keys — the recursion guard
+    /// that keeps a sibling's parse from re-deriving its siblings.
+    fn open_single(path: &str) -> Result<Gguf, String> {
         let mut want = 8usize << 20;
         loop {
             let (buf, len) = read_prefix(path, want).map_err(|e| format!("{path}: {e}"))?;
@@ -400,6 +465,50 @@ impl Gguf {
                 }
             }
         }
+    }
+
+    /// Open every sibling split named by `split.no`/`split.count`. The on-disk pattern is
+    /// llama.cpp's: file `i+1` of `count` carries `split.no = i` and is named
+    /// `<base>-<i+1:05>-of-<count:05>.gguf`. A missing sibling is an error naming the path —
+    /// half a checkpoint must not look like a servable model.
+    fn open_splits(&mut self) -> Result<(), String> {
+        let count = self.meta_i64("split.count").unwrap_or(1);
+        let no = self.meta_i64("split.no").unwrap_or(0);
+        if count <= 1 {
+            return Ok(());
+        }
+        let Some(stem) = self.path.strip_suffix(".gguf") else {
+            return Err(format!(
+                "split.count {count} but {} is not a .gguf path — siblings cannot be named",
+                self.path
+            ));
+        };
+        let suffix = format!("-{:05}-of-{:05}", no + 1, count);
+        let Some(base) = stem.strip_suffix(&suffix) else {
+            return Err(format!(
+                "split.count {count} but {} does not end in `{suffix}` — siblings cannot be named",
+                self.path
+            ));
+        };
+        for s in 0..count {
+            if s == no {
+                continue; // this file, already parsed
+            }
+            let p = format!("{base}-{:05}-of-{:05}.gguf", s + 1, count);
+            let part = Gguf::open_single(&p).map_err(|e| format!("sibling split {p}: {e}"))?;
+            self.splits.push(part);
+        }
+        Ok(())
+    }
+
+    /// The file that owns `name` — this one, else the first split holding it.
+    fn owner(&self, name: &str) -> Option<&Gguf> {
+        if self.tidx.get(&name.to_string()).is_some() {
+            return Some(self);
+        }
+        self.splits
+            .iter()
+            .find(|s| s.tidx.get(&name.to_string()).is_some())
     }
 
     fn parse(path: &str, buf: &[u8], file_len: u64) -> Result<Gguf, String> {
@@ -490,6 +599,7 @@ impl Gguf {
             kidx,
             tensors,
             tidx,
+            splits: Vec::new(),
             alignment,
             data0,
             file_len,
@@ -526,12 +636,19 @@ impl Gguf {
         self.meta_f64(&format!("{}.{suffix}", self.arch()))
     }
 
-    /// One-probe tensor lookup.
+    /// One-probe tensor lookup — this file first, then the sibling splits. Names are disjoint
+    /// across a split set, so the fall-through order never matters.
     pub fn tensor(&self, name: &str) -> Option<&GTensor> {
-        self.tidx.get(&name.to_string()).map(|&i| &self.tensors[i])
+        if let Some(&i) = self.tidx.get(&name.to_string()) {
+            return Some(&self.tensors[i]);
+        }
+        self.splits
+            .iter()
+            .find_map(|s| s.tidx.get(&name.to_string()).map(|&i| &s.tensors[i]))
     }
 
-    /// Read a tensor's raw payload straight off disk (no whole-file resident copy).
+    /// Read a tensor's raw payload straight off disk (no whole-file resident copy). A tensor that
+    /// lives in a sibling split is read from THAT file via [`Gguf::owner`].
     pub fn tensor_bytes(&self, t: &GTensor) -> Result<Vec<u8>, String> {
         let n = t
             .n_bytes()
@@ -541,18 +658,20 @@ impl Gguf {
 
     /// Read the first `n` bytes of a tensor's payload. The point is the two 1.27e9-element tensors
     /// in Qwen3.8-27B (`token_embd` Q2_K, `output` Q3_K): dequantizing either in full is 5 GB of
-    /// `f32`, and a check over whole leading BLOCKS is the same arithmetic on a prefix.
+    /// `f32`, and a check over whole leading BLOCKS is the same arithmetic on a prefix. Reads route
+    /// through [`Gguf::owner`] so a split's tensor reads its own file's bytes, not this file's.
     pub fn tensor_bytes_prefix(&self, t: &GTensor, n: u64) -> Result<Vec<u8>, String> {
-        let at = self.data0 + t.offset;
-        if at + n > self.file_len {
+        let g = self.owner(&t.name).unwrap_or(self);
+        let at = g.data0 + t.offset;
+        if at + n > g.file_len {
             return Err(format!(
                 "{}: [{at}, {}) past EOF {}",
                 t.name,
                 at + n,
-                self.file_len
+                g.file_len
             ));
         }
-        let mut f = std::fs::File::open(&self.path).map_err(|e| e.to_string())?;
+        let mut f = std::fs::File::open(&g.path).map_err(|e| e.to_string())?;
         f.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
         let mut buf = vec![0u8; n as usize];
         f.read_exact(&mut buf).map_err(|e| e.to_string())?;
@@ -560,7 +679,9 @@ impl Gguf {
     }
 
     /// Dequantize a tensor to `f32`. PQ2_0 goes through [`dequant_pq2_0`]; the k-quant/i-quant
-    /// super-blocks through [`dequant_super_block`]; F32/F16 are widened.
+    /// super-blocks through [`dequant_super_block`]; IQ4_NL through [`dequant_iq4_nl`]; F32/F16/BF16
+    /// are widened. Split sets route through [`Gguf::owner`] so a tensor living in a sibling file
+    /// reads from that file.
     pub fn dequant(&self, name: &str) -> Result<Vec<f32>, String> {
         self.dequant_prefix(name, usize::MAX)
     }
@@ -584,23 +705,80 @@ impl Gguf {
             (max / qk * qk).min(t.n_elements() as usize)
         };
         let raw = self.tensor_bytes_prefix(t, n.div_ceil(qk) as u64 * bb as u64)?;
-        match t.ggml_type {
-            GGML_TYPE_F32 => Ok(raw
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-                .collect()),
-            GGML_TYPE_F16 => Ok(raw
-                .chunks_exact(2)
-                .map(|c| crate::serve::model::f16_to_f32(u16::from_le_bytes(c.try_into().unwrap())))
-                .collect()),
-            GGML_TYPE_Q8_0 => Ok(dequant_q8_0(&raw, n)),
-            GGML_TYPE_PQ2_0 => Ok(dequant_pq2_0(&raw, n)),
-            t if super_block_bytes(t).is_some() => Ok(dequant_super_block(t, &raw, n)),
-            other => Err(format!(
-                "{name}: no dequantizer for ggml type {other} ({})",
-                ggml_type_name(other)
-            )),
+        dequant_raw(name, t.ggml_type, &raw, n)
+    }
+
+    /// Dequantize a BLOCK-ALIGNED element range `[elem_off, elem_off + n_elem)` of a tensor — the
+    /// expert-slice reader. `ffn_*_exps` stores 256 experts along the LAST dimension with the
+    /// per-expert slab contiguous, so expert `e` of `[k, dff, n_exp]` starts at element `e·k·dff`;
+    /// that count is a whole number of super-blocks, which is what makes a slice dequantizable at
+    /// all. Per-expert reads cap the load peak at ONE expert's f32 slab (4 MB here) instead of the
+    /// whole `[k, dff, 256]` tensor (1.07 GB of f32), which is the difference between fitting and
+    /// not fitting the machine. A tensor living in a sibling split reads from that file, and the
+    /// range is checked against the tensor's own bounds — never a byte past it.
+    pub fn dequant_range(
+        &self,
+        name: &str,
+        elem_off: u64,
+        n_elem: u64,
+    ) -> Result<Vec<f32>, String> {
+        let t = self
+            .tensor(name)
+            .ok_or_else(|| format!("no tensor {name}"))?;
+        let (qk, bb) = block_geom(t.ggml_type).ok_or_else(|| {
+            format!(
+                "{name}: no dequantizer for ggml type {} ({})",
+                t.ggml_type,
+                ggml_type_name(t.ggml_type)
+            )
+        })?;
+        let (qk, bb) = (qk as u64, bb as u64);
+        if !elem_off.is_multiple_of(qk) || !n_elem.is_multiple_of(qk) {
+            return Err(format!(
+                "{name}: dequant_range [{elem_off}, {}) is not whole {qk}-blocks",
+                elem_off + n_elem
+            ));
         }
+        if elem_off + n_elem > t.n_elements() {
+            return Err(format!(
+                "{name}: range [{elem_off}, {}) past the tensor's {} elements",
+                elem_off + n_elem,
+                t.n_elements()
+            ));
+        }
+        let g = self.owner(name).unwrap_or(self);
+        let at = g.data0 + t.offset + elem_off / qk * bb;
+        let raw = read_at(&g.path, at, n_elem / qk * bb)?;
+        dequant_raw(name, t.ggml_type, &raw, n_elem as usize)
+    }
+}
+
+/// The dequantizer dispatch [`Gguf::dequant_prefix`] and [`Gguf::dequant_range`] share, so a type
+/// present in one and absent from the other cannot drift apart — the same one-table rule
+/// [`block_geom`] states for the sizing arithmetic. `pub` because a row-gather that streams a
+/// resident RAW table ([`crate::serve::model::RawRows`]) dequants single-row slices through it.
+pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<Vec<f32>, String> {
+    match ggml_type {
+        GGML_TYPE_F32 => Ok(raw
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+            .collect()),
+        GGML_TYPE_F16 => Ok(raw
+            .chunks_exact(2)
+            .map(|c| crate::serve::model::f16_to_f32(u16::from_le_bytes(c.try_into().unwrap())))
+            .collect()),
+        GGML_TYPE_BF16 => Ok(raw
+            .chunks_exact(2)
+            .map(|c| crate::serve::model::bf16_to_f32(u16::from_le_bytes(c.try_into().unwrap())))
+            .collect()),
+        GGML_TYPE_Q8_0 => Ok(dequant_q8_0(raw, n)),
+        GGML_TYPE_PQ2_0 => Ok(dequant_pq2_0(raw, n)),
+        GGML_TYPE_IQ4_NL => Ok(dequant_iq4_nl(raw, n)),
+        t if super_block_bytes(t).is_some() => Ok(dequant_super_block(t, raw, n)),
+        other => Err(format!(
+            "{name}: no dequantizer for ggml type {other} ({})",
+            ggml_type_name(other)
+        )),
     }
 }
 
@@ -786,6 +964,102 @@ pub fn dequant_q3_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
     }
 }
 
+/// The `j`-th of the eight packed 6-bit `(scale, min)` pairs Q4_K and Q5_K share, ggml's
+/// `get_scale_min_k4`: pairs 0..4 take two nibbled 6-bit fields each, pairs 4..8 reassemble across
+/// the two leftover 2-bit crumbs of every scale byte.
+fn q4k_scale_min(scales: &[u8; K_SCALE_SIZE], j: usize) -> (u8, u8) {
+    if j < 4 {
+        (scales[j] & 63, scales[j + 4] & 63)
+    } else {
+        (
+            (scales[j + 4] & 0xF) | ((scales[j - 4] >> 6) << 4),
+            (scales[j + 4] >> 4) | ((scales[j] >> 6) << 4),
+        )
+    }
+}
+
+/// **Q4_K → f32.** `w = d·sc·q − dmin·m` over eight 32-weight groups sharing the twelve packed
+/// scale bytes ([`q4k_scale_min`]); each 32-byte `qs` window serves one 64-weight group, low
+/// nibbles with pair `2b` and high nibbles with pair `2b+1`. A transliteration of ggml's
+/// `dequantize_row_q4_K`; graded bit-for-bit against apeiron's `dequant_q4_k_block` by
+/// `tests/gguf_qwen4.rs` on the fixture bytes.
+pub fn dequant_q4_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
+    let d = f16le(blk, 0);
+    let dmin = f16le(blk, 2);
+    let sc: [u8; K_SCALE_SIZE] = blk[4..4 + K_SCALE_SIZE].try_into().unwrap();
+    for b in 0..QK_K / 64 {
+        let (sl, ml) = q4k_scale_min(&sc, 2 * b);
+        let d1 = d * f32::from(sl);
+        let m1 = dmin * f32::from(ml);
+        let (sh, mh) = q4k_scale_min(&sc, 2 * b + 1);
+        let d2 = d * f32::from(sh);
+        let m2 = dmin * f32::from(mh);
+        for l in 0..32 {
+            out[64 * b + l] = d1 * f32::from(blk[4 + K_SCALE_SIZE + 32 * b + l] & 0xF) - m1;
+            out[64 * b + 32 + l] = d2 * f32::from(blk[4 + K_SCALE_SIZE + 32 * b + l] >> 4) - m2;
+        }
+    }
+}
+
+/// **Q5_K → f32.** Q4_K's unpack plus one high bit per weight. The `qh` plane is not walked per
+/// group — group `b` reads bit `2b` of `qh[l]` for its low nibble at position `l` and bit `2b+1`
+/// for its high nibble, so all four groups sweep one 32-byte `qh`. A transliteration of ggml's
+/// `dequantize_row_q5_K` (whose `u1`/`u2` start at 1/2 and rotate `<< 2` per group — exactly this
+/// bit plan); apeiron has no Q5_K, so the pin is the reference written out in
+/// `tests/gguf_qwen4.rs::q5_k_matches_ggml_reference`.
+pub fn dequant_q5_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
+    let d = f16le(blk, 0);
+    let dmin = f16le(blk, 2);
+    let sc: [u8; K_SCALE_SIZE] = blk[4..4 + K_SCALE_SIZE].try_into().unwrap();
+    let qh = &blk[4 + K_SCALE_SIZE..4 + K_SCALE_SIZE + QK_K / 8];
+    for b in 0..QK_K / 64 {
+        let (sl, ml) = q4k_scale_min(&sc, 2 * b);
+        let d1 = d * f32::from(sl);
+        let m1 = dmin * f32::from(ml);
+        let (sh, mh) = q4k_scale_min(&sc, 2 * b + 1);
+        let d2 = d * f32::from(sh);
+        let m2 = dmin * f32::from(mh);
+        let u1 = 1u32 << (2 * b); // group b's low-nibble high bit, ggml's rotating `u1`
+        let u2 = 2u32 << (2 * b); // and high-nibble high bit, `u2`
+        for l in 0..32 {
+            let q = blk[4 + K_SCALE_SIZE + QK_K / 8 + 32 * b + l];
+            let q1 = i32::from(q & 0xF) + i32::from(u32::from(qh[l]) & u1 != 0) * 16;
+            let q2 = i32::from(q >> 4) + i32::from(u32::from(qh[l]) & u2 != 0) * 16;
+            out[64 * b + l] = d1 * q1 as f32 - m1;
+            out[64 * b + 32 + l] = d2 * q2 as f32 - m2;
+        }
+    }
+}
+
+/// **Q6_K → f32.** `w = d·sc·(q − 32)` with 16 signed 8-bit group scales and the `f16` scale LAST
+/// in the block. Each 128-weight half packs its 6-bit codes as four interleaved nibble/bit planes:
+/// `ql[l]` low nibble → `y[l]`, `ql[l+32]` low → `y[l+32]`, `ql[l]` high → `y[l+64]`, `ql[l+32]`
+/// high → `y[l+96]`, with `qh[l]`'s two-bit fields on top. A transliteration of ggml's
+/// `dequantize_row_q6_K`; graded bit-for-bit against apeiron's `dequant_q6_k_block` by
+/// `tests/gguf_qwen4.rs` on the fixture bytes.
+pub fn dequant_q6_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
+    let d = f16le(blk, QK_K / 2 + QK_K / 4 + QK_K / 16);
+    let qh0 = QK_K / 2;
+    let sc0 = QK_K / 2 + QK_K / 4;
+    for n in 0..QK_K / 128 {
+        let ql = &blk[n * 64..n * 64 + 64];
+        let qh = &blk[qh0 + n * 32..qh0 + n * 32 + 32];
+        let sc = &blk[sc0 + n * 8..sc0 + n * 8 + 8];
+        for l in 0..32 {
+            let is = l / 16;
+            let q1 = (i32::from(ql[l] & 0xF) | (i32::from(qh[l] & 3) << 4)) - 32;
+            let q2 = (i32::from(ql[l + 32] & 0xF) | (i32::from((qh[l] >> 2) & 3) << 4)) - 32;
+            let q3 = (i32::from(ql[l] >> 4) | (i32::from((qh[l] >> 4) & 3) << 4)) - 32;
+            let q4 = (i32::from(ql[l + 32] >> 4) | (i32::from((qh[l] >> 6) & 3) << 4)) - 32;
+            let y = n * 128 + l;
+            out[y] = d * f32::from(sc[is] as i8) * q1 as f32;
+            out[y + 32] = d * f32::from(sc[is + 2] as i8) * q2 as f32;
+            out[y + 64] = d * f32::from(sc[is + 4] as i8) * q3 as f32;
+            out[y + 96] = d * f32::from(sc[is + 6] as i8) * q4 as f32;
+        }
+    }
+}
+
 /// **IQ4_XS → f32.** `w = d·(ls − 32)·kvalues_iq4nl[nibble]`, eight groups of 32 whose 6-bit scales
 /// are split across `scales_l` (low nibble) and `scales_h` (two high bits). The 16 nibbles of a byte
 /// pair are 16 apart in the output, not adjacent.
@@ -804,6 +1078,27 @@ pub fn dequant_iq4_xs_block(blk: &[u8], out: &mut [f32; QK_K]) {
             out[32 * ib + j + 16] = dl * f32::from(KVALUES_IQ4NL[usize::from(q[j] >> 4)]);
         }
     }
+}
+
+/// **IQ4_NL → f32.** The 32-weight sibling of IQ4_XS with one f16 scale and no sub-scales:
+/// `w = d·kvalues_iq4nl[nibble]`. ggml's `dequantize_row_iq4_nl`: the LOW nibble of byte `j` is
+/// weight `j`, the HIGH nibble is weight `j + 16` — the same 16-apart pairing IQ4_XS uses, not
+/// adjacent pairs. Whole 32-weight blocks only, as ggml asserts; `n` past the last whole block is
+/// not produced.
+pub fn dequant_iq4_nl(raw: &[u8], n: usize) -> Vec<f32> {
+    let nb = n / IQ4_NL_QK;
+    let mut out = vec![0f32; nb * IQ4_NL_QK];
+    for b in 0..nb {
+        let blk = &raw[b * IQ4_NL_BLOCK_BYTES..];
+        let d = f16le(blk, 0);
+        let qs = &blk[2..2 + IQ4_NL_QK / 2];
+        let o = &mut out[b * IQ4_NL_QK..];
+        for j in 0..IQ4_NL_QK / 2 {
+            o[j] = d * f32::from(KVALUES_IQ4NL[usize::from(qs[j] & 0xf)]);
+            o[j + IQ4_NL_QK / 2] = d * f32::from(KVALUES_IQ4NL[usize::from(qs[j] >> 4)]);
+        }
+    }
+    out
 }
 
 /// **IQ3_XXS → f32.** Eight groups of 32; each group's trailing `u32` carries a 4-bit scale in its
@@ -955,7 +1250,7 @@ pub fn dequant_iq1_m_block(blk: &[u8], out: &mut [f32; QK_K]) {
     }
 }
 
-/// Dequantize `n` weights of a 256-weight super-block type from `raw`. Dispatches to the seven
+/// Dequantize `n` weights of a 256-weight super-block type from `raw`. Dispatches to the ten
 /// per-block unpacks above; a trailing partial super-block is truncated rather than dropped, which
 /// is what [`dequant_q8_0`] does and what ggml itself refuses (it asserts `k % QK_K == 0`).
 ///
@@ -985,6 +1280,9 @@ pub fn dequant_super_block(t: u32, raw: &[u8], n: usize) -> Vec<f32> {
         match t {
             GGML_TYPE_Q2_K => dequant_q2_k_block(src, &mut blk),
             GGML_TYPE_Q3_K => dequant_q3_k_block(src, &mut blk),
+            GGML_TYPE_Q4_K => dequant_q4_k_block(src, &mut blk),
+            GGML_TYPE_Q5_K => dequant_q5_k_block(src, &mut blk),
+            GGML_TYPE_Q6_K => dequant_q6_k_block(src, &mut blk),
             GGML_TYPE_IQ3_XXS => dequant_iq3_xxs_block(src, &mut blk),
             GGML_TYPE_IQ3_S => dequant_iq3_s_block(src, &mut blk),
             GGML_TYPE_IQ2_S => dequant_iq2_s_block(src, &mut blk),
