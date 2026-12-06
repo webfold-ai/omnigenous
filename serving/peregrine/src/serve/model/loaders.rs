@@ -1154,6 +1154,8 @@ pub fn load_model_bonsai(dir: &str) -> Model {
         Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             words: vec![],
             dm: vec![],
             dmf: vec![],

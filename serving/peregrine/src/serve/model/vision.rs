@@ -309,6 +309,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
             let empty = Proj {
                 cb: Vec::new(),
                 cbc: Vec::new(),
+                cbs: Vec::new(),
+                cbs32: Vec::new(),
                 dmf: vec![],
                 rowq: vec![],
                 rowq2: vec![],
@@ -330,6 +332,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -355,6 +359,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 o: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -375,6 +381,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 gateup: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -395,6 +403,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 down: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -473,6 +483,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
             let empty = Proj {
                 cb: Vec::new(),
                 cbc: Vec::new(),
+                cbs: Vec::new(),
+                cbs32: Vec::new(),
                 dmf: vec![],
                 rowq: vec![],
                 rowq2: vec![],
@@ -494,6 +506,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -515,6 +529,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 o: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -535,6 +551,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 gateup: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -555,6 +573,8 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 down: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],

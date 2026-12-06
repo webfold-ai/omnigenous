@@ -644,34 +644,223 @@ pub(crate) fn row_dot_q2sb(
     row_dot_q2sb_portable(rq, xq, xs, ysum, dsb, k)
 }
 
-/// One row's **CODEBOOK** dot — the Lloyd carrier's kernel, portable by construction (there is
-/// no AVX2 twin in this slice: a `2^bits`-entry table of 64-bit words is not expressible through
-/// any intrinsic helper the existing kernels share, unlike the nibble unpack `row_dot_q4_avx2`
-/// factors into `maddubs` planes).
+/// One row's **CODEBOOK** dot — the Lloyd carrier's portable kernel, the bit-identity reference
+/// the AVX2 twin is gated against.
 ///
-/// Same input contract as [`row_dot_portable`](super::matvec::row_dot_portable): `xq` is the
+/// Same activation contract as [`row_dot_portable`](super::matvec::row_dot_portable): `xq` is the
 /// activation quantized to int8 per 32-block with absmax scale ([`quantize_act_cb`] makes it),
-/// `xs[b]` that block's scale, and the accumulator is the same per-block f32 scale-and-add. The
-/// weight half differs: there is no nibble unpack and no `(d, lo)` affine — `w = cb[codes[kk]]`
-/// is a WHOLE Q32.32 word, so the block dot is exact in `i128` (`|Σ cb·xq| ≤ 32·(2^63−1)·127 <
-/// 2^75`, far inside `i128`), is folded by the word scale `2^-32` — an EXACT power-of-two f32
-/// multiply, the piece the q4 chart carries in its per-block `d` — and then pays the same
-/// roundings as [`row_dot_portable`](super::matvec::row_dot_portable): `xs[b] * (·)`, one `a +=`
-/// per block. The `lo` epilogue is gone because a codebook word has no affine split: there is no
-/// `Σ lo·Σx` term and no `xsum_b` argument.
-pub(crate) fn row_dot_cb_portable(cb: &[i64], codes: &[u8], xq: &[i8], xs: &[f32]) -> f32 {
+/// `xs[b]` that block's scale. The weight half: row `r`'s PACKED codes (`cb_code_at` decodes;
+/// `bits` the code width), each weight `w = cb[code]·2^-32·s[bw]` with `bw = kk / block` the
+/// weight's scale block (`block` a multiple of 32, so every 32-weight activation chunk sits in
+/// exactly one weight block), `s` the row's scales already widened to f32.
+///
+/// Per chunk: the integer dot is exact — `|Σ cb·xq| ≤ 32·2^32·127 < 2^63` for block-scaled words
+/// (`|w| ≤ 1 + 2^-11` after the absmax divide), and the kernel computes it in `i128` outright —
+/// folded by the word scale `2^-32` (an exact power-of-two f32 multiply), then `s·xs`, one `a +=`
+/// per chunk in f32. The `lo` epilogue is gone because a codebook word has no affine split.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the kernel's arguments ARE the row's streams (codebook, packed codes, width, \
+              scales, block size, quantized activation, activation scales, extent); a struct \
+              would put a constructor on every call site in the matvec dispatch"
+)]
+pub(crate) fn row_dot_cb_portable(
+    cb: &[i64],
+    codes: &[u8],
+    bits: u32,
+    s: &[f32],
+    block: usize,
+    xq: &[i8],
+    xs: &[f32],
+    k: usize,
+) -> f32 {
     const WORD_SCALE: f32 = 1.0 / 4294967296.0; // 2^-32, exact in f32
     let mut a = 0f32;
-    let mut off = 0usize;
-    for (b, cblk) in codes.chunks(32).enumerate() {
+    for (c, cblk) in xq[..k].chunks(32).enumerate() {
+        let base = c * 32;
+        let bw = base / block;
         let mut q = 0i128;
-        for (j, &c) in cblk.iter().enumerate() {
-            q += i128::from(cb[usize::from(c)]) * i128::from(xq[off + j]);
+        for (j, &x) in cblk.iter().enumerate() {
+            let code = usize::from(cb_code_at(codes, base + j, bits, k));
+            q += i128::from(cb[code]) * i128::from(x);
         }
-        a += xs[b] * (q as f32 * WORD_SCALE);
-        off += cblk.len();
+        a += xs[c] * (s[bw] * (q as f32 * WORD_SCALE));
     }
     a
+}
+
+/// The codebook's 16-entry f32 lookup table — `cb[c]·2^-32` widened once, two `__m256` halves
+/// for the `vpermd` blend tree. Built per matvec call (it depends only on `cb`, never on the
+/// row), so no scratch field on `Proj` and no per-row rebuild.
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+pub(crate) fn cb_f32_lut(cb: &[i64]) -> [std::arch::x86_64::__m256; 2] {
+    use std::arch::x86_64::*;
+    const WORD_SCALE: f32 = 1.0 / 4294967296.0; // 2^-32, exact in f32
+    let mut t = [0f32; 16];
+    for (t, &w) in t.iter_mut().zip(cb.iter().take(16)) {
+        // `as f32` rounds the 33-significant-bit Q32.32 word to binary32 (nearest, ties even):
+        // ≤ 2^-24 RELATIVE per weight — five orders under the fit's own quantization error.
+        // This is the one place the AVX2 twin's contract differs from the portable one (exact
+        // integer words); the row-bound test measures it and the kernel doc states it.
+        *t = w as f32 * WORD_SCALE;
+    }
+    // SAFETY: `t` is `[f32; 16]`, aligned enough for unaligned loads, both halves in bounds.
+    #[allow(unsafe_code)]
+    unsafe {
+        [
+            _mm256_loadu_ps(t.as_ptr()),
+            _mm256_loadu_ps(t.as_ptr().add(8)),
+        ]
+    }
+}
+
+/// One row's CODEBOOK dot on AVX2 — the 4-bit packed twin of [`row_dot_cb_portable`].
+///
+/// Layout: the codes are the q4 `rowq` byte-plane shape (low nibble = even weight, high nibble =
+/// odd), so per 32-weight chunk 16 bytes unpack into FOUR 8-lane nibble vectors — lo planes for
+/// weights 0..16, hi planes for 16..32 — with the same `and`/`srli` pair the q4 kernel uses. Each
+/// nibble vector selects its codebook value from the 16-entry f32 LUT (`cb[c]·2^-32`) through
+/// `vpermps` + one `blendv` (2 permutes + 1 shift + 1 blend per 8 weights; bit 3 of the code,
+/// shifted into the sign bit, picks the table half), the int8 activations widen and convert
+/// in-lane, and four `fmadd`s build the chunk's 8-lane partial, which hsums to ONE scalar folded
+/// in the portable kernel's exact per-chunk shape: `a += xs[b] · (s[bw] · t)`.
+///
+/// ## The contract differs from the portable kernel, and by how much
+///
+/// The portable kernel's per-chunk integer dot is EXACT (`i128`) and rounds once per chunk; this
+/// one multiplies per-weight f32 LUT values against per-weight f32 activations through a 4-deep
+/// `fmadd` tree and hsums eight lanes. Two differences, each bounded:
+/// 1. **LUT rounding** — `cb[c] as f32·2^-32` is ≤ 2^-24 RELATIVE per weight (a Q32.32 word of a
+///    block-scaled weight carries up to 33 significant bits, binary32 24);
+/// 2. **within-chunk f32 accumulation** — ≤ 32 FMAs, each moving the partial by ≤ 2^-24 of the
+///    running magnitude.
+///
+/// The f16 scale widens exactly (f16→f32 is an exact widening), the `s·xs` products and the
+/// serial per-chunk `a +=` are the portable kernel's own shape, and the code width is always 4
+/// on this path (dispatch gates on it). The face's own error is the fit's quantization error,
+/// measured at 1–7 % relative on real projections; the kernel contract sums to ≤ ~40·2^-24 ≈
+/// 2.4e-6 relative of the dot magnitude — four orders under it, and far under the activation
+/// quantization's `xs/2` half-step, which both kernels share. `row_dot_cb_avx2_within_bound`
+/// asserts the bound row by row and prints the measured deltas.
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[allow(unsafe_code)]
+pub(crate) unsafe fn row_dot_cb_avx2(
+    cb: &[i64],
+    codes: &[u8],
+    s: &[f32],
+    block: usize,
+    xq: &[i8],
+    xs: &[f32],
+    k: usize,
+) -> f32 {
+    use std::arch::x86_64::*;
+    const WORD_SCALE: f32 = 1.0 / 4294967296.0; // 2^-32, exact in f32
+                                                // the 16-entry LUT, f32 side (see the contract
+                                                // note for its rounding), plus the two table
+                                                // halves `vpermps` selects from.
+    let mut t = [0f32; 16];
+    for (t, &w) in t.iter_mut().zip(cb.iter().take(16)) {
+        *t = w as f32 * WORD_SCALE;
+    }
+    // SAFETY: `t` is `[f32; 16]`; both loads read inside it (unaligned loads, no alignment need).
+    let (l0, l1) = unsafe {
+        (
+            _mm256_loadu_ps(t.as_ptr()),
+            _mm256_loadu_ps(t.as_ptr().add(8)),
+        )
+    };
+    let nib = _mm256_set1_epi32(0x0F);
+    let nch = k / 32;
+    let mut a = 0f32;
+    for (c, &xsc) in xs[..nch].iter().enumerate() {
+        // 16 packed bytes: low nibbles = weights 0..16 of the chunk, high nibbles = 16..32.
+        let raw = _mm_loadu_si128(codes.as_ptr().add(c * 16) as *const __m128i);
+        let los = _mm256_and_si256(_mm256_cvtepu8_epi32(raw), nib);
+        let los1 = _mm256_and_si256(_mm256_cvtepu8_epi32(_mm_srli_si128(raw, 8)), nib);
+        let hic = _mm_srli_epi64(raw, 4);
+        let his = _mm256_and_si256(_mm256_cvtepu8_epi32(hic), nib);
+        let his1 = _mm256_and_si256(_mm256_cvtepu8_epi32(_mm_srli_si128(hic, 8)), nib);
+        // 16-entry LUT through vpermps + blendv: lanes 0..7 from table half 0, 8..15 from half
+        // 1, selected by the code's bit 3 shifted into the blend mask's sign bit (`<< 28`:
+        // bit 3 · 2^28 = 2^31; `<< 29` would push it out of the lane entirely and misclassify
+        // every code with bit 3 set but bit 2 clear).
+        let lut = |d: std::arch::x86_64::__m256i| -> std::arch::x86_64::__m256 {
+            _mm256_blendv_ps(
+                _mm256_permutevar8x32_ps(l0, d),
+                _mm256_permutevar8x32_ps(l1, d),
+                _mm256_castsi256_ps(_mm256_slli_epi32(d, 28)),
+            )
+        };
+        // activations, widened in the same split: weights 0..8 ↔ xq[0..8], … 24..32 ↔ xq[24..32].
+        let xp = xq.as_ptr().add(c * 32);
+        let x0 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadu_si128(xp as *const __m128i)));
+        let x1 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadu_si128(
+            xp.add(8) as *const __m128i
+        )));
+        let x2 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadu_si128(
+            xp.add(16) as *const __m128i
+        )));
+        let x3 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadu_si128(
+            xp.add(24) as *const __m128i
+        )));
+        // the chunk's 8-lane partial: lane l holds weights {l, l+8, l+16, l+24} products.
+        let mut part = _mm256_mul_ps(lut(los), x0);
+        part = _mm256_fmadd_ps(lut(los1), x1, part);
+        part = _mm256_fmadd_ps(lut(his), x2, part);
+        part = _mm256_fmadd_ps(lut(his1), x3, part);
+        // hsum the 8 lanes → ONE scalar per chunk, then the portable per-chunk shape verbatim.
+        let s4 = _mm_add_ps(_mm256_castps256_ps128(part), _mm256_extractf128_ps(part, 1));
+        let s2 = _mm_add_ps(s4, _mm_movehl_ps(s4, s4));
+        let tt = _mm_cvtss_f32(_mm_add_ss(s2, _mm_shuffle_ps(s2, s2, 1)));
+        let bw = (c * 32) / block;
+        a += xsc * (s[bw] * tt);
+    }
+    // the tail chunk (k % 32 != 0): the same f32 contract, scalar through the same LUT values.
+    let base = nch * 32;
+    if base < k {
+        let bw = base / block;
+        let mut tt = 0f32;
+        for (j, &x) in xq[base..k].iter().enumerate() {
+            let code = usize::from(cb_code_at(codes, base + j, 4, k));
+            tt += t[code] * f32::from(x);
+        }
+        a += xs[nch] * (s[bw] * tt);
+    }
+    a
+}
+
+/// Dispatch one codebook row dot: the AVX2 twin at 4 bits where the ISA floor provides it, the
+/// portable kernel otherwise or under `SERVEFOLD_PORTABLE`. The two differ inside the stated
+/// per-row bound (see [`row_dot_cb_avx2`]'s contract note), not bit-for-bit — unlike the q2sb
+/// pair, so the switch DOES change numbers, by at most ~2.4e-6 relative of the dot.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the kernel's arguments ARE the row's streams (codebook, packed codes, width, \
+              scales, block size, quantized activation, activation scales, extent); a struct \
+              would put a constructor on every call site in the matvec dispatch"
+)]
+#[inline]
+pub(crate) fn row_dot_cb(
+    cb: &[i64],
+    codes: &[u8],
+    bits: u32,
+    s: &[f32],
+    block: usize,
+    xq: &[i8],
+    xs: &[f32],
+    k: usize,
+    force_portable: bool,
+) -> f32 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    if bits == 4 && !force_portable {
+        // SAFETY: avx2 is a compile-time target feature here (the x86-64-v3 ISA floor of
+        // `.cargo/config.toml`); `codes` is the caller's row window (`cb_row_bytes(k, 4)` bytes)
+        // and `s`/`xs` the caller's widened scale rows, all sized against `k`.
+        #[allow(unsafe_code)]
+        return unsafe { row_dot_cb_avx2(cb, codes, s, block, xq, xs, k) };
+    }
+    let _ = force_portable;
+    row_dot_cb_portable(cb, codes, bits, s, block, xq, xs, k)
 }
 
 /// One row's f16 dot (the full-precision serving kernel): 16 halves per step through two

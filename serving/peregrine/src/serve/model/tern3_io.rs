@@ -249,6 +249,8 @@ fn rd_proj(r: &mut PackRd) -> Proj {
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words,
         dm,
         dmf,
@@ -606,6 +608,8 @@ pub fn load_tern3_saved(path: &str) -> Model {
         Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: vec![],
             rowq: vec![],
             rowq2: vec![],
@@ -656,6 +660,8 @@ pub fn load_tern3_saved(path: &str) -> Model {
         let empty = Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: vec![],
             rowq: vec![],
             rowq2: vec![],
@@ -932,6 +938,8 @@ pub fn ternary_to_q4chart(
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         dmf: vec![],
         rowq: vec![],
         rowq2: vec![],
@@ -1179,6 +1187,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
         Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: vec![],
             rowq: vec![],
             rowq2: vec![],
@@ -1281,6 +1291,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -1388,6 +1400,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
             let empty_proj = Proj {
                 cb: Vec::new(),
                 cbc: Vec::new(),
+                cbs: Vec::new(),
+                cbs32: Vec::new(),
                 dmf: vec![],
                 rowq: vec![],
                 rowq2: vec![],

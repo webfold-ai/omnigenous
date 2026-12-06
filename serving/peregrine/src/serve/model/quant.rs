@@ -14,6 +14,8 @@ pub fn ternary_pack(w: &[f32], m: usize, k: usize, gram: &[f64], levels: u32) ->
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words: vec![],
         dm: vec![],
         dmf: vec![],
@@ -75,6 +77,8 @@ pub fn gptq_pack(
         Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: dmf_of(&dm),
             rowq,
             rowq2: vec![],
@@ -151,6 +155,8 @@ fn q4_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
         Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: dmf_of(&dm),
             rowq,
             rowq2: vec![],
@@ -275,6 +281,8 @@ fn q2_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words: vec![],
         dm: vec![],
         dmf: vec![],
@@ -734,6 +742,8 @@ fn q2sb_chart(codes: &[u8], s: &[f32], m: usize, k: usize) -> Proj {
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words: vec![],
         dm: vec![],
         dmf: vec![],
@@ -884,6 +894,8 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words: vec![],
         dm: vec![],
         dmf: vec![],
@@ -1076,6 +1088,8 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words: modelfold::simt::q3_planes_gpu_chart(&codes, m, k),
         dm: dmw,
         dmf: vec![],

@@ -470,13 +470,31 @@ pub fn cpu_matvec_f32_rows_with(
             .collect();
     }
     // ── CODEBOOK face: the same kernel and activation prep as `cpu_matvec_f32_with`'s arm,
-    // restricted to the requested rows. There is only ONE codebook kernel (portable), so unlike
-    // the q4/q2 charts this switch cannot re-associate anything.
+    // restricted to the requested rows. The kernel switch (`row_dot_cb`) is the same one, so
+    // `SERVEFOLD_PORTABLE` moves the value by at most the stated AVX2 contract bound here too.
     if !w.cb.is_empty() {
+        let bits = cb_bits(w.cb.len());
+        let prb = cb_row_bytes(k, bits);
+        let block = codebook_block_of(w);
+        let blocks = k_blocks(k, block);
         let (xq, xs) = quantize_act_cb(&xf);
+        let mut sbuf = vec![0f32; blocks];
         return rows
             .iter()
-            .map(|&r| row_dot_cb_portable(&w.cb, &w.cbc[r * k..(r + 1) * k], &xq, &xs))
+            .map(|&r| {
+                cb_scale_row(w, r, &mut sbuf);
+                row_dot_cb(
+                    &w.cb,
+                    &w.cbc[r * prb..(r + 1) * prb],
+                    bits,
+                    &sbuf,
+                    block,
+                    &xq,
+                    &xs,
+                    k,
+                    force_portable,
+                )
+            })
             .collect();
     }
     // ── SUPERBLOCK 2-bit chart ──
@@ -613,30 +631,46 @@ pub fn cpu_matvec_f32_rows_with(
 pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> Vec<f32> {
     let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
     let (m, k) = (w.m, w.k);
-    // **CODEBOOK face** — the Lloyd carrier (`Proj::cb`/`Proj::cbc`, fit at load behind
+    // **CODEBOOK face** — the Lloyd carrier (`Proj::cb`/`Proj::cbc`/scales, fit at load behind
     // `SERVEFOLD_CODEBOOK_BITS`): quantize the activation the same way the packed charts do,
-    // then one table-lookup row dot per row. `Proj::cpu_face` names this arm FIRST for the same
-    // reason the branch sits first: the fit releases every chart it replaces, so a non-empty
-    // `cb` is the whole serving face.
+    // then one table-lookup row dot per row — `row_dot_cb` dispatches to the AVX2 twin at 4
+    // bits and keeps the portable kernel otherwise. `Proj::cpu_face` names this arm FIRST for
+    // the same reason the branch sits first: the fit releases every chart it replaces, so a
+    // non-empty `cb` is the whole serving face.
     if !w.cb.is_empty() {
+        let bits = cb_bits(w.cb.len());
+        let prb = cb_row_bytes(k, bits);
+        let block = codebook_block_of(w);
+        let blocks = k_blocks(k, block);
         let (xq, xs) = quantize_act_cb(&xf);
-        let row_dot =
-            |r: usize| -> f32 { row_dot_cb_portable(&w.cb, &w.cbc[r * k..(r + 1) * k], &xq, &xs) };
         let mut out = vec![0f32; m];
         let pool = apeiron::map::hashtrinity::par::Pool::global();
         let nt = pool.width().min(m.div_ceil(64)).max(1);
         let per = m.div_ceil(nt);
         let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
+        let (cbr, cbcr) = (&w.cb, &w.cbc);
         pool.dispatch(nt, |t| {
             let (r0, r1) = (t * per, ((t + 1) * per).min(m));
             if r0 >= r1 {
                 return;
             }
+            let mut sbuf = vec![0f32; blocks];
             // SAFETY: task t writes only rows r0..r1 (disjoint by construction); the dispatch
             // barrier orders every write before `out` is read.
             let ochunk = unsafe { std::slice::from_raw_parts_mut(optr.add(r0), r1 - r0) };
             for (dr, r) in ochunk.iter_mut().zip(r0..r1) {
-                *dr = row_dot(r);
+                cb_scale_row(w, r, &mut sbuf);
+                *dr = row_dot_cb(
+                    cbr,
+                    &cbcr[r * prb..(r + 1) * prb],
+                    bits,
+                    &sbuf,
+                    block,
+                    &xq,
+                    &xs,
+                    k,
+                    force_portable,
+                );
             }
         });
         return out;

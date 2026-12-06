@@ -125,14 +125,27 @@ pub struct Proj {
     /// serving never dispatches on it when `rowh` is present.
     pub rowh: Vec<u16>,
     /// **Lloyd CODEBOOK carrier** — the codebook as `2^bits` Q32.32 `i64` words (apeiron
-    /// `learn::code::lloyd`, laws L1–L7) and, beside it, one code per weight. Filled ONLY at load
-    /// by `codebook::apply_codebook_fit`, behind `SERVEFOLD_CODEBOOK_BITS` (2..=8; unset = off;
-    /// `SERVEFOLD_CODEBOOK_ITERS`, default 8) — and the fit releases every chart face it
-    /// replaces, so a non-empty `cb` is the projection's whole serving face. The row kernel
-    /// streams `w = cb[code]`: a whole word per weight, no nibble unpack, no `(d, lo)` affine.
+    /// `learn::code::lloyd`, laws L1–L7) and, beside it, the packed codes and the per-(row,
+    /// block) scales. Filled ONLY at load by `codebook::apply_codebook_fit`, behind
+    /// `SERVEFOLD_CODEBOOK_BITS` (2..=8; unset = off; `SERVEFOLD_CODEBOOK_ITERS`,
+    /// `SERVEFOLD_CODEBOOK_BLOCK`) — and the fit releases every chart face it replaces, so a
+    /// non-empty `cb` is the projection's whole serving face. The row kernels stream
+    /// `w = cb[code]·2^-32·s`: a table word per weight, scaled by the weight block's absmax.
     pub cb: Vec<i64>,
-    /// The codebook face's codes, ROW MAJOR: `cbc[row * k + kk]` indexes [`Proj::cb`].
+    /// The codebook face's codes, ROW MAJOR and PACKED ([`cb_row_bytes`]): [`cb_code_at`]
+    /// decodes byte `j` — two nibbles per byte at bits ≤ 4, four codes per three bytes at 6,
+    /// one byte per code at 5/7/8. Row `r` sits at `cbc[r · cb_row_bytes(k, bits) ..]`.
     pub cbc: Vec<u8>,
+    /// The codebook face's per-(row, weight-block) scales, ROW MAJOR as f16 bits:
+    /// `cbs[r·blocks + b]` scales the `SERVEFOLD_CODEBOOK_BLOCK` weights (default 128) of row
+    /// `r` inside block `b`. The fit divided by exactly this scale, so serve reconstructs
+    /// `w = cb[code]·2^-32·s` against the values the fit optimised. Empty when the f32 arm
+    /// below is filled — exactly one of the two arms is the face's scale stream.
+    pub cbs: Vec<u16>,
+    /// The same scales stored f32 (`+32/block` bits/weight instead of `+16/block`): the arm a
+    /// load takes when the f16 rounding of the absmax measurably costs error. The slice
+    /// measurement picks the default; this field is the fallback the measurement reads.
+    pub cbs32: Vec<f32>,
     /// Row-major per-(row, block) scales `d` / offset `lo` (the col-major dmf strides `m` per
     /// block in a row-streaming kernel — these are its cache-friendly twins).
     /// Row-major per-(row, block) scale `d` / offset `lo`, stored as **f16 bits** (the chart's scales
@@ -182,16 +195,19 @@ impl Proj {
     /// projection's carrier, and re-deriving that would be a second opinion on a question the pack
     /// already answered.
     ///
-    /// `cb`/`cbc` join `rowq` in the dropped group: both are CPU faces with no device chart, so
-    /// under `SERVEFOLD_GPU_ONLY` a codebook-carried projection — which has nothing else — is
-    /// left with no face at all. That is the flag's documented trade ("makes the CPU decode paths
-    /// unable to run") taken one step further, and it is stated here rather than discovered.
+    /// `cb`/`cbc`/`cbs`/`cbs32` join `rowq` in the dropped group: all are CPU faces with no
+    /// device chart, so under `SERVEFOLD_GPU_ONLY` a codebook-carried projection — which has
+    /// nothing else — is left with no face at all. That is the flag's documented trade ("makes
+    /// the CPU decode paths unable to run") taken one step further, and it is stated here rather
+    /// than discovered.
     pub fn release_cpu_mirrors(&mut self) -> usize {
         let freed = self.dmf.capacity() * 4
             + self.rowq.capacity()
             + self.rowq2.capacity()
             + self.cb.capacity() * 8
             + self.cbc.capacity()
+            + self.cbs.capacity() * 2
+            + self.cbs32.capacity() * 4
             + self.qsub.capacity()
             + self.qsup.capacity() * 2
             + self.cpu.capacity() * 4;
@@ -200,6 +216,8 @@ impl Proj {
         self.rowq2 = Vec::new();
         self.cb = Vec::new();
         self.cbc = Vec::new();
+        self.cbs = Vec::new();
+        self.cbs32 = Vec::new();
         self.qsub = Vec::new();
         self.qsup = Vec::new();
         self.cpu = Vec::new();
@@ -221,6 +239,8 @@ impl Proj {
             rowh: vec![],
             cb: vec![],
             cbc: vec![],
+            cbs: vec![],
+            cbs32: vec![],
             dfr: vec![],
             lofr: vec![],
             cpu: vec![],
@@ -268,7 +288,7 @@ impl Proj {
     /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
     /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap
     /// between this total and RSS rather than being silently uncounted.
-    pub fn face_bytes(&self) -> [(&'static str, usize); 14] {
+    pub fn face_bytes(&self) -> [(&'static str, usize); 16] {
         let sz = |n: usize, w: usize| n * w;
         [
             ("words", sz(self.words.len(), 4)),
@@ -281,6 +301,8 @@ impl Proj {
             ("rowh", sz(self.rowh.len(), 2)),
             ("cb", sz(self.cb.len(), 8)),
             ("cbc", self.cbc.len()),
+            ("cbs", sz(self.cbs.len(), 2)),
+            ("cbs32", sz(self.cbs32.len(), 4)),
             ("dfr", sz(self.dfr.len(), 2)),
             ("lofr", sz(self.lofr.len(), 2)),
             ("cpu-f32-mirror", sz(self.cpu.len(), 4)),
@@ -482,9 +504,12 @@ impl Proj {
     /// Q4 at 37 bits/weight — *wider than F32*, the tell that the wrong thing was being measured.
     pub fn served_bytes(&self) -> usize {
         if !self.cb.is_empty() {
-            // the codebook face: `2^bits` Q32.32 words + one code byte per weight. The fit
-            // released every chart it replaced, so this IS the narrow face a token streams.
-            return self.cb.len() * 8 + self.cbc.len();
+            // the codebook face: `2^bits` Q32.32 words + the packed codes + one scale per
+            // (row, weight block) — f16 (2 B) or f32 (4 B), exactly one arm filled. The fit
+            // released every chart it replaced, so this IS the narrow face a token streams,
+            // and per weight it reads `bits + 16/block` (`+32/block` on the f32 arm) up to
+            // the codebook's own bytes.
+            return self.cb.len() * 8 + self.cbc.len() + self.cbs.len() * 2 + self.cbs32.len() * 4;
         }
         if !self.rowq.is_empty() || !self.rowq2.is_empty() || !self.rowq2s.is_empty() {
             self.rowq.len()

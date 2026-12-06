@@ -550,6 +550,8 @@ pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
         return Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             words: vec![],
             dm: vec![],
             dmf: vec![],
@@ -645,6 +647,8 @@ pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
     Proj {
         cb: Vec::new(),
         cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words: vec![],
         dm: vec![],
         dmf: vec![],
@@ -742,6 +746,8 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
         return Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             words,
             dm: vec![],
             dmf: vec![],
@@ -779,6 +785,8 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
         return Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             words,
             dm: vec![],
             dmf: vec![],
@@ -856,6 +864,8 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
         Proj {
             cb: Vec::new(),
             cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: dmf_of(&dm),
             rowq,
             rowq2: vec![],
