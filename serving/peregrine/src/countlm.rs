@@ -945,8 +945,8 @@ pub fn resonance_canon(corpus: &[u8], k: usize) -> [u8; 256] {
             norm += v * v;
         }
         let inv = if norm > 0.0 { 1.0 / norm.sqrt() } else { 0.0 };
-        for j in 0..256 {
-            vecs[b][j] *= inv;
+        for v in &mut vecs[b][..256] {
+            *v *= inv;
         }
     }
     // total occurrences per byte (for frequency-weighted seeding — cluster the bytes that MATTER,
@@ -990,8 +990,8 @@ pub fn resonance_canon(corpus: &[u8], k: usize) -> [u8; 256] {
                     norm += v * v;
                 }
                 let inv = if norm > 0.0 { 1.0 / norm.sqrt() } else { 0.0 };
-                for j in 0..256 {
-                    cent[p][j] *= inv;
+                for v in &mut cent[p][..256] {
+                    *v *= inv;
                 }
             }
         }

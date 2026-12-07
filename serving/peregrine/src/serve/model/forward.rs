@@ -294,10 +294,10 @@ pub fn cpu_prefill_web(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
                 },
             );
             let ow = Wire::<Head>::open(out.as_bytes()).unwrap();
-            for p in 0..n {
+            for (p, row) in att_all[..n].iter_mut().enumerate() {
                 let att = ow.get(p);
                 for i in 0..hd {
-                    att_all[p][hh * hd + i] = att.v[i] as f64;
+                    row[hh * hd + i] = att.v[i] as f64;
                 }
             }
         }

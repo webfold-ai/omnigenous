@@ -229,13 +229,13 @@ fn calib_step_legacy(
             let len = pos + 1;
             let mut sc = vec![0f64; len];
             let mut mx = f64::NEG_INFINITY;
-            for s in 0..len {
+            for (s, scs) in sc.iter_mut().enumerate() {
                 let mut dot = 0.0;
                 for i in 0..c.hd {
                     dot += qkv[hh * c.hd + i] * st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64;
                 }
-                sc[s] = dot * st.ks[l][s * c.nkv + kvh] as f64 * scale;
-                mx = mx.max(sc[s]);
+                *scs = dot * st.ks[l][s * c.nkv + kvh] as f64 * scale;
+                mx = mx.max(*scs);
             }
             let tot: f64 = sc.iter().map(|z| (z - mx).exp()).sum();
             for i in 0..c.hd {

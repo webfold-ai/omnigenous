@@ -115,9 +115,9 @@ impl PosKey {
         for (i, a) in pooled.iter_mut().enumerate() {
             *a = (*a * inv_n - self.mu[i]) * self.inv_sd[i];
         }
-        for d in 0..DIM {
+        for (d, outd) in out.iter_mut().enumerate() {
             let row = &self.proj[d * self.dim_in..(d + 1) * self.dim_in];
-            out[d] = row.iter().zip(&pooled).map(|(&p, &x)| p * x).sum::<f32>();
+            *outd = row.iter().zip(&pooled).map(|(&p, &x)| p * x).sum::<f32>();
         }
     }
 }

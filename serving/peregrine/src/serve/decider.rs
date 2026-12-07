@@ -731,8 +731,8 @@ impl FoldDecider {
         }
         let y_tier: i64 = if ex.is_large { 127 } else { -127 };
         let y_search: i64 = if ex.needs_search { 127 } else { -127 };
-        for j in 0..D_TOTAL {
-            let xj = i64::from(phi[j]);
+        for (j, &pj) in phi.iter().enumerate() {
+            let xj = i64::from(pj);
             self.xty_i64[j * 2] -= xj * y_tier;
             self.xty_i64[j * 2 + 1] -= xj * y_search;
         }
@@ -831,8 +831,8 @@ impl FoldDecider {
         let phi = self.lift_with_image(trimmed, image);
         let mut raw_tier = 0.0_f64;
         let mut raw_search = 0.0_f64;
-        for j in 0..D_TOTAL {
-            let xj = f64::from(phi[j]) / 127.0;
+        for (j, &pj) in phi.iter().enumerate() {
+            let xj = f64::from(pj) / 127.0;
             raw_tier += xj * self.w_tier[j];
             raw_search += xj * self.w_search[j];
         }
@@ -889,9 +889,9 @@ impl ReservoirBaseline {
         let mut w_rff = vec![[0.0_f64; D_TOTAL]; D_TOTAL];
         let mut b_rff = vec![0.0_f64; D_TOTAL];
         for k in 0..D_TOTAL {
-            for j in 0..D_TOTAL {
-                // Sparse random features Without access to full structure (standard RFF baseline).
-                w_rff[k][j] = next_f64() * 0.35;
+            // Sparse random features Without access to full structure (standard RFF baseline).
+            for w in &mut w_rff[k] {
+                *w = next_f64() * 0.35;
             }
             b_rff[k] = next_f64() * std::f64::consts::PI;
         }
@@ -948,8 +948,8 @@ impl ReservoirBaseline {
         let mut score = 0.0_f64;
         for k in 0..D_TOTAL {
             let mut dot = self.b_rff[k];
-            for j in 0..D_HASH {
-                dot += self.w_rff[k][j] * (f64::from(phi[j]) / 127.0);
+            for (j, &pj) in phi.iter().take(D_HASH).enumerate() {
+                dot += self.w_rff[k][j] * (f64::from(pj) / 127.0);
             }
             let zk = (dot.cos() * 96.0).round().clamp(-127.0, 127.0) / 127.0;
             score += zk * self.w_out[k];
@@ -1353,8 +1353,8 @@ fn cone_residual(decider: &FoldDecider, phi_q: &[f64], criteria: &[(String, Stri
         return 1.0;
     };
     let mut projected = 0.0_f64;
-    for i in 0..n {
-        let alpha = (solved.x[i] as f64) / Q32_ONE;
+    for (i, xi) in solved.x[..n].iter().enumerate() {
+        let alpha = (*xi as f64) / Q32_ONE;
         projected += alpha * ((b[i] as f64) / Q32_ONE);
     }
     (1.0 - projected).clamp(0.0, 1.0)
