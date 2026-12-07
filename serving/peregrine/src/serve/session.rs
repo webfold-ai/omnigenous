@@ -18,16 +18,13 @@ use std::sync::atomic::Ordering;
 /// A free function, not a method, so the queue algebra is testable without a model.
 fn provenance(emits: &mut Vec<Vec<usize>>, toks: &[usize]) -> Vec<(usize, bool)> {
     let (mut segs, mut cur) = (Vec::new(), 0usize);
-    loop {
+    while let Some(j) = emits.iter().position(|e| locate(toks, cur, e).is_some()) {
         // Take the first QUEUED emission that occurs at or after `cur`. Anything queued before it is
         // dropped as unlocatable: emissions arrive in order, so a later one turning up first proves
         // the earlier one is not in this stream verbatim (a retokenised junction, or a turn the
         // client edited away). Without the drop ONE mismatch stalls the queue for the rest of the
         // session and every later turn silently goes unmarked — measured, before this line: the
         // absorbed-self guard read 30.0 % where the assistant's share of the transcript is ~55 %.
-        let Some(j) = emits.iter().position(|e| locate(toks, cur, e).is_some()) else {
-            break;
-        };
         if j > 0 {
             GATHER_STATS[4].fetch_add(
                 emits.drain(..j).map(|e| e.len() as u64).sum::<u64>(),

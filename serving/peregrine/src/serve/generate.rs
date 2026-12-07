@@ -400,7 +400,10 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                 // — its `w` is dead without the ridge, and it is a full 151 936-entry max + exp-sum
                 // per position, so the default path was paying for it 640 times to discard it.
                 let last_only = mapped.is_some() && !interior;
+                #[cfg(feature = "gpu")]
                 let lrows: &[f32] = mapped.unwrap_or(&logits);
+                #[cfg(not(feature = "gpu"))]
+                let lrows: &[f32] = &logits;
                 for (j, &t) in chunk.iter().enumerate() {
                     if !last_only {
                         if beta_folds() {
