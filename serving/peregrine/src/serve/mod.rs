@@ -548,9 +548,19 @@ impl DecodeState {
             DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => {
                 crate::serve::model::chunked_prefill_chunk() > 0
             }
-            // ❌ QWEN4 DOES NOT BATCH — the hc streams are per token today and nothing composes
-            // them: prefill folds one token at a time through the fallback loop below, stated in
-            // the qwen4 module doc rather than silently narrowed.
+            // ❌ QWEN4 IS NOT ADMITTED TO THE SESSION LOOP — the chunk-level read exists
+            // (`cpu_prefill_qwen4exp_chunked_with`, pinned by `qwen4_prefill_tests`) and
+            // `Engine::prefill` routes the tool path through it under the dial, but this loop's
+            // batched block needs PER-POSITION logits: the beta fold reads `sess.last_logits` at
+            // every position, the ridge learn runs per position, and `sess.toks` grows per
+            // position — while the qwen4exp chunk computes the head for the LAST row only
+            // (prefill needs the boundary read, not a vocab-wide matvec per prompt token).
+            // Admitting the arm without those logits would leave the session's token bookkeeping
+            // at the chunk's last position only — the Spine defect below is the record of exactly
+            // that failure shape (a guard and the match it guards disagreeing). So `batches()`
+            // stays false and the session folds one token at a time, byte-identical to before;
+            // the hc/PLE per-row walks and the composed delta-net chunk are the same code the
+            // sequential step runs.
             DecodeState::Qwen4(_) => false,
             // ✅ SPINE BATCHES (2026-08-05, `fb8b25f`). The line below used to read that Spine's
             // eviction "is genuinely per-step, so it does not batch without a different argument."

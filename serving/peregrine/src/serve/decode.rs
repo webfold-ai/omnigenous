@@ -70,17 +70,27 @@ impl Engine {
         // chunk — exact against its own step oracle at C = 1, within its stated bound B(C) above —
         // which is precisely the piece the "hybrid does not batch" argument below said did not
         // exist. Under the dial the delta-net quarter composes per chunk
-        // (`cpu_prefill_qwen35_chunked`); conv, the four projections and the attention quarter
-        // stay per token, exactly as the fallback loop runs them. Unset, this block is not
-        // entered and everything below is today's schedule byte for byte — pinned by
-        // `chunk_prefill_tests::gate_off_prefill_is_the_committed_sequential_path`; the measured
-        // equivalence numbers live beside that test, not in this comment.
+        // (`cpu_prefill_qwen35_chunked`), and the qwen4exp stack folds through its own chunk read
+        // (`cpu_prefill_qwen4exp_chunked` — delta-net composed per chunk, hc/PLE/attention/MoE
+        // per row, the head for the LAST row only); conv, the four projections and the attention
+        // quarter stay per token, exactly as the fallback loop runs them. Unset, this block is
+        // not entered and everything below is today's schedule byte for byte — pinned by
+        // `chunk_prefill_tests::gate_off_prefill_is_the_committed_sequential_path` and
+        // `qwen4_prefill_tests::qwen4_dial_off_prefill_is_the_committed_sequential_path`; the
+        // measured equivalence numbers live beside those tests, not in this comment.
         if crate::serve::model::chunked_prefill_chunk() > 0 {
             let rows =
                 match st {
                     DecodeState::Hybrid(s) => Some(
                         crate::serve::model::cpu_prefill_qwen35_chunked(&self.model, s, toks),
                     ),
+                    DecodeState::Qwen4(s) => {
+                        let rows =
+                            crate::serve::model::cpu_prefill_qwen4exp_chunked(&self.model, s, toks);
+                        // empty = the dial was read as 0 (the guard above should have caught it,
+                        // but the dial is read per call): fall back rather than return no rows.
+                        (!rows.is_empty()).then_some(rows)
+                    }
                     DecodeState::HybridCold(s) => {
                         crate::serve::model::set_pool_diag_armed(true);
                         let _pool_disarm = PoolDisarm;

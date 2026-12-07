@@ -31,11 +31,20 @@
 //!   in the indexer cache; here pooled keys are recomputed from the raw keys at score time —
 //!   the same values, since a pool's members never change once it completes.
 //!
-//! **STILL NOT IMPLEMENTED in this slice** (each stated where it would sit):
-//! * **batched prefill**: [`DecodeState::batches`] returns false for the qwen4exp state, so
-//!   prefill folds one token at a time, exactly like the undialed hybrid path. The PLE module
-//!   is DECODE-shaped with it: the reference computes the n-gram windows per ubatch row from
-//!   the KV cells; this carry hashes one token per step.
+//! **CHUNKED PREFILL — IMPLEMENTED in this slice** ([`cpu_prefill_qwen4exp_chunked_with`], the
+//! `SERVEFOLD_CHUNKED_PREFILL` dial, mirroring the qwen3.5 read in [`super::hybrid`]): a prompt
+//! folds in chunks of at most [`CHUNK_MAX`] — the hyper-connection mixes, the PLE module, the MoE
+//! FFN and the head-side norms stay PER ROW (they are single-vector walks over the packed faces;
+//! the decode-shaped `ple_step` hashes one token per call), the delta-net layers compose the
+//! whole chunk per head through apeiron's `delta_head_chunk`, and the attention layers walk the
+//! chunk row by row at their own positions with the QSA selection live, causal inside the chunk
+//! and over the earlier cells. The head runs for the LAST row only — prefill needs the boundary
+//! read, not a vocab-wide matvec per prompt token. The state after the prompt equals the
+//! sequential single-token path's within the composed kernel's bound — pinned piece by piece in
+//! `qwen4_prefill_tests`. **Still not here:** a fully BATCHED prefill (one call carrying all
+//! rows) and the SESSION loop's admission — [`DecodeState::batches`] stays false because the
+//! session's per-position adapter bookkeeping needs per-position logits the last-row head does
+//! not make — both stated at [`DecodeState::batches`], not silently narrowed.
 //!
 //! Reference for every step: llama.cpp `src/models/qwen4exp.cpp` — `build_layer_hyper` (the hc
 //! mix, lines 361-428), `build_layer_hyper_out` (the combine, lines 430-455), the block graph
@@ -748,6 +757,243 @@ pub(crate) fn cpu_step_qwen4exp_layers(
     st.hc = res;
 
     // ── the head: the hc mixer IS the final norm, and it has NO inject ──
+    let head = m
+        .head_hc
+        .as_ref()
+        .expect("qwen4exp forward without the head hc mixer");
+    let (hn, inject) = hc_mix(c, head, &st.hc, c.eps);
+    debug_assert!(inject.is_empty(), "the head hc mixer has no inject rows");
+    cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
+}
+
+// ── THE CHUNKED PREFILL (`SERVEFOLD_CHUNKED_PREFILL`) ────────────────────────────────────────────
+
+/// **The chunked qwen4exp prefill** — [`cpu_prefill_qwen4exp_chunked_with`] at the dial's width.
+/// Unset dial (`0`) returns the empty schedule; callers must fall back to the sequential loop.
+/// ONE row: the head runs for the prompt's LAST token only (prefill needs the boundary read; a
+/// per-row head would add a vocab-wide matvec per prompt token). The consumer is
+/// `Engine::prefill`'s chunked block; the SESSION loop keeps its per-token loop, because its
+/// per-position bookkeeping (the beta fold reads per-position logits, `sess.toks` grows per
+/// position) has nothing to read between rows — stated at [`DecodeState::batches`], not silently
+/// narrowed.
+pub(crate) fn cpu_prefill_qwen4exp_chunked(
+    m: &Model,
+    st: &mut Qwen4State,
+    toks: &[usize],
+) -> Vec<Vec<f64>> {
+    let chunk = chunked_prefill_chunk();
+    if chunk == 0 {
+        return Vec::new();
+    }
+    vec![cpu_prefill_qwen4exp_chunked_with(m, st, toks, chunk)]
+}
+
+/// **A prompt of tokens through the qwen4exp stack in chunks of at most `chunk`** — the f64
+/// LOGITS of the prompt's LAST token (the head ran inside the forward, for that row only).
+///
+/// Per chunk of at most `chunk` tokens, the SAME arithmetic as [`cpu_step_qwen4exp_layers`] with
+/// the chunk's rows in place of the one decode row:
+///
+/// * the embedding is hc identical streams PER ROW, and the hyper-connections run PER ROW —
+///   [`hc_mix`] / [`hc_combine`] are single-vector matvecs over the packed faces, so a chunk is
+///   `n` of them per module, exactly the sequential order (NOT batched);
+/// * the DELTA-NET layers run the hc-mix and their four projections per row, then ONE
+///   [`deltanet_chunk`] call per layer — apeiron's composed kernel carrying the whole chunk per
+///   head, the recurrent state in, the state after the chunk out. `st.base.pos` and every conv
+///   history are left exactly as the same tokens through `cpu_step_qwen4exp` would leave them;
+///   the recurrent carry is the composed exit state on the f32 grid;
+/// * the ATTENTION layers run PER ROW: `attn_step` reads `st.base.pos` for rope and extends the
+///   KV at that position, so the chunk walks positions base..base+n in order — causal inside the
+///   chunk and over the earlier cells, exactly what the sequential loop does. The QSA layer's raw
+///   indexer key joins `idx_k` first and the selection runs at the row's position, so the pool
+///   that completes on this row pools it, as in the sequential step;
+/// * the PLE module runs PER ROW — `ple_step` is DECODE-shaped (one token's hash window in, one
+///   token's conv-history advance out), so a chunk is `n` calls in row order, which leaves the
+///   layer's conv history exactly as `n` sequential steps would. NOT batched: the dilated conv
+///   could carry the chunk in one pass, but the decode shape is kept so the sequential oracle
+///   stays the same code — this slice's equivalence argument;
+/// * the MoE FFN goes through the existing [`cpu_ffn`] per row;
+/// * the head (the hc mix with NO inject, then the lm matvec) runs for the LAST row only —
+///   [`Qwen4State::hc`] holds that row's streams afterwards, what the sequential path would hold
+///   after the chunk's last token.
+pub(crate) fn cpu_prefill_qwen4exp_chunked_with(
+    m: &Model,
+    st: &mut Qwen4State,
+    toks: &[usize],
+    chunk: usize,
+) -> Vec<f64> {
+    assert!(
+        (1..=CHUNK_MAX).contains(&chunk),
+        "chunk {chunk} outside 1..=CHUNK_MAX ({})",
+        CHUNK_MAX
+    );
+    let mut out = Vec::new();
+    for sub in toks.chunks(chunk) {
+        out = qwen4_chunk_forward(m, st, sub);
+    }
+    out
+}
+
+/// One chunk of at most [`CHUNK_MAX`] tokens through the qwen4exp stack. `st.base.pos` on entry
+/// is the first position of the chunk; on exit it is advanced by the chunk length. Returns the
+/// LAST row's logits.
+fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize]) -> Vec<f64> {
+    let c = &m.cfg;
+    let dnc =
+        c.dn.as_ref()
+            .expect("qwen4exp forward on a config without the delta-net shapes");
+    let (hidden, hc) = (c.hidden, c.hc);
+    let n = toks.len();
+    let base_pos = st.base.pos;
+
+    // ── the embedding: hc IDENTICAL streams PER ROW (reference lines 497-502, ggml_repeat_4d of
+    // the [n_embd, 1, T] gather to [n_embd, hc, T]) ──
+    let er = m
+        .embed_raw
+        .as_ref()
+        .expect("qwen4exp forward needs the raw embedding rows");
+    let mut x: Vec<Vec<f64>> = Vec::with_capacity(n);
+    for &t in toks {
+        let mut row = vec![0f32; hidden];
+        er.row_into(t, &mut row);
+        let mut res = vec![0f64; hidden * hc];
+        for s in 0..hc {
+            let dst = &mut res[s * hidden..(s + 1) * hidden];
+            for (d, v) in dst.iter_mut().zip(&row) {
+                *d = *v as f64;
+            }
+        }
+        x.push(res);
+    }
+
+    for (l, lw) in m.layers.iter().enumerate() {
+        let hcw = lw
+            .hc
+            .as_ref()
+            .unwrap_or_else(|| panic!("qwen4exp block {l}: no hc modules"));
+
+        // ── the per-layer embedding (PLE), PER ROW ── on its one block, BEFORE the attn hc-mix,
+        // exactly where the reference calls build_ple (line 515). One call per row in row order,
+        // so the layer's conv history is exactly what n sequential steps leave.
+        if let Some(ple) = &lw.ple {
+            let pc = c
+                .ple
+                .as_ref()
+                .expect("a PLE block on a config without the ple.* metadata");
+            let n_prev = pc.ngram_size - 1;
+            let cached = st.base.ple_toks.len();
+            for (t, xt) in x.iter_mut().enumerate() {
+                // predecessor s back exists iff at least s tokens have been folded; anything
+                // before the sequence start is None, which hashes as the eos token (line 1357's
+                // LLAMA_TOKEN_NULL rule). The window is the cached ring PLUS the chunk's tokens
+                // before this row — the sequential path reads the same tokens out of the ring it
+                // advances once per token where `pos` moves.
+                let hist_len = cached + t;
+                let mut prev: Vec<Option<usize>> = Vec::with_capacity(n_prev);
+                for s in 1..=n_prev {
+                    prev.push(if s <= hist_len {
+                        let idx = hist_len - s;
+                        Some(if idx < cached {
+                            st.base.ple_toks[idx]
+                        } else {
+                            toks[idx - cached]
+                        })
+                    } else {
+                        None
+                    });
+                }
+                let ids = ple_row_ids(pc, toks[t], &prev);
+                ple_step(m, ple, pc, xt, &mut st.base.ple_hist, &ids);
+            }
+        }
+
+        // ── token mixer ──
+        match &lw.dn {
+            Some(w) => {
+                // the hc-mix and the FOUR projections per row, then ONE composed kernel call per
+                // layer — the recurrent state in, the state after the chunk out
+                let mut mixes = Vec::with_capacity(n);
+                let mut injects = Vec::with_capacity(n);
+                for xt in &x {
+                    let (mx, inj) = hc_mix(c, &hcw.attn, xt, c.eps);
+                    mixes.push(mx);
+                    injects.push(inj);
+                }
+                let qkv: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.qkv, h)).collect();
+                let z: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.z, h)).collect();
+                let beta_raw: Vec<Vec<f64>> =
+                    mixes.iter().map(|h| cpu_matvec(&w.beta, h)).collect();
+                let alpha: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.alpha, h)).collect();
+                let oo = deltanet_chunk(dnc, w, &qkv, &z, &beta_raw, &alpha, &mut st.base.dn[l]);
+                for t in 0..n {
+                    let d = cpu_matvec(&w.out, &oo[t]);
+                    x[t] = hc_combine(&x[t], &d, &injects[t]);
+                }
+            }
+            None => {
+                // attention, PER ROW: `attn_step` reads `st.base.pos` for rope and extends the KV
+                // at that position, so the chunk walks positions base..base+n in order — causal
+                // inside the chunk and over the earlier cells, exactly what the sequential loop
+                // does. The QSA layer's RAW indexer key joins the state exactly where the KV
+                // joins it (the reference writes the ubatch's keys into the indexer cache before
+                // pooling, so the pool that completes on this row pools them together); the
+                // dense-compare mode skips the SELECTION, never the state advance.
+                for (t, xt) in x.iter_mut().enumerate() {
+                    st.base.pos = base_pos + t;
+                    let (mixed, inject) = hc_mix(c, &hcw.attn, xt, c.eps);
+                    let mut sel = None;
+                    if let Some(ix) = &lw.idx {
+                        let kraw = cpu_matvec(&ix.k, &mixed);
+                        st.base.idx_k[l].extend_from_slice(&kraw);
+                        if !st.dense_attn && c.compress[l] > 0 {
+                            sel = Some(qsa_select(
+                                c,
+                                ix,
+                                &mixed,
+                                &st.base.idx_k[l],
+                                c.compress[l],
+                                st.base.pos,
+                            ));
+                        }
+                    }
+                    let d = attn_step(c, lw, &mixed, &mut st.base, l, sel.as_deref());
+                    *xt = hc_combine(xt, &d, &inject);
+                }
+            }
+        }
+
+        // ── the MoE FFN, PER ROW through the existing call ──
+        for xt in x.iter_mut() {
+            let (mixed, inject) = hc_mix(c, &hcw.ffn, xt, c.eps);
+            let f = cpu_ffn(c, lw, l, &mixed);
+            *xt = hc_combine(xt, &f, &inject);
+        }
+    }
+    st.base.pos = base_pos + n;
+    // the PLE hash window advances once per ROW, where `pos` moves — the same walk the sequential
+    // step runs at its `pos += 1`, applied to the chunk's tokens in order. Kept OUT of the PLE
+    // block above so the window moves even when no block carries the module, like the sequential
+    // step's unconditional advance; the ring's only READER is the PLE block, which derived its
+    // per-row windows from the cached ring plus the chunk prefix.
+    if let Some(pc) = &c.ple {
+        let n_prev = pc.ngram_size - 1;
+        if n_prev > 0 {
+            for &t in toks {
+                let w = &mut st.base.ple_toks;
+                if w.len() < n_prev {
+                    w.push(t);
+                } else {
+                    w.rotate_left(1);
+                    w[n_prev - 1] = t;
+                }
+            }
+        }
+    }
+    // the hc streams of the chunk's LAST row — what the sequential path holds after its last
+    // token (the per-row streams are transient within the chunk)
+    st.hc = x.pop().expect("a chunk has at least one row");
+
+    // ── the head, for the LAST ROW only: the hc mixer IS the final norm, and it has NO inject ──
     let head = m
         .head_hc
         .as_ref()
