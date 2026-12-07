@@ -2123,6 +2123,7 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
     let deq =
         |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
     let keep = q2_keep_set();
+    let mut res = LoadResidency::new("qwen4-load");
     let mut lws = Vec::with_capacity(layers);
 
     for l in 0..layers {
@@ -2353,6 +2354,58 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             k_norm,
         };
         shed_layer(&mut lw, mirror);
+        // THE LOAD-TIME ACCOUNTING: what this finished layer holds, bucketed per family — the
+        // same walk `mem_report` makes on the whole model, made per layer while the load runs,
+        // so a partial load still reports and the resident need is measured, not estimated
+        // from the file size (the 35B's 36 GB file packs to far fewer resident bytes).
+        res.proj("qkv", &lw.qkv);
+        res.proj("o", &lw.o);
+        res.proj("router", &lw.router);
+        res.proj("shared-gate", &lw.shared_gate);
+        for s in &lw.experts {
+            if let ExpertSlot::Resident(w) = s {
+                res.proj("experts", &w.gateup);
+                res.proj("experts", &w.down);
+            }
+        }
+        if let Some(s) = &lw.shared {
+            res.proj("shared-expert", &s.gateup);
+            res.proj("shared-expert", &s.down);
+        }
+        if let Some(d) = &lw.dn {
+            for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
+                res.proj("delta-net", p);
+            }
+            res.f32s(
+                "delta-net",
+                d.conv1d.len() + d.dt_bias.len() + d.a.len() + d.norm.len(),
+            );
+        }
+        if let Some(h) = &lw.hc {
+            for mm in [&h.attn, &h.ffn] {
+                res.proj("hc-mixers", &mm.up);
+                res.proj("hc-mixers", &mm.down_inject);
+                res.f32s("hc-mixers", mm.norm.len());
+            }
+        }
+        if let Some(ix) = &lw.idx {
+            res.proj("indexer", &ix.q);
+            res.proj("indexer", &ix.k);
+            res.f32s("indexer", ix.q_norm.len() + ix.k_norm.len());
+        }
+        if let Some(pl) = &lw.ple {
+            res.proj("ple-module", &pl.key);
+            res.proj("ple-module", &pl.value);
+            res.f32s(
+                "ple-module",
+                pl.norm_key.len() + pl.norm_query.len() + pl.norm_conv.len() + pl.conv1d.len(),
+            );
+        }
+        res.f32s(
+            "attn-norms",
+            lw.q_norm.as_ref().map_or(0, |v| v.len())
+                + lw.k_norm.as_ref().map_or(0, |v| v.len()),
+        );
         let kind = if lw.dn.is_some() {
             "delta-net"
         } else {
@@ -2360,7 +2413,7 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
         };
         lws.push(lw);
         if l % 4 == 0 {
-            eprintln!("[qwen4-load] block {l}/{layers} ({kind})");
+            res.progress(&format!("block {l}/{layers} ({kind})"));
         }
     }
 
@@ -2380,6 +2433,9 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             mirror,
         ),
     };
+    res.proj("head-hc", &head_hc.up);
+    res.proj("head-hc", &head_hc.down_inject);
+    res.f32s("head-hc", head_hc.norm.len());
 
     // ── the token embedding: RAW rows, dequantized per gather ────────────────────────────────
     // Packing it would build a 2 GB f32 mirror AND a chart for what is one row-gather per token.
@@ -2394,8 +2450,13 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
         dim: hidden,
         rows: cfg.vocab,
     });
+    res.raw("embed-raw-rows", embed_raw.raw.len());
 
     // ── the PLE table: OPENED, never read into RAM ───────────────────────────────────────────
+    let ple_file_bytes = g
+        .tensor("per_layer_token_embd.weight")
+        .map(|t| t.n_bytes().unwrap_or(0))
+        .unwrap_or(0);
     let ple_table = match (&ple_cfg, g.tensor("per_layer_token_embd.weight")) {
         (Some(pcfg), Some(t)) => {
             // the table may live in a sibling split; `owner` names the file that has it
@@ -2467,6 +2528,18 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             planes: vec![],
         }
     });
+    if let Some(lmproj) = &lm {
+        res.proj("lm-head", lmproj);
+    }
+    eprintln!(
+        "[qwen4-load] ple table stays file-backed: {ple_file_bytes} B streamed through the handle, never resident"
+    );
+    res.finish();
+    let peak = peak_rss_bytes();
+    eprintln!(
+        "[qwen4-load] process peak RSS {peak} B ({:.2} GiB)",
+        peak as f64 / (1 << 30) as f64
+    );
 
     Model {
         cfg,

@@ -32,6 +32,75 @@ pub fn peak_rss_bytes() -> usize {
         .map_or(0, |kb| kb * 1024)
 }
 
+/// **Incremental resident-byte accounting for a load in progress.** The same faces [`mem_report`]
+/// totals, bucketed per family as the loader fills them, so a load reports what it holds WHILE it
+/// holds it — including one that dies part-way (the 35B Q4_K_XL run reached block 32 of 40 at
+/// 18.1 GB RSS and reported no split; this is the instrument that would have). `proj` reads the
+/// projection's own [`Proj::face_bytes`] — measured, not estimated; `f32s` prices a norm or small
+/// dense vec at 4 B per element; `raw` counts bytes already resident. Always-on: it is a few
+/// `usize` adds per packed tensor and prints only on the loader's own progress cadence.
+pub struct LoadResidency {
+    label: &'static str,
+    fam: Vec<(&'static str, usize)>,
+}
+
+impl LoadResidency {
+    pub fn new(label: &'static str) -> Self {
+        Self {
+            label,
+            fam: Vec::new(),
+        }
+    }
+
+    fn bucket(&mut self, name: &'static str, b: usize) {
+        if let Some(f) = self.fam.iter_mut().find(|(n, _)| *n == name) {
+            f.1 += b;
+        } else {
+            self.fam.push((name, b));
+        }
+    }
+
+    /// Add every face of one packed projection.
+    pub fn proj(&mut self, name: &'static str, p: &Proj) {
+        self.bucket(name, p.face_bytes().iter().map(|(_, b)| *b).sum());
+    }
+
+    /// Add `n` f32 elements (norms, conv states, small dense vecs).
+    pub fn f32s(&mut self, name: &'static str, n: usize) {
+        self.bucket(name, n * 4);
+    }
+
+    /// Add raw resident bytes (the embedding's checkpoint-row copy).
+    pub fn raw(&mut self, name: &'static str, b: usize) {
+        self.bucket(name, b);
+    }
+
+    /// Bytes bucketed so far.
+    pub fn total(&self) -> usize {
+        self.fam.iter().map(|(_, b)| *b).sum()
+    }
+
+    /// One progress line: `[label] <msg> · <total> B resident`.
+    pub fn progress(&self, msg: &str) {
+        eprintln!("[{}] {msg} · {} B resident", self.label, self.total());
+    }
+
+    /// Finish: one line per family, largest first, then the total.
+    pub fn finish(&self) {
+        let mut fam = self.fam.clone();
+        fam.sort_by(|a, b| b.1.cmp(&a.1));
+        for (n, b) in &fam {
+            eprintln!("[{}] {n:<16} {b:>10} B", self.label);
+        }
+        eprintln!(
+            "[{}] total resident {} B ({:.2} GiB)",
+            self.label,
+            self.total(),
+            self.total() as f64 / (1 << 30) as f64
+        );
+    }
+}
+
 /// **`SERVEFOLD_MEM=1` — the resident-memory breakdown that has to ADD UP.** Prints one line per
 /// weight FACE (summed over every `Proj` in the model), the KV allocation `kv_cap()` implies, RSS and
 /// peak RSS — so "the process is at N GB" becomes an accounting instead of an inference. Read-only:
