@@ -3,9 +3,7 @@
 
 //! Block-hash computation for a [`crate::Request`].
 
-use pgn_tokens::{
-    BlockHash, PositionalLineageHash, SaltHash, SequenceHash, hash_complete_blocks,
-};
+use pgn_tokens::{BlockHash, PositionalLineageHash, SaltHash, SequenceHash, hash_complete_blocks};
 
 use crate::block::UniversalBlock;
 use crate::error::KvHashingError;

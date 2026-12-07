@@ -1,4 +1,4 @@
-use crate::{Finished, TrainingResult, fetch_data::BatchIdSet};
+use crate::{fetch_data::BatchIdSet, Finished, TrainingResult};
 
 use peregrine_coordinator::{
     Commitment, CommitteeProof, CommitteeSelection, WitnessBloom, WitnessProof,

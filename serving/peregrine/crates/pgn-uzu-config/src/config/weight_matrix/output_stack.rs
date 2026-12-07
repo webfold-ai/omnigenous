@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 use std::ops::Range;
 
-use thiserror::Error;
 use pgn_uzu_macros::uzu_config;
+use thiserror::Error;
 
 use crate::config::weight_matrix::AnyWeightMatrixSpec;
 

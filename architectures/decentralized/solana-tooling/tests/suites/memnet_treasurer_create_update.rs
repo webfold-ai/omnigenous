@@ -1,12 +1,12 @@
-use peregrine_coordinator::CoordinatorConfig;
-use peregrine_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
 use peregrine_coordinator::model::Checkpoint;
 use peregrine_coordinator::model::HubRepo;
-use peregrine_coordinator::model::LLM;
 use peregrine_coordinator::model::LLMArchitecture;
 use peregrine_coordinator::model::LLMTrainingDataLocation;
 use peregrine_coordinator::model::LLMTrainingDataType;
 use peregrine_coordinator::model::Model;
+use peregrine_coordinator::model::LLM;
+use peregrine_coordinator::CoordinatorConfig;
+use peregrine_coordinator::WAITING_FOR_MEMBERS_EXTRA_SECONDS;
 use peregrine_core::ConstantLR;
 use peregrine_core::LearningRateSchedule;
 use peregrine_core::OptimizerDefinition;

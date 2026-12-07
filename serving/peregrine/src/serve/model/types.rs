@@ -505,7 +505,13 @@ pub struct PleTable {
 }
 
 impl PleTable {
-    pub fn open(path: &str, at: u64, ggml_type: u32, dim: usize, rows: usize) -> std::io::Result<PleTable> {
+    pub fn open(
+        path: &str,
+        at: u64,
+        ggml_type: u32,
+        dim: usize,
+        rows: usize,
+    ) -> std::io::Result<PleTable> {
         Ok(PleTable {
             path: path.to_string(),
             at,
@@ -534,12 +540,15 @@ impl PleTable {
         let mut raw = vec![0u8; rb];
         let mut i = 0usize;
         for (r, &id) in ids.iter().enumerate() {
-            assert!(id < self.rows, "ple row {id} past the table's {} rows", self.rows);
+            assert!(
+                id < self.rows,
+                "ple row {id} past the table's {} rows",
+                self.rows
+            );
             f.seek(std::io::SeekFrom::Start(self.at + id as u64 * rb as u64))
                 .map_err(|e| e.to_string())?;
             f.read_exact(&mut raw).map_err(|e| e.to_string())?;
-            let row =
-                crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
+            let row = crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
             out[i..i + self.dim].copy_from_slice(&row);
             i += self.dim;
         }

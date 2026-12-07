@@ -1,14 +1,14 @@
 use anchor_client::{
-    Cluster,
     solana_sdk::{
         commitment_config::CommitmentConfig,
         signature::{EncodableKey, Keypair},
     },
+    Cluster,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use peregrine_core::cli::Args as CliArgsParsed;
 use peregrine_solana_rpc::SolanaBackend;
-use run_manager::cli_support::{FromArgs, parse_optional, value_or_env_or};
+use run_manager::cli_support::{parse_optional, value_or_env_or, FromArgs};
 use run_manager::commands::{self, Command};
 use run_manager::docker::manager::{Entrypoint, RunManager};
 use run_manager::parse_optional_pubkey;
@@ -31,7 +31,7 @@ use commands::run::{
 use commands::treasury::{CommandTreasurerClaimRewards, CommandTreasurerTopUpRewards};
 use run_manager::docker::coordinator_client::CoordinatorClient;
 use run_manager::docker::{
-    RunInfo, find_joinable_runs, parse_delegate_authorizer_from_env, parse_wallet_pubkey,
+    find_joinable_runs, parse_delegate_authorizer_from_env, parse_wallet_pubkey, RunInfo,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -45,7 +45,13 @@ struct WalletArgs {
 
 impl FromArgs for WalletArgs {
     fn from_args(args: &CliArgsParsed) -> Result<Self> {
-        Ok(Self { wallet_private_key_path: parse_optional(args, "wallet-private-key-path", "WALLET_PRIVATE_KEY_PATH")? })
+        Ok(Self {
+            wallet_private_key_path: parse_optional(
+                args,
+                "wallet-private-key-path",
+                "WALLET_PRIVATE_KEY_PATH",
+            )?,
+        })
     }
 }
 
@@ -124,7 +130,10 @@ async fn async_main() -> Result<()> {
 
         let entrypoint_args: Vec<String> = args.positionals().to_vec();
         let entrypoint = match args.value("entrypoint") {
-            Some(entrypoint) => Some(Entrypoint { entrypoint: entrypoint.to_string(), args: entrypoint_args }),
+            Some(entrypoint) => Some(Entrypoint {
+                entrypoint: entrypoint.to_string(),
+                args: entrypoint_args,
+            }),
             None if !entrypoint_args.is_empty() => {
                 bail!("unexpected trailing arguments {entrypoint_args:?}. did you mean to pass --entrypoint?");
             }
@@ -133,9 +142,16 @@ async fn async_main() -> Result<()> {
 
         let authorizer_str: Option<String> = args.value("authorizer").map(String::from);
         let authorizer = parse_optional_pubkey(authorizer_str.as_ref(), "authorizer")?;
-        let coordinator_program_id = args.value_or("coordinator-program-id", DEFAULT_COORDINATOR_PROGRAM_ID).to_string();
+        let coordinator_program_id = args
+            .value_or("coordinator-program-id", DEFAULT_COORDINATOR_PROGRAM_ID)
+            .to_string();
 
-        let run_mgr = RunManager::new(coordinator_program_id, env_file, args.flag("local"), authorizer)?;
+        let run_mgr = RunManager::new(
+            coordinator_program_id,
+            env_file,
+            args.flag("local"),
+            authorizer,
+        )?;
         let result = run_mgr.run(entrypoint).await;
         if let Err(e) = &result {
             error!("Error: {}", e);
@@ -148,24 +164,96 @@ async fn async_main() -> Result<()> {
     // write operations) + its own params struct, all read from the SAME parsed `args`
     // (`#[command(flatten)]`'s replacement: shared fields read from one Args instance).
     match subcommand {
-        "create-run" => CommandCreateRun::from_args(&args)?.execute(create_backend(&args)?).await,
-        "close-run" => CommandCloseRun::from_args(&args)?.execute(create_backend(&args)?).await,
-        "update-config" => CommandUpdateConfig::from_args(&args)?.execute(create_backend(&args)?).await,
-        "set-paused" => CommandSetPaused::from_args(&args)?.execute(create_backend(&args)?).await,
-        "set-future-epoch-rates" => CommandSetFutureEpochRates::from_args(&args)?.execute(create_backend(&args)?).await,
-        "checkpoint" => CommandCheckpoint::from_args(&args)?.execute(create_backend(&args)?).await,
-        "tick" => CommandTick::from_args(&args)?.execute(create_backend(&args)?).await,
-        "json-dump-run" => CommandJsonDumpRun::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
-        "json-dump-user" => CommandJsonDumpUser::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
-        "join-authorization-create" => CommandJoinAuthorizationCreate::from_args(&args)?.execute(create_backend(&args)?).await,
-        "join-authorization-read" => CommandJoinAuthorizationRead::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
-        "join-authorization-delegate" => CommandJoinAuthorizationDelegate::from_args(&args)?.execute(create_backend(&args)?).await,
-        "join-authorization-delete" => CommandJoinAuthorizationDelete::from_args(&args)?.execute(create_backend(&args)?).await,
-        "treasurer-claim-rewards" => CommandTreasurerClaimRewards::from_args(&args)?.execute(create_backend(&args)?).await,
-        "treasurer-top-up-rewards" => CommandTreasurerTopUpRewards::from_args(&args)?.execute(create_backend(&args)?).await,
-        "can-join" => CommandCanJoin::from_args(&args)?.execute(create_backend_readonly(&args)?).await,
-        "download-results" => CommandDownloadResults::from_args(&args)?.execute(create_backend(&args)?).await,
-        "upload-data" => CommandUploadData::from_args(&args)?.execute(create_backend(&args)?).await,
+        "create-run" => {
+            CommandCreateRun::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "close-run" => {
+            CommandCloseRun::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "update-config" => {
+            CommandUpdateConfig::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "set-paused" => {
+            CommandSetPaused::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "set-future-epoch-rates" => {
+            CommandSetFutureEpochRates::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "checkpoint" => {
+            CommandCheckpoint::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "tick" => {
+            CommandTick::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "json-dump-run" => {
+            CommandJsonDumpRun::from_args(&args)?
+                .execute(create_backend_readonly(&args)?)
+                .await
+        }
+        "json-dump-user" => {
+            CommandJsonDumpUser::from_args(&args)?
+                .execute(create_backend_readonly(&args)?)
+                .await
+        }
+        "join-authorization-create" => {
+            CommandJoinAuthorizationCreate::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "join-authorization-read" => {
+            CommandJoinAuthorizationRead::from_args(&args)?
+                .execute(create_backend_readonly(&args)?)
+                .await
+        }
+        "join-authorization-delegate" => {
+            CommandJoinAuthorizationDelegate::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "join-authorization-delete" => {
+            CommandJoinAuthorizationDelete::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "treasurer-claim-rewards" => {
+            CommandTreasurerClaimRewards::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "treasurer-top-up-rewards" => {
+            CommandTreasurerTopUpRewards::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "can-join" => {
+            CommandCanJoin::from_args(&args)?
+                .execute(create_backend_readonly(&args)?)
+                .await
+        }
+        "download-results" => {
+            CommandDownloadResults::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
+        "upload-data" => {
+            CommandUploadData::from_args(&args)?
+                .execute(create_backend(&args)?)
+                .await
+        }
         "list-runs" => list_runs(&args),
         other => bail!("run-manager: unknown subcommand `{other}`"),
     }
@@ -174,7 +262,9 @@ async fn async_main() -> Result<()> {
 fn list_runs(args: &CliArgsParsed) -> Result<()> {
     let env_file: Option<PathBuf> = args.value("env-file").map(PathBuf::from);
     let cluster = ClusterArgs::from_args(args)?;
-    let coordinator_program_id = args.value_or("coordinator-program-id", DEFAULT_COORDINATOR_PROGRAM_ID).to_string();
+    let coordinator_program_id = args
+        .value_or("coordinator-program-id", DEFAULT_COORDINATOR_PROGRAM_ID)
+        .to_string();
     let authorizer_str: Option<String> = args.value("authorizer").map(String::from);
 
     if let Some(env_file) = env_file {

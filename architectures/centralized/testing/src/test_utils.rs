@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use crate::client::ClientHandle;
 use crate::server::CoordinatorServerHandle;
-use peregrine_core::cli::Args;
 use peregrine_client::TrainArgs;
+use peregrine_core::cli::Args;
 use rand::distr::{Alphanumeric, SampleString};
 use std::env;
 use tokio_util::sync::CancellationToken;

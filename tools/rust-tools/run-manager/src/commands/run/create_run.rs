@@ -5,16 +5,16 @@ use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_client::solana_sdk::signature::Keypair;
 use anchor_client::solana_sdk::signer::Signer;
 use anchor_client::solana_sdk::system_instruction;
-use anyhow::Result;
 use anyhow::bail;
+use anyhow::Result;
 use async_trait::async_trait;
-use peregrine_core::cli::Args;
 use peregrine_coordinator::SOLANA_RUN_ID_MAX_LEN;
+use peregrine_core::cli::Args;
 
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
-use peregrine_solana_rpc::SolanaBackend;
 use peregrine_solana_rpc::instructions;
+use peregrine_solana_rpc::SolanaBackend;
 
 #[derive(Debug, Clone)]
 pub struct CommandCreateRun {

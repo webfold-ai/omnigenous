@@ -2,17 +2,18 @@ use crate::commands::Command;
 use async_trait::async_trait;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
-use peregrine_core::cli::Args;
+use anyhow::{bail, Context, Result};
 use peregrine_coordinator::{
-    CoordinatorConfig, CoordinatorProgress, get_data_index_for_step,
+    get_data_index_for_step,
     model::{Checkpoint, Model},
+    CoordinatorConfig, CoordinatorProgress,
 };
+use peregrine_core::cli::Args;
 use peregrine_solana_treasurer::logic::RunUpdateParams;
 use serde::{Deserialize, Serialize};
 
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
-use crate::{SolanaBackend, instructions};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
+use crate::{instructions, SolanaBackend};
 
 #[derive(Debug, Clone)]
 pub struct CommandUpdateConfig {

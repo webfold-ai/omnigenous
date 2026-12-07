@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use chrono::{Local, Timelike};
 use iroh::{PublicKey, RelayMode, RelayUrl};
 use iroh_blobs::api::Tag;
@@ -6,17 +6,17 @@ use peregrine_metrics::ClientMetrics;
 use peregrine_network::Hash;
 use peregrine_network::RelayKind;
 use peregrine_network::{
-    BlobTicket, DiscoveryMode, DownloadType, NetworkConnection, NetworkEvent, NetworkTUIState,
-    NetworkTui, allowlist, fmt_bytes,
+    allowlist, fmt_bytes, BlobTicket, DiscoveryMode, DownloadType, NetworkConnection, NetworkEvent,
+    NetworkTUIState, NetworkTui,
 };
 use peregrine_tui::{
-    CustomWidget, LogOutput,
     logging::LoggerWidget,
     maybe_start_render_loop,
     ratatui::{
         layout::{Constraint, Direction, Layout},
         widgets::{Block, Borders, Paragraph, Widget},
     },
+    CustomWidget, LogOutput,
 };
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -28,7 +28,7 @@ use std::{
 use tokio::{
     select,
     sync::mpsc::Sender,
-    time::{Interval, interval, interval_at},
+    time::{interval, interval_at, Interval},
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
@@ -243,7 +243,11 @@ async fn main() -> Result<()> {
         no_relay: raw.flag("no-relay"),
         bind_port: raw.value("bind-port").map(|v| v.parse()).transpose()?,
         bind_interface: raw.value("bind-interface").map(str::to_string),
-        tui: raw.value("tui").map(|v| v.parse()).transpose()?.unwrap_or(true),
+        tui: raw
+            .value("tui")
+            .map(|v| v.parse())
+            .transpose()?
+            .unwrap_or(true),
         connect_to: raw.positionals().first().cloned(),
     };
 

@@ -1,14 +1,13 @@
-use crate::app::{TAB_NAMES, Tabs, build_app};
+use crate::app::{build_app, Tabs, TAB_NAMES};
 
 use anyhow::Result;
+use peregrine_client::{print_identity_keys, read_identity_secret_key, TrainArgs};
 use peregrine_core::cli::Args;
-use peregrine_client::{TrainArgs, print_identity_keys, read_identity_secret_key};
 use peregrine_event_sourcing::{EventStore, FileBackend, RunStarted};
 use peregrine_network::SecretKey;
 use peregrine_tui::{
-    LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
-    maybe_start_render_loop,
+    maybe_start_render_loop, LogOutput, ServiceInfo,
 };
 use std::{path::PathBuf, time::Duration};
 use time::OffsetDateTime;
@@ -36,7 +35,9 @@ async fn async_main() -> Result<()> {
                 .value("server-addr")
                 .map(String::from)
                 .or_else(|| std::env::var("SERVER_ADDR").ok())
-                .ok_or_else(|| anyhow::anyhow!("--server-addr is required (or set $SERVER_ADDR)"))?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!("--server-addr is required (or set $SERVER_ADDR)")
+                })?;
             let args = TrainArgs::from_args(&args)?;
 
             peregrine_client::prepare_environment();

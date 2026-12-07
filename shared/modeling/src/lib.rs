@@ -1,6 +1,6 @@
 // Native (tch-free) modules — always available
-mod native_tokenizer;
 mod native_model;
+mod native_tokenizer;
 
 // Legacy tch-dependent modules — gated behind `tch-models` feature
 #[cfg(feature = "tch-models")]
@@ -37,8 +37,8 @@ mod token_output_stream;
 mod variable;
 
 // Native exports — always available
-pub use native_tokenizer::Tokenizer as NativeTokenizer;
 pub use native_model::{NativeModel, SeedModel};
+pub use native_tokenizer::Tokenizer as NativeTokenizer;
 
 // Legacy exports — gated
 #[cfg(feature = "tch-models")]
@@ -48,7 +48,7 @@ pub use auto_config::{AttentionImplementation, AutoConfig, ModelLoadError, Pretr
 #[cfg(feature = "tch-models")]
 pub use auto_model::auto_model_for_causal_lm_from_pretrained;
 #[cfg(feature = "legacy-hf")]
-pub use auto_tokenizer::{AutoTokenizerError, auto_tokenizer};
+pub use auto_tokenizer::{auto_tokenizer, AutoTokenizerError};
 #[cfg(feature = "tch-models")]
 pub use batcher::Batcher;
 #[cfg(feature = "tch-models")]
@@ -57,10 +57,10 @@ pub use causal_language_model::{
     LanguageModelForward,
 };
 #[cfg(feature = "tch-models")]
-pub use device_utils::{Devices, get_optimal_devices};
+pub use device_utils::{get_optimal_devices, Devices};
 #[cfg(feature = "tch-models")]
 #[cfg(feature = "tch-models")]
-pub use dummy::{DummyModel, get_dummy_parameters};
+pub use dummy::{get_dummy_parameters, DummyModel};
 #[cfg(feature = "tch-models")]
 #[cfg(feature = "tch-models")]
 pub use models::*;
@@ -72,11 +72,11 @@ pub use models::*;
 #[cfg(feature = "tch-models")]
 pub use rms_norm::RMSNorm;
 #[cfg(feature = "tch-models")]
-pub use rope::{RoPECache, RoPEConfig, RoPEType, default_rope, rotate_half, yarn_get_mscale};
+pub use rope::{default_rope, rotate_half, yarn_get_mscale, RoPECache, RoPEConfig, RoPEType};
 #[cfg(feature = "legacy-hf")]
 pub use safetensor_utils::{
-    LoadSafetensorsError, SaveSafetensorsError, load_safetensors_into_variables,
-    save_tensors_into_safetensors,
+    load_safetensors_into_variables, save_tensors_into_safetensors, LoadSafetensorsError,
+    SaveSafetensorsError,
 };
 #[cfg(feature = "tch-models")]
 pub use sampling::{LogitsProcessor, Sampling};

@@ -1,13 +1,13 @@
-use crate::cli_support::{FromArgs, parse_optional, parse_required, value_or_env_or};
+use crate::cli_support::{parse_optional, parse_required, value_or_env_or, FromArgs};
 use crate::commands::Command;
 use async_trait::async_trait;
 use std::time::Duration;
 
 use anyhow::Result;
 use peregrine_core::cli::Args;
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{interval, MissedTickBehavior};
 
-use crate::{SolanaBackend, instructions};
+use crate::{instructions, SolanaBackend};
 
 #[derive(Debug, Clone)]
 pub struct CommandTick {

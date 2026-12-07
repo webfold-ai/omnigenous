@@ -2,14 +2,14 @@ use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
 use iroh::EndpointId;
 use iroh_blobs::Hash as BlobHash;
-use peregrine_coordinator::{RunState, model::Checkpoint};
+use peregrine_coordinator::{model::Checkpoint, RunState};
 use peregrine_core::BatchId;
 use peregrine_metrics::SelectedPath;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::events::{
-    Client, Cooldown, CoordinatorEvent, Event, EventData, P2P, ResourceSnapshot, RpcCallType,
-    Train, Warmup,
+    Client, Cooldown, CoordinatorEvent, Event, EventData, ResourceSnapshot, RpcCallType, Train,
+    Warmup, P2P,
 };
 
 // ── Coordinator ───────────────────────────────────────────────────────────────

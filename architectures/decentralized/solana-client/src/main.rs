@@ -1,24 +1,23 @@
 use crate::app::build_app;
-use crate::app::{AppParams, TAB_NAMES, Tabs};
+use crate::app::{AppParams, Tabs, TAB_NAMES};
 
 use anchor_client::{
-    Cluster,
     solana_sdk::{
         pubkey::Pubkey,
         signature::{EncodableKey, Keypair},
         signer::Signer,
     },
+    Cluster,
 };
-use anyhow::{Result, bail};
-use peregrine_client::{TrainArgs, print_identity_keys};
+use anyhow::{bail, Result};
+use peregrine_client::{print_identity_keys, TrainArgs};
 use peregrine_coordinator::model::{Checkpoint, Model};
 use peregrine_event_sourcing::{EventStore, FileBackend, RunStarted};
 use peregrine_network::SecretKey;
 use peregrine_solana_rpc::SolanaBackend;
 use peregrine_tui::{
-    LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
-    maybe_start_render_loop,
+    maybe_start_render_loop, LogOutput, ServiceInfo,
 };
 use std::sync::Arc;
 use std::{io::Cursor, path::PathBuf, time::Duration};
@@ -166,8 +165,7 @@ fn parse_train_args(args: &peregrine_core::cli::Args) -> Result<TrainArgs> {
             .map(|v| v.parse())
             .transpose()?,
         prompt_task: args.flag("prompt-task") || env_bool("PROMPT_TASK"),
-        checkpoint_dir: value_or_env(args, "checkpoint-dir", "CHECKPOINT_DIR")
-            .map(PathBuf::from),
+        checkpoint_dir: value_or_env(args, "checkpoint-dir", "CHECKPOINT_DIR").map(PathBuf::from),
         hub_repo: value_or_env(args, "hub-repo", "HUB_REPO"),
         gcs_bucket: value_or_env(args, "gcs-bucket", "GCS_BUCKET"),
         gcs_prefix: value_or_env(args, "gcs-prefix", "GCS_PREFIX"),

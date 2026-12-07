@@ -1,12 +1,12 @@
+use crate::Tokenizer;
 use peregrine_coordinator::{
-    Coordinator, MAX_TOKENS_TO_SEND, WitnessEvalResult, WitnessMetadata, model,
+    model, Coordinator, WitnessEvalResult, WitnessMetadata, MAX_TOKENS_TO_SEND,
 };
 use peregrine_core::{BoundedQueue, FixedVec, LearningRateSchedule};
 use peregrine_metrics::ClientMetrics;
 use peregrine_modeling::Trainer;
 use peregrine_network::P2PEndpointInfo;
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use crate::Tokenizer;
 use tracing::{debug, trace, warn};
 use wandb::{DataValue, LogData};
 
@@ -370,7 +370,11 @@ fn perplexity(loss: f32) -> f32 {
 }
 
 fn no_nan(val: f32, replacement: f32) -> f32 {
-    if val.is_nan() { replacement } else { val }
+    if val.is_nan() {
+        replacement
+    } else {
+        val
+    }
 }
 
 fn token_batch_size(state: &Coordinator) -> u32 {

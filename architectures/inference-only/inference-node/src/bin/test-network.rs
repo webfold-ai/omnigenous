@@ -9,7 +9,7 @@
 use anyhow::{Context, Result};
 use peregrine_inference::InferenceGossipMessage;
 use peregrine_metrics::ClientMetrics;
-use peregrine_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
+use peregrine_network::{allowlist, DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind};
 use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;

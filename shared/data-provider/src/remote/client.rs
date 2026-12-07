@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use peregrine_core::BatchId;
 use peregrine_network::{SecretKey, TcpClient};
 use tracing::trace;

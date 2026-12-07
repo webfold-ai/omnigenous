@@ -2,10 +2,10 @@ use anchor_lang::prelude::*;
 use peregrine_coordinator::SOLANA_RUN_ID_MAX_LEN;
 use peregrine_core::FixedString;
 
+use crate::bytes_from_string;
 use crate::CoordinatorAccount;
 use crate::CoordinatorInstance;
 use crate::ProgramError;
-use crate::bytes_from_string;
 
 #[derive(Accounts)]
 #[instruction(params: InitCoordinatorParams)]

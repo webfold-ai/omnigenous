@@ -35,11 +35,12 @@ pub async fn import_model_from_hub(
     );
 
     let cache = cache_dir.map(Cache::new);
-    let builder = hf_hub::api::tokio::ApiBuilder::new()
-        .with_token(token);
+    let builder = hf_hub::api::tokio::ApiBuilder::new().with_token(token);
 
     let api = builder.build()?;
-    let siblings = api.list_repo_files(repo.repo_id_as_str(), RepoType::Model).await?;
+    let siblings = api
+        .list_repo_files(repo.repo_id_as_str(), RepoType::Model)
+        .await?;
 
     let mut versions = Vec::new();
     for sibling in &siblings {
@@ -91,11 +92,12 @@ pub async fn import_dataset_from_hub(
     );
 
     let cache = cache_dir.map(Cache::new);
-    let builder = hf_hub::api::tokio::ApiBuilder::new()
-        .with_token(token);
+    let builder = hf_hub::api::tokio::ApiBuilder::new().with_token(token);
 
     let api = builder.build()?;
-    let siblings = api.list_repo_files(repo.repo_id_as_str(), RepoType::Dataset).await?;
+    let siblings = api
+        .list_repo_files(repo.repo_id_as_str(), RepoType::Dataset)
+        .await?;
 
     let mut versions = Vec::new();
     for sibling in &siblings {
@@ -107,7 +109,9 @@ pub async fn import_dataset_from_hub(
         info!(repo_id, filename, "downloading dataset from HF Hub");
         let path = if let Some(ref cache) = cache {
             cache.get(repo_id, filename).unwrap_or_else(|_| {
-                api.download(repo.clone(), filename).await.unwrap_or(PathBuf::from(filename))
+                api.download(repo.clone(), filename)
+                    .await
+                    .unwrap_or(PathBuf::from(filename))
             })
         } else {
             api.download(repo.clone(), filename).await?

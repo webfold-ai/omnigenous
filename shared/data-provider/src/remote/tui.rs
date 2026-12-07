@@ -6,7 +6,7 @@ use peregrine_tui::ratatui::{
 };
 use peregrine_watcher::Backend;
 
-use crate::{TokenizedDataProvider, traits::LengthKnownDataProvider};
+use crate::{traits::LengthKnownDataProvider, TokenizedDataProvider};
 
 use super::DataProviderTcpServer;
 

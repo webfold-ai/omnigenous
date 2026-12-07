@@ -7,11 +7,11 @@ use solana_sdk::signature::Keypair;
 use solana_sdk::signer::Signer;
 
 use peregrine_solana_tooling::create_memnet_endpoint::create_memnet_endpoint;
-use peregrine_solana_tooling::distributor::AirdropMerkleTree;
 use peregrine_solana_tooling::distributor::find_pda_airdrop;
 use peregrine_solana_tooling::distributor::process_airdrop_create;
 use peregrine_solana_tooling::distributor::process_claim_create;
 use peregrine_solana_tooling::distributor::process_claim_redeem;
+use peregrine_solana_tooling::distributor::AirdropMerkleTree;
 
 #[tokio::test]
 pub async fn run() {

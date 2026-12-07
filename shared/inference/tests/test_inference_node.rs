@@ -5,9 +5,9 @@
 //! HTTP server uses, and driven through the same generation kernel. Nothing here is a stub — and
 //! each positive case carries the mutation that turns it red.
 
+use peregrine::countlm::CountLM;
 use peregrine_inference::node::InferenceNode;
 use peregrine_inference::protocol::{ChatMessage, InferenceRequest};
-use peregrine::countlm::CountLM;
 
 /// Train a small count model over `corpus` and write it as a real `countlm.seed` artifact.
 fn count_model_dir(tag: &str, corpus: &str) -> std::path::PathBuf {
@@ -56,7 +56,10 @@ fn native_node_generates_from_a_real_count_artifact() {
     assert_eq!(response.request_id, "req-1");
     // The mutation that turns this red: return `full_text` without appending the generation, or
     // return an empty `generated_text` (the old vLLM bridge did the latter when the node was idle).
-    assert!(!response.generated_text.is_empty(), "generated_text must carry the continuation");
+    assert!(
+        !response.generated_text.is_empty(),
+        "generated_text must carry the continuation"
+    );
     assert_eq!(
         response.full_text,
         format!("the quick brown {}", response.generated_text),
@@ -77,13 +80,22 @@ fn greedy_generation_is_deterministic_and_prompt_dependent() {
     let mut node = InferenceNode::new(dir.to_str().expect("utf-8").to_string());
     node.initialize().expect("initialize");
 
-    let first = node.inference(&request("a", "alpha ", false)).expect("inference");
-    let again = node.inference(&request("a", "alpha ", false)).expect("inference");
-    let other = node.inference(&request("b", "one ", false)).expect("inference");
+    let first = node
+        .inference(&request("a", "alpha ", false))
+        .expect("inference");
+    let again = node
+        .inference(&request("a", "alpha ", false))
+        .expect("inference");
+    let other = node
+        .inference(&request("b", "one ", false))
+        .expect("inference");
 
     // Mutation that turns this red: seed the sampler from the clock, or ignore the prompt and
     // answer from a fixed prefix (the shape a "stub client" regression takes).
-    assert_eq!(first.generated_text, again.generated_text, "same prompt, same greedy answer");
+    assert_eq!(
+        first.generated_text, again.generated_text,
+        "same prompt, same greedy answer"
+    );
     assert_ne!(
         first.generated_text, other.generated_text,
         "different prompts must not produce the same continuation"
@@ -102,7 +114,10 @@ fn unsupported_shapes_are_refused_by_name_not_answered_wrongly() {
     let streamed = node
         .inference(&request("s", "the ", true))
         .expect_err("stream=true must be refused on the buffered protocol");
-    assert!(streamed.to_string().contains("streaming"), "got: {streamed}");
+    assert!(
+        streamed.to_string().contains("streaming"),
+        "got: {streamed}"
+    );
 
     // A count model has no chat template: multi-turn chat is refused, never flattened.
     let mut chat = request("c", "hi", false);
@@ -113,8 +128,13 @@ fn unsupported_shapes_are_refused_by_name_not_answered_wrongly() {
             content: "be brief".to_string(),
         },
     );
-    let refused = node.inference(&chat).expect_err("chat history must be refused");
-    assert!(refused.to_string().contains("one user completion prompt"), "got: {refused}");
+    let refused = node
+        .inference(&chat)
+        .expect_err("chat history must be refused");
+    assert!(
+        refused.to_string().contains("one user completion prompt"),
+        "got: {refused}"
+    );
 
     // Empty input is a refusal, not a crash or an empty success.
     let mut empty = request("e", "", false);
@@ -130,5 +150,8 @@ fn an_absent_checkpoint_is_a_refusal_not_a_download() {
     // Mutation that turns this red: fall back to a remote model id, or start "successfully" in a
     // degraded mode and answer with empty text.
     let error = node.initialize().expect_err("must refuse");
-    assert!(error.to_string().contains("local model directory"), "got: {error}");
+    assert!(
+        error.to_string().contains("local model directory"),
+        "got: {error}"
+    );
 }

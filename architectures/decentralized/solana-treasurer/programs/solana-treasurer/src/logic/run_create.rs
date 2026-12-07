@@ -9,8 +9,8 @@ use peregrine_solana_coordinator::cpi::init_coordinator;
 use peregrine_solana_coordinator::logic::InitCoordinatorParams;
 use peregrine_solana_coordinator::program::PeregrineSolanaCoordinator;
 
-use crate::ProgramError;
 use crate::state::Run;
+use crate::ProgramError;
 
 #[derive(Accounts)]
 #[instruction(params: RunCreateParams)]

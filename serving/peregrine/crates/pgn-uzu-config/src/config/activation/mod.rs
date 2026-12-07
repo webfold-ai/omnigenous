@@ -16,17 +16,14 @@ impl AnyActivation {
     pub fn act_type(&self) -> ActivationType {
         match self {
             AnyActivation::SiLU(silu::SiLU {
-                soft_cap: Some(_),
-                ..
+                soft_cap: Some(_), ..
             }) => todo!("soft-capped SiLU activation"),
             AnyActivation::SiLU(_) => ActivationType::SILU,
             AnyActivation::GELU(gelu::GELU {
-                approximate: true,
-                ..
+                approximate: true, ..
             }) => ActivationType::GELUApprox,
             AnyActivation::GELU(gelu::GELU {
-                approximate: false,
-                ..
+                approximate: false, ..
             }) => ActivationType::GELUExact,
             AnyActivation::Identity(_) => ActivationType::IDENTITY,
             AnyActivation::Sigmoid(_) => ActivationType::SIGMOID,

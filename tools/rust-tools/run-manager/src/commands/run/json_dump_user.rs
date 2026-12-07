@@ -1,4 +1,4 @@
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_spl::associated_token;
@@ -8,8 +8,8 @@ use peregrine_core::cli::Args;
 use serde_json::json;
 use serde_json::to_string_pretty;
 
-use peregrine_solana_rpc::SolanaBackend;
 use peregrine_solana_rpc::utils::native_amount_to_ui_amount;
+use peregrine_solana_rpc::SolanaBackend;
 
 #[derive(Debug, Clone)]
 pub struct CommandJsonDumpUser {

@@ -1,16 +1,16 @@
 use anchor_lang::prelude::*;
+use peregrine_coordinator::model::Model;
 use peregrine_coordinator::CoordinatorConfig;
 use peregrine_coordinator::CoordinatorProgress;
-use peregrine_coordinator::model::Model;
-use peregrine_solana_coordinator::CoordinatorAccount;
-use peregrine_solana_coordinator::CoordinatorInstance;
-use peregrine_solana_coordinator::RunMetadata;
 use peregrine_solana_coordinator::cpi::accounts::OwnerCoordinatorAccounts;
 use peregrine_solana_coordinator::cpi::set_future_epoch_rates;
 use peregrine_solana_coordinator::cpi::set_paused;
 use peregrine_solana_coordinator::cpi::update;
 use peregrine_solana_coordinator::cpi::update_client_version;
 use peregrine_solana_coordinator::program::PeregrineSolanaCoordinator;
+use peregrine_solana_coordinator::CoordinatorAccount;
+use peregrine_solana_coordinator::CoordinatorInstance;
+use peregrine_solana_coordinator::RunMetadata;
 
 use crate::state::Run;
 

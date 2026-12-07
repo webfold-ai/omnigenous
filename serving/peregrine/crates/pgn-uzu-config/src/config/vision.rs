@@ -5,8 +5,8 @@ use pgn_uzu_macros::uzu_config;
 use crate::{
     backends::common::gpu_types::vision::CHANNELS,
     config::{
-        linear::LinearConfig, mlp::ungated_mlp::UngatedMLPConfig, normalization::NormalizationConfig,
-        token_mixer::attention::AttentionConfig,
+        linear::LinearConfig, mlp::ungated_mlp::UngatedMLPConfig,
+        normalization::NormalizationConfig, token_mixer::attention::AttentionConfig,
     },
 };
 

@@ -1999,7 +1999,10 @@ impl TokenBlockSequence {
                 let real = Tokens::from(tokens[cursor..run.offset].to_vec());
                 self.extend(real)?;
             }
-            self.push_mm_run_with_tokens(run.mm_hash, &tokens[run.offset..run.offset + run.length])?;
+            self.push_mm_run_with_tokens(
+                run.mm_hash,
+                &tokens[run.offset..run.offset + run.length],
+            )?;
             cursor = run.offset + run.length;
         }
         if cursor < tokens.len() {
