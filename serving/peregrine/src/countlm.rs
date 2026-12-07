@@ -1139,13 +1139,16 @@ mod tests {
         ]
     }
 
-    /// Every `dist` over `probe_contexts`, plus the floor, the discounts and held-out bits/byte —
-    /// the whole observable read surface, for bit-exact comparison.
-    #[cfg(test)]
-    fn read_surface(
-        r: &Reader,
-        held: &[u8],
-    ) -> (Vec<[f64; 256]>, [f64; 256], (f64, f64, f64), f64) {
+/// Every `dist` over `probe_contexts`, plus the floor, the discounts and held-out bits/byte —
+/// the whole observable read surface, for bit-exact comparison.
+#[cfg(test)]
+type ReadSurface = (Vec<[f64; 256]>, [f64; 256], (f64, f64, f64), f64);
+
+#[cfg(test)]
+fn read_surface(
+    r: &Reader,
+    held: &[u8],
+) -> ReadSurface {
         (
             probe_contexts().iter().map(|c| r.dist(c)).collect(),
             r.floor,

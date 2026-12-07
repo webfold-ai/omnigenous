@@ -252,7 +252,9 @@ fn an_image_conditioned_decider_reads_what_only_the_image_says() {
     let text_only = FoldDecider::fit(&text_only_corpus, 0.05).expect("fit without images");
     assert!(!text_only.has_image_lift());
 
-    let held_out: Vec<(bool, (u32, u32, Vec<f64>))> = vec![
+    // One held-out image probe: `(is_large_label, (w, h, solid rgb row))`.
+    type ImageCase = (bool, (u32, u32, Vec<f64>));
+    let held_out: Vec<ImageCase> = vec![
         (true, solid(32, 32, [0.85, 0.15, 0.15])),
         (false, solid(32, 32, [0.15, 0.15, 0.85])),
         (true, solid(32, 32, [0.95, 0.2, 0.2])),

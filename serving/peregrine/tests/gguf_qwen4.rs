@@ -44,11 +44,14 @@ fn models() -> String {
         .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models".into())
 }
 
+/// One recorded Q8_0 row: `(file, tensor, elems, first 16 weights as f32 bits, min, max)`.
+type Q8Ref = (&'static str, &'static str, usize, &'static [f32], f32, f32);
+
 /// Recorded from an INDEPENDENT Python parse (struct/`<e`/`<b`) of each file before the Qwen4 slice
 /// touched gguf.rs: dims, element count, the first 16 dequantized weights as f32 bit patterns
 /// (`d·q`, exact in f32: an 11-bit f16 mantissa times a 7-bit int8 fits in 24 bits), and the
 /// min/max weight. Q8_0 is the load path's floor; these rows hold it in place.
-const Q8_REFS: [(&str, &str, usize, &[f32], f32, f32); 2] = [
+const Q8_REFS: [Q8Ref; 2] = [
     (
         "qwen2.5-0.5b-instruct-q8_0.gguf",
         "blk.0.attn_q.weight",
