@@ -2134,11 +2134,13 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
     // own 4/5-bit experts on the role chart. The f16 face costs ~2 B/weight over the chart on
     // ~13 GB of params: ~+6 GB resident, well inside RAM.
     let pack_serve = |name: &str, parts: &[&[f32]], role: &str, k: usize| -> Proj {
-        use crate::serve::gguf::{GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+        use crate::serve::gguf::{
+            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+        };
         let ty = g.tensor(name).map(|t| t.ggml_type).unwrap_or(GGML_TYPE_F32);
         let finer_than_chart = matches!(
             ty,
-            GGML_TYPE_F32 | GGML_TYPE_F16 | GGML_TYPE_BF16 | GGML_TYPE_Q8_0 | GGML_TYPE_Q6_K
+            GGML_TYPE_F32 | GGML_TYPE_F16 | GGML_TYPE_BF16 | GGML_TYPE_Q8_0 | GGML_TYPE_Q5_K | GGML_TYPE_Q6_K
         );
         if finer_than_chart {
             let total: usize = parts.iter().map(|p| p.len()).sum();
@@ -2337,7 +2339,11 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             let dw = g
                 .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
                 .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
-            let ed = pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
+            // FILE-PRECISION SERVING for the down slab too: the real file's Q5_K down_exps
+            // re-quantized into the 4-bit chart added ~8% on the experts' output stage, which
+            // alone kept the decode broken after the f16 + Q4_K passthrough landed — it serves
+            // on the f16 row chart like the rest of the fine types (+12.6 GB resident).
+            let ed = pack_serve(&down_name, &[&dw], "down", moe_dff);
             drop(dw);
             experts.push(ExpertW {
                 gateup: eg,
