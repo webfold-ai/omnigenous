@@ -13,8 +13,6 @@
 //! same lorelake store. The runtime never depends on which source the data came from.
 
 use anyhow::Result;
-use std::path::PathBuf;
-use tracing::info;
 
 /// Import a model repo from HF Hub into a lorelake store. Downloads each file, chunks it,
 /// deduplicates, and creates a version. Returns `(ref_name → version_hash)` pairs.
