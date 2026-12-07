@@ -1,0 +1,40 @@
+Running as unit: run-p1655152-i1655452.scope; invocation ID: 7635e7d86999496196ce71c3865aa411
+[moe-tiers] layer 0: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 102187776 B resident
+[moe-tiers] layer 1: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 548780032 B resident
+[moe-tiers] layer 5: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 953199872 B resident
+[moe-tiers] layer 9: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1357619712 B resident
+[moe-tiers] layer 13: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1765660416 B resident
+[moe-tiers] layer 17: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 2184563712 B resident
+[moe-tiers] layer 21: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2606874880 B resident
+[moe-tiers] layer 25: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 3039409664 B resident
+[moe-tiers] layer 29: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 26, tier1 0, tier2 230 (caps 52428800 B / 1 B / disk)

@@ -1,0 +1,54 @@
+[load] /srv/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf at Q4 in 9.4 s · layers 40 · vocab 248320
+[prompt] 6 tokens:
+      727  "def"
+      884  " add"
+     2784  "(a"
+       11  ","
+      292  " b"
+     1590  "):"
+[generate] up to 256 tokens greedy (temperature 0):
+
+    return a + b
+
+def subtract(a, b):
+    return a - b
+
+def multiply(a, b):
+    return a * b
+
+def divide(a, b):
+    if b == 0:
+        return "Cannot divide by zero"
+    return a / b
+
+def modulo(a, b):
+    if b == 0:
+        return "Cannot modulo by zero"
+    return a % b
+
+def power(a, b):
+    return a ** b
+
+def square_root(a):
+    if a < 0:
+        return "Cannot take square root of negative number"
+    return a ** 0.5
+
+def factorial(a):
+    if a < 0:
+        return "Factorial not defined for negative numbers"
+    if a == 0 or a == 1:
+        return 1
+    result = 1
+    for i in range(2, a + 1):
+        result *= i
+    return result
+
+def is_prime(a):
+    if a <= 1:
+        return False
+    for i in range(2, int(a ** 0.5) + 1):
+        if a %
+[text] "\n    return a + b\n\ndef subtract(a, b):\n    return a - b\n\ndef multiply(a, b):\n    return a * b\n\ndef divide(a, b):\n    if b == 0:\n        return \"Cannot divide by zero\"\n    return a / b\n\ndef modulo(a, b):\n    if b == 0:\n        return \"Cannot modulo by zero\"\n    return a % b\n\ndef power(a, b):\n    return a ** b\n\ndef square_root(a):\n    if a < 0:\n        return \"Cannot take square root of negative number\"\n    return a ** 0.5\n\ndef factorial(a):\n    if a < 0:\n        return \"Factorial not defined for negative numbers\"\n    if a == 0 or a == 1:\n        return 1\n    result = 1\n    for i in range(2, a + 1):\n        result *= i\n    return result\n\ndef is_prime(a):\n    if a <= 1:\n        return False\n    for i in range(2, int(a ** 0.5) + 1):\n        if a %"
+[speed] prompt: 6 tok in 3.26 s = 1.8 tok/s · generation: 256 tok in 138.48 s = 1.8 tok/s
+[tiers] fetches 66539 (disk misses 64323, cache hits 2216), 130820997120 B moved, 64283 evictions

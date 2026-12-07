@@ -1,0 +1,28 @@
+[load] /srv/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf at Q4 in 7.3 s · layers 40 · vocab 248320
+[prompt] 5 tokens:
+      760  "The"
+     6511  " capital"
+      314  " of"
+     9338  " France"
+      369  " is"
+[generate] up to 256 tokens greedy (temperature 0):
+ Paris. The capital of France is not Lyon. Therefore, Paris is not Lyon.
+
+This is a valid logical argument. It follows the form of **disjunctive syllogism** (or more precisely, a form of *modus tollens* applied to identity).
+
+Here's the breakdown:
+
+1.  **Premise 1:** The capital of France is Paris. (If something is the capital of France, it is Paris.)
+2.  **Premise 2:** The capital of France is not Lyon. (Lyon is not the capital of France.)
+3.  **Conclusion:** Therefore, Paris is not Lyon.
+
+**Why it is valid:**
+
+The argument relies on the **transitive property of identity** and the **uniqueness** implied by the first premise.
+
+- Premise 1 establishes that "the capital of France" and "Paris" refer to the same single entity.
+- Premise 2 establishes that "the capital of France" and "Lyon" do *not* refer to the same entity.
+- Therefore, by the transitive property (if A = B, and A ≠ C, then B ≠ C), "Paris" and "Lyon" cannot be
+[text] " Paris. The capital of France is not Lyon. Therefore, Paris is not Lyon.\n\nThis is a valid logical argument. It follows the form of **disjunctive syllogism** (or more precisely, a form of *modus tollens* applied to identity).\n\nHere's the breakdown:\n\n1.  **Premise 1:** The capital of France is Paris. (If something is the capital of France, it is Paris.)\n2.  **Premise 2:** The capital of France is not Lyon. (Lyon is not the capital of France.)\n3.  **Conclusion:** Therefore, Paris is not Lyon.\n\n**Why it is valid:**\n\nThe argument relies on the **transitive property of identity** and the **uniqueness** implied by the first premise.\n\n- Premise 1 establishes that \"the capital of France\" and \"Paris\" refer to the same single entity.\n- Premise 2 establishes that \"the capital of France\" and \"Lyon\" do *not* refer to the same entity.\n- Therefore, by the transitive property (if A = B, and A ≠ C, then B ≠ C), \"Paris\" and \"Lyon\" cannot be"
+[speed] prompt: 5 tok in 1.85 s = 2.7 tok/s · generation: 256 tok in 99.04 s = 2.6 tok/s
+[tiers] fetches 74773 (disk misses 72118, cache hits 2655), 147009699840 B moved, 72078 evictions

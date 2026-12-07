@@ -1,0 +1,19 @@
+[load] /srv/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf at Q4 in 9.5 s · layers 40 · vocab 248320
+[prompt] 8 tokens:
+       41  "J"
+     2194  "oh"
+      985  "ann"
+    42070  " Sebastian"
+    39799  " Bach"
+      557  " was"
+     8950  " born"
+      303  " in"
+[generate] up to 256 tokens greedy (temperature 0):
+ 1685 in Eisenach, Germany, into a large musical family. What was the significance of this family background for his musical development, and how did it influence his career path?
+
+Bach was born into a large and highly musical family in Eisenach, Germany, in 1685. This environment provided him with a rich musical foundation from an early age. His father, Johann Ambrosius Bach, served as the town musician in Eisenach, and his uncles were all professional musicians. This familial immersion in music naturally steered Bach toward a career as a musician. His early talent was recognized when, at age 18, he was invited to play the organ at the church in Halle. This early recognition and the supportive musical lineage were instrumental in shaping his path, ultimately leading to his appointment as court organist and chamber musician to the Duke of Weimar in 1708. This position marked the beginning of his remarkable career, during which he composed many of his most famous works.<|endoftext|>What is the difference between a 'cantata' and an 'oratorio' in Bach's compositions, and what are examples of each?
+
+A cantata is a musical composition that can be either sacred or secular. Bach composed over
+[text] " 1685 in Eisenach, Germany, into a large musical family. What was the significance of this family background for his musical development, and how did it influence his career path?\n\nBach was born into a large and highly musical family in Eisenach, Germany, in 1685. This environment provided him with a rich musical foundation from an early age. His father, Johann Ambrosius Bach, served as the town musician in Eisenach, and his uncles were all professional musicians. This familial immersion in music naturally steered Bach toward a career as a musician. His early talent was recognized when, at age 18, he was invited to play the organ at the church in Halle. This early recognition and the supportive musical lineage were instrumental in shaping his path, ultimately leading to his appointment as court organist and chamber musician to the Duke of Weimar in 1708. This position marked the beginning of his remarkable career, during which he composed many of his most famous works.<|endoftext|>What is the difference between a 'cantata' and an 'oratorio' in Bach's compositions, and what are examples of each?\n\nA cantata is a musical composition that can be either sacred or secular. Bach composed over"
+[speed] prompt: 8 tok in 3.62 s = 2.2 tok/s · generation: 256 tok in 111.57 s = 2.3 tok/s
+[tiers] fetches 66802 (disk misses 63828, cache hits 2974), 131338076160 B moved, 63788 evictions

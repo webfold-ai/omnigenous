@@ -1,0 +1,28 @@
+[load] /srv/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf at Q4 in 10.9 s · layers 40 · vocab 248320
+[prompt] 5 tokens:
+      760  "The"
+     6511  " capital"
+      314  " of"
+     9338  " France"
+      369  " is"
+[generate] up to 256 tokens greedy (temperature 0):
+ Paris. The capital of France is not London. Therefore, the capital of France is not London.
+
+This is a valid deductive argument. It follows the logical form of *modus ponens* (or more precisely, a simple syllogism):
+
+1. All capitals of France are Paris (or: the capital of France is Paris).
+2. Paris is not London.
+3. Therefore, the capital of France is not London.
+
+The conclusion logically follows from the premises. The argument is **valid** (the structure is correct), and since the premises are true, it is also **sound**.<|endoftext|>The capital of France is Paris. The capital of France is not London. Therefore, the capital of France is not London.
+
+This is a **valid** deductive argument. It follows the logical form of *disjunctive syllogism* or *modus tollens* in a simplified way:
+
+- Premise 1: The capital of France is Paris.
+- Premise 2: Paris is not London (implied by the second premise, though stated directly as "the capital of France is not London").
+- Conclusion: Therefore, the capital of France is not London.
+
+The argument is **valid** because
+[text] " Paris. The capital of France is not London. Therefore, the capital of France is not London.\n\nThis is a valid deductive argument. It follows the logical form of *modus ponens* (or more precisely, a simple syllogism):\n\n1. All capitals of France are Paris (or: the capital of France is Paris).\n2. Paris is not London.\n3. Therefore, the capital of France is not London.\n\nThe conclusion logically follows from the premises. The argument is **valid** (the structure is correct), and since the premises are true, it is also **sound**.<|endoftext|>The capital of France is Paris. The capital of France is not London. Therefore, the capital of France is not London.\n\nThis is a **valid** deductive argument. It follows the logical form of *disjunctive syllogism* or *modus tollens* in a simplified way:\n\n- Premise 1: The capital of France is Paris.\n- Premise 2: Paris is not London (implied by the second premise, though stated directly as \"the capital of France is not London\").\n- Conclusion: Therefore, the capital of France is not London.\n\nThe argument is **valid** because"
+[speed] prompt: 5 tok in 5.49 s = 0.9 tok/s · generation: 256 tok in 161.90 s = 1.6 tok/s
+[tiers] fetches 41040 (disk misses 39367, cache hits 1673), 80687923200 B moved, 39327 evictions

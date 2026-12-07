@@ -1,40 +1,96 @@
-# webtrainer
+# omnigenous
 
-![webtrainer: distributed transformer training in Rust (research preview)](assets/social-card.png)
+![omnigenous: training and inference in Rust (research preview)](assets/social-card.png)
 
-A Rust codebase for training transformer models across many machines with added cost and energy accounting, exact-integer training primitives and a Rust inference node.
+A Rust codebase with two halves: building blocks for training transformer models across many
+machines, with cost and energy accounting, and a serving stack, peregrine, that runs large
+mixture-of-experts models on one machine with VRAM, RAM and SSD used as one pool. The kernels
+come from [apeiron](https://github.com/webfold-ai/apeiron), where their word-level arithmetic is
+extracted to Lean 4 and proved. The repository was named `webtrainer` until December 2026; some
+crate names and documents still carry that name.
 
-## Status
+## Status (8 December 2026)
 
-Research preview, private repository. Not published on crates.io (`publish = false`). The workspace version is `0.2.0`. A clean-clone `cargo build` has not been verified: the workspace needs sibling crates and native dependencies. No end-to-end training run is claimed. Cost and energy figures in `docs/` are model outputs, not measurements, unless a document names the machine it measured.
+Research preview, public repository, not published on crates.io (`publish = false`). The
+workspace version is `0.2.0`. What each part does, what was run and what was not is in
+[docs/STATE.md](docs/STATE.md); every number below links to its receipt there.
+
+| part | on `main` | in open pull requests |
+|---|---|---|
+| `webtrainer-core`: exact-integer gradients and curvature, mergeable `GramShard` | checks from a clean clone; no end-to-end training run is claimed | |
+| cost and energy accounting (`cost-estimate`, `energy-meter`, `energy-sched`, `placement`, `llm-perf-model`) | separate workspaces, not checked for this README; its figures are model outputs unless a document names the machine it measured | |
+| inference node and gateway (`architectures/inference-only/`) | not checked from a clean clone | |
+| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature; lib tests 113 passed, 4 failed, 1 ignored | Qwen4-35B-A3B (36 GB of weights) runs from the file's own bytes: [#33](https://github.com/webfold-ai/omnigenous/pull/33), [#34](https://github.com/webfold-ai/omnigenous/pull/34) |
+| kernels and their proofs | consumed from apeiron | planner, Lloyd codebook and chunked DeltaNet laws proved in Lean: [apeiron #46](https://github.com/webfold-ai/apeiron/pull/46) |
+
+**Build, from a clean clone at `88a1484e` on the build box** (receipt: [`clean-clone-main-88a1484e.log`](bench/results/clean-clone-main-88a1484e.log)):
+
+- `cargo check -p webtrainer-core`, `-p webtrainer-curate`, `-p peregrine` and `-p peregrine --features gpu`: exit 0.
+- `cargo check --workspace --locked`: exit 101, the committed `Cargo.lock` is out of date with the manifests.
+- `cargo check --workspace`: exit 101. Three members (`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`) pull in `torch-sys`, which needs a libtorch install; with them excluded, `yeslogic-fontconfig-sys` needs fontconfig's pkg-config and `shared/eval` does not compile without its `legacy-hf` feature. Neither was retried with those present.
+- `cargo test -p peregrine --lib`: 113 passed, 4 failed, 1 ignored. The failures are `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` and three prefill exactness tests of `serve::model`.
+
+## What Qwen4-35B-A3B does on our stack (our runs, no llama.cpp)
+
+The model is the 36 GB UD-Q4_K_XL pair. Every number is from a receipt under
+[`bench/results/qwen4-35b-a3b/`](bench/results/qwen4-35b-a3b/), on a branch of pull request #33 or
+#34, not on `main`.
+
+| machine | where the experts are | generation | resident | receipt |
+|---|---|---:|---:|---|
+| build box: 8 cores, 71 GB RAM, CPU only | all in RAM, from their own Q4_K bytes | 5.7 to 6.4 tok/s over four prompts | 23.17 GiB | [`box-fourprompts-native.log`](bench/results/qwen4-35b-a3b/box-fourprompts-native.log) |
+| build box, same | all in RAM, dequantised to f16 | 1.1 to 1.6 tok/s | 37.08 GiB | [`box-fourprompts-dequant.log`](bench/results/qwen4-35b-a3b/box-fourprompts-dequant.log) |
+| desktop: Ryzen 9 9950X3D, 14.9 GB RAM, RTX 3060 12 GB, NVMe | on NVMe, 2 GiB cached in RAM; GPU pool off | 2.6 to 2.9 tok/s, 256 tokens, four prompts; about 800 expert reads a second from NVMe | 5.2 GiB | [`desktop/SUMMARY.md`](bench/results/qwen4-35b-a3b/desktop/SUMMARY.md) |
+| desktop, GPU hot-expert pool on, 7 to 8 GiB of device memory | on NVMe, 2 GiB cached in RAM; 37 % of routed uses served from the pool | 1.5 to 1.6 tok/s | | same receipt |
+
+- The four prompts: "What is the capital of France?" answers Paris; "def add(a, b):" answers
+  `return a + b` and goes on to `subtract` and `multiply`; "Johann Sebastian Bach was born in"
+  answers 1685 in Eisenach; the bare "The capital of France is" continues " Paris." and then a
+  non-sequitur about Lyon. The receipts carry the full text.
+- The per-layer embedding table (11.5 GB, the second file) stays file-backed and is never
+  resident.
+- With the experts on NVMe, decode is bound by the drive: about 290 of the 320 experts each token
+  needs are not cached, about 540 MB a token. Eight parallel reads hold about 1.6 GB/s and took
+  this machine from 1.9 to 2.4 tok/s to 2.6 to 2.9.
+- The GPU pool for hot experts loses as it stands: 1.5 to 1.6 tok/s with it on. About 63 % of
+  the experts it tries to place are refused for the device, because the Q6_K down projection has
+  no exact device chart yet, and each hit pays a longer chain than a warm read from NVMe. The
+  grid, the reasons and what a profiled placement could reach are in `docs/STATE.md`.
+- Against llama.cpp on the same machine there is no receipt yet. llama.cpp is the baseline this
+  stack is measured against, never its inference path.
 
 ## What it does
 
-The distributed-training design comes from nousnet: a coordinator drives a fleet of training clients. This fork keeps that design and adds four things.
+The distributed-training design comes from nousnet: a coordinator drives a fleet of training
+clients. This fork keeps that design and adds five things.
 
 - `webtrainer-core`: exact integer accumulation of gradients and curvature, quantisation, and mergeable shards of a syrk accumulator (type `GramShard`). They merge by integer addition in any order. It also has a client for an iotaDB ledger. This is a set of building blocks, not a full trainer.
 - Cost and energy accounting: `cost-estimate`, `energy-meter`, `energy-sched` and `compute-catalog` estimate what a run costs in money and energy. `llm-perf-model` is an analytical training-speed model adapted from Calculon.
 - A Rust inference node and gateway in `architectures/inference-only/inference-node`, next to the coordinating server in `architectures/centralized/server`.
+- `serving/peregrine`: GGUF loading, the forward pass, a tiered home for mixture-of-experts weights (resident rows, a fetch cache, the file for the rest, an optional GPU pool for hot experts), chunked prefill, and an OpenAI-shaped HTTP server example. Its row kernels are apeiron's; none is copied here.
 - Proofs and substrate notes in `proof/` and [docs/substrates.md](docs/substrates.md).
 
-Layout and design notes: [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md), [docs/COST-STACK.md](docs/COST-STACK.md), [docs/EVAL-INCUMBENTS.md](docs/EVAL-INCUMBENTS.md).
+Layout and design notes: [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md), [docs/COST-STACK.md](docs/COST-STACK.md), [docs/EVAL-INCUMBENTS.md](docs/EVAL-INCUMBENTS.md), [docs/STATE.md](docs/STATE.md).
 
 ## Quick start
 
 ```sh
-git clone https://github.com/webfold-ai/webtrainer.git
-cd webtrainer
-cargo build --release
+git clone https://github.com/webfold-ai/omniguous.git
+cd omnigenous
+cargo check -p peregrine
+cargo test -p peregrine --lib
 ```
 
-Not verified. Nix configuration is in `flake.nix`. Container images are described under `docker/`. The cost-stack crates have their own workspaces; build steps are in [docs/COST-STACK.md](docs/COST-STACK.md).
+Those commands ran in that order from a clean clone on the build box, on a machine without libtorch and without fontconfig's pkg-config; the rest of the workspace does not check there, as the build lines under Status say.
+
+The cost-stack crates have their own workspaces; build steps are in [docs/COST-STACK.md](docs/COST-STACK.md). Nix configuration is in `flake.nix`. Container images are described under `docker/`. The GPU pool of `peregrine` is behind its `gpu` feature and needs a Vulkan driver.
 
 ## Scope and non-goals
 
 - Not a hosted training service. Nothing here rents compute.
-- Not the general inference product. Its link to this repository's training code is not established here.
+- llama.cpp is the baseline, never the inference path. No model is served through it here.
 - Does not replace the nousnet design. This fork changes the training path, the accounting and the serving side.
-- Performance claims must be measured against named tools on the same workload and host. The process is in [docs/EVAL-INCUMBENTS.md](docs/EVAL-INCUMBENTS.md). This README gives no numbers.
+- Performance claims are measured against named tools on the same workload and host, and carry their receipt. The process is in [docs/EVAL-INCUMBENTS.md](docs/EVAL-INCUMBENTS.md). The numbers in this README are our runs only.
 
 ## Licence
 

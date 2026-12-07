@@ -1,0 +1,19 @@
+[load] /srv/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf at Q4 in 6.9 s · layers 40 · vocab 248320
+[prompt] 8 tokens:
+       41  "J"
+     2194  "oh"
+      985  "ann"
+    42070  " Sebastian"
+    39799  " Bach"
+      557  " was"
+     8950  " born"
+      303  " in"
+[generate] up to 256 tokens greedy (temperature 0):
+ 1685 in Eisenach, Germany, into a large family of musicians. What was the musical background of his family, and how did this environment influence his early career path?
+
+Bach was born into a large family of musicians, with many of his relatives serving as town musicians or musicians at courts. This deep musical heritage provided a rich environment that shaped his development. His early career reflected this tradition: at age 18, he became a violinist in the court of Duke Johann Ernst in Weimar, and in 1708, he was appointed organist to Duke Wilhelm Ernst in Weimar. These positions were typical for musicians of his era and allowed him to build upon the family's musical legacy.<|endoftext|>What is the difference between a 'fact' and an 'opinion' as defined in the lesson, and what examples are given for each?
+
+A fact is something that can be proven true, while an opinion is a personal belief or judgment that cannot be proven. Examples of facts include: 'The sky is blue' (provable through observation), 'Water boils at 100 degrees Celsius' (a scientific fact), and 'The Earth revolves around the Sun' (a well-established scientific fact). Examples of opinions include
+[text] " 1685 in Eisenach, Germany, into a large family of musicians. What was the musical background of his family, and how did this environment influence his early career path?\n\nBach was born into a large family of musicians, with many of his relatives serving as town musicians or musicians at courts. This deep musical heritage provided a rich environment that shaped his development. His early career reflected this tradition: at age 18, he became a violinist in the court of Duke Johann Ernst in Weimar, and in 1708, he was appointed organist to Duke Wilhelm Ernst in Weimar. These positions were typical for musicians of his era and allowed him to build upon the family's musical legacy.<|endoftext|>What is the difference between a 'fact' and an 'opinion' as defined in the lesson, and what examples are given for each?\n\nA fact is something that can be proven true, while an opinion is a personal belief or judgment that cannot be proven. Examples of facts include: 'The sky is blue' (provable through observation), 'Water boils at 100 degrees Celsius' (a scientific fact), and 'The Earth revolves around the Sun' (a well-established scientific fact). Examples of opinions include"
+[speed] prompt: 8 tok in 7.82 s = 1.0 tok/s · generation: 256 tok in 160.78 s = 1.6 tok/s
+[tiers] fetches 48189 (disk misses 46335, cache hits 1854), 94743429120 B moved, 46295 evictions
