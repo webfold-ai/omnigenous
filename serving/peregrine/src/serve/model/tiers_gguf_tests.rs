@@ -692,3 +692,58 @@ fn gguf_tiers_tier0_budget_env_refuses_junk_loudly() {
     std::env::remove_var("SERVEFOLD_MOE_TIERS");
     drop(_g);
 }
+
+/// The REAL pair slab probe — the machine-specific check the toy fixture cannot be: open the
+/// served Qwen4-35B-A3B Q4_K_XL pair through [`GgufTierSource`] and fetch a spread of expert
+/// slabs exactly the way the served tier does (whole blocks per projection). Skips when the
+/// pair is absent; on the serving box the path is `/srv/models`. A zero-length slab here is
+/// the empty-slice panic the serving tier hits at `matvec.rs:906`.
+#[test]
+fn real_pair_slab_lens_are_nonempty() {
+    use super::tiers_gguf::GgufTierSource;
+    use crate::serve::gguf::Gguf;
+    let dir = match std::env::var("SERVEFOLD_REAL_PAIR_DIR") {
+        Ok(v) if !v.trim().is_empty() => v,
+        _ => String::from("/srv/models"),
+    };
+    let path = format!("{dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf");
+    if !std::path::Path::new(&path).is_file() {
+        println!("real pair absent at {path} — skipping");
+        return;
+    }
+    let g = Gguf::open(&path).expect("gguf open");
+    let layer = 3_u32;
+    let names = [
+        format!("blk.{layer}.ffn_gate_exps.weight"),
+        format!("blk.{layer}.ffn_up_exps.weight"),
+        format!("blk.{layer}.ffn_down_exps.weight"),
+    ];
+    let mut n_experts = 0_u64;
+    let mut per_proj = 0_u64;
+    for name in &names {
+        let t = g.tensor(name).unwrap_or_else(|| panic!("no tensor {name}"));
+        let owner = g
+            .owner(name)
+            .unwrap_or_else(|| panic!("no owner for {name}"))
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or("?")
+            .to_string();
+        println!("{name}: type {} elems {} owner {owner}", t.ggml_type, t.n_elements());
+        n_experts = t.n_elements() / (t.n_elements() / 256);
+        per_proj = t.n_elements() / n_experts;
+    }
+    assert_eq!(n_experts, 256, "the served pair is a 256-expert table");
+    let mut src = GgufTierSource::open(&g, [&names[0], &names[1], &names[2]]);
+    for expert in [0_u64, 1, 7, 127, 254, 255] {
+        let off = expert * per_proj;
+        let lens = [
+            src.slab(&names[0], off, per_proj).len(),
+            src.slab(&names[1], off, per_proj).len(),
+            src.slab(&names[2], off, per_proj).len(),
+        ];
+        println!("expert {expert}: slab lens {} / {} / {}", lens[0], lens[1], lens[2]);
+        assert!(lens[0] > 0 && lens[1] > 0 && lens[2] > 0, "expert {expert}: an empty slab");
+    }
+}
