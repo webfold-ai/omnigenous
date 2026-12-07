@@ -18,7 +18,7 @@
 //! The corpus is synthetic and the numbers are a request-path latency, NOT a quality
 //! result: nothing here says the answer is right.
 
-use peregrine_ng::serve::decider::{respond_decider, DeciderExample, FoldDecider};
+use peregrine::serve::decider::{respond_decider, DeciderExample, FoldDecider};
 use std::time::Instant;
 
 /// Requests per route per round.

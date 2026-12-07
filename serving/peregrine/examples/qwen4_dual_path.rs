@@ -100,7 +100,7 @@ fn main() {
         eos: tk.eos_id(),
         ..GenParams::default()
     };
-    let p2 = GenParams {
+    let _p2 = GenParams {
         max_tokens: 24,
         ..pr
     };

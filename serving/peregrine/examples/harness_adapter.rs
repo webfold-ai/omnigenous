@@ -44,7 +44,7 @@ use std::error::Error;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 
-use peregrine_ng::serve::decider::{DeciderExample, FoldDecider, ReservoirBaseline};
+use peregrine::serve::decider::{DeciderExample, FoldDecider, ReservoirBaseline};
 
 /// One labelled request with its group key.
 struct Row {
