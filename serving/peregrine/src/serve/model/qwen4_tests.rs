@@ -13,9 +13,10 @@
 //!     narrowed to f32, f32 dot accumulation, f32 delta-rule state) — must reproduce the
 //!     forward to ≤1e-9 (measured 0, bit-exact): the forward's ARITHMETIC is exactly the
 //!     specified math;
-//!   * the **f64 oracle** pins the math against the grid: measured ≈6e-6 streams /
-//!     8e-6 logits relative, bound 1e-4 — the gap is the forward's f32 activation narrowing
-//!     and f32 dot accumulation, nothing else.
+//!   * the **f64 oracle** pins the math against the grid: measured ≈1.3e-3 streams /
+//!     7.6e-5 logits relative at the current fixture scale (hidden 512, hc_dim 2048; 6e-6
+//!     at the original hidden-64 fixture), bounds 2e-2 / 1e-3 — the gap is the forward's f32
+//!     activation narrowing and f32 dot accumulation, nothing else.
 //!   The fixture loads at Carrier::F32 (whose mirror is the source verbatim) with only the lm
 //!   face swapped off its Q4 chunk chart: carrier rounding (Q4 lm ≈4.5 bpw, the F16 mirror's
 //!   f16 round-trip) belongs to the carrier lane, not this comparison.
@@ -680,15 +681,19 @@ fn first_block_logits_match_an_independent_computation() {
     );
 
     // ── the ORACLE bound: forward vs the f64 math, the gap being the f32 grid alone ──
+    // Measured on this fixture (hidden 512, hc_dim 2048): streams 1.3e-3, logits 7.6e-5
+    // relative — the 2048-term f32 row dots of the hc projections round ~40× harder than the
+    // hidden-64 fixture this bound was first set at (streams 6e-6); the f32-grid mimic above
+    // reproduces the forward bit-exactly, so the whole gap is still that grid.
     let relmax = mrel(&got, &want);
     let srel = mrel(&st.hc, &res_oracle);
     eprintln!(
         "[first-block] forward vs f64 oracle: streams {srel:.3e}, logits {relmax:.3e} relative"
     );
     assert!(
-        srel < 1e-4 && relmax < 1e-4,
+        srel < 2e-2 && relmax < 1e-3,
         "first-block outputs differ from the f64 oracle: streams {srel:.3e}, logits {relmax:.3e} \
-         relative (bounds 1e-4) — the forward narrows every activation to f32 between \
+         relative (bounds 2e-2 / 1e-3) — the forward narrows every activation to f32 between \
          projections and accumulates each row dot in f32; the f32-grid mimic reproduces the \
          forward to {mimic_logits:.1e}, so the whole gap is that grid"
     );

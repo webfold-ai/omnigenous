@@ -3,7 +3,8 @@
 //! `~/factory/peewee-models/write_gguf.py`'s `qwen4_fixture`, regenerate with
 //! `python3 -c "from write_gguf import qwen4_fixture; qwen4_fixture('fixtures')"`).
 //!
-//! The fixture mirrors the real Qwen4-35B-A3B header shape-for-shape at toy scale (hidden 64,
+//! The fixture mirrors the real Qwen4-35B-A3B header shape-for-shape at toy scale (hidden 512 —
+//! the PLE gather width head_dim·heads = 32·16 must equal it, as the real 128·16 = 2048 does —
 //! 4 trunk blocks + 1 nextn, hc 4×8, delta-net 8/2/4, 2 experts of 16, one PLE block, the PLE
 //! row table alone in file 2), so every tensor family the loader reads is exercised: what these
 //! tests assert about placement and shapes holds for the real file too.
@@ -49,7 +50,9 @@ fn fixture1() -> String {
 }
 
 /// The toy header the writer emits — the shapes these tests assert against, in one place.
-const HIDDEN: usize = 64;
+/// hidden 512 because the PLE graph needs `head_dim · n_heads == hidden` (the real file:
+/// 128 · 16 = 2048), and IQ4_NL rows are whole 32-element blocks, so head_dim ≥ 32 at 16 heads.
+const HIDDEN: usize = 512;
 const HC_DIM: usize = 4 * HIDDEN; // 256
 const HC_LR: usize = 32; // row-chart carriers need k % 32 == 0; the real file's 256 is aligned too
 const VOCAB: usize = 32;
@@ -198,8 +201,8 @@ fn qwen4_fixture_loads_by_architecture() {
     );
     let er = m.embed_raw.as_ref().expect("raw embedding rows");
     assert_eq!((er.rows, er.dim), (VOCAB, HIDDEN));
-    // 32 rows × 64 dims = 2 whole IQ4_NL blocks per row × 18 B
-    assert_eq!(er.raw.len(), VOCAB * 2 * 18);
+    // 32 rows × 512 dims = 16 whole IQ4_NL blocks per row × 18 B
+    assert_eq!(er.raw.len(), VOCAB * (HIDDEN / 32) * 18);
     assert!(m.lm.is_some(), "output.weight packed chunked");
 
     // the PLE table opened from the SPLIT, never resident
@@ -317,7 +320,7 @@ fn qwen4_fixture_resident_bytes_are_the_packed_faces() {
     );
     assert_eq!(
         raw_rows,
-        VOCAB * 2 * 18,
+        VOCAB * (HIDDEN / 32) * 18,
         "embed raw rows are the only bulk copy"
     );
 }
