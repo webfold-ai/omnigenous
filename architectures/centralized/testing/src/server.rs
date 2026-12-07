@@ -1,12 +1,12 @@
-use crate::{COOLDOWN_TIME, test_utils::sample_rand_run_id};
+use crate::{test_utils::sample_rand_run_id, COOLDOWN_TIME};
 use crate::{MAX_ROUND_TRAIN_TIME, ROUND_WITNESS_TIME, WARMUP_TIME};
 use bytemuck::Zeroable;
 use peregrine_centralized_server::app::App as ServerApp;
-use peregrine_coordinator::{Client, Round};
 use peregrine_coordinator::{
+    model::{Checkpoint, Model, LLM},
     Coordinator, CoordinatorConfig, CoordinatorEpochState, RunState, SOLANA_MAX_NUM_CLIENTS,
-    model::{Checkpoint, LLM, Model},
 };
+use peregrine_coordinator::{Client, Round};
 use peregrine_core::{FixedVec, NodeIdentity};
 use std::{collections::HashSet, mem::Discriminant, ops::ControlFlow};
 use tokio::{

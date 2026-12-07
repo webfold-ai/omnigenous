@@ -7,9 +7,7 @@
 //! ```
 
 use std::time::Instant;
-use webtrainer_core::{
-    cb_quant, hsum, leaf, GramShard, RespLedger, SubmitOutcome, GH,
-};
+use webtrainer_core::{GH, GramShard, RespLedger, SubmitOutcome, cb_quant, hsum, leaf};
 
 struct Rng(u64);
 impl Rng {
@@ -196,7 +194,8 @@ fn run_workload(name: &str, is_moe: bool, seed: u64) {
     };
     let z_train = lift_rff(&x_train, n_train);
     let z_test = lift_rff(&x_test, n_test);
-    let rff_shard = GramShard::from_uniform_quant(&z_train, &y_train, n_train, d, out_dim, 15, nmax);
+    let rff_shard =
+        GramShard::from_uniform_quant(&z_train, &y_train, n_train, d, out_dim, 15, nmax);
     let w_rff_out = rff_shard.solve_ridge(1e-3);
     let ms_rff = t3.elapsed().as_secs_f64() * 1000.0;
     let mse_rff = mse(&z_test, &y_test, &w_rff_out, n_test, d, out_dim);
@@ -230,7 +229,8 @@ fn run_workload(name: &str, is_moe: bool, seed: u64) {
         }
         // Synchronous barrier mean(S_0..7) vs partitioned tree-mean((mean(S_0..5) + mean(S_6..7))/2)
         for idx in 0..(d * out_dim) {
-            let full_mean: f64 = shard_grads.iter().map(|g| g[idx]).sum::<f64>() / (n_shards as f64);
+            let full_mean: f64 =
+                shard_grads.iter().map(|g| g[idx]).sum::<f64>() / (n_shards as f64);
             let group_a: f64 = shard_grads[0..6].iter().map(|g| g[idx]).sum::<f64>() / 6.0;
             let group_b: f64 = shard_grads[6..8].iter().map(|g| g[idx]).sum::<f64>() / 2.0;
             let part_mean = 0.5 * (group_a + group_b);
@@ -247,7 +247,9 @@ fn run_workload(name: &str, is_moe: bool, seed: u64) {
         .sum::<f64>()
         .sqrt();
 
-    println!("=== WORKLOAD: {name} (shards={n_shards}, train={n_train}, test={n_test}, d={d}, out={out_dim}) ===");
+    println!(
+        "=== WORKLOAD: {name} (shards={n_shards}, train={n_train}, test={n_test}, d={d}, out={out_dim}) ==="
+    );
     println!(
         "diagnostics: cone_fraction_r8={cone_r8:.4} order_free_and_unfold_bit_exact={order_free_bit_exact} distro_mean_partition_drift_l2={partition_drift_l2:.6}"
     );
@@ -272,9 +274,7 @@ fn run_workload(name: &str, is_moe: bool, seed: u64) {
         "Reservoir_RFF_Baseline(REG-4)\t{mse_rff:.6}\t{ms_rff:.2}\t{:.2}x\t{mse_sgd:.6}",
         ms_sgd / ms_rff.max(1e-6)
     );
-    println!(
-        "Iterative_SGD_50ep_DisTrO_Mean\t{mse_sgd:.6}\t{ms_sgd:.2}\t1.00x\t{mse_sgd:.6}\n"
-    );
+    println!("Iterative_SGD_50ep_DisTrO_Mean\t{mse_sgd:.6}\t{ms_sgd:.2}\t1.00x\t{mse_sgd:.6}\n");
 }
 
 fn verify_iotadb_ledger(addr: &str) {
@@ -324,8 +324,16 @@ fn verify_iotadb_ledger(addr: &str) {
 }
 
 fn main() {
-    run_workload("MLPerf_v6.1_MoE_Routed_Expert_Block (GPT-OSS-style)", true, 101);
-    run_workload("MLPerf_v6.1_Dense_Transformer_Block (Llama-3.1-style)", false, 202);
+    run_workload(
+        "MLPerf_v6.1_MoE_Routed_Expert_Block (GPT-OSS-style)",
+        true,
+        101,
+    );
+    run_workload(
+        "MLPerf_v6.1_Dense_Transformer_Block (Llama-3.1-style)",
+        false,
+        202,
+    );
 
     if let Some(addr) = std::env::args().nth(1) {
         verify_iotadb_ledger(&addr);

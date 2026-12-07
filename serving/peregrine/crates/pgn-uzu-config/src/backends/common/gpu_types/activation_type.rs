@@ -18,11 +18,7 @@ pub enum ActivationType {
 
 impl ActivationType {
     /// `alpha` is ignored by every activation except SiLU.
-    pub fn activate<T: Float>(
-        &self,
-        x: T,
-        alpha: f32,
-    ) -> T {
+    pub fn activate<T: Float>(&self, x: T, alpha: f32) -> T {
         match self {
             ActivationType::SILU => activation_silu_alpha(x, alpha),
             ActivationType::GELUApprox => gelu_approx(x),
@@ -34,10 +30,7 @@ impl ActivationType {
     }
 }
 
-pub fn activation_silu_alpha<T: Float>(
-    x: T,
-    alpha: f32,
-) -> T {
+pub fn activation_silu_alpha<T: Float>(x: T, alpha: f32) -> T {
     let x_float = x.to_f32().unwrap();
     let y_float = x_float / (1.0f32 + (-alpha * x_float).exp());
     T::from(y_float).unwrap()
@@ -58,7 +51,8 @@ fn gelu_approx<T: Float>(x: T) -> T {
 
 fn gelu_exact<T: Float>(x: T) -> T {
     let x_float = x.to_f32().unwrap();
-    let y_float = 0.5f32 * x_float * (1.0f32 + libm::erff(x_float * std::f32::consts::FRAC_1_SQRT_2));
+    let y_float =
+        0.5f32 * x_float * (1.0f32 + libm::erff(x_float * std::f32::consts::FRAC_1_SQRT_2));
     T::from(y_float).unwrap()
 }
 

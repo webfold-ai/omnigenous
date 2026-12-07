@@ -49,8 +49,8 @@ pub fn gptq_pack(
     gram: &[f64],
     mirror: bool,
 ) -> Proj {
-    assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
-    let levels = carrier.qmask() as u32;
+    assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
+    let levels = carrier.qmask();
     let ch = gptq_affine(w, m, k, gram, levels, 32);
     let pack = carrier.pack() as usize;
     let width = (32 / pack) as u32;
@@ -717,7 +717,7 @@ pub fn q2sb_scales_per_row(k: usize) -> usize {
 /// (qwen2.5-0.5b: 896 and 4864; Bonsai-0.5B: 1536 and 4096 — all multiples of 128), but a width that
 /// is not is a silent-wrong-answer trap, so the packers return the per-32 chart instead of asserting.
 pub fn q2sb_fits(k: usize) -> bool {
-    k % Q2SB_UNIT == 0
+    k.is_multiple_of(Q2SB_UNIT)
 }
 
 /// Lay `{0,1,2}` ternary codes + one scale per 256 into the superblock chart. Byte `i` of a 128-weight
@@ -934,7 +934,7 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
 /// carry the f32 scale EXACTLY; `dm`/`dmf` (the GPU/portable face) carry its f16 image.
 pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
     let blocks = k / 32;
     let d = vec![scale; m * blocks];
@@ -958,7 +958,7 @@ pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Pr
 /// `levels=1` chart (`scales[row·blocks + b]`), the foldlm head's exact Q4 carrier.
 pub fn ternary_block_proj(trits: &[i8], scales: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let blocks = k / 32;
     assert_eq!(scales.len(), m * blocks);
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
@@ -1017,7 +1017,7 @@ pub fn q4_sub8_enabled() -> bool {
 /// against the EXACT `(d, lo)` and the sub-scale rounding then biases every weight by up to ~1/510.
 pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(w.len(), m * k);
-    assert!(k % 32 == 0, "the 3-bit chart is per-32-block");
+    assert!(k.is_multiple_of(32), "the 3-bit chart is per-32-block");
     let blocks = k / 32;
     let mut codes = vec![0u8; m * k];
     let (mut d, mut lo) = (vec![0f32; m * blocks], vec![0f32; m * blocks]);
@@ -1089,7 +1089,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
                 cpu[cbase + j] = dd * f32::from(codes[cbase + j]) + lo0;
                 // 4-bit row chart: two codes per byte, low nibble first — `rowq`'s convention
                 let idx = (cbase + j) / 2;
-                if (cbase + j) % 2 == 0 {
+                if (cbase + j).is_multiple_of(2) {
                     rowq[idx] |= codes[cbase + j];
                 } else {
                     rowq[idx] |= codes[cbase + j] << 4;
@@ -1120,61 +1120,6 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// **The solve must beat the span it is seeded from, on weights shaped like real ones.**
-    ///
-    /// `tern3_pack_q3_naive` spanned `[min, max]` over 8 levels. A span is only optimal when the
-    /// values fill it uniformly; real weight blocks are heavy-tailed, so one outlier stretches `d`
-    /// and every other weight pays. Pinned because the packer is the one place a quality
-    /// regression is invisible — it produces a model that loads, serves, and is subtly worse.
-    #[test]
-    fn the_lsq_fit_beats_the_minmax_span_it_seeds_from() {
-        let sse = |w: &[f32], d: f32, lo: f32, lv: f32| -> f64 {
-            w.iter()
-                .map(|&v| {
-                    let q = ((v - lo) / d).round().clamp(0.0, lv);
-                    let e = f64::from(v - (d * q + lo));
-                    e * e
-                })
-                .sum()
-        };
-        // a heavy-tailed block: 31 small values and one outlier — the shape that punishes a span
-        let mut w = [0f32; 32];
-        for (i, x) in w.iter_mut().enumerate() {
-            *x = ((i as f32) * 0.37).sin() * 0.05;
-        }
-        w[7] = 1.9;
-        for &levels in &[3.0f32, 7.0, 15.0] {
-            let (mn, mx) = w
-                .iter()
-                .fold((f32::MAX, f32::MIN), |(a, z), &v| (a.min(v), z.max(v)));
-            let span = (((mx - mn) / levels).max(f32::MIN_POSITIVE), mn);
-            let lsq = fit_affine_lsq(&w, levels);
-            let (e_span, e_lsq) = (
-                sse(&w, span.0, span.1, levels),
-                sse(&w, lsq.0, lsq.1, levels),
-            );
-            assert!(
-                e_lsq <= e_span,
-                "levels {levels}: lsq {e_lsq:.6e} must not exceed the min/max span {e_span:.6e}"
-            );
-        }
-        // and on the outlier block it must be a real improvement, not a tie
-        let (mn, mx) = w
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(a, z), &v| (a.min(v), z.max(v)));
-        let span = (((mx - mn) / 7.0).max(f32::MIN_POSITIVE), mn);
-        let lsq = fit_affine_lsq(&w, 7.0);
-        assert!(
-            sse(&w, lsq.0, lsq.1, 7.0) < 0.9 * sse(&w, span.0, span.1, 7.0),
-            "the solve should cut a heavy-tailed block's error by >10%"
-        );
     }
 }
 
@@ -1345,4 +1290,59 @@ pub fn native_face_proj(
         k,
         planes: vec![],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **The solve must beat the span it is seeded from, on weights shaped like real ones.**
+    ///
+    /// `tern3_pack_q3_naive` spanned `[min, max]` over 8 levels. A span is only optimal when the
+    /// values fill it uniformly; real weight blocks are heavy-tailed, so one outlier stretches `d`
+    /// and every other weight pays. Pinned because the packer is the one place a quality
+    /// regression is invisible — it produces a model that loads, serves, and is subtly worse.
+    #[test]
+    fn the_lsq_fit_beats_the_minmax_span_it_seeds_from() {
+        let sse = |w: &[f32], d: f32, lo: f32, lv: f32| -> f64 {
+            w.iter()
+                .map(|&v| {
+                    let q = ((v - lo) / d).round().clamp(0.0, lv);
+                    let e = f64::from(v - (d * q + lo));
+                    e * e
+                })
+                .sum()
+        };
+        // a heavy-tailed block: 31 small values and one outlier — the shape that punishes a span
+        let mut w = [0f32; 32];
+        for (i, x) in w.iter_mut().enumerate() {
+            *x = ((i as f32) * 0.37).sin() * 0.05;
+        }
+        w[7] = 1.9;
+        for &levels in &[3.0f32, 7.0, 15.0] {
+            let (mn, mx) = w
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, z), &v| (a.min(v), z.max(v)));
+            let span = (((mx - mn) / levels).max(f32::MIN_POSITIVE), mn);
+            let lsq = fit_affine_lsq(&w, levels);
+            let (e_span, e_lsq) = (
+                sse(&w, span.0, span.1, levels),
+                sse(&w, lsq.0, lsq.1, levels),
+            );
+            assert!(
+                e_lsq <= e_span,
+                "levels {levels}: lsq {e_lsq:.6e} must not exceed the min/max span {e_span:.6e}"
+            );
+        }
+        // and on the outlier block it must be a real improvement, not a tie
+        let (mn, mx) = w
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, z), &v| (a.min(v), z.max(v)));
+        let span = (((mx - mn) / 7.0).max(f32::MIN_POSITIVE), mn);
+        let lsq = fit_affine_lsq(&w, 7.0);
+        assert!(
+            sse(&w, lsq.0, lsq.1, 7.0) < 0.9 * sse(&w, span.0, span.1, 7.0),
+            "the solve should cut a heavy-tailed block's error by >10%"
+        );
+    }
 }

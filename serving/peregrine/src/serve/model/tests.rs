@@ -64,9 +64,9 @@ fn cold_cut_theta_keeps_the_argmax_block_where_the_rank_cut_does_not() {
         let (mut ub, mut lb) = (vec![0f64; nblk], vec![0f64; nblk]);
         for bi in 0..nblk {
             let mut mu = vec![0f64; hd];
-            for s in bi * block..(bi + 1) * block {
+            for krow in &keys[bi * block..(bi + 1) * block] {
                 for i in 0..hd {
-                    mu[i] += keys[s][i] / block as f64;
+                    mu[i] += krow[i] / block as f64;
                 }
             }
             let r = (bi * block..(bi + 1) * block)
@@ -990,11 +990,11 @@ fn every_face_kind_is_served_by_its_own_kernel_in_both_routes() {
         // the row-chart walks. (The other portables — superblock, codebook, f16, mirror — have
         // their own kernel-matches-portable gates.)
         if matches!(name, "rowq" | "rowq two-level" | "rowq2") {
-            for r in 0..m {
+            for (r, &got) in port.iter().enumerate() {
                 decode_scales_row(p, r, blocks, &mut dbuf, &mut lobuf);
                 let want = row_dot_portable(p, r, &xq, &xs, &xsum, &dbuf, &lobuf, blocks, k);
                 assert_eq!(
-                    port[r].to_bits(),
+                    got.to_bits(),
                     want.to_bits(),
                     "{name} row {r}: the portable route is not the row walk it is defined by"
                 );
@@ -2004,7 +2004,7 @@ fn cpu_matvec_codebook_face_matches_reference_matvec() {
             .map(|kk| {
                 (p.cb[usize::from(cb_code_at(codes, kk, 4, k))] as f64 / 4294967296.0)
                     * f64::from(s[kk / block])
-                    * f64::from(x[kk])
+                    * x[kk]
             })
             .sum();
         // the two contract terms (activation half-step, kernel rounding of the exact dot)
@@ -2426,7 +2426,6 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
         (GGML_TYPE_Q6_K, 4),
     ] {
         let (qk, bb) = block_geom(ty).expect("a served family has geometry");
-        let (qk, bb) = (qk as usize, bb as usize);
         let k = qk * blocks;
         let mut raw = vec![0u8; blocks * bb];
         for b in raw.iter_mut() {

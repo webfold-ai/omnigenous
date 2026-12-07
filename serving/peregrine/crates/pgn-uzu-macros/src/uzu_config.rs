@@ -9,30 +9,28 @@
 use proc_macro::TokenStream;
 use quote::{ToTokens, format_ident, quote};
 use syn::{
-    Data, DataStruct, DeriveInput, Field, Fields, FieldsNamed, Generics, ItemStruct, Path, Token, Type,
-    parse_macro_input, parse_quote, punctuated::Punctuated, spanned::Spanned,
+    Data, DataStruct, DeriveInput, Field, Fields, FieldsNamed, Generics, ItemStruct, Path, Token,
+    Type, parse_macro_input, parse_quote, punctuated::Punctuated, spanned::Spanned,
 };
 
 // TODO: This is very hacky, there has to be a better way to do all of this stuff
 
-pub fn uzu_config_abstract(
-    args: TokenStream,
-    input: TokenStream,
-) -> TokenStream {
-    let concrete_configs = parse_macro_input!(args with Punctuated::<Path, Token![,]>::parse_terminated);
+pub fn uzu_config_abstract(args: TokenStream, input: TokenStream) -> TokenStream {
+    let concrete_configs =
+        parse_macro_input!(args with Punctuated::<Path, Token![,]>::parse_terminated);
     let input = parse_macro_input!(input as ItemStruct);
 
     let struct_fields = match input.fields {
-        Fields::Named(FieldsNamed {
-            named,
-            ..
-        }) => named,
+        Fields::Named(FieldsNamed { named, .. }) => named,
         Fields::Unit => Punctuated::new(),
         fields => {
-            return syn::Error::new(fields.span(), "uzu_config_abstract requires a named-field or unit struct")
-                .to_compile_error()
-                .into();
-        },
+            return syn::Error::new(
+                fields.span(),
+                "uzu_config_abstract requires a named-field or unit struct",
+            )
+            .to_compile_error()
+            .into();
+        }
     };
 
     let input_vis = input.vis;
@@ -100,10 +98,7 @@ pub fn uzu_config_abstract(
     .into()
 }
 
-pub fn uzu_config(
-    args: TokenStream,
-    input: TokenStream,
-) -> TokenStream {
+pub fn uzu_config(args: TokenStream, input: TokenStream) -> TokenStream {
     let mut input = parse_macro_input!(input as DeriveInput);
 
     if !args.is_empty() {
@@ -122,10 +117,7 @@ pub fn uzu_config(
 
         let struct_fields = match input.data {
             Data::Struct(DataStruct {
-                fields: Fields::Named(FieldsNamed {
-                    named,
-                    ..
-                }),
+                fields: Fields::Named(FieldsNamed { named, .. }),
                 ..
             }) => named,
             Data::Struct(DataStruct {
@@ -139,7 +131,7 @@ pub fn uzu_config(
                 )
                 .to_compile_error()
                 .into();
-            },
+            }
         };
 
         let input_attrs = input.attrs;
@@ -172,12 +164,18 @@ pub fn uzu_config(
 
     let fields: Vec<&mut Field> = match &mut input.data {
         Data::Struct(data_struct) => data_struct.fields.iter_mut().collect(),
-        Data::Enum(data_enum) => data_enum.variants.iter_mut().flat_map(|variant| variant.fields.iter_mut()).collect(),
+        Data::Enum(data_enum) => data_enum
+            .variants
+            .iter_mut()
+            .flat_map(|variant| variant.fields.iter_mut())
+            .collect(),
         Data::Union(_) => panic!("Unions are not supported by uzu_config!"),
     };
 
     for field in fields {
-        field.attrs.push(parse_quote!(#[serde(deserialize_with = "crate::utils::strict_serde::required")]));
+        field.attrs.push(
+            parse_quote!(#[serde(deserialize_with = "crate::utils::strict_serde::required")]),
+        );
     }
 
     let input_ident = &input.ident;

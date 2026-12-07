@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use anyhow::{Error, Result};
-use peregrine_centralized_client::app::App as ClientApp;
 use peregrine_centralized_client::app::build_app as build_client_app;
-use peregrine_client::NC;
+use peregrine_centralized_client::app::App as ClientApp;
 use peregrine_client::RunInitConfig;
+use peregrine_client::NC;
 use peregrine_network::allowlist;
 use tokio::select;
 use tokio::task::JoinHandle;

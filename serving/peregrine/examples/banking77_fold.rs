@@ -86,9 +86,9 @@ fn main() {
         let fit_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut w = vec![vec![0.0_f64; h]; k];
-        for c in 0..k {
-            for j in 0..h {
-                w[c][j] = (solved.x[j * k + c] as f64) / Q32;
+        for (c, wrow) in w.iter_mut().enumerate() {
+            for (j, wcj) in wrow.iter_mut().enumerate() {
+                *wcj = (solved.x[j * k + c] as f64) / Q32;
             }
         }
 
@@ -100,8 +100,8 @@ fn main() {
         for (t, y) in &test {
             let phi = lift(t, h);
             let mut best = (f64::NEG_INFINITY, 0usize);
-            for c in 0..k {
-                let s: f64 = (0..h).map(|j| f64::from(phi[j]) * w[c][j]).sum();
+            for (c, wrow) in w.iter().enumerate() {
+                let s: f64 = (0..h).map(|j| f64::from(phi[j]) * wrow[j]).sum();
                 if s > best.0 {
                     best = (s, c);
                 }

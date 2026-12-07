@@ -1,5 +1,5 @@
-use plotters::prelude::*;
 use peregrine_coordinator::{CoordinatorConfig, model::Model};
+use plotters::prelude::*;
 use serde::Deserialize;
 use std::path::PathBuf;
 

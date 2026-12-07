@@ -4,8 +4,8 @@
 //! cargo run --release --example countlm_serve -- train corpus.txt model_dir [order]
 //! cargo run --release --example countlm_serve -- serve model_dir 127.0.0.1:8080
 //! ```
-use peregrine_ng::countlm::CountLM;
-use peregrine_ng::serve::{serve_countlm, CountLmModel};
+use peregrine::countlm::CountLM;
+use peregrine::serve::{serve_countlm, CountLmModel};
 use std::sync::Arc;
 
 fn main() -> std::io::Result<()> {

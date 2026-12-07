@@ -1035,7 +1035,7 @@ fn gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound() {
             .expect("the fetch-shaped native face");
         let x: Vec<f64> = (0..k).map(|j| ((j * 11 % 16) as f64 - 7.5) / 2.0).collect();
         let plan = build_act_plan(&x).expect("bounded activations quantize");
-        let row = dequant_raw(name, ty, &raw, m * k).expect("dequant");
+        let row = dequant_raw(name, ty, raw, m * k).expect("dequant");
         for r in 0..m {
             let got_row = cpu_matvec_f32_rows_with(&p, &x, &[r], false)[0] as f64;
             let ref_dot: f64 = row[r * k..(r + 1) * k]

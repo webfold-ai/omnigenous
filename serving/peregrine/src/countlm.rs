@@ -56,6 +56,9 @@ type Dist = Table<(u8, u64), Vec<(u16, i32)>>;
 /// tokens and each unit is a word; the "8" was only ever the lossless-pack ceiling, not the
 /// architecture). Low orders stay lossless (where collisions would hurt); the long lanes are
 /// exact-match-or-back-off (a seen long context fires, else the KN base carries it).
+// Test-only since the pack_ctx re-export went: the lib build has no caller; the
+// canonicalizer tests below key on the literal pack.
+#[cfg(test)]
 #[inline]
 fn pack(ctx: &[u8]) -> u64 {
     if ctx.len() <= 8 {
@@ -65,12 +68,6 @@ fn pack(ctx: &[u8]) -> u64 {
             (h ^ b as u64).wrapping_mul(0x100000001b3)
         })
     }
-}
-
-/// Expose `pack` for the streaming scorer in `evolve` (builds the held-out context index).
-#[inline]
-pub(crate) fn pack_ctx(ctx: &[u8]) -> u64 {
-    pack(ctx)
 }
 
 /// The identity canonicalizer — `g = id`, recovering the literal `pack`.
@@ -267,13 +264,6 @@ impl CountLM {
         (tot, ne)
     }
 
-    /// The `(order, packed-context)` keys in this model — used by the streaming scorer in
-    /// [`crate::train::evolve`] to find held-out positions whose scores change when this model is
-    /// merged as a delta.
-    pub(crate) fn ctx_keys(&self) -> impl Iterator<Item = (u8, u64)> + '_ {
-        self.flat.iter().map(|(&(o, p, _b), _)| (o, p))
-    }
-
     /// Serialize the trained counts to the `.seed` **collapse** — the `x=B/U` operation
     /// (`theory/SEED_SPEC.md`: one primitive, three faces — this is the *lossless* face, the exact
     /// residual entropy-coded; quantization is the *lossy* face of the same collapse). The counts
@@ -451,14 +441,6 @@ impl CountLM {
             canon: self.canon,
         }
     }
-}
-
-/// Modified-KN discounts from the count-of-counts (Chen–Goodman) — no tuned constant.
-///
-/// Delegates to [`kn_discounts_cg`] under the process-wide `CASTFOLD_KN_CLAMP_FIX` switch, which
-/// is **off** by default. See that function for the derivation and for what the switch changes.
-fn kn_discounts(n1: u64, n2: u64, n3: u64, n4: u64) -> (f64, f64, f64) {
-    kn_discounts_cg(n1, n2, n3, n4, kn_clamp_fix())
 }
 
 /// `CASTFOLD_KN_CLAMP_FIX=1` ⇒ the lower-order discount fallback of [`kn_discounts_cg`].
@@ -858,7 +840,7 @@ impl ResonanceLane {
     pub fn new(w: usize, r: u32, bands: u32) -> Self {
         assert!((2..=64).contains(&r), "resonance code is 2..=64 bits");
         assert!(w >= 2, "window needs ≥2 bytes");
-        assert!(bands >= 1 && r % bands == 0, "bands must divide r");
+        assert!(bands >= 1 && r.is_multiple_of(bands), "bands must divide r");
         ResonanceLane {
             tab: Table::new(),
             w,
@@ -945,8 +927,8 @@ pub fn resonance_canon(corpus: &[u8], k: usize) -> [u8; 256] {
             norm += v * v;
         }
         let inv = if norm > 0.0 { 1.0 / norm.sqrt() } else { 0.0 };
-        for j in 0..256 {
-            vecs[b][j] *= inv;
+        for v in &mut vecs[b][..256] {
+            *v *= inv;
         }
     }
     // total occurrences per byte (for frequency-weighted seeding — cluster the bytes that MATTER,
@@ -990,8 +972,8 @@ pub fn resonance_canon(corpus: &[u8], k: usize) -> [u8; 256] {
                     norm += v * v;
                 }
                 let inv = if norm > 0.0 { 1.0 / norm.sqrt() } else { 0.0 };
-                for j in 0..256 {
-                    cent[p][j] *= inv;
+                for v in &mut cent[p][..256] {
+                    *v *= inv;
                 }
             }
         }
@@ -1160,10 +1142,10 @@ mod tests {
     /// Every `dist` over `probe_contexts`, plus the floor, the discounts and held-out bits/byte —
     /// the whole observable read surface, for bit-exact comparison.
     #[cfg(test)]
-    fn read_surface(
-        r: &Reader,
-        held: &[u8],
-    ) -> (Vec<[f64; 256]>, [f64; 256], (f64, f64, f64), f64) {
+    type ReadSurface = (Vec<[f64; 256]>, [f64; 256], (f64, f64, f64), f64);
+
+    #[cfg(test)]
+    fn read_surface(r: &Reader, held: &[u8]) -> ReadSurface {
         (
             probe_contexts().iter().map(|c| r.dist(c)).collect(),
             r.floor,

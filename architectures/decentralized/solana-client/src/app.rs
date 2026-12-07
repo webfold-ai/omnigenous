@@ -1,23 +1,23 @@
 use peregrine_solana_rpc::SolanaBackend;
 
 use anchor_client::{
-    Cluster,
     solana_sdk::{
         commitment_config::CommitmentConfig,
         pubkey::Pubkey,
         signature::{Keypair, Signer},
     },
+    Cluster,
 };
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 use peregrine_client::{
-    Client, ClientTUI, ClientTUIState, NC, RunInitConfig, TrainArgs, read_identity_secret_key,
+    read_identity_secret_key, Client, ClientTUI, ClientTUIState, RunInitConfig, TrainArgs, NC,
 };
 use peregrine_coordinator::{ClientState, Coordinator, CoordinatorError, RunState};
 use peregrine_core::sha256;
 use peregrine_metrics::ClientMetrics;
 
-use peregrine_network::{DiscoveryMode, NetworkTUIState, NetworkTui, SecretKey, allowlist};
-use peregrine_tui::{CustomWidget, TabbedWidget, logging::LoggerWidget};
+use peregrine_network::{allowlist, DiscoveryMode, NetworkTUIState, NetworkTui, SecretKey};
+use peregrine_tui::{logging::LoggerWidget, CustomWidget, TabbedWidget};
 use peregrine_watcher::CoordinatorTui;
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha20Rng;
@@ -29,7 +29,7 @@ use std::{
 use tokio::{
     select,
     sync::mpsc::Sender,
-    time::{Interval, MissedTickBehavior, interval},
+    time::{interval, Interval, MissedTickBehavior},
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};

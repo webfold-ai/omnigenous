@@ -10,23 +10,23 @@
 
 use anyhow::{Context, Result};
 use axum::{
-    Json, Router,
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
+    Json, Router,
 };
 use iroh::EndpointAddr;
 use peregrine_inference::{
-    INFERENCE_ALPN, InferenceGossipMessage, InferenceMessage, InferenceRequest, InferenceResponse,
+    InferenceGossipMessage, InferenceMessage, InferenceRequest, InferenceResponse, INFERENCE_ALPN,
 };
 use peregrine_metrics::ClientMetrics;
 use peregrine_network::{
-    DiscoveryMode, EndpointId, NetworkConnection, NetworkEvent, RelayKind, allowlist,
+    allowlist, DiscoveryMode, EndpointId, NetworkConnection, NetworkEvent, RelayKind,
 };
 use std::{collections::HashMap, fs, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
-    sync::{RwLock, mpsc},
+    sync::{mpsc, RwLock},
     time::sleep,
 };
 use tokio_util::sync::CancellationToken;
@@ -431,7 +431,10 @@ async fn run_gateway() -> Result<()> {
 
     // write endpoint to file if requested
     let endpoint_file = if let Ok(file_path) = std::env::var("PEREGRINE_GATEWAY_ENDPOINT_FILE") {
-        info!("Found PEREGRINE_GATEWAY_ENDPOINT_FILE env var: {}", file_path);
+        info!(
+            "Found PEREGRINE_GATEWAY_ENDPOINT_FILE env var: {}",
+            file_path
+        );
         Some(PathBuf::from(file_path))
     } else {
         info!("No PEREGRINE_GATEWAY_ENDPOINT_FILE env var, checking CLI args");

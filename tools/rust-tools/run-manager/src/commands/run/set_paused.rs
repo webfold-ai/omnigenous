@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use peregrine_core::cli::Args;
 use peregrine_solana_treasurer::logic::RunUpdateParams;
 
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
-use crate::{SolanaBackend, instructions};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
+use crate::{instructions, SolanaBackend};
 
 #[derive(Debug, Clone)]
 pub struct CommandSetPaused {

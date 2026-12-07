@@ -1,6 +1,6 @@
 use crate::{
-    DummyDataProvider, LocalDataProvider, PreprocessedDataProvider,
-    TokenizedData, TokenizedDataProvider, WeightedDataProvider, http::HttpDataProvider,
+    http::HttpDataProvider, DummyDataProvider, LocalDataProvider, PreprocessedDataProvider,
+    TokenizedData, TokenizedDataProvider, WeightedDataProvider,
 };
 
 #[cfg(feature = "legacy-iroh")]

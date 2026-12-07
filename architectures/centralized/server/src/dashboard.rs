@@ -1,11 +1,11 @@
 use peregrine_tui::{
-    CustomWidget,
     crossterm::event::{Event, KeyCode, KeyModifiers},
     ratatui::{
         layout::{Constraint, Direction, Layout},
         text::Line,
         widgets::{Block, Paragraph, Widget},
     },
+    CustomWidget,
 };
 use peregrine_watcher::{CoordinatorTuiState, TuiRunState};
 use std::sync::Arc;

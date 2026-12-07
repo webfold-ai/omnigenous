@@ -4,9 +4,9 @@
 //! Loading and generation belong to `peregrine::serve`.
 
 use crate::protocol::{InferenceRequest, InferenceResponse};
-use anyhow::{Context, Result, bail};
-use peregrine::serve::countlm_serve::{MAX_NEW_BYTES, SampleParams, generate_bytes};
-use peregrine::serve::server::{ChatDialect, render_chat_prompt};
+use anyhow::{bail, Context, Result};
+use peregrine::serve::countlm_serve::{generate_bytes, SampleParams, MAX_NEW_BYTES};
+use peregrine::serve::server::{render_chat_prompt, ChatDialect};
 use peregrine::serve::{Backend, GenParams, Precision, Tokenizer};
 use std::path::Path;
 
@@ -49,19 +49,29 @@ impl InferenceNode {
         }
         let path = Path::new(&self.model_name);
         if !path.is_dir() {
-            bail!("native inference requires a local model directory: {}", path.display());
+            bail!(
+                "native inference requires a local model directory: {}",
+                path.display()
+            );
         }
         let is_count = peregrine::serve::CountLmModel::is_dir(&self.model_name);
         let tokenizer_path = path.join("tokenizer.json");
         if !is_count && (!tokenizer_path.is_file() || !path.join("config.json").is_file()) {
-            bail!("native checkpoint needs config.json and tokenizer.json: {}", path.display());
+            bail!(
+                "native checkpoint needs config.json and tokenizer.json: {}",
+                path.display()
+            );
         }
         let backend = Backend::open(&self.model_name, precision, 0)
             .context("loading model through the shared Peregrine runtime")?;
         let tokenizer = if is_count {
             None
         } else {
-            Some(Tokenizer::from_file(tokenizer_path.to_str().context("non-UTF-8 tokenizer path")?))
+            Some(Tokenizer::from_file(
+                tokenizer_path
+                    .to_str()
+                    .context("non-UTF-8 tokenizer path")?,
+            ))
         };
         self.tokenizer = tokenizer;
         self.backend = Some(backend);
@@ -70,9 +80,14 @@ impl InferenceNode {
 
     /// Execute with the canonical tokenizer, chat template, generation kernel and sampler.
     pub fn inference(&self, request: &InferenceRequest) -> Result<InferenceResponse> {
-        let backend = self.backend.as_ref().context("Engine not initialized. Call initialize() first.")?;
+        let backend = self
+            .backend
+            .as_ref()
+            .context("Engine not initialized. Call initialize() first.")?;
         if request.stream {
-            bail!("use the streaming protocol for stream=true; a buffered response cannot serve it");
+            bail!(
+                "use the streaming protocol for stream=true; a buffered response cannot serve it"
+            );
         }
         if request.messages.is_empty() {
             bail!("messages must not be empty");
@@ -80,8 +95,11 @@ impl InferenceNode {
         if request.max_tokens > MAX_NEW_BYTES {
             bail!("max_tokens exceeds {MAX_NEW_BYTES}");
         }
-        if !request.temperature.is_finite() || request.temperature < 0.0
-            || !request.top_p.is_finite() || request.top_p <= 0.0 || request.top_p > 1.0
+        if !request.temperature.is_finite()
+            || request.temperature < 0.0
+            || !request.top_p.is_finite()
+            || request.top_p <= 0.0
+            || request.top_p > 1.0
         {
             bail!("temperature must be finite and nonnegative; top_p must be in (0, 1]");
         }
@@ -101,13 +119,22 @@ impl InferenceNode {
                     seed,
                 };
                 let mut bytes = Vec::new();
-                generate_bytes(model, prompt.as_bytes(), &params, |b| { bytes.push(b); true });
+                generate_bytes(model, prompt.as_bytes(), &params, |b| {
+                    bytes.push(b);
+                    true
+                });
                 (prompt, String::from_utf8_lossy(&bytes).into_owned(), false)
             }
             Backend::Neural(engine) => {
-                let tokenizer = self.tokenizer.as_ref().context("checkpoint tokenizer missing")?;
+                let tokenizer = self
+                    .tokenizer
+                    .as_ref()
+                    .context("checkpoint tokenizer missing")?;
                 let prompt = render_chat_prompt(
-                    request.messages.iter().map(|m| (m.role.as_str(), m.content.as_str())),
+                    request
+                        .messages
+                        .iter()
+                        .map(|m| (m.role.as_str(), m.content.as_str())),
                     std::env::var_os("SERVEFOLD_NOTHINK").is_some(),
                     ChatDialect::detect(tokenizer),
                 );
@@ -121,7 +148,11 @@ impl InferenceNode {
                 };
                 let tokens = engine.generate(&tokenizer.encode(&prompt), &params);
                 let stopped = params.eos.is_some() && tokens.last().copied() == params.eos;
-                let visible = if stopped { &tokens[..tokens.len() - 1] } else { &tokens[..] };
+                let visible = if stopped {
+                    &tokens[..tokens.len() - 1]
+                } else {
+                    &tokens[..]
+                };
                 (prompt, tokenizer.decode(visible), stopped)
             }
         };
@@ -139,8 +170,12 @@ impl InferenceNode {
         Ok(())
     }
 
-    pub fn model_name(&self) -> &str { &self.model_name }
-    pub fn engine_id(&self) -> &str { &self.engine_id }
+    pub fn model_name(&self) -> &str {
+        &self.model_name
+    }
+    pub fn engine_id(&self) -> &str {
+        &self.engine_id
+    }
 }
 
 #[cfg(test)]
@@ -153,20 +188,38 @@ mod tests {
         let node = InferenceNode::new("local-checkpoint".into());
         assert_eq!(node.model_name(), "local-checkpoint");
         let request = InferenceRequest {
-            request_id: "test".into(), messages: vec![ChatMessage { role: "user".into(), content: "Hello".into() }],
-            max_tokens: 10, temperature: 0.0, top_p: 1.0, stream: false,
+            request_id: "test".into(),
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: "Hello".into(),
+            }],
+            max_tokens: 10,
+            temperature: 0.0,
+            top_p: 1.0,
+            stream: false,
         };
-        assert!(node.inference(&request).unwrap_err().to_string().contains("not initialized"));
+        assert!(node
+            .inference(&request)
+            .unwrap_err()
+            .to_string()
+            .contains("not initialized"));
     }
 
     #[test]
     fn node_ids_are_distinct() {
-        assert_ne!(InferenceNode::new("x".into()).engine_id(), InferenceNode::new("x".into()).engine_id());
+        assert_ne!(
+            InferenceNode::new("x".into()).engine_id(),
+            InferenceNode::new("x".into()).engine_id()
+        );
     }
 
     #[test]
     fn model_id_is_not_silently_downloaded_or_substituted() {
         let mut node = InferenceNode::new("no-such-peregrine-checkpoint".into());
-        assert!(node.initialize().unwrap_err().to_string().contains("local model directory"));
+        assert!(node
+            .initialize()
+            .unwrap_err()
+            .to_string()
+            .contains("local model directory"));
     }
 }

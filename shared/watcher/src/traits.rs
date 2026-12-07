@@ -1,5 +1,5 @@
 use anyhow::Result;
-use peregrine_coordinator::{Coordinator, HealthChecks, Witness, WitnessMetadata, model};
+use peregrine_coordinator::{model, Coordinator, HealthChecks, Witness, WitnessMetadata};
 use serde::{Deserialize, Serialize};
 
 #[allow(clippy::large_enum_variant)]

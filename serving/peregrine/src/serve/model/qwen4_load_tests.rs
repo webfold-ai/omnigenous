@@ -300,7 +300,7 @@ fn measured_family_bytes(m: &Model) -> Vec<(&'static str, usize)> {
     if let Some(er) = &m.embed_raw {
         bucket("embed-raw-rows", er.raw.len());
     }
-    fam.sort_by(|a, b| b.1.cmp(&a.1));
+    fam.sort_by_key(|x| std::cmp::Reverse(x.1));
     fam
 }
 
@@ -539,7 +539,7 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         .map(|arr| arr.iter().map(|v| v.as_i64().unwrap_or(1) != 0).collect());
     let is_recurrent = |l: usize| match &recurrent_arr {
         Some(v) => v[l],
-        None => (l + 1).is_multiple_of(interval) == false,
+        None => !(l + 1).is_multiple_of(interval),
     };
     let ple_layers: Vec<usize> = g
         .meta(&format!("{a}.ple.layers"))
@@ -556,7 +556,7 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
     // `Proj::face_bytes` sums — the fixture cross-check below pins the two.
     let chart = |k: usize, elems: usize| -> usize {
         assert!(
-            k % 32 == 0 && elems % k == 0,
+            k.is_multiple_of(32) && elems.is_multiple_of(k),
             "q4 chart: width {k} vs {elems} elems"
         );
         5 * elems / 8
@@ -595,7 +595,7 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         ) {
             let ty = g.tensor(name).map(|t| t.ggml_type).unwrap();
             let (qk, bb) = block_geom(ty).expect("native-able types have block geometry");
-            (elems / k) * (k / qk as usize) * bb as usize
+            (elems / k) * (k / qk) * bb
         } else if serves_f16(name) {
             2 * elems
         } else {
@@ -781,7 +781,7 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         g.tensor("token_embd.weight")
             .map_or(0, |t| t.n_bytes().unwrap_or(0)) as usize,
     );
-    fam.sort_by(|a, b| b.1.cmp(&a.1));
+    fam.sort_by_key(|x| std::cmp::Reverse(x.1));
     (per_layer, fam)
 }
 
@@ -791,7 +791,7 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
 fn qwen4_fixture_residency_projection_matches_the_measured_walk() {
     let g = Gguf::open(&fixture1()).unwrap();
     let (_, mut proj) = project_qwen4exp_residency(&g);
-    proj.sort_by(|a, b| b.1.cmp(&a.1));
+    proj.sort_by_key(|x| std::cmp::Reverse(x.1));
     let measured =
         measured_family_bytes(&load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false));
     assert_eq!(proj, measured, "table projection vs measured walk");
@@ -1059,7 +1059,6 @@ fn qwen4_real_pair_probe_and_residency() {
         eprintln!("  blk {l:>2}: {b:>12} B ({kind})");
     }
     let blocks32: usize = per_layer[..=32].iter().sum();
-    let _layers_total: usize = per_layer.iter().sum();
     let full: usize = tail.iter().map(|(_, b)| b).sum(); // tail IS the whole family table
     let gib = (1 << 30) as f64;
     let b32 = blocks32 as f64;
@@ -1128,7 +1127,7 @@ fn qwen4_q4k_expert_passthrough_matches_the_file() {
     let exact = g.dequant_range(name, 0, per).expect("dequant");
     assert_eq!(p.m, 32, "one slab's rows");
     assert!(
-        p.rowq.is_empty() == false && p.qsub.is_empty(),
+        !p.rowq.is_empty() && p.qsub.is_empty(),
         "row-chart faces, no two-level fold"
     );
 

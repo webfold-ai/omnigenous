@@ -289,7 +289,7 @@ impl SessionRidge {
     pub fn coverage(&self, hidden: &[f64]) -> f64 {
         let h = self.rf.hidden_dim();
         let inv = self.rs.inverse();
-        let x: Vec<f64> = hidden.iter().map(|&v| v as f64).collect();
+        let x: Vec<f64> = hidden.to_vec();
         let mut lev = 0.0f64;
         for i in 0..h {
             let row = &inv[i * h..i * h + h];

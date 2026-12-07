@@ -1,8 +1,8 @@
 use anyhow::Result;
 use peregrine_core::{BatchId, Shuffle, TokenSize};
 use peregrine_data_provider::{
-    TokenizedDataProvider,
     http::{FileURLs, HttpDataProvider},
+    TokenizedDataProvider,
 };
 use std::io::Write;
 use std::net::SocketAddr;

@@ -3,7 +3,8 @@
 use pgn_uzu_macros::uzu_config;
 
 use crate::config::{
-    confidence_head_tree_attention::ConfidenceHeadTreeAttentionConfig, normalization::NormalizationConfig,
+    confidence_head_tree_attention::ConfidenceHeadTreeAttentionConfig,
+    normalization::NormalizationConfig,
 };
 
 #[uzu_config]

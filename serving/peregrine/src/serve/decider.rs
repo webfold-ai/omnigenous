@@ -731,8 +731,8 @@ impl FoldDecider {
         }
         let y_tier: i64 = if ex.is_large { 127 } else { -127 };
         let y_search: i64 = if ex.needs_search { 127 } else { -127 };
-        for j in 0..D_TOTAL {
-            let xj = i64::from(phi[j]);
+        for (j, &pj) in phi.iter().enumerate() {
+            let xj = i64::from(pj);
             self.xty_i64[j * 2] -= xj * y_tier;
             self.xty_i64[j * 2 + 1] -= xj * y_search;
         }
@@ -759,7 +759,6 @@ impl FoldDecider {
     fn resolve(&mut self) -> Result<(), String> {
         let rows = self.rows.max(1);
         let scale_norm = (rows as f64) * (127.0 * 127.0);
-        let _dim = self.dim;
         let g_q32_unreg: Vec<i64> = self
             .gram_i64
             .iter()
@@ -831,8 +830,8 @@ impl FoldDecider {
         let phi = self.lift_with_image(trimmed, image);
         let mut raw_tier = 0.0_f64;
         let mut raw_search = 0.0_f64;
-        for j in 0..D_TOTAL {
-            let xj = f64::from(phi[j]) / 127.0;
+        for (j, &pj) in phi.iter().enumerate() {
+            let xj = f64::from(pj) / 127.0;
             raw_tier += xj * self.w_tier[j];
             raw_search += xj * self.w_search[j];
         }
@@ -889,9 +888,9 @@ impl ReservoirBaseline {
         let mut w_rff = vec![[0.0_f64; D_TOTAL]; D_TOTAL];
         let mut b_rff = vec![0.0_f64; D_TOTAL];
         for k in 0..D_TOTAL {
-            for j in 0..D_TOTAL {
-                // Sparse random features Without access to full structure (standard RFF baseline).
-                w_rff[k][j] = next_f64() * 0.35;
+            // Sparse random features Without access to full structure (standard RFF baseline).
+            for w in &mut w_rff[k] {
+                *w = next_f64() * 0.35;
             }
             b_rff[k] = next_f64() * std::f64::consts::PI;
         }
@@ -948,8 +947,8 @@ impl ReservoirBaseline {
         let mut score = 0.0_f64;
         for k in 0..D_TOTAL {
             let mut dot = self.b_rff[k];
-            for j in 0..D_HASH {
-                dot += self.w_rff[k][j] * (f64::from(phi[j]) / 127.0);
+            for (j, &pj) in phi.iter().take(D_HASH).enumerate() {
+                dot += self.w_rff[k][j] * (f64::from(pj) / 127.0);
             }
             let zk = (dot.cos() * 96.0).round().clamp(-127.0, 127.0) / 127.0;
             score += zk * self.w_out[k];
@@ -1176,25 +1175,10 @@ fn criteria_of(q: &SyntaxTerm) -> Result<Vec<(String, String)>, String> {
         .collect())
 }
 
-/// `φ / ‖φ‖`, so every read below is a similarity and the softmax needs no temperature but 1.
-fn unit_lift(x: &[i8; D_TOTAL]) -> [f64; D_TOTAL] {
-    let n = x
-        .iter()
-        .map(|&v| f64::from(v) * f64::from(v))
-        .sum::<f64>()
-        .sqrt();
-    let mut o = [0.0_f64; D_TOTAL];
-    if n > 0.0 {
-        for j in 0..D_TOTAL {
-            o[j] = f64::from(x[j]) / n;
-        }
-    }
-    o
-}
-
 /// `(gram + λI) X = B` in Q32.32 via the house solver, with the Gram normalised by the statistic's
 /// own scale so the diagonal is `O(1)` — which is what makes λ a real regulariser here, instead of
 /// 328 added to a diagonal of millions.
+///
 /// The row rounded to six decimals with the residue on the largest entry, so it sums to exactly 1.0
 /// — the kit rejects a row that does not.
 fn unit_row(p: &[f64]) -> Vec<f64> {
@@ -1352,8 +1336,8 @@ fn cone_residual(decider: &FoldDecider, phi_q: &[f64], criteria: &[(String, Stri
         return 1.0;
     };
     let mut projected = 0.0_f64;
-    for i in 0..n {
-        let alpha = (solved.x[i] as f64) / Q32_ONE;
+    for (i, xi) in solved.x[..n].iter().enumerate() {
+        let alpha = (*xi as f64) / Q32_ONE;
         projected += alpha * ((b[i] as f64) / Q32_ONE);
     }
     (1.0 - projected).clamp(0.0, 1.0)
@@ -1453,7 +1437,7 @@ mod tests {
         assert_eq!(d_code.tier, "large", "got {d_code:?}");
         assert_eq!(d_code.verdict, "flagged");
         assert!(
-            !(d_code.p_search >= dec.search_threshold),
+            d_code.p_search < dec.search_threshold,
             "code prompt should not trigger web search: {d_code:?}"
         );
     }

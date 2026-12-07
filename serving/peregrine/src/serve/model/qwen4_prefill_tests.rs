@@ -24,6 +24,7 @@
 //! 2. generation after a chunked prefill equals generation by pure decode: 16 greedy tokens from
 //!    the chunked-prefilled state equal 16 greedy tokens from the sequentially prefilled state,
 //!    for every C above.
+//!
 //! 1b. the SAME claims — logits, KV cells, PLE conv history, position and hash window, and the
 //!    16 greedy tokens — on the GGUF fixture pair through the real loader, at C ∈ {1, 4, 8}
 //!    over a 13-token prompt. (Currently `#[ignore]`d: the sequential oracle steps the fixture

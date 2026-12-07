@@ -5,14 +5,14 @@ use peregrine_centralized_shared::{ClientToServerMessage, ServerToClientMessage}
 use peregrine_client::HubUploadInfo;
 use peregrine_client::UploadInfo;
 use peregrine_client::{
-    Client, ClientTUI, ClientTUIState, NC, RunInitConfig, TrainArgs, read_identity_secret_key,
+    read_identity_secret_key, Client, ClientTUI, ClientTUIState, RunInitConfig, TrainArgs, NC,
 };
-use peregrine_coordinator::{Coordinator, HealthChecks, model};
+use peregrine_coordinator::{model, Coordinator, HealthChecks};
 use peregrine_core::NodeIdentity;
 use peregrine_event_sourcing::event;
 use peregrine_event_sourcing::events::RpcCallType;
 use peregrine_metrics::ClientMetrics;
-use peregrine_network::{EndpointId, NetworkTUIState, NetworkTui, SecretKey, TcpClient, allowlist};
+use peregrine_network::{allowlist, EndpointId, NetworkTUIState, NetworkTui, SecretKey, TcpClient};
 use peregrine_tui::logging::LoggerWidget;
 use peregrine_tui::{CustomWidget, TabbedWidget};
 use peregrine_watcher::{Backend as WatcherBackend, CoordinatorTui, OpportunisticData};

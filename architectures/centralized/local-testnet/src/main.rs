@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use peregrine_core::cli::Args;
 use rand::seq::SliceRandom;
 use serde::Deserialize;
@@ -7,13 +7,15 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use time::OffsetDateTime;
 use time::macros::format_description;
+use time::OffsetDateTime;
 
 /// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
 /// flag wasn't passed. Matches `#[clap(long, env)]`'s exact resolution order.
 fn value_or_env(args: &Args, flag: &str, env_var: &str) -> Option<String> {
-    args.value(flag).map(String::from).or_else(|| std::env::var(env_var).ok())
+    args.value(flag)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
 }
 
 #[allow(clippy::large_enum_variant)] // it's only used for generating the docs correctly.
@@ -395,9 +397,7 @@ fn main() -> Result<()> {
 
             Ok(())
         }
-        other => bail!(
-            "unknown or missing subcommand {other:?}; valid subcommands are: start"
-        ),
+        other => bail!("unknown or missing subcommand {other:?}; valid subcommands are: start"),
     }
 }
 

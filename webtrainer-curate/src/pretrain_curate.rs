@@ -24,7 +24,6 @@
 //!    closed-form lift); sampling stratified across the first mode's coordinate instead of by
 //!    raw score keeps long-tail documents a top-score cutoff would have dropped entirely.
 
-
 use apeiron::map::hashtrinity::{FoldExt, Table};
 
 use guardfold::guard::{jaccard_distance, Sketch};

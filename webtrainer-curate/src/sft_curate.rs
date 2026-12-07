@@ -19,8 +19,8 @@
 //!    verified, arXiv 2607.17043): `Certain` alone folds back, `Flagged` holds for human review
 //!    before it can, `Deopt`/novel discards rather than guessing.
 
-use guardfold::guard::{Guard, Sketch};
 use autofold::dual::ConsensusVerdict;
+use guardfold::guard::{Guard, Sketch};
 use modelfold::countlm::Reader;
 
 /// Filter candidate instructions against an existing seed set: keep only those the calibrated

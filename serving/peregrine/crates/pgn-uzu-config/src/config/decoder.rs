@@ -3,8 +3,8 @@
 use pgn_uzu_macros::uzu_config;
 
 use crate::config::{
-    embedding::AnyEmbeddingConfig, normalization::NormalizationConfig, per_layer_embedding::PLEModelConfig,
-    transformer::TransformerConfig,
+    embedding::AnyEmbeddingConfig, normalization::NormalizationConfig,
+    per_layer_embedding::PLEModelConfig, transformer::TransformerConfig,
 };
 
 #[uzu_config]

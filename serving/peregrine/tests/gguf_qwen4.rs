@@ -44,11 +44,14 @@ fn models() -> String {
         .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models".into())
 }
 
+/// One recorded Q8_0 row: `(file, tensor, elems, first 16 weights as f32 bits, min, max)`.
+type Q8Ref = (&'static str, &'static str, usize, &'static [f32], f32, f32);
+
 /// Recorded from an INDEPENDENT Python parse (struct/`<e`/`<b`) of each file before the Qwen4 slice
 /// touched gguf.rs: dims, element count, the first 16 dequantized weights as f32 bit patterns
 /// (`d·q`, exact in f32: an 11-bit f16 mantissa times a 7-bit int8 fits in 24 bits), and the
 /// min/max weight. Q8_0 is the load path's floor; these rows hold it in place.
-const Q8_REFS: [(&str, &str, usize, &[f32], f32, f32); 2] = [
+const Q8_REFS: [Q8Ref; 2] = [
     (
         "qwen2.5-0.5b-instruct-q8_0.gguf",
         "blk.0.attn_q.weight",
@@ -262,24 +265,15 @@ fn q5_k_group_structure_by_hand() {
 fn iq4_nl_values_by_hand() {
     // (a) sweep the codebook: one block per nibble value n, d = 1.0; w[j] = KV[n] for j < 16 and
     //     w[j + 16] = KV[n] for j < 16 — the LOW nibble of qs[j] is weight j, the HIGH is j+16.
-    for n in 0..16usize {
+    for (n, &kv) in KVALUES_IQ4NL_PUBLISHED.iter().enumerate() {
         let byte = ((n << 4) | n) as u8;
         let mut blk = vec![0x00u8, 0x3C]; // d = 1.0
         blk.extend_from_slice(&[byte; 16]);
         let w = dequant_iq4_nl(&blk, 32);
         assert_eq!(w.len(), 32);
         for j in 0..16 {
-            assert_eq!(
-                w[j],
-                f32::from(KVALUES_IQ4NL_PUBLISHED[n]),
-                "nibble {n} w[{j}]"
-            );
-            assert_eq!(
-                w[j + 16],
-                f32::from(KVALUES_IQ4NL_PUBLISHED[n]),
-                "nibble {n} w[{}]",
-                j + 16
-            );
+            assert_eq!(w[j], f32::from(kv), "nibble {n} w[{j}]");
+            assert_eq!(w[j + 16], f32::from(kv), "nibble {n} w[{}]", j + 16);
         }
     }
     // (b) the 16-apart pairing is not adjacent: qs[0] = 0x98 → w[0] = KV[8] = 1, w[16] = KV[9] = 13.

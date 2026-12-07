@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use futures::future::try_join_all;
 use std::process::{Command, Stdio};
 use tracing::{error, info, warn};
@@ -50,7 +50,8 @@ where
 {
     let raw = value_or_env(args, flag, env_var)
         .ok_or_else(|| anyhow::anyhow!("missing required --{flag} (or ${env_var})"))?;
-    raw.parse::<T>().map_err(|e| anyhow::anyhow!("--{flag}: {e}"))
+    raw.parse::<T>()
+        .map_err(|e| anyhow::anyhow!("--{flag}: {e}"))
 }
 
 #[tokio::main]
@@ -73,9 +74,7 @@ async fn main() -> Result<()> {
             backend: args.value_or("backend", "nccl").to_string(),
         },
         Some("rust") => Commands::Rust,
-        other => bail!(
-            "peregrine-sidecar: expected subcommand `python` or `rust`, got {other:?}"
-        ),
+        other => bail!("peregrine-sidecar: expected subcommand `python` or `rust`, got {other:?}"),
     };
 
     match command {

@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use peregrine_core::cli::Args;
 use tokio::fs::File;
 use walkdir::WalkDir;
 
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
 use peregrine_solana_rpc::SolanaBackend;
 

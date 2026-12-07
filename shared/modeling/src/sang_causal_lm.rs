@@ -48,7 +48,13 @@ impl SangCausalLM {
         eos_token_ids: Option<EosToks>,
         max_context_length: usize,
     ) -> Self {
-        Self { seed_path: seed_path.into(), vocab_size, bos_token_id, eos_token_ids, max_context_length }
+        Self {
+            seed_path: seed_path.into(),
+            vocab_size,
+            bos_token_id,
+            eos_token_ids,
+            max_context_length,
+        }
     }
 }
 
@@ -62,7 +68,10 @@ impl CausalLM for SangCausalLM {
         _num_logits_to_keep: Option<i64>,
         loss_scale: Option<f64>,
     ) -> (Option<Tensor>, Option<Tensor>) {
-        assert!(position_ids.is_none(), "SangCausalLM: custom position_ids not supported (sequential positions only)");
+        assert!(
+            position_ids.is_none(),
+            "SangCausalLM: custom position_ids not supported (sequential positions only)"
+        );
         let (batch, seq) = match x.size()[..] {
             [b, s] => (b, s),
             [s] => (1, s),
@@ -70,10 +79,16 @@ impl CausalLM for SangCausalLM {
         };
         assert_eq!(batch, 1, "SangCausalLM::forward: batch>1 not yet wired (sang model logits is one sequence at a time)");
 
-        let tokens = Vec::<i64>::try_from(x.reshape([seq])).expect("token tensor must be i64-convertible");
-        let tok_text = tokens.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
+        let tokens =
+            Vec::<i64>::try_from(x.reshape([seq])).expect("token tensor must be i64-convertible");
+        let tok_text = tokens
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
 
-        let dir = tempfile::tempdir().expect("SangCausalLM: failed to create a scratch dir for sang model logits");
+        let dir = tempfile::tempdir()
+            .expect("SangCausalLM: failed to create a scratch dir for sang model logits");
         let tok_path = dir.path().join("tok.txt");
         let out_path = dir.path().join("logits.txt");
         std::fs::write(&tok_path, tok_text).expect("SangCausalLM: failed to write the token file");
@@ -84,13 +99,22 @@ impl CausalLM for SangCausalLM {
             .arg(&tok_path)
             .arg(&out_path)
             .status()
-            .expect("SangCausalLM: failed to spawn `sang model logits` — is SANG_BIN/`sang` on PATH?");
-        assert!(status.success(), "SangCausalLM: `sang model logits` exited with {status}");
+            .expect(
+                "SangCausalLM: failed to spawn `sang model logits` — is SANG_BIN/`sang` on PATH?",
+            );
+        assert!(
+            status.success(),
+            "SangCausalLM: `sang model logits` exited with {status}"
+        );
 
-        let body = std::fs::read_to_string(&out_path).expect("SangCausalLM: failed to read the logits file");
+        let body = std::fs::read_to_string(&out_path)
+            .expect("SangCausalLM: failed to read the logits file");
         let flat: Vec<f32> = body
             .lines()
-            .flat_map(|line| line.split_whitespace().map(|v| v.parse::<f32>().expect("logits file: non-float value")))
+            .flat_map(|line| {
+                line.split_whitespace()
+                    .map(|v| v.parse::<f32>().expect("logits file: non-float value"))
+            })
             .collect();
         assert_eq!(
             flat.len() as i64,
@@ -99,7 +123,9 @@ impl CausalLM for SangCausalLM {
             flat.len(),
             self.vocab_size
         );
-        let logits = Tensor::from_slice(&flat).reshape([1, seq, self.vocab_size]).to_kind(Kind::Float);
+        let logits = Tensor::from_slice(&flat)
+            .reshape([1, seq, self.vocab_size])
+            .to_kind(Kind::Float);
 
         // A forward-only cross-entropy score, matching how `harness.rs` computes log-likelihoods
         // OUTSIDE the model already (via `log_softmax`/`gather` on the returned logits) — no
@@ -107,7 +133,13 @@ impl CausalLM for SangCausalLM {
         let loss = labels.map(|labels| {
             let flat_logits = logits.reshape([seq, self.vocab_size]);
             let flat_labels = labels.reshape([seq]);
-            let loss = flat_logits.cross_entropy_loss::<Tensor>(&flat_labels, None, tch::Reduction::Mean, -100, 0.0);
+            let loss = flat_logits.cross_entropy_loss::<Tensor>(
+                &flat_labels,
+                None,
+                tch::Reduction::Mean,
+                -100,
+                0.0,
+            );
             match loss_scale {
                 Some(s) => loss / s,
                 None => loss,
@@ -147,7 +179,10 @@ impl CausalLM for SangCausalLM {
 
     fn clip_grad_norm(&self, _max_grad_norm: f64) {}
 
-    fn convert(&self, state_dict: Option<std::collections::HashMap<String, Tensor>>) -> std::collections::HashMap<String, Tensor> {
+    fn convert(
+        &self,
+        state_dict: Option<std::collections::HashMap<String, Tensor>>,
+    ) -> std::collections::HashMap<String, Tensor> {
         state_dict.unwrap_or_default()
     }
 }
@@ -164,36 +199,62 @@ mod tests {
     #[test]
     #[ignore]
     fn forward_returns_real_logits_from_a_real_sealed_model() {
-        let Ok(seed_path) = std::env::var("SANG_SEED_PATH") else { return };
-        let vocab_size: i64 = std::env::var("SANG_VOCAB_SIZE").expect("SANG_VOCAB_SIZE must be set alongside SANG_SEED_PATH").parse().unwrap();
+        let Ok(seed_path) = std::env::var("SANG_SEED_PATH") else {
+            return;
+        };
+        let vocab_size: i64 = std::env::var("SANG_VOCAB_SIZE")
+            .expect("SANG_VOCAB_SIZE must be set alongside SANG_SEED_PATH")
+            .parse()
+            .unwrap();
 
         let model = SangCausalLM::new(seed_path, vocab_size, None, None, 4096);
         let tokens = Tensor::from_slice(&[785i64, 1917, 315, 220]).unsqueeze(0);
         let (logits, loss) = model.forward(&tokens, None, None, None, None, None);
 
         let logits = logits.expect("forward must return logits");
-        assert_eq!(logits.size(), vec![1, 4, vocab_size], "logits shape must be [batch=1, seq=4, vocab]");
-        assert!(loss.is_none(), "no labels were passed, so no loss should be computed");
+        assert_eq!(
+            logits.size(),
+            vec![1, 4, vocab_size],
+            "logits shape must be [batch=1, seq=4, vocab]"
+        );
+        assert!(
+            loss.is_none(),
+            "no labels were passed, so no loss should be computed"
+        );
 
         // the model's own top prediction for the next token after the 4-token prompt must be a
         // real, finite, in-vocabulary logit distribution -- not zeros, not NaN.
         let last_token_logits = logits.select(1, 3);
         let max_logit: f64 = last_token_logits.max().try_into().unwrap();
-        assert!(max_logit.is_finite() && max_logit != 0.0, "logits must be real model output, not a stub");
+        assert!(
+            max_logit.is_finite() && max_logit != 0.0,
+            "logits must be real model output, not a stub"
+        );
     }
 
     #[test]
     #[ignore]
     fn forward_computes_a_real_loss_when_labels_are_given() {
-        let Ok(seed_path) = std::env::var("SANG_SEED_PATH") else { return };
-        let vocab_size: i64 = std::env::var("SANG_VOCAB_SIZE").expect("SANG_VOCAB_SIZE must be set alongside SANG_SEED_PATH").parse().unwrap();
+        let Ok(seed_path) = std::env::var("SANG_SEED_PATH") else {
+            return;
+        };
+        let vocab_size: i64 = std::env::var("SANG_VOCAB_SIZE")
+            .expect("SANG_VOCAB_SIZE must be set alongside SANG_SEED_PATH")
+            .parse()
+            .unwrap();
 
         let model = SangCausalLM::new(seed_path, vocab_size, None, None, 4096);
         let tokens = Tensor::from_slice(&[785i64, 1917, 315, 220]).unsqueeze(0);
         let labels = Tensor::from_slice(&[1917i64, 315, 220, 785]).unsqueeze(0);
         let (_, loss) = model.forward(&tokens, Some(&labels), None, None, None, None);
 
-        let loss: f64 = loss.expect("labels were given, loss must be computed").try_into().unwrap();
-        assert!(loss.is_finite() && loss > 0.0, "cross-entropy loss must be a real positive finite number, got {loss}");
+        let loss: f64 = loss
+            .expect("labels were given, loss must be computed")
+            .try_into()
+            .unwrap();
+        assert!(
+            loss.is_finite() && loss > 0.0,
+            "cross-entropy loss must be a real positive finite number, got {loss}"
+        );
     }
 }

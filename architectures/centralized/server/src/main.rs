@@ -1,13 +1,13 @@
 mod app;
 mod dashboard;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use app::{App, DataServerInfo};
-use peregrine_core::cli::Args;
 use peregrine_coordinator::Coordinator;
+use peregrine_core::cli::Args;
 use peregrine_tui::{
-    LogOutput, ServiceInfo,
     logging::{MetricsDestination, OpenTelemetry, RemoteLogsDestination, TraceDestination},
+    LogOutput, ServiceInfo,
 };
 use std::{
     path::{Path, PathBuf},

@@ -13,5 +13,8 @@ pub mod gated;
 )]
 pub struct ResidualConfig;
 
-#[uzu_config_abstract(block_attention::AttnResReadConfig, block_attention::AttnResQKVReadConfig)]
+#[uzu_config_abstract(
+    block_attention::AttnResReadConfig,
+    block_attention::AttnResQKVReadConfig
+)]
 pub struct ConnectionConfig;

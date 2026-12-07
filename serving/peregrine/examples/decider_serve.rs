@@ -1,11 +1,11 @@
-//! Evaluate or serve the pure-Rust closed-form non-causal decider (`peregrine_ng::serve::decider`).
+//! Evaluate or serve the pure-Rust closed-form non-causal decider (`peregrine::serve::decider`).
 //!
 //! ```sh
 //! cargo run --release --example decider_serve -- eval <train.tsv> <test.tsv>
 //! cargo run --release --example decider_serve -- serve <train.tsv> 127.0.0.1:38110
 //! ```
 
-use peregrine_ng::serve::decider::{serve_decider, DeciderExample, FoldDecider, ReservoirBaseline};
+use peregrine::serve::decider::{serve_decider, DeciderExample, FoldDecider, ReservoirBaseline};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -27,6 +27,7 @@ fn load_examples(path: &str) -> Vec<DeciderExample> {
                 text: text.to_string(),
                 is_large,
                 needs_search,
+                image: None,
             })
         })
         .collect()
@@ -52,6 +53,7 @@ fn shuffled_examples(rows: &[DeciderExample], seed: u64) -> Vec<DeciderExample> 
             text: r.text.clone(),
             is_large,
             needs_search: r.needs_search,
+            image: r.image.clone(),
         })
         .collect()
 }

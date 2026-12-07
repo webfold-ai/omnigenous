@@ -1,8 +1,8 @@
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use async_trait::async_trait;
 use bytemuck::Zeroable;
 use futures::future::try_join_all;
-use peregrine_coordinator::{Coordinator, HealthChecks, model};
+use peregrine_coordinator::{model, Coordinator, HealthChecks};
 use peregrine_core::BatchId;
 use peregrine_data_provider::{
     DataProviderTcpClient, DataProviderTcpServer, LengthKnownDataProvider, TokenizedData,

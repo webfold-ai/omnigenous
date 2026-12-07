@@ -1,11 +1,11 @@
 use crate::errors::UploadError;
 use crate::hub::model::HubRepo;
 use hf_hub::{
-    Cache, Repo, RepoType,
     api::{
-        Siblings,
         tokio::{ApiError, UploadSource},
+        Siblings,
     },
+    Cache, Repo, RepoType,
 };
 use peregrine_coordinator::model;
 use peregrine_core::FixedString;

@@ -1,15 +1,15 @@
 use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use anchor_client::{
-    ClientError, Cluster, Program,
     solana_sdk::signature::Signature,
     solana_sdk::{
         commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Keypair, signer::Signer,
     },
+    ClientError, Cluster, Program,
 };
 use peregrine_coordinator::{
-    NUM_STORED_ROUNDS, Round, RunState,
     model::{Checkpoint, Model},
+    Round, RunState, NUM_STORED_ROUNDS,
 };
 use peregrine_core::FixedVec;
 use peregrine_solana_coordinator::SOLANA_MAX_NUM_PENDING_CLIENTS;
@@ -96,7 +96,8 @@ impl SolanaTestClient {
 
     pub async fn get_current_epoch_clients(
         &self,
-    ) -> FixedVec<peregrine_coordinator::Client, { peregrine_coordinator::SOLANA_MAX_NUM_CLIENTS }> {
+    ) -> FixedVec<peregrine_coordinator::Client, { peregrine_coordinator::SOLANA_MAX_NUM_CLIENTS }>
+    {
         let coordinator = self.get_coordinator_account().await;
         coordinator.state.coordinator.epoch_state.clients
     }
