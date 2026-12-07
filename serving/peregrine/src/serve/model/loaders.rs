@@ -447,8 +447,9 @@ pub(crate) fn load_model_moe_tiers(
                 // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`): where each expert of this layer lives.
                 // Traffic from the caller when a prior pass completed a window (else uniform),
                 // bytes from `chart_bytes` on the carriers packed below, caps from the device
-                // constant, the tier-1 budget and the unbounded disk tier. A refusal falls back
-                // to all-resident and is logged, never swallowed — unreachable through this
+                // budget (`SERVEFOLD_MOE_TIER0_BYTES`, default [`DEVICE_TIER0_BYTES`]), the
+                // tier-1 budget and the unbounded disk tier. A refusal falls back to
+                // all-resident and is logged, never swallowed — unreachable through this
                 // loader (disk is unbounded), which is why the refusal itself is exercised on
                 // `plan_expert_tiers` directly.
                 if let Some(o) = tier_opts.as_ref() {

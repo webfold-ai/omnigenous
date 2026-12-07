@@ -540,3 +540,155 @@ fn gguf_tier_fetch_timing_reports_the_per_expert_cost() {
     );
     assert_eq!(n, gated.cfg.layers * 16);
 }
+
+// ── (5) tier 0 at zero: the real-file gate ──────────────────────────────────────────────────────
+
+/// **(TIER 0 AT ZERO) WITH THE DEVICE TIER DISABLED AND A TIER-1 BUDGET OF EXACTLY ONE EXPERT,
+/// THE EXPERTS SPLIT BETWEEN THE RAM RESIDENT SET AND DISK, AND SERVING STAYS BIT-IDENTICAL.**
+/// This is the gate the real pair needs: the resident load's 20.9 GiB is above the target's 14
+/// GB, so tier 0 must be disablable (`SERVEFOLD_MOE_TIER0_BYTES=0`) with the survivors in tier 1
+/// (pinned resident at load) and the rest on disk fetched through the GGUF tier source. Pins: the
+/// plan is tier0 0 / tier1 1 / tier2 1 per layer; the tier-1 expert is resident and the tier-2
+/// expert `OnDisk`; every routed use of the disk expert is fetched and reproduces the resident
+/// expert's arithmetic exactly.
+#[test]
+fn gguf_tiers_tier0_at_zero_splits_experts_between_ram_and_disk_bit_identically() {
+    let base = gate_off(Carrier::Q4, false);
+    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    let gated = gate_on(Carrier::Q4, false, 0, bpe);
+    let cfg = base.cfg.clone();
+
+    for (l, lw) in gated.layers.iter().enumerate() {
+        let t = lw
+            .tiers
+            .as_ref()
+            .unwrap_or_else(|| panic!("layer {l}: no tier table with the gate on"));
+        let counts = |tier: u8| t.tier.iter().filter(|&&x| x == tier).count();
+        assert_eq!(counts(0), 0, "layer {l}: tier 0 must hold nothing at cap 0");
+        assert_eq!(counts(1), 1, "layer {l}: one RAM expert at budget bpe");
+        assert_eq!(counts(2), 1, "layer {l}: one disk expert past the budget");
+        assert!(
+            lw.experts.iter().filter(|s| s.resident().is_some()).count() == 1,
+            "layer {l}: exactly the tier-1 expert is resident"
+        );
+        assert!(
+            lw.experts.iter().filter(|s| s.loc().is_some()).count() == 1,
+            "layer {l}: exactly the tier-2 expert is on disk"
+        );
+    }
+
+    // the tokens, deterministic; the routed uses of tier-2 experts the sequence must make
+    let mut st = 0xfeed_beef_cafe_f00du64;
+    let tokens: Vec<Vec<f64>> = (0..16)
+        .map(|_| (0..cfg.hidden).map(|_| next_f64(&mut st)).collect())
+        .collect();
+    let mut want_uses = 0usize;
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            let t = gated.layers[l].tiers.as_ref().expect("gate on");
+            let logits = cpu_matvec(&gated.layers[l].router, h2);
+            for &(e, _) in &route_topk(&cfg, &logits, gated.layers[l].router_bias.as_deref()) {
+                if t.tier[e] == 2 {
+                    want_uses += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        want_uses > 0,
+        "the fixture must route through disk experts, or this test proves nothing"
+    );
+
+    let _g = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let snap = || (
+        TIER_FETCHES.load(Relaxed),
+        TIER_FETCH_MISSES.load(Relaxed),
+        TIER_CACHE_HITS.load(Relaxed),
+    );
+    let before = snap();
+    let mut want = Vec::new();
+    let mut got = Vec::new();
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            want.push(cpu_ffn(&cfg, &base.layers[l], l, h2));
+            got.push(cpu_ffn(&cfg, &gated.layers[l], l, h2));
+        }
+    }
+    let after = snap();
+    drop(_g);
+    assert_eq!(
+        got, want,
+        "tier-0-disabled serving with fetches must be bit-identical to the gate-off model"
+    );
+    let (uses, misses, hits) = (
+        (after.0 - before.0) as usize,
+        (after.1 - before.1) as usize,
+        (after.2 - before.2) as usize,
+    );
+    eprintln!(
+        "[tiers-gguf] tier0 at zero: {uses} uses of disk experts ({want_uses} expected), {misses} disk fetches, {hits} cache hits"
+    );
+    assert_eq!(uses, want_uses, "every disk use must count one fetch");
+    assert_eq!(misses + hits, uses, "the counters must conserve the uses");
+    assert!(misses > 0, "the disk fetch path must actually run");
+}
+
+/// **THE TIER-0 BUDGET DIAL PARSES LIKE ITS SIBLING.** Unset and empty both default to
+/// [`DEVICE_TIER0_BYTES`] (nothing changes when the dial is absent), a value is read per layer,
+/// `0` disables the tier — and junk refuses loudly, the way a mistyped gate must.
+#[test]
+fn gguf_tiers_tier0_budget_env_defaults_and_parses() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+    std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, DEVICE_TIER0_BYTES, "unset: the default");
+
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "   ");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, DEVICE_TIER0_BYTES, "empty: the default");
+
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, 0, "0: the tier is disabled");
+
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", " 1073741824 ");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, 1_073_741_824, "a value: read per layer");
+
+    std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+    std::env::remove_var("SERVEFOLD_MOE_TIERS");
+    drop(_g);
+}
+
+/// **THE TIER-0 BUDGET DIAL REFUSES JUNK LOUDLY** (only when the tier gate itself is on — with
+/// the gate off nothing reads it). The refusal is caught rather than `should_panic` so the env
+/// lock is never released with the junk still set: the next test under [`ENV_LOCK`] must not
+/// inherit it.
+#[test]
+fn gguf_tiers_tier0_budget_env_refuses_junk_loudly() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "8gb");
+    let payload = std::panic::catch_unwind(tier_opts_from_env)
+        .err()
+        .expect("junk must refuse");
+    let msg = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
+        .expect("the refusal carries a message");
+    assert!(
+        msg.contains("SERVEFOLD_MOE_TIER0_BYTES=8gb: not a byte count"),
+        "the refusal names the dial: {msg}"
+    );
+    std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+    std::env::remove_var("SERVEFOLD_MOE_TIERS");
+    drop(_g);
+}

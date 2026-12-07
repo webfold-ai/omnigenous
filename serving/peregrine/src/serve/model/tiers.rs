@@ -6,10 +6,12 @@
 //! on demand. The decision is `apeiron::engine::plan_tiers` (laws P1–P4) over three tiers,
 //! hottest first:
 //!
-//! * **tier 0 — device** — capped at [`DEVICE_TIER0_BYTES`]. No budget is readable from the GPU
-//!   upload path without the `gpu` feature, so the cap is the named constant here (the thesis'
-//!   8 GB card). In THIS slice tier-0 experts are packed resident beside tier 1's on the host;
-//!   uploading them is the device lane's half.
+//! * **tier 0 — device** — capped at [`DEVICE_TIER0_BYTES`], overridable per layer with
+//!   `SERVEFOLD_MOE_TIER0_BYTES=<bytes>` (`0` disables the tier, so every expert lands in tier 1
+//!   or on disk — how a host whose RAM is below the resident load runs the gate). No budget is
+//!   readable from the GPU upload path without the `gpu` feature, so the default is the named
+//!   constant here (the thesis' 8 GB card). In THIS slice tier-0 experts are packed resident
+//!   beside tier 1's on the host; uploading them is the device lane's half.
 //! * **tier 1 — CPU** — capped by `SERVEFOLD_MOE_TIERS=<bytes>`, PER LAYER: the caps are per
 //!   tier and the plan runs per layer over that layer's experts.
 //! * **tier 2 — disk** — unbounded. A tier-2 slot keeps its [`ExpertLoc`](super::ExpertLoc) and
@@ -78,9 +80,25 @@ pub struct TierOpts {
     pub traffic: Option<Vec<Vec<u64>>>,
 }
 
+/// The tier-0 (device resident) budget per layer: `SERVEFOLD_MOE_TIER0_BYTES=<bytes>`, defaulting
+/// to [`DEVICE_TIER0_BYTES`] (the thesis' 8 GB card) when unset or empty. `0` disables the tier,
+/// so every expert lands in tier 1 or on disk. Read only when the tier gate itself is on
+/// ([`tier_opts_from_env`]); anything unparsable refuses loudly, the way a mistyped gate must.
+fn tier0_budget_from_env() -> u64 {
+    match std::env::var("SERVEFOLD_MOE_TIER0_BYTES") {
+        Err(_) => DEVICE_TIER0_BYTES,
+        Ok(v) if v.trim().is_empty() => DEVICE_TIER0_BYTES,
+        Ok(v) => v
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("SERVEFOLD_MOE_TIER0_BYTES={v}: not a byte count")),
+    }
+}
+
 /// The gate: `SERVEFOLD_MOE_TIERS=<bytes>` — the tier-1 (CPU resident) budget per layer. An
 /// empty value is the unset gate; anything unparsable refuses loudly, the way a mistyped gate
-/// must.
+/// must. The tier-0 budget beside it comes from `SERVEFOLD_MOE_TIER0_BYTES=<bytes>` (default
+/// [`DEVICE_TIER0_BYTES`]).
 ///
 /// Traffic comes from the process route tally when a prior serving pass completed a window
 /// (the first-pass/stored-table seam), else the loader plans uniform traffic.
@@ -98,7 +116,7 @@ pub fn tier_opts_from_env() -> Option<TierOpts> {
         "SERVEFOLD_MOE_TIERS={v}: the tier-1 budget must be above zero"
     );
     Some(TierOpts {
-        device_budget: DEVICE_TIER0_BYTES,
+        device_budget: tier0_budget_from_env(),
         cpu_budget,
         traffic: super::moe::stored_traffic(),
     })
