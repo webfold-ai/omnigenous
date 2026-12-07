@@ -128,6 +128,8 @@ impl CpuState {
 
     /// Quantize + store one kv-head's key & value at `pos`: int8 codes + a per-head scale (maxabs/127).
     /// 8× less memory than f64, and int8 keeps the key distinguishable — the needle stays retrievable.
+    #[allow(clippy::too_many_arguments)] // mirrors the serving call's (layer, pos, head, hd, nkv,
+    // key-row, value-row) tuple — the call sites already hold exactly these.
     pub fn kv_write(
         &mut self,
         l: usize,

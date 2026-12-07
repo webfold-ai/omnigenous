@@ -364,6 +364,8 @@ fn cpu_matmat_q2sb_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32], force_porta
 
 /// Scalar row dot over the `rowq2`/`rowq` charts — the same per-block affine the AVX2 kernels apply,
 /// factored out so [`cpu_matmat_f32`] has one fallback instead of an inline copy per carrier.
+#[allow(clippy::too_many_arguments)] // kernel ABI mirrors the packed chart layout: weights,
+// activation planes and per-block scales stay separate hot-loop arguments.
 fn row_dot_portable(
     w: &Proj,
     r: usize,

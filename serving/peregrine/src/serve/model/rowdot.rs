@@ -154,6 +154,8 @@ fn odd_block_tail(
 /// sequence of FMAs `row_dot_q4_avx2` would have applied in exactly the same order, is horizontally
 /// reduced by the same tree, and is finished by the same tail and the same [`lo_sigma_x`] fold. The
 /// only thing that changed is which instructions are shared between four independent accumulators.
+#[allow(clippy::too_many_arguments)] // four-lane kernel: one argument plane per accumulator,
+// mirroring the single-lane row_dot_q4_avx2 signature.
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn row_dot_q4_avx2_x4(

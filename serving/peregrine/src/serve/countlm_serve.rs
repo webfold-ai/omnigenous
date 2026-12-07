@@ -139,6 +139,8 @@ impl CountLmModel {
 }
 
 /// What a model directory holds: the backend [`Backend::open`] picked.
+#[allow(clippy::large_enum_variant)] // Neural(Engine) carries the whole model by design; boxing
+// it would put an allocation on the served open path and save nothing that matters.
 pub enum Backend {
     /// A safetensors/GGUF checkpoint behind the neural [`Engine`](crate::serve::Engine).
     Neural(crate::serve::Engine),
