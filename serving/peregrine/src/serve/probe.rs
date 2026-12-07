@@ -527,7 +527,7 @@ impl Engine {
         prefix: &[usize],
         conts: &[Vec<usize>],
         cal: bool,
-    ) -> Option<(Vec<(f64, usize)>, Vec<(f64, usize)>, f64)> {
+    ) -> Option<RankedConts> {
         use crate::serve::gpu::LogitRows;
         let bw = crate::serve::engine::prefill_batch().max(1);
         let m = self.prefill_stack_ctx(bw)?;

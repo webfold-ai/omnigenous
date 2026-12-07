@@ -45,7 +45,6 @@
 
 use super::*;
 use crate::serve::gguf::GGML_TYPE_F32;
-use crate::serve::{DecodeState, Engine, Precision};
 use modelfold::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::Arc;

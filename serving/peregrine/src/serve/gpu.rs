@@ -702,6 +702,13 @@ pub unsafe fn make_step(g: &GpuCtx, spv: &[u8], bufs: &[Handle], gx: u32, gy: u3
 }
 
 /// [`make_step`] with the label `DEC_PROF` reports it under.
+///
+/// # Safety
+///
+/// `spv` must be a complete SPIR-V module this device can pipeline from, every `bufs` handle a
+/// live buffer of `g` ordered to match the shader's bindings, and `gx`/`gy` exactly the
+/// workgroup counts the kernel's dispatch math expects — wrong sizes read or write past the
+/// buffers.
 pub unsafe fn make_step_named(
     g: &GpuCtx,
     spv: &[u8],
@@ -1442,7 +1449,6 @@ resident, evictable to SSD under pressure",
                 o_sb: bool,
                 gu_sb: bool,
                 dn_sb: bool,
-                ex_sb: bool,
                 /// the TWO-LEVEL (`qsub`/`qsup`) scale face, per projection — see `tl_face`
                 qkv_tl: bool,
                 o_tl: bool,
@@ -1645,13 +1651,6 @@ tok/s while emitting one token forever. Refusing.",
             // Experts are packed per-expert on the host (contiguous, which is what a cache moves);
             // the device wants one buffer per stream, so they are laid end to end IN EXPERT ORDER.
             // The routed gemv's `words_per_expert` stride depends on that order being exact.
-            fn cat_u32<'a>(it: impl Iterator<Item = &'a Vec<u32>>) -> Vec<u32> {
-                let mut out = Vec::new();
-                for v in it {
-                    out.extend_from_slice(v);
-                }
-                out
-            }
             let lg: Vec<LayerG> = model
                 .layers
                 .iter()
@@ -1736,12 +1735,6 @@ tok/s while emitting one token forever. Refusing.",
                         o_sb: sb_face(&lw.o),
                         gu_sb: lw.experts.is_empty() && sb_face(&lw.gateup),
                         dn_sb: lw.experts.is_empty() && sb_face(&lw.down),
-                        ex_sb: lw
-                            .experts
-                            .iter()
-                            .find_map(|s| s.resident())
-                            .map(|e| sb_face(&e.gateup))
-                            .unwrap_or(false),
                         qkv_tl: tl_face(&lw.qkv),
                         o_tl: tl_face(&lw.o),
                         gu_tl: lw.experts.is_empty() && tl_face(&lw.gateup),
@@ -3402,14 +3395,10 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
             // copied out of `g` here: `g` borrows `&vk`, and the constructor below moves `vk`
             let (stage_buf, stage_ptr) = (g.stage_buf, g.stage_ptr);
 
-            // the graph must outlive every submit; dropping it would invalidate the recorded cb.
+            // the graph must outlive every submit; dropping it would invalidate the recorded cb
+            // (the forgets kept below are the types with a real Drop; the rest drop the same).
             std::mem::forget(ls);
             std::mem::forget(lm_head);
-            std::mem::forget(embed_step);
-            std::mem::forget(final_rms);
-            std::mem::forget(final_rms_f32);
-            std::mem::forget(amax1);
-            std::mem::forget(amax2);
             std::mem::forget(lg);
 
             Some(GpuDecode {
@@ -3885,7 +3874,7 @@ pub const PREFILL_BT_MAX: usize = 32;
 /// 25 060 / 21 536 / 23 787 / 6 572 tok/s. Monotone the wrong way past bt 4. The chart is re-read
 /// per tile out of L2, one layer at a time, and the tile is not what limits it.
 /// `SERVEFOLD_SB_TILE=bt:rt:uu` pins all three.
-pub fn prefill_tile_sb(m: u32, k: u32, local: u32) -> (u32, u32, u32) {
+pub fn prefill_tile_sb(m: u32, _k: u32, local: u32) -> (u32, u32, u32) {
     if let Ok(v) = std::env::var("SERVEFOLD_SB_TILE") {
         let p: Vec<u32> = v.split(':').filter_map(|s| s.parse().ok()).collect();
         return (
@@ -4092,7 +4081,7 @@ pub fn tl_face(p: &Proj) -> bool {
     !p.qsub.is_empty()
         && !p.qsup.is_empty()
         && !p.words.is_empty()
-        && p.k % 32 == 0
+        && p.k.is_multiple_of(32)
         // the shapes `q4_sub8_gpu_chart` asserts, checked HERE so a mismatched pack declines the
         // face instead of panicking mid-upload with no projection named
         && p.qsub.len() == p.m * (p.k / 32) * 2
@@ -4103,7 +4092,7 @@ pub fn tl_face(p: &Proj) -> bool {
 /// not. `pub(crate)`: the VRAM pool's GPU half reuses it for its per-expert uploads instead of
 /// a second copy of the ratio test.
 pub(crate) fn carrier_of(p: &Proj) -> Option<Carrier> {
-    if p.words.is_empty() || p.dm.is_empty() || p.k % 32 != 0 {
+    if p.words.is_empty() || p.dm.is_empty() || !p.k.is_multiple_of(32) {
         return None;
     }
     // **Q3 first, and by EQUALITY rather than by ratio.** The two-plane chart is `3·m·k/32` words,
@@ -4393,6 +4382,11 @@ impl ProjOffload for GpuPrefill {
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 
 use crate::serve::model::{kv_cap, CpuState};
+
+/// One staged mirror block: the compacted f32 data and its regions.
+type MirrorHold = (Vec<f32>, Vec<(u64, u64, u64)>);
+/// One `(buffer, bytes, regions)` staging triple of a mirror upload.
+type MirrorGroups<'a> = (&'a modelfold::gpu::Buffer, &'a [u8], &'a [(u64, u64, u64)]);
 use modelfold::simt_nn::{
     attn_prefill_bytes, attn_prefill_tiled_bytes, attn_tile_shape, last_row_gather_sb_bytes,
     qkv_rope_batch_bytes, quantize_batch_bytes, quantize_batch_sb_bytes, rmsnorm_batch_q_bytes,
@@ -4915,12 +4909,12 @@ impl GpuPrefillStack {
             let (tsz, shared) = attn_tile_shape(hd as u32, rows, rts, ct);
             let ok = rows as usize <= PREFILL_BT_MAX
                 && rows % rts == 0
-                && (hd as u32) % ct == 0
+                && (hd as u32).is_multiple_of(ct)
                 && rows.is_power_of_two()
                 && tsz % (hd as u32) == 0
                 && rows % (tsz / hd as u32) == 0
                 && (tsz / hd as u32) > 0
-                && (hd as u32) % (tsz / hd as u32) == 0
+                && (hd as u32).is_multiple_of(tsz / hd as u32)
                 && tsz <= 1024
                 && shared <= WG_SHARED_MAX;
             if !ok {
@@ -5367,6 +5361,7 @@ impl GpuPrefillStack {
     ///
     /// `None` = this chunk is not for the device (sparse read armed, chunk past the window or the
     /// scratch, KV capacity changed under us); the caller runs `cpu_prefill_batched_with`.
+    #[allow(clippy::too_many_arguments)] // the chunk's own tuple: every argument is one knob of it
     pub fn run(
         &mut self,
         model: &Model,
@@ -5375,7 +5370,7 @@ impl GpuPrefillStack {
         toks: &[usize],
         topk: usize,
         want: LogitRows,
-        mut logits: Option<&mut [f32]>,
+        logits: Option<&mut [f32]>,
     ) -> Option<Vec<Vec<f64>>> {
         let n = toks.len();
         // `SERVEFOLD_STACK_DIAG=1` names every chunk the device took and every one it REFUSED, with
@@ -5534,7 +5529,7 @@ impl GpuPrefillStack {
             } else {
                 self.bt * self.vocab * 4
             };
-        if let Some(l) = logits.as_deref_mut() {
+        if let Some(l) = logits {
             let vocab = self.vocab;
             let src = self.logits_ptr as usize;
             let lp = apeiron::map::hashtrinity::par::SendPtr(l.as_mut_ptr());
@@ -5592,7 +5587,7 @@ impl GpuPrefillStack {
         // (A `debug_assert` is not a gate: release builds are the only place this has ever fired.)
         {
             let cap_now = cap;
-            let want = pos0.checked_add(n).unwrap_or(usize::MAX);
+            let want = pos0.saturating_add(n);
             let (kl, vl, sl) = (
                 st.kc.first().map_or(0, Vec::len),
                 st.vc.first().map_or(0, Vec::len),
@@ -5687,7 +5682,7 @@ impl GpuPrefillStack {
                 // embarrassingly layer-disjoint, the same shape as the fold-back below)
                 let pool = apeiron::map::hashtrinity::par::Pool::global();
                 let nl = l1 - l0;
-                let mut hold: Vec<(Vec<f32>, Vec<(u64, u64, u64)>)> =
+                let mut hold: Vec<MirrorHold> =
                     (0..nl * 4).map(|_| (Vec::new(), Vec::new())).collect();
                 let hp = apeiron::map::hashtrinity::par::SendPtr(hold.as_mut_ptr());
                 pool.dispatch(nl, |li| {
@@ -5742,7 +5737,7 @@ impl GpuPrefillStack {
                 let bufs: Vec<&modelfold::gpu::Buffer> = (l0..l1)
                     .flat_map(|l| [&self.kc[l], &self.vc[l], &self.ks[l], &self.vs[l]])
                     .collect();
-                let groups: Vec<(&modelfold::gpu::Buffer, &[u8], &[(u64, u64, u64)])> = hold
+                let groups: Vec<MirrorGroups> = hold
                     .iter()
                     .zip(&bufs)
                     .map(|((data, regs), &buf)| {
