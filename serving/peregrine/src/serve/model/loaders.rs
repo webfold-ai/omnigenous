@@ -2160,8 +2160,15 @@ pub fn load_model_qwen4exp_gguf_tiers(
         // Zero added weight error at the file's own bits per weight (5.5/6.6/8.5 vs rowh's 16);
         // the row dot runs apeiron's q8act row kernels over [`Proj::rown`]. A part that is not
         // native-able, or a MIX of native types (a per-part-type kernel would be a second
-        // dispatch), falls through to the f16/chart paths below unchanged.
-        if !tys.is_empty() && tys.iter().all(|&t| native_able(t)) && tys.windows(2).all(|w| w[0] == w[1]) {
+        // dispatch), falls through to the f16/chart paths below unchanged. SERVING only: the
+        // reference load (mirror=true) must serve the VERBATIM dequant below — the dispatch
+        // reads `rown` ahead of the mirror, so a native face here would act-quantize the
+        // oracle's weights exactly the way the f16 chart rounded them (bf7e1687's break).
+        if !mirror
+            && !tys.is_empty()
+            && tys.iter().all(|&t| native_able(t))
+            && tys.windows(2).all(|w| w[0] == w[1])
+        {
             let ty = tys[0];
             let mut rown = Vec::new();
             for (name, off, slice) in parts {
@@ -2172,20 +2179,14 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 rown.extend_from_slice(&raw);
             }
             let total: usize = parts.iter().map(|p| p.2.len()).sum();
-            // the mirror keeps the f32 dequant the callers already hold as the reference face
-            let rows: Vec<f32> = if mirror {
-                parts.iter().flat_map(|p| p.2.iter().copied()).collect()
-            } else {
-                vec![]
-            };
             return crate::serve::model::quant::native_face_proj(
                 parts[0].0,
                 ty,
                 rown,
                 total / k,
                 k,
-                mirror,
-                &rows,
+                false,
+                &[],
             )
             .unwrap_or_else(|e| panic!("{e}"));
         }
@@ -2199,6 +2200,45 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 | GGML_TYPE_Q6_K
         );
         if finer_than_chart {
+            if mirror {
+                // THE REFERENCE LOAD (`Engine::load` with the mirror, the block oracle, the qsa
+                // pins): the mirror face IS the file's own dequant, VERBATIM, and NO row chart
+                // is built. The matvec dispatch reads a present row chart ahead of the mirror,
+                // so a chart here would round the reference's weights through f16 and break the
+                // source-verbatim contract `first_block_logits_match_an_independent_computation`
+                // pins (bf7e1687 did exactly that: the oracle read f16-served weights and the
+                // qsa recordings broke). The f16 row chart stays the SERVED (mirror=false) face
+                // for the finer types.
+                let total: usize = parts.iter().map(|p| p.2.len()).sum();
+                let mut cpu = Vec::with_capacity(total);
+                for p in parts {
+                    cpu.extend_from_slice(p.2);
+                }
+                return Proj {
+                    cb: vec![],
+                    cbc: vec![],
+                    cbs: vec![],
+                    cbs32: vec![],
+                    words: vec![],
+                    dm: vec![],
+                    dmf: vec![],
+                    rowq: vec![],
+                    rowq2: vec![],
+                    rowq2s: vec![],
+                    dsb: vec![],
+                    qsub: vec![],
+                    qsup: vec![],
+                    rowh: vec![],
+                    dfr: vec![],
+                    lofr: vec![],
+                    rown: vec![],
+                    rown_ty: 0,
+                    cpu,
+                    m: total / k,
+                    k,
+                    planes: vec![],
+                };
+            }
             let total: usize = parts.iter().map(|p| p.2.len()).sum();
             let mut rows = Vec::with_capacity(total);
             for p in parts {
@@ -2459,7 +2499,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 let dty = g.tensor(&down_name).map(|t| t.ggml_type);
                 let q4k = gty == Some(crate::serve::gguf::GGML_TYPE_Q4_K)
                     && uty == Some(crate::serve::gguf::GGML_TYPE_Q4_K);
-                let eg = if q4k {
+                let eg = if !mirror && q4k {
                     let mut gt = crate::serve::model::quant::q4k_passthrough(
                         &g,
                         &gate_name,
@@ -2481,7 +2521,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                     gt.lofr.extend_from_slice(&ut.lofr);
                     gt.m += ut.m;
                     gt
-                } else if native_able(gty) && gty == uty {
+                } else if !mirror && native_able(gty) && gty == uty {
                     let ty = gty.expect("native_able above");
                     let mut rown = Vec::new();
                     for (name, off) in [
@@ -2521,7 +2561,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 // the down slab: the native face is the POINT of this branch — the Q5_K
                 // `ffn_down_exps` is 8.42 GB of file at 5.5 bits/weight, which f16 holds at
                 // 31.8 GB and the old chart quantized at ~+8% weight RMS
-                let ed = if native_able(dty) {
+                let ed = if !mirror && native_able(dty) {
                     let (ty, raw) = g
                         .raw_range(&down_name, (e * per_down) as u64, per_down as u64)
                         .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
@@ -2780,6 +2820,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let mut qsup = Vec::new();
         let mut rown = Vec::new();
         let mut rown_ty = 0u32;
+        let mut cpu = Vec::new();
         let mut start = 0usize;
         while start < rows {
             let n = chunk.min(rows - start);
@@ -2793,7 +2834,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 hidden,
             );
             assert!(
-                piece.words.is_empty() && piece.dm.is_empty() && piece.cpu.is_empty(),
+                piece.words.is_empty() && piece.dm.is_empty(),
                 "chunked lm pack built a col-major face — chunk packing is row-chart only"
             );
             if !piece.rown.is_empty() {
@@ -2804,20 +2845,29 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 );
                 rown_ty = piece.rown_ty;
                 rown.extend_from_slice(&piece.rown);
-            } else if piece.rowh.is_empty() {
+            } else if !piece.cpu.is_empty() {
+                // the reference load's verbatim chunks — a row chart must NOT be built here or
+                // the dispatch would round the mirror through f16
+                assert!(
+                    piece.rowq.is_empty(),
+                    "chunked lm pack mixed a mirror and a chart"
+                );
+                cpu.extend(piece.cpu);
+            } else if !piece.rowh.is_empty() {
+                rowh.extend(piece.rowh);
+            } else {
                 rowq.extend(piece.rowq);
                 dfr.extend(piece.dfr);
                 lofr.extend(piece.lofr);
                 qsub.extend(piece.qsub);
                 qsup.extend(piece.qsup);
-            } else {
-                rowh.extend(piece.rowh);
             }
             start += n;
         }
         if !rown.is_empty() {
             assert!(
                 rowh.is_empty()
+                    && cpu.is_empty()
                     && rowq.is_empty()
                     && dfr.is_empty()
                     && lofr.is_empty()
@@ -2847,10 +2897,43 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 cpu: vec![],
                 m: rows,
                 k: hidden,
-                rown: vec![],
-                rown_ty: 0,
                 planes: vec![],
             }
+        } else if !cpu.is_empty() {
+            assert!(
+                rowh.is_empty()
+                    && rowq.is_empty()
+                    && dfr.is_empty()
+                    && lofr.is_empty()
+                    && qsub.is_empty()
+                    && qsup.is_empty(),
+                "chunked lm pack mixed a mirror chunk with a chart chunk"
+            );
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq: vec![],
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub: vec![],
+                qsup: vec![],
+                rowh: vec![],
+                dfr: vec![],
+                lofr: vec![],
+                rown: vec![],
+                rown_ty: 0,
+                cpu,
+                m: rows,
+                k: hidden,
+                planes: vec![],
+            }
+
         } else if rowh.is_empty() {
             Proj {
                 cb: vec![],

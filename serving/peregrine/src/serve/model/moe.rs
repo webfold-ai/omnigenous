@@ -586,7 +586,12 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     // the router. Qwen2-MoE puts it behind its own sigmoid gate; DeepSeek/GLM add it unscaled.
     if let Some(sh) = &lw.shared {
         let d = swiglu(&sh.gateup, &sh.down, h2, cfg.shared_dff);
-        let g = if lw.shared_gate.words.is_empty() && lw.shared_gate.cpu.is_empty() {
+        // FACE-AGNOSTIC emptiness: the gate is "absent" only when NO serving face carries it.
+        // `words.is_empty() && cpu.is_empty()` misread the row-chart faces (rowq, rowh) as
+        // absent, and every CPU-only Q4/Q5/ternary serve then ran the shared expert UNSCALED
+        // (gate 1.0 instead of the file's sigmoid — measured 0.433 on Qwen4-35B layer 0,
+        // 2026-12-08 taps), which alone flipped the decode to whitespace.
+        let g = if lw.shared_gate.served_bytes() == 0 {
             1.0
         } else {
             let s = cpu_matvec(&lw.shared_gate, h2);
