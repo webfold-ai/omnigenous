@@ -1047,7 +1047,6 @@ fn qwen4_real_pair_probe_and_residency() {
         eprintln!("  blk {l:>2}: {b:>12} B ({kind})");
     }
     let blocks32: usize = per_layer[..=32].iter().sum();
-    let layers_total: usize = per_layer.iter().sum();
     let full: usize = tail.iter().map(|(_, b)| b).sum(); // tail IS the whole family table
     let gib = (1 << 30) as f64;
     let b32 = blocks32 as f64;

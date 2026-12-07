@@ -577,7 +577,6 @@ fn first_block_logits_match_an_independent_computation() {
         let qkv = mvn(&qkv_gate[..cd * hidden], &mixed, hidden);
         let z = mvn(&qkv_gate[cd * hidden..], &mixed, hidden);
         let beta_raw = mvn(&beta_alpha[..hv * hidden], &mixed, hidden);
-        let alpha = mvn(&beta_alpha[hv * hidden..], &mixed, hidden);
 
         // causal conv, zero history: only the current tap fires, then silu
         let taps = dnc.d_conv - 1;

@@ -905,7 +905,7 @@ fn tiny_model(
         st ^= st << 17;
         (st >> 40) as f32 / 8388608.0 - 0.5
     };
-    let mut proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
+    let proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
         let w: Vec<f32> = (0..m_rows * k).map(|_| r()).collect();
         let bf: Vec<u16> = w.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
         pack_proj(Carrier::Q4, &[&bf], k, true)
