@@ -33,6 +33,11 @@ pub mod gguf_tables;
 /// CPU decode need no Vulkan. Shared by `examples/simt_decode` and the served GPU branch.
 #[cfg(feature = "gpu")]
 pub mod gpu;
+/// The VRAM hot-expert pool's device half (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`): buffers, the
+/// per-expert gemvs, the per-layer chain. The GPU-free policy and accounting is
+/// [`crate::serve::model::vram_pool`].
+#[cfg(feature = "gpu")]
+pub mod gpu_pool;
 pub mod merge;
 #[allow(missing_docs)]
 pub mod model;

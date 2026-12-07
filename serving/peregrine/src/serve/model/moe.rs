@@ -477,6 +477,54 @@ fn swiglu(gateup: &Proj, down: &Proj, h2: &[f64], dff: usize) -> Vec<f64> {
     cpu_matvec(down, &a)
 }
 
+/// **THE CPU EXPERT STEP, SHARED** — the swiglu both [`cpu_ffn`]'s reference loop and the VRAM
+/// pool's misses run, so the pool calls the same body instead of growing a second copy.
+pub(crate) fn cpu_expert_swiglu(gateup: &Proj, down: &Proj, h2: &[f64], dff: usize) -> Vec<f64> {
+    swiglu(gateup, down, h2, dff)
+}
+
+/// The planner's per-expert format print, for the pool path: a pooled miss prices what the
+/// reference loop prices — resident OR fetched (a superset; the priced set dedupes anyway).
+pub(crate) fn price_expert_for_pool(layer: usize, e: usize, ex: &ExpertW) {
+    if planner_on() {
+        price_expert_format(layer, e, &ex.gateup);
+    }
+}
+
+/// An expert's weights through the CPU path: resident slots borrow their slot, on-disk slots
+/// fetch through the layer's tier table — the same read [`cpu_ffn`]'s loop does, with the same
+/// panic when an OnDisk slot has no table (only the gated loader builds them). The fetched
+/// half owns its `Arc` (the tier cache hands one out), so the caller can still read the
+/// weights while holding the pool's lock or after admitting.
+pub(crate) enum CpuWeights<'a> {
+    Resident(&'a ExpertW),
+    Fetched(std::sync::Arc<ExpertW>),
+}
+
+impl std::ops::Deref for CpuWeights<'_> {
+    type Target = ExpertW;
+    fn deref(&self) -> &ExpertW {
+        match self {
+            CpuWeights::Resident(x) => x,
+            CpuWeights::Fetched(a) => a,
+        }
+    }
+}
+
+pub(crate) fn routed_expert_weights(lw: &LayerW, layer: usize, e: usize) -> CpuWeights<'_> {
+    match &lw.experts[e] {
+        ExpertSlot::Resident(x) => CpuWeights::Resident(x),
+        ExpertSlot::OnDisk(loc) => {
+            let table = lw.tiers.as_ref().unwrap_or_else(|| {
+                panic!(
+                    "layer {layer} expert {e} is a file location with no tier table — OnDisk slots are only built behind SERVEFOLD_MOE_TIERS"
+                )
+            });
+            CpuWeights::Fetched(fetch_expert(table, layer, e, loc))
+        }
+    }
+}
+
 /// **The FFN block: normed hidden in, residual delta out.**
 ///
 /// `layer` is the layer's index in the stack, read only by the `SERVEFOLD_MOE_PLANNER`
@@ -504,31 +552,26 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     }
 
     let mut out = vec![0f64; cfg.hidden];
-    for &(e, w) in &sel {
-        if planner_on() {
-            if let Some(ex) = lw.experts[e].resident() {
-                price_expert_format(layer, e, &ex.gateup);
+    // THE VRAM HOT-EXPERT POOL (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`): the pool's hits run a
+    // per-layer device chain, its misses run the reference loop below verbatim and a sampled
+    // share of them admit. With the feature or the flag off this answers false and the loop
+    // below is today's path, unchanged.
+    #[cfg(feature = "gpu")]
+    let routed = crate::serve::gpu_pool::vram_routed(cfg, lw, layer, &sel, h2, &mut out);
+    #[cfg(not(feature = "gpu"))]
+    let routed = false;
+    if !routed {
+        for &(e, w) in &sel {
+            if planner_on() {
+                if let Some(ex) = lw.experts[e].resident() {
+                    price_expert_format(layer, e, &ex.gateup);
+                }
             }
-        }
-        let fetched;
-        let ex: &ExpertW = match &lw.experts[e] {
-            ExpertSlot::Resident(x) => x,
-            ExpertSlot::OnDisk(loc) => {
-                // THE TIERED SLOT (`SERVEFOLD_MOE_TIERS`): fetch through the loader's own expert
-                // body, behind the layer's LRU, before the swiglu below. The table is present
-                // whenever an OnDisk slot is — only the gated loader builds them.
-                let table = lw.tiers.as_ref().unwrap_or_else(|| {
-                    panic!(
-                        "layer {layer} expert {e} is a file location with no tier table — OnDisk slots are only built behind SERVEFOLD_MOE_TIERS"
-                    )
-                });
-                fetched = fetch_expert(table, layer, e, loc);
-                &fetched
+            let ex = routed_expert_weights(lw, layer, e);
+            let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
+            for i in 0..cfg.hidden {
+                out[i] += w * d[i];
             }
-        };
-        let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
-        for i in 0..cfg.hidden {
-            out[i] += w * d[i];
         }
     }
 

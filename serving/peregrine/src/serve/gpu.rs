@@ -4099,7 +4099,10 @@ pub fn tl_face(p: &Proj) -> bool {
         && p.qsup.len() == p.m * 2
 }
 
-fn carrier_of(p: &Proj) -> Option<Carrier> {
+/// The carrier a projection's chart is READ at — required where it is read, inert where it is
+/// not. `pub(crate)`: the VRAM pool's GPU half reuses it for its per-expert uploads instead of
+/// a second copy of the ratio test.
+pub(crate) fn carrier_of(p: &Proj) -> Option<Carrier> {
     if p.words.is_empty() || p.dm.is_empty() || p.k % 32 != 0 {
         return None;
     }

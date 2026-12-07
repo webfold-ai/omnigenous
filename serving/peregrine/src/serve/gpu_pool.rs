@@ -1,0 +1,1054 @@
+//! **THE VRAM SIDE OF THE EXPERT POOL** (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`) — device
+//! buffers per pooled `(layer, expert)`, the per-expert gemvs, and the one-recorded-chain
+//! runner the pool's hits execute as.
+//!
+//! Division of labour with [`crate::serve::model::vram_pool`]: THAT side decides — which
+//! experts are resident, the byte budget, whom to evict, the counters. THIS side holds — one
+//! set of device buffers per resident expert (its gateup and down charts, uploaded exactly the
+//! way [`GpuDecode`][crate::serve::gpu::GpuDecode] uploads a dense projection, superblock and
+//! two-level faces included), the two [`Gemv`]s and the per-expert SwiGLU quantise step built
+//! ONCE at admission against those buffers, and the mapped readback the down projection
+//! writes. An eviction releases the accounting on the policy side and moves the buffers to a
+//! free list here; the next admission of the same byte shape reuses them. Device buffers are
+//! never destroyed in this file — the same never-freed convention `GpuDecode` runs on — so
+//! "release" means the set returns to the pool's own free list, and the byte budget the policy
+//! side enforces is what caps actual device residency.
+//!
+//! THE CHAIN. `cpu_ffn`'s routed loop stays the reference; the pool's hits take a per-layer
+//! device chain instead. One activation (`h2`, already normed — the reference quantises it on
+//! the host with the exact convention `GpuPrefill::matmat` established: per-32-block
+//! absmax/127, round-half-away int8, the DEINTERLEAVED word order `dpw` fixes, one true-f32
+//! `Σx` stream and one scale stream per block), then per pooled expert one gateup gemv, one
+//! slot-0 `silu_mul_q_slot`, one down gemv into that expert's mapped readback row — all
+//! recorded into ONE command buffer, one `submit_wait` per layer, read back into the f64
+//! accumulator with the router's mixture weight. A pool MISS runs today's CPU path verbatim
+//! and may admit afterwards; a STALE handle (the policy evicted between the route and the
+//! chain — a same-token admission can name a hit as its victim) degrades that expert to the
+//! same CPU path, which is what makes a stale generation harmless.
+//!
+//! With the flag unset nothing here is ever constructed: the gate reads
+//! `SERVEFOLD_VRAM_POOL` once, finds it closed, and [`vram_routed`] answers `false` forever —
+//! the reference loop in `cpu_ffn` runs byte-identically, which the existing `cpu_ffn` tests
+//! pin.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use modelfold::gpu::*;
+use modelfold::simt::Carrier;
+use modelfold::simt_nn::{silu_mul_q_slot_bytes, two_level_chart_buffer};
+
+use crate::serve::gpu::{
+    carrier_of, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs, tl_face, Gemv,
+    GpuCtx, Step, STAGE_CAP,
+};
+use crate::serve::model::{
+    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights, AdmitOutcome, Config, ExpertW,
+    LayerW, PoolHandle, Proj, VramPool, VramPoolOpts,
+};
+
+/// The gate. `OnceLock` and not `LazyLock` because the initializer needs the model's shapes —
+/// runtime input, not a constant.
+static GATE: OnceLock<Mutex<Option<PoolGpu>>> = OnceLock::new();
+
+/// **The `cpu_ffn` seam.** Arms the gate on the first routed MoE call (the env read happens
+/// once, inside [`open_gate`]), then answers for every call after: `true` = `out` holds the
+/// routed mixture (hits on the device, misses through today's CPU path), `false` = the gate is
+/// closed and the caller must run the reference loop unchanged.
+pub fn vram_routed(
+    cfg: &Config,
+    lw: &LayerW,
+    layer: usize,
+    sel: &[(usize, f64)],
+    h2: &[f64],
+    out: &mut [f64],
+) -> bool {
+    let gate = GATE.get_or_init(|| Mutex::new(open_gate(cfg)));
+    let mut g = gate
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(pg) = g.as_mut() else {
+        return false;
+    };
+    pg.routed_ffn(lw, layer, sel, h2, out)
+}
+
+/// Opens the gate: `None` (forever) when the flag does not arm the pool or the device does not
+/// come up. Both answers print once — a gate that silently did nothing would read as a
+/// measurement of the pool when it is a measurement of a typo.
+fn open_gate(cfg: &Config) -> Option<PoolGpu> {
+    if !crate::serve::model::vram_pool_enabled_from_env() {
+        return None;
+    }
+    match PoolGpu::open(cfg) {
+        Ok(pg) => {
+            eprintln!(
+                "[vram-pool] armed: budget {} B, {} layers x {} experts",
+                crate::serve::model::vram_pool_budget_from_env(),
+                cfg.layers,
+                cfg.n_experts
+            );
+            Some(pg)
+        }
+        Err(e) => {
+            eprintln!("[vram-pool] disabled: {e}");
+            None
+        }
+    }
+}
+
+/// One expert's device-side state. The gemvs and the silu step are BUILT ONCE at admission
+/// (pipeline and descriptor-set creation is admission-rate cost, never per-token cost); the
+/// chain at serve time only records and submits them.
+struct ExpertBuf {
+    /// the generation this buffer set was built for — the stale-handle check
+    gen: u64,
+    gu: Gemv,
+    silu: Step,
+    dn: Gemv,
+    /// the gateup output (device-local; the silu step reads it twice — silu(g)·u)
+    y_gu: Handle,
+    /// the down output, written by the down gemv straight into a HOST-CACHED mapped row the
+    /// host reads after `submit_wait` — the same mapped-readback shape the decode logits use
+    y_dn: Handle,
+    y_dn_ptr: *mut u8,
+    /// the device bytes this buffer set occupies (the policy side's accounting mirror)
+    bytes: u64,
+    /// the gateup chart's `pack()/4` — the activation deinterleave the host quantiser packs
+    /// `h2` with (per-layer uniform by the loader's keep set)
+    gu_dpw: usize,
+}
+
+/// A released buffer set, waiting for the next admission of the same byte shape.
+struct FreeBuf {
+    bytes: u64,
+    y_gu: Handle,
+    y_dn: Handle,
+    y_dn_ptr: *mut u8,
+}
+
+/// One expert's charts, converted on the HOST before the policy decides — the byte count the
+/// admission prices is the count actually uploaded, not an estimate.
+struct ExpertCharts {
+    gu_w: Vec<u32>,
+    gu_dm: Vec<u32>,
+    gu_cr: Carrier,
+    gu_sb: bool,
+    gu_tl: bool,
+    gu_dpw: usize,
+    dn_w: Vec<u32>,
+    dn_dm: Vec<u32>,
+    dn_cr: Carrier,
+    dn_sb: bool,
+    dn_tl: bool,
+    dn_dpw: usize,
+    bytes: u64,
+}
+
+/// The pool's device half. Owns its Vulkan context exclusively (as `GpuDecode` owns its).
+pub struct PoolGpu {
+    vk: Vk,
+    stage_buf: Handle,
+    stage_ptr: *mut u8,
+    /// one reusable command buffer; the per-layer chain is recorded, submitted and drained
+    /// through it
+    cb: CommandBuffer,
+    /// the policy side — `None` until the first routed call can see an expert's byte price
+    /// (the slot capacity is the budget over real bytes; the gates were read once at open)
+    pool: Option<VramPool>,
+    /// live buffer sets by packed `(layer, expert)`
+    bufs: HashMap<u64, ExpertBuf>,
+    free: Vec<FreeBuf>,
+    // ── the shared per-layer scratch ── the quantised activation the gateup gemvs fold, and
+    // the slot-0 SwiGLU output the down gemvs fold. The input is written by the HOST per
+    // layer, the slot by the silu step per expert; both are HOST-VISIBLE+COHERENT mapped
+    // windows.
+    xs_words: (Handle, *mut u8),
+    xs_sum: (Handle, *mut u8),
+    xs_scale: (Handle, *mut u8),
+    slot_words: (Handle, *mut u8),
+    slot_sx: (Handle, *mut u8),
+    slot_xs: (Handle, *mut u8),
+    /// split-K stage-1 partials and the all-ones reduce operand — (re)allocated once the
+    /// widest expert shape admitted so far outgrows them
+    partials: Handle,
+    ones: Handle,
+    ones_len: usize,
+    partials_bytes: u64,
+    hidden: usize,
+    mdff: usize,
+    n_layers: usize,
+    n_experts: usize,
+    /// the last token the report line printed for
+    last_report: u64,
+}
+
+// SAFETY: `PoolGpu` owns its Vulkan context, its mapped staging/input/readback windows and its
+// command buffer exclusively, exactly as `GpuDecode` owns its; the raw pointers are only ever
+// used from the owning thread (the decode loop is single-threaded), the handles are plain
+// integers, and the `Mutex` in `GATE` makes this one instance's sendability the only question.
+unsafe impl Send for PoolGpu {}
+
+/// Host-written, device-read mapped storage (the quantised activation and the slot scratch).
+///
+/// # Safety
+/// Vulkan buffer and memory creation; the returned pointer is valid for the memory's lifetime.
+unsafe fn mapped_coherent(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), String> {
+    let (buf, mem) = vk
+        .buffer(
+            bytes.max(4) as u64,
+            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+            MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+        )
+        .ok_or_else(|| format!("host-visible alloc of {bytes} B refused"))?;
+    let ptr = vk.map(mem).cast::<u8>();
+    Ok((buf, ptr))
+}
+
+/// Device-written, host-read mapped storage: prefers a HOST_CACHED type — `host_read_buffer`'s
+/// own preference (reading a write-combined mapping is ~0.3 GB/s; cached DRAM is the fix) —
+/// and falls back to plain coherent rather than failing.
+///
+/// # Safety
+/// as [`mapped_coherent`].
+unsafe fn mapped_readback(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), String> {
+    let cached = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT | MEMORY_HOST_CACHED;
+    for props in [cached, MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT] {
+        if let Some((buf, mem)) = vk.buffer(
+            bytes.max(4) as u64,
+            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+            props,
+        ) {
+            let ptr = vk.map(mem).cast::<u8>();
+            return Ok((buf, ptr));
+        }
+    }
+    Err(format!(
+        "no host-visible memory for a {bytes} B readback row"
+    ))
+}
+
+/// One projection's chart as the device reads it — the same three faces `GpuDecode`'s `chart`
+/// closure serves, converted on the host so the admission prices the bytes actually uploaded.
+fn proj_chart_host(p: &Proj) -> Result<(Vec<u32>, Vec<u32>, bool, bool), String> {
+    if sb_face(p) {
+        // the superblock transpose is a permutation of storage; the dispatch that reads it
+        // must be the superblock kernel, which `sb` selects in `make_gemv`
+        let (w, d) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+        return Ok((w, d, true, false));
+    }
+    if tl_face(p) {
+        // the two-level face: `sup` appended to `sub` in ONE buffer at the dm binding
+        let (sub, sup) = modelfold::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
+        let buf = two_level_chart_buffer(&sub, &sup);
+        return Ok((p.words.clone(), buf, false, true));
+    }
+    if p.words.is_empty() || p.dm.is_empty() {
+        return Err(format!(
+            "a {}x{} expert projection carries neither the per-32 (words, dm) chart nor the \
+             superblock face — the pool refuses rather than uploading a placeholder",
+            p.m, p.k
+        ));
+    }
+    Ok((p.words.clone(), p.dm.clone(), false, false))
+}
+
+/// Converts one expert's two projections and prices the whole set's device bytes.
+fn host_expert_charts(ex: &ExpertW) -> Result<ExpertCharts, String> {
+    let (gu_w, gu_dm, gu_sb, gu_tl) = proj_chart_host(&ex.gateup)?;
+    let (dn_w, dn_dm, dn_sb, dn_tl) = proj_chart_host(&ex.down)?;
+    let gu_cr = carrier_of(&ex.gateup).ok_or_else(|| {
+        format!(
+            "expert gateup {}x{} declares no carrier",
+            ex.gateup.m, ex.gateup.k
+        )
+    })?;
+    let dn_cr = carrier_of(&ex.down).ok_or_else(|| {
+        format!(
+            "expert down {}x{} declares no carrier",
+            ex.down.m, ex.down.k
+        )
+    })?;
+    let bytes = ((gu_w.len() + gu_dm.len() + dn_w.len() + dn_dm.len()) * 4) as u64;
+    Ok(ExpertCharts {
+        gu_dpw: gu_cr.pack() as usize / 4,
+        dn_dpw: dn_cr.pack() as usize / 4,
+        gu_w,
+        gu_dm,
+        gu_cr,
+        gu_sb,
+        gu_tl,
+        dn_w,
+        dn_dm,
+        dn_cr,
+        dn_sb,
+        dn_tl,
+        bytes,
+    })
+}
+
+/// The split-K scratch one pair of expert shapes needs: stage-1 partials for the widest
+/// projection and the all-ones reduce operand for the widest segment count. The cooperative
+/// mapping (`DEC_COOP`) produces no stage-1 at all; sizing for the split-K shape is generous
+/// there, never short.
+fn reduce_scratch_for(gu: &Proj, dn: &Proj) -> (u64, usize) {
+    let span = |p: &Proj, cr: Option<Carrier>| match cr {
+        Some(c) if c.is_chart() => p.k / 32,
+        _ => p.k,
+    };
+    let s_gu = segs(gu.m as u32, span(gu, carrier_of(gu))) as u64;
+    let s_dn = segs(dn.m as u32, span(dn, carrier_of(dn))) as u64;
+    (
+        s_gu.max(s_dn) * gu.m.max(dn.m) as u64 * 4,
+        s_gu.max(s_dn) as usize,
+    )
+}
+
+impl PoolGpu {
+    /// Builds the device half for `cfg`'s shapes. `Err` names what the device refused; the
+    /// gate then stays closed and prints once.
+    fn open(cfg: &Config) -> Result<PoolGpu, String> {
+        PoolGpu::open_shaped(cfg.hidden, cfg.moe_dff, cfg.layers, cfg.n_experts)
+    }
+
+    /// The shape-only constructor — the tests build a pool for synthetic shapes without a
+    /// `Config`. The DP4A chart kernel requires k % 32 == 0 on BOTH projections (gateup folds
+    /// the hidden, down folds the moe_dff), asserted here rather than assumed.
+    fn open_shaped(
+        hidden: usize,
+        mdff: usize,
+        n_layers: usize,
+        n_experts: usize,
+    ) -> Result<PoolGpu, String> {
+        assert!(
+            hidden % 32 == 0 && mdff % 32 == 0,
+            "vram-pool: expert shapes need hidden % 32 == 0 and moe_dff % 32 == 0, got \
+             {hidden}/{mdff}"
+        );
+        let vk = unsafe { Vk::load() }.map_err(|e| format!("Vulkan: {e}"))?;
+        let (stage_buf, stage_mem) = unsafe {
+            vk.buffer(
+                STAGE_CAP as u64,
+                BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }
+        .ok_or("stage buffer alloc refused")?;
+        let stage_ptr = unsafe { vk.map(stage_mem) }.cast::<u8>();
+        let cb = unsafe { vk.reusable_command_buffer() };
+        let xs_words = unsafe { mapped_coherent(&vk, hidden) }?;
+        let xs_sum = unsafe { mapped_coherent(&vk, hidden / 8) }?;
+        let xs_scale = unsafe { mapped_coherent(&vk, hidden / 8) }?;
+        let slot_words = unsafe { mapped_coherent(&vk, mdff) }?;
+        let slot_sx = unsafe { mapped_coherent(&vk, mdff / 8) }?;
+        let slot_xs = unsafe { mapped_coherent(&vk, mdff / 8) }?;
+        Ok(PoolGpu {
+            vk,
+            stage_buf,
+            stage_ptr,
+            cb,
+            pool: None,
+            bufs: HashMap::new(),
+            free: Vec::new(),
+            xs_words,
+            xs_sum,
+            xs_scale,
+            slot_words,
+            slot_sx,
+            slot_xs,
+            partials: Handle::default(),
+            ones: Handle::default(),
+            ones_len: 0,
+            partials_bytes: 0,
+            hidden,
+            mdff,
+            n_layers,
+            n_experts,
+            last_report: 0,
+        })
+    }
+
+    /// A build-time [`GpuCtx`] view over this pool's context — the uploads and pipeline
+    /// creations take one; the per-layer chain records with the `Vk` directly.
+    fn ctx(&self) -> GpuCtx<'_> {
+        GpuCtx {
+            vk: &self.vk,
+            stage_buf: self.stage_buf,
+            stage_ptr: self.stage_ptr,
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        }
+    }
+
+    /// The packed `(layer, expert)` the buffer map and the policy's keys agree on.
+    fn key_of(&self, layer: usize, expert: usize) -> u64 {
+        layer as u64 * self.n_experts as u64 + expert as u64
+    }
+
+    /// **The routed MoE through the pool.** Route every selection (the policy's use stream
+    /// sees exactly what the router picks), serve misses through today's CPU path and admit
+    /// them per policy, run the layer's hits as ONE recorded chain. Always `true` once the
+    /// pool exists — `out` is complete either way.
+    fn routed_ffn(
+        &mut self,
+        lw: &LayerW,
+        layer: usize,
+        sel: &[(usize, f64)],
+        h2: &[f64],
+        out: &mut [f64],
+    ) -> bool {
+        self.ensure_pool(lw, sel);
+        if self.pool.is_none() {
+            // no expert byte price visible yet: the reference loop runs instead (a one-call
+            // warmup; the next call builds the pool from the misses it just priced)
+            return false;
+        }
+        // ONE routed MoE call = one clock step; the pool's half-life is scaled by the layer
+        // count, so an idle expert still halves every 128 REAL tokens
+        if let Some(p) = self.pool.as_mut() {
+            p.advance_token();
+        }
+        let mut hits: Vec<(usize, f64, PoolHandle)> = Vec::with_capacity(sel.len());
+        let mut misses: Vec<(usize, f64)> = Vec::with_capacity(sel.len());
+        {
+            let pool = self.pool.as_ref().expect("ensured above");
+            for &(e, w) in sel {
+                match pool.route(layer, e) {
+                    Some(h) => hits.push((e, w, h)),
+                    None => misses.push((e, w)),
+                }
+            }
+        }
+        // THE MISSES: today's CPU path verbatim — resident slot or tier fetch — then the
+        // shift-following trickle: the policy samples a small share of misses to carry an
+        // upload (`SERVEFOLD_VRAM_POOL_UPLOAD_SHARE`), the rest stay CPU-only while their use
+        // still feeds the stream
+        for &(e, w) in &misses {
+            let ex = routed_expert_weights(lw, layer, e);
+            price_expert_for_pool(layer, e, &ex);
+            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
+            for (o, di) in out.iter_mut().zip(&d) {
+                *o += w * di;
+            }
+            if self
+                .pool
+                .as_mut()
+                .map(|p| p.miss_upload_sampled(layer, e))
+                .unwrap_or(false)
+            {
+                self.admit_expert(layer, e, &ex);
+            }
+        }
+        // THE HITS: one command buffer for the whole layer's pooled experts
+        if !hits.is_empty() {
+            let ok = self.run_hits(&hits, h2, out);
+            for ((e, w, _h), good) in hits.iter().zip(&ok) {
+                if !good {
+                    // a generation the buffer no longer carries: today's CPU path
+                    let ex = routed_expert_weights(lw, layer, *e);
+                    price_expert_for_pool(layer, *e, &ex);
+                    let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
+                    for (o, di) in out.iter_mut().zip(&d) {
+                        *o += w * di;
+                    }
+                }
+            }
+        }
+        self.maybe_report();
+        true
+    }
+
+    /// Builds the policy pool on the first routed call that can see an expert's byte price —
+    /// a resident slot's converted charts, or the tier plan's own price. Until then every use
+    /// misses and the reference loop runs.
+    fn ensure_pool(&mut self, lw: &LayerW, sel: &[(usize, f64)]) {
+        if self.pool.is_some() {
+            return;
+        }
+        let mut bytes = None;
+        for &(e, _) in sel {
+            if let Some(ex) = lw.experts[e].resident() {
+                if let Ok(c) = host_expert_charts(ex) {
+                    bytes = Some(c.bytes);
+                    break;
+                }
+            }
+        }
+        let bytes = bytes.or_else(|| {
+            lw.tiers
+                .as_ref()
+                .and_then(|t| sel.first().map(|&(e, _)| t.bytes[e]))
+        });
+        if let Some(bytes) = bytes {
+            self.pool = VramPool::from_env(self.n_layers, self.n_experts, bytes);
+        }
+    }
+
+    /// Admits one missed expert: convert its charts on the host (pricing the exact bytes),
+    /// let the policy admit (naming the evictions), release the evicted buffer sets, then
+    /// upload. An upload failure rolls the accounting back, so the policy and the device never
+    /// disagree about residency.
+    fn admit_expert(&mut self, layer: usize, e: usize, ex: &ExpertW) {
+        if self
+            .pool
+            .as_ref()
+            .is_none_or(|p| p.lookup(layer, e).is_some())
+        {
+            return; // not armed yet, or already resident
+        }
+        let conv = match host_expert_charts(ex) {
+            Ok(c) => c,
+            Err(m) => {
+                eprintln!("[vram-pool] layer {layer} expert {e}: {m} — stays CPU");
+                return;
+            }
+        };
+        let evicted = match self.pool.as_mut().map(|p| p.admit(layer, e, conv.bytes)) {
+            Some(AdmitOutcome::Admitted { evicted }) => evicted,
+            _ => return, // Resident or Refused: nothing to upload
+        };
+        for (vl, ve) in &evicted {
+            self.release_buf(*vl, *ve);
+        }
+        let Some(gen) = self
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(layer, e))
+            .map(|h| h.gen)
+        else {
+            return;
+        };
+        match self.upload_and_build(ex, &conv, gen) {
+            Ok(buf) => {
+                self.bufs.insert(self.key_of(layer, e), buf);
+            }
+            Err(m) => {
+                if let Some(p) = self.pool.as_mut() {
+                    p.release(layer, e);
+                }
+                eprintln!("[vram-pool] layer {layer} expert {e}: upload failed ({m}) — stays CPU");
+            }
+        }
+    }
+
+    /// Uploads one expert's converted charts and builds its three dispatches. The reduce
+    /// scratch is grown first (the gemvs bind it); a released buffer set of the same byte
+    /// shape donates its mapped readback row instead of a fresh allocation.
+    fn upload_and_build(
+        &mut self,
+        ex: &ExpertW,
+        conv: &ExpertCharts,
+        gen: u64,
+    ) -> Result<ExpertBuf, String> {
+        let (pneed, oneed) = reduce_scratch_for(&ex.gateup, &ex.down);
+        let mut scratch_new: Option<(Handle, Handle, usize, u64)> = None;
+        if self.partials_bytes < pneed || self.ones_len < oneed {
+            {
+                let ctx = self.ctx();
+                unsafe {
+                    let p = ctx.dev(pneed.max(4) as usize);
+                    let ones_v: Vec<f32> = vec![1.0; oneed.max(4)];
+                    let o = ctx.up_f32(&ones_v);
+                    scratch_new = Some((p, o, oneed, pneed));
+                }
+            }
+        }
+        let (partials, ones, ones_len, pb) = match scratch_new {
+            Some((p, o, l, c)) => (p, o, l, c),
+            None => (self.partials, self.ones, self.ones_len, self.partials_bytes),
+        };
+        let reused = self
+            .free
+            .iter()
+            .position(|f| f.bytes == conv.bytes)
+            .map(|at| self.free.remove(at));
+        let buf;
+        {
+            let ctx = self.ctx();
+            unsafe {
+                let gu_w = ctx.up_u32(&conv.gu_w);
+                let gu_dm = ctx.up_u32(&conv.gu_dm);
+                let dn_w = ctx.up_u32(&conv.dn_w);
+                let dn_dm = ctx.up_u32(&conv.dn_dm);
+                let (y_gu, y_dn, y_dn_ptr) = match reused {
+                    Some(f) => (f.y_gu, f.y_dn, f.y_dn_ptr),
+                    None => {
+                        let y_gu = ctx.dev((ex.gateup.m * 4).max(4));
+                        let (y_dn, y_dn_ptr) = mapped_readback(&self.vk, ex.down.m * 4)?;
+                        (y_gu, y_dn, y_dn_ptr)
+                    }
+                };
+                let gu = make_gemv(
+                    &ctx,
+                    conv.gu_cr,
+                    gu_w,
+                    gu_dm,
+                    self.xs_words.0,
+                    (self.xs_sum.0, self.xs_scale.0),
+                    y_gu,
+                    partials,
+                    ones,
+                    ex.gateup.m as u32,
+                    ex.gateup.k as u32,
+                    false,
+                    conv.gu_sb,
+                    conv.gu_tl,
+                );
+                let silu = make_step_named(
+                    &ctx,
+                    &silu_mul_q_slot_bytes(self.mdff as u32, conv.dn_dpw as u32),
+                    &[
+                        y_gu,
+                        y_gu,
+                        self.slot_words.0,
+                        self.slot_sx.0,
+                        self.slot_xs.0,
+                    ],
+                    1,
+                    1,
+                    "vram_silu_q_slot",
+                );
+                let dn = make_gemv(
+                    &ctx,
+                    conv.dn_cr,
+                    dn_w,
+                    dn_dm,
+                    self.slot_words.0,
+                    (self.slot_xs.0, self.slot_sx.0),
+                    y_dn,
+                    partials,
+                    ones,
+                    ex.down.m as u32,
+                    ex.down.k as u32,
+                    false,
+                    conv.dn_sb,
+                    conv.dn_tl,
+                );
+                buf = ExpertBuf {
+                    gen,
+                    gu,
+                    silu,
+                    dn,
+                    y_gu,
+                    y_dn,
+                    y_dn_ptr,
+                    bytes: conv.bytes,
+                    gu_dpw: conv.gu_dpw,
+                };
+            }
+        }
+        if let Some((p, o, l, c)) = scratch_new {
+            self.partials = p;
+            self.ones = o;
+            self.ones_len = l;
+            self.partials_bytes = pb;
+        }
+        Ok(buf)
+    }
+
+    /// Releases one expert's buffer set to the free list (the policy side already dropped the
+    /// residency; this drops the device half).
+    fn release_buf(&mut self, layer: usize, e: usize) {
+        let key = self.key_of(layer, e);
+        if let Some(buf) = self.bufs.remove(&key) {
+            self.free.push(FreeBuf {
+                bytes: buf.bytes,
+                y_gu: buf.y_gu,
+                y_dn: buf.y_dn,
+                y_dn_ptr: buf.y_dn_ptr,
+            });
+        }
+    }
+
+    /// **The layer's pooled hits, in one recorded chain.** Validates every handle against the
+    /// live buffers first (a same-token admission may have evicted a hit — its generation no
+    /// longer matches, and that expert degrades to the CPU path), quantises `h2` once, then
+    /// per expert: gateup gemv, slot-0 silu quantise, weighted-read down gemv. One submit,
+    /// one drain, then the mapped rows fold into the f64 accumulator. Returns per-hit success;
+    /// `false` entries were NOT accumulated.
+    fn run_hits(
+        &mut self,
+        hits: &[(usize, f64, PoolHandle)],
+        h2: &[f64],
+        out: &mut [f64],
+    ) -> Vec<bool> {
+        let mut ok = vec![false; hits.len()];
+        let mut valid: Vec<usize> = Vec::new();
+        let mut dpw = 0usize;
+        for (i, (_e, _w, h)) in hits.iter().enumerate() {
+            if let Some(buf) = self.bufs.get(&self.key_of(h.layer, h.expert)) {
+                if buf.gen == h.gen {
+                    valid.push(i);
+                    if dpw == 0 {
+                        dpw = buf.gu_dpw;
+                    }
+                }
+            }
+        }
+        if valid.is_empty() {
+            return ok;
+        }
+        self.quantize_h2(h2, dpw);
+        {
+            let ctx = self.ctx();
+            // SAFETY: every buffer below was allocated by this pool and its descriptors were
+            // bound at admission; the command buffer is reset, recorded, ended and drained
+            // synchronously, so the mapped readback rows are complete when they are read.
+            unsafe {
+                self.vk.reset_cb(self.cb);
+                self.vk.begin(self.cb);
+                for &i in &valid {
+                    let (_e, _w, h) = &hits[i];
+                    let buf = self
+                        .bufs
+                        .get(&self.key_of(h.layer, h.expert))
+                        .expect("validated above");
+                    rec_gemv(&self.vk, self.cb, &buf.gu);
+                    rec_step(&self.vk, self.cb, &buf.silu);
+                    rec_gemv(&self.vk, self.cb, &buf.dn);
+                }
+                check((self.vk.end_cb)(self.cb), "vkEndCommandBuffer");
+                self.vk.submit_wait(self.cb);
+                for &i in &valid {
+                    let (_e, w, h) = &hits[i];
+                    let buf = self
+                        .bufs
+                        .get(&self.key_of(h.layer, h.expert))
+                        .expect("validated above");
+                    // the down gemv wrote exactly `ex.down.m` f32 rows — the hidden width
+                    let row = std::slice::from_raw_parts(buf.y_dn_ptr.cast::<f32>(), self.hidden);
+                    for (o, &v) in out.iter_mut().zip(row) {
+                        *o += w * v as f64;
+                    }
+                    ok[i] = true;
+                }
+            }
+        }
+        ok
+    }
+
+    /// Host quantisation of the one activation every gateup slot folds — the convention
+    /// `GpuPrefill::matmat` established, term for term: per-32-block absmax/127 (scale 1.0 on
+    /// an all-zero block), round-half-away int8, the `dpw`-deinterleaved word order the DP4A
+    /// kernel reads, one true-f32 `Σx` stream and one scale stream per block.
+    fn quantize_h2(&self, h2: &[f64], dpw: usize) {
+        let hidden = self.hidden;
+        assert!(
+            h2.len() == hidden,
+            "vram-pool: h2 width {} != hidden {hidden}",
+            h2.len()
+        );
+        let blocks = hidden / 32;
+        let mut q8 = vec![0i8; hidden];
+        let words = self.xs_words.1.cast::<u32>();
+        let sums = self.xs_sum.1.cast::<f32>();
+        let scales = self.xs_scale.1.cast::<f32>();
+        // SAFETY: each mapped window was sized for exactly this many elements (hidden/4
+        // words, hidden/32 f32 per stream), and the writes below stay in those bounds by
+        // construction; the device reads them only after the submit that follows.
+        unsafe {
+            for bl in 0..blocks {
+                let seg = &h2[bl * 32..bl * 32 + 32];
+                let mx = seg.iter().fold(0f64, |a, &v| a.max(v.abs()));
+                let s = if mx > 0.0 { mx as f32 / 127.0 } else { 1.0 };
+                *sums.add(bl) = seg.iter().sum::<f64>() as f32;
+                *scales.add(bl) = s;
+                for (q, &v) in q8[bl * 32..bl * 32 + 32].iter_mut().zip(seg) {
+                    *q = ((v as f32) / s).round() as i8;
+                }
+            }
+            for c in 0..hidden / 4 {
+                let (cc, ll) = (c / dpw, c % dpw);
+                let base0 = cc * 4 * dpw;
+                let mut word = 0u32;
+                for j in 0..4 {
+                    word |= ((q8[base0 + ll + j * dpw] as u8) as u32) << (j * 8);
+                }
+                *words.add(c) = word;
+            }
+        }
+    }
+
+    /// The `SERVEFOLD_VRAM_POOL_REPORT=<steps>` line: running totals every N routed
+    /// layer-calls (default 256 — about five decode tokens on a 48-MoE-layer stack; `0`
+    /// silences). The measurement quotes these.
+    fn maybe_report(&mut self) {
+        let (tok, t, rate, resident, entries, budget) = {
+            let Some(pool) = self.pool.as_ref() else {
+                return;
+            };
+            (
+                pool.token(),
+                pool.totals(),
+                pool.hit_rate(),
+                pool.resident_bytes(),
+                pool.resident_entries(),
+                pool.budget(),
+            )
+        };
+        if tok == 0 || tok == self.last_report {
+            return;
+        }
+        let every = report_interval();
+        if every == 0 || tok % every != 0 {
+            return;
+        }
+        self.last_report = tok;
+        eprintln!(
+            "[vram-pool] step {tok}: {} hits / {} misses ({:.1}% hit) · {} evictions · {} B \
+             uploaded · resident {} B in {} experts (budget {} B)",
+            t.hits,
+            t.misses,
+            100.0 * rate,
+            t.evictions,
+            t.bytes_uploaded,
+            resident,
+            entries,
+            budget
+        );
+    }
+}
+
+/// The report cadence: `SERVEFOLD_VRAM_POOL_REPORT=<layer-calls>`, default 256, `0` silences.
+fn report_interval() -> u64 {
+    static N: std::sync::LazyLock<u64> =
+        std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_VRAM_POOL_REPORT") {
+            Err(_) => 256,
+            Ok(v) if v.trim().is_empty() => 256,
+            Ok(v) => v
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("SERVEFOLD_VRAM_POOL_REPORT={v}: not a step count")),
+        });
+    *N
+}
+
+#[cfg(test)]
+mod gpu_pool_tests {
+    use super::*;
+    use crate::serve::model::{pack_proj_f32, VramPool as Pool};
+
+    /// xorshift64 — no `rand` dependency for a fixture.
+    struct Xs(u64);
+
+    impl Xs {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn f32(&mut self) -> f32 {
+            ((self.next() >> 40) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0
+        }
+    }
+
+    /// The CPU `swiglu` the chain is graded against, computed from the RAW f32 weights the
+    /// charts were packed from — row-major `[row, k]`, gate rows first, up rows after.
+    fn ref_swiglu(
+        gate: &[f32],
+        up: &[f32],
+        down: &[f32],
+        h2: &[f64],
+        dff: usize,
+        hidden: usize,
+    ) -> Vec<f64> {
+        let mut a = vec![0f64; dff];
+        for i in 0..dff {
+            let g: f64 = (0..hidden)
+                .map(|j| gate[i * hidden + j] as f64 * h2[j])
+                .sum();
+            let u: f64 = (0..hidden).map(|j| up[i * hidden + j] as f64 * h2[j]).sum();
+            a[i] = g / (1.0 + (-g).exp()) * u;
+        }
+        let mut out = vec![0f64; hidden];
+        for (oi, o) in out.iter_mut().enumerate() {
+            *o = (0..dff).map(|i| down[oi * dff + i] as f64 * a[i]).sum();
+        }
+        out
+    }
+
+    fn max_rel_dev(a: &[f64], b: &[f64]) -> f64 {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs() / (y.abs() + 1e-9))
+            .fold(0f64, f64::max)
+    }
+
+    fn expert(seed: u64, hidden: usize, dff: usize) -> (ExpertW, Vec<f32>, Vec<f32>, Vec<f32>) {
+        let mut rng = Xs(seed);
+        let gate: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
+        let up: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
+        let dn: Vec<f32> = (0..hidden * dff).map(|_| rng.f32()).collect();
+        let gateup = pack_proj_f32(Carrier::Q8, &[&gate, &up], hidden, false);
+        let down = pack_proj_f32(Carrier::Q8, &[&dn], dff, false);
+        (ExpertW { gateup, down }, gate, up, dn)
+    }
+
+    /// **THE GPU PATH EQUALS THE CPU SWIGLU PATH** — one expert admitted into the pool, its
+    /// chain run, the down output graded against the raw-weight reference within the
+    /// deviation the int8-per-32 activation quantisation costs (the same scale the decode
+    /// chain's own device-vs-host gates grade at, an order under the 1.3e-1 a full uniform-Q2
+    /// model shows).
+    #[test]
+    fn vram_pool_gpu_expert_matches_the_cpu_swiglu() {
+        let (hidden, dff) = (64usize, 32usize);
+        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 1).ok() else {
+            eprintln!("vram-pool test: no Vulkan device — skipping");
+            return;
+        };
+        let (ex, gate, up, dn) = expert(0x5EED_0001, hidden, dff);
+        let bytes = host_expert_charts(&ex).expect("charts convert").bytes;
+        let h2: Vec<f64> = {
+            let mut rng = Xs(0xABCD_0002);
+            (0..hidden).map(|_| rng.f32() as f64).collect()
+        };
+        let want = ref_swiglu(&gate, &up, &dn, &h2, dff, hidden);
+
+        pg.pool = Some(Pool::new(
+            1,
+            1,
+            bytes,
+            VramPoolOpts {
+                budget: 1 << 30,
+                floor_slots: 0,
+                upload_share: 1.0,
+            },
+        ));
+        pg.admit_expert(0, 0, &ex);
+        let h = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 0))
+            .expect("admitted");
+        let mut out = vec![0f64; hidden];
+        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        assert!(ok[0], "the chain did not run");
+        let dev = max_rel_dev(&out, &want);
+        eprintln!("[vram-pool] test: single expert max rel dev {dev:.3e}");
+        assert!(
+            dev < 0.1,
+            "GPU expert path diverges from the CPU swiglu: max rel dev {dev:.3e}"
+        );
+    }
+
+    /// **THE WEIGHTED SUM OVER SLOTS IS THE REFERENCE SUM** — two pooled experts, mixture
+    /// weights 0.3/0.7, one chain: the shared slot scratch is strictly ordered (each expert's
+    /// silu writes it after its gateup, before its down), so the sum is each expert's own
+    /// contribution, weighted, not slot 0 twice.
+    #[test]
+    fn vram_pool_gpu_chain_sums_weighted_slots() {
+        let (hidden, dff) = (64usize, 32usize);
+        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 2).ok() else {
+            eprintln!("vram-pool test: no Vulkan device — skipping");
+            return;
+        };
+        let (ex0, g0, u0, d0) = expert(0x1111_0003, hidden, dff);
+        let (ex1, g1, u1, d1) = expert(0x2222_0004, hidden, dff);
+        let bytes = host_expert_charts(&ex0).expect("charts").bytes;
+        let h2: Vec<f64> = {
+            let mut rng = Xs(0x3333_0005);
+            (0..hidden).map(|_| rng.f32() as f64).collect()
+        };
+        let w0 = ref_swiglu(&g0, &u0, &d0, &h2, dff, hidden);
+        let w1 = ref_swiglu(&g1, &u1, &d1, &h2, dff, hidden);
+        let want: Vec<f64> = w0.iter().zip(&w1).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
+
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            bytes,
+            VramPoolOpts {
+                budget: 1 << 30,
+                floor_slots: 0,
+                upload_share: 1.0,
+            },
+        ));
+        pg.admit_expert(0, 0, &ex0);
+        pg.admit_expert(0, 1, &ex1);
+        let h0 = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 0))
+            .expect("e0 resident");
+        let h1 = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 1))
+            .expect("e1 resident");
+        let mut out = vec![0f64; hidden];
+        let ok = pg.run_hits(&[(0, 0.3, h0), (1, 0.7, h1)], &h2, &mut out);
+        assert!(ok[0] && ok[1], "the chain did not run for both slots");
+        let dev = max_rel_dev(&out, &want);
+        eprintln!("[vram-pool] test: two-slot weighted chain max rel dev {dev:.3e}");
+        assert!(dev < 0.1, "weighted chain diverges: max rel dev {dev:.3e}");
+    }
+
+    /// **EVICTION RELEASES, RE-ADMISSION REUSES** — a one-slot budget: the second admission
+    /// evicts the first (whose buffer set moves to the free list), and the first expert's
+    /// re-admission donates that set back instead of allocating a new one. The stale handle
+    /// from before the eviction is dead: the buffer it named now carries the other expert's
+    /// generation.
+    #[test]
+    fn vram_pool_eviction_releases_and_reuses_buffers() {
+        let (hidden, dff) = (64usize, 32usize);
+        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 2).ok() else {
+            eprintln!("vram-pool test: no Vulkan device — skipping");
+            return;
+        };
+        let (ex0, _, _, _) = expert(0x4444_0006, hidden, dff);
+        let (ex1, _, _, _) = expert(0x5555_0007, hidden, dff);
+        let bytes = host_expert_charts(&ex0).expect("charts").bytes;
+        let h2: Vec<f64> = {
+            let mut rng = Xs(0x6666_0008);
+            (0..hidden).map(|_| rng.f32() as f64).collect()
+        };
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            bytes,
+            VramPoolOpts {
+                budget: bytes,
+                floor_slots: 0,
+                upload_share: 1.0,
+            },
+        ));
+        pg.admit_expert(0, 0, &ex0);
+        let stale = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 0))
+            .expect("e0 resident");
+        assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
+        assert!(pg.free.is_empty());
+        // the second admission evicts the first and takes its free-listed set on re-admission
+        pg.admit_expert(0, 1, &ex1);
+        assert!(pg.bufs.contains_key(&pg.key_of(0, 1)));
+        assert!(!pg.bufs.contains_key(&pg.key_of(0, 0)), "e0 still buffered");
+        assert_eq!(pg.free.len(), 1, "e0's set did not reach the free list");
+        // the STALE handle answers nothing on the device: the chain must skip it
+        let ok = pg.run_hits(&[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden]);
+        assert!(!ok[0], "a stale handle ran a chain");
+        // re-admission of e0 evicts e1 and reuses e1's freed set
+        pg.pool.as_mut().unwrap().route(0, 0);
+        pg.admit_expert(0, 0, &ex0);
+        assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
+        assert_eq!(
+            pg.free.len(),
+            1,
+            "re-admission allocated instead of reusing"
+        );
+        let h = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 0))
+            .expect("e0 re-admitted");
+        let mut out = vec![0f64; hidden];
+        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        assert!(ok[0], "the re-admitted expert's chain did not run");
+    }
+}
