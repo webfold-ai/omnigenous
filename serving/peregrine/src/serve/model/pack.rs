@@ -298,7 +298,7 @@ pub fn pack_proj_f32(carrier: Carrier, rows: &[&[f32]], k: usize, mirror: bool) 
 /// against the exact `(d, lo)`, so re-deriving the pair rounds each scale to 8 bits after the fact
 /// and biases every weight by up to ~1/510. That is exactly the cost `q2_chart` already documents
 /// and measures at +0.27 %, and it is cheaper than a second copy of the quantiser.
-fn fold_scales_two_level(p: &mut Proj) {
+pub(crate) fn fold_scales_two_level(p: &mut Proj) {
     if p.dfr.is_empty() || !p.qsub.is_empty() || p.m == 0 {
         return;
     }
