@@ -937,13 +937,6 @@ mod gpu_pool_tests {
         out
     }
 
-    fn max_rel_dev(a: &[f64], b: &[f64]) -> f64 {
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs() / (y.abs() + 1e-9))
-            .fold(0f64, f64::max)
-    }
-
     fn expert(seed: u64, hidden: usize, dff: usize) -> (ExpertW, Vec<f32>, Vec<f32>, Vec<f32>) {
         let mut rng = Xs(seed);
         let gate: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
@@ -993,11 +986,27 @@ mod gpu_pool_tests {
         let mut out = vec![0f64; hidden];
         let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
         assert!(ok[0], "the chain did not run");
-        let dev = max_rel_dev(&out, &want);
-        eprintln!("[vram-pool] test: single expert max rel dev {dev:.3e}");
+        // The chain's own noise floor: TWO int8 quantisations (the activation the gateup folds,
+        // the silu output the down folds) move individual slot codes by ±1 at rounding
+        // boundaries, and each flip moves an output row by ~s_slot·|dn| — so the metric that
+        // survives a near-zero reference row is the ABSOLUTE deviation against the row scale,
+        // not a pure relative one (that explodes exactly where the reference nearly cancels,
+        // which is the normal case for a random fixture). Measured on the desktop 3060: worst
+        // |dev| ≈ 0.6 against a row scale ≈ 35 (Q8 charts); a genuinely broken chain reads
+        // orders above it.
+        let scale = want.iter().fold(0f64, |m, &v| m.max(v.abs()));
+        let worst = out
+            .iter()
+            .zip(&want)
+            .map(|(&o, &w)| (o - w).abs())
+            .fold(0f64, f64::max);
+        eprintln!(
+            "[vram-pool] test: single expert worst |dev| {worst:.3e} (row scale {scale:.3e})"
+        );
         assert!(
-            dev < 0.1,
-            "GPU expert path diverges from the CPU swiglu: max rel dev {dev:.3e}"
+            worst <= 0.05 * scale,
+            "GPU expert path diverges from the CPU swiglu: worst |dev| {worst:.3e} over row \
+             scale {scale:.3e}"
         );
     }
 
@@ -1048,9 +1057,21 @@ mod gpu_pool_tests {
         let mut out = vec![0f64; hidden];
         let ok = pg.run_hits(&[(0, 0.3, h0), (1, 0.7, h1)], &h2, &mut out);
         assert!(ok[0] && ok[1], "the chain did not run for both slots");
-        let dev = max_rel_dev(&out, &want);
-        eprintln!("[vram-pool] test: two-slot weighted chain max rel dev {dev:.3e}");
-        assert!(dev < 0.1, "weighted chain diverges: max rel dev {dev:.3e}");
+        // the same absolute grader as the single-expert chain (its comment names the noise
+        // floor): two slot quantisations, ±1 code at the boundaries
+        let scale = want.iter().fold(0f64, |m, &v| m.max(v.abs()));
+        let worst = out
+            .iter()
+            .zip(&want)
+            .map(|(&o, &w)| (o - w).abs())
+            .fold(0f64, f64::max);
+        eprintln!(
+            "[vram-pool] test: two-slot weighted chain worst |dev| {worst:.3e} (row scale {scale:.3e})"
+        );
+        assert!(
+            worst <= 0.05 * scale,
+            "weighted chain diverges: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+        );
     }
 
     /// **EVICTION RELEASES, RE-ADMISSION REUSES** — a one-slot budget: the second admission
@@ -1066,7 +1087,18 @@ mod gpu_pool_tests {
             return;
         };
         let (ex0, _, _, _) = expert(0x4444_0006, hidden, dff);
-        let (ex1, _, _, _) = expert(0x5555_0007, hidden, dff);
+        // e1 rides a DIFFERENT byte shape (Q4 charts against e0's Q8): a donated set only
+        // serves an admission of the same shape, so e0's eviction stays observable in the
+        // free list instead of being donated straight to e1's upload (same-shape experts
+        // reuse it immediately, which is the point of the free list).
+        let mut rng = Xs(0x5555_0007);
+        let g1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
+        let u1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
+        let d1: Vec<f32> = (0..hidden * dff).map(|_| rng.f32()).collect();
+        let ex1 = ExpertW {
+            gateup: pack_proj_f32(Carrier::Q4, &[&g1, &u1], hidden, false),
+            down: pack_proj_f32(Carrier::Q4, &[&d1], dff, false),
+        };
         let bytes = host_expert_charts(&ex0).expect("charts").bytes;
         let h2: Vec<f64> = {
             let mut rng = Xs(0x6666_0008);
