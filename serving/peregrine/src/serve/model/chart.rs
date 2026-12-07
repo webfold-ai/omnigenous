@@ -51,7 +51,7 @@ pub fn expand_chart_to_cpu(p: &mut Proj) {
 pub fn chart_get_row(p: &Proj, row: usize) -> Vec<f64> {
     let pack = 8usize;
     let width = 4u32;
-    let blocks = p.k / 32;
+    let _blocks = p.k / 32;
     let get_q = |kk: usize| -> u32 {
         let widx = (kk / pack) * p.m + row;
         (p.words[widx] >> ((kk % pack) as u32 * width)) & 0xf

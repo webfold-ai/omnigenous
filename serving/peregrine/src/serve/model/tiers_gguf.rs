@@ -95,19 +95,21 @@ impl GgufTierSource {
     /// that owns the tensor, then [`dequant_raw`]. Whole-block checks mirror `dequant_range`'s —
     /// a slab that would split a block is a caller bug, refused here.
     pub fn slab(&mut self, name: &str, elem_off: u64, n_elem: u64) -> Vec<f32> {
+        let (ggml_type, raw) = self.slab_raw(name, elem_off, n_elem);
+        dequant_raw(name, ggml_type, &raw, n_elem as usize)
+            .unwrap_or_else(|e| panic!("tiers-gguf: {name}: {e}"))
+    }
+
+    /// [`slab`](Self::slab) WITHOUT the dequant: the raw storage bytes of one expert slab plus
+    /// its ggml type, for the fetcher that serves the file's own precision (the Q4_K
+    /// passthrough chart). Same whole-block checks, same kept-open handles.
+    pub(crate) fn slab_raw(&mut self, name: &str, elem_off: u64, n_elem: u64) -> (u32, Vec<u8>) {
         let (path, at, ggml_type, n_elem_max, qk, bb) = {
             let r = self
                 .recs
                 .get(name)
                 .unwrap_or_else(|| panic!("tiers-gguf: no fetch record for {name}"));
-            (
-                r.path.clone(),
-                r.at,
-                r.ggml_type,
-                r.n_elem,
-                r.qk,
-                r.bb,
-            )
+            (r.path.clone(), r.at, r.ggml_type, r.n_elem, r.qk, r.bb)
         };
         assert!(
             elem_off.is_multiple_of(qk) && n_elem.is_multiple_of(qk),
@@ -124,7 +126,6 @@ impl GgufTierSource {
         self.file(&path)
             .read_exact_at(&mut raw, at)
             .unwrap_or_else(|e| panic!("tiers-gguf: read {name} at {at}: {e}"));
-        dequant_raw(name, ggml_type, &raw, n_elem as usize)
-            .unwrap_or_else(|e| panic!("tiers-gguf: {name}: {e}"))
+        (ggml_type, raw)
     }
 }

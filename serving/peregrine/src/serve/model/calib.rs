@@ -142,10 +142,7 @@ fn accum_gram(g: &mut [f64], x: &[f64], n: usize) {
         shift += 1;
     }
     let f = 1.0 / (1u64 << shift) as f64;
-    let xq: Vec<i64> = x
-        .iter()
-        .map(|v| (v * f * ONE).round() as i64)
-        .collect();
+    let xq: Vec<i64> = x.iter().map(|v| (v * f * ONE).round() as i64).collect();
     if let Ok(gram) = apeiron::learn::solve::syrk::wsyrk(&xq, None, 1, n) {
         let back = 1.0 / (f * f);
         for (gi, gq) in g.iter_mut().zip(&gram) {

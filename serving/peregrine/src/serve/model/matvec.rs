@@ -366,6 +366,10 @@ fn cpu_matmat_q2sb_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32], force_porta
 /// factored out so [`cpu_matmat_f32`] has one fallback instead of an inline copy per carrier. The
 /// sequential matvec's portable route and the rows-subset route run this same walk, so the tests
 /// can pin each route against it directly.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the kernel's arguments ARE the row's streams (chart, activation quantization, activation scales, block sums, extent); a struct would put a constructor on every call site in the dispatch"
+)]
 pub(crate) fn row_dot_portable(
     w: &Proj,
     r: usize,

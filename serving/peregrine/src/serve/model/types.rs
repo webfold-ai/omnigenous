@@ -530,7 +530,13 @@ pub struct PleTable {
 }
 
 impl PleTable {
-    pub fn open(path: &str, at: u64, ggml_type: u32, dim: usize, rows: usize) -> std::io::Result<PleTable> {
+    pub fn open(
+        path: &str,
+        at: u64,
+        ggml_type: u32,
+        dim: usize,
+        rows: usize,
+    ) -> std::io::Result<PleTable> {
         Ok(PleTable {
             path: path.to_string(),
             at,
@@ -544,7 +550,7 @@ impl PleTable {
     /// Bytes of one row's storage, or `None` for a type this gather cannot stream.
     fn row_bytes(&self) -> Option<usize> {
         let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type)?;
-        (self.dim % qk == 0).then(|| self.dim / qk * bb)
+        (self.dim.is_multiple_of(qk)).then(|| self.dim / qk * bb)
     }
 
     /// Gather `ids` rows into `out` (row-major, `ids.len() × dim` f32), reading one row at a time
@@ -558,13 +564,16 @@ impl PleTable {
         let mut f = self.file.lock().unwrap();
         let mut raw = vec![0u8; rb];
         let mut i = 0usize;
-        for (r, &id) in ids.iter().enumerate() {
-            assert!(id < self.rows, "ple row {id} past the table's {} rows", self.rows);
+        for &id in ids.iter() {
+            assert!(
+                id < self.rows,
+                "ple row {id} past the table's {} rows",
+                self.rows
+            );
             f.seek(std::io::SeekFrom::Start(self.at + id as u64 * rb as u64))
                 .map_err(|e| e.to_string())?;
             f.read_exact(&mut raw).map_err(|e| e.to_string())?;
-            let row =
-                crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
+            let row = crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
             out[i..i + self.dim].copy_from_slice(&row);
             i += self.dim;
         }
@@ -593,7 +602,7 @@ impl RawRows {
         assert!(id < self.rows, "raw row {id} past {} rows", self.rows);
         let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type).expect("raw row type");
         assert!(
-            self.dim % qk == 0,
+            self.dim.is_multiple_of(qk),
             "raw row width {} is not whole {qk}-blocks — a gather would split a block",
             self.dim
         );

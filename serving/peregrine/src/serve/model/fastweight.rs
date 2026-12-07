@@ -115,7 +115,7 @@ pub fn cpu_step_fw_glm(m: &Model, st: &mut FwMlaState, pos: usize, tok: usize) -
         // Read attention from the fast weight: absorb Q through kvb into latent space
         let mut att = vec![0f64; nh * v_head];
         let kvb_k = kv_lora;
-        let scale = 1.0 / (qk_head as f64).sqrt();
+        let _scale = 1.0 / (qk_head as f64).sqrt();
         for hh in 0..nh {
             let q_start = hh * qk_head;
             let q_nope = &q_all[q_start..q_start + qk_nope];

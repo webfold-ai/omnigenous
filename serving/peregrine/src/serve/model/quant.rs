@@ -1182,7 +1182,7 @@ pub fn q4k_passthrough(
     n_elem: u64,
     k: usize,
 ) -> Result<Proj, String> {
-    use crate::serve::gguf::{q4k_scale_min, read_at};
+    use crate::serve::gguf::read_at;
     const QK: u64 = 256;
     const BB: u64 = 144;
     let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
@@ -1201,6 +1201,22 @@ pub fn q4k_passthrough(
     let gg = g.owner(name).unwrap_or(g);
     let at = gg.data0 + t.offset + elem_off / QK * BB;
     let raw = read_at(&gg.path, at, n_elem / QK * BB)?;
+    q4k_passthrough_raw(name, &raw, n_elem, k)
+}
+
+/// [`q4k_passthrough`]'s conversion as a pure function of the RAW Q4_K bytes — the same row
+/// chart (`rowq` + `dfr`/`lofr`, `m = n_elem / k` rows), callable without a [`Gguf`] in hand:
+/// the tier fetch preads its slabs through [`crate::serve::model::tiers_gguf::GgufTierSource`]
+/// and serves a fetched expert at the file's own precision exactly like the resident load.
+pub(crate) fn q4k_passthrough_raw(
+    _name: &str,
+    raw: &[u8],
+    n_elem: u64,
+    k: usize,
+) -> Result<Proj, String> {
+    use crate::serve::gguf::q4k_scale_min;
+    const QK: u64 = 256;
+    const BB: u64 = 144;
     let m = (n_elem / k as u64) as usize;
     let sb_per_row = k / 256;
     let blocks = k / 32;

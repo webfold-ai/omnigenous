@@ -241,7 +241,7 @@ pub(crate) fn row_chart_of(
         return (vec![], vec![], vec![]);
     }
     assert!(
-        words.len() == m * k / 8 && k % 32 == 0,
+        words.len() == m * k / 8 && k.is_multiple_of(32),
         "Q4 chart is {} words, expected m·k/8 = {} (k={k})",
         words.len(),
         m * k / 8
@@ -469,7 +469,7 @@ pub fn first_nonfinite(p: &Proj, carrier: Carrier) -> Option<(&'static str, usiz
 /// output to zip and the mirror carriers are references, not the 27 B serving path.
 pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
     use rayon::prelude::*;
-    assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
+    assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
     let blocks = k / 32;
     let levels = Carrier::Q4.qmask() as f32;
 
@@ -824,7 +824,7 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
     if carrier == Carrier::Q4 && !mirror && !gpu_face_wanted() && !fat_load() {
         return q4_row_chart_direct(src, m, k);
     }
-    assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
+    assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
     let pack = carrier.pack() as usize;
     let width = (32 / pack) as u32;
     let levels = carrier.qmask() as f32;

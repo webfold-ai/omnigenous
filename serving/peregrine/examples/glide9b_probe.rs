@@ -30,9 +30,10 @@ fn rss_mb() -> u64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let path = args.first().cloned().unwrap_or_else(|| {
-        panic!("usage: glide9b_probe <model.gguf> [f16|q8|q4|q2]")
-    });
+    let path = args
+        .first()
+        .cloned()
+        .unwrap_or_else(|| panic!("usage: glide9b_probe <model.gguf> [f16|q8|q4|q2]"));
     let prec = match args.get(1).map(|s| s.as_str()) {
         Some("f16") => Precision::F16,
         Some("q8") => Precision::Q8,
@@ -50,7 +51,11 @@ fn main() {
 
     let tok = peregrine_ng::serve::gguf::tokenizer_for(&path);
     let ids = tok.encode("which banking intent is: my card was swallowed by the ATM");
-    println!("tokenizer: {} tokens for a 10-word request; first ids {:?}", ids.len(), &ids[..ids.len().min(8)]);
+    println!(
+        "tokenizer: {} tokens for a 10-word request; first ids {:?}",
+        ids.len(),
+        &ids[..ids.len().min(8)]
+    );
 
     // 2. Does it score text like a model? Prose should be cheaper than the same words shuffled.
     let prose = "i lost my card and need a replacement sent to my home address";
@@ -68,8 +73,18 @@ fn main() {
     let (arg, val) = last
         .iter()
         .enumerate()
-        .fold((0usize, f64::NEG_INFINITY), |a, (i, &v)| if v > a.1 { (i, v) } else { a });
-    println!("forward ok: logits[{}]={:.3}, argmax token {arg}", last.len(), val);
+        .fold((0usize, f64::NEG_INFINITY), |a, (i, &v)| {
+            if v > a.1 {
+                (i, v)
+            } else {
+                a
+            }
+        });
+    println!(
+        "forward ok: logits[{}]={:.3}, argmax token {arg}",
+        last.len(),
+        val
+    );
 
     // 3. The Gram path: fold a ridge head from the checkpoint's own stream.
     let t1 = std::time::Instant::now();

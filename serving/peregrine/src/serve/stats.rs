@@ -300,7 +300,6 @@ pub fn d1_stats() -> [u64; 4] {
 
 #[cfg(test)]
 mod tests {
-    use crate::serve::{walk_profile, walk_profiling, wp_add, WALK_PROFILE};
 
     /// **The phase profile is OFF by default and unarmed it cannot move a counter** — an instrument
     /// that measures a run must not be able to change it (`ROADMAP.md` D3). `wp_add` reads the gate

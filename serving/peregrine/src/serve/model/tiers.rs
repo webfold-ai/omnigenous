@@ -593,15 +593,61 @@ pub fn fetch_expert(
                         ),
                     });
                 }
-                let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
-                let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
-                let mut gateup = pack_proj_f32(
-                    table.gateup_carrier,
-                    &[&gw, &uw],
-                    table.hidden,
-                    table.mirror,
-                );
-                drop((gw, uw));
+                // FILE-PRECISION PARITY (`bf7e1687`): a Q4_K slab fetches as its own
+                // passthrough chart — the same projection the resident load packs — so a
+                // fetched expert is the resident one bitwise, not a repack. Anything else
+                // takes the role chart, as before. A passthrough refusal is a fetch refusal:
+                // it names the tensor and the face kind, never a matvec panic.
+                let (gate_type, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
+                let (up_type, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
+                let mut gateup = if gate_type == crate::serve::gguf::GGML_TYPE_Q4_K
+                    && up_type == crate::serve::gguf::GGML_TYPE_Q4_K
+                {
+                    let passthrough = |tensor: &'static str, raw: &[u8], n_elem: u64| {
+                        crate::serve::model::quant::q4k_passthrough_raw(
+                            tensor,
+                            raw,
+                            n_elem,
+                            table.hidden,
+                        )
+                        .map_err(|e| TierError {
+                            layer,
+                            expert,
+                            tensor,
+                            face: "q4k-passthrough",
+                            detail: e,
+                        })
+                    };
+                    let mut gt = passthrough("gate", &graw, slab.gate_len)?;
+                    let ut = passthrough("up", &uraw, slab.up_len)?;
+                    gt.rowq.extend_from_slice(&ut.rowq);
+                    gt.dfr.extend_from_slice(&ut.dfr);
+                    gt.lofr.extend_from_slice(&ut.lofr);
+                    gt.m += ut.m;
+                    gt
+                } else {
+                    let gw = crate::serve::gguf::dequant_raw(
+                        &loc.gate,
+                        gate_type,
+                        &graw,
+                        slab.gate_len as usize,
+                    )
+                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.gate));
+                    let uw = crate::serve::gguf::dequant_raw(
+                        &loc.up,
+                        up_type,
+                        &uraw,
+                        slab.up_len as usize,
+                    )
+                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.up));
+                    pack_proj_f32(
+                        table.gateup_carrier,
+                        &[&gw, &uw],
+                        table.hidden,
+                        table.mirror,
+                    )
+                };
+                drop((graw, uraw));
                 let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
                 let mut down =
                     pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);

@@ -456,7 +456,8 @@ fn q2_naive_scale_is_the_nonzero_mean() {
         "native ternary must land on the 2-bit chart at zero residual"
     );
     // ── 3. an all-zero block dequantizes to zero ────────────────────────────────────────────
-    let pz = tern3_pack_q2_naive(&vec![0f32; k], 1, k);
+    let zeros = vec![0f32; k];
+    let pz = tern3_pack_q2_naive(&zeros, 1, k);
     assert!(
         pz.cpu.iter().all(|&v| v == 0.0),
         "an all-zero block must dequantize to zero"
@@ -923,7 +924,11 @@ fn every_face_kind_is_served_by_its_own_kernel_in_both_routes() {
     };
 
     // `rowq` — the 4-bit row chart, DIRECT (no `words`): the scalar-build panic shape.
-    let rowq_direct = named("rowq", pack_proj(Carrier::Q4, &[&bf], k, false), "rowq direct");
+    let rowq_direct = named(
+        "rowq",
+        pack_proj(Carrier::Q4, &[&bf], k, false),
+        "rowq direct",
+    );
     // `rowq` with the TWO-LEVEL scale face (`qsub`/`qsup`, `dfr`/`lofr` released).
     let mut rowq_tl = pack_proj(Carrier::Q4, &[&bf], k, false);
     fold_scales_two_level(&mut rowq_tl);
@@ -939,7 +944,11 @@ fn every_face_kind_is_served_by_its_own_kernel_in_both_routes() {
     apply_codebook_fit(&mut cb, &w32, 4, 2, 64, false);
     let cb = named("codebook", cb, "codebook");
     // `f32-mirror` — the reference face.
-    let mirror = named("f32-mirror", pack_proj(Carrier::F16, &[&bf], k, true), "mirror");
+    let mirror = named(
+        "f32-mirror",
+        pack_proj(Carrier::F16, &[&bf], k, true),
+        "mirror",
+    );
 
     let charts: [(&'static str, &Proj); 7] = [
         ("rowq", &rowq_direct),
@@ -1122,7 +1131,7 @@ fn tiny_model(
         st ^= st << 17;
         (st >> 40) as f32 / 8388608.0 - 0.5
     };
-    let mut proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
+    let proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
         let w: Vec<f32> = (0..m_rows * k).map(|_| r()).collect();
         let bf: Vec<u16> = w.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
         pack_proj(Carrier::Q4, &[&bf], k, true)
@@ -1445,7 +1454,7 @@ fn sigmoid_router_bias_moves_selection_but_not_the_weight() {
 #[test]
 fn sigmoid_routing_always_renormalises() {
     let cfg = moe_cfg(4, 2, MoeScoring::Sigmoid, false);
-    let s: f64 = route_topk(&cfg, &vec![2.0, 1.0, 0.5, -1.0], None)
+    let s: f64 = route_topk(&cfg, &[2.0, 1.0, 0.5, -1.0], None)
         .iter()
         .map(|&(_, w)| w)
         .sum();
