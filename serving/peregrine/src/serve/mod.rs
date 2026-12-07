@@ -456,7 +456,7 @@ impl Default for GenParams {
 /// query-INDEPENDENT heavy-hitter eviction (`cpu_step_spine`) drops the needle. The full KV is kept
 /// (retrieval needs it); the READ is bounded. (Flat VRAM is the KV-compression rung on top.)
 #[allow(clippy::large_enum_variant)] // Kv/Spinor carry the full CpuState KV cache by design;
-// boxing it would put an indirection on every decode step.
+                                     // boxing it would put an indirection on every decode step.
 pub(crate) enum DecodeState {
     Kv(CpuState),
     /// The gated-delta-net HYBRID decode (`cpu_step_qwen35`): 3 recurrent blocks to every 1 full

@@ -1186,7 +1186,10 @@ pub fn q4k_passthrough(
     const QK: u64 = 256;
     const BB: u64 = 144;
     let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
-    if !elem_off.is_multiple_of(QK) || !n_elem.is_multiple_of(QK) || elem_off + n_elem > t.n_elements() {
+    if !elem_off.is_multiple_of(QK)
+        || !n_elem.is_multiple_of(QK)
+        || elem_off + n_elem > t.n_elements()
+    {
         return Err(format!(
             "{name}: passthrough [{elem_off}, {}) is not whole 256-blocks in range",
             elem_off + n_elem

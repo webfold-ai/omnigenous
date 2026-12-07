@@ -27,7 +27,10 @@ pub const QK1: usize = 128;
 ///
 /// Returns `(bits, scales)`: `m*k/8` bytes of sign, `m*(k/128)` f16 scales.
 pub fn q1_pack(w: &[f32], m: usize, k: usize) -> (Vec<u8>, Vec<u16>) {
-    assert!(k.is_multiple_of(QK1), "q1_pack: k={k} must be a multiple of {QK1}");
+    assert!(
+        k.is_multiple_of(QK1),
+        "q1_pack: k={k} must be a multiple of {QK1}"
+    );
     let nb = k / QK1;
     let mut bits = vec![0u8; m * k / 8];
     let mut scales = vec![0u16; m * nb];

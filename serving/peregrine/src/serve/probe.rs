@@ -500,12 +500,7 @@ impl Engine {
     /// The one ranking body. `cal = false` skips the estimator and the second read entirely and
     /// returns the untempered vector TWICE — so `SERVEFOLD_BETA=off` is not "recomputed and equal",
     /// it is the same numbers, and the null control cannot drift.
-    fn rank_conts(
-        &self,
-        prefix: &[usize],
-        conts: &[Vec<usize>],
-        cal: bool,
-    ) -> RankedConts {
+    fn rank_conts(&self, prefix: &[usize], conts: &[Vec<usize>], cal: bool) -> RankedConts {
         // `SERVEFOLD_CLOZE_GPU=1` — the whole probe on the prefill stack: prefix chunks batched on
         // the device, and every CANDIDATE as one device chunk instead of per-token CPU decode steps
         // (at 8B a CPU step is the full ~5 GB row stream — candidates alone were seconds per probe).
@@ -747,12 +742,7 @@ impl Engine {
     }
 
     /// The CPU reference body, exactly as it was before the stack arm existed.
-    fn rank_conts_cpu(
-        &self,
-        prefix: &[usize],
-        conts: &[Vec<usize>],
-        cal: bool,
-    ) -> RankedConts {
+    fn rank_conts_cpu(&self, prefix: &[usize], conts: &[Vec<usize>], cal: bool) -> RankedConts {
         let mut st = DecodeState::Kv(CpuState::new(&self.model.cfg));
         let mut logits: Vec<f32> = Vec::new();
         let mut pos = 0usize;
