@@ -197,8 +197,8 @@ fn solve(gram: &[i64], scale: f64, lambda: f64, cols: &[[f64; D_TOTAL]]) -> Vec<
     (0..k)
         .map(|c| {
             let mut w = [0.0_f64; D_TOTAL];
-            for j in 0..d {
-                w[j] = (solved.x[j * k + c] as f64) / Q32;
+            for (j, wj) in w.iter_mut().enumerate() {
+                *wj = (solved.x[j * k + c] as f64) / Q32;
             }
             w
         })
