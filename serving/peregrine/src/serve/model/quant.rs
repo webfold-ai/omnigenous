@@ -49,8 +49,8 @@ pub fn gptq_pack(
     gram: &[f64],
     mirror: bool,
 ) -> Proj {
-    assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
-    let levels = carrier.qmask() as u32;
+    assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
+    let levels = carrier.qmask();
     let ch = gptq_affine(w, m, k, gram, levels, 32);
     let pack = carrier.pack() as usize;
     let width = (32 / pack) as u32;
@@ -717,7 +717,7 @@ pub fn q2sb_scales_per_row(k: usize) -> usize {
 /// (qwen2.5-0.5b: 896 and 4864; Bonsai-0.5B: 1536 and 4096 — all multiples of 128), but a width that
 /// is not is a silent-wrong-answer trap, so the packers return the per-32 chart instead of asserting.
 pub fn q2sb_fits(k: usize) -> bool {
-    k % Q2SB_UNIT == 0
+    k.is_multiple_of(Q2SB_UNIT)
 }
 
 /// Lay `{0,1,2}` ternary codes + one scale per 256 into the superblock chart. Byte `i` of a 128-weight
@@ -934,7 +934,7 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
 /// carry the f32 scale EXACTLY; `dm`/`dmf` (the GPU/portable face) carry its f16 image.
 pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
     let blocks = k / 32;
     let d = vec![scale; m * blocks];
@@ -958,7 +958,7 @@ pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Pr
 /// `levels=1` chart (`scales[row·blocks + b]`), the foldlm head's exact Q4 carrier.
 pub fn ternary_block_proj(trits: &[i8], scales: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let blocks = k / 32;
     assert_eq!(scales.len(), m * blocks);
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
@@ -1017,7 +1017,7 @@ pub fn q4_sub8_enabled() -> bool {
 /// against the EXACT `(d, lo)` and the sub-scale rounding then biases every weight by up to ~1/510.
 pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(w.len(), m * k);
-    assert!(k % 32 == 0, "the 3-bit chart is per-32-block");
+    assert!(k.is_multiple_of(32), "the 3-bit chart is per-32-block");
     let blocks = k / 32;
     let mut codes = vec![0u8; m * k];
     let (mut d, mut lo) = (vec![0f32; m * blocks], vec![0f32; m * blocks]);
@@ -1089,7 +1089,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
                 cpu[cbase + j] = dd * f32::from(codes[cbase + j]) + lo0;
                 // 4-bit row chart: two codes per byte, low nibble first — `rowq`'s convention
                 let idx = (cbase + j) / 2;
-                if (cbase + j) % 2 == 0 {
+                if (cbase + j).is_multiple_of(2) {
                     rowq[idx] |= codes[cbase + j];
                 } else {
                     rowq[idx] |= codes[cbase + j] << 4;
@@ -1345,4 +1345,337 @@ pub fn native_face_proj(
         k,
         planes: vec![],
     })
+}
+
+/// **The GPU face, built at insert from the file's bytes** — the col-major `(words, dm)` DP4A
+/// chart the device gemvs read ([`Carrier::Q4`]), converted FROM the Q4_K passthrough face.
+/// The VRAM pool's admission ([`crate::serve::gpu_pool::host_expert_charts`], feature `gpu`)
+/// calls this so a pooled expert's device buffers carry exactly the codes the CPU serves: the
+/// file's nibbles scatter 1:1 (the chart word at `(kk/8)·m + r`, shift `(kk%8)·4`, holds the
+/// same 4-bit code the face's `rowq` nibble does), and `dm` carries the face's OWN `(dfr,
+/// lofr)` pair rearranged col-major — nothing re-quantizes, the same two f16 scale folds the
+/// passthrough makes are the only distance to the file.
+pub fn q4k_gpu_chart(p: &Proj) -> Result<(Vec<u32>, Vec<u32>), String> {
+    let (m, k) = (p.m, p.k);
+    let blocks = k / 32;
+    if !k.is_multiple_of(32)
+        || p.rowq.len() != m * (k / 2)
+        || p.dfr.len() != m * blocks
+        || p.lofr.len() != m * blocks
+    {
+        return Err(format!(
+            "passthrough face {}x{}: rowq {}/{} B, dfr/lofr {}/{} — not a whole Q4_K face",
+            m,
+            k,
+            p.rowq.len(),
+            m * (k / 2),
+            p.dfr.len(),
+            m * blocks
+        ));
+    }
+    let mut words = vec![0u32; m * (k / 8)];
+    let mut dm = vec![0u32; m * blocks];
+    for r in 0..m {
+        let rq = &p.rowq[r * (k / 2)..(r + 1) * (k / 2)];
+        for b in 0..blocks {
+            dm[b * m + r] =
+                (u32::from(p.dfr[r * blocks + b])) | (u32::from(p.lofr[r * blocks + b]) << 16);
+            let base = b * 16;
+            for j in 0..16usize {
+                let byte = u32::from(rq[base + j]);
+                // the face's own pairing: byte j of the 32-block holds weight j LOW, weight
+                // j+16 HIGH (llama.cpp's byte plane — `q4k_passthrough_raw` wrote it so)
+                let kl = b * 32 + j;
+                let kh = b * 32 + 16 + j;
+                words[(kl / 8) * m + r] |= (byte & 0xF) << ((kl % 8) * 4);
+                words[(kh / 8) * m + r] |= (byte >> 4) << ((kh % 8) * 4);
+            }
+        }
+    }
+    Ok((words, dm))
+}
+
+/// **The GPU face, built at insert from the file's bytes** — the col-major `(words, dm)` DP4A
+/// chart at the [`Carrier::Q8`] packing, converted FROM the native face ([`native_face_proj`],
+/// the file's own block bytes VERBATIM). The VRAM pool's admission calls this so a pooled
+/// expert serves its FILE weights on the device: each block's codes re-base to unsigned
+/// `0..=255` (the DP4A dot reads code bytes unsigned, `w = d·code + lo` per 32-block), `d`
+/// folds f16, `lo` is the negative leg. Nothing re-quantizes; the only distance to the file is
+/// the f16 fold of `d` (and `dmin`'s leg) — the same fold class the passthrough makes.
+///
+/// Q8_0 is exact outright (`lo = −128·d` is an exponent shift). **Q6_K is REFUSED**: its
+/// scales run per 16 weights and the chart's `(d, lo)` is per 32, so no exact chart exists —
+/// the admission prints "stays CPU" rather than serve wrong weights.
+pub fn native_gpu_chart(p: &Proj) -> Result<(Vec<u32>, Vec<u32>), String> {
+    use crate::serve::gguf::{q4k_scale_min, GGML_TYPE_Q5_K, GGML_TYPE_Q8_0};
+    let (m, k) = (p.m, p.k);
+    if p.rown.is_empty() || p.rown_ty == 0 {
+        return Err(format!("{m}x{k}: no native face to convert"));
+    }
+    if !k.is_multiple_of(32) {
+        return Err(format!("{m}x{k}: row width is not whole 32-blocks"));
+    }
+    let blocks = k / 32;
+    let mut words = vec![0u32; m * (k / 4)];
+    let mut dm = vec![0u32; m * blocks];
+    match p.rown_ty {
+        GGML_TYPE_Q8_0 => {
+            if !k.is_multiple_of(32) || p.rown.len() != m * blocks * 34 {
+                return Err(format!(
+                    "{m}x{k}: native Q8_0 holds {} B, want {}",
+                    p.rown.len(),
+                    m * blocks * 34
+                ));
+            }
+            for (t, blk) in p.rown.chunks_exact(34).enumerate() {
+                let (r, b) = (t / blocks, t % blocks);
+                let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+                // code = q + 128 re-bases the file's signed i8 to unsigned 0..=255 — the
+                // byte XOR 0x80, exactly; lo = −128·d folds to f16 EXACTLY (exponent shift)
+                dm[b * m + r] = (f32_to_f16(d) as u32) | (u32::from(f32_to_f16(-128.0 * d)) << 16);
+                for (j, &qb) in blk[2..].iter().enumerate() {
+                    let kk = b * 32 + j;
+                    words[(kk / 4) * m + r] |= u32::from(qb ^ 0x80) << ((kk % 4) * 8);
+                }
+            }
+        }
+        GGML_TYPE_Q5_K => {
+            const BB: usize = 176; // d, dmin, scales[12], qh[32], ql[128] — one 256 super-block
+            if p.rown.len() != m * (blocks / 8) * BB {
+                return Err(format!(
+                    "{m}x{k}: native Q5_K holds {} B, want {}",
+                    p.rown.len(),
+                    m * (blocks / 8) * BB
+                ));
+            }
+            for (t, blk) in p.rown.chunks_exact(BB).enumerate() {
+                let r = t / (blocks / 8);
+                let sb = t % (blocks / 8);
+                let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+                let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+                let scales: &[u8; crate::serve::gguf::K_SCALE_SIZE] =
+                    blk[4..16].try_into().unwrap();
+                let qh = &blk[16..48];
+                let ql = &blk[48..176];
+                for b64 in 0..4usize {
+                    // the same two-scale walk `dequant_q5_k_block` runs: group `2·b64` serves
+                    // the 32-block at `sb·8 + 2·b64`, group `2·b64 + 1` the one after
+                    let (sl, ml) = q4k_scale_min(scales, 2 * b64);
+                    let (sh, mh) = q4k_scale_min(scales, 2 * b64 + 1);
+                    let bl = sb * 8 + 2 * b64;
+                    let bh = bl + 1;
+                    dm[bl * m + r] = (f32_to_f16(d * f32::from(sl)) as u32)
+                        | (u32::from(f32_to_f16(-(dmin * f32::from(ml)))) << 16);
+                    dm[bh * m + r] = (f32_to_f16(d * f32::from(sh)) as u32)
+                        | (u32::from(f32_to_f16(-(dmin * f32::from(mh)))) << 16);
+                    let u1 = 1u32 << (2 * b64);
+                    let u2 = 2u32 << (2 * b64);
+                    for l in 0..32usize {
+                        let q = ql[32 * b64 + l];
+                        let q1 = u32::from(q & 0xF) + 16 * u32::from(u32::from(qh[l]) & u1 != 0);
+                        let q2 = u32::from(q >> 4) + 16 * u32::from(u32::from(qh[l]) & u2 != 0);
+                        let kl = bl * 32 + l;
+                        let kh = bh * 32 + l;
+                        words[(kl / 4) * m + r] |= q1 << ((kl % 4) * 8);
+                        words[(kh / 4) * m + r] |= q2 << ((kh % 4) * 8);
+                    }
+                }
+            }
+        }
+        other => {
+            return Err(format!(
+                "{m}x{k}: native type {other} has no exact per-32 GPU chart (Q6_K's scales run \
+                 per 16) — the expert stays CPU"
+            ));
+        }
+    }
+    Ok((words, dm))
+}
+
+#[cfg(test)]
+mod gpu_face_tests {
+    use super::*;
+    use crate::serve::gguf::{
+        dequant_q4_k_block, dequant_q5_k_block, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+        Q6_K_BLOCK_BYTES, QK_K,
+    };
+
+    /// xorshift64 — no `rand` dependency for a fixture.
+    struct Xs(u64);
+
+    impl Xs {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn byte(&mut self) -> u8 {
+            (self.next() >> 56) as u8
+        }
+    }
+
+    /// One chart weight decoded the way the GPU dot reads it: `w = d·code + lo` per 32-block,
+    /// `pack` codes per word at `32/pack` bits.
+    fn chart_weight(words: &[u32], dm: &[u32], m: usize, pack: usize, r: usize, kk: usize) -> f64 {
+        let b = kk / 32;
+        let width = 32 / pack;
+        let mask = if width == 4 { 0xFu32 } else { 0xFFu32 };
+        let code = (words[(kk / pack) * m + r] >> ((kk % pack) * width)) & mask;
+        let dmp = dm[b * m + r];
+        let d = f16_to_f32((dmp & 0xFFFF) as u16) as f64;
+        let lo = f16_to_f32((dmp >> 16) as u16) as f64;
+        d * f64::from(code) + lo
+    }
+
+    /// **THE PASSTHROUGH'S GPU CHART IS THE PASSTHROUGH FACE** — the same nibbles and the same
+    /// `(d, lo)` f16 pair the face serves, rearranged to the col-major chart; the decoded chart
+    /// weight is the file weight within the two f16 scale folds.
+    #[test]
+    fn q4k_gpu_chart_matches_the_passthrough_face() {
+        let (m, k) = (4usize, 256usize);
+        let blocks = k / 32;
+        let mut rng = Xs(0xA11C_E001);
+        let mut raw = vec![0u8; m * (k / 256) * 144];
+        for chunk in raw.chunks_exact_mut(144) {
+            let d = f32_to_f16(0.0625 * (1.0 + (rng.byte() & 15) as f32));
+            let dmin = f32_to_f16(0.03125 * (1.0 + (rng.byte() & 15) as f32));
+            chunk[0..2].copy_from_slice(&d.to_le_bytes());
+            chunk[2..4].copy_from_slice(&dmin.to_le_bytes());
+            for byte in &mut chunk[4..] {
+                *byte = rng.byte();
+            }
+        }
+        let p = q4k_passthrough_raw("t", raw.clone(), k).unwrap();
+        let (words, dm) = q4k_gpu_chart(&p).unwrap();
+        // the dm word IS the face's own (dfr, lofr) pair, rearranged col-major
+        for r in 0..m {
+            for b in 0..blocks {
+                assert_eq!(
+                    dm[b * m + r],
+                    u32::from(p.dfr[r * blocks + b]) | (u32::from(p.lofr[r * blocks + b]) << 16),
+                    "dm mismatch at row {r} block {b}"
+                );
+            }
+        }
+        // the codes ARE the face's nibbles, read back per weight
+        for r in 0..m {
+            for b in 0..blocks {
+                for j in 0..16usize {
+                    let byte = p.rowq[r * (k / 2) + b * 16 + j];
+                    let kl = b * 32 + j;
+                    let kh = b * 32 + 16 + j;
+                    assert_eq!(
+                        (words[(kl / 8) * m + r] >> ((kl % 8) * 4)) & 0xF,
+                        u32::from(byte & 0xF),
+                        "low nibble mismatch at row {r} weight {kl}"
+                    );
+                    assert_eq!(
+                        (words[(kh / 8) * m + r] >> ((kh % 8) * 4)) & 0xF,
+                        u32::from(byte >> 4),
+                        "high nibble mismatch at row {r} weight {kh}"
+                    );
+                }
+            }
+        }
+        // and the decoded chart weight is the FILE weight within the folds' tolerance
+        let mut blk = [0f32; QK_K];
+        for (t, chunk) in raw.chunks_exact(144).enumerate() {
+            dequant_q4_k_block(chunk, &mut blk);
+            let r = t / (k / 256);
+            let sb = t % (k / 256);
+            for (i, &wf) in blk.iter().enumerate() {
+                let kk = sb * 256 + i;
+                let wc = chart_weight(&words, &dm, m, 8, r, kk);
+                let dmp = dm[(kk / 32) * m + r];
+                let d = f16_to_f32((dmp & 0xFFFF) as u16) as f64;
+                let lo = f16_to_f32((dmp >> 16) as u16) as f64;
+                let tol = (d.abs() * 16.0 + lo.abs()) * 2f64.powi(-10) + 1e-6;
+                assert!(
+                    (wc - f64::from(wf)).abs() <= tol,
+                    "weight {r},{kk}: chart {wc} vs file {wf} (tol {tol})"
+                );
+            }
+        }
+    }
+
+    /// **THE NATIVE Q5_K SLAB'S GPU CHART SERVES THE FILE** — codes re-based unsigned, per-32
+    /// `(d, lo)` from the same scale walk the dequantizer runs, within the f16 folds.
+    #[test]
+    fn q5k_gpu_chart_matches_the_file_blocks() {
+        let (m, k) = (2usize, 512usize);
+        let mut rng = Xs(0x5E17_C001);
+        let mut raw = vec![0u8; m * (k / 256) * 176];
+        for chunk in raw.chunks_exact_mut(176) {
+            let d = f32_to_f16(0.03125 * (1.0 + (rng.byte() & 15) as f32));
+            let dmin = f32_to_f16(0.015625 * (1.0 + (rng.byte() & 15) as f32));
+            chunk[0..2].copy_from_slice(&d.to_le_bytes());
+            chunk[2..4].copy_from_slice(&dmin.to_le_bytes());
+            for byte in &mut chunk[4..] {
+                *byte = rng.byte();
+            }
+        }
+        let p = native_face_proj("t", GGML_TYPE_Q5_K, raw.clone(), m, k, false, &[]).unwrap();
+        let (words, dm) = native_gpu_chart(&p).unwrap();
+        let mut blk = [0f32; QK_K];
+        for (t, chunk) in raw.chunks_exact(176).enumerate() {
+            dequant_q5_k_block(chunk, &mut blk);
+            let r = t / (k / 256);
+            let sb = t % (k / 256);
+            for (i, &wf) in blk.iter().enumerate() {
+                let kk = sb * 256 + i;
+                let wc = chart_weight(&words, &dm, m, 4, r, kk);
+                let dmp = dm[(kk / 32) * m + r];
+                let d = f16_to_f32((dmp & 0xFFFF) as u16) as f64;
+                let lo = f16_to_f32((dmp >> 16) as u16) as f64;
+                let tol = (d.abs() * 32.0 + lo.abs()) * 2f64.powi(-10) + 1e-6;
+                assert!(
+                    (wc - f64::from(wf)).abs() <= tol,
+                    "weight {r},{kk}: chart {wc} vs file {wf} (tol {tol})"
+                );
+            }
+        }
+    }
+
+    /// **THE NATIVE Q8_0 SLAB'S GPU CHART IS EXACT** — the signed i8 codes re-base by the byte
+    /// XOR 0x80 and `lo = −128·d` folds exactly, so the decoded chart weight IS the file weight.
+    #[test]
+    fn q8_0_gpu_chart_is_exact() {
+        let (m, k) = (2usize, 64usize);
+        let blocks = k / 32;
+        let mut rng = Xs(0x0E0E_0001);
+        let mut raw = vec![0u8; m * blocks * 34];
+        for chunk in raw.chunks_exact_mut(34) {
+            let d = f32_to_f16(0.03125 * (1.0 + (rng.byte() & 15) as f32));
+            chunk[0..2].copy_from_slice(&d.to_le_bytes());
+            for byte in &mut chunk[2..] {
+                *byte = rng.byte();
+            }
+        }
+        let p = native_face_proj("t", GGML_TYPE_Q8_0, raw.clone(), m, k, false, &[]).unwrap();
+        let (words, dm) = native_gpu_chart(&p).unwrap();
+        for (t, chunk) in raw.chunks_exact(34).enumerate() {
+            let r = t / blocks;
+            let b = t % blocks;
+            let d = f16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]]));
+            let dmp = dm[b * m + r];
+            assert_eq!(dmp & 0xFFFF, u32::from(f32_to_f16(d)));
+            assert_eq!(dmp >> 16, u32::from(f32_to_f16(-128.0 * d)));
+            for (j, &qb) in chunk[2..].iter().enumerate() {
+                let w_file = d * f32::from(qb as i8);
+                let wc = chart_weight(&words, &dm, m, 4, r, b * 32 + j);
+                assert_eq!(wc, f64::from(w_file), "weight {r},{t}·{j} drifted");
+            }
+        }
+    }
+
+    /// **Q6_K REFUSES** — per-16 scales have no exact per-32 chart; the pool must hear about it
+    /// rather than serve wrong weights.
+    #[test]
+    fn q6k_native_gpu_chart_is_refused() {
+        let (m, k) = (1usize, 256usize);
+        let raw = vec![0u8; m * Q6_K_BLOCK_BYTES];
+        let p = native_face_proj("t", GGML_TYPE_Q6_K, raw, m, k, false, &[]).unwrap();
+        assert!(native_gpu_chart(&p).is_err());
+    }
 }

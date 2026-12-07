@@ -6,7 +6,11 @@
 //! experts are resident, the byte budget, whom to evict, the counters. THIS side holds — one
 //! set of device buffers per resident expert (its gateup and down charts, uploaded exactly the
 //! way [`GpuDecode`][crate::serve::gpu::GpuDecode] uploads a dense projection, superblock and
-//! two-level faces included), the two [`Gemv`]s and the per-expert SwiGLU quantise step built
+//! two-level faces included — and where the CPU face is one of THE FILE'S OWN, the chart is
+//! built at insert from those bytes: `model::quant`'s `q4k_gpu_chart` / `native_gpu_chart`
+//! convert the Q4_K passthrough face to the Q4 carrier and the native Q5_K/Q8_0 face to the
+//! Q8 carrier, exact codes, no re-quantization; the CPU face stays native and the CPU path
+//! never repacks for a miss), the two [`Gemv`]s and the per-expert SwiGLU quantise step built
 //! ONCE at admission against those buffers, and the mapped readback the down projection
 //! writes. An eviction releases the accounting on the policy side and moves the buffers to a
 //! free list here; the next admission of the same byte shape reuses them. Device buffers are
@@ -228,61 +232,126 @@ unsafe fn mapped_readback(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), St
     ))
 }
 
-/// One projection's chart as the device reads it — the same three faces `GpuDecode`'s `chart`
-/// closure serves, converted on the host so the admission prices the bytes actually uploaded.
-fn proj_chart_host(p: &Proj) -> Result<(Vec<u32>, Vec<u32>, bool, bool), String> {
+/// One projection's device face, as [`proj_chart_host`] converts it: the col-major chart the
+/// gemv binds, the carrier it is READ at, and which alternate face (superblock, two-level)
+/// selects the dispatch.
+struct DevChart {
+    words: Vec<u32>,
+    dm: Vec<u32>,
+    carrier: Carrier,
+    sb: bool,
+    tl: bool,
+}
+
+/// One projection's chart as the device reads it — converted on the host so the admission
+/// prices the bytes actually uploaded. The faces in priority order, matching the CPU dispatch:
+/// superblock, two-level, the per-32 `(words, dm)` chart — and where the CPU face is one of
+/// THE FILE'S OWN (native `rown` or the Q4_K passthrough `rowq`), the chart is BUILT at insert
+/// from those bytes by `model::quant`'s `q4k_gpu_chart` / `native_gpu_chart`: exact codes, the
+/// f16 scale folds the passthrough itself makes, nothing re-quantized. Q4_K gate/up rides the
+/// Q4 carrier, native Q5_K/Q8_0 the Q8 carrier (the file's codes re-based unsigned — the DP4A
+/// dot reads them unsigned and the `(d, lo)` pair carries the affine); Q6_K refuses (per-16
+/// scales have no exact per-32 chart) and the expert stays CPU, loudly.
+fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
     if sb_face(p) {
         // the superblock transpose is a permutation of storage; the dispatch that reads it
         // must be the superblock kernel, which `sb` selects in `make_gemv`
-        let (w, d) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
-        return Ok((w, d, true, false));
+        let carrier = carrier_of(p).ok_or_else(|| {
+            format!(
+                "a {}x{} superblock projection declares no carrier",
+                p.m, p.k
+            )
+        })?;
+        let (words, dm) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+        return Ok(DevChart {
+            words,
+            dm,
+            carrier,
+            sb: true,
+            tl: false,
+        });
     }
     if tl_face(p) {
         // the two-level face: `sup` appended to `sub` in ONE buffer at the dm binding
+        let carrier = carrier_of(p)
+            .ok_or_else(|| format!("a {}x{} two-level projection declares no carrier", p.m, p.k))?;
         let (sub, sup) = modelfold::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
-        let buf = two_level_chart_buffer(&sub, &sup);
-        return Ok((p.words.clone(), buf, false, true));
+        let dm = two_level_chart_buffer(&sub, &sup);
+        return Ok(DevChart {
+            words: p.words.clone(),
+            dm,
+            carrier,
+            sb: false,
+            tl: true,
+        });
     }
-    if p.words.is_empty() || p.dm.is_empty() {
-        return Err(format!(
-            "a {}x{} expert projection carries neither the per-32 (words, dm) chart nor the \
-             superblock face — the pool refuses rather than uploading a placeholder",
-            p.m, p.k
-        ));
+    if !p.words.is_empty() && !p.dm.is_empty() {
+        let carrier = carrier_of(p).ok_or_else(|| {
+            format!(
+                "a {}x{} expert projection carries a {}-word chart that declares no carrier — \
+                 the pool refuses rather than guessing a pack width",
+                p.m,
+                p.k,
+                p.words.len()
+            )
+        })?;
+        return Ok(DevChart {
+            words: p.words.clone(),
+            dm: p.dm.clone(),
+            carrier,
+            sb: false,
+            tl: false,
+        });
     }
-    Ok((p.words.clone(), p.dm.clone(), false, false))
+    if !p.rown.is_empty() {
+        let (words, dm) = crate::serve::model::native_gpu_chart(p)?;
+        return Ok(DevChart {
+            words,
+            dm,
+            carrier: Carrier::Q8,
+            sb: false,
+            tl: false,
+        });
+    }
+    if !p.rowq.is_empty() && !p.dfr.is_empty() {
+        let (words, dm) = crate::serve::model::q4k_gpu_chart(p)?;
+        return Ok(DevChart {
+            words,
+            dm,
+            carrier: Carrier::Q4,
+            sb: false,
+            tl: false,
+        });
+    }
+    Err(format!(
+        "a {}x{} expert projection carries neither the per-32 (words, dm) chart nor the \
+         superblock, two-level, native (rown) or Q4_K passthrough (rowq) face — the pool \
+         refuses rather than uploading a placeholder",
+        p.m, p.k
+    ))
 }
 
-/// Converts one expert's two projections and prices the whole set's device bytes.
+/// Converts one expert's two projections and prices the whole set's device bytes. The carrier
+/// comes back from the CONVERSION itself — a native-face expert carries no chart for
+/// [`carrier_of`] to read, and the Q4/Q8 packing the conversion picked is the packing every
+/// stride below must use.
 fn host_expert_charts(ex: &ExpertW) -> Result<ExpertCharts, String> {
-    let (gu_w, gu_dm, gu_sb, gu_tl) = proj_chart_host(&ex.gateup)?;
-    let (dn_w, dn_dm, dn_sb, dn_tl) = proj_chart_host(&ex.down)?;
-    let gu_cr = carrier_of(&ex.gateup).ok_or_else(|| {
-        format!(
-            "expert gateup {}x{} declares no carrier",
-            ex.gateup.m, ex.gateup.k
-        )
-    })?;
-    let dn_cr = carrier_of(&ex.down).ok_or_else(|| {
-        format!(
-            "expert down {}x{} declares no carrier",
-            ex.down.m, ex.down.k
-        )
-    })?;
-    let bytes = ((gu_w.len() + gu_dm.len() + dn_w.len() + dn_dm.len()) * 4) as u64;
+    let gu = proj_chart_host(&ex.gateup)?;
+    let dn = proj_chart_host(&ex.down)?;
+    let bytes = ((gu.words.len() + gu.dm.len() + dn.words.len() + dn.dm.len()) * 4) as u64;
     Ok(ExpertCharts {
-        gu_dpw: gu_cr.pack() as usize / 4,
-        dn_dpw: dn_cr.pack() as usize / 4,
-        gu_w,
-        gu_dm,
-        gu_cr,
-        gu_sb,
-        gu_tl,
-        dn_w,
-        dn_dm,
-        dn_cr,
-        dn_sb,
-        dn_tl,
+        gu_dpw: gu.carrier.pack() as usize / 4,
+        dn_dpw: dn.carrier.pack() as usize / 4,
+        gu_w: gu.words,
+        gu_dm: gu.dm,
+        gu_cr: gu.carrier,
+        gu_sb: gu.sb,
+        gu_tl: gu.tl,
+        dn_w: dn.words,
+        dn_dm: dn.dm,
+        dn_cr: dn.carrier,
+        dn_sb: dn.sb,
+        dn_tl: dn.tl,
         bytes,
     })
 }
@@ -291,13 +360,10 @@ fn host_expert_charts(ex: &ExpertW) -> Result<ExpertCharts, String> {
 /// projection and the all-ones reduce operand for the widest segment count. The cooperative
 /// mapping (`DEC_COOP`) produces no stage-1 at all; sizing for the split-K shape is generous
 /// there, never short.
-fn reduce_scratch_for(gu: &Proj, dn: &Proj) -> (u64, usize) {
-    let span = |p: &Proj, cr: Option<Carrier>| match cr {
-        Some(c) if c.is_chart() => p.k / 32,
-        _ => p.k,
-    };
-    let s_gu = segs(gu.m as u32, span(gu, carrier_of(gu)) as u32) as u64;
-    let s_dn = segs(dn.m as u32, span(dn, carrier_of(dn)) as u32) as u64;
+fn reduce_scratch_for(gu: &Proj, gu_cr: Carrier, dn: &Proj, dn_cr: Carrier) -> (u64, usize) {
+    let span = |p: &Proj, cr: Carrier| if cr.is_chart() { p.k / 32 } else { p.k };
+    let s_gu = segs(gu.m as u32, span(gu, gu_cr) as u32) as u64;
+    let s_dn = segs(dn.m as u32, span(dn, dn_cr) as u32) as u64;
     (
         s_gu.max(s_dn) * gu.m.max(dn.m) as u64 * 4,
         s_gu.max(s_dn) as usize,
@@ -321,7 +387,7 @@ impl PoolGpu {
         n_experts: usize,
     ) -> Result<PoolGpu, String> {
         assert!(
-            hidden % 32 == 0 && mdff % 32 == 0,
+            hidden.is_multiple_of(32) && mdff.is_multiple_of(32),
             "vram-pool: expert shapes need hidden % 32 == 0 and moe_dff % 32 == 0, got \
              {hidden}/{mdff}"
         );
@@ -542,7 +608,7 @@ impl PoolGpu {
         conv: &ExpertCharts,
         gen: u64,
     ) -> Result<ExpertBuf, String> {
-        let (pneed, oneed) = reduce_scratch_for(&ex.gateup, &ex.down);
+        let (pneed, oneed) = reduce_scratch_for(&ex.gateup, conv.gu_cr, &ex.down, conv.dn_cr);
         let mut scratch_new: Option<(Handle, Handle, usize, u64)> = None;
         if self.partials_bytes < pneed || self.ones_len < oneed {
             {
