@@ -657,6 +657,7 @@ fn qwen4_chunked_prefill_fixture_state_and_generation_match_sequential() {
 // ── (4) the dial: ON routes through the chunked read, OFF is the committed path ─────────────────
 
 #[test]
+#[cfg(not(feature = "gpu"))] // the chunk-dial prefill tests are `chunk_prefill_tests`' family, off under gpu
 fn qwen4_dial_on_prefill_routes_through_the_chunked_read() {
     use super::chunk_prefill_tests::SCHEDULE_LOCK;
     let _g = SCHEDULE_LOCK.lock().unwrap();
@@ -700,6 +701,7 @@ fn qwen4_dial_on_prefill_routes_through_the_chunked_read() {
 }
 
 #[test]
+#[cfg(not(feature = "gpu"))] // the chunk-dial prefill tests are `chunk_prefill_tests`' family, off under gpu
 fn qwen4_dial_off_prefill_is_the_committed_sequential_path() {
     use super::chunk_prefill_tests::SCHEDULE_LOCK;
     let _g = SCHEDULE_LOCK.lock().unwrap();

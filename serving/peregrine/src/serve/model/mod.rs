@@ -100,7 +100,7 @@ pub use types::*;
 pub use vision::*;
 pub use vram_pool::*;
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "gpu")))]
 mod chunk_prefill_tests;
 #[cfg(test)]
 mod expert_cache_tests;
