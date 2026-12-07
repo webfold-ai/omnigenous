@@ -1104,7 +1104,10 @@ fn parallel_fetch_matches_the_serial_fetch() {
         .take(8)
         .collect();
 
-    let faces = |w: &crate::serve::model::ExpertW| -> (Vec<u8>, Vec<u16>, Vec<u16>, Vec<u8>, u32, usize, usize) {
+    /// The faces and the shape the serial and the parallel fetch must match on, tuple for
+    /// tuple (the alias keeps the closure's signature readable for the compiler's lint).
+    type Faces = (Vec<u8>, Vec<u16>, Vec<u16>, Vec<u8>, u32, usize, usize);
+    let faces = |w: &crate::serve::model::ExpertW| -> Faces {
         (
             w.gateup.rowq.clone(),
             w.gateup.dfr.clone(),

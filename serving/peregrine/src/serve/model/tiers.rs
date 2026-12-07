@@ -540,6 +540,53 @@ pub fn fetch_expert(
         }
     }
     let t0 = std::time::Instant::now();
+    let weights = fetch_expert_weights(table, layer, expert, loc)?;
+    for (tensor, p) in [("gateup", &weights.gateup), ("down", &weights.down)] {
+        if p.served_cpu_face().is_none() {
+            return Err(TierError {
+                layer,
+                expert,
+                tensor,
+                face: p.cpu_face(),
+                detail: "every stream the CPU dispatch reads is empty (a GPU-only or \
+                         dead-face-shed pack)"
+                    .to_string(),
+            });
+        }
+    }
+    let bytes = table.bytes[expert];
+    {
+        let mut cache = tier_lock(&table.cache);
+        cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
+        eprintln!(
+            "[moe-tiers] layer {layer} expert {expert}: fetched {bytes} B in {:.1} ms (cache {} experts, {} B / budget {} B)",
+            t0.elapsed().as_secs_f64() * 1e3,
+            cache.entries_len(),
+            cache.resident_bytes(),
+            table.cpu_budget
+        );
+    }
+    TIER_FETCHES.fetch_add(1, Relaxed);
+    TIER_FETCH_MISSES.fetch_add(1, Relaxed);
+    TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
+    Ok(weights)
+}
+
+/// **THE PACK BODY, NO COMMIT** — the source read and the pack (safetensors' three tensors
+/// under the source lock; GGUF's three slabs through the one body both paths run), and
+/// NOTHING else: no cache operation, no counter. [`fetch_expert`] wraps this with the
+/// touch/insert commit and the counters; the parallel driver's fallback arm — the source
+/// its concurrent reads cannot serve ([`fetch_experts_parallel`]) — calls THIS, so a
+/// fallback miss commits ONCE, at the use, through [`fetch_expert_use`], exactly where
+/// the serial path's commit sat. (Falling back to [`fetch_expert`] itself double-committed:
+/// its insert and counters ran here AND again in the caller's use-commit — the +2 fetches
+/// and the relabeled hits the serving fixtures caught.)
+pub(crate) fn fetch_expert_weights(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    loc: &ExpertLoc,
+) -> Result<Arc<ExpertW>, TierError> {
     let weights = {
         let mut src = tier_lock(&table.src);
         match &mut *src {
@@ -617,34 +664,6 @@ pub fn fetch_expert(
             }
         }
     };
-    for (tensor, p) in [("gateup", &weights.gateup), ("down", &weights.down)] {
-        if p.served_cpu_face().is_none() {
-            return Err(TierError {
-                layer,
-                expert,
-                tensor,
-                face: p.cpu_face(),
-                detail: "every stream the CPU dispatch reads is empty (a GPU-only or \
-                         dead-face-shed pack)"
-                    .to_string(),
-            });
-        }
-    }
-    let bytes = table.bytes[expert];
-    {
-        let mut cache = tier_lock(&table.cache);
-        cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
-        eprintln!(
-            "[moe-tiers] layer {layer} expert {expert}: fetched {bytes} B in {:.1} ms (cache {} experts, {} B / budget {} B)",
-            t0.elapsed().as_secs_f64() * 1e3,
-            cache.entries_len(),
-            cache.resident_bytes(),
-            table.cpu_budget
-        );
-    }
-    TIER_FETCHES.fetch_add(1, Relaxed);
-    TIER_FETCH_MISSES.fetch_add(1, Relaxed);
-    TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
     Ok(weights)
 }
 
@@ -841,8 +860,12 @@ pub fn fetch_experts_parallel(
         let weights = match raws[k].take() {
             Some((g, u, d)) => fetch_expert_gguf_body(table, layer, e, loc, g, u, d),
             // raws is None only for a source the parallel reads do not serve (safetensors):
-            // fetch serially, with NO lock held — fetch_expert takes the src lock itself
-            None => fetch_expert(table, layer, e, loc),
+            // pack through the body ALONE ([`fetch_expert_weights`], no caller lock held —
+            // it takes the src lock itself), never through [`fetch_expert`]: that committed
+            // HERE (insert + counters) and AGAIN at the caller's [`fetch_expert_use`] — the
+            // +2 fetches the serving fixtures caught. The one commit stays at the use, in
+            // the routed order.
+            None => fetch_expert_weights(table, layer, e, loc),
         };
         // the commit (face refusal + cache insert + counters) is the CALLER's, per pick
         // in the routed order — the cache operations must interleave with the serving
