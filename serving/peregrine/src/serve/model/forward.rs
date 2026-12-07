@@ -12,7 +12,7 @@ pub(crate) fn cpu_rms(x: &[f64], g: &[f32], eps: f32) -> Vec<f64> {
 /// RMSNorm `qkv[base..base+width]` in place against `g`. The `.to_vec()` is the same copy the
 /// eleven hand-written copies of this loop made; kept so the `[hd]` branch stays bit-identical.
 fn rms_span(qkv: &mut [f64], base: usize, width: usize, g: &[f32], eps: f32) {
-    let seg = cpu_rms(&qkv[base..base + width].to_vec(), g, eps);
+    let seg = cpu_rms(&qkv[base..base + width], g, eps);
     qkv[base..base + width].copy_from_slice(&seg);
 }
 
