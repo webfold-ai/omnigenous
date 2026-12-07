@@ -519,3 +519,95 @@ fn q8_0_box_models_dequant_unchanged() {
         assert_eq!(mx.to_bits(), max.to_bits(), "{file} {name} max");
     }
 }
+
+/// **THE SERVING EXAMPLE'S LOAD PATH KEEPS THE DISK TIER'S EXPERTS OUT OF RAM.** The 2026-12-08
+/// 08:31 `qwen4_serve` start (older head) printed a correct plan per layer — tier0 53, tier1 51,
+/// tier2 152 — and then STILL packed every disk-tier expert: resident climbed ~440 MB per block
+/// to 16 GB. This pins the lazy contract through the example's own entry — `Engine::load` on a
+/// split qwen4exp GGUF (engine.rs's qwen4exp arm → `load_model_qwen4exp_gguf` →
+/// `load_model_qwen4exp_gguf_tiers(tier_opts_from_env())`): with tier 0 disabled
+/// (`SERVEFOLD_MOE_TIER0_BYTES=0`) and a 1-byte tier-1 budget, the planner must send EVERY
+/// expert to disk, and the loaded model must hold none of them — every slot an
+/// [`ExpertSlot::OnDisk`](peregrine::serve::ExpertSlot) slab, zero resident expert faces —
+/// while the same file loaded dense packs all of them and the non-expert weights stay.
+#[test]
+fn qwen4_serve_load_path_disk_tier_experts_have_zero_resident_bytes() {
+    let path = fpath("tiny-qwen4-00001-of-00002.gguf");
+
+    // The dense reference (gate off): every expert packed resident, its faces counted the way
+    // `mem_report` counts them.
+    let dense = peregrine::serve::Engine::load(&path, peregrine::serve::Precision::Q4, 0);
+    let mut slots = 0usize;
+    let mut dense_resident_bytes = 0usize;
+    for l in &dense.model.layers {
+        for slot in &l.experts {
+            slots += 1;
+            if let Some(w) = slot.resident() {
+                dense_resident_bytes += w.gateup.face_bytes().iter().map(|(_, b)| b).sum::<usize>();
+                dense_resident_bytes += w.down.face_bytes().iter().map(|(_, b)| b).sum::<usize>();
+            }
+        }
+    }
+    assert!(slots > 0, "the fixture has MoE trunk layers");
+    assert!(dense_resident_bytes > 0, "the dense load packs the experts");
+
+    // Tiered through the example's path: tier 0 off, tier 1 capped at one byte ⇒ the plan puts
+    // every expert on disk. The guard restores the process dials even on a failed assert.
+    struct DialGuard;
+    impl Drop for DialGuard {
+        fn drop(&mut self) {
+            std::env::remove_var("SERVEFOLD_MOE_TIERS");
+            std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+        }
+    }
+    std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
+    let guard = DialGuard;
+    let tiered = peregrine::serve::Engine::load(&path, peregrine::serve::Precision::Q4, 0);
+    drop(guard);
+
+    let mut on_disk = 0usize;
+    let mut tiered_resident_bytes = 0usize;
+    let mut tiered_layers = 0usize;
+    for l in &tiered.model.layers {
+        let tiers = l
+            .tiers
+            .as_ref()
+            .expect("the tier gate arms a table on every MoE layer");
+        tiered_layers += 1;
+        assert_eq!(
+            tiers.tier.len(),
+            l.experts.len(),
+            "one planned tier per expert"
+        );
+        for (e, slot) in l.experts.iter().enumerate() {
+            assert_eq!(
+                tiers.tier[e], 2,
+                "a 1-byte tier-1 budget with tier 0 off plans every expert to disk"
+            );
+            if slot.resident().is_none() {
+                on_disk += 1;
+            }
+            if let Some(w) = slot.resident() {
+                tiered_resident_bytes +=
+                    w.gateup.face_bytes().iter().map(|(_, b)| b).sum::<usize>();
+                tiered_resident_bytes += w.down.face_bytes().iter().map(|(_, b)| b).sum::<usize>();
+            }
+        }
+    }
+    assert!(tiered_layers > 0, "every trunk layer plans tiers");
+    assert_eq!(
+        on_disk, slots,
+        "every expert must be an OnDisk file slab, not a packed one"
+    );
+    assert_eq!(
+        tiered_resident_bytes, 0,
+        "the disk tier's experts must contribute ZERO resident bytes"
+    );
+    // The model itself still loaded: the token embedding stays resident beside the empty
+    // expert slots, so this pins EXCLUSION of the disk tier, not an empty model.
+    assert!(
+        tiered.model.embed.face_bytes().iter().any(|(_, b)| *b > 0),
+        "the non-expert weights stay resident"
+    );
+}
