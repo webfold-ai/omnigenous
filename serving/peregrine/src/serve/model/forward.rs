@@ -142,9 +142,9 @@ pub fn cpu_step(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> Vec<f64
     cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &xf)
 }
 
-/// As `cpu_step` but with the query-dependent SPARSE read: attend to the `topk` heaviest keys (+ sinks
-/// + recent window). Full KV kept, so the needle is present and — being heavy for its own query —
-/// retrieved at any depth (`sparse_exact_on_support`; NIAH ✓). `topk = 0` ⇒ full softmax.
+/// As `cpu_step` but with the query-dependent SPARSE read: attend to the `topk` heaviest keys
+/// (+ sinks + recent window). Full KV kept, so the needle is present and — being heavy for its
+/// own query — retrieved at any depth (`sparse_exact_on_support`; NIAH ✓). `topk = 0` ⇒ full softmax.
 pub fn cpu_step_topk(
     m: &Model,
     st: &mut CpuState,

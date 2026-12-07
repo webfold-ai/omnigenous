@@ -1195,7 +1195,7 @@ fn unit_lift(x: &[i8; D_TOTAL]) -> [f64; D_TOTAL] {
 /// `(gram + λI) X = B` in Q32.32 via the house solver, with the Gram normalised by the statistic's
 /// own scale so the diagonal is `O(1)` — which is what makes λ a real regulariser here, instead of
 /// 328 added to a diagonal of millions.
-
+///
 /// The row rounded to six decimals with the residue on the largest entry, so it sums to exactly 1.0
 /// — the kit rejects a row that does not.
 fn unit_row(p: &[f64]) -> Vec<f64> {
