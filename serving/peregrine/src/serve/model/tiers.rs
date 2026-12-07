@@ -173,7 +173,7 @@ pub struct TierTable {
     pub mirror: bool,
     pub hidden: usize,
     pub moe_dff: usize,
-    /// the checkpoint reader: header-only until the first fetch.
+    /// the checkpoint reader (safetensors or GGUF): opens nothing until the first fetch.
     pub src: Mutex<TierSource>,
     /// the per-layer fetch cache of experts that were not resident at load, bounded by
     /// `cpu_budget`, run by the policy `SERVEFOLD_TIER_POLICY` selected at load.
@@ -202,12 +202,24 @@ impl TierTable {
     }
 }
 
-/// The checkpoint reader a fetch goes through: the loader's own tensor read (`Shards::get`'s
-/// semantics — a record lookup, a BF16 assert, little-endian `u16` words) but through a
-/// HEADER-ONLY parse and a `pread` of the tensor's own byte range, so a fetch never holds a
-/// whole shard the way a serving-time [`Shards`] would. Headers and file handles are cached per
-/// shard file; the first fetch opens nothing until it needs it.
-pub struct TierSource {
+/// The checkpoint reader a fetch goes through: the safetensors one or the GGUF one. Both open
+/// nothing until the first fetch and keep their handles afterwards.
+pub enum TierSource {
+    /// The safetensors reader the `load_model_moe*` family builds: the loader's own tensor read
+    /// (`Shards::get`'s semantics — a record lookup, a BF16 assert, little-endian `u16` words)
+    /// but through a HEADER-ONLY parse and a `pread` of the tensor's own byte range, so a fetch
+    /// never holds a whole shard the way a serving-time [`Shards`] would. Headers and file
+    /// handles are cached per shard file.
+    Safetensors(SafetensorsSource),
+    /// The GGUF reader `load_model_qwen4exp_gguf_tiers` builds
+    /// ([`GgufTierSource`]): the reader's own tensor table for the layer's three fused expert
+    /// tensors, a per-expert slab `pread` from the split file that owns the tensor, and the same
+    /// block decoders the resident load dequantized the slab with.
+    Gguf(GgufTierSource),
+}
+
+/// The safetensors half of [`TierSource`].
+pub struct SafetensorsSource {
     dir: String,
     /// single-file checkpoint (no `model.safetensors.index.json`)
     single: bool,
@@ -218,11 +230,11 @@ pub struct TierSource {
     files: HashMap<String, std::fs::File>,
 }
 
-impl TierSource {
+impl SafetensorsSource {
     /// Reads NO weight bytes: a single-file checkpoint is not opened here, and a sharded one
     /// parses only its index ( [`Shards::open`] loads a shard on the first `get`, which this
     /// reader never performs).
-    pub fn open(dir: &str) -> TierSource {
+    pub fn open(dir: &str) -> SafetensorsSource {
         let single = std::path::Path::new(&format!("{dir}/model.safetensors")).exists();
         let map = if single {
             HashMap::new()
@@ -237,7 +249,7 @@ impl TierSource {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect::<HashMap<_, _>>()
         };
-        TierSource {
+        SafetensorsSource {
             dir: dir.to_string(),
             single,
             map,
@@ -444,10 +456,11 @@ impl TierCache {
     }
 }
 
-/// Fetch one non-resident expert through the loader's own expert body: the same tensor read and
-/// the same `pack_proj_codebook` call at the same carriers the load loop used, shed the same way,
-/// behind the layer's fetch cache and its policy. A hit never touches the checkpoint; a miss
-/// packs from disk and then evicts, so the cache holds at most the tier-1 budget.
+/// Fetch one non-resident expert through the loader's own expert body: the same read and the
+/// same pack call (`pack_proj_codebook` for safetensors, `pack_proj_f32` for GGUF) at the same
+/// carriers the load loop used, shed the same way, behind the layer's fetch cache and its
+/// policy. A hit never touches the checkpoint; a miss packs from disk and then evicts, so the
+/// cache holds at most the tier-1 budget.
 pub fn fetch_expert(
     table: &TierTable,
     layer: usize,
@@ -466,19 +479,54 @@ pub fn fetch_expert(
     let t0 = std::time::Instant::now();
     let weights = {
         let mut src = tier_lock(&table.src);
-        let gw = src.get(&loc.gate);
-        let uw = src.get(&loc.up);
-        let dw = src.get(&loc.down);
-        let mut gateup = pack_proj_codebook(
-            table.gateup_carrier,
-            &[&gw, &uw],
-            table.hidden,
-            table.mirror,
-        );
-        let mut down = pack_proj_codebook(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
-        shed_dead_faces(&mut gateup, table.mirror);
-        shed_dead_faces(&mut down, table.mirror);
-        Arc::new(ExpertW { gateup, down })
+        match &mut *src {
+            TierSource::Safetensors(s) => {
+                let gw = s.get(&loc.gate);
+                let uw = s.get(&loc.up);
+                let dw = s.get(&loc.down);
+                let mut gateup = pack_proj_codebook(
+                    table.gateup_carrier,
+                    &[&gw, &uw],
+                    table.hidden,
+                    table.mirror,
+                );
+                let mut down =
+                    pack_proj_codebook(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
+                shed_dead_faces(&mut gateup, table.mirror);
+                shed_dead_faces(&mut down, table.mirror);
+                Arc::new(ExpertW { gateup, down })
+            }
+            TierSource::Gguf(s) => {
+                // the resident GGUF loader's expert body, slab for slab: the same
+                // `dequant_range`-shaped read (the tensor table's offset, the reader's block
+                // decoders) and the same `pack_proj_f32` call at the same carriers, one expert's
+                // f32 transient at a time, so a fetched expert is bit-identical to the resident
+                // one.
+                let slab = loc.slab.as_ref().unwrap_or_else(|| {
+                    panic!(
+                        "tiers: GGUF fetch of {} without its slab offsets — only the GGUF loader \
+                         builds a GGUF tier source",
+                        loc.gate
+                    )
+                });
+                let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
+                let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
+                let mut gateup = pack_proj_f32(
+                    table.gateup_carrier,
+                    &[&gw, &uw],
+                    table.hidden,
+                    table.mirror,
+                );
+                drop((gw, uw));
+                let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
+                let mut down =
+                    pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
+                drop(dw);
+                shed_dead_faces(&mut gateup, table.mirror);
+                shed_dead_faces(&mut down, table.mirror);
+                Arc::new(ExpertW { gateup, down })
+            }
+        }
     };
     let bytes = table.bytes[expert];
     {

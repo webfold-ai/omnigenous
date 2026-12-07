@@ -40,6 +40,7 @@ mod stress;
 mod tensors;
 mod tier;
 mod tiers;
+mod tiers_gguf;
 mod types;
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -93,6 +94,7 @@ pub use tensors::*;
 pub use tern3_io::*;
 pub use tier::*;
 pub use tiers::*;
+pub use tiers_gguf::*;
 pub use types::*;
 pub use vision::*;
 
@@ -106,5 +108,7 @@ mod qwen4_load_tests;
 mod qwen4_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tiers_gguf_tests;
 #[cfg(test)]
 mod tiers_tests;
