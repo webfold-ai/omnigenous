@@ -429,7 +429,7 @@ fn read_prefix(path: &str, n: usize) -> std::io::Result<(Vec<u8>, u64)> {
 
 /// Seek `path` to `at` and read exactly `n` bytes. The one disk read every block-range read goes
 /// through; a range past EOF fails here as a plain io error.
-fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
     let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
     f.seek(SeekFrom::Start(at))
         .map_err(|e| format!("{path}: {e}"))?;
@@ -967,7 +967,7 @@ pub fn dequant_q3_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// The `j`-th of the eight packed 6-bit `(scale, min)` pairs Q4_K and Q5_K share, ggml's
 /// `get_scale_min_k4`: pairs 0..4 take two nibbled 6-bit fields each, pairs 4..8 reassemble across
 /// the two leftover 2-bit crumbs of every scale byte.
-fn q4k_scale_min(scales: &[u8; K_SCALE_SIZE], j: usize) -> (u8, u8) {
+pub(crate) fn q4k_scale_min(scales: &[u8; K_SCALE_SIZE], j: usize) -> (u8, u8) {
     if j < 4 {
         (scales[j] & 63, scales[j + 4] & 63)
     } else {

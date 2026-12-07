@@ -2361,12 +2361,42 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 let uw = g
                     .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
                     .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
-                let eg = pack_proj_f32(
-                    carrier_of(carrier, "gateup", &keep),
-                    &[&gw, &uw],
-                    hidden,
-                    mirror,
-                );
+                // FILE-PRECISION SERVING: a Q4_K expert slab serves on its own codes through the
+                // passthrough chart (zero added error); anything else takes the role chart.
+                let q4k = g.tensor(&gate_name).map(|t| t.ggml_type)
+                    == Some(crate::serve::gguf::GGML_TYPE_Q4_K)
+                    && g.tensor(&up_name).map(|t| t.ggml_type)
+                        == Some(crate::serve::gguf::GGML_TYPE_Q4_K);
+                let eg = if q4k {
+                    let mut gt = crate::serve::model::quant::q4k_passthrough(
+                        &g,
+                        &gate_name,
+                        (e * per_gate) as u64,
+                        per_gate as u64,
+                        hidden,
+                    )
+                    .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
+                    let ut = crate::serve::model::quant::q4k_passthrough(
+                        &g,
+                        &up_name,
+                        (e * per_gate) as u64,
+                        per_gate as u64,
+                        hidden,
+                    )
+                    .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
+                    gt.rowq.extend_from_slice(&ut.rowq);
+                    gt.dfr.extend_from_slice(&ut.dfr);
+                    gt.lofr.extend_from_slice(&ut.lofr);
+                    gt.m += ut.m;
+                    gt
+                } else {
+                    pack_proj_f32(
+                        carrier_of(carrier, "gateup", &keep),
+                        &[&gw, &uw],
+                        hidden,
+                        mirror,
+                    )
+                };
                 drop((gw, uw));
                 let dw = g
                     .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
