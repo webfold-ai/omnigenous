@@ -2486,3 +2486,371 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
         }
     }
 }
+
+// ── the real-file native exactness probe (peewee/native-exactness) ──────────────────────────────
+
+/// The row's weights as the exact Q32.32 integers its bytes denote — the spec the f32
+/// dequantizer rounds: `w = d·q` for `Q8_0`, `w = d·sc·q − dmin·mn` for `Q4_K`/`Q5_K` (the
+/// nibble/`qh`-bit lane order of ggml's dequantizers), `w = d·sc·(q − 32)` for `Q6_K`. Every
+/// product here is exact: a finite `f16` scale times 2^32 is an integer (11-bit mantissa,
+/// exponent ≥ −24), so the fixed-point weight is recovered without rounding.
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the reference is integer arithmetic by construction: code bytes wrap into i8 by \
+              the family spec, and the f16→Q32.32 fixed conversion is exact"
+)]
+fn native_exactness_row_weights_i64(ty: u32, row: &[u8], k: usize) -> Vec<i64> {
+    use apeiron::format::quant::f16_to_f32;
+
+    let fixed = |at: usize| -> i64 {
+        (f64::from(f16_to_f32(u16::from_le_bytes([row[at], row[at + 1]]))) * 4_294_967_296.0) as i64
+    };
+    let mut w = vec![0i64; k];
+    match ty {
+        crate::serve::gguf::GGML_TYPE_Q8_0 => {
+            for (b, wb) in w.chunks_exact_mut(32).enumerate() {
+                let d = fixed(b * 34);
+                for (l, out) in wb.iter_mut().enumerate() {
+                    *out = d * i64::from(row[b * 34 + 2 + l] as i8);
+                }
+            }
+        }
+        crate::serve::gguf::GGML_TYPE_Q4_K => {
+            for (b, wb) in w.chunks_exact_mut(256).enumerate() {
+                let at = b * 144;
+                let (d, dmin) = (fixed(at), fixed(at + 2));
+                let sc: &[u8; 12] = row[at + 4..at + 16].try_into().expect("12 scale bytes");
+                for g in 0..8 {
+                    let (s, m) = crate::serve::gguf::q4k_scale_min(sc, g);
+                    let qs = &row[at + 16 + 32 * (g / 2)..at + 16 + 32 * (g / 2) + 32];
+                    for (l, out) in wb[32 * g..32 * g + 32].iter_mut().enumerate() {
+                        let q = i64::from(if g % 2 == 0 { qs[l] & 0xF } else { qs[l] >> 4 });
+                        *out = d * i64::from(s) * q - dmin * i64::from(m);
+                    }
+                }
+            }
+        }
+        crate::serve::gguf::GGML_TYPE_Q5_K => {
+            for (b, wb) in w.chunks_exact_mut(256).enumerate() {
+                let at = b * 176;
+                let (d, dmin) = (fixed(at), fixed(at + 2));
+                let sc: &[u8; 12] = row[at + 4..at + 16].try_into().expect("12 scale bytes");
+                let qh = &row[at + 16..at + 48];
+                let ql = &row[at + 48..at + 176];
+                for pair in 0..4usize {
+                    let (s, m) = crate::serve::gguf::q4k_scale_min(sc, 2 * pair);
+                    let (sh, mh) = crate::serve::gguf::q4k_scale_min(sc, 2 * pair + 1);
+                    let (ulo, uhi) = (1u8 << (2 * pair), 2u8 << (2 * pair));
+                    for l in 0..32usize {
+                        let qlo =
+                            i64::from(ql[32 * pair + l] & 0xF) + i64::from(qh[l] & ulo != 0) * 16;
+                        let qhi =
+                            i64::from(ql[32 * pair + l] >> 4) + i64::from(qh[l] & uhi != 0) * 16;
+                        wb[64 * pair + l] = d * i64::from(s) * qlo - dmin * i64::from(m);
+                        wb[64 * pair + 32 + l] = d * i64::from(sh) * qhi - dmin * i64::from(mh);
+                    }
+                }
+            }
+        }
+        crate::serve::gguf::GGML_TYPE_Q6_K => {
+            for (b, wb) in w.chunks_exact_mut(256).enumerate() {
+                let at = b * 210;
+                let d = fixed(at + 208);
+                let ql = &row[at..at + 128];
+                let qh = &row[at + 128..at + 192];
+                let sc = &row[at + 192..at + 208];
+                for n in 0..2usize {
+                    for l in 0..32usize {
+                        let is = l / 16;
+                        let q = [
+                            (i64::from(ql[64 * n + l] & 0xF)
+                                | (i64::from(qh[32 * n + l] & 3) << 4))
+                                - 32,
+                            (i64::from(ql[64 * n + 32 + l] & 0xF)
+                                | (i64::from((qh[32 * n + l] >> 2) & 3) << 4))
+                                - 32,
+                            (i64::from(ql[64 * n + l] >> 4)
+                                | (i64::from((qh[32 * n + l] >> 4) & 3) << 4))
+                                - 32,
+                            (i64::from(ql[64 * n + 32 + l] >> 4)
+                                | (i64::from((qh[32 * n + l] >> 6) & 3) << 4))
+                                - 32,
+                        ];
+                        for (o, &qv) in q.iter().enumerate() {
+                            let s = i64::from(sc[8 * n + is + 2 * o] as i8);
+                            wb[128 * n + 32 * o + l] = d * s * qv;
+                        }
+                    }
+                }
+            }
+        }
+        other => panic!("family {other} has no exact reference in this probe"),
+    }
+    w
+}
+
+/// The GGUF the exactness probe reads rows from: the box's serving file, both splits opened by
+/// [`Gguf::open`] (every tensor probed here lives in part 1). `PEWEE_QWEN4_GGUF` overrides; on a
+/// host without the file the test prints and returns, it never fails a suite that has no model.
+fn native_exactness_model_path() -> Option<String> {
+    if let Some(p) = std::env::var_os("PEWEE_QWEN4_GGUF") {
+        return Some(p.to_string_lossy().into_owned());
+    }
+    let p =
+        "/home/ctown-admin/factory/peewee-models/qwen4/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf";
+    std::path::Path::new(p).is_file().then(|| p.to_string())
+}
+
+/// A tapped activation fixture widened to f64: little-endian f32, one lane per 4 bytes.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "f32 → f64 is exact; the taps arrive as f32, the plan consumes f64"
+)]
+fn tapped_activation(bytes: &[u8]) -> Vec<f64> {
+    bytes
+        .chunks_exact(4)
+        .map(|c| f64::from(f32::from_le_bytes(c.try_into().expect("a 4-byte f32 lane"))))
+        .collect()
+}
+
+/// The tap tiled or truncated to a projection's row width: the 8192-lane hc-concat rows tile
+/// the 2048-lane states ×4, the 512-lane down rows take the prefix.
+fn fit_tap(v: &[f64], n: usize) -> Vec<f64> {
+    (0..n).map(|j| v[j % v.len()]).collect()
+}
+
+/// **THE NATIVE ROWS ARE EXACT FOR THE ACTIVATION THEY ARE GIVEN, on the file's own bytes.**
+///
+/// Sixty-four real rows from each served family — the Q8_0 attention-side
+/// `blk.0.hc_attn_down_inject`, the Q4_K `blk.0.ffn_gate_exps` slab, the Q5_K
+/// `blk.0.ffn_down_exps` slab and the Q6_K `output` head — are read straight out of the GGUF
+/// pair ([`Gguf::raw_range`], no model load) and dotted with the activations the head's
+/// `PEWEE_TAP_DIR` facility recorded on 2026-12-07 (`testdata/native_exactness_tap_*.f32`: the
+/// hc-concat residual `t0_l0_res_ffn`, the ffn-mixed state `t0_l0_fmixed`, the head input
+/// `t0_head`; tiled/truncated to each row width). Three activations per family, and per row ×
+/// activation four numbers:
+///
+/// * **(a)** the facade's native dot — [`build_act_plan`] on the activation, [`row_dot_plan`]
+///   on the row's file bytes, the Q32.32 quotient `(acc + 2^31) >> 32`;
+/// * **(b)** the exact reference — the weights the bytes DENOTE
+///   ([`native_exactness_row_weights_i64`], full Q32.32 fixed point) dotted in exact `i128`
+///   with the same reconstructed activation `x̂ = S_b·xq`, truncated (not rounded) to Q32.32;
+/// * **(b′)** the dequantized path's own weights ([`dequant_raw`], the f32 the verbatim mirror
+///   serves) widened to f64, dotted with `x̂`;
+/// * **(c)** the exact weights against the UNquantized activation.
+///
+/// ASSERTED: **(a) − (b) ≤ 2 Q32.32 units** on every row × activation — one unit for the
+/// finisher's round-to-nearest shift, one for (b)'s truncation. That is the kernel-exactness
+/// claim. REPORTED per family: (a) − (b′) — the served f32 dequant rounds each weight product
+/// (and the `Q6_K` `d·sc·q` product, 25 mantissa bits, exceeds f32) where the kernel stays
+/// exact, so this number is the REFERENCE's rounding, measured; the smallest row where it
+/// crosses the same 2-unit line; the per-lane dequant rounding the same way; and the
+/// activation-quantization error (c) − (b′) (relative, median and maximum) — the effect this
+/// slice separates from kernel error. `Q4_K` serves through the q4k passthrough chart, not a
+/// native face, so only its KERNEL exactness is probed here.
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::type_complexity,
+    reason = "the Q32.32 quotient fits i64 under the facade's admission bound, i64/i128 → f64 \
+             rounds far above the asserted grain, and the probe table is a four-tuple by design"
+)]
+#[test]
+fn native_rows_on_the_real_file_are_exact_for_the_activations_they_are_given() {
+    use crate::serve::gguf::{
+        block_geom, dequant_raw, Gguf, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
+        GGML_TYPE_Q8_0,
+    };
+    use apeiron::engine::chart_native::{build_act_plan, native_dot_to_f32, row_dot_plan};
+
+    let Some(path) = native_exactness_model_path() else {
+        eprintln!("native exactness: no Qwen4 GGUF on this host (set PEWEE_QWEN4_GGUF); skipped");
+        return;
+    };
+    let g = Gguf::open(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let res_ffn = tapped_activation(include_bytes!("testdata/native_exactness_tap_res_ffn.f32"));
+    let fmixed = tapped_activation(include_bytes!("testdata/native_exactness_tap_fmixed.f32"));
+    let head = tapped_activation(include_bytes!("testdata/native_exactness_tap_head.f32"));
+    assert_eq!(res_ffn.len(), 8192, "the hc-concat tap");
+    assert_eq!(fmixed.len(), 2048, "the ffn-mixed tap");
+    assert_eq!(head.len(), 2048, "the head tap");
+
+    const ROWS: usize = 64;
+    let families: Vec<(&str, u32, usize, Vec<Vec<f64>>)> = vec![
+        (
+            "blk.0.hc_attn_down_inject.weight",
+            GGML_TYPE_Q8_0,
+            8192,
+            vec![
+                res_ffn.clone(),
+                fit_tap(&fmixed, 8192),
+                fit_tap(&head, 8192),
+            ],
+        ),
+        (
+            "blk.0.ffn_gate_exps.weight",
+            GGML_TYPE_Q4_K,
+            2048,
+            vec![fmixed.clone(), head.clone(), res_ffn[..2048].to_vec()],
+        ),
+        (
+            "blk.0.ffn_down_exps.weight",
+            GGML_TYPE_Q5_K,
+            512,
+            vec![
+                fmixed[..512].to_vec(),
+                head[..512].to_vec(),
+                res_ffn[..512].to_vec(),
+            ],
+        ),
+        (
+            "output.weight",
+            GGML_TYPE_Q6_K,
+            2048,
+            vec![head.clone(), fmixed.clone(), res_ffn[..2048].to_vec()],
+        ),
+    ];
+
+    for (name, ty, k, acts) in families {
+        let (ty_read, raw) = g
+            .raw_range(name, 0, (ROWS * k) as u64)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(ty_read, ty, "{name}: the file's family changed");
+        let (qk, bb) = block_geom(ty).expect("a served family has geometry");
+        let blocks = k / qk;
+        assert_eq!(raw.len(), ROWS * blocks * bb, "{name}: row geometry");
+
+        // the plan once per activation; the served f32 dequant and the exact weights per row
+        let plans: Vec<_> = acts
+            .iter()
+            .map(|x| build_act_plan(x).expect("real activations admit a plan"))
+            .collect();
+
+        // PER-LANE PIN: the served dequant reproduces the bytes' exact weights — Q8_0
+        // bit-exactly (19-bit products), the K families within f32's rounding of the
+        // `d·sc·q` product / min-term subtraction. This pins both the probe's own reference
+        // and the reference's rounding, per lane.
+        let mut lane_rel_max = 0f64;
+        let mut weights = Vec::with_capacity(ROWS);
+        let mut rows_f32 = Vec::with_capacity(ROWS);
+        for r in 0..ROWS {
+            let row = &raw[r * blocks * bb..(r + 1) * blocks * bb];
+            let rowf =
+                dequant_raw(name, ty, row, k).unwrap_or_else(|e| panic!("{name} row {r}: {e}"));
+            let wex = native_exactness_row_weights_i64(ty, row, k);
+            for (j, (&deq, &wij)) in rowf.iter().zip(wex.iter()).enumerate() {
+                let exact = (wij as f64 / 4_294_967_296.0) as f32;
+                if ty == GGML_TYPE_Q8_0 {
+                    assert_eq!(
+                        exact.to_bits(),
+                        deq.to_bits(),
+                        "{name} row {r} lane {j}: the served dequant is not the bytes' exact \
+                         weight ({deq} vs {exact})"
+                    );
+                } else {
+                    let rel =
+                        (f64::from(exact) - f64::from(deq)).abs() / f64::from(deq).abs().max(1e-30);
+                    assert!(
+                        rel <= 2f64.powi(-22),
+                        "{name} row {r} lane {j}: served dequant {deq} vs exact {exact} \
+                         (rel {rel})"
+                    );
+                    lane_rel_max = lane_rel_max.max(rel);
+                }
+            }
+            weights.push(wex);
+            rows_f32.push(rowf);
+        }
+
+        let mut max_exact_units = 0f64;
+        let mut max_deq_units = 0f64;
+        let mut first_fail: Option<(usize, usize, f64)> = None;
+        let mut rels: Vec<f64> = Vec::new();
+        for (ai, plan) in plans.iter().enumerate() {
+            let x = &acts[ai];
+            for r in 0..ROWS {
+                let row = &raw[r * blocks * bb..(r + 1) * blocks * bb];
+                // (a): the facade's native dot, in Q32.32 units
+                let acc = row_dot_plan(ty, row, blocks, plan, true).unwrap_or_else(|e| {
+                    panic!("{name} act {ai} row {r}: the facade refused {e:?}")
+                });
+                let a_units = (((acc + (1i128 << 31)) >> 32) as i64) as f64;
+                // (b): the exact integer reference, truncated to Q32.32
+                let mut s = 0i128;
+                for (j, &wij) in weights[r].iter().enumerate() {
+                    s += i128::from(wij)
+                        * i128::from(plan.act_scales[j / 32])
+                        * i128::from(plan.codes[j]);
+                }
+                let b_units = (s >> 32) as f64;
+                let diff_exact = (a_units - b_units).abs();
+                assert!(
+                    diff_exact <= 2.0,
+                    "{name} act {ai} row {r}: the native dot is {diff_exact} Q32.32 units off \
+                     the exact reference (acc {acc}) — the kernel is not exact for the \
+                     activation it is given"
+                );
+                max_exact_units = max_exact_units.max(diff_exact);
+                // (b′): the served dequant's f32 weights, f64 dot — and (c) against x itself
+                let mut b_deq = 0f64;
+                let mut c = 0f64;
+                for (j, &deq) in rows_f32[r].iter().enumerate() {
+                    let wf = f64::from(deq);
+                    let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
+                    b_deq += wf * f64::from(plan.codes[j]) * s;
+                    c += wf * x[j];
+                }
+                let diff_deq = (a_units - b_deq * 4_294_967_296.0).abs();
+                max_deq_units = max_deq_units.max(diff_deq);
+                if diff_deq > 2.0 && first_fail.is_none() {
+                    first_fail = Some((ai, r, diff_deq));
+                }
+                rels.push((c - b_deq).abs() / b_deq.abs().max(1e-30));
+            }
+        }
+        rels.sort_by(|p, q| p.total_cmp(q));
+        let (med, worst) = (rels[rels.len() / 2], rels[rels.len() - 1]);
+        let fail_line = match first_fail {
+            Some((ai, r, u)) => format!(
+                "FIRST ROW PAST 2 UNITS vs the served dequant: act {ai} row {r} at {u:.1} units"
+            ),
+            None => "no row past 2 units vs the served dequant".to_string(),
+        };
+        println!(
+            "{name}: kernel vs EXACT reference max {max_exact_units:.3} Q32.32 units; vs served \
+             f32 dequant max {max_deq_units:.3} units; {fail_line}; per-lane dequant rounding \
+             ≤ {lane_rel_max:.2e} (rel); activation quantization: median {med:.3e}, max \
+             {worst:.3e} (rel)"
+        );
+
+        // the served dispatch must BE the facade on the native families (scale 1: the real
+        // activations sit far under the shift cap, so `native_plan` pre-shifts nothing)
+        if ty != GGML_TYPE_Q4_K {
+            let packed = crate::serve::model::quant::native_face_proj(
+                name,
+                ty,
+                raw.clone(),
+                ROWS,
+                k,
+                false,
+                &[],
+            )
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (ai, x) in acts.iter().enumerate() {
+                let served = cpu_matvec_f32_with(&packed, x, false);
+                for (r, s) in served.iter().enumerate() {
+                    let row = &raw[r * blocks * bb..(r + 1) * blocks * bb];
+                    let acc =
+                        row_dot_plan(ty, row, blocks, &plans[ai], true).expect("admitted above");
+                    assert_eq!(
+                        s.to_bits(),
+                        native_dot_to_f32(acc).to_bits(),
+                        "{name} act {ai} row {r}: the dispatch diverged from the facade"
+                    );
+                }
+            }
+        }
+    }
+}
