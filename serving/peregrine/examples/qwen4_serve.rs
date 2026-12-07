@@ -12,6 +12,7 @@
 //! (`lru` | `freq`) for the cache policy. Unset, every expert packs resident byte for byte.
 
 use peregrine::serve::{gguf::tokenizer_for, server, Engine, Precision};
+use std::io::Write;
 use std::sync::Arc;
 
 fn main() {
