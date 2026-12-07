@@ -35,9 +35,15 @@ pub struct HybridState {
     pub v: Vec<Vec<f64>>,
     pub pos: usize,
     /// **qwen4exp:** the RAW indexer keys, `[layer][pos * idx_dim]` — one per attention layer
-    /// that has a compress ratio, appended per step. Pooled keys are derived from these at score
-    /// time (mean over the pool's members, norm, rope at the pool's first position), which keeps
-    /// the persistent state at one thing and lets the pooling rule change without a cache format.
+    /// that has a compress ratio, appended per token by the qwen4exp forward at the same point
+    /// the KV extends ([`attn_step`]). **Per token per layer this is `idx_dim` values — 128 on
+    /// Qwen4-35B-A3B (4 indexer heads share ONE raw key per token; `index_k_proj` emits
+    /// `idx_dim` regardless of the head count)**: 1 KiB/token/layer in this f64 carry, one
+    /// eighth of the same layer's KV (2·nkv·hd = 1024 values → 8 KiB). Pooled keys are derived
+    /// from these at score time (mean over the pool's members, norm, rope at the pool's first
+    /// position), which keeps the persistent state at one thing and lets the pooling rule change
+    /// without a cache format — llama.cpp persists one pooled key per completed pool instead; the
+    /// values are the same, since a pool's members never change once it completes.
     pub idx_k: Vec<Vec<f64>>,
     /// **qwen4exp:** the PLE depthwise conv history, `(kernel − 1) · dilation` taps per channel,
     /// oldest first — empty unless the model carries PLE.
@@ -78,7 +84,8 @@ fn rms_head(x: &mut [f64], g: &[f32], eps: f32) {
 
 /// Rotate the first `dims` of a head, NeoX pairing (`j` with `j + dims/2`). `dims == 0` rotates
 /// nothing; `dims < hd` leaves the tail untouched, which is what `partial_rotary_factor` means.
-fn rope_partial(x: &mut [f64], dims: usize, theta: f32, pos: usize) {
+/// `pub(crate)`: the qwen4exp indexer ropes its pooled keys and queries with the same walk.
+pub(crate) fn rope_partial(x: &mut [f64], dims: usize, theta: f32, pos: usize) {
     if dims == 0 {
         return;
     }
@@ -111,14 +118,17 @@ fn probe_rope_dims(c: &Config) -> usize {
 }
 
 /// One gated full-attention layer. Returns the residual delta. `pub(crate)`: the qwen4exp
-/// forward ([`super::cpu_step_qwen4exp`]) reuses it unchanged — its attention layers are the
-/// same dense walk, the indexer not being wired yet.
+/// forward ([`super::cpu_step_qwen4exp`]) reuses it, passing the QSA selection its indexer made:
+/// `sel` lists the cache positions that take part (ascending, a subset of `0..n`) and REPLACES
+/// the causal mask. `None` is the dense causal walk — the qwen3.5 path, and the qwen4exp
+/// dense-compare mode.
 pub(crate) fn attn_step(
     c: &Config,
     lw: &LayerW,
     h: &[f64],
     st: &mut HybridState,
     l: usize,
+    sel: Option<&[usize]>,
 ) -> Vec<f64> {
     let (nh, nkv, hd) = (c.nh, c.nkv, c.hd);
     let qkv = cpu_matvec(&lw.qkv, h);
@@ -162,19 +172,38 @@ pub(crate) fn attn_step(
     st.k[l].extend_from_slice(&kk);
     st.v[l].extend_from_slice(&vv);
 
-    // causal attention over everything cached, including this token
+    // attention over the cache. `sel` REPLACES the causal mask (the qwen4exp QSA selection): the
+    // walk visits exactly the listed positions, ascending — a selection covering the whole cache
+    // visits every t in the dense order, which is why the two walks are bit-identical there
+    // (reference: build_attn_qsa feeds `sel` where build_attn would feed the kq_mask; "all
+    // retained cells are in the token's sequence, so the kq_mask is not needed", qwen4exp.cpp
+    // lines 938-940).
     let n = st.k[l].len() / (nkv * hd);
+    if let Some(s) = sel {
+        debug_assert!(
+            s.windows(2).all(|w| w[0] < w[1]),
+            "selection must be ascending"
+        );
+        debug_assert!(
+            s.last().is_none_or(|&t| t < n),
+            "selection reaches past the cache"
+        );
+    }
+    let walk: Vec<usize> = match sel {
+        Some(s) => s.to_vec(),
+        None => (0..n).collect(),
+    };
     let scale = 1.0 / (hd as f64).sqrt();
     let mut out = vec![0f64; nh * hd];
     for hh in 0..nh {
         let kvh = hh * nkv / nh; // GQA: heads share a kv head in contiguous groups
         let qh = &q[hh * hd..(hh + 1) * hd];
-        let mut sc = vec![0f64; n];
+        let mut sc = vec![0f64; walk.len()];
         let mut mx = f64::NEG_INFINITY;
-        for t in 0..n {
+        for (i, &t) in walk.iter().enumerate() {
             let kt = &st.k[l][(t * nkv + kvh) * hd..(t * nkv + kvh + 1) * hd];
             let d: f64 = qh.iter().zip(kt).map(|(a, b)| a * b).sum::<f64>() * scale;
-            sc[t] = d;
+            sc[i] = d;
             mx = mx.max(d);
         }
         let mut z = 0f64;
@@ -182,11 +211,11 @@ pub(crate) fn attn_step(
             *s = (*s - mx).exp();
             z += *s;
         }
-        for t in 0..n {
-            let p = sc[t] / z;
+        for (i, &t) in walk.iter().enumerate() {
+            let p = sc[i] / z;
             let vt = &st.v[l][(t * nkv + kvh) * hd..(t * nkv + kvh + 1) * hd];
-            for i in 0..hd {
-                out[hh * hd + i] += p * vt[i];
+            for j in 0..hd {
+                out[hh * hd + j] += p * vt[j];
             }
         }
     }
@@ -242,7 +271,7 @@ pub fn cpu_step_qwen35(m: &Model, st: &mut HybridState, tok: usize) -> Vec<f64> 
         let h = cpu_rms(&x, &lw.ln1, c.eps);
         let d = match &lw.dn {
             Some(w) => deltanet_step(&dnc, w, &h, &mut st.dn[l]),
-            None => attn_step(c, lw, &h, st, l),
+            None => attn_step(c, lw, &h, st, l, None),
         };
         for i in 0..c.hidden {
             x[i] += d[i];
@@ -401,7 +430,7 @@ fn hybrid_chunk_forward(m: &Model, st: &mut HybridState, toks: &[usize]) -> Vec<
                 for (t, xt) in x.iter_mut().enumerate() {
                     st.pos = base_pos + t;
                     let h = cpu_rms(xt, &lw.ln1, c.eps);
-                    let d = attn_step(c, lw, &h, st, l);
+                    let d = attn_step(c, lw, &h, st, l, None);
                     for (xi, di) in xt.iter_mut().zip(&d) {
                         *xi += *di;
                     }

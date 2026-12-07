@@ -14,12 +14,17 @@
 //! * **the embedding is `hc` identical streams** — one [`RawRows`] row gather, repeated.
 //! * **the head has NO final norm** — the head hc mixer IS it ([`Model::head_hc`]).
 //!
-//! **NOT IMPLEMENTED in this slice** (each stated where it would sit):
-//! * **the sparse indexer / QSA** (`LayerW::idx`, `Config::idx_*`, `Config::compress`): attention
-//!   layers select keys through an indexer with pooled keys. Here every attention layer runs
-//!   DENSE over all cached keys — [`attn_step`]'s qwen3.5 walk, which the loaded weights fully
-//!   serve (the indexer projections are extra, not replacements). The loaded `idx` weights and
-//!   the per-layer compress ratios are simply not read.
+//! * **the sparse indexer / QSA** (`LayerW::idx`, `Config::idx_*`, `Config::compress`) —
+//!   IMPLEMENTED below ([`qsa_select`], [`qsa_pooled_key`]): every attention layer scores POOLED
+//!   indexer keys, keeps the top `idx_top_k / compress` pools plus the incomplete tail, and
+//!   attends over exactly those positions — [`attn_step`] with the selection REPLACING the
+//!   causal mask. [`Qwen4State::dense_attn`] forces the dense walk (the indexer state still
+//!   advancing) so the tests can bit-compare the two on one state. One departure from
+//!   llama.cpp's STATE, not its math: the reference persists one pooled key per completed pool
+//!   in the indexer cache; here pooled keys are recomputed from the raw keys at score time —
+//!   the same values, since a pool's members never change once it completes.
+//!
+//! **STILL NOT IMPLEMENTED in this slice** (each stated where it would sit):
 //! * **the per-layer n-gram embeddings (PLE)** (`LayerW::ple`, `Model::ple_table`): its one block
 //!   would hash the preceding tokens' n-grams through [`PleTable`] and add the gathered rows into
 //!   the streams before that block's token mixer. Here the block runs WITHOUT its PLE addition —
@@ -162,6 +167,142 @@ pub(crate) fn hc_combine(res: &[f64], block_out: &[f64], inject: &[f64]) -> Vec<
     out
 }
 
+// ── THE SPARSE INDEXER (QSA) ────────────────────────────────────────────────────────────────────
+
+/// One pool's pooled key: the mean of the RAW indexer keys over the pool's members (`raw` is
+/// `[kpool · idx_dim]`), RMS with `index_k_norm`, then rope at `first_pos`, the pool's FIRST
+/// member's cache position. See [`qsa_select`] for the rules and the reference lines.
+pub(crate) fn qsa_pooled_key(raw: &[f64], ix: &IdxW, c: &Config, first_pos: usize) -> Vec<f64> {
+    let d = ix.k_norm.len();
+    let n = raw.len() / d;
+    debug_assert!(
+        n > 0 && raw.len().is_multiple_of(d),
+        "whole members of one pool"
+    );
+    let mut p = vec![0f64; d];
+    for w in raw.chunks_exact(d) {
+        for (i, v) in w.iter().enumerate() {
+            p[i] += v;
+        }
+    }
+    for v in p.iter_mut() {
+        *v /= n as f64;
+    }
+    let ss: f64 = p.iter().map(|v| v * v).sum();
+    let inv = 1.0 / (ss / d as f64 + c.eps as f64).sqrt();
+    for (v, g) in p.iter_mut().zip(&ix.k_norm) {
+        *v *= inv * *g as f64;
+    }
+    rope_partial(&mut p, c.rope_dims, c.theta, first_pos);
+    p
+}
+
+/// **The QSA indexer selection** — the cache positions one attention layer of a Qwen4
+/// (`qwen4exp`) attends this token, returned ASCENDING. Every rule below is llama.cpp
+/// qwen4exp.cpp's, stated as the reference states it:
+///
+/// * **pooling** — the visible cells are grouped in CACHE ORDER into pools of `kpool =
+///   compress[l]` consecutive positions; every QSA layer shares ONE ratio above 1 and
+///   `indexer_top_k` is a multiple of it (the hparams checks, qwen4exp.cpp lines 64-83). The
+///   incomplete TAIL — the `n mod kpool` positions after the last complete pool — is never
+///   pooled and is ALWAYS kept (`indexer_kpool_by_order` / `indexer_kpool_select_tail`, lines
+///   82-83; the tail cells built in `set_input_kpool`, llama-memory-hybrid-idx.cpp lines
+///   971-1000). A pool is visible to a token when it ends at or before it, so the pools scored
+///   here are exactly the `n / kpool` complete ones.
+/// * **the pooled key** — the mean of the RAW indexer keys over the pool's members, then RMS
+///   with `index_k_norm`, then rope AT THE POOL'S FIRST MEMBER POSITION ("pooling precedes norm
+///   and rotation, so the raw key gets neither", build_qsa_sel comment lines 829-830; the mean
+///   lines 861-868, the norm and rope lines 869-873; `new_pool_pos` is the first member's
+///   position, llama-memory-hybrid-idx.cpp line 903). One pooled key per pool, HEAD-SHARED:
+///   `index_k_proj` emits ONE `idx_dim` key per token no matter how many indexer heads score it.
+///   Both indexer norms use the model's rms eps (`hparams.f_norm_rms_eps`, llama-graph.cpp
+///   `build_norm`).
+/// * **the indexer query** — `index_q_proj`, ONE `idx_dim` row per indexer head, RMS with
+///   `index_q_norm` per head, then rope at the CURRENT token's position (build_qsa_sel lines
+///   906-911). The rope is the layer's ordinary `build_rope` — `n_rot = hparams.n_rot(il)`,
+///   the same partial width the attention q/k use (llama-model.cpp line 2971) — NOT the special
+///   `build_rope_indexer`, which qwen4exp does not call.
+/// * **the pool score** — `Σ_h relu(q_h · k_pool) / sqrt(idx_dim)`: the lightning indexer with
+///   every head weight set to `1/sqrt(idx_dim)` (build_qsa_sel lines 913-921; the kernel
+///   `ggml_compute_forward_lightning_indexer` in ggml-cpu/ops.cpp: `score += max(qk, 0) ·
+///   w_row[h]`). An invisible pool scores −inf through `pool_mask` and can never be picked —
+///   only complete pools score here at all.
+/// * **the selection** — the top `indexer_top_k / kpool` POOLS by score, `n_top_pool =
+///   min(n_pool, top_k / kpool)` (build_qsa_sel line 923-924), PLUS the tail, unconditionally.
+///   `ggml_top_k` leaves the picked order unspecified; ties here break toward the lower pool
+///   index (stable sort), which only matters when scores are exactly equal.
+/// * **the attention** — ordinary GQA attention over exactly the selected positions, the
+///   selection REPLACING the causal mask ("all retained cells are in the token's sequence, so
+///   the kq_mask is not needed", lines 938-940; [`attn_step`] walks `sel` where the dense walk
+///   would walk `0..n`). Everything else — the q/k/v projections, the per-head q/k norm, the
+///   partial rope, the sigmoid output gate — is the dense walk unchanged.
+///
+/// `mixed` is the block input the attention q/k/v also read (the indexer "reads the same block
+/// input as q/k/v", build_layer_attn line 1033); `idx_k` the layer's raw indexer keys
+/// `[pos · idx_dim]` INCLUDING this token's — the caller appends it first, because the reference
+/// writes the ubatch's keys into the indexer cache before pooling (the pool-cache lifecycle,
+/// llama-memory-hybrid-idx.cpp step 1-3); `pos` the current position.
+pub(crate) fn qsa_select(
+    c: &Config,
+    ix: &IdxW,
+    mixed: &[f64],
+    idx_k: &[f64],
+    kpool: usize,
+    pos: usize,
+) -> Vec<usize> {
+    let d = ix.k_norm.len();
+    let n = pos + 1; // positions cached, this token included
+    debug_assert_eq!(
+        idx_k.len(),
+        n * d,
+        "one raw indexer key per cached position"
+    );
+    debug_assert!(c.rope_dims <= d, "indexer rope rotates past the key width");
+    // the reference rejects a QSA layer whose ratio is 1 or does not divide the budget, at load
+    // (qwen4exp.cpp lines 74-79); mirrored where the ratio is read
+    assert!(
+        kpool > 1 && c.idx_top_k > 0 && c.idx_top_k.is_multiple_of(kpool),
+        "QSA needs a compress ratio above 1 that divides the indexer budget, got {kpool} and {}",
+        c.idx_top_k
+    );
+
+    // the indexer query: index_q_proj, per-head RMS with index_q_norm, rope at this position
+    let mut q = cpu_matvec(&ix.q, mixed);
+    for qh in q.chunks_mut(d) {
+        let ss: f64 = qh.iter().map(|v| v * v).sum();
+        let inv = 1.0 / (ss / d as f64 + c.eps as f64).sqrt();
+        for (v, g) in qh.iter_mut().zip(&ix.q_norm) {
+            *v *= inv * *g as f64;
+        }
+        rope_partial(qh, c.rope_dims, c.theta, pos);
+    }
+
+    // one score per complete pool: Σ_h relu(q_h · pooled_k) / sqrt(idx_dim)
+    let n_pool = n / kpool;
+    let inv_scale = 1.0 / (d as f64).sqrt();
+    let score: Vec<f64> = (0..n_pool)
+        .map(|p| {
+            let kp = qsa_pooled_key(&idx_k[p * kpool * d..(p + 1) * kpool * d], ix, c, p * kpool);
+            q.chunks_exact(d)
+                .map(|qh| qh.iter().zip(&kp).map(|(a, b)| a * b).sum::<f64>().max(0.0))
+                .sum::<f64>()
+                * inv_scale
+        })
+        .collect();
+
+    // the top pools, then the tail — the selection replaces the causal mask
+    let n_top = n_pool.min(c.idx_top_k / kpool);
+    let mut order: Vec<usize> = (0..n_pool).collect();
+    order.sort_by(|&a, &b| score[b].total_cmp(&score[a])); // descending, ties → lower index
+    let mut sel: Vec<usize> = order[..n_top]
+        .iter()
+        .flat_map(|&p| p * kpool..(p + 1) * kpool)
+        .collect();
+    sel.extend(n_pool * kpool..n); // the incomplete tail, ALWAYS kept
+    sel.sort_unstable();
+    sel
+}
+
 /// **Per-sequence state of a qwen4exp decode.** The qwen3.5 hybrid carry (the fixed-size
 /// delta-net states, the attention KV, the position) plus the `hc` residual streams of the
 /// CURRENT token — the residual exactly as the last completed block (or, after the step, the
@@ -169,10 +310,17 @@ pub(crate) fn hc_combine(res: &[f64], block_out: &[f64], inject: &[f64]) -> Vec<
 /// one per position (not this slice).
 pub struct Qwen4State {
     /// the qwen3.5 carry: [`HybridState::dn`] per layer, the attention KV, `pos`. The PLE conv
-    /// history and hash window are sized but never advanced while PLE is not implemented.
+    /// history and hash window are sized but never advanced while PLE is not implemented. The
+    /// RAW indexer keys (`HybridState::idx_k`) advance per attention layer WITH the KV — the
+    /// pooled keys the QSA selection scores are derived from them at score time.
     pub base: HybridState,
     /// `[hidden · hc]` — the current token's residual streams, set at the end of every step.
     pub hc: Vec<f64>,
+    /// **Dense-compare mode:** attention layers skip the QSA selection and run the dense causal
+    /// walk ([`attn_step`] with `None`) while the indexer state still advances — the tests
+    /// bit-compare this mode against the selection on the SAME state. `false`, the model's own
+    /// behavior.
+    pub dense_attn: bool,
 }
 
 impl Qwen4State {
@@ -185,6 +333,7 @@ impl Qwen4State {
         Qwen4State {
             base: HybridState::new(c),
             hc: vec![0.0; c.hidden * c.hc],
+            dense_attn: false,
         }
     }
 }
@@ -192,9 +341,9 @@ impl Qwen4State {
 /// **One decode step of a Qwen4 (`qwen4exp`) model.** Token in, f64 logits out, state advanced.
 ///
 /// Block graph per llama.cpp qwen4exp.cpp lines 489-549: hc-mix → token mixer (delta-net, or
-/// dense attention on the attention quarter) → hc-combine → hc-mix → MoE FFN → hc-combine. The
-/// head (lines 575-583) is a final hc-mix with NO inject — the mixer IS the final norm — then
-/// the lm head.
+/// QSA-selected attention on the attention quarter) → hc-combine → hc-mix → MoE FFN →
+/// hc-combine. The head (lines 575-583) is a final hc-mix with NO inject — the mixer IS the
+/// final norm — then the lm head.
 pub fn cpu_step_qwen4exp(m: &Model, st: &mut Qwen4State, tok: usize) -> Vec<f64> {
     cpu_step_qwen4exp_layers(m, st, tok, m.layers.len())
 }
@@ -243,9 +392,31 @@ pub(crate) fn cpu_step_qwen4exp_layers(
         let base = &mut st.base;
         let d = match &lw.dn {
             Some(w) => deltanet_step(dnc, w, &mixed, &mut base.dn[l]),
-            // the indexer (QSA pooled key selection) is NOT implemented: dense attention over
-            // every cached key, exactly the qwen35 walk (reference lines 512-517 would select).
-            None => attn_step(c, lw, &mixed, base, l),
+            None => {
+                // the QSA layer's RAW indexer key joins the state exactly where the KV joins it
+                // (the reference writes the ubatch's keys into the indexer cache before
+                // pooling, so the pool that completes on this token pools them together); the
+                // dense-compare mode skips the SELECTION, never the state advance. No cache or
+                // no ratio means dense (build_layer_attn's `qsa` condition, line 1034).
+                let mut sel = None;
+                if let Some(ix) = &lw.idx {
+                    let kraw = cpu_matvec(&ix.k, &mixed);
+                    base.idx_k[l].extend_from_slice(&kraw);
+                    if !st.dense_attn && c.compress[l] > 0 {
+                        sel = Some(qsa_select(
+                            c,
+                            ix,
+                            &mixed,
+                            &base.idx_k[l],
+                            c.compress[l],
+                            base.pos,
+                        ));
+                    }
+                }
+                // the selection REPLACES the causal mask (reference lines 512-517 select, then
+                // build_attn_qsa attends over the kept cells)
+                attn_step(c, lw, &mixed, base, l, sel.as_deref())
+            }
         };
         res = hc_combine(&res, &d, &inject);
 

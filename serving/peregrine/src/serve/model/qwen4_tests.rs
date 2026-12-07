@@ -26,9 +26,17 @@
 //!   oracle tests in [`super::chunk_prefill_tests`], and
 //!   `qwen35_dir_first_token_unchanged` in [`super::qwen4_load_tests`] (first token `<think>`)
 //!   — nothing new to assert here: every qwen35 config carries `hc = 0`, so
-//!   `fresh_decode_state` cannot reach the qwen4exp branch.
-//! * **(e)** the fixture generates through `examples/generate.rs` — run outside the suite,
-//!   recorded in the slice report.
+//!   `fresh_decode_state` cannot reach the qwen4exp branch, and `attn_step`'s new QSA
+//!   selection parameter is `None` on the qwen3.5 callers.
+//! * **(e)** the fixture generates 16 tokens with the QSA selection ON — recorded in-suite
+//!   against the dense run (`qsa_fixture_generates_16_tokens_with_the_selection_recorded`).
+//! * **the QSA tests** (the indexer slice): **(a)** a budget covering every position is
+//!   BIT-IDENTICAL to the dense walk, and the budget first bites at the 8th token
+//!   (`qsa_covering_budget_is_bit_identical_to_dense_and_then_bites`); **(b)** a hand-built
+//!   indexer picks the provable pool (`qsa_select_picks_the_provable_pool`); **(c)** the tail
+//!   is kept though it scores lowest (`qsa_tail_is_kept_even_when_it_scores_lowest`); **(d)**
+//!   the pooled key matches a plain-loop mean → RMS → rope
+//!   (`qsa_pooled_key_matches_a_plain_loop`).
 
 use super::*;
 use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
@@ -239,6 +247,7 @@ fn hc1_degenerates_to_the_plain_per_layer_step() {
     let mut st = Qwen4State {
         base: HybridState::new(&m.cfg),
         hc: vec![0.0; H],
+        dense_attn: false,
     };
     let got = cpu_step_qwen4exp(&m, &mut st, 0);
 
@@ -682,5 +691,307 @@ fn first_block_logits_match_an_independent_computation() {
          relative (bounds 1e-4) — the forward narrows every activation to f32 between \
          projections and accumulates each row dot in f32; the f32-grid mimic reproduces the \
          forward to {mimic_logits:.1e}, so the whole gap is that grid"
+    );
+}
+
+// ── the QSA indexer: selection, tail, pooled key, and the fixture under the selection ───────────
+
+/// A minimal config for the hand-built indexer tests: [`qsa_select`] reads `eps`, `theta`,
+/// `rope_dims` and `idx_top_k`, and [`qsa_pooled_key`] adds `eps`, `theta`, `rope_dims` —
+/// nothing else in `Config` is on the indexer path.
+fn idx_cfg(rope_dims: usize, idx_dim: usize) -> Config {
+    Config {
+        q_lora: 0,
+        kv_lora: 0,
+        qk_rope: 0,
+        v_head: 0,
+        hidden: 8,
+        layers: 1,
+        nh: 1,
+        nkv: 1,
+        hd: 4,
+        dff: 8,
+        vocab: 8,
+        eps: 1e-6,
+        theta: 1e4,
+        has_bias: false,
+        has_qk_norm: false,
+        n_experts: 0,
+        n_experts_used: 0,
+        moe_dff: 0,
+        norm_topk_prob: false,
+        scoring: MoeScoring::Softmax,
+        shared_dff: 0,
+        routed_scale: 1.0,
+        dn: None,
+        full_attn_interval: 0,
+        attn_gate: false,
+        rope_dims,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 1,
+        idx_dim,
+        idx_top_k: 4,
+        compress: vec![4],
+        ple: None,
+    }
+}
+
+/// A hand-built [`IdxW`]: one indexer head, its query row the first argument (width = the mixer
+/// input the tests pass), the norm gains the two slices. `k` is unused by the selection itself
+/// (the raw keys are the test's input; `k_proj` only feeds the state advance in the forward).
+fn idx_weights(q_rows: Vec<Vec<f64>>, q_norm: &[f64], k_norm: &[f64]) -> IdxW {
+    IdxW {
+        q: proj(q_rows.len(), q_rows[0].len(), &q_rows),
+        k: zeros(k_norm.len(), k_norm.len()),
+        q_norm: q_norm.iter().map(|v| *v as f32).collect(),
+        k_norm: k_norm.iter().map(|v| *v as f32).collect(),
+    }
+}
+
+/// **(QSA b)** a hand case with two COMPLETE pools whose scores provably order. The indexer
+/// query reads only dim 0 of the mixer input; pool 0's raw keys are collinear with the pooled
+/// key the query dot hits, pool 1's are orthogonal — so the rectified head dot of pool 0 is
+/// positive and pool 1's is exactly zero, for the fixed input. The budget is one pool
+/// (`top_k` 4 / `compress` 4), so the selection must be exactly pool 0's positions; swapping
+/// the two pools' keys must swap the pick, which rules out a tie carrying the answer.
+#[test]
+fn qsa_select_picks_the_provable_pool() {
+    let c = idx_cfg(0, 2); // rope off: the scores are pure rectified dots
+    let ix = idx_weights(
+        vec![vec![1.0, 0.0, 0.0, 0.0], vec![0.0, 1.0, 0.0, 0.0]],
+        &[1.0, 1.0],
+        &[1.0, 1.0],
+    );
+    let mixed = [1.0, 0.0, 0.0, 0.0]; // q = rms([1, 0]) = [1, 0]
+
+    let pool_a = |d0: bool| -> Vec<f64> {
+        let mut k = vec![0.0f64; 8 * 2];
+        for p in 0..8 {
+            if (p < 4) == d0 {
+                k[p * 2] = 3.0;
+            } else {
+                k[p * 2 + 1] = 3.0;
+            }
+        }
+        k
+    };
+    // pool 0 = [3, 0] per member (pooled [3, 0] → q·k = 1), pool 1 = [0, 3] (→ q·k = 0)
+    let sel = qsa_select(&c, &ix, &mixed, &pool_a(true), 4, 7);
+    assert_eq!(
+        sel,
+        vec![0, 1, 2, 3],
+        "pool 0 outscores pool 1 and the budget is one pool"
+    );
+    // the mirror case: the same raw keys with the pools swapped must pick the other pool
+    let sel = qsa_select(&c, &ix, &mixed, &pool_a(false), 4, 7);
+    assert_eq!(
+        sel,
+        vec![4, 5, 6, 7],
+        "the pick follows the scores, not the order"
+    );
+}
+
+/// **(QSA c)** the tail rule: with a partial last pool, the tail's positions are selected even
+/// when they score lowest. n = 5, `compress` 4: one complete pool (positions 0-3, pooled key
+/// collinear with the query) and a one-cell tail (position 4, orthogonal) — pooled and scored
+/// AS IF it were a pool, the tail rectifies to ZERO, strictly below the complete pool, yet it
+/// is kept alongside it.
+#[test]
+fn qsa_tail_is_kept_even_when_it_scores_lowest() {
+    let c = idx_cfg(0, 2);
+    let ix = idx_weights(
+        vec![vec![1.0, 0.0, 0.0, 0.0], vec![0.0, 1.0, 0.0, 0.0]],
+        &[1.0, 1.0],
+        &[1.0, 1.0],
+    );
+    let mixed = [1.0, 0.0, 0.0, 0.0];
+    let mut idx_k = vec![0.0f64; 5 * 2];
+    for p in 0..4 {
+        idx_k[p * 2] = 3.0; // the complete pool: pooled [3, 0] → score 1/√2
+    }
+    idx_k[4 * 2 + 1] = 3.0; // the tail cell: would-be pool [0, 3] → score 0
+    let sel = qsa_select(&c, &ix, &mixed, &idx_k, 4, 4);
+    assert_eq!(
+        sel,
+        vec![0, 1, 2, 3, 4],
+        "the complete pool AND the lowest-scoring tail cell"
+    );
+
+    // prove "lowest": score the tail's cells through the same pooled-key walk as if they were
+    // a pool — the rectified dot is 0 against the complete pool's positive one
+    let kt = qsa_pooled_key(&idx_k[4 * 2..5 * 2], &ix, &c, 4);
+    let kp = qsa_pooled_key(&idx_k[0..4 * 2], &ix, &c, 0);
+    let dot = |k: &[f64]| {
+        [1.0f64, 0.0]
+            .iter()
+            .zip(k)
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+            .max(0.0)
+    };
+    eprintln!(
+        "[qsa-tail] complete pool score {}, tail would-be score {}",
+        dot(&kp),
+        dot(&kt)
+    );
+    assert!(
+        dot(&kt) < dot(&kp),
+        "the tail scores strictly lowest and is still kept"
+    );
+}
+
+/// **(QSA d)** the pooled key of a pool equals the reference's walk checked against a loop
+/// written here: mean of the raw keys over the members, RMS with `index_k_norm`, then NeoX rope
+/// at the pool's first member position (build_qsa_sel lines 861-873). FULL rope over the 8-wide
+/// key, distinct gains and a first position of 12 so every rope lane moves.
+#[test]
+fn qsa_pooled_key_matches_a_plain_loop() {
+    let c = idx_cfg(8, 8);
+    let kn: Vec<f64> = (0..8).map(|i| 1.0 + 0.125 * i as f64).collect();
+    let ix = idx_weights(vec![vec![0.0; 8]], &[1.0; 8], &kn);
+    let raw: Vec<f64> = (0..4 * 8)
+        .map(|i| ((i * 7 % 23) as f64 - 11.0) / 7.0)
+        .collect();
+    let first_pos = 12usize;
+    let got = qsa_pooled_key(&raw, &ix, &c, first_pos);
+
+    let mut want = vec![0.0f64; 8];
+    for w in raw.chunks(8) {
+        for i in 0..8 {
+            want[i] += w[i];
+        }
+    }
+    for v in want.iter_mut() {
+        *v /= 4.0;
+    }
+    let ss: f64 = want.iter().map(|v| v * v).sum();
+    let inv = 1.0 / (ss / 8.0 + c.eps as f64).sqrt();
+    for (v, g) in want.iter_mut().zip(&kn) {
+        *v *= inv * g;
+    }
+    for j in 0..4 {
+        let inv_f = ((-2.0 * j as f32 / 8.0) * (c.theta).ln()).exp() as f64;
+        let ang = first_pos as f64 * inv_f;
+        let (cs, sn) = (ang.cos(), ang.sin());
+        let (a, b) = (want[j], want[j + 4]);
+        want[j] = a * cs - b * sn;
+        want[j + 4] = b * cs + a * sn;
+    }
+    let dmax = got
+        .iter()
+        .zip(&want)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max);
+    eprintln!("[qsa-pooled-key] max |got − loop| = {dmax:.3e}");
+    assert!(
+        dmax < 1e-24,
+        "the pooled key must be exactly the loop's mean → RMS → rope walk (Δ {dmax})"
+    );
+}
+
+/// **(QSA a)** the fixture's `top_k` 4 against its `compress` 4 is a ONE-pool budget, which
+/// covers every position as long as at most one complete pool exists (n ≤ 7): the selected walk
+/// must be BIT-IDENTICAL to the dense walk on the same state, token for token. The 8th token is
+/// the first where a second complete pool exists and the budget can bite — there the two runs
+/// must differ, proving the selection is live end to end.
+#[test]
+fn qsa_covering_budget_is_bit_identical_to_dense_and_then_bites() {
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true);
+    let mut sel_st = Qwen4State::new(&m.cfg);
+    let mut dense_st = Qwen4State::new(&m.cfg);
+    dense_st.dense_attn = true;
+    let mut tok = 0usize;
+    for t in 0..8usize {
+        let a = cpu_step_qwen4exp(&m, &mut sel_st, tok);
+        let b = cpu_step_qwen4exp(&m, &mut dense_st, tok);
+        let dmax = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max);
+        eprintln!(
+            "[qsa-vs-dense] token {t} ({} cached): max |Δ logits| = {dmax:.3e}",
+            t + 1
+        );
+        if t < 7 {
+            assert_eq!(
+                a,
+                b,
+                "budget covers every position: the selected walk must be bit-identical to dense \
+                 (token {t}, {} cached)",
+                t + 1
+            );
+        } else {
+            assert!(
+                dmax > 0.0,
+                "at 8 cached positions a second complete pool exists and the one-pool budget \
+                 must bite"
+            );
+        }
+        // both arms follow the SAME token stream: greedy on the dense arm's logits
+        tok = b
+            .iter()
+            .enumerate()
+            .max_by(|x, y| x.1.total_cmp(y.1))
+            .unwrap()
+            .0;
+    }
+    // the indexer state advanced per token on the attention layer only
+    assert_eq!(
+        sel_st.base.idx_k[3].len(),
+        8 * m.cfg.idx_dim,
+        "one raw indexer key per token on the QSA layer"
+    );
+    assert!(
+        sel_st.base.idx_k[0].is_empty(),
+        "recurrent layers carry no indexer keys"
+    );
+    assert_eq!(
+        dense_st.base.idx_k[3].len(),
+        8 * m.cfg.idx_dim,
+        "the dense-compare mode advances the indexer state too"
+    );
+}
+
+/// **(e)** the fixture generates 16 tokens with the selection ON — recorded here against the
+/// dense run: both texts and how many of the 16 generated tokens differ. The budget first bites
+/// at the 8th token (the test above), so any difference is the selection at work.
+#[test]
+fn qsa_fixture_generates_16_tokens_with_the_selection_recorded() {
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true);
+    let gen = |dense: bool| -> Vec<usize> {
+        let mut st = Qwen4State::new(&m.cfg);
+        st.dense_attn = dense;
+        let mut tok = 0usize; // the fixture's one-char gpt2 vocab: token 0 = '!'
+        let mut out = Vec::with_capacity(16);
+        for _ in 0..16 {
+            let lg = cpu_step_qwen4exp(&m, &mut st, tok);
+            tok = lg
+                .iter()
+                .enumerate()
+                .max_by(|x, y| x.1.total_cmp(y.1))
+                .unwrap()
+                .0;
+            out.push(tok);
+        }
+        out
+    };
+    let txt = |ts: &[usize]| -> String { ts.iter().map(|&t| (33 + t) as u8 as char).collect() };
+    let sel_txt = gen(false);
+    let dense_txt = gen(true);
+    let diff = sel_txt
+        .iter()
+        .zip(&dense_txt)
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!("[qsa-16] selection : {:?}", sel_txt);
+    eprintln!("[qsa-16] dense     : {:?}", dense_txt);
+    eprintln!("[qsa-16] \"{}\" vs \"{}\"", txt(&sel_txt), txt(&dense_txt));
+    eprintln!("[qsa-16] {diff} of the 16 generated tokens differ (selection vs dense)");
+    assert_eq!(sel_txt.len(), 16);
+    assert!(
+        diff > 0,
+        "the selection must change the generation once the budget bites"
     );
 }
