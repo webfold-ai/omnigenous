@@ -604,10 +604,17 @@ fn qwen4_serve_load_path_disk_tier_experts_have_zero_resident_bytes() {
         tiered_resident_bytes, 0,
         "the disk tier's experts must contribute ZERO resident bytes"
     );
-    // The model itself still loaded: the token embedding stays resident beside the empty
-    // expert slots, so this pins EXCLUSION of the disk tier, not an empty model.
+    // The model itself still loaded: the lm head stays resident beside the empty expert slots,
+    // so this pins EXCLUSION of the disk tier, not an empty model. (The qwen4exp token
+    // embedding rides as raw checkpoint rows, not a packed `embed` Proj — that face is empty
+    // by design on this architecture.)
+    let lm = tiered
+        .model
+        .lm
+        .as_ref()
+        .expect("the qwen4exp load packs an lm head");
     assert!(
-        tiered.model.embed.face_bytes().iter().any(|(_, b)| *b > 0),
+        lm.face_bytes().iter().any(|(_, b)| *b > 0),
         "the non-expert weights stay resident"
     );
 }
