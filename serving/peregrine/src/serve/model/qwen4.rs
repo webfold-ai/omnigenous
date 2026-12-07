@@ -13,6 +13,13 @@
 //!   which the qwen4exp loader leaves empty. [`hc_mix`] / [`hc_combine`] below.
 //! * **the embedding is `hc` identical streams** — one [`RawRows`] row gather, repeated.
 //! * **the head has NO final norm** — the head hc mixer IS it ([`Model::head_hc`]).
+//! * **the per-layer n-gram embeddings (PLE)** (`LayerW::ple`, `Model::ple_table`) — IMPLEMENTED
+//!   below ([`ple_row_ids`], [`ple_gate`], [`ple_conv`], [`ple_step`]): on its one block the
+//!   step hashes the last tokens' n-grams per head, gathers those rows from the on-disk table,
+//!   and adds the gated value and its dilated-convolved mix into the streams BEFORE that block's
+//!   token mixer, exactly where llama.cpp calls `build_ple` (line 515). The hash window
+//!   (`HybridState::ple_toks`) and the conv history (`HybridState::ple_hist`) advance once per
+//!   token with `pos`.
 //!
 //! * **the sparse indexer / QSA** (`LayerW::idx`, `Config::idx_*`, `Config::compress`) —
 //!   IMPLEMENTED below ([`qsa_select`], [`qsa_pooled_key`]): every attention layer scores POOLED
@@ -25,13 +32,10 @@
 //!   the same values, since a pool's members never change once it completes.
 //!
 //! **STILL NOT IMPLEMENTED in this slice** (each stated where it would sit):
-//! * **the per-layer n-gram embeddings (PLE)** (`LayerW::ple`, `Model::ple_table`): its one block
-//!   would hash the preceding tokens' n-grams through [`PleTable`] and add the gathered rows into
-//!   the streams before that block's token mixer. Here the block runs WITHOUT its PLE addition —
-//!   the state's conv history (`HybridState::ple_hist`) and hash window (`ple_toks`) are carried
-//!   but never updated.
 //! * **batched prefill**: [`DecodeState::batches`] returns false for the qwen4exp state, so
-//!   prefill folds one token at a time, exactly like the undialed hybrid path.
+//!   prefill folds one token at a time, exactly like the undialed hybrid path. The PLE module
+//!   is DECODE-shaped with it: the reference computes the n-gram windows per ubatch row from
+//!   the KV cells; this carry hashes one token per step.
 //!
 //! Reference for every step: llama.cpp `src/models/qwen4exp.cpp` — `build_layer_hyper` (the hc
 //! mix, lines 361-428), `build_layer_hyper_out` (the combine, lines 430-455), the block graph
@@ -139,6 +143,11 @@ fn sigmoid(x: f64) -> f64 {
     1.0 / (1.0 + (-x).exp())
 }
 
+#[inline]
+fn silu(x: f64) -> f64 {
+    x * sigmoid(x)
+}
+
 /// **One hyper-connection combine (hc-combine).** Follows llama.cpp qwen4exp.cpp
 /// `build_layer_hyper_out` (lines 430-455): the block output is scattered onto every stream,
 /// each with its own scalar `2·sigmoid(inject[s])` — `2·sigmoid` CENTRES the weight on 1, so a
@@ -165,6 +174,265 @@ pub(crate) fn hc_combine(res: &[f64], block_out: &[f64], inject: &[f64]) -> Vec<
         }
     }
     out
+}
+
+// ── THE PER-LAYER EMBEDDING (PLE) ────────────────────────────────────────────────────────────────
+
+/// **The PLE n-gram row ids** — the table row each hash head reads for the token being decoded,
+/// in head order. Everything here is llama.cpp qwen4exp.cpp `set_input` (lines 1315-1377):
+///
+/// * **the window** — `tok` is `ctx[0]` (line 1353). `prev` is the `ngram − 1` predecessors,
+///   OLDEST first (`prev[s − 1]` is the token `s` positions back, the `prev[i·n_prev +
+///   (n_prev − s)]` of line 1357; here they come from the hash-window ring where the reference
+///   reads the KV cells — the same tokens, and a position before the sequence start has no
+///   cell, which is `None` here and `LLAMA_TOKEN_NULL` there). **An EOS among the predecessors
+///   resets the window at and OLDER than itself**, and so does a missing predecessor (lines
+///   1356-1359): walking `s = 1..` youngest-first, `cut` rises at the first eos/missing slot
+///   and every older `ctx[s]` reads the eos token. **The token's OWN eos does not cut its own
+///   context** (line 1352's comment): `ctx[0] = tok` even when `tok == eos`; only `s ≥ 1`
+///   slots cut.
+/// * **the hash** — for each n-gram width `n = 2..=ngram` (line 1362):
+///   `mixed = ctx[0]·mult[0]`, XORed with `ctx[j]·mult[j]` for `j < n` (lines 1363-1365, u64
+///   arithmetic; multiplier slots past the file's array read zero, as the reference's
+///   zero-filled `ple_layer_multipliers` does). Width `n` owns heads
+///   `(n − 2)·heads_per_ngram ..` (line 1367) — `heads_per_ngram` tables per width, all hashing
+///   the SAME `mixed` — and each head `h` reads row `mixed % head_vocab_sizes[h] +
+///   head_offsets[h]` (lines 1370-1371): per-head vocab and offset in the one shared table.
+///   The reference narrows the row to int32; this keeps u64/usize — the real head ranges
+///   (offsets ~10⁷ apart, sizes ~10⁷) never leave i32 range, and the table row count bounds
+///   `offset + vocab` either way.
+///
+/// The image-token stand-in (lines 1318-1327, an embd batch hashes as `ple.image_token_id`)
+/// is not reachable here: decode steps always carry a text token.
+pub(crate) fn ple_row_ids(p: &PleCfg, tok: usize, prev: &[Option<usize>]) -> Vec<usize> {
+    let ngram = p.ngram_size;
+    let per_gram = p.heads_per_ngram;
+    let eos = p.eos_token;
+    assert!(
+        ngram >= 2,
+        "PLE n-gram size {ngram} is out of range (the reference throws below 2, qwen4exp.cpp \
+         line 119)"
+    );
+    assert_eq!(
+        prev.len(),
+        ngram - 1,
+        "the hash window must carry ngram − 1 predecessors, oldest first"
+    );
+    // multiplier slots past the file's entries contribute nothing — the reference reads the
+    // array into a zero-filled fixed buffer (the loader keeps exactly the file's entries)
+    let mult = |j: usize| p.multipliers.get(j).copied().unwrap_or(0);
+
+    // the window: eos/missing among the predecessors cuts everything at and older than it;
+    // the token's own eos never cuts its own context (lines 1352-1359)
+    let mut ctx = vec![0u64; ngram];
+    ctx[0] = tok as u64;
+    let mut cut = false;
+    for s in 1..ngram {
+        let t = if cut { None } else { prev[s - 1] };
+        cut = cut || t.is_none() || t == Some(eos);
+        ctx[s] = if cut { eos as u64 } else { t.unwrap() as u64 };
+    }
+
+    // per n-gram width: mix, then the width's heads all read the same mix through their own
+    // vocab/offset window (lines 1362-1372)
+    let mut ids = vec![0usize; p.n_heads()];
+    for n in 2..=ngram {
+        let mut mixed = (ctx[0] as u64).wrapping_mul(mult(0));
+        for j in 1..n {
+            mixed ^= (ctx[j] as u64).wrapping_mul(mult(j));
+        }
+        let base = (n - 2) * per_gram;
+        for g in 0..per_gram {
+            let h = base + g;
+            ids[h] = (mixed % p.head_vocab_sizes[h] + p.head_offsets[h]) as usize;
+        }
+    }
+    ids
+}
+
+/// **The PLE gate** — one stream's `s` through the signed square root and the sigmoid
+/// (qwen4exp.cpp lines 1467-1471): `s` is scaled by `1/sqrt(n_embd)` by the caller, then
+/// `gate = sigmoid(sgn(s) · sqrt(max(|s|, 1e-6)))`. The clamp floor (`ggml_clamp` line 1470)
+/// keeps `sqrt` off a denormal; `ggml_sgn(0) = 0`, so `s = 0` gates at exactly `sigmoid(0) =
+/// ½` — which is why the folded `1 + w` norm gains are tuned around a ½ gate elsewhere. The
+/// gate is always positive: the sign of `s` moves it across ½, it never flips the value's sign.
+#[inline]
+pub(crate) fn ple_gate(s: f64) -> f64 {
+    let sgn = if s > 0.0 {
+        1.0
+    } else if s < 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
+    sigmoid(sgn * s.abs().max(1.0e-6).sqrt())
+}
+
+/// **The PLE depthwise dilated causal convolution**, one decode token: `out[c] = Σ_k
+/// w[c·K + k] · x[c, t − (K−1−k)·dil]` over the `[state | current]` window — the ggml
+/// `im2col` walk of qwen4exp.cpp lines 1503-1512 with dilation `dil` (the comment at lines
+/// 1486-1489 spells the tap order; tap `K−1` is offset 0, the current token, tap 0 is offset
+/// `(K−1)·dil`, the oldest history slot). `hist` is `hist_len` taps per channel OLDEST first
+/// (the `[hist, channels]` state row layout, ne[0] fastest), `taps` the `channels × K`
+/// channel-major weights (`ple_conv1d`, ne = {K, 1, channels}: tap fastest). Raw — the
+/// caller applies the silu of line 1513.
+fn ple_conv(
+    hist: &[f32],
+    cur: &[f64],
+    taps: &[f32],
+    hist_len: usize,
+    kernel: usize,
+    dil: usize,
+) -> Vec<f64> {
+    let channels = cur.len();
+    debug_assert_eq!(hist.len(), hist_len * channels, "hist is [taps × channels]");
+    debug_assert_eq!(taps.len(), channels * kernel, "taps are channel-major");
+    let mut out = vec![0f64; channels];
+    for c in 0..channels {
+        let mut acc = 0f64;
+        for k in 0..kernel {
+            let back = (kernel - 1 - k) * dil;
+            let v = if back == 0 {
+                cur[c]
+            } else {
+                debug_assert!(back <= hist_len, "dilation reaches past the history");
+                hist[c * hist_len + (hist_len - back)] as f64
+            };
+            acc += taps[c * kernel + k] as f64 * v;
+        }
+        out[c] = acc;
+    }
+    out
+}
+
+/// **One per-layer embedding module step** (qwen4exp.cpp `build_ple`, lines 1446-1518, on its
+/// one block at the call site line 515 — BEFORE the block's attention hc-mix). `res` is the
+/// incoming `[hidden · hc]` residual streams; `hist` the layer's conv state, `hist_len ·
+/// hc_dim` f32 taps oldest first, updated IN PLACE here (the state row the reference stores
+/// through `build_conv_state_at`, lines 1388-1421 — the new tail is this token's post-mix
+/// vector). `ids` is [`ple_row_ids`]' output.
+///
+/// The walk, in the reference's order and shape:
+///
+/// * **lookup** — gather the `n_heads` rows of `head_dim` from the on-disk table and flatten
+///   head-major into one `head_dim · n_heads` vector, the `ggml_get_rows` +
+///   `reshape_2d(head_dim · n_heads, T)` of `build_inp_ple` lines 1432-1438. (The optional
+///   `per_layer_tok_embd_scale` of lines 1433-1435 is not carried by the loader; the real
+///   Qwen4 file has no such tensor.)
+/// * **key / value** — `ple_key` `[hc_dim, embd]` and `ple_value` `[hidden, embd]` matvecs
+///   (lines 1454-1455). The graph requires `head_dim · n_heads == hidden` — asserted here,
+///   which a faithful file satisfies (real: 128 · 16 = 2048).
+/// * **grouped norms** — every norm here groups over ONE hc stream: reshape to
+///   `[hidden, hc]`, RMS per `(stream, token)` row over `hidden` at `f_norm_rms_eps`, scale by
+///   the `[hidden, hc]` gain (the `grouped_norm` closure, lines 1458-1462). `key` norms with
+///   `ple_norm_key` (line 1463); the RESIDUAL streams norm with `ple_norm_query` — the query
+///   is the block input, not anything derived from the hash (line 1464); the gated mix norms
+///   with `ple_norm_conv` before the conv (lines 1481-1484).
+/// * **the gate, PER STREAM** — `s_s = Σ_i key[s,i] · query[s,i] / sqrt(hidden)`
+///   (`ggml_sum_rows` reduces ne[0] = hidden only, so each stream keeps its own scalar, lines
+///   1467-1468), `gate_s = sigmoid(sgn(s_s) · sqrt(max(|s_s|, 1e-6)))` (lines 1470-1471,
+///   [`ple_gate`]). `value` — a `[hidden]` vector — is REPEATED across the hc streams
+///   (`ggml_repeat_4d`, lines 1475-1476) and each stream's copy is scaled by its own gate
+///   (line 1478): `gated[s,i] = value[i] · gate_s`.
+/// * **the convolution** — the gated mix goes through the grouped norm with `ple_norm_conv`,
+///   then a depthwise causal conv, kernel `ple.conv_kernel`, dilated by `ple.ngram_size`,
+///   over the per-layer history ([`ple_conv`]; lines 1481-1512). The silu of line 1513 ends
+///   it.
+/// * **the add** — `res += gated + silu(conv)` on every stream element: the gated PRE-conv mix
+///   AND its post-conv mix both land on the residual (line 1517: `hidden + gated + conv_out`),
+///   and the result is what the block's attention hc-mix then reads.
+///
+/// **State cost.** `hist` is `(K−1) · ngram · hc_dim` f32 — history length × head dim per
+/// layer that has the module. Real shape (K 4, ngram 3, hc 4, hidden 2048): 9 · 8192 = 73 728
+/// values = 288 KiB per token per PLE layer, rewritten tail-shift every token and re-read by
+/// the conv (twice that traffic), plus `K · hc_dim = 32 768` MACs, the `ple_key`/`ple_value`
+/// matvecs (~21 M MACs), and 16 table rows streamed from disk (16 · 128 · ½ B = 1 KiB — the
+/// table never goes resident). The toy fixture: 9 · 2048 f32 = 72 KiB.
+pub(crate) fn ple_step(
+    m: &Model,
+    ple: &PleW,
+    pc: &PleCfg,
+    res: &mut [f64],
+    hist: &mut [f32],
+    ids: &[usize],
+) {
+    let (hidden, hc, eps) = (m.cfg.hidden, m.cfg.hc, m.cfg.eps);
+    let hc_dim = hidden * hc;
+    let table = m
+        .ple_table
+        .as_ref()
+        .expect("a PLE block without the per-layer table");
+    debug_assert_eq!(res.len(), hc_dim, "PLE reads the hc streams");
+    debug_assert_eq!(
+        hist.len(),
+        (pc.conv_kernel - 1) * pc.ngram_size * hc_dim,
+        "the conv state is (K−1)·ngram taps per channel"
+    );
+
+    // the lookup: n_heads rows of head_dim, flattened head-major (build_inp_ple 1432-1438)
+    let mut rows = vec![0f32; pc.n_heads() * pc.head_dim];
+    table.gather(ids, &mut rows).expect("ple gather");
+    let emb: Vec<f64> = rows.iter().map(|&v| v as f64).collect();
+    assert_eq!(
+        ple.key.k,
+        emb.len(),
+        "ple_key reads the gathered rows: head_dim · n_heads must equal the projection's input \
+         width (hidden in a faithful file)"
+    );
+    let key = cpu_matvec(&ple.key, &emb);
+    let value = cpu_matvec(&ple.value, &emb);
+    debug_assert_eq!(key.len(), hc_dim, "ple_key emits hc_dim rows");
+    debug_assert_eq!(value.len(), hidden, "ple_value emits hidden rows");
+
+    // grouped norm over one hc stream at the model's rms eps (lines 1458-1462)
+    let grouped_norm = |x: &[f64], gain: &[f32]| -> Vec<f64> {
+        debug_assert_eq!(gain.len(), hc_dim, "the gain is [hidden · hc]");
+        let mut out = vec![0f64; hc_dim];
+        for s in 0..hc {
+            let src = &x[s * hidden..(s + 1) * hidden];
+            let ss: f64 = src.iter().map(|v| v * v).sum();
+            let inv = 1.0 / (ss / hidden as f64 + eps as f64).sqrt();
+            for (i, v) in src.iter().enumerate() {
+                out[s * hidden + i] = v * inv * gain[s * hidden + i] as f64;
+            }
+        }
+        out
+    };
+    let key_n = grouped_norm(&key, &ple.norm_key);
+    let query_n = grouped_norm(res, &ple.norm_query);
+
+    // per-stream dot, signed square root, sigmoid — the gate scales value per stream
+    // (lines 1467-1478)
+    let inv_scale = (hidden as f64).sqrt().recip();
+    let mut gated = vec![0f64; hc_dim];
+    for s in 0..hc {
+        let dot: f64 = (0..hidden)
+            .map(|i| key_n[s * hidden + i] * query_n[s * hidden + i])
+            .sum::<f64>()
+            * inv_scale;
+        let g = ple_gate(dot);
+        for i in 0..hidden {
+            gated[s * hidden + i] = value[i] * g;
+        }
+    }
+
+    // the gated mix through the third grouped norm, then the dilated depthwise conv over the
+    // history, silu'd (lines 1481-1513)
+    let hist_len = (pc.conv_kernel - 1) * pc.ngram_size;
+    let normalized = grouped_norm(&gated, &ple.norm_conv);
+    let conv = ple_conv(hist, &normalized, &ple.conv1d, hist_len, pc.conv_kernel, pc.ngram_size);
+
+    // res += gated + silu(conv) on every stream element (line 1517)
+    for i in 0..hc_dim {
+        res[i] += gated[i] + silu(conv[i]);
+    }
+
+    // the conv state advances: drop the oldest tap, append this token's post-mix vector —
+    // the new tail `build_conv_state_at` stores (lines 1388-1421)
+    for c in 0..hc_dim {
+        hist[c * hist_len..(c + 1) * hist_len].copy_within(1.., 0);
+        hist[(c + 1) * hist_len - 1] = normalized[c] as f32;
+    }
 }
 
 // ── THE SPARSE INDEXER (QSA) ────────────────────────────────────────────────────────────────────
@@ -310,9 +578,11 @@ pub(crate) fn qsa_select(
 /// one per position (not this slice).
 pub struct Qwen4State {
     /// the qwen3.5 carry: [`HybridState::dn`] per layer, the attention KV, `pos`. The PLE conv
-    /// history and hash window are sized but never advanced while PLE is not implemented. The
-    /// RAW indexer keys (`HybridState::idx_k`) advance per attention layer WITH the KV — the
-    /// pooled keys the QSA selection scores are derived from them at score time.
+    /// history (`ple_hist`) and hash window (`ple_toks`) advance once per token with `pos` —
+    /// the history inside the PLE block ([`ple_step`]), the window at the end of the step,
+    /// where `pos` itself moves. The RAW indexer keys (`HybridState::idx_k`) advance per
+    /// attention layer WITH the KV — the pooled keys the QSA selection scores are derived from
+    /// them at score time.
     pub base: HybridState,
     /// `[hidden · hc]` — the current token's residual streams, set at the end of every step.
     pub hc: Vec<f64>,
@@ -385,9 +655,29 @@ pub(crate) fn cpu_step_qwen4exp_layers(
             .as_ref()
             .unwrap_or_else(|| panic!("qwen4exp block {l}: no hc modules"));
 
-        // ── token mixer ── PLE would add its per-layer n-gram rows to `res` on its one block
-        // BEFORE this mix (reference lines 504-508, build_ple) — not implemented; the block
-        // runs without it.
+        // ── the per-layer embedding (PLE) ── on its one block, BEFORE the attn hc-mix, exactly
+        // where the reference calls build_ple (line 515: is_ple(il) → build_ple, then the attn
+        // mix). The hash window is the ring of tokens before this position; the conv history
+        // advances inside ple_step.
+        if let Some(ple) = &lw.ple {
+            let pc = c
+                .ple
+                .as_ref()
+                .expect("a PLE block on a config without the ple.* metadata");
+            let n_prev = pc.ngram_size - 1;
+            let ring = &st.base.ple_toks;
+            // predecessor s back exists iff at least s tokens have been decoded; anything
+            // before the sequence start is None, which hashes as the eos token (line 1357's
+            // LLAMA_TOKEN_NULL rule)
+            let prev: Vec<Option<usize>> = (1..=n_prev)
+                .map(|s| if s <= ring.len() { Some(ring[ring.len() - s]) } else { None })
+                .collect();
+            let ids = ple_row_ids(pc, tok, &prev);
+            let hist = &mut st.base.ple_hist;
+            ple_step(m, ple, pc, &mut res, hist, &ids);
+        }
+
+        // ── token mixer ──
         let (mixed, inject) = hc_mix(c, &hcw.attn, &res, c.eps);
         let base = &mut st.base;
         let d = match &lw.dn {
@@ -426,6 +716,23 @@ pub(crate) fn cpu_step_qwen4exp_layers(
         res = hc_combine(&res, &f, &inject);
     }
     st.base.pos += 1;
+    // the PLE hash window advances once per token, where `pos` moves: the ring always holds
+    // the `ngram − 1` tokens before the NEXT position, oldest first (the conv history advanced
+    // inside the PLE block; the window is per-token, not per-block, so it moves even when a
+    // probe ran fewer layers — `pos` moved too, and a predecessor the ring never saw hashes as
+    // eos, which is what the reference's missing-KV-cell rule gives)
+    if let Some(pc) = &c.ple {
+        let n_prev = pc.ngram_size - 1;
+        if n_prev > 0 {
+            let w = &mut st.base.ple_toks;
+            if w.len() < n_prev {
+                w.push(tok);
+            } else {
+                w.rotate_left(1);
+                w[n_prev - 1] = tok;
+            }
+        }
+    }
     st.hc = res;
 
     // ── the head: the hc mixer IS the final norm, and it has NO inject ──
