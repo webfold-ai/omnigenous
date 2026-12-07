@@ -38,6 +38,17 @@ fn main() {
         Some("f16") => Precision::F16,
         Some(other) => panic!("unknown precision {other} — use f16|q8|q4|q2"),
     };
+    // Generation length: `SERVEFOLD_GEN_TOKENS` overrides the 32-token default. A boundary
+    // probe needs 32; a measurement of a cache that fills over hundreds of routed calls (the
+    // VRAM hot-expert pool's tok/s, hits and misses) needs a longer run, without recompiling.
+    let max_tokens: usize = match std::env::var("SERVEFOLD_GEN_TOKENS") {
+        Err(_) => MAX_TOKENS,
+        Ok(v) if v.trim().is_empty() => MAX_TOKENS,
+        Ok(v) => v
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("SERVEFOLD_GEN_TOKENS={v}: not a token count")),
+    };
 
     let t0 = Instant::now();
     let engine = Engine::load(&dir, prec, 0);
@@ -56,7 +67,7 @@ fn main() {
     }
 
     let p = GenParams {
-        max_tokens: MAX_TOKENS,
+        max_tokens,
         temperature: 0.0,
         eos: tk.eos_id(),
         ..GenParams::default()
@@ -72,10 +83,7 @@ fn main() {
     engine.session_generate_stream(&mut sess, &prompt, &prefill_p, |_| true);
     let prefill = t_pre.elapsed();
 
-    println!(
-        "[generate] up to {} tokens greedy (temperature 0):",
-        MAX_TOKENS
-    );
+    println!("[generate] up to {max_tokens} tokens greedy (temperature 0):",);
     let t_dec = Instant::now();
     let out = engine.session_generate_stream(&mut sess, &prompt, &p, |t| {
         print!("{}", tk.decode(&[t]));
