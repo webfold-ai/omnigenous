@@ -2135,14 +2135,57 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
     // ~13 GB of params: ~+6 GB resident, well inside RAM.
     let pack_serve = |name: &str, parts: &[&[f32]], role: &str, k: usize| -> Proj {
         use crate::serve::gguf::{
-            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
+            GGML_TYPE_Q8_0,
         };
         let ty = g.tensor(name).map(|t| t.ggml_type).unwrap_or(GGML_TYPE_F32);
         let finer_than_chart = matches!(
             ty,
-            GGML_TYPE_F32 | GGML_TYPE_F16 | GGML_TYPE_BF16 | GGML_TYPE_Q8_0 | GGML_TYPE_Q5_K | GGML_TYPE_Q6_K
+            GGML_TYPE_F32
+                | GGML_TYPE_F16
+                | GGML_TYPE_BF16
+                | GGML_TYPE_Q8_0
+                | GGML_TYPE_Q5_K
+                | GGML_TYPE_Q6_K
         );
         if finer_than_chart {
+            if mirror {
+                // THE REFERENCE LOAD (`Engine::load` with the mirror, the block oracle, the qsa
+                // pins): the mirror face IS the file's own dequant, VERBATIM, and NO row chart
+                // is built. The matvec dispatch reads a present row chart ahead of the mirror,
+                // so a chart here would round the reference's weights through f16 and break the
+                // source-verbatim contract `first_block_logits_match_an_independent_computation`
+                // pins (bf7e1687 did exactly that: the oracle read f16-served weights and the
+                // qsa recordings broke). The f16 row chart stays the SERVED (mirror=false) face
+                // for the finer types.
+                let total: usize = parts.iter().map(|p| p.len()).sum();
+                let mut cpu = Vec::with_capacity(total);
+                for part in parts {
+                    cpu.extend_from_slice(part);
+                }
+                return Proj {
+                    cb: vec![],
+                    cbc: vec![],
+                    cbs: vec![],
+                    cbs32: vec![],
+                    words: vec![],
+                    dm: vec![],
+                    dmf: vec![],
+                    rowq: vec![],
+                    rowq2: vec![],
+                    rowq2s: vec![],
+                    dsb: vec![],
+                    qsub: vec![],
+                    qsup: vec![],
+                    rowh: vec![],
+                    dfr: vec![],
+                    lofr: vec![],
+                    cpu,
+                    m: total / k,
+                    k,
+                    planes: vec![],
+                };
+            }
             let total: usize = parts.iter().map(|p| p.len()).sum();
             let mut rows = Vec::with_capacity(total);
             for part in parts {
@@ -2195,8 +2238,18 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             // fused beta|alpha: beta rows first, alpha rows last
             let ba = deq(&g, &format!("{p}ssm_beta_alpha.weight"));
             let (betat, alphat) = ba.split_at(dncfg.n_v_heads * hidden);
-            let beta = pack_serve(&format!("{p}ssm_beta_alpha.weight"), &[betat], "qkv", hidden);
-            let alpha = pack_serve(&format!("{p}ssm_beta_alpha.weight"), &[alphat], "qkv", hidden);
+            let beta = pack_serve(
+                &format!("{p}ssm_beta_alpha.weight"),
+                &[betat],
+                "qkv",
+                hidden,
+            );
+            let alpha = pack_serve(
+                &format!("{p}ssm_beta_alpha.weight"),
+                &[alphat],
+                "qkv",
+                hidden,
+            );
             drop(ba);
             dn = Some(DeltaNetW {
                 qkv: qkv_p,
@@ -2222,7 +2275,12 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
                 deq(&g, &format!("{p}attn_k.weight")),
                 deq(&g, &format!("{p}attn_v.weight")),
             );
-            qkv = pack_serve(&format!("{p}attn_q.weight"), &[&qw, &kw, &vw], "qkv", hidden);
+            qkv = pack_serve(
+                &format!("{p}attn_q.weight"),
+                &[&qw, &kw, &vw],
+                "qkv",
+                hidden,
+            );
             drop((qw, kw, vw));
             let ow = deq(&g, &format!("{p}attn_output.weight"));
             o = pack_serve(&format!("{p}attn_output.weight"), &[&ow], "o", nh * hd);
@@ -2305,7 +2363,10 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
                 == Some(crate::serve::gguf::GGML_TYPE_Q4_K)
                 && g.tensor(&up_name).map(|t| t.ggml_type)
                     == Some(crate::serve::gguf::GGML_TYPE_Q4_K);
-            let eg = if q4k {
+            // the reference load (mirror=true) must skip the passthrough: its row chart would
+            // outrank the verbatim mirror in the matvec dispatch and the block oracle would
+            // compare its f32-source math against the file's own 4-bit codes
+            let eg = if q4k && !mirror {
                 let mut gt = crate::serve::model::quant::q4k_passthrough(
                     &g,
                     &gate_name,
@@ -2462,8 +2523,7 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
         }
         res.f32s(
             "attn-norms",
-            lw.q_norm.as_ref().map_or(0, |v| v.len())
-                + lw.k_norm.as_ref().map_or(0, |v| v.len()),
+            lw.q_norm.as_ref().map_or(0, |v| v.len()) + lw.k_norm.as_ref().map_or(0, |v| v.len()),
         );
         let kind = if lw.dn.is_some() {
             "delta-net"
@@ -2549,6 +2609,7 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
         let mut lofr = Vec::new();
         let mut qsub = Vec::new();
         let mut qsup = Vec::new();
+        let mut cpu = Vec::new();
         let mut start = 0usize;
         while start < rows {
             let n = chunk.min(rows - start);
@@ -2558,21 +2619,56 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
                 .unwrap_or_else(|e| panic!("output.weight[{start}]: {e}"));
             let piece = pack_serve("output.weight", &[&w], "o", hidden);
             assert!(
-                piece.words.is_empty() && piece.dm.is_empty() && piece.cpu.is_empty(),
+                piece.words.is_empty() && piece.dm.is_empty(),
                 "chunked lm pack built a col-major face — chunk packing is row-chart only"
             );
-            if piece.rowh.is_empty() {
+            if !piece.rowh.is_empty() {
+                rowh.extend(piece.rowh);
+            } else if !piece.cpu.is_empty() {
+                // the reference load's verbatim chunks — a row chart must NOT be built here or
+                // the dispatch would round the mirror through f16
+                assert!(
+                    piece.rowq.is_empty(),
+                    "chunked lm pack mixed a mirror and a chart"
+                );
+                cpu.extend(piece.cpu);
+            } else {
                 rowq.extend(piece.rowq);
                 dfr.extend(piece.dfr);
                 lofr.extend(piece.lofr);
                 qsub.extend(piece.qsub);
                 qsup.extend(piece.qsup);
-            } else {
-                rowh.extend(piece.rowh);
             }
             start += n;
         }
-        if rowh.is_empty() {
+        if !cpu.is_empty() {
+            assert!(
+                rowh.is_empty() && rowq.is_empty() && dfr.is_empty() && lofr.is_empty(),
+                "chunked lm pack mixed a mirror chunk with a chart chunk"
+            );
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq: vec![],
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub: vec![],
+                qsup: vec![],
+                rowh: vec![],
+                dfr: vec![],
+                lofr: vec![],
+                cpu,
+                m: rows,
+                k: hidden,
+                planes: vec![],
+            }
+        } else if rowh.is_empty() {
             Proj {
                 cb: vec![],
                 cbc: vec![],
@@ -2597,7 +2693,11 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             }
         } else {
             assert!(
-                rowq.is_empty() && dfr.is_empty() && lofr.is_empty() && qsub.is_empty() && qsup.is_empty(),
+                rowq.is_empty()
+                    && dfr.is_empty()
+                    && lofr.is_empty()
+                    && qsub.is_empty()
+                    && qsup.is_empty(),
                 "chunked lm pack mixed an f16 face with a chart face"
             );
             Proj {

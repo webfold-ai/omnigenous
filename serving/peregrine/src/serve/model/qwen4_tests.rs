@@ -437,6 +437,7 @@ fn first_block_logits_match_an_independent_computation() {
         let lm = m.lm.as_mut().unwrap();
         lm.cpu = g0.dequant("output.weight").unwrap();
         lm.rowq.clear();
+        lm.rowh.clear();
         lm.qsub.clear();
         lm.qsup.clear();
         lm.dfr.clear();
@@ -1514,6 +1515,3 @@ fn ple_step_matches_a_plain_loop_on_the_block_input() {
             hist_out[(ch + 1) * hist_len - 1],
             normalized[ch] as f32,
             "channel {ch}: the appended tail is the normalized mix"
-        );
-    }
-}
