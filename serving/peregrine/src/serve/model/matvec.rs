@@ -2,10 +2,10 @@
 //! every row load) over whichever chart the `Proj` carries.
 
 use super::*;
-use modelfold::simt::Carrier;
 use apeiron::engine::chart_native::{
     act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
 };
+use modelfold::simt::Carrier;
 
 /// The matvec gate hook (examples/matvec_check.rs): pack `w` (row-major bf16) as the given
 /// chart and return (kernel-path, portable-path, f32-mirror) outputs for the same `x`.
@@ -212,6 +212,11 @@ pub fn cpu_matmat_f32_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32]) {
                 // instr/MAC; see `row_dot_q4_avx2_x4`). Only the q4 chart has the blocked form, and
                 // only whole groups of 4 take it — the remainder falls through to the row dot below,
                 // which computes the identical value.
+                // (only the AVX2 arm advances `i`; the portable walk recomputes it per group)
+                #[cfg_attr(
+                    not(all(target_arch = "x86_64", target_feature = "avx2")),
+                    allow(unused_mut)
+                )]
                 let mut i = i0;
                 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
                 if w.rowq2.is_empty() && !w.rowq.is_empty() && !force_portable {
@@ -536,7 +541,7 @@ pub fn cpu_matvec_f32_rows_with(
         if let Some(plan) = build_act_plan(x).filter(|p| act_plan_admitted(w.rown_ty, k, p)) {
             let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty)
                 .expect("native face of a known ggml type");
-            let (qk, bb) = (qk as usize, bb as usize);
+            let (qk, bb) = (qk, bb);
             let blocks = k / qk;
             return rows
                 .iter()
@@ -759,9 +764,12 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
     if !w.rown.is_empty() {
         if let Some(plan) = build_act_plan(x).filter(|p| act_plan_admitted(w.rown_ty, k, p)) {
             let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty).unwrap_or_else(|| {
-                panic!("projection {m}×{k}: native face of unknown ggml type {}", w.rown_ty)
+                panic!(
+                    "projection {m}×{k}: native face of unknown ggml type {}",
+                    w.rown_ty
+                )
             });
-            let (qk, bb) = (qk as usize, bb as usize);
+            let (qk, bb) = (qk, bb);
             let blocks = k / qk;
             let row_dot = |r: usize| -> f32 {
                 let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];

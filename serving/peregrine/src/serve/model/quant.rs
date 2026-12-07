@@ -1211,14 +1211,14 @@ pub fn q4k_passthrough(
 /// the raw length: `k` a multiple of 256, `raw` exactly `n_elem/256·144` bytes.
 pub fn q4k_passthrough_raw(name: &str, raw: Vec<u8>, k: usize) -> Result<Proj, String> {
     use crate::serve::gguf::q4k_scale_min;
-    const BB: u64 = 144; // a Q4_K block: d, dmin, scales[12], qs[128]
-    if k % 256 != 0 || raw.len() % (BB as usize) != 0 || k % 32 != 0 {
+    const BB: usize = 144; // a Q4_K block: d, dmin, scales[12], qs[128]
+    if !k.is_multiple_of(256) || !raw.len().is_multiple_of(BB) {
         return Err(format!(
             "{name}: passthrough needs whole 256-blocks (row width {k}, {} raw bytes)",
             raw.len()
         ));
     }
-    let m = raw.len() as usize / (k / 256) / (BB as usize);
+    let m = raw.len() / (k / 256) / BB;
     let sb_per_row = k / 256;
     let blocks = k / 32;
     let mut rowq = vec![0u8; m * k / 2];
@@ -1226,8 +1226,8 @@ pub fn q4k_passthrough_raw(name: &str, raw: Vec<u8>, k: usize) -> Result<Proj, S
     let mut lofr = vec![0u16; m * blocks];
     for r in 0..m {
         for sb in 0..sb_per_row {
-            let at = ((r * sb_per_row + sb) as usize) * BB as usize;
-            let blk = &raw[at..at + BB as usize];
+            let at = (r * sb_per_row + sb) * BB;
+            let blk = &raw[at..at + BB];
             let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
             let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
             let scales: &[u8; 12] = blk[4..16].try_into().unwrap();
@@ -1304,7 +1304,7 @@ pub fn native_face_proj(
         ));
     }
     let (qk, bb) = block_geom(ggml_type).expect("block_geom above");
-    if k % qk != 0 {
+    if !k.is_multiple_of(qk) {
         return Err(format!("{name}: row width {k} is not whole {qk}-blocks"));
     }
     let want = m * (k / qk) * bb;
@@ -1343,8 +1343,6 @@ pub fn native_face_proj(
         cpu: if mirror { cpu.to_vec() } else { vec![] },
         m,
         k,
-        rown: vec![],
-        rown_ty: 0,
         planes: vec![],
     })
 }

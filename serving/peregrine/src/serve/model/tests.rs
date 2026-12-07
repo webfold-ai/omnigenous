@@ -2397,3 +2397,93 @@ fn row_dot_cb_avx2_within_bound_of_portable() {
     }
     println!("codebook avx2 vs portable: max |Δ| = {max_sw:.3e}, stated bound ≤ {max_bound:.3e}");
 }
+
+/// **The NATIVE face serves the file's own bytes on every family, within the activation
+/// quantization bound of the f64 dequant reference.** The row bytes are real family blocks
+/// (the scale fields overwritten finite, the code bytes arbitrary — the pack only validates
+/// geometry), so the reference dot is exact in f64 and the native kernel's only error is the
+/// activation plan's: per lane `|w_j|·S_b/2`, plus the Q32.32 finisher grain. All three CPU
+/// routes run it: the sequential matvec (AVX2 and forced-portable) and the rows-subset.
+#[test]
+fn native_faces_serve_within_the_activation_bound_per_family() {
+    use crate::serve::gguf::{
+        block_geom, dequant_raw, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+    };
+    use apeiron::engine::chart_native::build_act_plan;
+
+    let mut st = 0x9E37_79B9_7F4A_7C15u64;
+    let mut byte = move || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 24) as u8
+    };
+    // Q4_K is NOT here: its file bytes serve through the q4k passthrough chart (rowq), not
+    // the native face — the native families are the ones finer than the chart passthrough.
+    for (ty, blocks) in [
+        (GGML_TYPE_Q8_0, 4usize),
+        (GGML_TYPE_Q5_K, 4),
+        (GGML_TYPE_Q6_K, 4),
+    ] {
+        let (qk, bb) = block_geom(ty).expect("a served family has geometry");
+        let (qk, bb) = (qk as usize, bb as usize);
+        let k = qk * blocks;
+        let mut raw = vec![0u8; blocks * bb];
+        for b in raw.iter_mut() {
+            *b = byte();
+        }
+        // the scale fields, finite: the families' d/dmin f16 halves (and Q6_K's i8 scales)
+        let d16 = 0x3400u16.to_le_bytes(); // 0.25
+        let dmin16 = 0x0800u16.to_le_bytes(); // 2^-9
+        match ty {
+            GGML_TYPE_Q8_0 => raw[0..2].copy_from_slice(&d16),
+            GGML_TYPE_Q4_K | GGML_TYPE_Q5_K => {
+                raw[0..2].copy_from_slice(&d16);
+                raw[2..4].copy_from_slice(&dmin16);
+                for b in &mut raw[4..16] {
+                    *b = 0x88;
+                }
+            }
+            GGML_TYPE_Q6_K => {
+                for b in &mut raw[192..208] {
+                    *b = 0x11;
+                }
+                raw[208..210].copy_from_slice(&d16);
+            }
+            _ => unreachable!("the four served families only"),
+        }
+        let p = crate::serve::model::quant::native_face_proj(
+            "native-row",
+            ty,
+            raw.clone(),
+            1,
+            k,
+            false,
+            &[],
+        )
+        .expect("the packed face");
+        let x: Vec<f64> = (0..k).map(|j| ((j * 7 % 32) as f64 - 15.5) / 4.0).collect();
+        let plan = build_act_plan(&x).expect("bounded activations quantize");
+        let kernel = cpu_matvec_f32_with(&p, &x, false);
+        let portable = cpu_matvec_f32_with(&p, &x, true);
+        let sub = cpu_matvec_f32_rows_with(&p, &x, &[0], false);
+        let row = dequant_raw("native-row", ty, &raw, k).expect("the same bytes dequantize");
+        let mut bound = 0f64;
+        for (j, &d) in row.iter().enumerate() {
+            let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
+            bound += f64::from(d.abs()) * s / 2.0;
+        }
+        bound += (bound + 1.0) * 2f64.powi(-32) + 1e-6;
+        let ref_dot: f64 = row.iter().zip(&x).map(|(&d, &v)| d as f64 * v).sum();
+        for (tag, got) in [
+            ("kernel", kernel[0] as f64),
+            ("portable", portable[0] as f64),
+            ("subset", sub[0] as f64),
+        ] {
+            assert!(
+                (got - ref_dot).abs() <= bound,
+                "family {ty} {tag}: {got} vs the f64 reference {ref_dot} (bound {bound})"
+            );
+        }
+    }
+}

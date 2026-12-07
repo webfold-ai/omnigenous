@@ -861,3 +861,199 @@ fn gguf_tiers_fetched_expert_row_dot_runs_every_face_kind_in_both_routes() {
         );
     }
 }
+
+// ── the fetch path packs natively ───────────────────────────────────────────────────────────────
+
+/// Emit a GGUF v3 file with per-tensor ggml types (the [`write_split`] shape, typed).
+fn write_split_typed(
+    dir: &std::path::Path,
+    tag: &str,
+    no: u64,
+    count: u64,
+    tensors: &[(&str, Vec<u64>, u32, Vec<u8>)],
+) -> String {
+    let header_len = {
+        let mut b = Vec::new();
+        put_gguf_header_typed(&mut b, no, count, tensors, &|_| 0u64);
+        b.len()
+    };
+    let data0 = header_len.div_ceil(32) * 32;
+    let mut off = 0u64;
+    let mut offs = Vec::new();
+    for (_, _, _, data) in tensors {
+        offs.push(off);
+        off += data.len() as u64;
+    }
+    let mut b = Vec::new();
+    put_gguf_header_typed(&mut b, no, count, tensors, &|i| offs[i]);
+    while b.len() < data0 {
+        b.push(0);
+    }
+    for (_, _, _, data) in tensors {
+        b.extend_from_slice(data);
+    }
+    let path = dir
+        .join(format!(
+            "tiers-gguf-{tag}-0000{}-of-0000{}.gguf",
+            no + 1,
+            count
+        ))
+        .to_string_lossy()
+        .into_owned();
+    std::fs::write(&path, b).expect("write split");
+    path
+}
+
+fn put_gguf_header_typed(
+    b: &mut Vec<u8>,
+    no: u64,
+    count: u64,
+    tensors: &[(&str, Vec<u64>, u32, Vec<u8>)],
+    off: &dyn Fn(usize) -> u64,
+) {
+    b.extend_from_slice(b"GGUF");
+    b.extend(3u32.to_le_bytes());
+    b.extend((tensors.len() as u64).to_le_bytes());
+    b.extend(2u64.to_le_bytes()); // split.no + split.count
+    put_gguf_str(b, "split.no");
+    b.extend(10u32.to_le_bytes());
+    b.extend(no.to_le_bytes());
+    put_gguf_str(b, "split.count");
+    b.extend(10u32.to_le_bytes());
+    b.extend(count.to_le_bytes());
+    for (i, (name, dims, ty, _)) in tensors.iter().enumerate() {
+        put_gguf_str(b, name);
+        b.extend((dims.len() as u32).to_le_bytes());
+        for d in dims {
+            b.extend(d.to_le_bytes());
+        }
+        b.extend(ty.to_le_bytes());
+        b.extend(off(i).to_le_bytes());
+    }
+}
+
+/// **THE FETCH PATH PACKS A NATIVE FACE THAT SERVES THE FILE WITHIN THE ACTIVATION BOUND.**
+/// The synthetic pair carries Q5_K expert slabs (the real file's down family, which the tiny
+/// fixture's Q4_K experts do not cover): `slab_raw` hands back the file's own bytes with the
+/// file's own type id, `ty_of` names the family the fetch dispatches on, and the packed face
+/// — the exact `native_face_proj` call the fetch makes — serves the dequantized f64 reference
+/// within the activation quantization bound, exactly like a resident native face.
+#[test]
+fn gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound() {
+    use crate::serve::gguf::{dequant_raw, GGML_TYPE_Q5_K};
+    use apeiron::engine::chart_native::build_act_plan;
+
+    let dir = std::env::temp_dir().join(format!(
+        "peregrine-tiers-gguf-native-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    // k = 256 (one super-block per row), 8 rows per slab; each 256-row is 176 B of Q5_K
+    let (m, k, blocks, bb) = (8usize, 256usize, 1usize, 176usize);
+    let mut st = 0x9E37_79B9_7F4A_7C15u64;
+    let mut slab = |n_bytes: usize| -> Vec<u8> {
+        let mut raw = vec![0u8; n_bytes];
+        for row in 0..m {
+            let at = row * blocks * bb;
+            raw[at] = 0x00; // d = 0x3400 = 0.25
+            raw[at + 1] = 0x34;
+            raw[at + 2] = 0x00; // dmin = 2^-9
+            raw[at + 3] = 0x08;
+            for b in &mut raw[at + 4..at + 16] {
+                st ^= st << 13;
+                st ^= st >> 7;
+                st ^= st << 17;
+                *b = 0x88;
+            }
+            for b in &mut raw[at + 16..at + blocks * bb] {
+                st ^= st << 13;
+                st ^= st >> 7;
+                st ^= st << 17;
+                *b = (st >> 24) as u8;
+            }
+        }
+        raw
+    };
+    let graw = slab(m * blocks * bb);
+    let uraw = slab(m * blocks * bb);
+    let draw = slab(m * blocks * bb);
+    let p1 = write_split_typed(
+        &dir,
+        "n",
+        0,
+        2,
+        &[
+            (
+                "blk.0.ffn_gate_exps.weight",
+                vec![k as u64, m as u64],
+                GGML_TYPE_Q5_K,
+                graw.clone(),
+            ),
+            (
+                "blk.0.ffn_up_exps.weight",
+                vec![k as u64, m as u64],
+                GGML_TYPE_Q5_K,
+                uraw.clone(),
+            ),
+        ],
+    );
+    let _p2 = write_split_typed(
+        &dir,
+        "n",
+        1,
+        2,
+        &[(
+            "blk.0.ffn_down_exps.weight",
+            vec![m as u64, k as u64],
+            GGML_TYPE_Q5_K,
+            draw.clone(),
+        )],
+    );
+    let g = Gguf::open(&p1).expect("open the pair");
+    let mut src = GgufTierSource::open(
+        &g,
+        [
+            "blk.0.ffn_gate_exps.weight",
+            "blk.0.ffn_up_exps.weight",
+            "blk.0.ffn_down_exps.weight",
+        ],
+    );
+    // the fetch's dispatch reads these types off the source
+    for (name, raw) in [
+        ("blk.0.ffn_gate_exps.weight", &graw),
+        ("blk.0.ffn_up_exps.weight", &uraw),
+        ("blk.0.ffn_down_exps.weight", &draw),
+    ] {
+        assert_eq!(src.ty_of(name), GGML_TYPE_Q5_K, "{name}: the file's type");
+        let (ty, got) = src.slab_raw(name, 0, (m * k) as u64);
+        assert_eq!(ty, GGML_TYPE_Q5_K, "{name}: slab_raw names the family");
+        assert_eq!(got, *raw, "{name}: slab_raw is the file's own bytes");
+        // the exact pack call the fetch's native arm makes, then the served value against
+        // the dequantized f64 reference within the activation quantization bound
+        let p = crate::serve::model::quant::native_face_proj(name, ty, got, m, k, false, &[])
+            .expect("the fetch-shaped native face");
+        let x: Vec<f64> = (0..k).map(|j| ((j * 11 % 16) as f64 - 7.5) / 2.0).collect();
+        let plan = build_act_plan(&x).expect("bounded activations quantize");
+        let row = dequant_raw(name, ty, &raw, m * k).expect("dequant");
+        for r in 0..m {
+            let got_row = cpu_matvec_f32_rows_with(&p, &x, &[r], false)[0] as f64;
+            let ref_dot: f64 = row[r * k..(r + 1) * k]
+                .iter()
+                .zip(&x)
+                .map(|(&d, &v)| d as f64 * v)
+                .sum();
+            let mut bound = 0f64;
+            for (j, &d) in row[r * k..(r + 1) * k].iter().enumerate() {
+                let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
+                bound += f64::from(d.abs()) * s / 2.0;
+            }
+            bound += (bound + 1.0) * 2f64.powi(-32) + 1e-6;
+            assert!(
+                (got_row - ref_dot).abs() <= bound,
+                "{name} row {r}: {got_row} vs the f64 reference {ref_dot} (bound {bound})"
+            );
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

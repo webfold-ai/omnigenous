@@ -2149,7 +2149,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
     // own 4/5-bit experts on the role chart. The f16 face costs ~2 B/weight over the chart on
     // ~13 GB of params: ~+6 GB resident, well inside RAM.
     let pack_serve = |parts: &[(&str, u64, &[f32])], role: &str, k: usize| -> Proj {
-        use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+        use crate::serve::gguf::{GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
         // The ggml type per part (an absent tensor packs as F32, the chart path's input anyway).
         let tys: Vec<u32> = parts
             .iter()
@@ -2259,11 +2259,21 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let hcmod = |name: &str| -> HcMod {
             HcMod {
                 norm: deq(&g, &format!("{p}{name}_norm.weight")),
-                up: pack_serve(&[(&format!("{p}{name}_up.weight"), 0, &deq(&g, &format!("{p}{name}_up.weight")))],
+                up: pack_serve(
+                    &[(
+                        &format!("{p}{name}_up.weight"),
+                        0,
+                        &deq(&g, &format!("{p}{name}_up.weight")),
+                    )],
                     "qkv",
                     hc_lr, // ne = { hc_lr, hc_dim }: the bottleneck is the INPUT width
                 ),
-                down_inject: pack_serve(&[(&format!("{p}{name}_down_inject.weight"), 0, &deq(&g, &format!("{p}{name}_down_inject.weight")))],
+                down_inject: pack_serve(
+                    &[(
+                        &format!("{p}{name}_down_inject.weight"),
+                        0,
+                        &deq(&g, &format!("{p}{name}_down_inject.weight")),
+                    )],
                     "qkv",
                     hc_dim,
                 ),
@@ -2320,7 +2330,12 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 z,
                 beta,
                 alpha,
-                out: pack_serve(&[(&format!("{p}ssm_out.weight"), 0, &deq(&g, &format!("{p}ssm_out.weight")))],
+                out: pack_serve(
+                    &[(
+                        &format!("{p}ssm_out.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ssm_out.weight")),
+                    )],
                     "o",
                     dncfg.value_dim(),
                 ),
@@ -2348,11 +2363,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
             );
             drop((qw, kw, vw));
             let ow = deq(&g, &format!("{p}attn_output.weight"));
-            o = pack_serve(
-                &[(&format!("{p}attn_output.weight"), 0, &ow)],
-                "o",
-                nh * hd,
-            );
+            o = pack_serve(&[(&format!("{p}attn_output.weight"), 0, &ow)], "o", nh * hd);
             drop(ow);
             // GGUF norms already carry the +1
             q_norm = Some(deq(&g, &format!("{p}attn_q_norm.weight")));
@@ -2360,11 +2371,21 @@ pub fn load_model_qwen4exp_gguf_tiers(
             // the sparse indexer
             if g.tensor(&format!("{p}indexer.q_proj.weight")).is_some() {
                 idxw = Some(IdxW {
-                    q: pack_serve(&[(&format!("{p}indexer.q_proj.weight"), 0, &deq(&g, &format!("{p}indexer.q_proj.weight")))],
+                    q: pack_serve(
+                        &[(
+                            &format!("{p}indexer.q_proj.weight"),
+                            0,
+                            &deq(&g, &format!("{p}indexer.q_proj.weight")),
+                        )],
                         "qkv",
                         hidden,
                     ),
-                    k: pack_serve(&[(&format!("{p}indexer.k_proj.weight"), 0, &deq(&g, &format!("{p}indexer.k_proj.weight")))],
+                    k: pack_serve(
+                        &[(
+                            &format!("{p}indexer.k_proj.weight"),
+                            0,
+                            &deq(&g, &format!("{p}indexer.k_proj.weight")),
+                        )],
                         "qkv",
                         hidden,
                     ),
@@ -2377,11 +2398,21 @@ pub fn load_model_qwen4exp_gguf_tiers(
         // the PLE module, on its one block
         let plew = if ple_cfg.is_some() && g.tensor(&format!("{p}ple_key.weight")).is_some() {
             Some(PleW {
-                key: pack_serve(&[(&format!("{p}ple_key.weight"), 0, &deq(&g, &format!("{p}ple_key.weight")))],
+                key: pack_serve(
+                    &[(
+                        &format!("{p}ple_key.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ple_key.weight")),
+                    )],
                     "qkv",
                     hidden,
                 ),
-                value: pack_serve(&[(&format!("{p}ple_value.weight"), 0, &deq(&g, &format!("{p}ple_value.weight")))],
+                value: pack_serve(
+                    &[(
+                        &format!("{p}ple_value.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ple_value.weight")),
+                    )],
                     "qkv",
                     hidden,
                 ),
@@ -2395,7 +2426,12 @@ pub fn load_model_qwen4exp_gguf_tiers(
         };
 
         // ── the MoE FFN ──────────────────────────────────────────────────────────────────────
-        let router = pack_serve(&[(&format!("{p}ffn_gate_inp.weight"), 0, &deq(&g, &format!("{p}ffn_gate_inp.weight")))],
+        let router = pack_serve(
+            &[(
+                &format!("{p}ffn_gate_inp.weight"),
+                0,
+                &deq(&g, &format!("{p}ffn_gate_inp.weight")),
+            )],
             "qkv",
             hidden,
         );
@@ -2492,7 +2528,10 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 // block bytes through the native face; anything else takes the role chart.
                 use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
                 let native_able = |t: Option<u32>| {
-                    matches!(t, Some(GGML_TYPE_Q5_K) | Some(GGML_TYPE_Q6_K) | Some(GGML_TYPE_Q8_0))
+                    matches!(
+                        t,
+                        Some(GGML_TYPE_Q5_K) | Some(GGML_TYPE_Q6_K) | Some(GGML_TYPE_Q8_0)
+                    )
                 };
                 let gty = g.tensor(&gate_name).map(|t| t.ggml_type);
                 let uty = g.tensor(&up_name).map(|t| t.ggml_type);
@@ -2643,7 +2682,12 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let shared_gate = g
             .tensor(&format!("{p}ffn_gate_inp_shexp.weight"))
             .map(|_| {
-                pack_serve(&[(&format!("{p}ffn_gate_inp_shexp.weight"), 0, &deq(&g, &format!("{p}ffn_gate_inp_shexp.weight")))],
+                pack_serve(
+                    &[(
+                        &format!("{p}ffn_gate_inp_shexp.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ffn_gate_inp_shexp.weight")),
+                    )],
                     "qkv",
                     hidden,
                 )
@@ -2839,8 +2883,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
             );
             if !piece.rown.is_empty() {
                 assert_eq!(
-                    rown_ty,
-                    0,
+                    rown_ty, 0,
                     "chunked lm pack mixed a native face with another face"
                 );
                 rown_ty = piece.rown_ty;
@@ -2933,7 +2976,6 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 k: hidden,
                 planes: vec![],
             }
-
         } else if rowh.is_empty() {
             Proj {
                 cb: vec![],

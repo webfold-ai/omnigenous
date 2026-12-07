@@ -757,7 +757,12 @@ impl Gguf {
     /// read through this: the whole point of those faces is that nothing re-quantizes or
     /// re-decodes on the way in. Returns the ggml type beside the bytes so a caller cannot
     /// mislabel the face it just built.
-    pub fn raw_range(&self, name: &str, elem_off: u64, n_elem: u64) -> Result<(u32, Vec<u8>), String> {
+    pub fn raw_range(
+        &self,
+        name: &str,
+        elem_off: u64,
+        n_elem: u64,
+    ) -> Result<(u32, Vec<u8>), String> {
         let t = self
             .tensor(name)
             .ok_or_else(|| format!("no tensor {name}"))?;

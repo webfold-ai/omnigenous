@@ -612,7 +612,13 @@ pub fn fetch_expert(
                               k: usize,
                               cpu: &[f32]| {
                     crate::serve::model::quant::native_face_proj(
-                        tensor, ty, raw, m, k, table.mirror, cpu,
+                        tensor,
+                        ty,
+                        raw,
+                        m,
+                        k,
+                        table.mirror,
+                        cpu,
                     )
                     .map_err(|e| TierError {
                         layer,
@@ -622,7 +628,11 @@ pub fn fetch_expert(
                         detail: e,
                     })
                 };
-                let mut gateup = if gty == crate::serve::gguf::GGML_TYPE_Q4_K
+                // MIRROR loads serve the VERBATIM dequant (the resident loop's contract), so
+                // the passthrough and native arms are serving-only (`!table.mirror`) — the
+                // chart arm below packs the cpu-only mirror face.
+                let mut gateup = if !table.mirror
+                    && gty == crate::serve::gguf::GGML_TYPE_Q4_K
                     && uty == crate::serve::gguf::GGML_TYPE_Q4_K
                 {
                     let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
@@ -644,28 +654,18 @@ pub fn fetch_expert(
                     gt.lofr.extend_from_slice(&ut.lofr);
                     gt.m += ut.m;
                     gt
-                } else if native_able(gty) && gty == uty {
+                } else if !table.mirror && native_able(gty) && gty == uty {
                     let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
                     let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
                     let mut rown = graw;
                     rown.extend_from_slice(&uraw);
-                    let (gw, uw) = if table.mirror {
-                        (
-                            s.slab(&loc.gate, slab.gate_off, slab.gate_len),
-                            s.slab(&loc.up, slab.up_off, slab.up_len),
-                        )
-                    } else {
-                        (vec![], vec![])
-                    };
-                    let mut rows = gw;
-                    rows.extend_from_slice(&uw);
                     native(
                         "gate",
                         gty,
                         rown,
                         2 * slab.gate_len as usize / table.hidden,
                         table.hidden,
-                        &rows,
+                        &[],
                     )?
                 } else {
                     let (gw_type, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
@@ -684,25 +684,25 @@ pub fn fetch_expert(
                         slab.up_len as usize,
                     )
                     .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.up));
-                    pack_proj_f32(table.gateup_carrier, &[&gw, &uw], table.hidden, table.mirror)
+                    pack_proj_f32(
+                        table.gateup_carrier,
+                        &[&gw, &uw],
+                        table.hidden,
+                        table.mirror,
+                    )
                 };
                 // the down slab: the SAME dispatch, independently of the gateup's - a Q5_K
                 // down behind a Q4_K gateup takes the native face here exactly as the resident
                 // loop packs it, and only a non-native type falls to the role chart.
-                let down = if native_able(dty) {
+                let mut down = if !table.mirror && native_able(dty) {
                     let (_, draw) = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
-                    let dw = if table.mirror {
-                        s.slab(&loc.down, slab.down_off, slab.down_len)
-                    } else {
-                        vec![]
-                    };
                     native(
                         "down",
                         dty,
                         draw,
                         slab.down_len as usize / table.moe_dff,
                         table.moe_dff,
-                        &dw,
+                        &[],
                     )?
                 } else {
                     let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
