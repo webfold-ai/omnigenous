@@ -918,3 +918,47 @@ fn qwen4_real_tokenizer_loads_and_splits() {
     assert_eq!(paris.len(), 1, "` Paris` must be one vocab token under qwen4");
     assert_eq!(tk.decode(&paris), " Paris");
 }
+
+/// **(e) FILE-PRECISION SERVING — the Q4_K expert passthrough carries the file's own codes.**
+/// The 2026-12-07 regression: the loader re-quantized every projection into the min/max 4-bit
+/// chart regardless of the file's ggml type, adding ~9% weight RMS over the file's own ~1.5% on
+/// these Q4_K experts — and at 35B that error alone flipped the boundary prediction to
+/// whitespace (factory/qwen4-ref taps: exact file weights give ` known` with ` Paris` at rank 2;
+/// through the chart, a newline at rank 1). The passthrough chart must reproduce the file values
+/// through the row-chart decode arithmetic within the two f16 scale folds (~0.05% each).
+#[test]
+fn qwen4_q4k_expert_passthrough_matches_the_file() {
+    let g = Gguf::open(&fixture1()).expect("fixture 1 opens");
+    let k = 512usize;
+    let per = (32 * k) as u64; // one expert slab: dff·hidden
+    let name = "blk.0.ffn_gate_exps.weight";
+    let p = crate::serve::model::quant::q4k_passthrough(&g, name, 0, per, k)
+        .expect("passthrough");
+    let exact = g.dequant_range(name, 0, per).expect("dequant");
+    assert_eq!(p.m, 32, "one slab's rows");
+    assert!(p.rowq.is_empty() == false && p.qsub.is_empty(), "row-chart faces, no two-level fold");
+
+    // decode the faces the way row_dot does: w = d_b·q + lo_b per 32-group
+    let blocks = k / 32;
+    let mut worst = 0f64;
+    for r in 0..p.m {
+        for b in 0..blocks {
+            let d = f16_to_f32(p.dfr[r * blocks + b]) as f64;
+            let lo = f16_to_f32(p.lofr[r * blocks + b]) as f64;
+            for j in 0..16usize {
+                let byte = p.rowq[r * (k / 2) + b * 16 + j];
+                for (q, lane) in [(u16::from(byte & 0xF), 0usize), (u16::from(byte >> 4), 16usize)] {
+                    let w = d * f64::from(q) + lo;
+                    let idx = r * k + b * 32 + j + lane;
+                    let rel = (w - f64::from(exact[idx])).abs() / f64::from(exact[idx]).abs().max(1e-3);
+                    worst = worst.max(rel);
+                }
+            }
+        }
+    }
+    assert!(
+        worst < 2e-2,
+        "passthrough reconstruction off the file by {worst} relative — the chart must carry the \
+         file's own codes, not re-quantize them"
+    );
+}
