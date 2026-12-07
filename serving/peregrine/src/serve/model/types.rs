@@ -539,7 +539,7 @@ impl PleTable {
         let mut f = self.file.lock().unwrap();
         let mut raw = vec![0u8; rb];
         let mut i = 0usize;
-        for (r, &id) in ids.iter().enumerate() {
+        for &id in ids.iter() {
             assert!(
                 id < self.rows,
                 "ple row {id} past the table's {} rows",

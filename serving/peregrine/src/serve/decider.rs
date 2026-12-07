@@ -759,7 +759,6 @@ impl FoldDecider {
     fn resolve(&mut self) -> Result<(), String> {
         let rows = self.rows.max(1);
         let scale_norm = (rows as f64) * (127.0 * 127.0);
-        let dim = self.dim;
         let g_q32_unreg: Vec<i64> = self
             .gram_i64
             .iter()
