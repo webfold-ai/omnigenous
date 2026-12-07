@@ -441,6 +441,11 @@ impl Session {
             // the qwen4exp carry is destructive in exactly the same sense (the delta-net quarter
             // decays and rank-1 updates in place; the hc streams are the current token's residual).
             DecodeState::Qwen4(_) => None,
+            // the qwen4 hc DEVICE state is the same carry one tier down: the delta-net states live
+            // in the device's recurrent buffers, advanced by the call, with no host mirror to
+            // rebuild from — no rewind floor, same reasoning as the `Hybrid` arms.
+            #[cfg(feature = "gpu")]
+            DecodeState::Gpu4(_) => None,
             // the GPU KV is a plain per-position cache like `Kv`, overwritten forward, so a rewind to
             // any position is exact — same reasoning as the `Kv` arm. Under the batched-prefill
             // bridge the floor is additionally capped at the MIRROR's watermark: positions past it

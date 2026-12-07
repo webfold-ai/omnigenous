@@ -901,6 +901,10 @@ pub struct GpuDecode {
     /// three times in the examples (chunked scoring, generation-after-scoring, multi-window
     /// perplexity) and asserted against rather than fixed; `gpu_bits`' `GB_GEN` assert names it.
     recur_bufs: Vec<(Handle, u64)>,
+    /// **The qwen4 (hc) chain** — per-stage segments and their host seam windows. `None` on the
+    /// dense/hybrid chain, whose one command buffer `step` replays; `Some` when `new` dispatched
+    /// to [`GpuDecode::new_qwen4`], and then `step_qwen4` is the only valid step entry.
+    q4: Option<Qwen4Chain>,
     /// max positions the K/V caches were sized for
     pub tmax: u32,
     /// **Dispatches recorded into the one replayed command buffer** — the per-token dispatch count,
@@ -972,6 +976,14 @@ impl GpuDecode {
     /// is empty on every loader, so building on it would panic. Recorded because a first cut of this
     /// function did exactly that and the gate caught it.
     pub fn new(model: &Model, tmax: u32) -> Option<GpuDecode> {
+        // ── THE QWEN4 (hc) CHAIN IS A DIFFERENT GRAPH ─────────────────────────────────────────
+        // `cfg.hc > 1` cannot ride the single-recorded-cb chain below: its residual is `hc`
+        // streams mixed per layer boundary, its norms are the hc modules, and its routed experts
+        // may live on disk. `new_qwen4` builds the split-segment chain with the host seams; this
+        // body stays byte-identical for the dense/hybrid models it serves.
+        if model.cfg.hc > 1 {
+            return Self::new_qwen4(model, tmax);
+        }
         let c = &model.cfg;
         // The GPU face is `words`/`dm`; `pack_lean` DROPS it unless SERVEFOLD_GPU_FACE is set, and the
         // resulting empty upload is the `[AC4-LOADER]` trap — every logit 0.0000 at a record tok/s.
@@ -1036,9 +1048,13 @@ impl GpuDecode {
         // expert set silently. Refuse the way the superblock path refuses: `Engine` falls back to
         // the CPU path with the reason on stderr, and the fetch runs there.
         if model.layers.iter().any(|l| l.has_on_disk_experts()) {
+            // Unreachable for a qwen4 (hc > 1) checkpoint — `new` dispatched those to
+            // `new_qwen4`, whose host seams fetch and pool — before this line. What remains
+            // here is the dense/hybrid chain, which still does not fetch.
             eprintln!(
                 "gpu: a tiered model (SERVEFOLD_MOE_TIERS) keeps some experts as file locations; \
-the device path does not fetch them in this slice. Serving on the CPU path, where the fetch runs."
+the dense/hybrid device chain does not fetch them (the qwen4/hc chain does — its routed layers \
+are host seams). Serving on the CPU path, where the fetch runs."
             );
             return None;
         }
@@ -3447,6 +3463,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 t_seed: 0.0,
                 n_seed: 0,
                 recur_bufs,
+                q4: None,
             })
         }
     }
@@ -5929,5 +5946,1416 @@ mod seed_tests {
                 );
             }
         }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+// THE QWEN4 DEVICE CHAIN (`cfg.hc > 1`) — the hc form of the served decode. The hyper-connection
+// streams, the per-layer embeddings (PLE) and the routed experts run on the HOST, as seams between
+// per-stage device segments; the dense parts (attention qkv/o, the DeltaNet projections, the shared
+// expert pair, the lm head) run on the DEVICE.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+//
+// Why the seams, and why they are host-side. The dense chain above records ONE command buffer for
+// the whole token and can only serve a model whose residual is a single vector: every hc mix is a
+// grouped norm over `hc` streams plus two tiny matvecs, and the block graph reads and writes the
+// whole stream set at every layer boundary. Rather than grow hc-stream kernels into every norm
+// dispatch, the chain is SPLIT at the seams the CPU reference already walks — [`hc_mix`],
+// [`hc_combine`], [`ple_step`] — and each layer submits a MIXER segment (the token mixer) and an
+// FFN segment (the shared expert pair; the routed top-k is the host's seam work, running the same
+// functions `cpu_ffn` runs: the router matvec, the tier fetch, the VRAM pool's device chain). The
+// host mixes, combines and quantises between submits. Stage inputs cross as host-written mapped
+// activation streams (the VRAM pool's convention: per-32 absmax/127 int8, one Σx and one scale
+// stream per block); stage outputs cross back as mapped readback rows the host sums.
+// [`hc_mix`] itself is THE CPU path's own function, so the mixing arithmetic cannot drift; the
+// chart face and the int8 activations are the only distance to the f64 reference, and the fixture
+// test below grades exactly that distance at the same 5%-of-row-scale bar the pool's device tests
+// use.
+//
+// What this deliberately does NOT do: the QSA indexer's pool selection has no device form, so the
+// device chain attends DENSELY on every attention layer. The batched-prefill bridge has no hc
+// form: the `Gpu4` state carries no KV mirror, walks prefill per token, and never seeds.
+
+use crate::serve::model::{
+    cpu_expert_swiglu, cpu_matvec, hc_combine, hc_mix, ple_row_ids, ple_step, route_topk,
+    routed_expert_weights,
+};
+
+/// **The Qwen4 hc decode's HOST half** — what the device cannot hold. One per session
+/// (`DecodeState::Gpu4`).
+pub struct Qwen4Host {
+    /// the position the NEXT step decodes; advanced at the end of [`GpuDecode::step_qwen4`], the
+    /// same walk the CPU state's `base.pos` makes.
+    pub pos: usize,
+    /// `[hidden · hc]` — the residual streams, exactly [`Qwen4State::hc`](crate::serve::model::Qwen4State)'s contract.
+    pub hc: Vec<f64>,
+    /// the PLE block's conv history (`(K−1)·ngram·hc_dim` f32 taps, oldest first).
+    pub ple_hist: Vec<f32>,
+    /// the PLE hash window (`ngram − 1` tokens before the NEXT position, oldest first).
+    pub ple_toks: Vec<usize>,
+}
+
+impl Qwen4Host {
+    pub fn new(c: &crate::serve::model::Config) -> Qwen4Host {
+        assert!(
+            c.hc > 1,
+            "qwen4 host state on a config with hyper_connection.count {}",
+            c.hc
+        );
+        Qwen4Host {
+            pos: 0,
+            hc: vec![0.0; c.hidden * c.hc],
+            ple_hist: c.ple.as_ref().map_or_else(Vec::new, |pc| {
+                vec![0f32; (pc.conv_kernel - 1) * pc.ngram_size * c.hidden * c.hc]
+            }),
+            ple_toks: Vec::new(),
+        }
+    }
+}
+
+/// One recorded device segment: a command buffer replayed every step. What it leaves in the
+/// readback window is the step loop's own bookkeeping (`mix_rows`, the fixed `off_o`/`off_d`).
+struct QSeg {
+    cb: CommandBuffer,
+}
+
+/// **The qwen4 chain's device half** — the dense chain's recorded nodes, split per segment, plus
+/// the mapped windows the host seams write and read. Lives in [`GpuDecode::q4`]; `None` on the
+/// dense chain, whose one command buffer `step` replays.
+struct Qwen4Chain {
+    /// the token-mixer segment per layer (attention or delta-net).
+    mixer: Vec<QSeg>,
+    /// the FFN segment per layer: the shared expert pair, on layers that carry one. `None` where
+    /// the layer has neither a shared expert nor a dense FFN — the routed top-k is then entirely
+    /// the host's seam work and the segment would record nothing.
+    ffn: Vec<Option<QSeg>>,
+    head: QSeg,
+    /// host-written activation streams the segments' gemvs fold: the packed words, the per-32 Σx
+    /// and the per-32 scale. Written by [`quant_act`] before each submit.
+    mix_w: (Handle, *mut u8),
+    mix_sum: (Handle, *mut u8),
+    mix_scale: (Handle, *mut u8),
+    /// the HOST_CACHED readback mapping: `[vocab logits | argmax | mixer rows | one FFN row]`.
+    rb: *mut f32,
+    /// element offset of the mixer-output window inside `rb`.
+    off_o: usize,
+    /// element offset of the FFN-output row inside `rb`.
+    off_d: usize,
+    /// rows the mixer left in `o`, per layer — the split-K partial count the host must sum.
+    mix_rows: Vec<u32>,
+    /// the activation deinterleave the built charts read (`pack()/4`), uniform across the chain's
+    /// projections (asserted at build; a mixed pack would need per-projection host quantisers and
+    /// this refuses instead of serving a stride bug).
+    dpw: u32,
+    hidden: usize,
+}
+
+/// **The col-major `(words, dm)` chart a projection serves on the device, at the carrier the chart
+/// reads.** The qwen4 served loader packs every dense projection on the FILE-PRECISION faces —
+/// f16 rows for the BF16/F32/Q8_0 tensors, the file's own block bytes for the K-quant experts —
+/// and builds NO col-major chart, so the chart is BUILT here from the served face: f16 rows
+/// chart at Q8 through the regular packer (one added quantisation, the same class every chart
+/// carrier costs), native Q8_0/Q5_K faces exactly through [`native_gpu_chart`], and Q6_K — whose
+/// scales run per 16 and have no exact per-32 pair — dequantized to f32 and charted at Q8, the
+/// finer of the two lossy answers. A projection with none of these faces is a refusal, not a
+/// placeholder (`[AC4-LOADER]`).
+fn device_face(p: &Proj) -> (Vec<u32>, Vec<u32>, Carrier) {
+    if !p.words.is_empty() && !p.dm.is_empty() {
+        let cr = carrier_of(p).unwrap_or_else(|| {
+            panic!(
+                "gpu(qwen4): a {}x{} projection carries a chart that declares NO carrier — the \
+pack width is unreadable and this decode refuses rather than guess",
+                p.m, p.k
+            )
+        });
+        return (p.words.clone(), p.dm.clone(), cr);
+    }
+    if !p.rowh.is_empty() {
+        let rows: Vec<f32> = p
+            .rowh
+            .iter()
+            .map(|&h| crate::serve::model::f16_to_f32(h))
+            .collect();
+        let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
+        assert_eq!(q.words.len(), p.m * (p.k / 8), "rowh → chart at Q8");
+        return (q.words, q.dm, Carrier::Q8);
+    }
+    if !p.rown.is_empty() {
+        if let Ok((w, d)) = crate::serve::model::native_gpu_chart(p) {
+            return (w, d, Carrier::Q8);
+        }
+        use crate::serve::gguf::{block_geom, dequant_q6_k_block, GGML_TYPE_Q6_K, QK_K};
+        let (qk, bb) = block_geom(GGML_TYPE_Q6_K).expect("Q6_K block geometry");
+        assert!(
+            p.k.is_multiple_of(qk),
+            "rown width {} is not whole Q6_K blocks",
+            p.k
+        );
+        let mut rows = vec![0f32; p.m * p.k];
+        let mut blk = [0f32; QK_K];
+        for (bi, src) in p.rown.chunks_exact(bb).enumerate() {
+            dequant_q6_k_block(src, &mut blk);
+            rows[bi * QK_K..(bi + 1) * QK_K].copy_from_slice(&blk);
+        }
+        let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
+        return (q.words, q.dm, Carrier::Q8);
+    }
+    panic!(
+        "gpu(qwen4): a {}x{} projection carries no servable device face (words/dm, rowh or rown) \
+— refusing rather than uploading a placeholder",
+        p.m, p.k
+    );
+}
+
+/// **The host activation quantise, the VRAM pool's convention term for term**
+/// (`PoolGpu::quantize_h2`): per-32-block absmax/127 (scale 1.0 on an all-zero block),
+/// round-half-away int8, the `dpw`-deinterleaved word order the DP4A kernel reads, one true-f32
+/// Σx stream and one scale stream per block. Written into the mapped mix windows the segments'
+/// gemvs bind.
+///
+/// # Safety
+/// The chain's mapped windows were sized for exactly this shape at build (words `hidden/4` u32 —
+/// the Q4-pack worst case — Σx and scale `hidden/32` f32 each), and the device reads them only in
+/// the submit that follows.
+unsafe fn quant_act(ch: &Qwen4Chain, v: &[f64]) {
+    let hidden = ch.hidden;
+    assert_eq!(v.len(), hidden, "quant_act: width");
+    let blocks = hidden / 32;
+    let dpw = ch.dpw as usize;
+    let mut q8 = vec![0i8; hidden];
+    let words = ch.mix_w.1.cast::<u32>();
+    let sums = ch.mix_sum.1.cast::<f32>();
+    let scales = ch.mix_scale.1.cast::<f32>();
+    for bl in 0..blocks {
+        let seg = &v[bl * 32..bl * 32 + 32];
+        let mx = seg.iter().fold(0f64, |a, &x| a.max(x.abs()));
+        let s = if mx > 0.0 { mx as f32 / 127.0 } else { 1.0 };
+        *sums.add(bl) = seg.iter().sum::<f64>() as f32;
+        *scales.add(bl) = s;
+        for (q, &x) in q8[bl * 32..bl * 32 + 32].iter_mut().zip(seg) {
+            *q = ((x as f32) / s).round() as i8;
+        }
+    }
+    for c in 0..hidden / 4 {
+        let (cc, ll) = (c / dpw, c % dpw);
+        let base0 = cc * 4 * dpw;
+        let mut word = 0u32;
+        for j in 0..4 {
+            word |= ((q8[base0 + ll + j * dpw] as u8) as u32) << (j * 8);
+        }
+        words.add(c).write(word);
+    }
+}
+
+/// Host-visible storage the host writes and the device reads (the mix windows' class).
+///
+/// # Safety
+/// Vulkan buffer and memory creation; the pointer is valid for the memory's lifetime.
+unsafe fn mapped_input(vk: &Vk, bytes: usize) -> (Handle, *mut u8) {
+    let (buf, mem) = vk
+        .buffer(
+            bytes.max(4) as u64,
+            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+            MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+        )
+        .expect("gpu(qwen4): host-visible input window refused");
+    (buf, vk.map(mem).cast::<u8>())
+}
+
+/// The QK-norm span, shape-detected exactly as the dense chain detects it (per-head vs whole).
+fn span_of(gain_n: usize, heads: u32, hd: u32, what: &str) -> (u32, u32) {
+    match gain_n {
+        n if n == hd as usize => (heads, hd),
+        n if n == (heads * hd) as usize => (1, heads * hd),
+        n => panic!(
+            "{what} width {n} is neither the head dim {hd} nor the projection {} — unknown \
+QK-norm convention",
+            heads * hd
+        ),
+    }
+}
+
+impl GpuDecode {
+    /// **The qwen4 (hc) device chain** — [`Self::new`]'s arm for `cfg.hc > 1`. Returns `None`
+    /// when Vulkan is unavailable or the model lacks a face the chain reads (the raw embedding
+    /// rows, the head mixer, the lm head); every other refusal panics by name, the way this file
+    /// records its refusals.
+    ///
+    /// The dense chain's tier refusal does not exist here: a layer whose experts are on disk
+    /// simply gets NO expert upload — the context is built from the dense, DeltaNet, shared and
+    /// head uploads alone — and the routed top-k runs at the host seam, where the fetch
+    /// ([`crate::serve::model::fetch_expert`]) and the VRAM pool's device chain already live.
+    /// The router never uploads: routing is a host seam step (the same f64 matvec `cpu_ffn`
+    /// runs), so its row chart stays CPU-resident and the routing decisions are bit-identical
+    /// to the CPU path's.
+    pub fn new_qwen4(model: &Model, tmax: u32) -> Option<GpuDecode> {
+        let c = &model.cfg;
+        assert!(
+            c.hc > 1,
+            "new_qwen4 on a config with hyper_connection.count {}",
+            c.hc
+        );
+        // The host seams read the CPU faces (hc mixers, router, resident experts' row charts) on
+        // every token, so the mirrors the dense chain can give back under `SERVEFOLD_GPU_ONLY`
+        // must stay: `rowh` survives that release, `rowq` does not.
+        if std::env::var_os("SERVEFOLD_GPU_ONLY").is_some()
+            && model
+                .layers
+                .iter()
+                .any(|l| l.experts.iter().any(|s| s.resident().is_some()))
+        {
+            eprintln!(
+                "gpu(qwen4): SERVEFOLD_GPU_ONLY releases the row charts the host seams read \
+(hc mixers, router, resident experts) — refusing rather than serving an FFN that reads \
+freed weights."
+            );
+            return None;
+        }
+        let vk = unsafe { Vk::load() }.ok()?;
+        let (stage_buf, stage_mem) = unsafe {
+            vk.buffer(
+                STAGE_CAP as u64,
+                BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }?;
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf,
+            stage_ptr: unsafe { vk.map(stage_mem) }.cast::<u8>(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        // The faces the seams read on the host every token. A loader without them cannot serve
+        // this chain — the same refusal class as the dense chain's no-face probe.
+        if model.embed_raw.is_none() || model.head_hc.is_none() {
+            eprintln!(
+                "gpu(qwen4): model lacks the raw embedding rows / the head hc mixer the host \
+seams read (embed_raw {}, head_hc {}) — refusing.",
+                model.embed_raw.is_some(),
+                model.head_hc.is_some()
+            );
+            return None;
+        }
+
+        let (hidden, vocab) = (c.hidden, c.vocab);
+        let hidden_u = hidden as u32;
+        let (nh, nkv, hd) = (c.nh as u32, c.nkv as u32, c.hd as u32);
+        let (qn, kn) = (nh * hd, nkv * hd);
+        let qkv_m = qn + 2 * kn;
+        let qkv_m_proj = if c.attn_gate { 2 * qn + 2 * kn } else { qkv_m };
+        let scale = 1.0f32 / (hd as f32).sqrt();
+        let rope_dims = if c.rope_dims == 0 {
+            hd
+        } else {
+            c.rope_dims as u32
+        };
+        let no_attn_gate = envu("DEC_NOATTNGATE", 0) == 1;
+        let norope = envu("DEC_NOROPE", 0) == 1;
+        let noqk = envu("DEC_NOQKNORM", 0) == 1;
+
+        // ── per-projection device faces, and the one activation pack the chain quantises for ──
+        // Every chart built from a rowh/rown face is Q8; a projection that ALREADY carries a
+        // chart at another pack would read activations deinterleaved for a different width, so
+        // every projection's pack is asserted uniform below (the host quantiser is one dpw).
+        let mut mix_pack: Option<u32> = None;
+        let mut pack_check = |cr: Carrier, what: &str| {
+            match mix_pack {
+                Some(p) => assert_eq!(
+                    p,
+                    cr.pack(),
+                    "gpu(qwen4): {what} reads the {:?} pack where the chain quantises for pack \
+{p} — the host quantiser deinterleaves for ONE pack; refusing",
+                    cr
+                ),
+                None => mix_pack = Some(cr.pack()),
+            }
+            cr
+        };
+        struct AttnDev {
+            qkv_w: Handle,
+            qkv_dm: Handle,
+            qkv_cr: Carrier,
+            o_w: Handle,
+            o_dm: Handle,
+            o_cr: Carrier,
+            qg: Option<Handle>,
+            kg: Option<Handle>,
+            qg_n: usize,
+            kg_n: usize,
+            kcq: Handle,
+            sk: Handle,
+            vc: Handle,
+        }
+        struct DnDev {
+            qkv_w: Handle,
+            qkv_dm: Handle,
+            z_w: Handle,
+            z_dm: Handle,
+            b_w: Handle,
+            b_dm: Handle,
+            a_w: Handle,
+            a_dm: Handle,
+            out_w: Handle,
+            out_dm: Handle,
+            conv: Handle,
+            dtb: Handle,
+            av: Handle,
+            ng: Handle,
+            recur: Handle,
+            cst: Handle,
+            qkv_cr: Carrier,
+            z_cr: Carrier,
+            b_cr: Carrier,
+            a_cr: Carrier,
+            out_cr: Carrier,
+        }
+        struct ShDev {
+            gu_w: Handle,
+            gu_dm: Handle,
+            dn_w: Handle,
+            dn_dm: Handle,
+            sdff: u32,
+            gu_cr: Carrier,
+            dn_cr: Carrier,
+        }
+        let face_of = |p: &Proj| -> (Handle, Handle, Carrier) {
+            let (w, d, cr) = device_face(p);
+            (unsafe { g.up_u32(&w) }, unsafe { g.up_u32(&d) }, cr)
+        };
+        let mut n_att = 0usize;
+        let mut n_dn = 0usize;
+        let mut attns: Vec<Option<AttnDev>> = Vec::with_capacity(model.layers.len());
+        let mut dns: Vec<Option<DnDev>> = Vec::with_capacity(model.layers.len());
+        let mut shs: Vec<Option<ShDev>> = Vec::with_capacity(model.layers.len());
+        let mut recur_bufs: Vec<(Handle, u64)> = Vec::new();
+        let mut kv_handles: Vec<(Handle, Handle, Handle)> = Vec::with_capacity(model.layers.len());
+        for lw in &model.layers {
+            assert!(
+                lw.hc.is_some(),
+                "gpu(qwen4): block without hc modules — the chain's host seams read them"
+            );
+            match &lw.dn {
+                Some(d) => {
+                    n_dn += 1;
+                    let dc = c.dn.as_ref().expect(
+                        "a layer carries delta-net weights but Config::dn is None — the \
+checkpoint disagrees with itself",
+                    );
+                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&d.qkv);
+                    pack_check(qkv_cr, "delta-net qkv");
+                    let (z_w, z_dm, z_cr) = face_of(&d.z);
+                    pack_check(z_cr, "delta-net z");
+                    let (b_w, b_dm, b_cr) = face_of(&d.beta);
+                    pack_check(b_cr, "delta-net beta");
+                    let (a_w, a_dm, a_cr) = face_of(&d.alpha);
+                    pack_check(a_cr, "delta-net alpha");
+                    let (out_w, out_dm, out_cr) = face_of(&d.out);
+                    // the delta-net output projection is `gemv_actq` — the per-32 chart only,
+                    // no superblock face (the same refusal the dense chain asserts)
+                    assert!(
+                        out_cr.is_chart(),
+                        "gpu(qwen4): delta-net out projection on a face gemv_actq cannot read"
+                    );
+                    dns.push(Some(DnDev {
+                        qkv_w,
+                        qkv_dm,
+                        z_w,
+                        z_dm,
+                        b_w,
+                        b_dm,
+                        a_w,
+                        a_dm,
+                        out_w,
+                        out_dm,
+                        conv: unsafe { g.up_f32(&d.conv1d) },
+                        dtb: unsafe { g.up_f32(&d.dt_bias) },
+                        av: unsafe { g.up_f32(&d.a) },
+                        ng: unsafe { g.up_f32(&d.norm) },
+                        recur: {
+                            let h = unsafe { g.up_f32(&vec![0f32; dc.state_len()]) };
+                            recur_bufs.push((h, (dc.state_len() * 4) as u64));
+                            h
+                        },
+                        cst: {
+                            let h = unsafe { g.up_f32(&vec![0f32; dc.conv_len().max(1)]) };
+                            recur_bufs.push((h, (dc.conv_len().max(1) * 4) as u64));
+                            h
+                        },
+                        qkv_cr,
+                        z_cr,
+                        b_cr,
+                        a_cr,
+                        out_cr,
+                    }));
+                    attns.push(None);
+                    shs.push(None);
+                    kv_handles.push((Handle::default(), Handle::default(), Handle::default()));
+                }
+                None => {
+                    n_att += 1;
+                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&lw.qkv);
+                    pack_check(qkv_cr, "attention qkv");
+                    let (o_w, o_dm, o_cr) = face_of(&lw.o);
+                    pack_check(o_cr, "attention o");
+                    let kcq = unsafe { g.dev((kn * tmax) as usize) };
+                    let sk = unsafe { g.dev((nkv * tmax) as usize * 4) };
+                    let vc = unsafe { g.dev((kn * tmax) as usize * 2) };
+                    kv_handles.push((kcq, sk, vc));
+                    attns.push(Some(AttnDev {
+                        qkv_w,
+                        qkv_dm,
+                        qkv_cr,
+                        o_w,
+                        o_dm,
+                        o_cr,
+                        qg: lw.q_norm.as_ref().map(|v| unsafe { g.up_f32(v) }),
+                        kg: lw.k_norm.as_ref().map(|v| unsafe { g.up_f32(v) }),
+                        qg_n: lw.q_norm.as_ref().map_or(0, |v| v.len()),
+                        kg_n: lw.k_norm.as_ref().map_or(0, |v| v.len()),
+                        kcq,
+                        sk,
+                        vc,
+                    }));
+                    dns.push(None);
+                    // the FFN's device face: the shared expert pair where the layer carries one
+                    // (the routed top-k itself is the host's seam work, so nothing else of a
+                    // routed FFN uploads), or the dense pair on a dense-FFN block — qwen4exp has
+                    // no dense FFN, but an hc model that does must not silently zero its FFN.
+                    shs.push(if let Some(sh) = &lw.shared {
+                        let sdff = c.shared_dff.max(1) as u32;
+                        let (gu_w, gu_dm, gu_cr) = face_of(&sh.gateup);
+                        pack_check(gu_cr, "shared gateup");
+                        let (dn_w, dn_dm, dn_cr) = face_of(&sh.down);
+                        pack_check(dn_cr, "shared down");
+                        Some(ShDev {
+                            gu_w,
+                            gu_dm,
+                            dn_w,
+                            dn_dm,
+                            sdff,
+                            gu_cr,
+                            dn_cr,
+                        })
+                    } else if lw.experts.is_empty() {
+                        assert!(
+                            c.dff > 0,
+                            "gpu(qwen4): layer {l} is neither routed nor shared nor dense-FFN — the chain would serve a zero FFN; refusing",
+                            l = attns.len()
+                        );
+                        let sdff = c.dff as u32;
+                        let (gu_w, gu_dm, gu_cr) = face_of(&lw.gateup);
+                        pack_check(gu_cr, "dense ffn gateup");
+                        let (dn_w, dn_dm, dn_cr) = face_of(&lw.down);
+                        pack_check(dn_cr, "dense ffn down");
+                        Some(ShDev {
+                            gu_w,
+                            gu_dm,
+                            dn_w,
+                            dn_dm,
+                            sdff,
+                            gu_cr,
+                            dn_cr,
+                        })
+                    } else {
+                        None
+                    });
+                }
+            }
+        }
+        let dpw = mix_pack.unwrap_or_else(|| Carrier::Q8.pack()) / 4;
+
+        // ── the lm head ────────────────────────────────────────────────────────────────────────
+        let lm_p = model
+            .lm
+            .as_ref()
+            .filter(|lm| !lm.words.is_empty() || !lm.rowh.is_empty() || !lm.rown.is_empty());
+        let Some((lm_w, lm_dm)) = lm_p.map(|lm| {
+            let (w, d, _cr) = face_of(lm);
+            (w, d)
+        }) else {
+            eprintln!(
+                "gpu(qwen4): no lm_head face — a tied-embedding checkpoint has no device head \
+here (the head mixer output has no row-gather form), refusing."
+            );
+            return None;
+        };
+        eprintln!(
+            "gpu(qwen4): weights uploaded — {:.2} GB on the device face ({} attention, {} \
+delta-net layers; charts built from the served faces at pack {})",
+            g.alloc.get() as f64 / 1e9,
+            n_att,
+            n_dn,
+            mix_pack.unwrap_or_else(|| Carrier::Q8.pack()),
+        );
+
+        // ── scratch ────────────────────────────────────────────────────────────────────────────
+        let qkv = unsafe { g.dev(qkv_m_proj as usize * 4) };
+        let qkv_split = c.attn_gate.then(|| unsafe { g.dev(qkv_m as usize * 4) });
+        let attn_gatebuf = c.attn_gate.then(|| unsafe { g.dev(qn as usize * 4) });
+        let qkv_live = qkv_split.unwrap_or(qkv);
+        let att = unsafe { g.dev(qn as usize * 4) };
+        let psh_cap = envu("DEC_FLASH_SHARED_CAP", 48 * 1024);
+        let nblocks = tmax.div_ceil(64);
+        let need = (tmax * 4).div_ceil(psh_cap);
+        let nsplit = envu("DEC_FLASHSPLIT", (tmax / 64).clamp(8, 32).max(need))
+            .min(nblocks.saturating_sub(1))
+            .max(1);
+        let part_o = unsafe { g.dev(nh as usize * nsplit as usize * hd as usize * 4) };
+        let part_m = unsafe { g.dev(nh as usize * nsplit as usize * 4) };
+        let part_l = unsafe { g.dev(nh as usize * nsplit as usize * 4) };
+        let dnc = c.dn;
+        let (dn_cd, dn_vd, _dn_kd, dn_nv) =
+            dnc.as_ref().map_or((0usize, 0usize, 0usize, 0usize), |x| {
+                (x.conv_dim(), x.value_dim(), x.key_dim(), x.n_v_heads)
+            });
+        let dny = (n_dn > 0).then(|| unsafe { g.dev(dn_cd.max(1) * 4) });
+        let dnz = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * 4) });
+        let dno = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * 4) });
+        let dnb = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * 4) });
+        let dngv = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * 4) });
+        // the FFN silu scratch: the widest silu input the chain quantises (the shared expert's
+        // shared_dff, and a dense-FFN layer's dff — qwen4 has no dense FFN, dff is 0 there)
+        let silu_k = c.dff.max(c.shared_dff).max(1);
+        let gu = unsafe { g.dev(2 * silu_k * 4) };
+        let xq = unsafe { g.dev((silu_k / 4).max(1) * 4) };
+        let xs = unsafe { g.dev((silu_k / 32).max(1) * 4) };
+        let sxb = unsafe { g.dev((silu_k / 32).max(1) * 4) };
+        // the FFN segment's output row (the shared down, fold=false → the stage-2 reduce leaves
+        // ONE row) and the mixer's `o` — both copied to the readback window, so both carry
+        // TRANSFER_SRC.
+        let dsh = unsafe {
+            vk.buffer(
+                (hidden_u as u64) * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC | BUFFER_USAGE_TRANSFER_DST,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): dsh buffer refused")
+            .0
+        };
+        let mixer_rows: Vec<u32> = model
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(li, _)| {
+                if dns[li].is_some() {
+                    segs(hidden_u, dn_vd as u32 / 32)
+                } else {
+                    segs(hidden_u, qn / 32)
+                }
+            })
+            .collect();
+        let o_rows_max = mixer_rows.iter().copied().max().unwrap_or(1).max(1);
+        let o = unsafe {
+            vk.buffer(
+                (o_rows_max as u64) * (hidden_u as u64) * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC | BUFFER_USAGE_TRANSFER_DST,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): o buffer refused")
+            .0
+        };
+        let logits_buf = unsafe {
+            vk.buffer(
+                vocab as u64 * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): logits buffer refused")
+            .0
+        };
+        let (params, params_map) = unsafe {
+            let (params, params_mem) = vk
+                .buffer(
+                    8,
+                    BUFFER_USAGE_STORAGE,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+                .expect("gpu(qwen4): params buffer refused");
+            let map = vk.map(params_mem).cast::<u32>();
+            (params, map)
+        };
+        // the mix windows: host-written, device-read. Sized for the WORST pack (Q4 → hidden/4
+        // words) so the allocation does not depend on the carrier read above.
+        let mix_w = unsafe { mapped_input(&vk, hidden) };
+        let mix_sum = unsafe { mapped_input(&vk, hidden) };
+        let mix_scale = unsafe { mapped_input(&vk, hidden) };
+        // the split-K stage-2 scratch: partials and the ones operand, sized from every fold=false
+        // gemv the chain records
+        let mut max_part = 4usize;
+        let mut max_ones = 4usize;
+        {
+            let mut part_for = |m: u32, k: u32| {
+                let s = segs(m, k / 32) as usize;
+                max_part = max_part.max(s * m as usize);
+                max_ones = max_ones.max(s);
+            };
+            for li in 0..model.layers.len() {
+                if let Some(_d) = &dns[li] {
+                    part_for(dn_cd.max(1) as u32, hidden_u.max(32));
+                    part_for(dn_vd.max(1) as u32, hidden_u.max(32));
+                    part_for(dn_nv.max(1) as u32, hidden_u.max(32));
+                } else {
+                    part_for(qkv_m_proj, hidden_u.max(32));
+                }
+                if let Some(sh) = &shs[li] {
+                    part_for(2 * sh.sdff, hidden_u.max(32));
+                    part_for(hidden_u.max(1), sh.sdff.max(32));
+                }
+            }
+            part_for(vocab as u32, hidden_u.max(32));
+        }
+        let partials = unsafe { g.dev(max_part * 4) };
+        let ones = unsafe { g.up_f32(&vec![1f32; max_ones]) };
+        // the device argmax pair, unchanged from the dense chain
+        let amaxp = unsafe { g.dev(2 * AMAX_P as usize * 4) };
+        let amax_out = unsafe { g.dev(8) };
+
+        // ── the readback window ────────────────────────────────────────────────────────────────
+        // `[vocab logits | argmax | mixer rows (o_rows_max · hidden) | one FFN row]`, HOST_CACHED
+        // first (the dense chain's two-step preference), plain coherent as the fallback.
+        let off_o = vocab + 1;
+        let off_d = off_o + o_rows_max as usize * hidden;
+        let rbytes = ((off_d + hidden) as u64) * 4;
+        let (rb_buf, rb_mem) = {
+            let cached = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT | MEMORY_HOST_CACHED;
+            let plain = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT;
+            match unsafe { vk.buffer(rbytes, BUFFER_USAGE_TRANSFER_DST, cached) } {
+                Some((b, mm)) => (b, mm),
+                None => unsafe {
+                    vk.buffer(rbytes, BUFFER_USAGE_TRANSFER_DST, plain)
+                        .expect("gpu(qwen4): readback window refused")
+                },
+            }
+        };
+        let rb = unsafe { vk.map(rb_mem).cast::<f32>() };
+        let logits_map = rb;
+        // never read on this chain (`step` is the dense chain's entry; advance_h hands no hidden
+        // back for `Gpu4`, exactly as it does for the CPU qwen4 state)
+        let (hidden_map, argmax_map) = unsafe { (rb.add(vocab), rb.add(vocab).cast::<u32>()) };
+
+        // ── the segments ───────────────────────────────────────────────────────────────────────
+        // Every node list records into its OWN command buffer, replayed per step; the host seam
+        // runs between submits. The nodes are kept alive by `forget` — the recorded cbs hold
+        // their descriptor sets (the dense chain's convention).
+        let mut n_disp = 0u32;
+        let mut all_nodes: Vec<Node> = Vec::new();
+        let record_seg = |nodes: &[Node], reads: &[(Handle, u64, u64)]| -> (CommandBuffer, u32) {
+            let cb = unsafe { vk.command_buffer() };
+            unsafe {
+                vk.begin(cb);
+                let mut n = 0u32;
+                for node in nodes {
+                    n += match node {
+                        Node::Step(s) => rec_step(&vk, cb, s),
+                        Node::Gemv(gm) => rec_gemv(&vk, cb, gm),
+                    };
+                }
+                if !reads.is_empty() {
+                    vk.barrier(
+                        cb,
+                        STAGE_COMPUTE,
+                        STAGE_TRANSFER,
+                        ACCESS_SHADER_WRITE,
+                        ACCESS_TRANSFER_READ,
+                    );
+                    for (src, dst_off, bytes) in reads {
+                        let r = BufferCopy {
+                            src_offset: 0,
+                            dst_offset: *dst_off,
+                            size: *bytes,
+                        };
+                        (vk.copy_buffer)(cb, *src, rb_buf, 1, &r);
+                    }
+                    vk.barrier(
+                        cb,
+                        STAGE_TRANSFER,
+                        STAGE_HOST,
+                        ACCESS_TRANSFER_WRITE,
+                        ACCESS_HOST_READ,
+                    );
+                }
+                check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                (cb, n)
+            }
+        };
+
+        let mut mixer_segs: Vec<QSeg> = Vec::with_capacity(model.layers.len());
+        let mut ffn_segs: Vec<Option<QSeg>> = Vec::with_capacity(model.layers.len());
+        for li in 0..model.layers.len() {
+            // ── the MIXER segment ──────────────────────────────────────────────────────────────
+            let mut nodes: Vec<Node> = Vec::new();
+            if let Some(d) = dns[li].as_ref() {
+                let dc = dnc.as_ref().expect("recurrent layer without Config::dn");
+                let (hdv, hk, hv) = (dc.head_dim as u32, dc.n_k_heads as u32, dc.n_v_heads as u32);
+                let (kd, vd, cd) = (
+                    dc.key_dim() as u32,
+                    dc.value_dim() as u32,
+                    dc.conv_dim() as u32,
+                );
+                let (dny, dnz, dno, dnb, dngv) = (
+                    dny.expect("recurrent scratch"),
+                    dnz.expect("recurrent scratch"),
+                    dno.expect("recurrent scratch"),
+                    dnb.expect("recurrent scratch"),
+                    dngv.expect("recurrent scratch"),
+                );
+                // 1-4. the four projections off the host-quantised mix streams, all UNSPLIT
+                for (cr, w, dm, out, mm) in [
+                    (d.qkv_cr, d.qkv_w, d.qkv_dm, dny, cd),
+                    (d.z_cr, d.z_w, d.z_dm, dnz, vd),
+                    (d.b_cr, d.b_w, d.b_dm, dnb, hv),
+                    (d.a_cr, d.a_w, d.a_dm, dngv, hv),
+                ] {
+                    nodes.push(Node::Gemv(unsafe {
+                        make_gemv(
+                            &g,
+                            cr,
+                            w,
+                            dm,
+                            mix_w.0,
+                            (mix_sum.0, mix_scale.0),
+                            out,
+                            partials,
+                            ones,
+                            mm,
+                            hidden_u,
+                            false,
+                            false,
+                            false,
+                        )
+                    }));
+                }
+                // 5. the causal depthwise conv + SiLU, and the conv history's shift
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32),
+                        &[dny, d.conv, d.cst, dny],
+                        cd.div_ceil(64),
+                        1,
+                        "dn_conv_silu",
+                    )
+                }));
+                // 6. L2 per q head and per k head, in place inside the fused `dny`
+                for off in [0u32, kd] {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &deltanet_l2_heads_bytes(hk, hdv, c.eps, off),
+                            &[dny],
+                            hk,
+                            1,
+                            "dn_l2_heads",
+                        )
+                    }));
+                }
+                // 7. sigmoid(beta) and softplus(alpha + dt_bias)*a, in place
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_gk_bytes(hv),
+                        &[dnb, dngv, d.dtb, d.av],
+                        hv,
+                        1,
+                        "dn_gk",
+                    )
+                }));
+                // 8. the delta rule
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
+                        &[d.recur, dny, dny, dny, dngv, dnb, dno],
+                        1,
+                        hv,
+                        "dn_rule",
+                    )
+                }));
+                // 9. RMSNorm(o) * gain * silu(z), per v-head
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_gate_norm_bytes(hdv, hv, c.eps),
+                        &[dno, dnz, d.ng],
+                        hv,
+                        1,
+                        "dn_gate_norm",
+                    )
+                }));
+                // 10. the output projection, quantising the gated readout on the way in; its
+                //     split-K partials land in `o` for the HOST to sum
+                nodes.push(Node::Gemv(unsafe {
+                    make_actq_gemv(
+                        &g,
+                        d.out_cr,
+                        d.out_w,
+                        d.out_dm,
+                        dno,
+                        o,
+                        hidden_u,
+                        vd,
+                        ActQ::Copy,
+                        None,
+                        false,
+                    )
+                }));
+            } else {
+                let a = attns[li]
+                    .as_ref()
+                    .expect("layer is neither attention nor delta-net");
+                // 1. the fused qkv off the host-quantised mix streams
+                nodes.push(Node::Gemv(unsafe {
+                    make_gemv(
+                        &g,
+                        a.qkv_cr,
+                        a.qkv_w,
+                        a.qkv_dm,
+                        mix_w.0,
+                        (mix_sum.0, mix_scale.0),
+                        qkv,
+                        partials,
+                        ones,
+                        qkv_m_proj,
+                        hidden_u,
+                        false,
+                        false,
+                        false,
+                    )
+                }));
+                // 2. de-interleave the gated q projection — everything below addresses
+                //    `qkv_live`, the plain [q | k | v]
+                if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &attn_qgate_split_bytes(nh, nkv, hd),
+                            &[qkv, split, gbuf],
+                            qkv_m.div_ceil(256),
+                            1,
+                            "attn_qgate_split",
+                        )
+                    }));
+                }
+                // 3. the QK norms, shape-detected exactly as the dense chain detects them
+                if let Some(qg) = a.qg.filter(|_| !noqk) {
+                    let (heads, width) = span_of(a.qg_n, nh, hd, "q_norm");
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &qk_norm_bytes(heads, width, c.eps, 0),
+                            &[qkv_live, qg],
+                            heads,
+                            1,
+                            "qk_norm",
+                        )
+                    }));
+                }
+                if let Some(kg) = a.kg.filter(|_| !noqk) {
+                    let (heads, width) = span_of(a.kg_n, nkv, hd, "k_norm");
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &qk_norm_bytes(heads, width, c.eps, qn),
+                            &[qkv_live, kg],
+                            heads,
+                            1,
+                            "qk_norm",
+                        )
+                    }));
+                }
+                // 4. rope + the KV append at the step's position (read out of `params`)
+                if !norope {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &fused_rope_kv_bytes(nh, nkv, hd, tmax, c.theta, 0, rope_dims, false),
+                            &[qkv_live, a.kcq, a.vc, params, a.sk],
+                            nh + nkv,
+                            1,
+                            "fused_rope_kv",
+                        )
+                    }));
+                }
+                // 5. flash over the window
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &flash_partial_bytes(
+                            nh, nkv, hd, tmax, scale, nsplit, 64, false, false, false, 0,
+                        ),
+                        &[qkv_live, a.kcq, a.vc, part_o, part_m, part_l, params, a.sk],
+                        nh * nsplit,
+                        1,
+                        "flash_partial",
+                    )
+                }));
+                // 6. the split-K merge, the output gate, then the o projection — `gemv_actq`
+                //    quantises `att` on the way in and leaves its split-K partials in `o`
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &flash_combine_bytes(nh, hd, nsplit),
+                        &[part_o, part_m, part_l, att],
+                        nh * hd,
+                        1,
+                        "flash_combine",
+                    )
+                }));
+                if let Some(gbuf) = attn_gatebuf.filter(|_| !no_attn_gate) {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &attn_gate_apply_bytes(qn),
+                            &[att, gbuf],
+                            qn.div_ceil(256),
+                            1,
+                            "attn_gate_apply",
+                        )
+                    }));
+                }
+                nodes.push(Node::Gemv(unsafe {
+                    make_actq_gemv(
+                        &g,
+                        a.o_cr,
+                        a.o_w,
+                        a.o_dm,
+                        att,
+                        o,
+                        hidden_u,
+                        qn,
+                        ActQ::Copy,
+                        None,
+                        false,
+                    )
+                }));
+            }
+            // the mixer's readback: its `o` rows into the readback window
+            let reads = vec![(
+                o,
+                (off_o as u64) * 4,
+                mixer_rows[li] as u64 * hidden as u64 * 4,
+            )];
+            let (cb, n) = record_seg(&nodes, &reads);
+            n_disp += n;
+            all_nodes.append(&mut nodes);
+            // the mixer's readback lands at the chain's `off_o` window offset, recorded below
+            mixer_segs.push(QSeg { cb });
+
+            // ── the FFN segment: the shared expert pair (the routed top-k is the host's seam) ──
+            let seg = shs[li].as_ref().map(|sh| {
+                let mut ffn_nodes: Vec<Node> = Vec::new();
+                ffn_nodes.push(Node::Gemv(unsafe {
+                    make_gemv(
+                        &g,
+                        sh.gu_cr,
+                        sh.gu_w,
+                        sh.gu_dm,
+                        mix_w.0,
+                        (mix_sum.0, mix_scale.0),
+                        gu,
+                        partials,
+                        ones,
+                        2 * sh.sdff,
+                        hidden_u,
+                        false,
+                        false,
+                        false,
+                    )
+                }));
+                ffn_nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw),
+                        &[gu, gu, xq, sxb, xs],
+                        1,
+                        1,
+                        "silu_mul_q",
+                    )
+                }));
+                ffn_nodes.push(Node::Gemv(unsafe {
+                    make_gemv(
+                        &g,
+                        sh.dn_cr,
+                        sh.dn_w,
+                        sh.dn_dm,
+                        xq,
+                        (xs, sxb),
+                        dsh,
+                        partials,
+                        ones,
+                        hidden_u,
+                        sh.sdff,
+                        false,
+                        false,
+                        false,
+                    )
+                }));
+                let ffn_reads = vec![(dsh, (off_d as u64) * 4, hidden as u64 * 4)];
+                let (cb, n) = record_seg(&ffn_nodes, &ffn_reads);
+                n_disp += n;
+                all_nodes.append(&mut ffn_nodes);
+                QSeg { cb }
+            });
+            ffn_segs.push(seg);
+        }
+
+        // ── the head segment: the lm gemv off the mixed head vector, then the device argmax ───
+        let amax1 = unsafe {
+            make_step_named(
+                &g,
+                &argmax_partial_bytes(vocab as u32, AMAX_P, 256),
+                &[logits_buf, amaxp],
+                1,
+                1,
+                "argmax_partial",
+            )
+        };
+        let amax2 = unsafe {
+            make_step_named(
+                &g,
+                &argmax_finish_bytes(AMAX_P),
+                &[amaxp, amax_out],
+                1,
+                1,
+                "argmax_finish",
+            )
+        };
+        let mut head_nodes: Vec<Node> = vec![
+            Node::Gemv(unsafe {
+                make_gemv(
+                    &g,
+                    Carrier::Q8,
+                    lm_w,
+                    lm_dm,
+                    mix_w.0,
+                    (mix_sum.0, mix_scale.0),
+                    logits_buf,
+                    partials,
+                    ones,
+                    vocab as u32,
+                    hidden_u,
+                    false,
+                    false,
+                    false,
+                )
+            }),
+            Node::Step(amax1),
+            Node::Step(amax2),
+        ];
+        let head_reads = vec![
+            (logits_buf, 0u64, vocab as u64 * 4),
+            (amax_out, vocab as u64 * 4, 4),
+        ];
+        let (head_cb, n) = record_seg(&head_nodes, &head_reads);
+        n_disp += n;
+        all_nodes.append(&mut head_nodes);
+        eprintln!(
+            "gpu(qwen4): {} segments per token (mixer + ffn per layer + head), {n_disp} \
+dispatches",
+            model.layers.len() * 2 + 1,
+        );
+
+        // the recorded graphs must outlive every submit
+        std::mem::forget(all_nodes);
+
+        let seed_cb = unsafe { vk.command_buffer() };
+        let stage_ptr_out = unsafe { vk.map(stage_mem) }.cast::<u8>();
+        let chain = Qwen4Chain {
+            mixer: mixer_segs,
+            ffn: ffn_segs,
+            head: QSeg { cb: head_cb },
+            mix_w,
+            mix_sum,
+            mix_scale,
+            rb,
+            off_o,
+            off_d,
+            mix_rows: mixer_rows,
+            dpw,
+            hidden,
+        };
+
+        Some(GpuDecode {
+            vk,
+            // never replayed on this chain — `step` is the dense chain's entry and `step_qwen4`
+            // submits the segments
+            cb: head_cb,
+            logits_map,
+            params_map,
+            hidden_map,
+            argmax_map,
+            vocab: c.vocab,
+            hidden: c.hidden,
+            hout: vec![0f64; c.hidden],
+            tmax,
+            n_disp,
+            n_bar: n_disp,
+            qpool: None,
+            pool_nfill_map: std::ptr::null_mut(),
+            pfills: 0.0,
+            plabels: Vec::new(),
+            pbytes: Vec::new(),
+            ptotals: Vec::new(),
+            pticks: 0,
+            t_gpu: 0.0,
+            t_read: 0.0,
+            n_step: 0,
+            owner: 0,
+            dev_len: 0,
+            kv_handles,
+            stage_buf,
+            stage_ptr: stage_ptr_out,
+            seed_cb,
+            layers: c.layers,
+            nkv: c.nkv,
+            hd: c.hd,
+            t_seed: 0.0,
+            n_seed: 0,
+            recur_bufs,
+            q4: Some(chain),
+        })
+    }
+
+    /// **One decode step of the qwen4 hc chain** — the host seam loop around the recorded
+    /// segments. Every seam runs the CPU path's own function ([`hc_mix`], [`hc_combine`],
+    /// [`ple_step`], [`route_topk`]); the dense parts run on the device; the routed experts run
+    /// through the same loop [`cpu_ffn`] runs (the VRAM pool's device chain via
+    /// [`crate::serve::gpu_pool::vram_routed`], misses through the tier fetch and the reference
+    /// swiglu). Returns the full logit row (mapped; valid until the next step). Advances `st.pos`
+    /// and the PLE state exactly where the CPU state advances them.
+    pub fn step_qwen4(&mut self, m: &Model, st: &mut Qwen4Host, tok: usize) -> &[f32] {
+        let ch = self
+            .q4
+            .as_mut()
+            .expect("step_qwen4 on a dense (non-hc) device context");
+        assert!(
+            st.pos < self.tmax as usize,
+            "gpu(qwen4): pos {} exceeds tmax {}",
+            st.pos,
+            self.tmax
+        );
+        let c = &m.cfg;
+        let (hidden, hcn) = (c.hidden, c.hc);
+        unsafe {
+            self.params_map.write_volatile(st.pos as u32);
+            self.params_map.add(1).write_volatile(tok as u32);
+        }
+        // ── the embedding: hc IDENTICAL streams of the raw row (the CPU path's gather) ─────────
+        let er = m
+            .embed_raw
+            .as_ref()
+            .expect("qwen4 device chain without the raw embedding rows");
+        let mut row = vec![0f32; hidden];
+        er.row_into(tok, &mut row);
+        st.hc.clear();
+        st.hc.resize(hidden * hcn, 0.0);
+        for s in 0..hcn {
+            for (i, &v) in row.iter().enumerate() {
+                st.hc[s * hidden + i] = v as f64;
+            }
+        }
+        for li in 0..c.layers {
+            let lw = &m.layers[li];
+            let hcw = lw.hc.as_ref().expect("qwen4 block without hc modules");
+            // ── the per-layer embedding, on ITS block, BEFORE the attn hc-mix — the exact
+            //    [`ple_step`] the CPU path runs, host-side ──
+            if let Some(ple) = &lw.ple {
+                let pc = c
+                    .ple
+                    .as_ref()
+                    .expect("a PLE block on a config without the ple.* metadata");
+                let n_prev = pc.ngram_size - 1;
+                let ring = &st.ple_toks;
+                let mut prev: Vec<Option<usize>> = Vec::with_capacity(n_prev);
+                for s in 1..=n_prev {
+                    prev.push(if s <= ring.len() {
+                        Some(ring[ring.len() - s])
+                    } else {
+                        None
+                    });
+                }
+                let ids = ple_row_ids(pc, tok, &prev);
+                ple_step(m, ple, pc, &mut st.hc, &mut st.ple_hist, &ids);
+            }
+            // ── the attn hc-mix, quantise, the mixer segment, the readback sum, the combine ────
+            let (mixed, inj_a) = hc_mix(c, &hcw.attn, &st.hc, c.eps);
+            unsafe { quant_act(ch, &mixed) };
+            let t_gpu0 = std::time::Instant::now();
+            unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
+            self.t_gpu += t_gpu0.elapsed().as_secs_f64() * 1e6;
+            let delta: Vec<f64> = unsafe {
+                let rows = ch.mix_rows[li] as usize;
+                let base = ch.rb.add(ch.off_o);
+                let mut d = vec![0f64; hidden];
+                for r in 0..rows {
+                    for (i, dv) in d.iter_mut().enumerate() {
+                        *dv += *base.add(r * hidden + i) as f64;
+                    }
+                }
+                d
+            };
+            st.hc = hc_combine(&st.hc, &delta, &inj_a);
+            // ── the FFN: mix, the shared pair on device, the routed top-k at the seam ──────────
+            let (mixed2, inj_f) = hc_mix(c, &hcw.ffn, &st.hc, c.eps);
+            unsafe { quant_act(ch, &mixed2) };
+            let mut f = vec![0f64; hidden];
+            if let Some(seg) = ch.ffn[li].as_ref() {
+                let t_gpu1 = std::time::Instant::now();
+                unsafe { self.vk.submit_wait(seg.cb) };
+                self.t_gpu += t_gpu1.elapsed().as_secs_f64() * 1e6;
+                let shared: Vec<f64> = unsafe {
+                    let base = ch.rb.add(ch.off_d);
+                    (0..hidden).map(|i| *base.add(i) as f64).collect()
+                };
+                // the shared expert's own sigmoid gate, on the host, exactly as `cpu_ffn` reads
+                // it (the FACE-AGNOSTIC emptiness rule: an absent gate is gate 1.0)
+                let g = if lw.shared_gate.served_bytes() == 0 {
+                    1.0
+                } else {
+                    let s = cpu_matvec(&lw.shared_gate, &mixed2);
+                    1.0 / (1.0 + (-s[0]).exp())
+                };
+                for (fv, sv) in f.iter_mut().zip(&shared) {
+                    *fv = sv * g;
+                }
+            }
+            if !lw.experts.is_empty() {
+                // THE ROUTED SEAM — the router on the host (the same f64 matvec `cpu_ffn` runs),
+                // the pool's hits on the device through `vram_routed`, the misses through the
+                // tier fetch and the reference swiglu, the tier clock stepped once per call.
+                let rlogits = cpu_matvec(&lw.router, &mixed2);
+                let sel = route_topk(c, &rlogits, lw.router_bias.as_deref());
+                if let Some(table) = &lw.tiers {
+                    table.advance_token();
+                }
+                let mut out = vec![0f64; hidden];
+                let routed =
+                    crate::serve::gpu_pool::vram_routed(c, lw, li, &sel, &mixed2, &mut out);
+                if !routed {
+                    for &(e, w) in &sel {
+                        let ex = routed_expert_weights(lw, li, e);
+                        let d = cpu_expert_swiglu(&ex.gateup, &ex.down, &mixed2, c.moe_dff);
+                        for (o, di) in out.iter_mut().zip(&d) {
+                            *o += w * di;
+                        }
+                    }
+                }
+                for (fv, ov) in f.iter_mut().zip(&out) {
+                    *fv += *ov;
+                }
+            }
+            st.hc = hc_combine(&st.hc, &f, &inj_f);
+        }
+        // ── the head: the hc mixer IS the final norm (no inject), then the lm gemv ─────────────
+        let head = m
+            .head_hc
+            .as_ref()
+            .expect("qwen4 device chain without the head hc mixer");
+        let (hn, _) = hc_mix(c, head, &st.hc, c.eps);
+        unsafe { quant_act(ch, &hn) };
+        let t_gpu2 = std::time::Instant::now();
+        unsafe { self.vk.submit_wait(ch.head.cb) };
+        self.t_gpu += t_gpu2.elapsed().as_secs_f64() * 1e6;
+        // ── the state advance, exactly where the CPU path advances it ─────────────────────────
+        st.pos += 1;
+        if let Some(pc) = &c.ple {
+            let n_prev = pc.ngram_size - 1;
+            if n_prev > 0 {
+                let w = &mut st.ple_toks;
+                if w.len() < n_prev {
+                    w.push(tok);
+                } else {
+                    w.rotate_left(1);
+                    w[n_prev - 1] = tok;
+                }
+            }
+        }
+        self.n_step += 1;
+        unsafe { std::slice::from_raw_parts(self.logits_map, self.vocab) }
+    }
+}
+
+// ── THE QWEN4 DEVICE TESTS ───────────────────────────────────────────────────────────────────────
+
+#[cfg(all(test, feature = "gpu"))]
+mod qwen4_device_tests {
+    use super::*;
+    use crate::serve::model::{cpu_step_qwen4exp, load_model_qwen4exp_gguf, Qwen4State};
+    use std::path::PathBuf;
+
+    fn fixtures() -> PathBuf {
+        let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+            .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+        PathBuf::from(dir)
+    }
+
+    fn fixture1() -> String {
+        fixtures()
+            .join("tiny-qwen4-00001-of-00002.gguf")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// **THE QWEN4 HC DEVICE CHAIN AGAINST THE CPU REFERENCE.** The fixture loads the way the
+    /// serving dispatch loads it (mirror off; the carrier only names the experts' role chart),
+    /// and six decode tokens run through [`GpuDecode::step_qwen4`] beside
+    /// [`cpu_step_qwen4exp`] on a fresh state. The grader is the pool's device tests' bar —
+    /// worst |dev| <= 5% of the row scale — because the distance between the paths is exactly
+    /// the two quantisations the pool chain's noise-floor note names: the device chart BUILT
+    /// from the served f16 face (one added Q8 quantisation per dense projection) and the int8
+    /// activation streams. Six tokens keeps the walk under the QSA indexer's bite point (the
+    /// selection first drops a pool at the 8th position), so the device's dense attention is
+    /// the same walk the CPU selection covers — like for like, stated rather than assumed.
+    /// Skips without a Vulkan device, as the pool's device tests do.
+    #[test]
+    fn qwen4_device_chain_matches_the_cpu_hc_path() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        assert!(m.cfg.hc > 1, "fixture is not a qwen4exp hc model");
+        let mut g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut reft = Qwen4State::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
+        let mut worst_rel = 0f64;
+        for (pos, &t) in toks.iter().enumerate() {
+            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+            let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(&cpu)
+                .map(|(&d, &c)| (d - c).abs())
+                .fold(0f64, f64::max);
+            let (da, dv) = dev
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            let (ca, cv) = cpu
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            eprintln!(
+                "[qwen4-gpu] pos {pos} tok {t}: worst |dev| {worst:.3e} of scale {:.3e} · device argmax {da} ({dv:.4}){} · cpu argmax {ca} ({cv:.4})",
+                scale,
+                if da == ca { " ==" } else { " !=" }
+            );
+            worst_rel = worst_rel.max(worst / scale.max(1e-9));
+            assert!(
+                worst <= 0.05 * scale,
+                "device logits diverge from the CPU hc path at pos {pos}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+        }
+        eprintln!("[qwen4-gpu] 6 tokens, worst relative deviation {worst_rel:.3e}");
     }
 }
