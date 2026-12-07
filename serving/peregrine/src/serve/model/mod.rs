@@ -41,6 +41,7 @@ mod tensors;
 mod tier;
 mod tiers;
 mod types;
+mod vram_pool;
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // MERGED FROM github/main (Clay's lane) — vision encoders, GLM/MLA forwards, tern3 (de)serialization.
@@ -95,6 +96,7 @@ pub use tier::*;
 pub use tiers::*;
 pub use types::*;
 pub use vision::*;
+pub use vram_pool::*;
 
 #[cfg(test)]
 mod chunk_prefill_tests;

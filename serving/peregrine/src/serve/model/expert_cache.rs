@@ -179,10 +179,20 @@ impl ExpertCache {
     /// recently used inside the class (ties on the token break by expert id, so the pick is
     /// deterministic). Ages the counters to `now` first — see [`Self::sweep`].
     fn victim_inner(&mut self, now: u64, except: Option<u32>) -> Option<u32> {
+        match except {
+            Some(e) => self.victim_inner_excluding(now, &[e]),
+            None => self.victim_inner_excluding(now, &[]),
+        }
+    }
+
+    /// [`Self::victim_inner`] over an exclusion LIST — the floor guard a VRAM pool needs: a
+    /// layer holding its guaranteed minimum of residents is not a victim for another layer's
+    /// admission, so the pool names those ids here and the order walks past them.
+    fn victim_inner_excluding(&mut self, now: u64, except: &[u32]) -> Option<u32> {
         self.sweep(now);
         let mut best: Option<(u8, u64, u32)> = None;
         for (&e, st) in &self.uses {
-            if !st.resident || Some(e) == except {
+            if !st.resident || except.contains(&e) {
                 continue;
             }
             let key = (Self::class_of(st.freq), st.last, e);
@@ -237,6 +247,17 @@ impl ExpertCache {
     /// without the caller replaying the advice. Re-inserting a resident expert is a refresh.
     /// Returns `None` without effect on a zero-slot cache.
     pub fn insert(&mut self, expert: u32, token: u64) -> Option<u32> {
+        self.insert_inner(expert, token, &[])
+    }
+
+    /// [`Self::insert`] whose victim pick SKIPS every id in `except` — the floor guard's twin
+    /// at insert time: the policy's one slot victim must not come from a layer the admitting
+    /// caller may not corner. Every other property of [`Self::insert`] is unchanged.
+    pub fn insert_except(&mut self, expert: u32, token: u64, except: &[u32]) -> Option<u32> {
+        self.insert_inner(expert, token, except)
+    }
+
+    fn insert_inner(&mut self, expert: u32, token: u64, except: &[u32]) -> Option<u32> {
         if self.capacity == 0 {
             return None;
         }
@@ -258,7 +279,7 @@ impl ExpertCache {
             return None;
         }
         let victim = if self.resident_count >= self.capacity {
-            self.victim_inner(token, Some(expert))
+            self.victim_inner_excluding(token, except)
         } else {
             None
         };
@@ -295,6 +316,14 @@ impl ExpertCache {
         self.victim_inner(now, None)
     }
 
+    /// [`Self::next_victim`] skipping every id in `except` — the byte-loop twin of
+    /// [`Self::insert_except`]: an eviction that may not take a layer below its floor walks
+    /// past that layer's residents and names the next coldest it may take. `None` means every
+    /// resident is excluded.
+    pub fn next_victim_except(&mut self, now: u64, except: &[u32]) -> Option<u32> {
+        self.victim_inner_excluding(now, except)
+    }
+
     /// Forgets everything — counters included — keeping the capacity and the half-life. The
     /// seam a serving window reset goes through.
     pub fn reset(&mut self) {
@@ -314,6 +343,20 @@ impl ExpertCache {
     /// Whether `expert` is resident.
     pub fn holds(&self, expert: u32) -> bool {
         self.uses.get(&expert).is_some_and(|st| st.resident)
+    }
+
+    /// Test-only view of one expert's use stats — `(freq, last, asof, resident)`, the four
+    /// numbers the eviction order reads. Compiled only under `cargo test`.
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "diagnostic for the pool equivalence tests; kept compiled \
+                                so a failing run can print it without a rebuild"
+    )]
+    pub(crate) fn debug_use(&self, expert: u32) -> Option<(f64, u64, u64, bool)> {
+        self.uses
+            .get(&expert)
+            .map(|st| (st.freq, st.last, st.asof, st.resident))
     }
 
     /// Hits over routed uses since construction or [`Self::reset`]; 0.0 before any use.
