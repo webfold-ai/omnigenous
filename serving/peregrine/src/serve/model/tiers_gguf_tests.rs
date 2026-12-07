@@ -19,14 +19,11 @@ use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
 use modelfold::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Mutex;
 
-/// Serializes the tests that set `SERVEFOLD_MEM` — env vars are process-global and the test
-/// harness runs in parallel.
-static ENV_LOCK: Mutex<()> = Mutex::new(());
-/// Serializes the tests that READ the process-global fetch counters against the tests that MOVE
-/// them: a parallel test's fetches would otherwise inflate another test's delta.
-static COUNTER_LOCK: Mutex<()> = Mutex::new(());
+/// The env and counter locks are SHARED with `tiers_tests` — one mutex per hazard, not one per
+/// module: my GGUF tier tests set `SERVEFOLD_MEM`, move the same fetch counters, and load GGUF
+/// models that any leaked `SERVEFOLD_MOE_TIERS` would tier.
+use super::tiers_tests::{COUNTER_LOCK, ENV_LOCK};
 static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Fixture dir; override with `PEREGRINE_GGUF_FIXTURES` when not on the build box.
