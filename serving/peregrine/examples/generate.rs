@@ -10,7 +10,7 @@
 //! (`temperature 0`), printing each token's piece as decoded from `tokenizer.json`'s vocab,
 //! and reports prompt and generation tokens per second.
 
-use peregrine::serve::{Engine, GenParams, Precision, Tokenizer};
+use peregrine::serve::{Engine, GenParams, Precision};
 use std::io::Write;
 use std::time::Instant;
 
@@ -48,7 +48,7 @@ fn main() {
         engine.config().vocab
     );
 
-    let tk = Tokenizer::from_file(&format!("{dir}/tokenizer.json"));
+    let tk = peregrine::serve::gguf::tokenizer_for(&dir);
     let prompt: Vec<usize> = tk.encode(&prompt_text);
     println!("[prompt] {} tokens:", prompt.len());
     for &id in &prompt {

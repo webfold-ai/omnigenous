@@ -31,6 +31,7 @@ mod moe;
 mod pack;
 mod q1;
 mod quant;
+mod qwen4;
 mod rowdot;
 mod shards;
 mod spine;
@@ -82,6 +83,7 @@ pub use moe::*;
 pub use pack::*;
 pub use q1::*;
 pub use quant::*;
+pub use qwen4::*;
 pub(crate) use rowdot::*; // every row kernel is pub(crate) — nothing to re-export publicly
 pub use shards::*;
 pub use spine::*;
@@ -100,6 +102,8 @@ mod chunk_prefill_tests;
 mod expert_cache_tests;
 #[cfg(test)]
 mod qwen4_load_tests;
+#[cfg(test)]
+mod qwen4_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

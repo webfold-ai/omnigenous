@@ -213,6 +213,10 @@ impl Engine {
             // stated rather than hidden: the ridge adapter needs the hidden and does NOT apply on
             // this path yet.
             DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => None,
+            // same as the hybrid arms: `cpu_step_qwen4exp` returns LOGITS (its head hc mix runs
+            // inside the forward), so it short-circuits below and carries no hidden for the
+            // ridge adapter.
+            DecodeState::Qwen4(_) => None,
         };
         match hidden {
             Some(h) => {
@@ -255,6 +259,21 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                     );
                     (
                         cpu_step_qwen35(&self.model, s, tok)
+                            .iter()
+                            .map(|&x| x as f32)
+                            .collect(),
+                        None,
+                    )
+                }
+                DecodeState::Qwen4(s) => {
+                    assert_eq!(
+                        s.base.pos, pos,
+                        "qwen4exp decode state is at {} but was asked for position {pos} — the \
+delta-net carry is destructive and cannot be rewound or replayed out of order",
+                        s.base.pos
+                    );
+                    (
+                        cpu_step_qwen4exp(&self.model, s, tok)
                             .iter()
                             .map(|&x| x as f32)
                             .collect(),
@@ -304,6 +323,23 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
     /// out because a WINDOW change must be able to rebuild the decode state without destroying the
     /// session's carried history.
     pub(crate) fn fresh_decode_state(&self, p: &GenParams) -> DecodeState {
+        // ── AND QWEN4EXP IS ITS OWN STATE, AHEAD OF EVERY FLAG ─────────────────────────────────
+        // Hyper-connection streams have no dense/cold/spinor/device form: like the hybrid branch
+        // below, the branch is on the CONFIG (`cfg.hc > 1`), not on a dial. `SERVEFOLD_GPU` and
+        // `--cold` are not honoured on this stack yet — the device chain and the cold tier know
+        // the qwen3.5 carry but not the hc streams — and this says so rather than silently
+        // serving a forward that would read the wrong residual.
+        if self.model.cfg.hc > 1 {
+            if p.cold || p.spinor || p.flat_store {
+                eprintln!(
+                    "qwen4exp: the cold/spinor/flat-store reads have no hyper-connection form — \
+                     serving the plain hc state"
+                );
+            }
+            return DecodeState::Qwen4(Box::new(crate::serve::model::Qwen4State::new(
+                &self.model.cfg,
+            )));
+        }
         // ── THE MODEL DECIDES THIS ONE, AHEAD OF EVERY FLAG ──────────────────────────────────────
         // A hybrid stack has no dense forward to fall back to: `cpu_hidden`, `cpu_step_spine` and
         // `cpu_hidden_cold_live` all read a model whose every layer holds a KV, and 48 of this

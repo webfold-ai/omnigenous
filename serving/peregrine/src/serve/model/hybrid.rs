@@ -110,8 +110,16 @@ fn probe_rope_dims(c: &Config) -> usize {
     }
 }
 
-/// One gated full-attention layer. Returns the residual delta.
-fn attn_step(c: &Config, lw: &LayerW, h: &[f64], st: &mut HybridState, l: usize) -> Vec<f64> {
+/// One gated full-attention layer. Returns the residual delta. `pub(crate)`: the qwen4exp
+/// forward ([`super::cpu_step_qwen4exp`]) reuses it unchanged — its attention layers are the
+/// same dense walk, the indexer not being wired yet.
+pub(crate) fn attn_step(
+    c: &Config,
+    lw: &LayerW,
+    h: &[f64],
+    st: &mut HybridState,
+    l: usize,
+) -> Vec<f64> {
     let (nh, nkv, hd) = (c.nh, c.nkv, c.hd);
     let qkv = cpu_matvec(&lw.qkv, h);
 

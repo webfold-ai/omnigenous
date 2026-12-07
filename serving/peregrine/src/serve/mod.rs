@@ -475,6 +475,13 @@ pub(crate) enum DecodeState {
     /// a write-time-amortized ball index; gathers only the heavy blocks, EXACT softmax over survivors,
     /// retrieves at any depth. Hot footprint is the index (O(context/block)·(hd+1) f32), not the KV.
     Cold(ColdDecode),
+    /// The qwen4exp DECODE (`cpu_step_qwen4exp`): the qwen3.5 hybrid carry (delta-net states +
+    /// attention KV) riding on `hc` hyper-connection residual streams — `Config::hc > 1` selects
+    /// it ahead of every dial, exactly as `cfg.dn` selects `Hybrid`. The hc streams themselves do
+    /// not grow with context (`[hidden · hc]` for the CURRENT token, [`Qwen4State::hc`]); the
+    /// only growing half is the attention KV, same as `Hybrid`. No cold/spinor/GPU form yet: the
+    /// state's reads all run on the CPU reference forward.
+    Qwen4(Box<crate::serve::model::Qwen4State>),
     /// The SERVED GPU decode (`gpu::GpuDecode`) — the device-resident chain with its logits handed
     /// back to the host, so a session/cold tier/substrate can ride it. `[STACK-SPLIT]`'s missing half:
     /// before this, attaching any of them forced the whole run onto the CPU path, where a real 8B
@@ -513,6 +520,7 @@ impl DecodeState {
             DecodeState::Kv(_) => "Kv",
             DecodeState::Hybrid(_) => "Hybrid",
             DecodeState::HybridCold(_) => "HybridCold",
+            DecodeState::Qwen4(_) => "Qwen4",
             DecodeState::Spinor(_, _) => "Spinor",
             DecodeState::Spine(_) => "Spine",
             DecodeState::Cold(_) => "Cold",
@@ -540,6 +548,10 @@ impl DecodeState {
             DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => {
                 crate::serve::model::chunked_prefill_chunk() > 0
             }
+            // ❌ QWEN4 DOES NOT BATCH — the hc streams are per token today and nothing composes
+            // them: prefill folds one token at a time through the fallback loop below, stated in
+            // the qwen4 module doc rather than silently narrowed.
+            DecodeState::Qwen4(_) => false,
             // ✅ SPINE BATCHES (2026-08-05, `fb8b25f`). The line below used to read that Spine's
             // eviction "is genuinely per-step, so it does not batch without a different argument."
             // The argument was found and it is narrower than the claim: **eviction binds the
