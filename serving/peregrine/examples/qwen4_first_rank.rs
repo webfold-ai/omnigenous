@@ -44,7 +44,7 @@ fn main() {
     };
     let mut sess = engine.new_session(&p);
     engine.session_generate_stream(&mut sess, &prompt, &p, |_| true);
-    let logits = sess.last_logits();
+    let logits = sess.last_logits().to_vec();
     assert_eq!(
         logits.len(),
         engine.config().vocab,
@@ -81,6 +81,18 @@ fn main() {
             tk.decode(&[i])
         );
     }
+
+    // the greedy continuation off the SAME boundary — splits a session-decode fault from a
+    // sampler/params fault in examples/generate
+    let cont: Vec<String> = {
+        let p2 = GenParams {
+            max_tokens: 24,
+            ..p
+        };
+        let out = engine.session_generate_stream(&mut sess, &prompt, &p2, |_| true);
+        out.iter().map(|&i| tk.decode(&[i])).collect::<Vec<_>>()
+    };
+    println!("[gen] {}", cont.join(""));
     let mut sorted = logits.to_vec();
     sorted.sort_by(f32::total_cmp);
     let n = sorted.len();

@@ -600,8 +600,12 @@ pub fn fetch_expert(
                 // it names the tensor and the face kind, never a matvec panic.
                 let (gate_type, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
                 let (up_type, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
+                let (down_type, draw) = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
+                // the resident loop skips the passthrough on the reference load (`mirror`):
+                // its row chart would outrank the verbatim mirror — the fetch mirrors that.
                 let mut gateup = if gate_type == crate::serve::gguf::GGML_TYPE_Q4_K
                     && up_type == crate::serve::gguf::GGML_TYPE_Q4_K
+                    && !table.mirror
                 {
                     let passthrough = |tensor: &'static str, raw: &[u8], n_elem: u64| {
                         crate::serve::model::quant::q4k_passthrough_raw(
@@ -648,10 +652,42 @@ pub fn fetch_expert(
                     )
                 };
                 drop((graw, uraw));
-                let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
-                let mut down =
-                    pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
-                drop(dw);
+                // the down slab too, exactly as the resident loop packs it: a finer-than-chart
+                // type (F32/F16/BF16/Q8_0/Q6_K/Q5_K — the real file's Q5_K down_exps) serves
+                // on the f16 row chart, anything else on the role chart.
+                let mut down = if matches!(
+                    down_type,
+                    crate::serve::gguf::GGML_TYPE_F32
+                        | crate::serve::gguf::GGML_TYPE_F16
+                        | crate::serve::gguf::GGML_TYPE_BF16
+                        | crate::serve::gguf::GGML_TYPE_Q8_0
+                        | crate::serve::gguf::GGML_TYPE_Q6_K
+                        | crate::serve::gguf::GGML_TYPE_Q5_K
+                ) {
+                    let dw = crate::serve::gguf::dequant_raw(
+                        &loc.down,
+                        down_type,
+                        &draw,
+                        slab.down_len as usize,
+                    )
+                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.down));
+                    f16_row_proj(
+                        &dw,
+                        (slab.down_len / table.moe_dff as u64) as usize,
+                        table.moe_dff,
+                        table.mirror,
+                    )
+                } else {
+                    let dw = crate::serve::gguf::dequant_raw(
+                        &loc.down,
+                        down_type,
+                        &draw,
+                        slab.down_len as usize,
+                    )
+                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.down));
+                    pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror)
+                };
+                drop(draw);
                 shed_dead_faces(&mut gateup, table.mirror);
                 shed_dead_faces(&mut down, table.mirror);
                 Arc::new(ExpertW { gateup, down })

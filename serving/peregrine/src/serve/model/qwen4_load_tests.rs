@@ -323,18 +323,12 @@ fn qwen4_fixture_resident_bytes_are_the_packed_faces() {
     );
     let raw_rows = m.embed_raw.as_ref().unwrap().raw.len();
     assert!(resident > 0);
-    // the file's own payload as the upper bound: nothing denser than f32 (a mirror) may appear
-    let g = Gguf::open(&fixture1()).unwrap();
-    let payload: u64 = g
-        .tensors
-        .iter()
-        .chain(g.splits[0].tensors.iter())
-        .map(|t| t.n_bytes().unwrap_or(0))
-        .sum();
-    assert!(
-        resident <= payload as usize,
-        "resident {resident} B exceeds the fixture payload {payload} B"
-    );
+    // The file payload is NO LONGER an upper bound: file-precision serving keeps Q8_0/Q6_K/Q5_K
+    // families on the f16 row chart (2 B/weight), which exceeds their file bytes — the deliberate
+    // price of serving the file's own precision without native Q8_0/Q6_K/Q5_K row kernels (the
+    // handoff note). The byte-exact residency pin is
+    // `qwen4_fixture_residency_projection_matches_the_measured_walk`, which prices every family
+    // the way `pack_serve` packs it.
     assert_eq!(
         raw_rows,
         VOCAB * (HIDDEN / 32) * 18,
@@ -504,12 +498,14 @@ fn real_pair() -> Option<(String, String)> {
 }
 
 /// The loader's residency arithmetic, run from the TENSOR TABLE alone (metadata-only reads):
-/// every packed chart priced by [`chart_bytes`] at the (rows, width) the loader's pack call
-/// passes, every norm/small vec at 4 B per element, the embedding at its checkpoint bytes; the
-/// PLE table and the whole nextn block excluded exactly as the loader excludes them. Pinned
-/// against the measured walk on the fixture pair (the next test), so the real pair's projection
-/// is the loader's own arithmetic, not a parallel guess. Returns the per-trunk-layer totals and
-/// the tail families (head mixer, chunked lm head, raw embedding rows).
+/// every packed projection priced the way [`super::loaders::pack_serve`] packs it — finer than
+/// the 4-bit chart (F32/F16/BF16/Q8_0/Q5_K/Q6_K) on the f16 row chart at 2 B/weight, everything
+/// coarser on the Q4 row chart at 5 B/8 weights — every norm/small vec at 4 B per element, the
+/// embedding at its checkpoint bytes; the PLE table and the whole nextn block excluded exactly as
+/// the loader excludes them. Pinned against the measured walk on the fixture pair (the next
+/// test), so the real pair's projection is the loader's own arithmetic, not a parallel guess.
+/// Returns the per-trunk-layer totals and the tail families (head mixer, chunked lm head, raw
+/// embedding rows).
 fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize)>) {
     let a = g.arch().to_string();
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
@@ -565,6 +561,35 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         );
         5 * elems / 8
     };
+    // `pack_serve`'s finer-than-chart decision, mirrored from the TENSOR TABLE: a ggml type
+    // finer than the 4-bit row chart serves on the f16 row chart — 2 B/weight, no scale
+    // sidecars (`f16_row_proj`). Everything coarser takes the Q4 chart above. Without this the
+    // projection priced the f16-served families at 0.625 B/weight and under-shot the measured
+    // walk by ~3.2x on every Q8_0/Q6_K/Q5_K family (the 2026-12-08 fixture pin caught it).
+    let serves_f16 = |name: &str| -> bool {
+        use crate::serve::gguf::{
+            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
+            GGML_TYPE_Q8_0,
+        };
+        matches!(
+            g.tensor(name).map(|t| t.ggml_type),
+            Some(
+                GGML_TYPE_F32
+                    | GGML_TYPE_F16
+                    | GGML_TYPE_BF16
+                    | GGML_TYPE_Q8_0
+                    | GGML_TYPE_Q5_K
+                    | GGML_TYPE_Q6_K
+            )
+        )
+    };
+    let served = |name: &str, k: usize, elems: usize| -> usize {
+        if serves_f16(name) {
+            2 * elems
+        } else {
+            chart(k, elems)
+        }
+    };
     let mut fam: Vec<(&'static str, usize)> = Vec::new();
     fn add(fam: &mut Vec<(&'static str, usize)>, name: &'static str, b: usize) {
         if b == 0 {
@@ -593,7 +618,9 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             add(
                 &mut fam,
                 "hc-mixers",
-                chart(hc_lr, up) + chart(hc_dim, down) + 4 * elems(&format!("{p}{nm}_norm.weight")),
+                served(&format!("{p}{nm}_up.weight"), hc_lr, up)
+                    + served(&format!("{p}{nm}_down_inject.weight"), hc_dim, down)
+                    + 4 * elems(&format!("{p}{nm}_norm.weight")),
             );
         }
         if is_recurrent(l) {
@@ -605,10 +632,10 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             add(
                 &mut fam,
                 "delta-net",
-                chart(hidden, kv_dim * hidden)
-                    + chart(hidden, qkvz - kv_dim * hidden) // z: the rows past qkv
-                    + 2 * chart(hidden, ba / 2) // beta, alpha
-                    + chart(value_dim, out_e)
+                served(&format!("{p}attn_qkv_gate.weight"), hidden, kv_dim * hidden)
+                    + served(&format!("{p}attn_qkv_gate.weight"), hidden, qkvz - kv_dim * hidden) // z: the rows past qkv
+                    + 2 * served(&format!("{p}ssm_beta_alpha.weight"), hidden, ba / 2) // beta, alpha
+                    + served(&format!("{p}ssm_out.weight"), value_dim, out_e)
                     + 4 * (elems(&format!("{p}ssm_conv1d.weight"))
                         + elems(&format!("{p}ssm_dt.bias"))
                         + elems(&format!("{p}ssm_a"))
@@ -619,8 +646,16 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             let k = elems(&format!("{p}attn_k.weight"));
             let v = elems(&format!("{p}attn_v.weight"));
             let oe = elems(&format!("{p}attn_output.weight"));
-            add(&mut fam, "qkv", chart(hidden, q + k + v));
-            add(&mut fam, "o", chart(nh * hd, oe));
+            add(
+                &mut fam,
+                "qkv",
+                served(&format!("{p}attn_q.weight"), hidden, q + k + v),
+            );
+            add(
+                &mut fam,
+                "o",
+                served(&format!("{p}attn_output.weight"), nh * hd, oe),
+            );
             add(
                 &mut fam,
                 "attn-norms",
@@ -633,15 +668,19 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
                 add(
                     &mut fam,
                     "indexer",
-                    chart(hidden, iq)
-                        + chart(hidden, ik)
+                    served(&format!("{p}indexer.q_proj.weight"), hidden, iq)
+                        + served(&format!("{p}indexer.k_proj.weight"), hidden, ik)
                         + 4 * (elems(&format!("{p}indexer.q_norm.weight"))
                             + elems(&format!("{p}indexer.k_norm.weight"))),
                 );
             }
         }
         let router_e = elems(&format!("{p}ffn_gate_inp.weight"));
-        add(&mut fam, "router", chart(hidden, router_e));
+        add(
+            &mut fam,
+            "router",
+            served(&format!("{p}ffn_gate_inp.weight"), hidden, router_e),
+        );
         let gate_e = elems(&format!("{p}ffn_gate_exps.weight"));
         if gate_e > 0 {
             let up_e = elems(&format!("{p}ffn_up_exps.weight"));
@@ -652,8 +691,15 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
                     && down_e == n_experts * moe_dff * hidden,
                 "{p}experts: {gate_e}/{up_e}/{down_e} vs {n_experts}·{hidden}·{moe_dff}"
             );
-            let per =
-                chart(hidden, (gate_e + up_e) / n_experts) + chart(moe_dff, down_e / n_experts);
+            // the gateup slab NEVER serves f16: the loader packs it as the file's own Q4_K
+            // passthrough chart when the file is Q4_K (same 5 B/8 weights) and as the Q4 role
+            // chart otherwise — only the down slab takes the finer-than-chart f16 face
+            let per = chart(hidden, (gate_e + up_e) / n_experts)
+                + served(
+                    &format!("{p}ffn_down_exps.weight"),
+                    moe_dff,
+                    down_e / n_experts,
+                );
             add(&mut fam, "experts", per * n_experts);
         }
         let sh = elems(&format!("{p}ffn_gate_shexp.weight"));
@@ -663,12 +709,17 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             add(
                 &mut fam,
                 "shared-expert",
-                chart(hidden, sh + shu) + chart(shared_dff, shd),
+                served(&format!("{p}ffn_gate_shexp.weight"), hidden, sh + shu)
+                    + served(&format!("{p}ffn_down_shexp.weight"), shared_dff, shd),
             );
         }
         let shg = elems(&format!("{p}ffn_gate_inp_shexp.weight"));
         if shg > 0 {
-            add(&mut fam, "shared-gate", chart(hidden, shg));
+            add(
+                &mut fam,
+                "shared-gate",
+                served(&format!("{p}ffn_gate_inp_shexp.weight"), hidden, shg),
+            );
         }
         per_layer.push(total(&fam) - before);
     }
@@ -686,8 +737,8 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         add(
             &mut fam,
             "ple-module",
-            chart(hidden, key)
-                + chart(hidden, value)
+            served(&format!("{p}ple_key.weight"), hidden, key)
+                + served(&format!("{p}ple_value.weight"), hidden, value)
                 + 4 * (elems(&format!("{p}ple_norm_key.weight"))
                     + elems(&format!("{p}ple_norm_query.weight"))
                     + elems(&format!("{p}ple_norm_conv.weight"))
@@ -701,10 +752,17 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
     add(
         &mut fam,
         "head-hc",
-        chart(hc_lr, up) + chart(hc_dim, down) + 4 * elems("output_hc_norm.weight"),
+        served("output_hc_up.weight", hc_lr, up)
+            + served("output_hc_down.weight", hc_dim, down)
+            + 4 * elems("output_hc_norm.weight"),
     );
-    let vocab = elems("token_embd.weight") / hidden;
-    add(&mut fam, "lm-head", chart(hidden, vocab * hidden));
+    // the head's rows are cfg.vocab — the FILE's own output.weight, not the embedding table's
+    // (the real file: 151 936 embedding rows vs a 248 320-row head)
+    add(
+        &mut fam,
+        "lm-head",
+        served("output.weight", hidden, elems("output.weight")),
+    );
     add(
         &mut fam,
         "embed-raw-rows",
@@ -730,8 +788,9 @@ fn qwen4_fixture_residency_projection_matches_the_measured_walk() {
 /// The REAL pair through the reader: header table, per-type counts (every type in the reader's
 /// dequant set), the per-layer layout at the three distinct blocks, the expert tensors and their
 /// slab arithmetic, the split PLE table, the dropped nextn block — and the residency projection
-/// against the measured anchors (18,149,080 kB RSS at block 32; 21,894,724 kB peak at completion;
-/// the 2026-12-07 runs, /home/ctown-admin/factory/qwen4-run{,2}.log).
+/// against the measured anchors of the 2026-12-08 file-precision walk (31,779,142,400 B resident
+/// through block 32; 39,819,694,592 B total resident / 40,713,273,344 B peak; the fresh-tree
+/// runs, /home/ctown-admin/factory/qwen4-gen-probe.log).
 #[test]
 fn qwen4_real_pair_probe_and_residency() {
     let Some((one, _two)) = real_pair() else {
@@ -988,29 +1047,31 @@ fn qwen4_real_pair_probe_and_residency() {
         eprintln!("  blk {l:>2}: {b:>12} B ({kind})");
     }
     let blocks32: usize = per_layer[..=32].iter().sum();
-    let _layers_total: usize = per_layer.iter().sum();
+    let layers_total: usize = per_layer.iter().sum();
     let full: usize = tail.iter().map(|(_, b)| b).sum(); // tail IS the whole family table
     let gib = (1 << 30) as f64;
     let b32 = blocks32 as f64;
     let fullb = full as f64;
     eprintln!(
-        "  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 18_149_080 kB",
+        "  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 31_779_142_400 B",
         b32 / gib
     );
     eprintln!(
-        "  full model      {full} B ({:.2} GiB) · measured peak RSS 21_894_724 kB",
+        "  full model      {full} B ({:.2} GiB) · measured total resident 39_819_694_592 B",
         fullb / gib
     );
     for (n, b) in &tail {
         eprintln!("    {n:<16} {b:>10} B");
     }
     assert!(
-        b32 > 14.0 * gib && b32 < 18.5 * gib,
-        "blocks 0..=32 projection {blocks32} B vs the 18.1 GB measured RSS (which carries process overhead)"
+        b32 > 28.5 * gib && b32 < 30.7 * gib,
+        "blocks 0..=32 projection {blocks32} B vs the 29.6 GiB measured RSS through block 32 \
+         (2026-12-08 file-precision walk, factory/qwen4-gen-probe.log)"
     );
     assert!(
-        fullb > 19.0 * gib && fullb < 23.0 * gib,
-        "full projection {full} B vs the 21.9 GB measured peak RSS"
+        fullb > 36.0 * gib && fullb < 38.2 * gib,
+        "full projection {full} B vs the 37.08 GiB measured total resident (2026-12-08 \
+         file-precision walk, factory/qwen4-gen-probe.log; peak RSS 37.92 GiB)"
     );
 }
 

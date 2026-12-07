@@ -2148,14 +2148,57 @@ pub fn load_model_qwen4exp_gguf_tiers(
     // ~13 GB of params: ~+6 GB resident, well inside RAM.
     let pack_serve = |name: &str, parts: &[&[f32]], role: &str, k: usize| -> Proj {
         use crate::serve::gguf::{
-            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
+            GGML_TYPE_Q8_0,
         };
         let ty = g.tensor(name).map(|t| t.ggml_type).unwrap_or(GGML_TYPE_F32);
         let finer_than_chart = matches!(
             ty,
-            GGML_TYPE_F32 | GGML_TYPE_F16 | GGML_TYPE_BF16 | GGML_TYPE_Q8_0 | GGML_TYPE_Q6_K
+            GGML_TYPE_F32
+                | GGML_TYPE_F16
+                | GGML_TYPE_BF16
+                | GGML_TYPE_Q8_0
+                | GGML_TYPE_Q5_K
+                | GGML_TYPE_Q6_K
         );
         if finer_than_chart {
+            if mirror {
+                // THE REFERENCE LOAD (`Engine::load` with the mirror, the block oracle, the qsa
+                // pins): the mirror face IS the file's own dequant, VERBATIM, and NO row chart
+                // is built. The matvec dispatch reads a present row chart ahead of the mirror,
+                // so a chart here would round the reference's weights through f16 and break the
+                // source-verbatim contract `first_block_logits_match_an_independent_computation`
+                // pins (bf7e1687 did exactly that: the oracle read f16-served weights and the
+                // qsa recordings broke). The f16 row chart stays the SERVED (mirror=false) face
+                // for the finer types.
+                let total: usize = parts.iter().map(|p| p.len()).sum();
+                let mut cpu = Vec::with_capacity(total);
+                for part in parts {
+                    cpu.extend_from_slice(part);
+                }
+                return Proj {
+                    cb: vec![],
+                    cbc: vec![],
+                    cbs: vec![],
+                    cbs32: vec![],
+                    words: vec![],
+                    dm: vec![],
+                    dmf: vec![],
+                    rowq: vec![],
+                    rowq2: vec![],
+                    rowq2s: vec![],
+                    dsb: vec![],
+                    qsub: vec![],
+                    qsup: vec![],
+                    rowh: vec![],
+                    dfr: vec![],
+                    lofr: vec![],
+                    cpu,
+                    m: total / k,
+                    k,
+                    planes: vec![],
+                };
+            }
             let total: usize = parts.iter().map(|p| p.len()).sum();
             let mut rows = Vec::with_capacity(total);
             for part in parts {
@@ -2321,10 +2364,10 @@ pub fn load_model_qwen4exp_gguf_tiers(
         // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`), the safetensors loader's block at the GGUF's
         // fused tensors: same planner, same plan bytes, same caps; the fetch source is the GGUF
         // reader's tensor table (`tiers_gguf`), preading each expert's slab from the split file
-        // that owns the tensor — at the file's own precision for Q4_K (`q4k_passthrough`), so a
-        // fetched expert is the resident one bitwise. A planner refusal falls back to
-        // all-resident and is logged, never swallowed — unreachable here too (the disk tier is
-        // unbounded).
+        // that owns the tensor — at the file's own precision (Q4_K passthrough for the gate/up
+        // slabs, the f16 row chart for a finer down slab), so a fetched expert is the resident
+        // one bitwise. A planner refusal falls back to all-resident and is logged, never
+        // swallowed — unreachable here too (the disk tier is unbounded).
         let tier_table = tier_opts.as_ref().map(|o| {
             let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
             let bytes = vec![per_expert; n_experts];
@@ -2404,7 +2447,10 @@ pub fn load_model_qwen4exp_gguf_tiers(
                     == Some(crate::serve::gguf::GGML_TYPE_Q4_K)
                     && g.tensor(&up_name).map(|t| t.ggml_type)
                         == Some(crate::serve::gguf::GGML_TYPE_Q4_K);
-                let eg = if q4k {
+                // the reference load (mirror=true) must skip the passthrough: its row chart would
+                // outrank the verbatim mirror in the matvec dispatch and the block oracle would
+                // compare its f32-source math against the file's own 4-bit codes
+                let eg = if q4k && !mirror {
                     let mut gt = crate::serve::model::quant::q4k_passthrough(
                         &g,
                         &gate_name,
@@ -2438,7 +2484,11 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 let dw = g
                     .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
                     .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
-                let ed = pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
+                // FILE-PRECISION SERVING for the down slab too: the real file's Q5_K down_exps
+                // re-quantized into the 4-bit chart added ~8% on the experts' output stage, which
+                // alone kept the decode broken after the f16 + Q4_K passthrough landed — it serves
+                // on the f16 row chart like the rest of the fine types (+12.6 GB resident).
+                let ed = pack_serve(&down_name, &[&dw], "down", moe_dff);
                 drop(dw);
                 experts.push(ExpertSlot::Resident(ExpertW {
                     gateup: eg,
@@ -2447,7 +2497,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
             } else {
                 // tier 2: the slab stays on disk at zero resident bytes; the slot names where a
                 // fetch re-reads and re-serves it exactly as this loop would have — at the
-                // file's own precision for Q4_K, so the fetch is the resident expert bitwise.
+                // file's own precision, so the fetch is the resident expert bitwise.
                 experts.push(ExpertSlot::OnDisk(Box::new(ExpertLoc {
                     dir: std::path::Path::new(&g.path)
                         .parent()
@@ -2666,6 +2716,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let mut lofr = Vec::new();
         let mut qsub = Vec::new();
         let mut qsup = Vec::new();
+        let mut cpu = Vec::new();
         let mut start = 0usize;
         while start < rows {
             let n = chunk.min(rows - start);
@@ -2673,42 +2724,58 @@ pub fn load_model_qwen4exp_gguf_tiers(
             let w = g
                 .dequant_range("output.weight", (start * hidden) as u64, elems as u64)
                 .unwrap_or_else(|e| panic!("output.weight[{start}]: {e}"));
-            // the head chunks take pack_serve's finer-than-chart arm DIRECTLY with the
-            // mirror OFF: the chunk concat is row-chart only (the assert below), so the
-            // load's mirror reference cannot survive it.
-            let ty = g
-                .tensor("output.weight")
-                .map(|t| t.ggml_type)
-                .unwrap_or(crate::serve::gguf::GGML_TYPE_F32);
-            let finer_than_chart = matches!(
-                ty,
-                crate::serve::gguf::GGML_TYPE_F32
-                    | crate::serve::gguf::GGML_TYPE_F16
-                    | crate::serve::gguf::GGML_TYPE_BF16
-                    | crate::serve::gguf::GGML_TYPE_Q8_0
-                    | crate::serve::gguf::GGML_TYPE_Q6_K
-            );
-            let piece = if finer_than_chart {
-                f16_row_proj(&w, n, hidden, false)
-            } else {
-                pack_proj_f32(carrier_of(carrier, "o", &keep), &[&w], hidden, false)
-            };
+            let piece = pack_serve("output.weight", &[&w], "o", hidden);
             assert!(
-                piece.words.is_empty() && piece.dm.is_empty() && piece.cpu.is_empty(),
+                piece.words.is_empty() && piece.dm.is_empty(),
                 "chunked lm pack built a col-major face — chunk packing is row-chart only"
             );
-            if piece.rowh.is_empty() {
+            if !piece.rowh.is_empty() {
+                rowh.extend(piece.rowh);
+            } else if !piece.cpu.is_empty() {
+                // the reference load's verbatim chunks — a row chart must NOT be built here or
+                // the dispatch would round the mirror through f16
+                assert!(
+                    piece.rowq.is_empty(),
+                    "chunked lm pack mixed a mirror and a chart"
+                );
+                cpu.extend(piece.cpu);
+            } else {
                 rowq.extend(piece.rowq);
                 dfr.extend(piece.dfr);
                 lofr.extend(piece.lofr);
                 qsub.extend(piece.qsub);
                 qsup.extend(piece.qsup);
-            } else {
-                rowh.extend(piece.rowh);
             }
             start += n;
         }
-        if rowh.is_empty() {
+        if !cpu.is_empty() {
+            assert!(
+                rowh.is_empty() && rowq.is_empty() && dfr.is_empty() && lofr.is_empty(),
+                "chunked lm pack mixed a mirror chunk with a chart chunk"
+            );
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq: vec![],
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub: vec![],
+                qsup: vec![],
+                rowh: vec![],
+                dfr: vec![],
+                lofr: vec![],
+                cpu,
+                m: rows,
+                k: hidden,
+                planes: vec![],
+            }
+        } else if rowh.is_empty() {
             Proj {
                 cb: vec![],
                 cbc: vec![],
