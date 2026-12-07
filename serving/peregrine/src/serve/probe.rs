@@ -9,6 +9,9 @@
 use super::*;
 use std::sync::atomic::Ordering;
 
+/// `(calibrated ranks, untempered ranks, β*)` — what the rank bodies return.
+type RankedConts = (Vec<(f64, usize)>, Vec<(f64, usize)>, f64);
+
 /// **A CONTROL MUST DIFFER FROM ITS TREATMENT IN THE DECLARED VARIABLE AND NOTHING ELSE.**
 ///
 /// Returns `Err(explanation)` when a control and the arm it is quoted against disagree on a
@@ -490,7 +493,7 @@ impl Engine {
         &self,
         prefix: &[usize],
         conts: &[Vec<usize>],
-    ) -> (Vec<(f64, usize)>, Vec<(f64, usize)>, f64) {
+    ) -> RankedConts {
         self.rank_conts(prefix, conts, beta_reads())
     }
 
@@ -502,7 +505,7 @@ impl Engine {
         prefix: &[usize],
         conts: &[Vec<usize>],
         cal: bool,
-    ) -> (Vec<(f64, usize)>, Vec<(f64, usize)>, f64) {
+    ) -> RankedConts {
         // `SERVEFOLD_CLOZE_GPU=1` — the whole probe on the prefill stack: prefix chunks batched on
         // the device, and every CANDIDATE as one device chunk instead of per-token CPU decode steps
         // (at 8B a CPU step is the full ~5 GB row stream — candidates alone were seconds per probe).
@@ -749,7 +752,7 @@ impl Engine {
         prefix: &[usize],
         conts: &[Vec<usize>],
         cal: bool,
-    ) -> (Vec<(f64, usize)>, Vec<(f64, usize)>, f64) {
+    ) -> RankedConts {
         let mut st = DecodeState::Kv(CpuState::new(&self.model.cfg));
         let mut logits: Vec<f32> = Vec::new();
         let mut pos = 0usize;
