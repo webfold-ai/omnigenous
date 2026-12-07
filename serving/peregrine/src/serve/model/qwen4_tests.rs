@@ -1515,3 +1515,66 @@ fn ple_step_matches_a_plain_loop_on_the_block_input() {
             hist_out[(ch + 1) * hist_len - 1],
             normalized[ch] as f32,
             "channel {ch}: the appended tail is the normalized mix"
+        );
+    }
+}
+
+// ── the shared gate must be read from ANY serving face ────────────────────────────────────────
+// The "the file has no shared gate" test read `words.is_empty() && cpu.is_empty()` — the two
+// faces a GPU serve and an f64-mirror reference carry. A CPU-only serve packs the gate on a row
+// chart (rowq/rowh), leaving exactly those two faces empty, so every chart-only serve ran the
+// shared expert UNSCALED: gate 1.0 where the file says sigmoid (measured 0.433 on real
+// Qwen4-35B layer 0, 2026-12-08 taps, which alone flipped the decode to whitespace). The block
+// oracle above never saw it: it loads Carrier::F32 WITH the mirror — the one configuration
+// whose gate face the old check recognized.
+#[test]
+fn ffn_shared_gate_is_served_from_the_row_face_like_from_the_mirror() {
+    let path = fixture1();
+    // the SERVED configuration: Q4, no mirror — row-chart faces only
+    let mut m_row = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+    let mut m_mirror = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+    let mut m_none = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+    let k = m_row.cfg.hidden;
+    // a controlled gate row and block input: row[0] = 1, h2[0] = 1.1, so the gate logit is
+    // exactly 1.1 — sigmoid 0.750, far from both 1.0 (the bug) and the dead-gate midpoint
+    let row: Vec<f32> = std::iter::once(1.0)
+        .chain(std::iter::repeat_n(0.0f32, k - 1))
+        .collect();
+    let h2: Vec<f64> = std::iter::once(1.1)
+        .chain((1..k).map(|i| ((i % 7) as f64 - 3.0) * 0.2))
+        .collect();
+    // the SAME gate row on the two faces: the f16 row chart (what a CPU serve carries —
+    // `f16_row_proj`, the loader's own finer-than-chart constructor) vs the f32 mirror (what
+    // the old emptiness check read)
+    m_row.layers[0].shared_gate = f16_row_proj(&row, 1, k, false);
+    m_mirror.layers[0].shared_gate = pack_proj_f32(Carrier::F32, &[&row], k, true);
+    m_none.layers[0].shared_gate = Proj::empty();
+    let a = cpu_ffn(&m_row.cfg, &m_row.layers[0], 0, &h2);
+    let b = cpu_ffn(&m_mirror.cfg, &m_mirror.layers[0], 0, &h2);
+    let c = cpu_ffn(&m_none.cfg, &m_none.layers[0], 0, &h2);
+    let rel = |x: &[f64], y: &[f64]| -> f64 {
+        let num = x
+            .iter()
+            .zip(y)
+            .map(|(p, q)| (p - q) * (p - q))
+            .sum::<f64>()
+            .sqrt();
+        let den = y.iter().map(|q| q * q).sum::<f64>().sqrt();
+        num / den.max(1e-30)
+    };
+    let face = rel(&a, &b);
+    let gate = rel(&b, &c);
+    // the anchor: an actually-absent gate must move the block, else the comparison below is
+    // vacuous (a fixture whose shared term rounds to nothing would pass both ways)
+    assert!(
+        gate > 1e-3,
+        "an absent vs sigmoid gate must move the FFN block (rel {gate:.3e}) — the shared term \
+         is too small here for this test to discriminate"
+    );
+    assert!(
+        face < 1e-3,
+        "the row-chart face must serve the shared gate like the mirror (rel {face:.3e}) — the \
+         old `words.is_empty() && cpu.is_empty()` check ran the shared expert unscaled on every \
+         chart-only face"
+    );
+}
