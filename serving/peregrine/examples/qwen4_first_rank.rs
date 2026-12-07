@@ -104,4 +104,18 @@ fn main() {
         sorted[3 * n / 4],
         sorted[n - 1]
     );
+
+    // THE CLEAN SHUTDOWN (examples/generate.rs has the full note): the Vulkan contexts live
+    // to process end (the never-freed convention; the pinned modelfold has no Drop), and
+    // the loader's atexit cleanup has been observed to segfault after a completed run when
+    // two or more contexts are live. Everything above is printed; flush and skip the
+    // cleanup rather than crash through it.
+    {
+        use std::io::Write as _;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    // libc's exit_group: no atexit, no loader teardown (std has no `_exit`; see
+    // examples/generate.rs).
+    unsafe { libc::_exit(0) };
 }

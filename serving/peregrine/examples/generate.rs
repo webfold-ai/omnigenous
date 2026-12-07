@@ -134,5 +134,7 @@ fn main() {
         let _ = std::io::stdout().flush();
         let _ = std::io::stderr().flush();
     }
-    std::process::_exit(0);
+    // libc's exit_group: no atexit handlers, so the Vulkan loader's cleanup never runs.
+    // std has no `_exit` — `std::process::exit` runs the very atexit that segfaults.
+    unsafe { libc::_exit(0) };
 }
