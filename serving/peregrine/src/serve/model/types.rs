@@ -341,6 +341,31 @@ impl Proj {
         }
     }
 
+    /// [`Proj::cpu_face`] **with the streams that face reads required non-empty** — the same
+    /// dispatch chain, asked whether it can actually serve. `None` means every chart the CPU
+    /// dispatch reads is empty: a GPU-only or dead-face-shed `Proj` (a reference-carrier load
+    /// without its mirror, a face the shed released). The tier fetch refuses such an expert
+    /// with this name in the error, and the matvec refuses it instead of indexing an empty
+    /// stream — the failure names the face kind at the boundary, never inside a worker.
+    pub fn served_cpu_face(&self) -> Option<&'static str> {
+        if !self.cb.is_empty() {
+            (!self.cbc.is_empty() && (!self.cbs.is_empty() || !self.cbs32.is_empty()))
+                .then_some("codebook")
+        } else if !self.rowh.is_empty() {
+            Some("rowh")
+        } else if !self.rowq2s.is_empty() {
+            (!self.dsb.is_empty()).then_some("rowq2s")
+        } else if !self.rowq2.is_empty() {
+            ((!self.dfr.is_empty() && !self.lofr.is_empty()) || !self.qsub.is_empty())
+                .then_some("rowq2")
+        } else if !self.rowq.is_empty() {
+            ((!self.dfr.is_empty() && !self.lofr.is_empty()) || !self.qsub.is_empty())
+                .then_some("rowq")
+        } else {
+            (!self.cpu.is_empty()).then_some("f32-mirror")
+        }
+    }
+
     /// Resident heap bytes of this projection, per FACE — the accounting unit for the resident-memory
     /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
     /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap

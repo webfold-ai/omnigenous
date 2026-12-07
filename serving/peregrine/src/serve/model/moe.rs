@@ -520,7 +520,14 @@ pub(crate) fn routed_expert_weights(lw: &LayerW, layer: usize, e: usize) -> CpuW
                     "layer {layer} expert {e} is a file location with no tier table — OnDisk slots are only built behind SERVEFOLD_MOE_TIERS"
                 )
             });
-            CpuWeights::Fetched(fetch_expert(table, layer, e, loc))
+            // A REFUSED fetch (a face the dispatcher cannot serve, named in the TierError)
+            // stops here, loudly: the forward is not Result-threaded (every CPU path returns
+            // bare `Vec<f64>`), and the two things this path must never do — skip the expert
+            // and serve wrong weights, or hand the matvec an unservable face — both end at
+            // that refusal. The fetch is where the error lives; this is its one consumer.
+            CpuWeights::Fetched(
+                fetch_expert(table, layer, e, loc).unwrap_or_else(|err| panic!("{err}")),
+            )
         }
     }
 }

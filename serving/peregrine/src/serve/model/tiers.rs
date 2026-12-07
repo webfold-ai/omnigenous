@@ -474,24 +474,59 @@ impl TierCache {
     }
 }
 
+/// The tier fetch's refusal: an expert whose weights the CPU dispatcher cannot serve, named at
+/// the fetch boundary instead of surfacing as an index panic inside a matvec worker. `face` is
+/// the face kind ([`Proj::cpu_face`]'s name; `empty-slab` when the fetch's own read came back
+/// empty) and `detail` carries what makes it unservable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TierError {
+    /// the layer and expert the refused fetch was for
+    pub layer: usize,
+    pub expert: usize,
+    /// which half refused: `gateup`/`down` for a face refusal, the GGUF slab name
+    /// (`gate`/`up`/`down`) for an empty slab
+    pub tensor: &'static str,
+    /// the face kind, per [`Proj::cpu_face`]
+    pub face: &'static str,
+    /// what makes the face unservable
+    pub detail: String,
+}
+
+impl std::fmt::Display for TierError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "tiers: layer {} expert {}: refusing `{}` — face `{}` cannot be served ({})",
+            self.layer, self.expert, self.tensor, self.face, self.detail
+        )
+    }
+}
+
+impl std::error::Error for TierError {}
+
 /// Fetch one non-resident expert through the loader's own expert body: the same read and the
 /// same pack call (`pack_proj_codebook` for safetensors, `pack_proj_f32` for GGUF) at the same
 /// carriers the load loop used, shed the same way, behind the layer's fetch cache and its
 /// policy. A hit never touches the checkpoint; a miss packs from disk and then evicts, so the
 /// cache holds at most the tier-1 budget.
+///
+/// **Refusals.** An expert whose faces the CPU dispatcher cannot serve — or whose GGUF slab
+/// read came back empty — is refused HERE with a [`TierError`] naming the face kind, before
+/// the cache and the counters see it: the failure is visible at fetch and never inside a
+/// worker.
 pub fn fetch_expert(
     table: &TierTable,
     layer: usize,
     expert: usize,
     loc: &ExpertLoc,
-) -> Arc<ExpertW> {
+) -> Result<Arc<ExpertW>, TierError> {
     {
         let mut cache = tier_lock(&table.cache);
         if let Some(hit) = cache.touch(expert) {
             TIER_FETCHES.fetch_add(1, Relaxed);
             TIER_CACHE_HITS.fetch_add(1, Relaxed);
             TIER_FETCH_BYTES.fetch_add(table.bytes[expert], Relaxed);
-            return hit;
+            return Ok(hit);
         }
     }
     let t0 = std::time::Instant::now();
@@ -527,6 +562,37 @@ pub fn fetch_expert(
                         loc.gate
                     )
                 });
+                // An EMPTY SLAB is the fetch's own read coming back with nothing (the real-pair
+                // defect the SERVEFOLD_TIER_DEBUG diagnostic on `twn-lloyd/qwen4-serve` named):
+                // packing it would emit a zero-byte face and panic a matvec worker. Refuse
+                // here, naming the slab and its offsets — the diagnostic's fields, made
+                // unconditional by being an error instead of a debug print.
+                if slab.gate_len == 0 || slab.up_len == 0 || slab.down_len == 0 {
+                    let tensor = if slab.gate_len == 0 {
+                        "gate"
+                    } else if slab.up_len == 0 {
+                        "up"
+                    } else {
+                        "down"
+                    };
+                    return Err(TierError {
+                        layer,
+                        expert,
+                        tensor,
+                        face: "empty-slab",
+                        detail: format!(
+                            "slab of {} in {} is empty: gate {}/{} up {}/{} down {}/{}",
+                            loc.gate,
+                            loc.dir,
+                            slab.gate_off,
+                            slab.gate_len,
+                            slab.up_off,
+                            slab.up_len,
+                            slab.down_off,
+                            slab.down_len
+                        ),
+                    });
+                }
                 let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
                 let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
                 let mut gateup = pack_proj_f32(
@@ -546,6 +612,24 @@ pub fn fetch_expert(
             }
         }
     };
+    // THE FACE REFUSAL: the dispatcher must be able to serve what the fetch packed. A
+    // reference-carrier or dead-face-shed load can pack an expert with NO CPU stream
+    // ([`Proj::served_cpu_face`] `None`) — the shape that used to reach the matvec and panic a
+    // worker indexing an empty face. Refuse with the face kind named; the cache and the fetch
+    // counters stay untouched.
+    for (tensor, p) in [("gateup", &weights.gateup), ("down", &weights.down)] {
+        if p.served_cpu_face().is_none() {
+            return Err(TierError {
+                layer,
+                expert,
+                tensor,
+                face: p.cpu_face(),
+                detail: "every stream the CPU dispatch reads is empty (a GPU-only or \
+                         dead-face-shed pack)"
+                    .to_string(),
+            });
+        }
+    }
     let bytes = table.bytes[expert];
     {
         let mut cache = tier_lock(&table.cache);
@@ -561,5 +645,5 @@ pub fn fetch_expert(
     TIER_FETCHES.fetch_add(1, Relaxed);
     TIER_FETCH_MISSES.fetch_add(1, Relaxed);
     TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
-    weights
+    Ok(weights)
 }
