@@ -567,6 +567,8 @@ pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
             cpu: vec![],
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         };
     }
@@ -664,6 +666,8 @@ pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
         cpu: vec![],
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -763,6 +767,8 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         };
     }
@@ -802,6 +808,8 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         };
     }
@@ -881,6 +889,8 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }

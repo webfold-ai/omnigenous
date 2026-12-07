@@ -266,6 +266,8 @@ fn rd_proj(r: &mut PackRd) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes,
     }
 }
@@ -638,6 +640,8 @@ pub fn load_tern3_saved(path: &str) -> Model {
             cpu: vec![],
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     };
@@ -690,6 +694,8 @@ pub fn load_tern3_saved(path: &str) -> Model {
             cpu: vec![],
             m: 0,
             k: 0,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         };
         layers.push(LayerW {
@@ -981,6 +987,8 @@ pub fn ternary_to_q4chart(
         cpu: vec![],
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -1237,6 +1245,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
             cpu: vec![],
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -1341,6 +1351,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
                     cpu: vec![],
                     m: 0,
                     k: 0,
+                    rown: vec![],
+                    rown_ty: 0,
                     planes: vec![],
                 },
                 qkv_bias: None,
@@ -1453,6 +1465,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 cpu: vec![],
                 m: 0,
                 k: 0,
+                rown: vec![],
+                rown_ty: 0,
                 planes: vec![],
             };
 

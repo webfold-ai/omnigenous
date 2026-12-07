@@ -521,6 +521,8 @@ pub unsafe fn make_moe_gemv(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn make_gemv3(
     g: &GpuCtx,
+    rown: vec![],
+    rown_ty: 0,
     planes: &[(Handle, Handle)],
     x: Handle,
     xs_sx: (Handle, Handle),

@@ -751,6 +751,42 @@ impl Gguf {
         let raw = read_at(&g.path, at, n_elem / qk * bb)?;
         dequant_raw(name, t.ggml_type, &raw, n_elem as usize)
     }
+
+    /// One tensor's RAW storage bytes for an element range — whole blocks only, the file's own
+    /// bytes VERBATIM. The native-face packers (`quant::native_face_proj`, `q4k_passthrough`)
+    /// read through this: the whole point of those faces is that nothing re-quantizes or
+    /// re-decodes on the way in. Returns the ggml type beside the bytes so a caller cannot
+    /// mislabel the face it just built.
+    pub fn raw_range(&self, name: &str, elem_off: u64, n_elem: u64) -> Result<(u32, Vec<u8>), String> {
+        let t = self
+            .tensor(name)
+            .ok_or_else(|| format!("no tensor {name}"))?;
+        let (qk, bb) = block_geom(t.ggml_type).ok_or_else(|| {
+            format!(
+                "{name}: no block geometry for ggml type {} ({})",
+                t.ggml_type,
+                ggml_type_name(t.ggml_type)
+            )
+        })?;
+        let (qk, bb) = (qk as u64, bb as u64);
+        if !elem_off.is_multiple_of(qk) || !n_elem.is_multiple_of(qk) {
+            return Err(format!(
+                "{name}: raw_range [{elem_off}, {}) is not whole {qk}-blocks",
+                elem_off + n_elem
+            ));
+        }
+        if elem_off + n_elem > t.n_elements() {
+            return Err(format!(
+                "{name}: raw_range [{elem_off}, {}) past the tensor's {} elements",
+                elem_off + n_elem,
+                t.n_elements()
+            ));
+        }
+        let g = self.owner(name).unwrap_or(self);
+        let at = g.data0 + t.offset + elem_off / qk * bb;
+        let raw = read_at(&g.path, at, n_elem / qk * bb)?;
+        Ok((t.ggml_type, raw))
+    }
 }
 
 /// The dequantizer dispatch [`Gguf::dequant_prefix`] and [`Gguf::dequant_range`] share, so a type

@@ -31,6 +31,8 @@ pub fn ternary_pack(w: &[f32], m: usize, k: usize, gram: &[f64], levels: u32) ->
         cpu: q.wq,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -94,6 +96,8 @@ pub fn gptq_pack(
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -172,6 +176,8 @@ fn q4_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -298,6 +304,8 @@ fn q2_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -759,6 +767,8 @@ fn q2sb_chart(codes: &[u8], s: &[f32], m: usize, k: usize) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -911,6 +921,8 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -1105,6 +1117,8 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -1182,26 +1196,29 @@ pub fn q4k_passthrough(
     n_elem: u64,
     k: usize,
 ) -> Result<Proj, String> {
-    use crate::serve::gguf::{q4k_scale_min, read_at};
-    const QK: u64 = 256;
-    const BB: u64 = 144;
-    let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
-    if elem_off % QK != 0 || n_elem % QK != 0 || elem_off + n_elem > t.n_elements() {
-        return Err(format!(
-            "{name}: passthrough [{elem_off}, {}) is not whole 256-blocks in range",
-            elem_off + n_elem
-        ));
-    }
-    if t.ggml_type != crate::serve::gguf::GGML_TYPE_Q4_K {
+    let (ty, raw) = g.raw_range(name, elem_off, n_elem)?;
+    if ty != crate::serve::gguf::GGML_TYPE_Q4_K {
         return Err(format!(
             "{name}: passthrough needs Q4_K, got {}",
-            t.ggml_type
+            crate::serve::gguf::ggml_type_name(ty)
         ));
     }
-    let gg = g.owner(name).unwrap_or(g);
-    let at = gg.data0 + t.offset + elem_off / QK * BB;
-    let raw = read_at(&gg.path, at, n_elem / QK * BB)?;
-    let m = (n_elem / k as u64) as usize;
+    q4k_passthrough_raw(name, raw, k)
+}
+
+/// [`q4k_passthrough`]'s body over slab bytes already read (the tier fetch's `slab_raw` pread),
+/// so a fetched expert packs 1:1 like the resident one from ONE implementation. Same checks on
+/// the raw length: `k` a multiple of 256, `raw` exactly `n_elem/256·144` bytes.
+pub fn q4k_passthrough_raw(name: &str, raw: Vec<u8>, k: usize) -> Result<Proj, String> {
+    use crate::serve::gguf::q4k_scale_min;
+    const BB: u64 = 144; // a Q4_K block: d, dmin, scales[12], qs[128]
+    if k % 256 != 0 || raw.len() % (BB as usize) != 0 || k % 32 != 0 {
+        return Err(format!(
+            "{name}: passthrough needs whole 256-blocks (row width {k}, {} raw bytes)",
+            raw.len()
+        ));
+    }
+    let m = raw.len() as usize / (k / 256) / (BB as usize);
     let sb_per_row = k / 256;
     let blocks = k / 32;
     let mut rowq = vec![0u8; m * k / 2];
@@ -1251,6 +1268,79 @@ pub fn q4k_passthrough(
         dfr,
         lofr,
         cpu: vec![],
+        m,
+        k,
+        rown: vec![],
+        rown_ty: 0,
+        planes: vec![],
+    })
+}
+
+/// **The native face packer** — a Q5_K / Q6_K / Q8_0 slab served from its OWN block bytes,
+/// VERBATIM (`Proj::rown`). Where [`q4k_passthrough`] repacks Q4_K 1:1 into the row-chart faces
+/// (the file's codes are the chart's codes), the K-quants' own layouts are already exactly what
+/// apeiron's `q8act_*_row_fast` kernels stream — so the face is the file: a copy of the bytes,
+/// no decode, no repack, no scale fold, zero added weight error. Re-quantizing this slab into
+/// the min/max chart measured ~+8% weight RMS (the Q5_K `ffn_down_exps` that broke the decode);
+/// holding it f16 measured ~0.02% but at 2 B/weight (+12.6 GB resident on the real file).
+///
+/// `raw` is the slab's storage (`Gguf::raw_range`), `m·k` elements, `k` a multiple of the
+/// family's block width. `mirror` keeps the caller's f32 dequant as the reference face (tests);
+/// serving drops it.
+pub fn native_face_proj(
+    name: &str,
+    ggml_type: u32,
+    raw: Vec<u8>,
+    m: usize,
+    k: usize,
+    mirror: bool,
+    cpu: &[f32],
+) -> Result<Proj, String> {
+    use crate::serve::gguf::{block_geom, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+    if !matches!(ggml_type, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0) {
+        return Err(format!(
+            "{name}: native face needs Q5_K/Q6_K/Q8_0, got {} ({ggml_type})",
+            crate::serve::gguf::ggml_type_name(ggml_type)
+        ));
+    }
+    let (qk, bb) = block_geom(ggml_type).expect("block_geom above");
+    if k % qk != 0 {
+        return Err(format!("{name}: row width {k} is not whole {qk}-blocks"));
+    }
+    let want = m * (k / qk) * bb;
+    if raw.len() != want {
+        return Err(format!(
+            "{name}: native face holds {} B, want {want} for {m} rows of {k}",
+            raw.len()
+        ));
+    }
+    if mirror && cpu.len() != m * k {
+        return Err(format!(
+            "{name}: native mirror holds {} elements, want {}",
+            cpu.len(),
+            m * k
+        ));
+    }
+    Ok(Proj {
+        cb: vec![],
+        cbc: vec![],
+        cbs: vec![],
+        cbs32: vec![],
+        words: vec![],
+        dm: vec![],
+        dmf: vec![],
+        rowq: vec![],
+        rowq2: vec![],
+        rowq2s: vec![],
+        dsb: vec![],
+        qsub: vec![],
+        qsup: vec![],
+        rowh: vec![],
+        dfr: vec![],
+        lofr: vec![],
+        rown: raw,
+        rown_ty: ggml_type,
+        cpu: if mirror { cpu.to_vec() } else { vec![] },
         m,
         k,
         planes: vec![],

@@ -517,9 +517,12 @@ pub fn fetch_expert(
             TierSource::Gguf(s) => {
                 // the resident GGUF loader's expert body, slab for slab: the same
                 // `dequant_range`-shaped read (the tensor table's offset, the reader's block
-                // decoders) and the same `pack_proj_f32` call at the same carriers, one expert's
+                // decoders) and the same pack call at the same carriers, one expert's
                 // f32 transient at a time, so a fetched expert is bit-identical to the resident
-                // one.
+                // one. FILE-PRECISION SERVING: the same type dispatch the resident loop makes —
+                // Q4_K gate/up 1:1 through the passthrough chart, Q5_K/Q6_K/Q8_0 slabs on their
+                // OWN block bytes through the native face, anything else the role chart.
+                use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
                 let slab = loc.slab.as_ref().unwrap_or_else(|| {
                     panic!(
                         "tiers: GGUF fetch of {} without its slab offsets — only the GGUF loader \
@@ -527,19 +530,88 @@ pub fn fetch_expert(
                         loc.gate
                     )
                 });
-                let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
-                let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
-                let mut gateup = pack_proj_f32(
-                    table.gateup_carrier,
-                    &[&gw, &uw],
-                    table.hidden,
-                    table.mirror,
-                );
-                drop((gw, uw));
-                let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
-                let mut down =
-                    pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
-                drop(dw);
+                let (gty, uty, dty) = (s.ty_of(&loc.gate), s.ty_of(&loc.up), s.ty_of(&loc.down));
+                let native_able = |t: u32| {
+                    matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0)
+                };
+                let (mut gateup, mut down) = if gty == crate::serve::gguf::GGML_TYPE_Q4_K
+                    && uty == crate::serve::gguf::GGML_TYPE_Q4_K
+                {
+                    let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
+                    let mut gt = crate::serve::model::quant::q4k_passthrough_raw(
+                        &loc.gate,
+                        graw,
+                        table.hidden,
+                    )
+                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.gate));
+                    let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
+                    let ut = crate::serve::model::quant::q4k_passthrough_raw(
+                        &loc.up,
+                        uraw,
+                        table.hidden,
+                    )
+                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.up));
+                    gt.rowq.extend_from_slice(&ut.rowq);
+                    gt.dfr.extend_from_slice(&ut.dfr);
+                    gt.lofr.extend_from_slice(&ut.lofr);
+                    gt.m += ut.m;
+                    let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
+                    (
+                        gt,
+                        pack_proj_f32(
+                            table.down_carrier,
+                            &[&dw],
+                            table.moe_dff,
+                            table.mirror,
+                        ),
+                    )
+                } else if native_able(gty) && gty == uty && native_able(dty) {
+                    let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
+                    let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
+                    let (_, draw) = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
+                    let mut rown = graw;
+                    rown.extend_from_slice(&uraw);
+                    let gateup = crate::serve::model::quant::native_face_proj(
+                        &loc.gate,
+                        gty,
+                        rown,
+                        2 * slab.gate_len as usize / table.hidden,
+                        table.hidden,
+                        table.mirror,
+                        &[],
+                    )
+                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.gate));
+                    let down = crate::serve::model::quant::native_face_proj(
+                        &loc.down,
+                        dty,
+                        draw,
+                        slab.down_len as usize / table.moe_dff,
+                        table.moe_dff,
+                        table.mirror,
+                        &[],
+                    )
+                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.down));
+                    (gateup, down)
+                } else {
+                    let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
+                    let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
+                    let gateup = pack_proj_f32(
+                        table.gateup_carrier,
+                        &[&gw, &uw],
+                        table.hidden,
+                        table.mirror,
+                    );
+                    drop((gw, uw));
+                    let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
+                    let down = pack_proj_f32(
+                        table.down_carrier,
+                        &[&dw],
+                        table.moe_dff,
+                        table.mirror,
+                    );
+                    drop(dw);
+                    (gateup, down)
+                };
                 shed_dead_faces(&mut gateup, table.mirror);
                 shed_dead_faces(&mut down, table.mirror);
                 Arc::new(ExpertW { gateup, down })
