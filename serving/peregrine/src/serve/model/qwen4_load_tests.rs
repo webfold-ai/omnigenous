@@ -1065,25 +1065,25 @@ fn qwen4_real_pair_probe_and_residency() {
     let b32 = blocks32 as f64;
     let fullb = full as f64;
     eprintln!(
-        "  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 31_779_142_400 B",
+        "  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 19_707_751_168 B",
         b32 / gib
     );
     eprintln!(
-        "  full model      {full} B ({:.2} GiB) · measured total resident 39_819_694_592 B",
+        "  full model      {full} B ({:.2} GiB) · measured total resident 24_877_478_400 B",
         fullb / gib
     );
     for (n, b) in &tail {
         eprintln!("    {n:<16} {b:>10} B");
     }
     assert!(
-        b32 > 28.5 * gib && b32 < 30.7 * gib,
-        "blocks 0..=32 projection {blocks32} B vs the 29.6 GiB measured RSS through block 32 \
-         (2026-12-08 file-precision walk, factory/qwen4-gen-probe.log)"
+        b32 > 17.5 * gib && b32 < 19.2 * gib,
+        "blocks 0..=32 projection {blocks32} B vs the 18.36 GiB measured RSS through block 32 \
+         (2026-12-08 NATIVE-face walk, factory/qwen4-fourprompts6-native.log)"
     );
     assert!(
-        fullb > 36.0 * gib && fullb < 38.2 * gib,
-        "full projection {full} B vs the 37.08 GiB measured total resident (2026-12-08 \
-         file-precision walk, factory/qwen4-gen-probe.log; peak RSS 37.92 GiB)"
+        fullb > 22.3 * gib && fullb < 24.0 * gib,
+        "full projection {full} B vs the 23.17 GiB measured total resident (2026-12-08 \
+         NATIVE-face walk, factory/qwen4-fourprompts6-native.log; peak RSS 23.95 GiB)"
     );
 }
 

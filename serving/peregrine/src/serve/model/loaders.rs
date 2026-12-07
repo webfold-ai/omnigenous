@@ -2882,11 +2882,14 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 "chunked lm pack built a col-major face — chunk packing is row-chart only"
             );
             if !piece.rown.is_empty() {
-                assert_eq!(
-                    rown_ty, 0,
-                    "chunked lm pack mixed a native face with another face"
-                );
-                rown_ty = piece.rown_ty;
+                if rown_ty == 0 {
+                    rown_ty = piece.rown_ty;
+                } else {
+                    assert_eq!(
+                        rown_ty, piece.rown_ty,
+                        "chunked lm pack mixed native face types"
+                    );
+                }
                 rown.extend_from_slice(&piece.rown);
             } else if !piece.cpu.is_empty() {
                 // the reference load's verbatim chunks — a row chart must NOT be built here or
