@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[allow(dead_code)] // used by remote/client.rs and remote/server.rs; the remote provider
-// module is not wired into the lib yet.
+                    // module is not wired into the lib yet.
 pub enum ServerToClientMessage {
     TrainingData {
         data_ids: BatchId,

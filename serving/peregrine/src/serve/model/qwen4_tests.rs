@@ -464,7 +464,7 @@ fn first_block_logits_match_an_independent_computation() {
     // and nothing else.
     let g = Gguf::open(&path).expect("open fixture");
     let deq = |n: &str| g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}"));
-    let hidden = m.cfg.hidden as usize;
+    let hidden = m.cfg.hidden;
     let (hc, hc_lr) = (m.cfg.hc, m.cfg.hc_low_rank);
     let eps = m.cfg.eps as f64;
     let dnc = m.cfg.dn.as_ref().unwrap();
@@ -1161,7 +1161,7 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
     for c in 0..CH {
         one_hot[c * HIST + HIST - DIL] = 1.0;
     }
-    let out2 = ple_conv(&one_hot, &vec![0.0; CH], &taps, HIST, K, DIL);
+    let out2 = ple_conv(&one_hot, &[0.0; CH], &taps, HIST, K, DIL);
     for c in 0..CH {
         assert_eq!(
             out2[c],
@@ -1174,12 +1174,12 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
     for c in 0..CH {
         between[c * HIST + HIST - 1] = 1.0;
     }
-    let out4 = ple_conv(&between, &vec![0.0; CH], &taps, HIST, K, DIL);
+    let out4 = ple_conv(&between, &[0.0; CH], &taps, HIST, K, DIL);
     for (c, &v) in out4.iter().enumerate() {
         assert_eq!(v, 0.0, "channel {c}: offset-1 history is skipped");
     }
     // and the CURRENT token is tap K−1, offset 0
-    let out3 = ple_conv(&one_hot, &vec![1.0; CH], &taps, HIST, K, DIL);
+    let out3 = ple_conv(&one_hot, &[1.0; CH], &taps, HIST, K, DIL);
     for c in 0..CH {
         assert_eq!(
             out3[c],

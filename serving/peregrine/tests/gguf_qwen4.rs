@@ -272,17 +272,8 @@ fn iq4_nl_values_by_hand() {
         let w = dequant_iq4_nl(&blk, 32);
         assert_eq!(w.len(), 32);
         for j in 0..16 {
-            assert_eq!(
-                w[j],
-                f32::from(kv),
-                "nibble {n} w[{j}]"
-            );
-            assert_eq!(
-                w[j + 16],
-                f32::from(kv),
-                "nibble {n} w[{}]",
-                j + 16
-            );
+            assert_eq!(w[j], f32::from(kv), "nibble {n} w[{j}]");
+            assert_eq!(w[j + 16], f32::from(kv), "nibble {n} w[{}]", j + 16);
         }
     }
     // (b) the 16-apart pairing is not adjacent: qs[0] = 0x98 → w[0] = KV[8] = 1, w[16] = KV[9] = 13.

@@ -1215,7 +1215,7 @@ fn sigmoid_router_bias_moves_selection_but_not_the_weight() {
 #[test]
 fn sigmoid_routing_always_renormalises() {
     let cfg = moe_cfg(4, 2, MoeScoring::Sigmoid, false);
-    let s: f64 = route_topk(&cfg, &vec![2.0, 1.0, 0.5, -1.0], None)
+    let s: f64 = route_topk(&cfg, &[2.0, 1.0, 0.5, -1.0], None)
         .iter()
         .map(|&(_, w)| w)
         .sum();
@@ -1765,7 +1765,7 @@ fn cpu_matvec_codebook_face_matches_reference_matvec() {
             .map(|kk| {
                 (p.cb[usize::from(cb_code_at(codes, kk, 4, k))] as f64 / 4294967296.0)
                     * f64::from(s[kk / block])
-                    * f64::from(x[kk])
+                    * x[kk]
             })
             .sum();
         // the two contract terms (activation half-step, kernel rounding of the exact dot)

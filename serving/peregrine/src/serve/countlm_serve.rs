@@ -1015,10 +1015,7 @@ mod tests {
         let base = r#""prompt":"caf","max_tokens":300,"temperature":1.0,"seed":5"#;
         let (_, _, plain) = call(&m, "POST", "/v1/completions", &format!("{{{base}}}"));
         let want = completion_text(&plain);
-        assert!(
-            want.chars().any(|c| !c.is_ascii()),
-            "test needs non-ASCII output: {want:?}"
-        );
+        assert!(!want.is_ascii(), "test needs non-ASCII output: {want:?}");
 
         let (st, hd, body) = call(
             &m,

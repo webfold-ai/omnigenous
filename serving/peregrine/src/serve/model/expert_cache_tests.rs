@@ -218,7 +218,7 @@ fn expert_cache_policy_kind_parses_exactly() {
 #[test]
 fn expert_cache_simulation_prints_the_hit_rate_table() {
     const TOKENS: usize = 16_384;
-    const SEED: u64 = 0xCA_CAFE_01;
+    const SEED: u64 = 0x0C_AF_CA_FE_01;
 
     let stationary = stationary_trace(TOKENS, TRACE_N_EXPERTS, TRACE_TOPK, SEED);
     let shares = trace_shares(&stationary, TRACE_N_EXPERTS);

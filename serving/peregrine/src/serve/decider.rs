@@ -1437,7 +1437,7 @@ mod tests {
         assert_eq!(d_code.tier, "large", "got {d_code:?}");
         assert_eq!(d_code.verdict, "flagged");
         assert!(
-            !(d_code.p_search >= dec.search_threshold),
+            d_code.p_search < dec.search_threshold,
             "code prompt should not trigger web search: {d_code:?}"
         );
     }
