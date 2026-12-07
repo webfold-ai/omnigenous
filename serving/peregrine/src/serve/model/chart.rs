@@ -14,7 +14,7 @@ pub fn f32_to_bf16(x: f32) -> u16 {
     } else if e >= 127 + 128 {
         s | (0x7f80 - (x.is_sign_negative() as u32 & 0x80) as u16)
     } else {
-        (s | ((e - 127 + 127) as u16) << 7) as u16 | (m >> 16) as u16
+        s | (((e - 127 + 127) as u16) << 7) | (m >> 16) as u16
     }
 }
 

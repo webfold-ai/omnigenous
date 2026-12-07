@@ -48,7 +48,7 @@ pub fn gptq_pack(
     mirror: bool,
 ) -> Proj {
     assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
-    let levels = carrier.qmask() as u32;
+    let levels = carrier.qmask();
     let ch = gptq_affine(w, m, k, gram, levels, 32);
     let pack = carrier.pack() as usize;
     let width = (32 / pack) as u32;
@@ -1209,7 +1209,7 @@ pub fn q4k_passthrough(
     let mut lofr = vec![0u16; m * blocks];
     for r in 0..m {
         for sb in 0..sb_per_row {
-            let at = ((r * sb_per_row + sb) as usize) * BB as usize;
+            let at = (r * sb_per_row + sb) * BB as usize;
             let blk = &raw[at..at + BB as usize];
             let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
             let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
