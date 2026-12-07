@@ -1176,22 +1176,6 @@ fn criteria_of(q: &SyntaxTerm) -> Result<Vec<(String, String)>, String> {
         .collect())
 }
 
-/// `φ / ‖φ‖`, so every read below is a similarity and the softmax needs no temperature but 1.
-fn unit_lift(x: &[i8; D_TOTAL]) -> [f64; D_TOTAL] {
-    let n = x
-        .iter()
-        .map(|&v| f64::from(v) * f64::from(v))
-        .sum::<f64>()
-        .sqrt();
-    let mut o = [0.0_f64; D_TOTAL];
-    if n > 0.0 {
-        for j in 0..D_TOTAL {
-            o[j] = f64::from(x[j]) / n;
-        }
-    }
-    o
-}
-
 /// `(gram + λI) X = B` in Q32.32 via the house solver, with the Gram normalised by the statistic's
 /// own scale so the diagonal is `O(1)` — which is what makes λ a real regulariser here, instead of
 /// 328 added to a diagonal of millions.
