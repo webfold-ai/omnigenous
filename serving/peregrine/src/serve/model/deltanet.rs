@@ -71,6 +71,8 @@ pub struct DeltaNetCfg {
     /// `ssm.conv_kernel`. [4]
     pub d_conv: usize,
     pub eps: f32,
+    /// Qwen4 gates the readout with `sigmoid(z)`; Qwen3.5 with `silu(z)`.
+    pub gate_sigmoid: bool,
 }
 
 impl DeltaNetCfg {
@@ -291,8 +293,9 @@ fn deltanet_token_conv(
 
 /// The gated-norm tail both reads share — RMSNorm(o, w.norm) · silu(z), per v-head. One copy, not
 /// two: a second bracketing here would make the chunked prefill's readout stage differ from the
-/// sequential oracle's by an arithmetic choice, not by the kernel under test.
-fn deltanet_gated_norm(o: &mut [f64], z: &[f64], w: &DeltaNetW, c: &DeltaNetCfg) {
+/// sequential oracle's by an arithmetic choice, not by the kernel under test. `pub(crate)` so
+/// the qwen4 load tests can pin the `gate_sigmoid` fork against hand values.
+pub(crate) fn deltanet_gated_norm(o: &mut [f64], z: &[f64], w: &DeltaNetW, c: &DeltaNetCfg) {
     let (hd, hv) = (c.head_dim, c.n_v_heads);
     for h in 0..hv {
         let s = &mut o[h * hd..(h + 1) * hd];
@@ -300,7 +303,12 @@ fn deltanet_gated_norm(o: &mut [f64], z: &[f64], w: &DeltaNetW, c: &DeltaNetCfg)
         let inv = 1.0 / (ss / hd as f64 + c.eps as f64).sqrt();
         for (j, e) in s.iter_mut().enumerate() {
             let zj = z[h * hd + j];
-            *e = *e * inv * w.norm[j] as f64 * (zj / (1.0 + (-zj).exp()));
+            let gate = if c.gate_sigmoid {
+                1.0 / (1.0 + (-zj).exp())
+            } else {
+                zj / (1.0 + (-zj).exp())
+            };
+            *e = *e * inv * w.norm[j] as f64 * gate;
         }
     }
 }

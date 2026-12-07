@@ -502,7 +502,7 @@ impl Gguf {
     }
 
     /// The file that owns `name` — this one, else the first split holding it.
-    fn owner(&self, name: &str) -> Option<&Gguf> {
+    pub(crate) fn owner(&self, name: &str) -> Option<&Gguf> {
         if self.tidx.get(&name.to_string()).is_some() {
             return Some(self);
         }

@@ -272,6 +272,13 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
 
     let prefix = if is_chandra {
@@ -329,6 +336,9 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 planes: vec![],
             };
             layer_weights.push(LayerW {
+            hc: None,
+            idx: None,
+            ple: None,
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
@@ -503,6 +513,9 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 planes: vec![],
             };
             layer_weights.push(LayerW {
+            hc: None,
+            idx: None,
+            ple: None,
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),

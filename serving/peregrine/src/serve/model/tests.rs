@@ -937,6 +937,13 @@ fn tiny_model(
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let ls = (0..layers)
         .map(|_| LayerW {
@@ -963,6 +970,9 @@ fn tiny_model(
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         })
         .collect();
     let embed = proj(vocab, hidden, &mut rnd);
@@ -972,6 +982,9 @@ fn tiny_model(
         embed,
         lm: None,
         final_norm: (0..hidden).map(|_| 1.0 + rnd() * 0.1).collect(),
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 

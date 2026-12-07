@@ -63,16 +63,50 @@ pub fn mem_report(m: &Model, label: &str) {
         ] {
             add(p);
         }
+        if let Some(hc) = &l.hc {
+            for m in [&hc.attn, &hc.ffn] {
+                add(&m.up);
+                add(&m.down_inject);
+            }
+        }
+        if let Some(ix) = &l.idx {
+            add(&ix.q);
+            add(&ix.k);
+        }
+        if let Some(pl) = &l.ple {
+            add(&pl.key);
+            add(&pl.value);
+        }
+        if let Some(d) = &l.dn {
+            for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
+                add(p);
+            }
+        }
         norms += (l.ln1.len() + l.ln2.len() + l.qa_ln.len() + l.kva_ln.len()) * 4;
         norms += l.qkv_bias.as_ref().map_or(0, |b| b.len() * 4);
         norms += l.q_norm.as_ref().map_or(0, |b| b.len() * 4)
             + l.k_norm.as_ref().map_or(0, |b| b.len() * 4);
+        if let Some(hc) = &l.hc {
+            norms += (hc.attn.norm.len() + hc.ffn.norm.len()) * 4;
+        }
+        if let Some(ix) = &l.idx {
+            norms += (ix.q_norm.len() + ix.k_norm.len()) * 4;
+        }
+        if let Some(pl) = &l.ple {
+            norms += (pl.norm_key.len() + pl.norm_query.len() + pl.norm_conv.len()) * 4;
+            norms += pl.conv1d.len() * 4;
+        }
     }
     add(&m.embed);
     if let Some(lm) = &m.lm {
         add(lm);
     }
     norms += m.final_norm.len() * 4;
+    if let Some(h) = &m.head_hc {
+        add(&h.up);
+        add(&h.down_inject);
+        norms += h.norm.len() * 4;
+    }
     let c = &m.cfg;
     let kv_per_tok = c.layers * (c.nkv * c.hd * 2 + c.nkv * 4 * 2);
     let gb = |b: usize| b as f64 / 1e9;

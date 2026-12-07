@@ -34,16 +34,35 @@ pub struct HybridState {
     pub k: Vec<Vec<f64>>,
     pub v: Vec<Vec<f64>>,
     pub pos: usize,
+    /// **qwen4exp:** the RAW indexer keys, `[layer][pos * idx_dim]` — one per attention layer
+    /// that has a compress ratio, appended per step. Pooled keys are derived from these at score
+    /// time (mean over the pool's members, norm, rope at the pool's first position), which keeps
+    /// the persistent state at one thing and lets the pooling rule change without a cache format.
+    pub idx_k: Vec<Vec<f64>>,
+    /// **qwen4exp:** the PLE depthwise conv history, `(kernel − 1) · dilation` taps per channel,
+    /// oldest first — empty unless the model carries PLE.
+    pub ple_hist: Vec<f32>,
+    /// **qwen4exp:** the `ngram − 1` tokens before `pos`, oldest first — the hash window.
+    pub ple_toks: Vec<usize>,
 }
 
 impl HybridState {
     pub fn new(c: &Config) -> HybridState {
         let dnc = c.dn.expect("hybrid state on a non-hybrid config");
+        let ple_hist = match (&c.ple, c.hc) {
+            (Some(p), h) if h > 0 => {
+                vec![0f32; (p.conv_kernel - 1) * p.ngram_size * h * c.hidden]
+            }
+            _ => Vec::new(),
+        };
         HybridState {
             dn: (0..c.layers).map(|_| DeltaNetState::new(&dnc)).collect(),
             k: vec![Vec::new(); c.layers],
             v: vec![Vec::new(); c.layers],
             pos: 0,
+            idx_k: vec![Vec::new(); c.layers],
+            ple_hist,
+            ple_toks: Vec::new(),
         }
     }
 }

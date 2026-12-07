@@ -38,6 +38,13 @@ pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let tied = json_bool(&cfg_s, "tie_word_embeddings").unwrap_or(false);
     assert!(
@@ -119,6 +126,9 @@ pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     let et = sh.get("model.embed_tokens.weight");
@@ -140,6 +150,9 @@ pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 /// **Shed every dead face in a layer.** At Qwen3-30B-A3B the expert charts measured **43.49 GB**
@@ -174,6 +187,20 @@ fn shed_layer(lw: &mut LayerW, keep_mirror: bool) {
             shed_dead_faces(p, keep_mirror);
         }
     }
+    if let Some(hc) = &mut lw.hc {
+        for m in [&mut hc.attn, &mut hc.ffn] {
+            shed_dead_faces(&mut m.up, keep_mirror);
+            shed_dead_faces(&mut m.down_inject, keep_mirror);
+        }
+    }
+    if let Some(ix) = &mut lw.idx {
+        shed_dead_faces(&mut ix.q, keep_mirror);
+        shed_dead_faces(&mut ix.k, keep_mirror);
+    }
+    if let Some(pl) = &mut lw.ple {
+        shed_dead_faces(&mut pl.key, keep_mirror);
+        shed_dead_faces(&mut pl.value, keep_mirror);
+    }
 }
 
 /// **Does this checkpoint route through experts?** Read from `config.json` alone, before a single
@@ -197,10 +224,20 @@ pub fn is_moe_checkpoint(dir: &str) -> bool {
 /// forward is the presence of the recurrent machinery, not a string. A `.gguf` declares it in
 /// `general.architecture`; an HF directory declares it as the `linear_*` shape keys its config
 /// carries and a dense model does not.
+/// A GGUF file of architecture `qwen4exp`: the Qwen4 hybrid stack (hyper-connections, an
+/// attention indexer, per-layer embeddings). Read from the file's `general.architecture`, so
+/// `Engine::load` can route it to its own reader before the Qwen3.5 one, which asserts on it.
+pub fn is_qwen4exp_gguf(path: &str) -> bool {
+    path.ends_with(".gguf")
+        && crate::serve::gguf::Gguf::open(path)
+            .map(|g| g.arch() == "qwen4exp")
+            .unwrap_or(false)
+}
+
 pub fn is_hybrid_checkpoint(path: &str) -> bool {
     if path.ends_with(".gguf") {
         return crate::serve::gguf::Gguf::open(path)
-            .map(|g| matches!(g.arch(), "qwen35" | "qwen35moe"))
+            .map(|g| matches!(g.arch(), "qwen35" | "qwen35moe" | "qwen4exp"))
             .unwrap_or(false);
     }
     let Ok(s) = std::fs::read_to_string(format!("{path}/config.json")) else {
@@ -313,6 +350,13 @@ pub(crate) fn load_model_moe_tiers(
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let tied = json_bool(&cfg_s, "tie_word_embeddings").unwrap_or(false);
     assert!(
@@ -566,6 +610,9 @@ pub(crate) fn load_model_moe_tiers(
                 .has_qk_norm
                 .then(|| f32_vec(&sh.get(&format!("{p}self_attn.k_norm.weight")))),
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         };
         shed_layer(&mut lw, mirror);
         layers.push(lw);
@@ -599,6 +646,9 @@ pub(crate) fn load_model_moe_tiers(
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -782,12 +832,18 @@ pub fn load_model_tern3(dir: &str, ncalib: usize, gptq: bool) -> Model {
         embed: src_embed,
         lm: src_lm,
         final_norm,
+        head_hc: src_head_hc,
+        ple_table: src_ple_table,
+        embed_raw: src_embed_raw,
     } = m16;
     let nlayers = src_layers.len();
     let layers: Vec<LayerW> = src_layers
         .into_iter()
         .enumerate()
         .map(|(l, lw)| LayerW {
+            hc: lw.hc,
+            idx: lw.idx,
+            ple: lw.ple,
             qa: lw.qa,
             qb: lw.qb,
             kva: lw.kva,
@@ -874,6 +930,9 @@ pub fn load_model_tern3(dir: &str, ncalib: usize, gptq: bool) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: src_head_hc,
+        ple_table: src_ple_table,
+        embed_raw: src_embed_raw,
     }
 }
 
@@ -919,6 +978,13 @@ pub fn load_model_tern3_lean(dir: &str) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let tied = json_bool(&cfg_s, "tie_word_embeddings").unwrap_or(false);
     assert!(
@@ -1053,6 +1119,9 @@ pub fn load_model_tern3_lean(dir: &str) -> Model {
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     let embed = pack_lean_named(
@@ -1081,6 +1150,9 @@ pub fn load_model_tern3_lean(dir: &str) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -1124,6 +1196,13 @@ pub fn load_model_bonsai(dir: &str) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     // concat trits + scales across the named ternary weight matrices (all sharing `k`) → one q2 Proj,
     // then DROP the f32 mirror — the same `keep_cpu` distinction `load_model_tern3_lean` draws, which
@@ -1220,6 +1299,9 @@ pub fn load_model_bonsai(dir: &str) -> Model {
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     // **embed and lm_head get a GPU chart too, beside their CPU faces.** A native-ternary
@@ -1263,6 +1345,9 @@ pub fn load_model_bonsai(dir: &str) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -1301,6 +1386,9 @@ where
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         })
         .collect();
     // serial (was rayon::join) — no rayon in the model path; `pack` may use the hashtrinity pool
@@ -1313,6 +1401,9 @@ where
         embed,
         lm,
         final_norm: m16.final_norm.clone(),
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -1383,6 +1474,7 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         n_v_heads: json_num(&cfg_s, "linear_num_value_heads").unwrap_or(16.0) as usize,
         d_conv: json_num(&cfg_s, "linear_conv_kernel_dim").unwrap_or(4.0) as usize,
         eps: json_num(&cfg_s, "rms_norm_eps").unwrap_or(1e-6) as f32,
+        gate_sigmoid: false,
     };
 
     let cfg = Config {
@@ -1412,6 +1504,13 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         full_attn_interval: json_num(&cfg_s, "full_attention_interval").unwrap_or(4.0) as usize,
         attn_gate: json_bool(&cfg_s, "attn_output_gate").unwrap_or(false),
         rope_dims: ((hd as f64) * prf) as usize,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
 
     // Every projection below packs through `pack_proj_codebook`: with `SERVEFOLD_CODEBOOK_BITS`
@@ -1534,6 +1633,9 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
             shared_gate: Proj::empty(),
             router_bias: None,
             dn,
+            hc: None,
+            idx: None,
+            ple: None,
             ln1: norm_plus_one(sh.get_f32(&format!("{p}input_layernorm.weight"))),
             ln2: norm_plus_one(sh.get_f32(&format!("{p}post_attention_layernorm.weight"))),
             q_norm,
@@ -1572,6 +1674,9 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -1625,6 +1730,7 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         eps: g
             .meta_f64(&format!("{a}.attention.layer_norm_rms_epsilon"))
             .unwrap_or(1e-6) as f32,
+        gate_sigmoid: false,
     };
 
     let cfg = Config {
@@ -1654,6 +1760,13 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         full_attn_interval: mi("full_attention_interval").unwrap_or(4) as usize,
         attn_gate: true,
         rope_dims: mi("rope.dimension_count").unwrap_or(hd as i64) as usize,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let mut cfg = cfg;
 
@@ -1752,6 +1865,9 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
             shared_gate: Proj::empty(),
             router_bias: None,
             dn,
+            hc: None,
+            idx: None,
+            ple: None,
             ln1: deq(&g, &format!("{p}attn_norm.weight")),
             ln2: deq(&g, &format!("{p}post_attention_norm.weight")),
             q_norm,
@@ -1784,5 +1900,582 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
+    }
+}
+
+// ── QWEN4 (qwen4exp) ─────────────────────────────────────────────────────────────────────────────
+//
+// Reference: llama.cpp `src/models/qwen4exp.cpp` (read at 100.85.87.213:/opt/llama.cpp). The
+// architecture is DeepSeek-V4-shaped: hyper-connections (4 parallel residual streams) instead of
+// per-layer norms, a gated delta-net on every block but one in four, QSA (a pooled sparse indexer)
+// on the attention quarter, MoE everywhere, one PLE n-gram hash block, and an MTP block.
+
+/// **Load a Qwen4-35B-A3B hybrid (`qwen4exp`) from a GGUF — split or single-file.**
+///
+/// Streams: every tensor is seek-read off disk through [`Gguf::dequant`] /
+/// [`Gguf::dequant_range`] and packed immediately; the one resident bulk object is `token_embd`
+/// as [`RawRows`] (286 MB of IQ4_NL, dequantized a row at a time by the forward's gather).
+/// The PLE table does not load at all — 11.5 GB of rows for 16 gathers a token — and is read
+/// per token through [`PleTable`]. The MTP block (`blk.<layers>.nextn.*`) is skipped: it is a
+/// speculative-decoding draft, and serving it is not a load question.
+///
+/// **What the forward needs that the file stores fused:**
+/// * `attn_qkv_gate [n_embd, 2·key_dim + 2·value_dim]` — qkv rows, then the z rows.
+/// * `ssm_beta_alpha [n_embd, 2·dt_rank]` — beta rows, then the alpha rows.
+/// * `hc_*_down_inject [hc_dim, hc_lr + hc]` — down rows, then the inject rows.
+/// * `attn_q [n_embd, 2·hd·nh]` — `[q | gate]` interleaved per head (the `attn_gate` layout
+///   `load_model_qwen35_gguf` already serves).
+///
+/// **Conventions carried over from the qwen35 GGUF loader, verified against this file:** norms
+/// are read AS STORED (the converter folded `1 + w`); `ssm_a` is already `−exp(A_log)`; the
+/// conv/ple conv tensors are CHANNEL-major (`ne = {d_conv, channels}`, tap fastest), which is
+/// exactly what `DeltaNetW::conv1d` wants, so nothing transposes.
+pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> Model {
+    use crate::serve::gguf::Gguf;
+    let g = Gguf::open(path).expect("gguf open");
+    let a = g.arch().to_string();
+    assert!(a == "qwen4exp", "load_model_qwen4exp_gguf on arch {a}");
+    let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
+
+    // ── shapes ───────────────────────────────────────────────────────────────────────────────
+    let hidden = mi("embedding_length").unwrap() as usize;
+    let nh = mi("attention.head_count").unwrap() as usize;
+    let nkv = mi("attention.head_count_kv").unwrap() as usize;
+    let hd = mi("attention.key_length").unwrap_or((hidden / nh) as i64) as usize;
+    let blocks = mi("block_count").unwrap() as usize;
+    let nextn = mi("nextn_predict_layers").unwrap_or(0) as usize;
+    let layers = blocks - nextn; // the trunk; the last `nextn` blocks are the MTP draft
+    let n_experts = mi("expert_count").unwrap_or(0) as usize;
+    let n_used = mi("expert_used_count").unwrap_or(0) as usize;
+    // per-expert width: scalar, or a per-layer array this file does not carry
+    let moe_dff = g
+        .meta(&format!("{a}.expert_feed_forward_length"))
+        .and_then(|v| v.as_arr().map(|arr| arr[0].as_i64().unwrap() as usize))
+        .or_else(|| mi("expert_feed_forward_length").map(|v| v as usize))
+        .expect("expert_feed_forward_length");
+    let shared_dff = mi("expert_shared_feed_forward_length").unwrap_or(moe_dff as i64) as usize;
+    let eps = g
+        .meta_f64(&format!("{a}.attention.layer_norm_rms_epsilon"))
+        .unwrap_or(1e-6) as f32;
+    let theta = g.meta_f64(&format!("{a}.rope.freq_base")).unwrap_or(1e7) as f32;
+    let rope_dims = mi("rope.dimension_count").unwrap_or(hd as i64) as usize;
+
+    // ── the gated delta-net ──────────────────────────────────────────────────────────────────
+    let dncfg = DeltaNetCfg {
+        head_dim: mi("ssm.state_size").unwrap_or(128) as usize,
+        n_k_heads: mi("ssm.group_count").unwrap_or(16) as usize,
+        n_v_heads: mi("ssm.time_step_rank").unwrap_or(16) as usize,
+        d_conv: mi("ssm.conv_kernel").unwrap_or(4) as usize,
+        eps,
+        gate_sigmoid: true, // THE qwen4exp difference from qwen35's GDN
+    };
+    debug_assert_eq!(
+        dncfg.value_dim(),
+        mi("ssm.inner_size").unwrap_or(dncfg.value_dim() as i64) as usize,
+        "ssm.inner_size disagrees with state_size · time_step_rank"
+    );
+
+    // ── hyper-connections ────────────────────────────────────────────────────────────────────
+    let hc = mi("hyper_connection.count").unwrap_or(0) as usize;
+    let hc_lr = mi("hyper_connection.low_rank").unwrap_or(0) as usize;
+    assert!(
+        hc > 1,
+        "qwen4exp with hyper_connection.count {hc} — nothing to mix"
+    );
+    assert!(hc_lr > 0, "qwen4exp without hyper_connection.low_rank");
+    let hc_dim = hc * hidden;
+
+    // ── the sparse indexer / QSA ─────────────────────────────────────────────────────────────
+    let idx_heads = mi("attention.indexer.head_count").unwrap_or(0) as usize;
+    let idx_dim = mi("attention.indexer.key_length").unwrap_or(0) as usize;
+    let idx_top_k = mi("attention.indexer.top_k").unwrap_or(0) as usize;
+    // per-layer compress ratio; the trunk slice is what the forward reads
+    let compress: Vec<usize> = g
+        .meta(&format!("{a}.attention.compress_ratios"))
+        .and_then(crate::serve::gguf::GVal::as_arr)
+        .map(|arr| {
+            arr[..layers]
+                .iter()
+                .map(|v| v.as_i64().unwrap_or(0) as usize)
+                .collect()
+        })
+        .unwrap_or_else(|| vec![0; layers]);
+
+    // ── which layers are recurrent: the file's own array, tensor presence as the tiebreak ────
+    // The array is llama.cpp's `is_recr_impl` verbatim (llama-model.cpp fills the default as
+    // `recurrent arch ? 1 : 0`): NONZERO = recurrent, 0 = full attention. qwen4exp reads the
+    // array as the truth and only derives from `full_attention_interval` ((i+1) % interval != 0,
+    // the same formula as the fallback below) when the key is absent.
+    let recurrent_arr: Option<Vec<bool>> = g
+        .meta(&format!("{a}.attention.recurrent_layers"))
+        .and_then(crate::serve::gguf::GVal::as_arr)
+        .map(|arr| arr.iter().map(|v| v.as_i64().unwrap_or(1) != 0).collect());
+    let is_recurrent = |l: usize| -> bool {
+        match &recurrent_arr {
+            Some(v) => v[l],
+            None => !(l + 1).is_multiple_of(mi("full_attention_interval").unwrap_or(4) as usize),
+        }
+    };
+
+    // ── PLE ──────────────────────────────────────────────────────────────────────────────────
+    let ple_cfg: Option<PleCfg> = g.meta(&format!("{a}.ple.layers")).map(|_| PleCfg {
+        ngram_size: mi("ple.ngram_size").unwrap_or(0) as usize,
+        heads_per_ngram: mi("ple.heads_per_ngram").unwrap_or(0) as usize,
+        conv_kernel: mi("ple.conv_kernel").unwrap_or(0) as usize,
+        eos_token: mi("ple.eos_token_id").unwrap_or(0) as usize,
+        image_token: mi("ple.image_token_id").unwrap_or(0) as usize,
+        head_dim: mi("embedding_length_per_layer_input").unwrap_or(0) as usize,
+        multipliers: g
+            .meta(&format!("{a}.ple.layer_multipliers"))
+            .and_then(crate::serve::gguf::GVal::as_arr)
+            .map(|arr| arr.iter().map(|v| v.as_i64().unwrap_or(0) as u64).collect())
+            .unwrap_or_default(),
+        head_offsets: g
+            .meta(&format!("{a}.ple.head_offsets"))
+            .and_then(crate::serve::gguf::GVal::as_arr)
+            .map(|arr| arr.iter().map(|v| v.as_i64().unwrap_or(0) as u64).collect())
+            .unwrap_or_default(),
+        head_vocab_sizes: g
+            .meta(&format!("{a}.ple.head_vocab_sizes"))
+            .and_then(crate::serve::gguf::GVal::as_arr)
+            .map(|arr| arr.iter().map(|v| v.as_i64().unwrap_or(0) as u64).collect())
+            .unwrap_or_default(),
+    });
+    if let Some(p) = &ple_cfg {
+        // llama.cpp reads the multipliers into a ZERO-FILLED `array<u64, MAX_PLE_NGRAM>` and
+        // never validates the count — the hash multiplies whatever entries the file carries. The
+        // real Qwen4 file ships ONE multiplier for ngram_size 3 (the fixture mirrors it), so an
+        // exact-count assert refuses the real checkpoint; positions past the file's entries
+        // contribute nothing, exactly as the reference reads them. Only a LONGER-than-ngram
+        // array is nonsense.
+        assert!(
+            !p.multipliers.is_empty() && p.multipliers.len() <= p.ngram_size,
+            "ple.layer_multipliers: {} entries for ngram_size {} — expected 1..={}",
+            p.multipliers.len(),
+            p.ngram_size,
+            p.ngram_size
+        );
+        assert_eq!(
+            p.head_offsets.len(),
+            p.n_heads(),
+            "ple.head_offsets must have one entry per hash head"
+        );
+    }
+
+    // ── the config ───────────────────────────────────────────────────────────────────────────
+    let mut cfg = Config {
+        q_lora: 0,
+        kv_lora: 0,
+        qk_rope: 0,
+        v_head: 0,
+        hidden,
+        layers,
+        nh,
+        nkv,
+        hd,
+        dff: 0, // there is no dense FFN: every trunk block routes through experts
+        vocab: 0,
+        eps,
+        theta,
+        has_bias: false,
+        has_qk_norm: true,
+        n_experts,
+        n_experts_used: n_used,
+        moe_dff,
+        norm_topk_prob: true,
+        scoring: MoeScoring::Softmax,
+        shared_dff,
+        routed_scale: 1.0,
+        dn: Some(dncfg),
+        full_attn_interval: mi("full_attention_interval").unwrap_or(4) as usize,
+        attn_gate: true,
+        rope_dims,
+        hc,
+        hc_low_rank: hc_lr,
+        idx_heads,
+        idx_dim,
+        idx_top_k,
+        compress: compress.clone(),
+        ple: ple_cfg.clone(),
+    };
+
+    // RAM guard BEFORE a tensor is read. The f32 mirror is OFF in the serve dispatch (`mirror =
+    // false`), so the Q2/Q4 carriers pass; an F16 carrier at 35 B would be 140 GB and refused here.
+    // The PLE table is EXCLUDED: it never becomes resident in any form.
+    let ple_elems = g
+        .tensor("per_layer_token_embd.weight")
+        .map(|t| t.n_elements())
+        .unwrap_or(0);
+    assert_mirror_fits(
+        carrier,
+        g.tensors.iter().map(|t| t.n_elements()).sum::<u64>()
+            + g.splits
+                .iter()
+                .map(|s| s.tensors.iter().map(|t| t.n_elements()).sum::<u64>())
+                .sum::<u64>()
+            - ple_elems,
+        path,
+    );
+
+    let deq =
+        |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
+    let keep = q2_keep_set();
+    let mut lws = Vec::with_capacity(layers);
+
+    for l in 0..layers {
+        let p = format!("blk.{l}.");
+        let recurrent = is_recurrent(l) || g.tensor(&format!("{p}ssm_out.weight")).is_some();
+        let hcmod = |name: &str| -> HcMod {
+            HcMod {
+                norm: deq(&g, &format!("{p}{name}_norm.weight")),
+                up: pack_proj_f32(
+                    carrier_of(carrier, "qkv", &keep),
+                    &[&deq(&g, &format!("{p}{name}_up.weight"))],
+                    hc_lr, // ne = { hc_lr, hc_dim }: the bottleneck is the INPUT width
+                    mirror,
+                ),
+                down_inject: pack_proj_f32(
+                    carrier_of(carrier, "qkv", &keep),
+                    &[&deq(&g, &format!("{p}{name}_down_inject.weight"))],
+                    hc_dim,
+                    mirror,
+                ),
+            }
+        };
+        let hcw = LayerHc {
+            attn: hcmod("hc_attn"),
+            ffn: hcmod("hc_ffn"),
+        };
+
+        let (mut dn, mut idxw) = (None, None);
+        let (mut q_norm, mut k_norm) = (None, None);
+        let (mut qkv, mut o) = (Proj::empty(), Proj::empty());
+        if recurrent {
+            // fused qkv|z: [hidden, 2·key_dim + 2·value_dim] — qkv rows first, z rows last
+            let t = deq(&g, &format!("{p}attn_qkv_gate.weight"));
+            let kv_dim = dncfg.conv_dim(); // 2·key_dim + value_dim
+            let (qkvt, zt) = t.split_at(kv_dim * hidden);
+            let qkv_p = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[qkvt], hidden, mirror);
+            let z = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[zt], hidden, mirror);
+            drop(t);
+            // fused beta|alpha: beta rows first, alpha rows last
+            let ba = deq(&g, &format!("{p}ssm_beta_alpha.weight"));
+            let (betat, alphat) = ba.split_at(dncfg.n_v_heads * hidden);
+            let beta = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[betat], hidden, mirror);
+            let alpha = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[alphat], hidden, mirror);
+            drop(ba);
+            dn = Some(DeltaNetW {
+                qkv: qkv_p,
+                z,
+                beta,
+                alpha,
+                out: pack_proj_f32(
+                    carrier_of(carrier, "o", &keep),
+                    &[&deq(&g, &format!("{p}ssm_out.weight"))],
+                    dncfg.value_dim(),
+                    mirror,
+                ),
+                conv1d: deq(&g, &format!("{p}ssm_conv1d.weight")),
+                dt_bias: deq(&g, &format!("{p}ssm_dt.bias")),
+                // already −exp(A_log): use as stored
+                a: deq(&g, &format!("{p}ssm_a")),
+                norm: deq(&g, &format!("{p}ssm_norm.weight")),
+            });
+        } else {
+            // [q | gate] interleaved per head in attn_q, then k, then v — one fused qkv pack
+            let (qw, kw, vw) = (
+                deq(&g, &format!("{p}attn_q.weight")),
+                deq(&g, &format!("{p}attn_k.weight")),
+                deq(&g, &format!("{p}attn_v.weight")),
+            );
+            qkv = pack_proj_f32(
+                carrier_of(carrier, "qkv", &keep),
+                &[&qw, &kw, &vw],
+                hidden,
+                mirror,
+            );
+            drop((qw, kw, vw));
+            let ow = deq(&g, &format!("{p}attn_output.weight"));
+            o = pack_proj_f32(carrier_of(carrier, "o", &keep), &[&ow], nh * hd, mirror);
+            drop(ow);
+            // GGUF norms already carry the +1
+            q_norm = Some(deq(&g, &format!("{p}attn_q_norm.weight")));
+            k_norm = Some(deq(&g, &format!("{p}attn_k_norm.weight")));
+            // the sparse indexer
+            if g.tensor(&format!("{p}indexer.q_proj.weight")).is_some() {
+                idxw = Some(IdxW {
+                    q: pack_proj_f32(
+                        carrier_of(carrier, "qkv", &keep),
+                        &[&deq(&g, &format!("{p}indexer.q_proj.weight"))],
+                        hidden,
+                        mirror,
+                    ),
+                    k: pack_proj_f32(
+                        carrier_of(carrier, "qkv", &keep),
+                        &[&deq(&g, &format!("{p}indexer.k_proj.weight"))],
+                        hidden,
+                        mirror,
+                    ),
+                    q_norm: deq(&g, &format!("{p}indexer.q_norm.weight")),
+                    k_norm: deq(&g, &format!("{p}indexer.k_norm.weight")),
+                });
+            }
+        }
+
+        // the PLE module, on its one block
+        let plew = if ple_cfg.is_some() && g.tensor(&format!("{p}ple_key.weight")).is_some() {
+            Some(PleW {
+                key: pack_proj_f32(
+                    carrier_of(carrier, "qkv", &keep),
+                    &[&deq(&g, &format!("{p}ple_key.weight"))],
+                    hidden,
+                    mirror,
+                ),
+                value: pack_proj_f32(
+                    carrier_of(carrier, "qkv", &keep),
+                    &[&deq(&g, &format!("{p}ple_value.weight"))],
+                    hidden,
+                    mirror,
+                ),
+                norm_key: deq(&g, &format!("{p}ple_norm_key.weight")),
+                norm_query: deq(&g, &format!("{p}ple_norm_query.weight")),
+                norm_conv: deq(&g, &format!("{p}ple_norm_conv.weight")),
+                conv1d: deq(&g, &format!("{p}ple_conv1d.weight")),
+            })
+        } else {
+            None
+        };
+
+        // ── the MoE FFN ──────────────────────────────────────────────────────────────────────
+        let router = pack_proj_f32(
+            carrier_of(carrier, "qkv", &keep),
+            &[&deq(&g, &format!("{p}ffn_gate_inp.weight"))],
+            hidden,
+            mirror,
+        );
+        let mut experts = Vec::with_capacity(n_experts);
+        let (gate_name, up_name, down_name) = (
+            format!("{p}ffn_gate_exps.weight"),
+            format!("{p}ffn_up_exps.weight"),
+            format!("{p}ffn_down_exps.weight"),
+        );
+        let per_gate = hidden * moe_dff;
+        let per_down = moe_dff * hidden;
+        for e in 0..n_experts {
+            // ONE expert's slab at a time: dequant_range reads e·k·dff elements, so the f32
+            // transient is one expert (4 MB), not the 1.07 GB fused tensor
+            let gw = g
+                .dequant_range(&gate_name, (e * per_gate) as u64, per_gate as u64)
+                .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
+            let uw = g
+                .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
+                .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
+            let eg = pack_proj_f32(
+                carrier_of(carrier, "gateup", &keep),
+                &[&gw, &uw],
+                hidden,
+                mirror,
+            );
+            drop((gw, uw));
+            let dw = g
+                .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
+                .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
+            let ed = pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
+            drop(dw);
+            experts.push(ExpertW {
+                gateup: eg,
+                down: ed,
+            });
+        }
+        // the shared expert, behind its own per-token sigmoid gate
+        let shared = g.tensor(&format!("{p}ffn_gate_shexp.weight")).map(|_| {
+            let gw = deq(&g, &format!("{p}ffn_gate_shexp.weight"));
+            let uw = deq(&g, &format!("{p}ffn_up_shexp.weight"));
+            let sg = pack_proj_f32(
+                carrier_of(carrier, "gateup", &keep),
+                &[&gw, &uw],
+                hidden,
+                mirror,
+            );
+            let dw = deq(&g, &format!("{p}ffn_down_shexp.weight"));
+            ExpertW {
+                gateup: sg,
+                down: pack_proj_f32(
+                    carrier_of(carrier, "down", &keep),
+                    &[&dw],
+                    shared_dff,
+                    mirror,
+                ),
+            }
+        });
+        let shared_gate = g
+            .tensor(&format!("{p}ffn_gate_inp_shexp.weight"))
+            .map(|_| {
+                pack_proj_f32(
+                    carrier_of(carrier, "qkv", &keep),
+                    &[&deq(&g, &format!("{p}ffn_gate_inp_shexp.weight"))],
+                    hidden,
+                    mirror,
+                )
+            })
+            .unwrap_or_else(Proj::empty);
+
+        // hc replaces ln1/ln2: they stay EMPTY on this architecture
+        let mut lw = LayerW {
+            qa: Proj::empty(),
+            qb: Proj::empty(),
+            kva: Proj::empty(),
+            kvb: Proj::empty(),
+            qa_ln: vec![],
+            kva_ln: vec![],
+            dff: moe_dff,
+            qkv,
+            qkv_bias: None,
+            o,
+            gateup: Proj::empty(),
+            down: Proj::empty(),
+            router,
+            experts: experts.into_iter().map(ExpertSlot::Resident).collect(),
+            shared,
+            shared_gate,
+            router_bias: None,
+            tiers: None,
+            dn,
+            hc: Some(hcw),
+            idx: idxw,
+            ple: plew,
+            ln1: vec![],
+            ln2: vec![],
+            q_norm,
+            k_norm,
+        };
+        shed_layer(&mut lw, mirror);
+        let kind = if lw.dn.is_some() {
+            "delta-net"
+        } else {
+            "attention"
+        };
+        lws.push(lw);
+        if l % 4 == 0 {
+            eprintln!("[qwen4-load] block {l}/{layers} ({kind})");
+        }
+    }
+
+    // ── the head: hyper-connection mixer instead of a final norm ─────────────────────────────
+    let head_hc = HcMod {
+        norm: deq(&g, "output_hc_norm.weight"),
+        up: pack_proj_f32(
+            carrier_of(carrier, "qkv", &keep),
+            &[&deq(&g, "output_hc_up.weight")],
+            hc_lr, // ne = { hc_lr, hc_dim }
+            mirror,
+        ),
+        down_inject: pack_proj_f32(
+            carrier_of(carrier, "qkv", &keep),
+            &[&deq(&g, "output_hc_down.weight")],
+            hc_dim,
+            mirror,
+        ),
+    };
+
+    // ── the token embedding: RAW rows, dequantized per gather ────────────────────────────────
+    // Packing it would build a 2 GB f32 mirror AND a chart for what is one row-gather per token.
+    let et = g.tensor("token_embd.weight").expect("no token_embd");
+    let et_raw = g
+        .tensor_bytes(et)
+        .unwrap_or_else(|e| panic!("token_embd: {e}"));
+    cfg.vocab = (et.n_elements() / hidden as u64) as usize;
+    let embed_raw = std::sync::Arc::new(RawRows {
+        raw: et_raw,
+        ggml_type: et.ggml_type,
+        dim: hidden,
+        rows: cfg.vocab,
+    });
+
+    // ── the PLE table: OPENED, never read into RAM ───────────────────────────────────────────
+    let ple_table = match (&ple_cfg, g.tensor("per_layer_token_embd.weight")) {
+        (Some(pcfg), Some(t)) => {
+            // the table may live in a sibling split; `owner` names the file that has it
+            let owner = g.owner("per_layer_token_embd.weight").unwrap_or(&g);
+            let at = owner.data0 + t.offset;
+            let rows = (t.n_elements() / pcfg.head_dim as u64) as usize;
+            match PleTable::open(&owner.path, at, t.ggml_type, pcfg.head_dim, rows) {
+                Ok(pt) => Some(std::sync::Arc::new(pt)),
+                Err(e) => panic!("ple table {}: {e}", owner.path),
+            }
+        }
+        _ => None,
+    };
+
+    // ── the lm head, CHUNKED: the fused [hidden, vocab] Q6_K dequantizes to 2 GB of f32, so the
+    // pack runs in 8192-row slices — each slice a whole valid Q4 row-chart (row-major), and the
+    // concatenation of row-major faces is the whole-model face. Col-major faces must be empty:
+    // they are only built when `mirror` or the GPU face is wanted, and this pack runs with
+    // `mirror = false`. The head carrier is Q4 REGARDLESS of the model carrier: every logit is a
+    // dot with this one matrix, so 2 bits here is 2 bits on the argmax — and it keeps the chunk
+    // concat to one face geometry.
+    let lm = g.tensor("output.weight").map(|_| {
+        let rows = cfg.vocab;
+        let chunk = 8192usize;
+        let mut rowq = Vec::new();
+        let mut dfr = Vec::new();
+        let mut lofr = Vec::new();
+        let mut qsub = Vec::new();
+        let mut qsup = Vec::new();
+        let mut start = 0usize;
+        while start < rows {
+            let n = chunk.min(rows - start);
+            let elems = n * hidden;
+            let w = g
+                .dequant_range("output.weight", (start * hidden) as u64, elems as u64)
+                .unwrap_or_else(|e| panic!("output.weight[{start}]: {e}"));
+            let piece = pack_proj_f32(Carrier::Q4, &[&w], hidden, false);
+            assert!(
+                piece.words.is_empty() && piece.dm.is_empty() && piece.cpu.is_empty(),
+                "chunked lm pack built a col-major face — chunk packing is row-chart only"
+            );
+            rowq.extend(piece.rowq);
+            dfr.extend(piece.dfr);
+            lofr.extend(piece.lofr);
+            qsub.extend(piece.qsub);
+            qsup.extend(piece.qsup);
+            start += n;
+        }
+        Proj {
+            cb: vec![],
+            cbc: vec![],
+            cbs: vec![],
+            cbs32: vec![],
+            words: vec![],
+            dm: vec![],
+            dmf: vec![],
+            rowq,
+            rowq2: vec![],
+            rowq2s: vec![],
+            dsb: vec![],
+            qsub,
+            qsup,
+            rowh: vec![],
+            dfr,
+            lofr,
+            cpu: vec![],
+            m: rows,
+            k: hidden,
+            planes: vec![],
+        }
+    });
+
+    Model {
+        cfg,
+        layers: lws,
+        embed: Proj::empty(),
+        lm,
+        final_norm: vec![], // the head hc mixer IS the final norm
+        head_hc: Some(head_hc),
+        ple_table,
+        embed_raw: Some(embed_raw),
     }
 }

@@ -63,6 +63,63 @@ pub struct Config {
     /// Rotary dims actually rotated (`rope.dimension_count`), which is `partial_rotary_factor · hd`
     /// — 64 of 256 on Qwen3.8. 0 = rotate the whole head.
     pub rope_dims: usize,
+    /// **HYPER-CONNECTIONS stream count** (`hyper_connection.count`), 0 = none. Qwen4 (`qwen4exp`)
+    /// keeps `hc` parallel residual streams where a llama keeps one, with two learned mix modules
+    /// per block (attn, ffn) and one at the head; the per-layer norms are GONE — the hc norm inside
+    /// each module replaces them. The forward reads this to pick [`cpu_step_qwen4exp`] over
+    /// [`cpu_step_qwen35`].
+    pub hc: usize,
+    /// Hyper-connections LOW RANK (`hyper_connection.low_rank`, Qwen4: 256): the hc mix's
+    /// down projection feeds a `hc_lr`-wide bottleneck before `hc_up`. DeepSeek-V4 omits the key
+    /// and runs full rank; Qwen4 does not.
+    pub hc_low_rank: usize,
+    /// Sparse-indexer heads per attention layer (`attention.indexer.head_count`, Qwen4: 4).
+    /// 0 = no indexer tensors were loaded, so attention is dense.
+    pub idx_heads: usize,
+    /// Sparse-indexer head width (`attention.indexer.key_length`, Qwen4: 128).
+    pub idx_dim: usize,
+    /// Sparse-indexer budget (`attention.indexer.top_k`, Qwen4: 2048): cells attended per token,
+    /// taken as top `top_k / compress[l]` POOLS plus the incomplete tail.
+    pub idx_top_k: usize,
+    /// Per-layer QSA compress ratio (`attention.compress_ratios`, Qwen4: 4 at every attention
+    /// layer, 0 elsewhere): the indexer keys of `r` consecutive cells are pooled into ONE key,
+    /// and selection picks whole pools. Length `layers`; `0` = dense attention at that layer.
+    pub compress: Vec<usize>,
+    /// **PLE (n-gram hash embedding) config** — `Some` only when the GGUF carries the `ple.*`
+    /// key group. Qwen4 puts one PLE module on one block (a linear-attention block: its conv
+    /// history lives in that layer's recurrent row).
+    pub ple: Option<PleCfg>,
+}
+
+/// The PLE n-gram hash embedding's shape constants, read straight off the GGUF metadata keys.
+#[derive(Clone, Debug)]
+pub struct PleCfg {
+    /// `ple.ngram_size` (3): the biggest n-gram the hash mixes.
+    pub ngram_size: usize,
+    /// `ple.heads_per_ngram` (8): hash tables per n-gram; the rest are bigger n-grams of the same
+    /// tokens, so `heads = (ngram_size − 1) · heads_per_ngram`.
+    pub heads_per_ngram: usize,
+    /// `ple.conv_kernel` (4): the depthwise conv that runs after the gated mix.
+    pub conv_kernel: usize,
+    /// `ple.eos_token_id`: an EOS (or a missing predecessor) in the window resets the n-gram.
+    pub eos_token: usize,
+    /// `ple.image_token_id`: what an embedding batch hashes as (falls back to `eos_token`).
+    pub image_token: usize,
+    /// `embedding_length_per_layer_input` (128): one table row's width.
+    pub head_dim: usize,
+    /// `ple.layer_multipliers` — one u64 per n-gram position, XORed into the hash.
+    pub multipliers: Vec<u64>,
+    /// `ple.head_offsets` — head `h`'s rows start here in the shared table.
+    pub head_offsets: Vec<u64>,
+    /// `ple.head_vocab_sizes` — head `h`'s row count; `row = hash % vocab + offset`.
+    pub head_vocab_sizes: Vec<u64>,
+}
+
+impl PleCfg {
+    /// Total hash heads: one per (n-gram width, table) pair.
+    pub fn n_heads(&self) -> usize {
+        (self.ngram_size - 1) * self.heads_per_ngram
+    }
 }
 
 impl Config {
@@ -370,6 +427,157 @@ pub struct LayerW {
     pub router_bias: Option<Vec<f32>>,
     /// **This layer is a gated delta-net layer** — `Some` replaces `qkv`/`o` entirely.
     pub dn: Option<DeltaNetW>,
+    /// **Hyper-connection mix modules** (Qwen4 `qwen4exp`) — `Some` replaces `ln1`/`ln2`, which
+    /// stay empty: the hc norm inside each module IS this block's norm. One module before the
+    /// token mixer, one before the FFN.
+    pub hc: Option<LayerHc>,
+    /// **The sparse indexer** (QSA) on an attention layer — `Some` adds the projections the
+    /// selection scores with. The attention q/k/v/o weights are unchanged.
+    pub idx: Option<IdxW>,
+    /// **The PLE n-gram hash module** — `Some` on its one block only.
+    pub ple: Option<PleW>,
+}
+
+/// One hyper-connection mix module: grouped norm gain `[n_embd · hc]`, a low-rank gate
+/// `up [hc_lr, hc_dim]`, and the MERGED `down_inject [hc_dim, hc_lr + hc]` — the down rows that
+/// feed the bottleneck and the inject rows that scatter the block output back onto the streams,
+/// one tensor because both read the same normed input.
+#[derive(Clone)]
+pub struct HcMod {
+    /// `[n_embd · hc]` grouped-norm gain, already carrying the converter's folded `+1`.
+    pub norm: Vec<f32>,
+    /// `[hc_lr, hc_dim]` — the gate's up projection.
+    pub up: Proj,
+    /// `[hc_dim, hc_lr + hc]` — down rows `[..hc_lr]`, inject rows `[hc_lr..]`.
+    pub down_inject: Proj,
+}
+
+/// A block's two hc modules.
+#[derive(Clone)]
+pub struct LayerHc {
+    pub attn: HcMod,
+    pub ffn: HcMod,
+}
+
+/// The sparse indexer's projections on one attention layer.
+#[derive(Clone)]
+pub struct IdxW {
+    /// `[idx_heads · idx_dim, n_embd]` — one query per head.
+    pub q: Proj,
+    /// `[idx_dim, n_embd]` — the raw key written to the indexer cache.
+    pub k: Proj,
+    /// `[idx_dim]` — RMS gain on q (per head) and on each pooled key.
+    pub q_norm: Vec<f32>,
+    pub k_norm: Vec<f32>,
+}
+
+/// The PLE module's weights on its one block.
+#[derive(Clone)]
+pub struct PleW {
+    /// `[hc_dim, n_embd]` — the key projection over the gathered hash rows.
+    pub key: Proj,
+    /// `[n_embd, n_embd]` — the gated value projection.
+    pub value: Proj,
+    /// `[n_embd · hc]` grouped-norm gains (key, query, post-mix), `+1` folded.
+    pub norm_key: Vec<f32>,
+    pub norm_query: Vec<f32>,
+    pub norm_conv: Vec<f32>,
+    /// `[hc_dim][conv_kernel]` channel-major taps, dilated by the n-gram size in the forward.
+    pub conv1d: Vec<f32>,
+}
+
+/// **The PLE n-gram hash table, still ON DISK.** Qwen4's ships as 160 M rows × 128 dims
+/// (IQ4_NL, 11.5 GB — its own GGUF split), and a token gathers ≤ 16 of those rows: holding the
+/// table resident is 11.5 GB for four reads' worth of bytes. So this keeps the file handle and
+/// seeks, exactly what [`crate::serve::gguf::Gguf::tensor_bytes_prefix`] does per tensor —
+/// streaming at ROW granularity instead. A row is 4 whole 32-blocks (128 dims), so a gather
+/// never splits a block.
+pub struct PleTable {
+    pub path: String,
+    /// Data-section offset of the table tensor in `path`.
+    pub at: u64,
+    pub ggml_type: u32,
+    /// Row width in elements (`ple.head_dim`).
+    pub dim: usize,
+    /// Rows in the table (the converter pads past the largest head range).
+    pub rows: usize,
+    file: std::sync::Mutex<std::fs::File>,
+}
+
+impl PleTable {
+    pub fn open(path: &str, at: u64, ggml_type: u32, dim: usize, rows: usize) -> std::io::Result<PleTable> {
+        Ok(PleTable {
+            path: path.to_string(),
+            at,
+            ggml_type,
+            dim,
+            rows,
+            file: std::sync::Mutex::new(std::fs::File::open(path)?),
+        })
+    }
+
+    /// Bytes of one row's storage, or `None` for a type this gather cannot stream.
+    fn row_bytes(&self) -> Option<usize> {
+        let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type)?;
+        (self.dim % qk == 0).then(|| self.dim / qk * bb)
+    }
+
+    /// Gather `ids` rows into `out` (row-major, `ids.len() × dim` f32), reading one row at a time
+    /// through the shared handle. Out-of-range ids read as zeros — a caller bug, not a padding
+    /// rule, so it panics first.
+    pub fn gather(&self, ids: &[usize], out: &mut [f32]) -> Result<(), String> {
+        use std::io::{Read, Seek};
+        let rb = self
+            .row_bytes()
+            .ok_or_else(|| format!("ple table: cannot stream ggml type {}", self.ggml_type))?;
+        let mut f = self.file.lock().unwrap();
+        let mut raw = vec![0u8; rb];
+        let mut i = 0usize;
+        for (r, &id) in ids.iter().enumerate() {
+            assert!(id < self.rows, "ple row {id} past the table's {} rows", self.rows);
+            f.seek(std::io::SeekFrom::Start(self.at + id as u64 * rb as u64))
+                .map_err(|e| e.to_string())?;
+            f.read_exact(&mut raw).map_err(|e| e.to_string())?;
+            let row =
+                crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
+            out[i..i + self.dim].copy_from_slice(&row);
+            i += self.dim;
+        }
+        Ok(())
+    }
+}
+
+/// **A quantized ROW table held in its RAW checkpoint bytes, dequantized a row at a time.**
+/// Qwen4's `token_embd` is IQ4_NL (4.5 bpw): packing it would hold BOTH a 2 GB f32 mirror (the
+/// gather reads `Proj.cpu`) and the chart, and dequantizing it to f32 for the packer is a 2 GB
+/// transient. 286 MB of raw bytes with a per-row dequant is the whole cost — the same arithmetic
+/// [`PleTable::gather`] does across a file handle, here against resident memory.
+pub struct RawRows {
+    /// The checkpoint bytes of the whole tensor, in storage order.
+    pub raw: Vec<u8>,
+    pub ggml_type: u32,
+    /// Row width in elements.
+    pub dim: usize,
+    pub rows: usize,
+}
+
+impl RawRows {
+    /// Dequantize row `id` into `out` (`out.len() == dim`). The row must be a whole number of
+    /// storage blocks — an IQ4_NL row of 128 dims is 4 whole blocks, which is why this works.
+    pub fn row_into(&self, id: usize, out: &mut [f32]) {
+        assert!(id < self.rows, "raw row {id} past {} rows", self.rows);
+        let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type).expect("raw row type");
+        assert!(
+            self.dim % qk == 0,
+            "raw row width {} is not whole {qk}-blocks — a gather would split a block",
+            self.dim
+        );
+        let b0 = id * (self.dim / qk);
+        let raw = &self.raw[b0 * bb..(b0 + self.dim / qk) * bb];
+        let r = crate::serve::gguf::dequant_raw("raw row", self.ggml_type, raw, self.dim)
+            .expect("raw row dequant");
+        out.copy_from_slice(&r);
+    }
 }
 
 /// One MoE expert's FFN pair. Layout note in [`LayerW::experts`]: kept per-expert and contiguous
@@ -482,6 +690,20 @@ impl Model {
                     freed += p.release_cpu_mirrors();
                 }
             }
+            if let Some(hc) = l.hc.as_mut() {
+                for m in [&mut hc.attn, &mut hc.ffn] {
+                    freed += m.up.release_cpu_mirrors();
+                    freed += m.down_inject.release_cpu_mirrors();
+                }
+            }
+            if let Some(ix) = l.idx.as_mut() {
+                freed += ix.q.release_cpu_mirrors();
+                freed += ix.k.release_cpu_mirrors();
+            }
+            if let Some(pl) = l.ple.as_mut() {
+                freed += pl.key.release_cpu_mirrors();
+                freed += pl.value.release_cpu_mirrors();
+            }
         }
         freed
     }
@@ -493,6 +715,15 @@ pub struct Model {
     pub embed: Proj,
     pub lm: Option<Proj>,
     pub final_norm: Vec<f32>,
+    /// The head's hyper-connection mixer (Qwen4 `output_hc_*`) — there is NO `output_norm`:
+    /// this module is the final norm, and `final_norm` stays empty on a qwen4exp load.
+    pub head_hc: Option<HcMod>,
+    /// The PLE hash table, still on disk — see [`PleTable`]. `None` when the GGUF has no `ple.*`
+    /// key group.
+    pub ple_table: Option<std::sync::Arc<PleTable>>,
+    /// The token embedding as RAW checkpoint rows ([`RawRows`]) — the qwen4exp form of `embed`.
+    /// `None` on every other loader, which pack `embed` as a `Proj`.
+    pub embed_raw: Option<std::sync::Arc<RawRows>>,
 }
 
 impl Proj {
@@ -566,6 +797,20 @@ impl Model {
                     add(p);
                 }
             }
+            if let Some(hc) = &l.hc {
+                for m in [&hc.attn, &hc.ffn] {
+                    add(&m.up);
+                    add(&m.down_inject);
+                }
+            }
+            if let Some(ix) = &l.idx {
+                add(&ix.q);
+                add(&ix.k);
+            }
+            if let Some(pl) = &l.ple {
+                add(&pl.key);
+                add(&pl.value);
+            }
         }
         (b, n)
     }
@@ -587,6 +832,17 @@ impl Model {
                 for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
                     b += p.served_bytes();
                 }
+            }
+            if let Some(hc) = &l.hc {
+                for m in [&hc.attn, &hc.ffn] {
+                    b += m.up.served_bytes() + m.down_inject.served_bytes();
+                }
+            }
+            if let Some(ix) = &l.idx {
+                b += ix.q.served_bytes() + ix.k.served_bytes();
+            }
+            if let Some(pl) = &l.ple {
+                b += pl.key.served_bytes() + pl.value.served_bytes();
             }
             // the routed half: `n_experts_used` of them, averaged over which ones (they are
             // uniform in shape, so any `used` experts stream the same bytes). The estimate reads

@@ -78,6 +78,7 @@ fn fixture_model() -> Model {
         n_v_heads: 4,
         d_conv: 4,
         eps: 1e-6,
+        gate_sigmoid: false,
     };
     let cfg = Config {
         q_lora: 0,
@@ -106,6 +107,13 @@ fn fixture_model() -> Model {
         full_attn_interval: 4,
         attn_gate: true,
         rope_dims: hd,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: vec![0; 2],
+        ple: None,
     };
 
     let mut rng = 0x1234_5678_9abc_def0u64;
@@ -152,6 +160,9 @@ fn fixture_model() -> Model {
         shared_gate: Proj::empty(),
         router_bias: None,
         dn: None,
+        hc: None,
+        idx: None,
+        ple: None,
     };
     Model {
         cfg,
@@ -180,12 +191,18 @@ fn fixture_model() -> Model {
                 shared_gate: Proj::empty(),
                 router_bias: None,
                 dn: Some(dn_layer),
+                hc: None,
+                idx: None,
+                ple: None,
             },
             attn_layer,
         ],
         embed: mirror_proj(vocab, hidden, &mut rng, 0.1),
         lm: None,
         final_norm: ones(&mut rng, hidden, 0.1),
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 

@@ -380,6 +380,13 @@ pub fn load_pack(path: &str, fp: u64) -> Option<Model> {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let nl = r.u64() as usize;
     let mut lws = Vec::with_capacity(nl);
@@ -428,6 +435,9 @@ pub fn load_pack(path: &str, fp: u64) -> Option<Model> {
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     let embed = rd_proj(&mut r);
@@ -440,6 +450,9 @@ pub fn load_pack(path: &str, fp: u64) -> Option<Model> {
         embed,
         lm,
         final_norm,
+        embed_raw: None,
+        head_hc: None,
+        ple_table: None,
     })
 }
 
@@ -703,6 +716,9 @@ pub fn load_tern3_saved(path: &str) -> Model {
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     let embed = rd_proj(&mut p, &rd_u64, &rd_u32s);
@@ -744,6 +760,13 @@ pub fn load_tern3_saved(path: &str) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     Model {
         cfg,
@@ -751,6 +774,9 @@ pub fn load_tern3_saved(path: &str) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -1045,6 +1071,13 @@ pub fn load_model_ternary(dir: &str) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let tied = json_bool(&cfg_s, "tie_word_embeddings").unwrap_or(false);
     assert!(
@@ -1332,6 +1365,9 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 shared_gate: Proj::empty(),
                 router_bias: None,
                 dn: None,
+                hc: None,
+                idx: None,
+                ple: None,
             });
         } else {
             let q = load_ternary_chart(
@@ -1444,6 +1480,9 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 shared_gate: Proj::empty(),
                 router_bias: None,
                 dn: None,
+                hc: None,
+                idx: None,
+                ple: None,
             });
         }
     }
@@ -1465,5 +1504,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
