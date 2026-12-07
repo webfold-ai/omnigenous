@@ -44,7 +44,7 @@ use crate::serve::gpu::{
 };
 use crate::serve::model::{
     cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights, AdmitOutcome, Config, ExpertW,
-    LayerW, PoolHandle, Proj, VramPool, VramPoolOpts,
+    LayerW, PoolHandle, Proj, VramPool,
 };
 
 /// The gate. `OnceLock` and not `LazyLock` because the initializer needs the model's shapes —
@@ -296,8 +296,8 @@ fn reduce_scratch_for(gu: &Proj, dn: &Proj) -> (u64, usize) {
         Some(c) if c.is_chart() => p.k / 32,
         _ => p.k,
     };
-    let s_gu = segs(gu.m as u32, span(gu, carrier_of(gu))) as u64;
-    let s_dn = segs(dn.m as u32, span(dn, carrier_of(dn))) as u64;
+    let s_gu = segs(gu.m as u32, span(gu, carrier_of(gu)) as u32) as u64;
+    let s_dn = segs(dn.m as u32, span(dn, carrier_of(dn)) as u32) as u64;
     (
         s_gu.max(s_dn) * gu.m.max(dn.m) as u64 * 4,
         s_gu.max(s_dn) as usize,
@@ -413,7 +413,7 @@ impl PoolGpu {
         let mut hits: Vec<(usize, f64, PoolHandle)> = Vec::with_capacity(sel.len());
         let mut misses: Vec<(usize, f64)> = Vec::with_capacity(sel.len());
         {
-            let pool = self.pool.as_ref().expect("ensured above");
+            let pool = self.pool.as_mut().expect("ensured above");
             for &(e, w) in sel {
                 match pool.route(layer, e) {
                     Some(h) => hits.push((e, w, h)),
@@ -555,7 +555,7 @@ impl PoolGpu {
                 }
             }
         }
-        let (partials, ones, ones_len, pb) = match scratch_new {
+        let (partials, ones, _ones_len, pb) = match scratch_new {
             Some((p, o, l, c)) => (p, o, l, c),
             None => (self.partials, self.ones, self.ones_len, self.partials_bytes),
         };
@@ -639,7 +639,7 @@ impl PoolGpu {
                 };
             }
         }
-        if let Some((p, o, l, c)) = scratch_new {
+        if let Some((p, o, l, _c)) = scratch_new {
             self.partials = p;
             self.ones = o;
             self.ones_len = l;
@@ -692,7 +692,6 @@ impl PoolGpu {
         }
         self.quantize_h2(h2, dpw);
         {
-            let ctx = self.ctx();
             // SAFETY: every buffer below was allocated by this pool and its descriptors were
             // bound at admission; the command buffer is reset, recorded, ended and drained
             // synchronously, so the mapped readback rows are complete when they are read.
@@ -828,7 +827,7 @@ fn report_interval() -> u64 {
 #[cfg(test)]
 mod gpu_pool_tests {
     use super::*;
-    use crate::serve::model::{pack_proj_f32, VramPool as Pool};
+    use crate::serve::model::{pack_proj_f32, VramPool as Pool, VramPoolOpts};
 
     /// xorshift64 — no `rand` dependency for a fixture.
     struct Xs(u64);
