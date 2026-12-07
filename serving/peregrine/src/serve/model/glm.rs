@@ -9,7 +9,7 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
     let kv_lora = c.kv_lora;
     let qk_rope = c.qk_rope;
     let v_head = c.v_head;
-    let nH = c.nh;
+    let nh = c.nh;
     let kvb_k = kv_lora;
 
     let mut x: Vec<f64> = if m.embed.cpu.is_empty() {
@@ -26,7 +26,7 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
         // Q latent: compress then expand
         let c_q = cpu_matvec(&lw.qa, &h);
         let q_all = cpu_matvec(&lw.qb, &c_q);
-        // q_all: [nH * qk_head] — split into per-head nope + rope, rope in place
+        // q_all: [nh * qk_head] — split into per-head nope + rope, rope in place
 
         // KV latent: compress once
         let c_kv = cpu_matvec(&lw.kva, &h);
@@ -52,10 +52,10 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
 
         // Absorbed attention: for each head
         let scale = 1.0 / (c.qk_head() as f64).sqrt();
-        let mut att = vec![0f64; nH * v_head];
+        let mut att = vec![0f64; nh * v_head];
         let len = pos + 1;
 
-        for hh in 0..nH {
+        for hh in 0..nh {
             let q_start = hh * c.qk_head();
             let q_nope = &q_all[q_start..q_start + qk_nope];
             let q_rope = &q_all[q_start + qk_nope..q_start + c.qk_head()];
