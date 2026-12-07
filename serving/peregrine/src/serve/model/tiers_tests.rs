@@ -11,11 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
 
 /// Serializes the tests that touch `SERVEFOLD_MOE_TIERS` — env vars are process-global and the
-/// test harness runs in parallel.
-static ENV_LOCK: Mutex<()> = Mutex::new(());
+/// test harness runs in parallel. Shared with `tiers_gguf_tests`, whose GGUF tier tests touch
+/// the same env vars and the same process-global counters.
+pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
 /// Serializes the tests that READ the process-global fetch counters against the tests that MOVE
-/// them: a parallel test's fetches would otherwise inflate another test's delta.
-static COUNTER_LOCK: Mutex<()> = Mutex::new(());
+/// them: a parallel test's fetches would otherwise inflate another test's delta. Shared with
+/// `tiers_gguf_tests`, whose GGUF tier tests move the same counters.
+pub(crate) static COUNTER_LOCK: Mutex<()> = Mutex::new(());
 static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 // ── the fixture ─────────────────────────────────────────────────────────────────────────────────

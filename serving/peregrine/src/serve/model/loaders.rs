@@ -447,8 +447,9 @@ pub(crate) fn load_model_moe_tiers(
                 // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`): where each expert of this layer lives.
                 // Traffic from the caller when a prior pass completed a window (else uniform),
                 // bytes from `chart_bytes` on the carriers packed below, caps from the device
-                // constant, the tier-1 budget and the unbounded disk tier. A refusal falls back
-                // to all-resident and is logged, never swallowed — unreachable through this
+                // budget (`SERVEFOLD_MOE_TIER0_BYTES`, default [`DEVICE_TIER0_BYTES`]), the
+                // tier-1 budget and the unbounded disk tier. A refusal falls back to
+                // all-resident and is logged, never swallowed — unreachable through this
                 // loader (disk is unbounded), which is why the refusal itself is exercised on
                 // `plan_expert_tiers` directly.
                 if let Some(o) = tier_opts.as_ref() {
@@ -504,7 +505,9 @@ pub(crate) fn load_model_moe_tiers(
                         mirror,
                         hidden: cfg.hidden,
                         moe_dff: cfg.moe_dff,
-                        src: std::sync::Mutex::new(TierSource::open(dir)),
+                        src: std::sync::Mutex::new(TierSource::Safetensors(
+                            SafetensorsSource::open(dir),
+                        )),
                         cache: std::sync::Mutex::new(TierCache::default()),
                     });
                 }
@@ -546,6 +549,7 @@ pub(crate) fn load_model_moe_tiers(
                             gate: nm.expert_of(l, e, &nm.gate),
                             up: nm.expert_of(l, e, &nm.up),
                             down: nm.expert_of(l, e, &nm.down),
+                            slab: None,
                         })));
                     }
                 }
@@ -1934,6 +1938,21 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
 /// conv/ple conv tensors are CHANNEL-major (`ne = {d_conv, channels}`, tap fastest), which is
 /// exactly what `DeltaNetW::conv1d` wants, so nothing transposes.
 pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> Model {
+    load_model_qwen4exp_gguf_tiers(path, carrier, mirror, tier_opts_from_env())
+}
+
+/// [`load_model_qwen4exp_gguf`] with the tier plan injected — the seam `load_model_moe_tiers`
+/// gives the safetensors loaders, so tests pin budgets instead of reading the gate from the
+/// environment. `None` (`SERVEFOLD_MOE_TIERS` unset) is exactly the pre-tiers load: every expert
+/// packed resident, byte for byte. `Some` plans per layer and leaves tier-2 experts on disk
+/// (`ExpertSlot::OnDisk`), fetched on demand through the GGUF tier source ([`GgufTierSource`]) —
+/// only the non-expert weights and the tier-0/1 experts are packed resident.
+pub fn load_model_qwen4exp_gguf_tiers(
+    path: &str,
+    carrier: Carrier,
+    mirror: bool,
+    tier_opts: Option<TierOpts>,
+) -> Model {
     use crate::serve::gguf::Gguf;
     let g = Gguf::open(path).expect("gguf open");
     let a = g.arch().to_string();
@@ -2264,31 +2283,122 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
         );
         let per_gate = hidden * moe_dff;
         let per_down = moe_dff * hidden;
-        for e in 0..n_experts {
-            // ONE expert's slab at a time: dequant_range reads e·k·dff elements, so the f32
-            // transient is one expert (4 MB), not the 1.07 GB fused tensor
-            let gw = g
-                .dequant_range(&gate_name, (e * per_gate) as u64, per_gate as u64)
-                .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
-            let uw = g
-                .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
-                .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
-            let eg = pack_proj_f32(
-                carrier_of(carrier, "gateup", &keep),
-                &[&gw, &uw],
-                hidden,
-                mirror,
+        // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`), the safetensors loader's block at the GGUF's
+        // fused tensors: same planner, same plan bytes, same caps; the fetch source is the GGUF
+        // reader's tensor table (`tiers_gguf`), preading each expert's slab from the split file
+        // that owns the tensor. A refusal falls back to all-resident and is logged, never
+        // swallowed — unreachable here too (the disk tier is unbounded).
+        let tier_table = tier_opts.as_ref().map(|o| {
+            let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
+            let bytes = vec![per_expert; n_experts];
+            let traffic = o.traffic.as_ref().map_or_else(
+                || vec![1u64; n_experts],
+                |per_layer| {
+                    assert!(
+                        per_layer[l].len() == n_experts,
+                        "tier traffic row {} has {} entries, want {}",
+                        l,
+                        per_layer[l].len(),
+                        n_experts
+                    );
+                    per_layer[l].clone()
+                },
             );
-            drop((gw, uw));
-            let dw = g
-                .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
-                .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
-            let ed = pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
-            drop(dw);
-            experts.push(ExpertW {
-                gateup: eg,
-                down: ed,
-            });
+            let caps = tier_caps(o.device_budget, o.cpu_budget);
+            let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!(
+                        "[moe-tiers] layer {l}: planner refused ({err:?}) — all {n_experts} experts resident"
+                    );
+                    vec![1u32; n_experts]
+                }
+            };
+            let mut per_tier = [0usize; 3];
+            for &t in &plan {
+                per_tier[usize::from(u8::try_from(t).expect("a tier id fits u8"))] += 1;
+            }
+            eprintln!(
+                "[moe-tiers] layer {l}: {n_experts} experts → tier0 {}, tier1 {}, tier2 {} (caps {} B / {} B / disk)",
+                per_tier[0],
+                per_tier[1],
+                per_tier[2],
+                o.device_budget,
+                o.cpu_budget
+            );
+            TierTable {
+                tier: plan
+                    .iter()
+                    .map(|&t| u8::try_from(t).expect("a tier id fits u8"))
+                    .collect(),
+                bytes,
+                device_budget: o.device_budget,
+                cpu_budget: o.cpu_budget,
+                gateup_carrier: carrier_of(carrier, "gateup", &keep),
+                down_carrier: carrier_of(carrier, "down", &keep),
+                mirror,
+                hidden,
+                moe_dff,
+                src: std::sync::Mutex::new(TierSource::Gguf(GgufTierSource::open(
+                    &g,
+                    [
+                        gate_name.as_str(),
+                        up_name.as_str(),
+                        down_name.as_str(),
+                    ],
+                ))),
+                cache: std::sync::Mutex::new(TierCache::default()),
+            }
+        });
+        for e in 0..n_experts {
+            let home = tier_table.as_ref().map_or(0, |t| t.tier[e]);
+            if home <= 1 {
+                // ONE expert's slab at a time: dequant_range reads e·k·dff elements, so the f32
+                // transient is one expert (4 MB), not the 1.07 GB fused tensor
+                let gw = g
+                    .dequant_range(&gate_name, (e * per_gate) as u64, per_gate as u64)
+                    .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
+                let uw = g
+                    .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
+                    .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
+                let eg = pack_proj_f32(
+                    carrier_of(carrier, "gateup", &keep),
+                    &[&gw, &uw],
+                    hidden,
+                    mirror,
+                );
+                drop((gw, uw));
+                let dw = g
+                    .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
+                    .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
+                let ed = pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
+                drop(dw);
+                experts.push(ExpertSlot::Resident(ExpertW {
+                    gateup: eg,
+                    down: ed,
+                }));
+            } else {
+                // tier 2: the slab stays on disk at zero resident bytes; the slot names where a
+                // fetch re-reads and re-packs it exactly as this loop would have
+                experts.push(ExpertSlot::OnDisk(Box::new(ExpertLoc {
+                    dir: std::path::Path::new(&g.path)
+                        .parent()
+                        .map_or_else(|| g.path.clone(), |d| d.to_string_lossy().into_owned()),
+                    layer: l,
+                    expert: e,
+                    gate: gate_name.clone(),
+                    up: up_name.clone(),
+                    down: down_name.clone(),
+                    slab: Some(ExpertSlab {
+                        gate_off: (e * per_gate) as u64,
+                        gate_len: per_gate as u64,
+                        up_off: (e * per_gate) as u64,
+                        up_len: per_gate as u64,
+                        down_off: (e * per_down) as u64,
+                        down_len: per_down as u64,
+                    }),
+                })));
+            }
         }
         // the shared expert, behind its own per-token sigmoid gate
         let shared = g.tensor(&format!("{p}ffn_gate_shexp.weight")).map(|_| {
@@ -2338,11 +2448,11 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
             gateup: Proj::empty(),
             down: Proj::empty(),
             router,
-            experts: experts.into_iter().map(ExpertSlot::Resident).collect(),
+            experts,
             shared,
             shared_gate,
             router_bias: None,
-            tiers: None,
+            tiers: tier_table,
             dn,
             hc: Some(hcw),
             idx: idxw,

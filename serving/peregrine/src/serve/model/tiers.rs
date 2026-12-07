@@ -6,10 +6,12 @@
 //! on demand. The decision is `apeiron::engine::plan_tiers` (laws P1–P4) over three tiers,
 //! hottest first:
 //!
-//! * **tier 0 — device** — capped at [`DEVICE_TIER0_BYTES`]. No budget is readable from the GPU
-//!   upload path without the `gpu` feature, so the cap is the named constant here (the thesis'
-//!   8 GB card). In THIS slice tier-0 experts are packed resident beside tier 1's on the host;
-//!   uploading them is the device lane's half.
+//! * **tier 0 — device** — capped at [`DEVICE_TIER0_BYTES`], overridable per layer with
+//!   `SERVEFOLD_MOE_TIER0_BYTES=<bytes>` (`0` disables the tier, so every expert lands in tier 1
+//!   or on disk — how a host whose RAM is below the resident load runs the gate). No budget is
+//!   readable from the GPU upload path without the `gpu` feature, so the default is the named
+//!   constant here (the thesis' 8 GB card). In THIS slice tier-0 experts are packed resident
+//!   beside tier 1's on the host; uploading them is the device lane's half.
 //! * **tier 1 — CPU** — capped by `SERVEFOLD_MOE_TIERS=<bytes>`, PER LAYER: the caps are per
 //!   tier and the plan runs per layer over that layer's experts.
 //! * **tier 2 — disk** — unbounded. A tier-2 slot keeps its [`ExpertLoc`](super::ExpertLoc) and
@@ -78,9 +80,25 @@ pub struct TierOpts {
     pub traffic: Option<Vec<Vec<u64>>>,
 }
 
+/// The tier-0 (device resident) budget per layer: `SERVEFOLD_MOE_TIER0_BYTES=<bytes>`, defaulting
+/// to [`DEVICE_TIER0_BYTES`] (the thesis' 8 GB card) when unset or empty. `0` disables the tier,
+/// so every expert lands in tier 1 or on disk. Read only when the tier gate itself is on
+/// ([`tier_opts_from_env`]); anything unparsable refuses loudly, the way a mistyped gate must.
+fn tier0_budget_from_env() -> u64 {
+    match std::env::var("SERVEFOLD_MOE_TIER0_BYTES") {
+        Err(_) => DEVICE_TIER0_BYTES,
+        Ok(v) if v.trim().is_empty() => DEVICE_TIER0_BYTES,
+        Ok(v) => v
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("SERVEFOLD_MOE_TIER0_BYTES={v}: not a byte count")),
+    }
+}
+
 /// The gate: `SERVEFOLD_MOE_TIERS=<bytes>` — the tier-1 (CPU resident) budget per layer. An
 /// empty value is the unset gate; anything unparsable refuses loudly, the way a mistyped gate
-/// must.
+/// must. The tier-0 budget beside it comes from `SERVEFOLD_MOE_TIER0_BYTES=<bytes>` (default
+/// [`DEVICE_TIER0_BYTES`]).
 ///
 /// Traffic comes from the process route tally when a prior serving pass completed a window
 /// (the first-pass/stored-table seam), else the loader plans uniform traffic.
@@ -98,7 +116,7 @@ pub fn tier_opts_from_env() -> Option<TierOpts> {
         "SERVEFOLD_MOE_TIERS={v}: the tier-1 budget must be above zero"
     );
     Some(TierOpts {
-        device_budget: DEVICE_TIER0_BYTES,
+        device_budget: tier0_budget_from_env(),
         cpu_budget,
         traffic: super::moe::stored_traffic(),
     })
@@ -173,7 +191,7 @@ pub struct TierTable {
     pub mirror: bool,
     pub hidden: usize,
     pub moe_dff: usize,
-    /// the checkpoint reader: header-only until the first fetch.
+    /// the checkpoint reader (safetensors or GGUF): opens nothing until the first fetch.
     pub src: Mutex<TierSource>,
     /// the per-layer fetch cache of experts that were not resident at load, bounded by
     /// `cpu_budget`, run by the policy `SERVEFOLD_TIER_POLICY` selected at load.
@@ -202,12 +220,24 @@ impl TierTable {
     }
 }
 
-/// The checkpoint reader a fetch goes through: the loader's own tensor read (`Shards::get`'s
-/// semantics — a record lookup, a BF16 assert, little-endian `u16` words) but through a
-/// HEADER-ONLY parse and a `pread` of the tensor's own byte range, so a fetch never holds a
-/// whole shard the way a serving-time [`Shards`] would. Headers and file handles are cached per
-/// shard file; the first fetch opens nothing until it needs it.
-pub struct TierSource {
+/// The checkpoint reader a fetch goes through: the safetensors one or the GGUF one. Both open
+/// nothing until the first fetch and keep their handles afterwards.
+pub enum TierSource {
+    /// The safetensors reader the `load_model_moe*` family builds: the loader's own tensor read
+    /// (`Shards::get`'s semantics — a record lookup, a BF16 assert, little-endian `u16` words)
+    /// but through a HEADER-ONLY parse and a `pread` of the tensor's own byte range, so a fetch
+    /// never holds a whole shard the way a serving-time [`Shards`] would. Headers and file
+    /// handles are cached per shard file.
+    Safetensors(SafetensorsSource),
+    /// The GGUF reader `load_model_qwen4exp_gguf_tiers` builds
+    /// ([`GgufTierSource`]): the reader's own tensor table for the layer's three fused expert
+    /// tensors, a per-expert slab `pread` from the split file that owns the tensor, and the same
+    /// block decoders the resident load dequantized the slab with.
+    Gguf(GgufTierSource),
+}
+
+/// The safetensors half of [`TierSource`].
+pub struct SafetensorsSource {
     dir: String,
     /// single-file checkpoint (no `model.safetensors.index.json`)
     single: bool,
@@ -218,11 +248,11 @@ pub struct TierSource {
     files: HashMap<String, std::fs::File>,
 }
 
-impl TierSource {
+impl SafetensorsSource {
     /// Reads NO weight bytes: a single-file checkpoint is not opened here, and a sharded one
     /// parses only its index ( [`Shards::open`] loads a shard on the first `get`, which this
     /// reader never performs).
-    pub fn open(dir: &str) -> TierSource {
+    pub fn open(dir: &str) -> SafetensorsSource {
         let single = std::path::Path::new(&format!("{dir}/model.safetensors")).exists();
         let map = if single {
             HashMap::new()
@@ -237,7 +267,7 @@ impl TierSource {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect::<HashMap<_, _>>()
         };
-        TierSource {
+        SafetensorsSource {
             dir: dir.to_string(),
             single,
             map,
@@ -444,10 +474,11 @@ impl TierCache {
     }
 }
 
-/// Fetch one non-resident expert through the loader's own expert body: the same tensor read and
-/// the same `pack_proj_codebook` call at the same carriers the load loop used, shed the same way,
-/// behind the layer's fetch cache and its policy. A hit never touches the checkpoint; a miss
-/// packs from disk and then evicts, so the cache holds at most the tier-1 budget.
+/// Fetch one non-resident expert through the loader's own expert body: the same read and the
+/// same pack call (`pack_proj_codebook` for safetensors, `pack_proj_f32` for GGUF) at the same
+/// carriers the load loop used, shed the same way, behind the layer's fetch cache and its
+/// policy. A hit never touches the checkpoint; a miss packs from disk and then evicts, so the
+/// cache holds at most the tier-1 budget.
 pub fn fetch_expert(
     table: &TierTable,
     layer: usize,
@@ -466,19 +497,54 @@ pub fn fetch_expert(
     let t0 = std::time::Instant::now();
     let weights = {
         let mut src = tier_lock(&table.src);
-        let gw = src.get(&loc.gate);
-        let uw = src.get(&loc.up);
-        let dw = src.get(&loc.down);
-        let mut gateup = pack_proj_codebook(
-            table.gateup_carrier,
-            &[&gw, &uw],
-            table.hidden,
-            table.mirror,
-        );
-        let mut down = pack_proj_codebook(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
-        shed_dead_faces(&mut gateup, table.mirror);
-        shed_dead_faces(&mut down, table.mirror);
-        Arc::new(ExpertW { gateup, down })
+        match &mut *src {
+            TierSource::Safetensors(s) => {
+                let gw = s.get(&loc.gate);
+                let uw = s.get(&loc.up);
+                let dw = s.get(&loc.down);
+                let mut gateup = pack_proj_codebook(
+                    table.gateup_carrier,
+                    &[&gw, &uw],
+                    table.hidden,
+                    table.mirror,
+                );
+                let mut down =
+                    pack_proj_codebook(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
+                shed_dead_faces(&mut gateup, table.mirror);
+                shed_dead_faces(&mut down, table.mirror);
+                Arc::new(ExpertW { gateup, down })
+            }
+            TierSource::Gguf(s) => {
+                // the resident GGUF loader's expert body, slab for slab: the same
+                // `dequant_range`-shaped read (the tensor table's offset, the reader's block
+                // decoders) and the same `pack_proj_f32` call at the same carriers, one expert's
+                // f32 transient at a time, so a fetched expert is bit-identical to the resident
+                // one.
+                let slab = loc.slab.as_ref().unwrap_or_else(|| {
+                    panic!(
+                        "tiers: GGUF fetch of {} without its slab offsets — only the GGUF loader \
+                         builds a GGUF tier source",
+                        loc.gate
+                    )
+                });
+                let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
+                let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
+                let mut gateup = pack_proj_f32(
+                    table.gateup_carrier,
+                    &[&gw, &uw],
+                    table.hidden,
+                    table.mirror,
+                );
+                drop((gw, uw));
+                let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
+                let mut down =
+                    pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
+                drop(dw);
+                shed_dead_faces(&mut gateup, table.mirror);
+                shed_dead_faces(&mut down, table.mirror);
+                Arc::new(ExpertW { gateup, down })
+            }
+        }
     };
     let bytes = table.bytes[expert];
     {

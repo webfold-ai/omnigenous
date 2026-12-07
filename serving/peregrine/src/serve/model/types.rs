@@ -588,9 +588,26 @@ pub struct ExpertW {
     pub down: Proj,
 }
 
+/// A GGUF expert's slab of its layer's three FUSED tensors (`ffn_{gate,up,down}_exps.weight`):
+/// element offsets and lengths of expert e's contiguous slab in each. GGUF stores a layer's
+/// experts along the LAST dimension with the per-expert slab contiguous, so slab `e` starts at
+/// `e·hidden·moe_dff` (gate/up) and `e·moe_dff·hidden` (down); the count is a whole number of the
+/// tensor's storage blocks, which is what makes a slice dequantizable at all. The safetensors
+/// path has one whole tensor per expert and carries `None`.
+#[derive(Clone, Debug)]
+pub struct ExpertSlab {
+    pub gate_off: u64,
+    pub gate_len: u64,
+    pub up_off: u64,
+    pub up_len: u64,
+    pub down_off: u64,
+    pub down_len: u64,
+}
+
 /// Where a NON-resident expert's weights live: the checkpoint directory the loader read it from,
 /// its index in its layer, and the three tensor names — everything a fetch needs to re-read and
-/// re-pack the expert exactly as the load loop did.
+/// re-pack the expert exactly as the load loop did. For a GGUF checkpoint the three names are the
+/// layer's fused expert tensors and [`ExpertLoc::slab`] names the expert's slab inside each.
 #[derive(Clone, Debug)]
 pub struct ExpertLoc {
     pub dir: String,
@@ -599,6 +616,8 @@ pub struct ExpertLoc {
     pub gate: String,
     pub up: String,
     pub down: String,
+    /// the expert's slab of each fused tensor, on the GGUF path
+    pub slab: Option<ExpertSlab>,
 }
 
 /// One expert slot on [`LayerW`]: resident ([`ExpertW`], packed, per-expert contiguous) or a file

@@ -96,4 +96,18 @@ fn main() {
         decode.as_secs_f64(),
         out.len() as f64 / ds
     );
+    // The tier counters are process-global and a tiered run must state its own bill; the per-fetch
+    // lines of `fetch_expert` (stderr) carry the misses, this carries the totals — under the same
+    // report dial as the loaders' memory report.
+    if std::env::var_os("SERVEFOLD_MEM").is_some() {
+        use std::sync::atomic::Ordering::Relaxed;
+        println!(
+            "[tiers] fetches {} (disk misses {}, cache hits {}), {} B moved, {} evictions",
+            peregrine::serve::model::TIER_FETCHES.load(Relaxed),
+            peregrine::serve::model::TIER_FETCH_MISSES.load(Relaxed),
+            peregrine::serve::model::TIER_CACHE_HITS.load(Relaxed),
+            peregrine::serve::model::TIER_FETCH_BYTES.load(Relaxed),
+            peregrine::serve::model::TIER_EVICTIONS.load(Relaxed),
+        );
+    }
 }
