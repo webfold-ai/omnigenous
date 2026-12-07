@@ -538,7 +538,7 @@ pub fn cpu_matvec_f32_rows_with(
     // the other faces restrict. A plan the admission refuses falls to the mirror walk below,
     // which refuses a face with no `cpu`, naming `native`.
     if !w.rown.is_empty() {
-        if let Some(plan) = build_act_plan(x).filter(|p| act_plan_admitted(w.rown_ty, k, p)) {
+        if let Some((plan, scale)) = native_plan(w, x) {
             let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty)
                 .expect("native face of a known ggml type");
             let (qk, bb) = (qk, bb);
@@ -548,7 +548,7 @@ pub fn cpu_matvec_f32_rows_with(
                 .map(|&r| {
                     let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];
                     match row_dot_plan(w.rown_ty, row, blocks, &plan, !force_portable) {
-                        Ok(acc) => native_dot_to_f32(acc),
+                        Ok(acc) => native_dot_to_f32(acc) * scale,
                         // as in the sequential route: only a non-finite file scale gets here
                         Err(_) => f32::NAN,
                     }
@@ -631,6 +631,34 @@ pub fn cpu_matvec_f32_rows_with(
             row_dot_portable(w, r, &xq, &xs, &xsum_b, &dbuf, &lobuf, blocks, k)
         })
         .collect()
+}
+
+/// The native face's plan, with the activation PRE-SHIFT the exact-`i128` admission demands:
+/// the dot is linear in `x`, so quantizing `x·2^-t` (exact — `t` is a power of two) and
+/// scaling the row results back by `2^t` serves any finite magnitude on the same kernels.
+/// The tiny fixture's hc activations reach 3.7e6, past the narrow `Q8_0` admission's
+/// `|x| ≲ 127·2^12`; the real file's hidden states sit far below it, so `t = 0` there and
+/// this costs one admission check. `None` (a non-finite lane even scaled, or past the 96
+/// shift cap) falls through to the named refusal.
+fn native_plan(w: &Proj, x: &[f64]) -> Option<(apeiron::engine::chart_native::ActPlan, f32)> {
+    let mut t = 0i32;
+    loop {
+        let scaled: Vec<f64> = if t == 0 {
+            x.to_vec()
+        } else {
+            let f = 2f64.powi(-t);
+            x.iter().map(|&v| v * f).collect()
+        };
+        if let Some(p) = build_act_plan(&scaled) {
+            if act_plan_admitted(w.rown_ty, w.k, &p) {
+                return Some((p, 2f32.powi(t)));
+            }
+        }
+        t += 4;
+        if t > 96 {
+            return None;
+        }
+    }
 }
 
 pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> Vec<f32> {
@@ -762,7 +790,7 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
     // `act_plan_admitted` is the face-level gate — a plan outside the exact-`i128` bound falls
     // through to the same refusal the empty-face walk makes, which names `native`.
     if !w.rown.is_empty() {
-        if let Some(plan) = build_act_plan(x).filter(|p| act_plan_admitted(w.rown_ty, k, p)) {
+        if let Some((plan, scale)) = native_plan(w, x) {
             let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty).unwrap_or_else(|| {
                 panic!(
                     "projection {m}×{k}: native face of unknown ggml type {}",
@@ -774,7 +802,7 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
             let row_dot = |r: usize| -> f32 {
                 let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];
                 match row_dot_plan(w.rown_ty, row, blocks, &plan, !force_portable) {
-                    Ok(acc) => native_dot_to_f32(acc),
+                    Ok(acc) => native_dot_to_f32(acc) * scale,
                     // The pack-level checks make the length/type refusals unreachable and the
                     // admission gate passed above; what remains is a non-finite file scale —
                     // NaN, exactly what the old dequant path produced for one, never a silent
