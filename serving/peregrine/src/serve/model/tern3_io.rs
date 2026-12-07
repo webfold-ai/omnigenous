@@ -1311,7 +1311,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
             let gateup = stack_charts_vert(&gate, &up);
 
             // Norms are ternary-coded U8 (no .qs companion) — decode via ternary_to_f32 directly.
-            let mut load_norm = |sh: &mut Shards, name: &str| -> Vec<f32> {
+            let load_norm = |sh: &mut Shards, name: &str| -> Vec<f32> {
                 let (raw, nc, sc) = sh.get_raw_ternary(name);
                 ternary_to_f32(&raw, nc, nc, 1, sc, None)
             };
