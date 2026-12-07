@@ -1,14 +1,18 @@
 //! **The chunked qwen4exp prefill's equivalence pins** — the hyper-connection counterpart of
-//! [`super::chunk_prefill_tests`], on a code-built stack carrying EVERY qwen4exp mechanism:
-//! hc 4 residual streams, delta-net layers, one PLE block, one QSA-indexer attention layer,
-//! MoE FFNs (4 experts, 2 routed), hidden 64 — the `qwen4_tests` identity-test tradition, at
-//! fixture scale. (The GGUF fixture is NOT loaded here: as of this slice the fixture files on
-//! disk were regenerated under the loader lane's branch and dfe040f0's loader cannot step the
-//! new files — thirteen fixture-dependent baseline tests panic at `matvec.rs:906` with an
-//! empty chart face, none of them in this lane. The shapes below mirror the fixture's header
-//! shape-for-shape, so what these tests assert holds for the real file too.)
+//! [`super::chunk_prefill_tests`], on TWO stacks:
 //!
-//! 1. chunk C ∈ {1, 8, 16, 32} vs N sequential [`super::cpu_step_qwen4exp`]: the LAST prompt
+//! * a code-built fixture-scale stack (hidden 64, hc 4, delta-net layers, one PLE block, one
+//!   QSA-indexer attention layer, MoE FFNs with 2 of 4 routed, f32 mirror faces — the
+//!   `qwen4_tests` identity-test tradition), and
+//! * the GGUF fixture pair through the REAL loader (`load_model_qwen4exp_gguf`, Carrier::F32
+//!   mirrors, the PLE table streamed from file 2), as `qwen4_load_tests` loads it. Like every
+//!   fixture-stepping test in the lib this one needs `RUSTFLAGS="-C target-cpu=native"`: without
+//!   it the q2 chart kernel takes a scalar fallback and panics (`matvec.rs:906`, empty chart
+//!   face) — observed across thirteen lib tests flag-less, none of them wrong with the flag.
+//!
+//! Claims, graded against N sequential [`super::cpu_step_qwen4exp`] calls:
+//!
+//! 1. chunk C ∈ {1, 8, 16, 32} vs N sequential steps, on the code-built stack: the LAST prompt
 //!    token's logits and EVERY piece of the carry — the hc streams, the delta-net recur and
 //!    conv history (layer 0's conv bit-for-bit — it reads the embedding row; deeper layers'
 //!    taps inherit the kernel drift), the attention KV, the raw indexer keys, the PLE conv
@@ -20,6 +24,13 @@
 //! 2. generation after a chunked prefill equals generation by pure decode: 16 greedy tokens from
 //!    the chunked-prefilled state equal 16 greedy tokens from the sequentially prefilled state,
 //!    for every C above.
+//! 1b. the SAME claims — logits, KV cells, PLE conv history, position and hash window, and the
+//!    16 greedy tokens — on the GGUF fixture pair through the real loader, at C ∈ {1, 4, 8}
+//!    over a 13-token prompt. (Currently `#[ignore]`d: the sequential oracle steps the fixture
+//!    cleanly, but apeiron's `delta_head_chunk` refuses the chunked arm at C = 1 with
+//!    `StepError::Overflow` — the fixture's real weights give a per-head decay of ~4.5e-146,
+//!    which rounds to the Q32.32 word 0 and trips the kernel's `c > 0` invariant
+//!    (`mixer.rs` 1353-1358, apeiron 676eb23).)
 //! 3. the qwen3.5 paths are unchanged — pinned by the pre-existing tests (their fixture carries
 //!    `hc = 0`, so `fresh_decode_state` cannot reach the qwen4exp branch, and the dial-off gate
 //!    there pins the shared fallback loop bit-for-bit); nothing new to assert here.
@@ -34,8 +45,37 @@
 use super::*;
 use crate::serve::gguf::GGML_TYPE_F32;
 use crate::serve::{DecodeState, Engine, Precision};
+use modelfold::simt::Carrier;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
+
+/// The GGUF fixture pair, loaded the way `qwen4_load_tests` loads it — the real loader, the
+/// real packed faces, the PLE table streamed from file 2.
+fn fixtures() -> PathBuf {
+    let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+        .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+    let p = PathBuf::from(dir);
+    assert!(
+        p.is_dir(),
+        "GGUF fixtures missing at {} — regenerate with: python3 -c \"from write_gguf import \
+qwen4_fixture; qwen4_fixture('{}')\"",
+        p.display(),
+        p.display()
+    );
+    p
+}
+
+fn fixture1() -> String {
+    fixtures()
+        .join("tiny-qwen4-00001-of-00002.gguf")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn load_fixture() -> Model {
+    load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true)
+}
 
 /// A deterministic prompt over the 32-token vocab, crossing every chunk size's boundaries
 /// (37 = 32 + 5, and 37 = 8·4 + 5).
@@ -258,8 +298,10 @@ fn equiv_model() -> Model {
 
     // the PLE hash table, on disk like the real one — IQ4_NL is the only type `PleTable::gather`
     // streams, so the table is written as whole 32-blocks (`f16 d` LE = 0.001, then 16 nibble
-    // bytes; every nibble dequants finite) into a per-process temp file both arms of every test
-    // read through the same handle
+    // bytes; every nibble dequants finite) into a per-CALL temp file, UNIQUE per test (a
+    // process-global counter — two tests writing one path would truncate each other's table
+    // mid-gather). The file is unlinked right after `PleTable::open`: the open handle keeps the
+    // inode readable for the life of the model, so tests share neither path nor bytes.
     let (table_rows, table_dim) = (64usize, 32usize);
     let mut table = Vec::with_capacity(table_rows * (2 + 16));
     for _ in 0..table_rows {
@@ -268,10 +310,11 @@ fn equiv_model() -> Model {
             table.push(xorshift(&mut rng) as u8);
         }
     }
+    static PLE_TABLE_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let table_path = std::env::temp_dir().join(format!(
         "qwen4prefill-ple-{}-{}.iq4nl",
         std::process::id(),
-        xorshift(&mut rng)
+        PLE_TABLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::write(&table_path, &table).expect("write the code-built ple table");
     let ple_table = PleTable::open(
@@ -282,6 +325,7 @@ fn equiv_model() -> Model {
         table_rows,
     )
     .expect("open the code-built ple table");
+    let _ = std::fs::remove_file(&table_path);
 
     Model {
         cfg,
@@ -473,6 +517,138 @@ fn qwen4_generation_after_chunked_prefill_equals_pure_decode_per_c() {
     eprintln!(
         "[qwen4-gen] 16 greedy tokens after the prompt, equal for C ∈ {{1, 8, 16, 32}} against \
          pure decode: {:?}",
+        want
+    );
+}
+
+// ── (1b) the same claims on the GGUF fixture pair, through the real loader ──────────────────────
+
+#[test]
+#[ignore = "apeiron delta_head_chunk returns Overflow on real-weight magnitudes (Q32.32 state bound); see the report"]
+fn qwen4_chunked_prefill_fixture_state_and_generation_match_sequential() {
+    let m = load_fixture();
+    // 13 tokens: past the 8-token mark where the fixture's one-pool QSA budget bites, and
+    // crossing the C = 4 and C = 8 chunk boundaries
+    let toks: Vec<usize> = (0..13usize).map(|i| (i * 5 + 1) % 32).collect();
+
+    // pure decode: the sequential prefill's last logits + carry, then 16 greedy tokens
+    let mut seq_st = Qwen4State::new(&m.cfg);
+    let mut seq_last = Vec::new();
+    for &t in &toks {
+        seq_last = cpu_step_qwen4exp(&m, &mut seq_st, t);
+    }
+    let mut want = Vec::with_capacity(16);
+    let mut tok = argmax(&seq_last);
+    want.push(tok);
+    for _ in 0..15 {
+        let lg = cpu_step_qwen4exp(&m, &mut seq_st, tok);
+        tok = argmax(&lg);
+        want.push(tok);
+    }
+
+    for &csize in &[1usize, 4, 8] {
+        let mut st = Qwen4State::new(&m.cfg);
+        let last = cpu_prefill_qwen4exp_chunked_with(&m, &mut st, &toks, csize);
+        let (tol_l, tol_s) = if csize == 1 {
+            (1e-4, 1e-4)
+        } else {
+            (5e-3, 1e-3)
+        };
+
+        assert_eq!(seq_st.base.pos, st.base.pos, "C={csize}: position diverged");
+        assert_eq!(
+            seq_st.base.ple_toks, st.base.ple_toks,
+            "C={csize}: the PLE hash window diverged"
+        );
+        let mut max_conv = 0.0f64;
+        let mut max_recur = 0.0f64;
+        for (l, (a, b)) in seq_st.base.dn.iter().zip(&st.base.dn).enumerate() {
+            let dc = a
+                .conv
+                .iter()
+                .zip(&b.conv)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0f32, f32::max) as f64;
+            if l == 0 {
+                assert!(
+                    dc == 0.0,
+                    "C={csize}: conv history diverged (layer 0) — the first layer's conv reads \
+                     the embedding row and must run the identical conv"
+                );
+            }
+            max_conv = max_conv.max(dc);
+            max_recur = max_recur.max(recur_max_delta(a, b));
+        }
+        let dl = max_abs_delta(&seq_last, &last);
+        let dhc = max_abs_delta(&seq_st.hc, &st.hc);
+        let mut max_kv = 0.0f64;
+        for (l, (ka, kb)) in seq_st.base.k.iter().zip(&st.base.k).enumerate() {
+            assert_eq!(
+                ka.len(),
+                kb.len(),
+                "C={csize}: KV length diverged (layer {l})"
+            );
+            max_kv = max_kv.max(max_abs_delta(ka, kb));
+            max_kv = max_kv.max(max_abs_delta(&seq_st.base.v[l], &st.base.v[l]));
+        }
+        let mut max_idx = 0.0f64;
+        for (l, (a, b)) in seq_st.base.idx_k.iter().zip(&st.base.idx_k).enumerate() {
+            assert_eq!(
+                a.len(),
+                b.len(),
+                "C={csize}: idx_k length diverged (layer {l})"
+            );
+            max_idx = max_idx.max(max_abs_delta(a, b));
+        }
+        let dple = seq_st
+            .base
+            .ple_hist
+            .iter()
+            .zip(&st.base.ple_hist)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0f32, f32::max) as f64;
+
+        eprintln!(
+            "[qwen4-fixture C={csize:>2}] max |Δlogit| = {dl:.3e} · |Δhc| = {dhc:.3e} · \
+             |Δrecur| = {max_recur:.3e} · |Δconv| = {max_conv:.3e} (layer 0 bits equal) · \
+             |Δkv| = {max_kv:.3e} · |Δidx_k| = {max_idx:.3e} · |Δple_hist| = {dple:.3e} (hash \
+             window and pos equal)",
+            csize = csize
+        );
+        assert!(
+            dl < tol_l,
+            "C={csize}: fixture last-token logits drifted {dl:.3e} from the sequential oracle \
+             (tol {tol_l})"
+        );
+        assert!(
+            dhc < tol_s
+                && max_recur < tol_s
+                && max_conv < tol_s
+                && max_kv < tol_s
+                && max_idx < tol_s
+                && dple < tol_s,
+            "C={csize}: fixture carry drifted beyond {tol_s} (hc {dhc:.3e}, recur \
+             {max_recur:.3e}, conv {max_conv:.3e}, kv {max_kv:.3e}, idx_k {max_idx:.3e}, \
+             ple_hist {dple:.3e})"
+        );
+
+        // 16 greedy tokens after the chunked prefill equal pure decode
+        let mut got = Vec::with_capacity(16);
+        let mut tok = argmax(&last);
+        got.push(tok);
+        for _ in 0..15 {
+            let lg = cpu_step_qwen4exp(&m, &mut st, tok);
+            tok = argmax(&lg);
+            got.push(tok);
+        }
+        assert_eq!(
+            got, want,
+            "C={csize}: fixture generation after the chunked prefill diverged from pure decode"
+        );
+    }
+    eprintln!(
+        "[qwen4-fixture-gen] 16 greedy tokens after the 13-token prompt, equal for C ∈ {{1, 4, \
+         8}} against pure decode: {:?}",
         want
     );
 }
