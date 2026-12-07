@@ -17,6 +17,7 @@
 //!     7.6e-5 logits relative at the current fixture scale (hidden 512, hc_dim 2048; 6e-6
 //!     at the original hidden-64 fixture), bounds 2e-2 / 1e-3 — the gap is the forward's f32
 //!     activation narrowing and f32 dot accumulation, nothing else.
+//!
 //!   The fixture loads at Carrier::F32 (whose mirror is the source verbatim) with only the lm
 //!   face swapped off its Q4 chunk chart: carrier rounding (Q4 lm ≈4.5 bpw, the F16 mirror's
 //!   f16 round-trip) belongs to the carrier lane, not this comparison.
