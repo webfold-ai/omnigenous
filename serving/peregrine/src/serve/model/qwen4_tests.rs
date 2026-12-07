@@ -1081,8 +1081,8 @@ fn ple_hash_matches_the_reference_walk_window_for_window() {
         let mut want = vec![0usize; p.n_heads()];
         for n in 2..=ngram {
             let mut mixed = (ctx[0] as u64).wrapping_mul(p.multipliers[0]);
-            for j in 1..n {
-                mixed ^= ctx[j].wrapping_mul(p.multipliers.get(j).copied().unwrap_or(0));
+            for (j, &cj) in ctx[1..n].iter().enumerate() {
+                mixed ^= cj.wrapping_mul(p.multipliers.get(j + 1).copied().unwrap_or(0));
             }
             let base = (n - 2) * per_gram;
             for g in 0..per_gram {

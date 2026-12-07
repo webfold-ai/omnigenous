@@ -99,6 +99,7 @@ fn load(path: &str) -> Result<Vec<Row>, Box<dyn Error>> {
                 text,
                 is_large,
                 needs_search,
+                image: None,
             },
         });
     }

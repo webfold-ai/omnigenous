@@ -27,6 +27,7 @@ fn load_examples(path: &str) -> Vec<DeciderExample> {
                 text: text.to_string(),
                 is_large,
                 needs_search,
+                image: None,
             })
         })
         .collect()
@@ -52,6 +53,7 @@ fn shuffled_examples(rows: &[DeciderExample], seed: u64) -> Vec<DeciderExample> 
             text: r.text.clone(),
             is_large,
             needs_search: r.needs_search,
+            image: r.image.clone(),
         })
         .collect()
 }
