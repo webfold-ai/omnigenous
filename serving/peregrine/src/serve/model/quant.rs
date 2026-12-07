@@ -1163,3 +1163,96 @@ mod tests {
         );
     }
 }
+
+/// **Q4_K passthrough chart** — the file's OWN 4-bit codes and per-32 (sc, mn) scales, repacked
+/// into the row-chart faces (`rowq` + f16 `dfr`/`lofr`) with no re-quantization: the served
+/// weight is the file weight up to the two f16 scale folds (~0.05%). File-precision serving for
+/// the experts: re-quantizing the file's Q4_K gate/up through the min/max chart added ~9% weight
+/// RMS on top of the file's own ~1.5%, and at 35B that error alone flipped the boundary
+/// prediction to whitespace (2026-12-07 taps; see load_model_qwen4exp_gguf).
+///
+/// Value identity: the file's weight is `d·sc·q − dmin·mn` with q ∈ 0..15, the chart's is
+/// `d_b·q + lo_b` — so `d_b = d·sc` and `lo_b = −dmin·mn` reproduce it exactly, and the nibbles
+/// repack 1:1 (per 64-group `j4`, chart block `2·j4` reads the group's LOW nibbles, `2·j4+1` the
+/// HIGH nibbles, both from the same 32 bytes).
+pub fn q4k_passthrough(
+    g: &crate::serve::gguf::Gguf,
+    name: &str,
+    elem_off: u64,
+    n_elem: u64,
+    k: usize,
+) -> Result<Proj, String> {
+    use crate::serve::gguf::{q4k_scale_min, read_at};
+    const QK: u64 = 256;
+    const BB: u64 = 144;
+    let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
+    if elem_off % QK != 0 || n_elem % QK != 0 || elem_off + n_elem > t.n_elements() {
+        return Err(format!(
+            "{name}: passthrough [{elem_off}, {}) is not whole 256-blocks in range",
+            elem_off + n_elem
+        ));
+    }
+    if t.ggml_type != crate::serve::gguf::GGML_TYPE_Q4_K {
+        return Err(format!(
+            "{name}: passthrough needs Q4_K, got {}",
+            t.ggml_type
+        ));
+    }
+    let gg = g.owner(name).unwrap_or(g);
+    let at = gg.data0 + t.offset + elem_off / QK * BB;
+    let raw = read_at(&gg.path, at, n_elem / QK * BB)?;
+    let m = (n_elem / k as u64) as usize;
+    let sb_per_row = k / 256;
+    let blocks = k / 32;
+    let mut rowq = vec![0u8; m * k / 2];
+    let mut dfr = vec![0u16; m * blocks];
+    let mut lofr = vec![0u16; m * blocks];
+    for r in 0..m {
+        for sb in 0..sb_per_row {
+            let at = ((r * sb_per_row + sb) as usize) * BB as usize;
+            let blk = &raw[at..at + BB as usize];
+            let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+            let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+            let scales: &[u8; 12] = blk[4..16].try_into().unwrap();
+            let qs = &blk[16..144];
+            for j4 in 0u8..4 {
+                for half in 0u8..2 {
+                    let gidx = j4 as usize * 2 + half as usize; // the 32-group within the superblock
+                    let b = sb * 8 + gidx; // the row's chart block
+                    let (sc, mn) = q4k_scale_min(scales, gidx);
+                    dfr[r * blocks + b] = f32_to_f16(d * f32::from(sc));
+                    lofr[r * blocks + b] = f32_to_f16(-(dmin * f32::from(mn)));
+                    let shift = if half == 0 { 0 } else { 4 };
+                    let base = b * 16;
+                    for jj in 0..16usize {
+                        let lo_c = (qs[j4 as usize * 32 + jj] >> shift) & 0xF;
+                        let hi_c = (qs[j4 as usize * 32 + 16 + jj] >> shift) & 0xF;
+                        rowq[r * (k / 2) + base + jj] = lo_c | (hi_c << 4);
+                    }
+                }
+            }
+        }
+    }
+    Ok(Proj {
+        cb: vec![],
+        cbc: vec![],
+        cbs: vec![],
+        cbs32: vec![],
+        words: vec![],
+        dm: vec![],
+        dmf: vec![],
+        rowq,
+        rowq2: vec![],
+        rowq2s: vec![],
+        dsb: vec![],
+        qsub: vec![],
+        qsup: vec![],
+        rowh: vec![],
+        dfr,
+        lofr,
+        cpu: vec![],
+        m,
+        k,
+        planes: vec![],
+    })
+}

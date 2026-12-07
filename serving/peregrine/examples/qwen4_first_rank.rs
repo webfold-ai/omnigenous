@@ -11,12 +11,16 @@ use peregrine::serve::{gguf::tokenizer_for, Engine, GenParams, Precision};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = args.first().cloned().expect("usage: qwen4_first_rank <file1.gguf> [prompt] [probe]");
+    let dir = args.first().cloned().expect("usage: qwen4_first_rank <file1.gguf> [prompt] [probe] [precision]");
     let prompt_text = args.get(1).cloned().unwrap_or_else(|| "The capital of France is".into());
     let probe = args.get(2).cloned().unwrap_or_else(|| " Paris".into());
+    let prec = args
+        .get(3)
+        .and_then(|s| Precision::parse(s))
+        .unwrap_or(Precision::Q4);
 
     let t0 = std::time::Instant::now();
-    let engine = Engine::load(&dir, Precision::Q4, 0);
+    let engine = Engine::load(&dir, prec, 0);
     eprintln!("[load] {} in {:.1} s", dir, t0.elapsed().as_secs_f64());
     let tk = tokenizer_for(&dir);
     let prompt = tk.encode(&prompt_text);
