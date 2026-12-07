@@ -7331,7 +7331,7 @@ mod qwen4_device_tests {
             let worst = dev
                 .iter()
                 .zip(&cpu)
-                .map(|(&d, &c)| (d - c).abs())
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
                 .fold(0f64, f64::max);
             let (da, dv) = dev
                 .iter()
@@ -7357,5 +7357,55 @@ mod qwen4_device_tests {
             );
         }
         eprintln!("[qwen4-gpu] 6 tokens, worst relative deviation {worst_rel:.3e}");
+    }
+
+    /// **THE SAME CHAIN ON A TIERED MODEL** — the refusal this chain does not carry. The fixture
+    /// loads under `SERVEFOLD_MOE_TIERS=1` (a 1-byte per-layer CPU budget puts EVERY expert on
+    /// disk), the context must BUILD (the dense chain refuses a tiered model outright; this one
+    /// simply uploads no expert weights and serves the routed top-k at the host seam, where the
+    /// tier fetch lives), and the same six-token grader runs against the SAME tiered model's CPU
+    /// reference — so the fetch is on both sides and cancels. The env is process-global: the
+    /// lock matches the tiers tests' own serialization rule.
+    #[test]
+    fn qwen4_device_chain_serves_a_tiered_model() {
+        static TIERS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = TIERS_LOCK.lock().unwrap();
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        std::env::remove_var("SERVEFOLD_MOE_TIERS");
+        assert!(
+            m.layers.iter().all(|l| l.has_on_disk_experts()),
+            "the 1-byte tier budget must put every expert on disk for this test to mean anything"
+        );
+        let mut g = GpuDecode::new(&m, 64).expect(
+            "the tiered qwen4 context builds — on-disk experts must not refuse the hc chain",
+        );
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut reft = Qwen4State::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
+        for (pos, &t) in toks.iter().enumerate() {
+            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+            let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(&cpu)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            eprintln!(
+                "[qwen4-gpu tiers] pos {pos} tok {t}: worst |dev| {worst:.3e} of scale {:.3e}",
+                scale
+            );
+            assert!(
+                worst <= 0.05 * scale,
+                "tiered device logits diverge from the CPU hc path at pos {pos}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+        }
     }
 }
