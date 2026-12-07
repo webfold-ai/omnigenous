@@ -3,6 +3,9 @@
 
 use super::*;
 use modelfold::simt::Carrier;
+use apeiron::engine::chart_native::{
+    act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
+};
 
 /// The matvec gate hook (examples/matvec_check.rs): pack `w` (row-major bf16) as the given
 /// chart and return (kernel-path, portable-path, f32-mirror) outputs for the same `x`.
@@ -525,6 +528,29 @@ pub fn cpu_matvec_f32_rows_with(
             })
             .collect();
     }
+    // ── NATIVE face (`rown`): the same plan the sequential route builds, the same
+    // `row_dot_plan` per row — the subset is the full projection restricted, exactly the way
+    // the other faces restrict. A plan the admission refuses falls to the mirror walk below,
+    // which refuses a face with no `cpu`, naming `native`.
+    if !w.rown.is_empty() {
+        if let Some(plan) = build_act_plan(x).filter(|p| act_plan_admitted(w.rown_ty, k, p)) {
+            let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty)
+                .expect("native face of a known ggml type");
+            let (qk, bb) = (qk as usize, bb as usize);
+            let blocks = k / qk;
+            return rows
+                .iter()
+                .map(|&r| {
+                    let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];
+                    match row_dot_plan(w.rown_ty, row, blocks, &plan, !force_portable) {
+                        Ok(acc) => native_dot_to_f32(acc),
+                        // as in the sequential route: only a non-finite file scale gets here
+                        Err(_) => f32::NAN,
+                    }
+                })
+                .collect();
+        }
+    }
     // ── f32 mirror (no packed chart) ──
     if w.rowq.is_empty() && w.rowq2.is_empty() {
         if w.cpu.is_empty() {
@@ -723,6 +749,50 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
             }
         });
         return out;
+    }
+    // ── NATIVE FACE (`rown`, the file's own block bytes) ── Q5_K/Q6_K/Q8_0 slabs packed by
+    // `native_face_proj` serve straight from the file: the row dot runs apeiron's exported
+    // `row_dot_plan` (the q8act row kernels) over the row's blocks, on the same int8-per-32
+    // activation plan the packed charts feed their kernels. The plan is built once per call;
+    // `act_plan_admitted` is the face-level gate — a plan outside the exact-`i128` bound falls
+    // through to the same refusal the empty-face walk makes, which names `native`.
+    if !w.rown.is_empty() {
+        if let Some(plan) = build_act_plan(x).filter(|p| act_plan_admitted(w.rown_ty, k, p)) {
+            let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty).unwrap_or_else(|| {
+                panic!("projection {m}×{k}: native face of unknown ggml type {}", w.rown_ty)
+            });
+            let (qk, bb) = (qk as usize, bb as usize);
+            let blocks = k / qk;
+            let row_dot = |r: usize| -> f32 {
+                let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];
+                match row_dot_plan(w.rown_ty, row, blocks, &plan, !force_portable) {
+                    Ok(acc) => native_dot_to_f32(acc),
+                    // The pack-level checks make the length/type refusals unreachable and the
+                    // admission gate passed above; what remains is a non-finite file scale —
+                    // NaN, exactly what the old dequant path produced for one, never a silent
+                    // wrong number.
+                    Err(_) => f32::NAN,
+                }
+            };
+            let mut out = vec![0f32; m];
+            let pool = apeiron::map::hashtrinity::par::Pool::global();
+            let nt = pool.width().min(m.div_ceil(64)).max(1);
+            let per = m.div_ceil(nt);
+            let optr = apeiron::map::hashtrinity::par::SendPtr(out.as_mut_ptr());
+            pool.dispatch(nt, |t| {
+                let (r0, r1) = (t * per, ((t + 1) * per).min(m));
+                if r0 >= r1 {
+                    return;
+                }
+                // SAFETY: task t writes only rows r0..r1 (disjoint by construction); the dispatch
+                // barrier orders every write before `out` is read.
+                let ochunk = unsafe { std::slice::from_raw_parts_mut(optr.add(r0), r1 - r0) };
+                for (dr, r) in ochunk.iter_mut().zip(r0..r1) {
+                    *dr = row_dot(r);
+                }
+            });
+            return out;
+        }
     }
     // The CPU fast path streams `rowq` (4-bit) or `rowq2` (2-bit) + dfr/lofr. The F16 carrier fills
     // neither and reads the f32 mirror. Gate on the CPU carriers (not `dm`) so the lean loader can drop
