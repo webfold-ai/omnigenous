@@ -735,6 +735,41 @@ fn real_pair_slab_lens_are_nonempty() {
         per_proj = t.n_elements() / n_experts;
     }
     assert_eq!(n_experts, 256, "the served pair is a 256-expert table");
+    // Sweep: every layer, expert 0 — an empty slab has a layer, not an expert, pattern.
+    for layer in 0..41_u32 {
+        let names = [
+            format!("blk.{layer}.ffn_gate_exps.weight"),
+            format!("blk.{layer}.ffn_up_exps.weight"),
+            format!("blk.{layer}.ffn_down_exps.weight"),
+        ];
+        let missing: Vec<String> = names
+            .iter()
+            .filter(|n| g.tensor(n).is_none())
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            println!("layer {layer}: MISSING {:?}", missing);
+            continue;
+        }
+        let mut src = GgufTierSource::open(&g, [&names[0], &names[1], &names[2]]);
+        let mut per_proj = 0_u64;
+        let mut n_experts = 0_u64;
+        for name in &names {
+            let t = g.tensor(name).expect("tensor");
+            n_experts = t.n_elements() / 6144;
+            per_proj = t.n_elements() / n_experts;
+        }
+        let lens = [
+            src.slab(&names[0], 0, per_proj).len(),
+            src.slab(&names[1], 0, per_proj).len(),
+            src.slab(&names[2], 0, per_proj).len(),
+        ];
+        println!(
+            "layer {layer}: experts {n_experts} slab lens {} / {} / {}",
+            lens[0], lens[1], lens[2]
+        );
+    }
+
     let mut src = GgufTierSource::open(&g, [&names[0], &names[1], &names[2]]);
     for expert in [0_u64, 1, 7, 127, 254, 255] {
         let off = expert * per_proj;
