@@ -237,8 +237,10 @@ fn assert_conv_and_pos_exact(a: &DeltaNetState, b: &DeltaNetState) {
     );
 }
 
-/// Serializes the two schedule tests: the dial is one static per process.
-static SCHEDULE_LOCK: Mutex<()> = Mutex::new(());
+/// Serializes the two schedule tests: the dial is one static per process. `pub(crate)`: the
+/// qwen4exp prefill tests set the same dial and share this lock — one process, one dial, and
+/// concurrent tests would race whichever set it last.
+pub(crate) static SCHEDULE_LOCK: Mutex<()> = Mutex::new(());
 
 // ── (1) dial OFF is the committed path, bit for bit ─────────────────────────────────────────────
 
