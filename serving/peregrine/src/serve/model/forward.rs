@@ -78,12 +78,12 @@ pub(crate) fn cpu_qk_norm(
 /// softmax another len·nh·layers at depth.
 #[inline(always)]
 pub(crate) fn fast_exp(x: f32) -> f32 {
-    const LOG2_E: f32 = 1.442_695;
+    const LOG2_E: f32 = f32::consts::LOG2_E;
     let z = x.clamp(-87.0, 88.0) * LOG2_E;
     let zf = z.floor();
     let f = z - zf;
     let p = 1.0
-        + f * (0.693_147_2
+        + f * (f32::consts::LN_2
             + f * (0.240_226_5 + f * (0.055_504_1 + f * (0.009_618_129 + f * 0.001_333_355))));
     f32::from_bits((p.to_bits() as i32 + ((zf as i32) << 23)) as u32)
 }
