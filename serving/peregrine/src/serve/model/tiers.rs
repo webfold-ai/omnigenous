@@ -527,6 +527,22 @@ pub fn fetch_expert(
                         loc.gate
                     )
                 });
+                if std::env::var_os("SERVEFOLD_TIER_DEBUG").is_some()
+                    && (slab.gate_len == 0 || slab.up_len == 0 || slab.down_len == 0)
+                {
+                    eprintln!(
+                        "tiers: EMPTY slab for {} layer {} expert {} at offsets gate {}/{} up {}/{} down {}/{}",
+                        loc.dir,
+                        loc.layer,
+                        loc.expert,
+                        slab.gate_off,
+                        slab.gate_len,
+                        slab.up_off,
+                        slab.up_len,
+                        slab.down_off,
+                        slab.down_len
+                    );
+                }
                 let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
                 let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
                 let mut gateup = pack_proj_f32(
