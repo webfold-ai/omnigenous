@@ -23,7 +23,7 @@
 
 use super::*;
 use crate::serve::gguf::{
-    dequant_iq4_nl, Gguf, GVal, GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_IQ1_M,
+    dequant_iq4_nl, GVal, Gguf, GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_IQ1_M,
     GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_S, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS,
     GGML_TYPE_PQ2_0, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K,
     GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
@@ -323,18 +323,12 @@ fn qwen4_fixture_resident_bytes_are_the_packed_faces() {
     );
     let raw_rows = m.embed_raw.as_ref().unwrap().raw.len();
     assert!(resident > 0);
-    // the file's own payload as the upper bound: nothing denser than f32 (a mirror) may appear
-    let g = Gguf::open(&fixture1()).unwrap();
-    let payload: u64 = g
-        .tensors
-        .iter()
-        .chain(g.splits[0].tensors.iter())
-        .map(|t| t.n_bytes().unwrap_or(0))
-        .sum();
-    assert!(
-        resident <= payload as usize,
-        "resident {resident} B exceeds the fixture payload {payload} B"
-    );
+    // The file payload is NO LONGER an upper bound: file-precision serving keeps Q8_0/Q6_K/Q5_K
+    // families on the f16 row chart (2 B/weight), which exceeds their file bytes — the deliberate
+    // price of serving the file's own precision without native Q8_0/Q6_K/Q5_K row kernels (the
+    // handoff note). The byte-exact residency pin is
+    // `qwen4_fixture_residency_projection_matches_the_measured_walk`, which prices every family
+    // the way `pack_serve` packs it.
     assert_eq!(
         raw_rows,
         VOCAB * (HIDDEN / 32) * 18,
@@ -500,18 +494,18 @@ fn real_pair() -> Option<(String, String)> {
         .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/qwen4".into());
     let one = format!("{dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf");
     let two = format!("{dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf");
-    std::path::Path::new(&one)
-        .is_file()
-        .then_some((one, two))
+    std::path::Path::new(&one).is_file().then_some((one, two))
 }
 
 /// The loader's residency arithmetic, run from the TENSOR TABLE alone (metadata-only reads):
-/// every packed chart priced by [`chart_bytes`] at the (rows, width) the loader's pack call
-/// passes, every norm/small vec at 4 B per element, the embedding at its checkpoint bytes; the
-/// PLE table and the whole nextn block excluded exactly as the loader excludes them. Pinned
-/// against the measured walk on the fixture pair (the next test), so the real pair's projection
-/// is the loader's own arithmetic, not a parallel guess. Returns the per-trunk-layer totals and
-/// the tail families (head mixer, chunked lm head, raw embedding rows).
+/// every packed projection priced the way [`super::loaders::pack_serve`] packs it — finer than
+/// the 4-bit chart (F32/F16/BF16/Q8_0/Q5_K/Q6_K) on the f16 row chart at 2 B/weight, everything
+/// coarser on the Q4 row chart at 5 B/8 weights — every norm/small vec at 4 B per element, the
+/// embedding at its checkpoint bytes; the PLE table and the whole nextn block excluded exactly as
+/// the loader excludes them. Pinned against the measured walk on the fixture pair (the next
+/// test), so the real pair's projection is the loader's own arithmetic, not a parallel guess.
+/// Returns the per-trunk-layer totals and the tail families (head mixer, chunked lm head, raw
+/// embedding rows).
 fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize)>) {
     let a = g.arch().to_string();
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
@@ -561,8 +555,40 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
     // traffic stream and stays with the planner; this projection must match the HEAP, which
     // `Proj::face_bytes` sums — the fixture cross-check below pins the two.
     let chart = |k: usize, elems: usize| -> usize {
-        assert!(k % 32 == 0 && elems % k == 0, "q4 chart: width {k} vs {elems} elems");
+        assert!(
+            k % 32 == 0 && elems % k == 0,
+            "q4 chart: width {k} vs {elems} elems"
+        );
         5 * elems / 8
+    };
+    // `pack_serve`'s finer-than-chart decision, mirrored from the TENSOR TABLE: a ggml type
+    // finer than the 4-bit row chart serves on the f16 row chart — 2 B/weight, no scale
+    // sidecars (`f16_row_proj`). Everything coarser takes the Q4 chart above. Without this the
+    // projection priced the f16-served families at 0.625 B/weight and under-shot the measured
+    // walk by ~3.2x on every Q8_0/Q6_K/Q5_K family (the 2026-12-08 fixture pin caught it).
+    let serves_f16 = |name: &str| -> bool {
+        use crate::serve::gguf::{
+            GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
+            GGML_TYPE_Q8_0,
+        };
+        matches!(
+            g.tensor(name).map(|t| t.ggml_type),
+            Some(
+                GGML_TYPE_F32
+                    | GGML_TYPE_F16
+                    | GGML_TYPE_BF16
+                    | GGML_TYPE_Q8_0
+                    | GGML_TYPE_Q5_K
+                    | GGML_TYPE_Q6_K
+            )
+        )
+    };
+    let served = |name: &str, k: usize, elems: usize| -> usize {
+        if serves_f16(name) {
+            2 * elems
+        } else {
+            chart(k, elems)
+        }
     };
     let mut fam: Vec<(&'static str, usize)> = Vec::new();
     fn add(fam: &mut Vec<(&'static str, usize)>, name: &'static str, b: usize) {
@@ -585,12 +611,15 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         for nm in ["hc_attn", "hc_ffn"] {
             let up = elems(&format!("{p}{nm}_up.weight"));
             let down = elems(&format!("{p}{nm}_down_inject.weight"));
-            assert!(up % hc_lr == 0 && down % hc_dim == 0, "{p}{nm}: hc ne vs hc_lr/hc_dim");
+            assert!(
+                up % hc_lr == 0 && down % hc_dim == 0,
+                "{p}{nm}: hc ne vs hc_lr/hc_dim"
+            );
             add(
                 &mut fam,
                 "hc-mixers",
-                chart(hc_lr, up)
-                    + chart(hc_dim, down)
+                served(&format!("{p}{nm}_up.weight"), hc_lr, up)
+                    + served(&format!("{p}{nm}_down_inject.weight"), hc_dim, down)
                     + 4 * elems(&format!("{p}{nm}_norm.weight")),
             );
         }
@@ -603,10 +632,10 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             add(
                 &mut fam,
                 "delta-net",
-                chart(hidden, kv_dim * hidden)
-                    + chart(hidden, qkvz - kv_dim * hidden) // z: the rows past qkv
-                    + 2 * chart(hidden, ba / 2) // beta, alpha
-                    + chart(value_dim, out_e)
+                served(&format!("{p}attn_qkv_gate.weight"), hidden, kv_dim * hidden)
+                    + served(&format!("{p}attn_qkv_gate.weight"), hidden, qkvz - kv_dim * hidden) // z: the rows past qkv
+                    + 2 * served(&format!("{p}ssm_beta_alpha.weight"), hidden, ba / 2) // beta, alpha
+                    + served(&format!("{p}ssm_out.weight"), value_dim, out_e)
                     + 4 * (elems(&format!("{p}ssm_conv1d.weight"))
                         + elems(&format!("{p}ssm_dt.bias"))
                         + elems(&format!("{p}ssm_a"))
@@ -617,8 +646,16 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             let k = elems(&format!("{p}attn_k.weight"));
             let v = elems(&format!("{p}attn_v.weight"));
             let oe = elems(&format!("{p}attn_output.weight"));
-            add(&mut fam, "qkv", chart(hidden, q + k + v));
-            add(&mut fam, "o", chart(nh * hd, oe));
+            add(
+                &mut fam,
+                "qkv",
+                served(&format!("{p}attn_q.weight"), hidden, q + k + v),
+            );
+            add(
+                &mut fam,
+                "o",
+                served(&format!("{p}attn_output.weight"), nh * hd, oe),
+            );
             add(
                 &mut fam,
                 "attn-norms",
@@ -631,15 +668,19 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
                 add(
                     &mut fam,
                     "indexer",
-                    chart(hidden, iq)
-                        + chart(hidden, ik)
+                    served(&format!("{p}indexer.q_proj.weight"), hidden, iq)
+                        + served(&format!("{p}indexer.k_proj.weight"), hidden, ik)
                         + 4 * (elems(&format!("{p}indexer.q_norm.weight"))
                             + elems(&format!("{p}indexer.k_norm.weight"))),
                 );
             }
         }
         let router_e = elems(&format!("{p}ffn_gate_inp.weight"));
-        add(&mut fam, "router", chart(hidden, router_e));
+        add(
+            &mut fam,
+            "router",
+            served(&format!("{p}ffn_gate_inp.weight"), hidden, router_e),
+        );
         let gate_e = elems(&format!("{p}ffn_gate_exps.weight"));
         if gate_e > 0 {
             let up_e = elems(&format!("{p}ffn_up_exps.weight"));
@@ -650,8 +691,15 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
                     && down_e == n_experts * moe_dff * hidden,
                 "{p}experts: {gate_e}/{up_e}/{down_e} vs {n_experts}·{hidden}·{moe_dff}"
             );
+            // the gateup slab NEVER serves f16: the loader packs it as the file's own Q4_K
+            // passthrough chart when the file is Q4_K (same 5 B/8 weights) and as the Q4 role
+            // chart otherwise — only the down slab takes the finer-than-chart f16 face
             let per = chart(hidden, (gate_e + up_e) / n_experts)
-                + chart(moe_dff, down_e / n_experts);
+                + served(
+                    &format!("{p}ffn_down_exps.weight"),
+                    moe_dff,
+                    down_e / n_experts,
+                );
             add(&mut fam, "experts", per * n_experts);
         }
         let sh = elems(&format!("{p}ffn_gate_shexp.weight"));
@@ -661,12 +709,17 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
             add(
                 &mut fam,
                 "shared-expert",
-                chart(hidden, sh + shu) + chart(shared_dff, shd),
+                served(&format!("{p}ffn_gate_shexp.weight"), hidden, sh + shu)
+                    + served(&format!("{p}ffn_down_shexp.weight"), shared_dff, shd),
             );
         }
         let shg = elems(&format!("{p}ffn_gate_inp_shexp.weight"));
         if shg > 0 {
-            add(&mut fam, "shared-gate", chart(hidden, shg));
+            add(
+                &mut fam,
+                "shared-gate",
+                served(&format!("{p}ffn_gate_inp_shexp.weight"), hidden, shg),
+            );
         }
         per_layer.push(total(&fam) - before);
     }
@@ -684,8 +737,8 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
         add(
             &mut fam,
             "ple-module",
-            chart(hidden, key)
-                + chart(hidden, value)
+            served(&format!("{p}ple_key.weight"), hidden, key)
+                + served(&format!("{p}ple_value.weight"), hidden, value)
                 + 4 * (elems(&format!("{p}ple_norm_key.weight"))
                     + elems(&format!("{p}ple_norm_query.weight"))
                     + elems(&format!("{p}ple_norm_conv.weight"))
@@ -699,12 +752,17 @@ fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize
     add(
         &mut fam,
         "head-hc",
-        chart(hc_lr, up)
-            + chart(hc_dim, down)
+        served("output_hc_up.weight", hc_lr, up)
+            + served("output_hc_down.weight", hc_dim, down)
             + 4 * elems("output_hc_norm.weight"),
     );
-    let vocab = elems("token_embd.weight") / hidden;
-    add(&mut fam, "lm-head", chart(hidden, vocab * hidden));
+    // the head's rows are cfg.vocab — the FILE's own output.weight, not the embedding table's
+    // (the real file: 151 936 embedding rows vs a 248 320-row head)
+    add(
+        &mut fam,
+        "lm-head",
+        served("output.weight", hidden, elems("output.weight")),
+    );
     add(
         &mut fam,
         "embed-raw-rows",
@@ -722,19 +780,17 @@ fn qwen4_fixture_residency_projection_matches_the_measured_walk() {
     let g = Gguf::open(&fixture1()).unwrap();
     let (_, mut proj) = project_qwen4exp_residency(&g);
     proj.sort_by(|a, b| b.1.cmp(&a.1));
-    let measured = measured_family_bytes(&load_model_qwen4exp_gguf(
-        &fixture1(),
-        Carrier::Q4,
-        false,
-    ));
+    let measured =
+        measured_family_bytes(&load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false));
     assert_eq!(proj, measured, "table projection vs measured walk");
 }
 
 /// The REAL pair through the reader: header table, per-type counts (every type in the reader's
 /// dequant set), the per-layer layout at the three distinct blocks, the expert tensors and their
 /// slab arithmetic, the split PLE table, the dropped nextn block — and the residency projection
-/// against the measured anchors (18,149,080 kB RSS at block 32; 21,894,724 kB peak at completion;
-/// the 2026-12-07 runs, /home/ctown-admin/factory/qwen4-run{,2}.log).
+/// against the measured anchors of the 2026-12-08 file-precision walk (31,779,142,400 B resident
+/// through block 32; 39,819,694,592 B total resident / 40,713,273,344 B peak; the fresh-tree
+/// runs, /home/ctown-admin/factory/qwen4-gen-probe.log).
 #[test]
 fn qwen4_real_pair_probe_and_residency() {
     let Some((one, _two)) = real_pair() else {
@@ -763,32 +819,92 @@ fn qwen4_real_pair_probe_and_residency() {
     eprintln!("== header");
     for (k, v) in [
         ("block_count", kv_usize("block_count").to_string()),
-        ("nextn_predict_layers", kv_usize("nextn_predict_layers").to_string()),
+        (
+            "nextn_predict_layers",
+            kv_usize("nextn_predict_layers").to_string(),
+        ),
         ("embedding_length", kv_usize("embedding_length").to_string()),
-        ("attention.head_count", kv_usize("attention.head_count").to_string()),
-        ("attention.head_count_kv", kv_usize("attention.head_count_kv").to_string()),
-        ("attention.key_length", kv_usize("attention.key_length").to_string()),
-        ("attention.value_length", kv_usize("attention.value_length").to_string()),
-        ("attention.indexer.head_count", kv_usize("attention.indexer.head_count").to_string()),
-        ("attention.indexer.key_length", kv_usize("attention.indexer.key_length").to_string()),
-        ("attention.indexer.top_k", kv_usize("attention.indexer.top_k").to_string()),
-        ("full_attention_interval", kv_usize("full_attention_interval").to_string()),
+        (
+            "attention.head_count",
+            kv_usize("attention.head_count").to_string(),
+        ),
+        (
+            "attention.head_count_kv",
+            kv_usize("attention.head_count_kv").to_string(),
+        ),
+        (
+            "attention.key_length",
+            kv_usize("attention.key_length").to_string(),
+        ),
+        (
+            "attention.value_length",
+            kv_usize("attention.value_length").to_string(),
+        ),
+        (
+            "attention.indexer.head_count",
+            kv_usize("attention.indexer.head_count").to_string(),
+        ),
+        (
+            "attention.indexer.key_length",
+            kv_usize("attention.indexer.key_length").to_string(),
+        ),
+        (
+            "attention.indexer.top_k",
+            kv_usize("attention.indexer.top_k").to_string(),
+        ),
+        (
+            "full_attention_interval",
+            kv_usize("full_attention_interval").to_string(),
+        ),
         ("expert_count", kv_usize("expert_count").to_string()),
-        ("expert_used_count", kv_usize("expert_used_count").to_string()),
-        ("expert_feed_forward_length", kv_usize("expert_feed_forward_length").to_string()),
-        ("hyper_connection.count", kv_usize("hyper_connection.count").to_string()),
-        ("hyper_connection.low_rank", kv_usize("hyper_connection.low_rank").to_string()),
+        (
+            "expert_used_count",
+            kv_usize("expert_used_count").to_string(),
+        ),
+        (
+            "expert_feed_forward_length",
+            kv_usize("expert_feed_forward_length").to_string(),
+        ),
+        (
+            "hyper_connection.count",
+            kv_usize("hyper_connection.count").to_string(),
+        ),
+        (
+            "hyper_connection.low_rank",
+            kv_usize("hyper_connection.low_rank").to_string(),
+        ),
         ("ssm.state_size", kv_usize("ssm.state_size").to_string()),
         ("ssm.group_count", kv_usize("ssm.group_count").to_string()),
-        ("ssm.time_step_rank", kv_usize("ssm.time_step_rank").to_string()),
+        (
+            "ssm.time_step_rank",
+            kv_usize("ssm.time_step_rank").to_string(),
+        ),
         ("ssm.inner_size", kv_usize("ssm.inner_size").to_string()),
-        ("rope.dimension_count", kv_usize("rope.dimension_count").to_string()),
-        ("rope.freq_base", format!("{:e}", g.meta_f64("qwen4exp.rope.freq_base").unwrap())),
-        ("split.count", g.meta_i64("split.count").unwrap().to_string()),
-        ("split.tensors.count", g.meta_i64("split.tensors.count").unwrap().to_string()),
+        (
+            "rope.dimension_count",
+            kv_usize("rope.dimension_count").to_string(),
+        ),
+        (
+            "rope.freq_base",
+            format!("{:e}", g.meta_f64("qwen4exp.rope.freq_base").unwrap()),
+        ),
+        (
+            "split.count",
+            g.meta_i64("split.count").unwrap().to_string(),
+        ),
+        (
+            "split.tensors.count",
+            g.meta_i64("split.tensors.count").unwrap().to_string(),
+        ),
         ("context_length", kv_usize("context_length").to_string()),
-        ("tokenizer.ggml.model", g.meta_str("tokenizer.ggml.model").unwrap().to_string()),
-        ("tokenizer.ggml.pre", g.meta_str("tokenizer.ggml.pre").unwrap().to_string()),
+        (
+            "tokenizer.ggml.model",
+            g.meta_str("tokenizer.ggml.model").unwrap().to_string(),
+        ),
+        (
+            "tokenizer.ggml.pre",
+            g.meta_str("tokenizer.ggml.pre").unwrap().to_string(),
+        ),
     ] {
         eprintln!("  {k:<28} {v}");
     }
@@ -797,14 +913,33 @@ fn qwen4_real_pair_probe_and_residency() {
         .iter()
         .map(|&r| if r != 0 { 'D' } else { 'A' })
         .collect();
-    eprintln!("  {:<28} {marks} (D delta-net, A attention)", "attention.recurrent_layers");
-    eprintln!("  {:<28} {}", "attention.compress_ratios", fmt_arr(&arr("attention.compress_ratios")));
-    eprintln!("  {:<28} {}", "rope.dimension_sections", fmt_arr(&arr("rope.dimension_sections")));
-    assert_eq!(recurrent.len(), kv_usize("block_count"), "one flag per block");
+    eprintln!(
+        "  {:<28} {marks} (D delta-net, A attention)",
+        "attention.recurrent_layers"
+    );
+    eprintln!(
+        "  {:<28} {}",
+        "attention.compress_ratios",
+        fmt_arr(&arr("attention.compress_ratios"))
+    );
+    eprintln!(
+        "  {:<28} {}",
+        "rope.dimension_sections",
+        fmt_arr(&arr("rope.dimension_sections"))
+    );
+    assert_eq!(
+        recurrent.len(),
+        kv_usize("block_count"),
+        "one flag per block"
+    );
 
     eprintln!("== tensor types");
     let mut types: std::collections::BTreeMap<&'static str, usize> = Default::default();
-    for t in g.tensors.iter().chain(g.splits.iter().flat_map(|s| s.tensors.iter())) {
+    for t in g
+        .tensors
+        .iter()
+        .chain(g.splits.iter().flat_map(|s| s.tensors.iter()))
+    {
         let name = crate::serve::gguf::ggml_type_name(t.ggml_type);
         *types.entry(name).or_default() += 1;
         match t.ggml_type {
@@ -812,7 +947,10 @@ fn qwen4_real_pair_probe_and_residency() {
             | GGML_TYPE_Q3_K | GGML_TYPE_Q4_K | GGML_TYPE_Q5_K | GGML_TYPE_Q6_K
             | GGML_TYPE_IQ1_M | GGML_TYPE_IQ2_S | GGML_TYPE_IQ3_S | GGML_TYPE_IQ3_XXS
             | GGML_TYPE_IQ4_NL | GGML_TYPE_IQ4_XS | GGML_TYPE_PQ2_0 => {}
-            other => panic!("{}: ggml type {other} has no dequant in this reader", t.name),
+            other => panic!(
+                "{}: ggml type {other} has no dequant in this reader",
+                t.name
+            ),
         }
     }
     for (name, n) in &types {
@@ -820,8 +958,18 @@ fn qwen4_real_pair_probe_and_residency() {
     }
 
     for b in [0, 3, 40] {
-        eprintln!("== blk.{b} ({} tensors)", g.tensors.iter().filter(|t| t.name.starts_with(&format!("blk.{b}."))).count());
-        for t in g.tensors.iter().filter(|t| t.name.starts_with(&format!("blk.{b}."))) {
+        eprintln!(
+            "== blk.{b} ({} tensors)",
+            g.tensors
+                .iter()
+                .filter(|t| t.name.starts_with(&format!("blk.{b}.")))
+                .count()
+        );
+        for t in g
+            .tensors
+            .iter()
+            .filter(|t| t.name.starts_with(&format!("blk.{b}.")))
+        {
             eprintln!(
                 "  {:<40} ne={:?} {:>7} {} B",
                 t.name,
@@ -833,7 +981,11 @@ fn qwen4_real_pair_probe_and_residency() {
     }
 
     eprintln!("== experts (the routed MoE slabs)");
-    for nm in ["ffn_gate_exps.weight", "ffn_up_exps.weight", "ffn_down_exps.weight"] {
+    for nm in [
+        "ffn_gate_exps.weight",
+        "ffn_up_exps.weight",
+        "ffn_down_exps.weight",
+    ] {
         if let Some(t) = g.tensor(&format!("blk.0.{nm}")) {
             eprintln!(
                 "  blk.0.{nm:<24} ne={:?} {:>7} {} B (one expert = {} B slab)",
@@ -850,7 +1002,13 @@ fn qwen4_real_pair_probe_and_residency() {
     let pt = &g.splits[0].tensors[0];
     assert_eq!(pt.name, "per_layer_token_embd.weight");
     assert_eq!(pt.ggml_type, GGML_TYPE_IQ4_NL);
-    eprintln!("  {} ne={:?} {} {} B", pt.name, pt.dims, crate::serve::gguf::ggml_type_name(pt.ggml_type), pt.n_bytes().unwrap_or(0));
+    eprintln!(
+        "  {} ne={:?} {} {} B",
+        pt.name,
+        pt.dims,
+        crate::serve::gguf::ggml_type_name(pt.ggml_type),
+        pt.n_bytes().unwrap_or(0)
+    );
     let head_dim = kv_usize("embedding_length_per_layer_input");
     let rows = pt.n_elements() as usize / head_dim;
     let offsets = arr("ple.head_offsets");
@@ -867,15 +1025,25 @@ fn qwen4_real_pair_probe_and_residency() {
         offsets.len(),
         "the loader's n_heads formula must match the file's table count"
     );
-    assert!(!mult.is_empty() && mult.len() <= ngram, "the loader's multiplier assert");
+    assert!(
+        !mult.is_empty() && mult.len() <= ngram,
+        "the loader's multiplier assert"
+    );
     let summed: u64 = sizes.iter().sum();
     eprintln!("  sum(head_vocab_sizes) {summed} vs rows {rows}");
-    assert!(rows >= summed as usize, "the table must cover every head's range");
+    assert!(
+        rows >= summed as usize,
+        "the table must cover every head's range"
+    );
 
     eprintln!("== residency projection (table arithmetic, Carrier::Q4 charts)");
     let (per_layer, tail) = project_qwen4exp_residency(&g);
     for (l, b) in per_layer.iter().enumerate() {
-        let kind = if recurrent[l] != 0 { "delta-net" } else { "attention" };
+        let kind = if recurrent[l] != 0 {
+            "delta-net"
+        } else {
+            "attention"
+        };
         eprintln!("  blk {l:>2}: {b:>12} B ({kind})");
     }
     let blocks32: usize = per_layer[..=32].iter().sum();
@@ -884,18 +1052,26 @@ fn qwen4_real_pair_probe_and_residency() {
     let gib = (1 << 30) as f64;
     let b32 = blocks32 as f64;
     let fullb = full as f64;
-    eprintln!("  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 18_149_080 kB", b32 / gib);
-    eprintln!("  full model      {full} B ({:.2} GiB) · measured peak RSS 21_894_724 kB", fullb / gib);
+    eprintln!(
+        "  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 31_779_142_400 B",
+        b32 / gib
+    );
+    eprintln!(
+        "  full model      {full} B ({:.2} GiB) · measured total resident 39_819_694_592 B",
+        fullb / gib
+    );
     for (n, b) in &tail {
         eprintln!("    {n:<16} {b:>10} B");
     }
     assert!(
-        b32 > 14.0 * gib && b32 < 18.5 * gib,
-        "blocks 0..=32 projection {blocks32} B vs the 18.1 GB measured RSS (which carries process overhead)"
+        b32 > 28.5 * gib && b32 < 30.7 * gib,
+        "blocks 0..=32 projection {blocks32} B vs the 29.6 GiB measured RSS through block 32 \
+         (2026-12-08 file-precision walk, factory/qwen4-gen-probe.log)"
     );
     assert!(
-        fullb > 19.0 * gib && fullb < 23.0 * gib,
-        "full projection {full} B vs the 21.9 GB measured peak RSS"
+        fullb > 36.0 * gib && fullb < 38.2 * gib,
+        "full projection {full} B vs the 37.08 GiB measured total resident (2026-12-08 \
+         file-precision walk, factory/qwen4-gen-probe.log; peak RSS 37.92 GiB)"
     );
 }
 
@@ -915,7 +1091,11 @@ fn qwen4_real_tokenizer_loads_and_splits() {
     assert!(prompt.len() <= 12, "the brief's prompt cap");
     assert_eq!(tk.decode(&prompt), "The capital of France is");
     let paris = tk.encode(" Paris");
-    assert_eq!(paris.len(), 1, "` Paris` must be one vocab token under qwen4");
+    assert_eq!(
+        paris.len(),
+        1,
+        "` Paris` must be one vocab token under qwen4"
+    );
     assert_eq!(tk.decode(&paris), " Paris");
 }
 
@@ -932,11 +1112,13 @@ fn qwen4_q4k_expert_passthrough_matches_the_file() {
     let k = 512usize;
     let per = (32 * k) as u64; // one expert slab: dff·hidden
     let name = "blk.0.ffn_gate_exps.weight";
-    let p = crate::serve::model::quant::q4k_passthrough(&g, name, 0, per, k)
-        .expect("passthrough");
+    let p = crate::serve::model::quant::q4k_passthrough(&g, name, 0, per, k).expect("passthrough");
     let exact = g.dequant_range(name, 0, per).expect("dequant");
     assert_eq!(p.m, 32, "one slab's rows");
-    assert!(p.rowq.is_empty() == false && p.qsub.is_empty(), "row-chart faces, no two-level fold");
+    assert!(
+        p.rowq.is_empty() == false && p.qsub.is_empty(),
+        "row-chart faces, no two-level fold"
+    );
 
     // decode the faces the way row_dot does: w = d_b·q + lo_b per 32-group
     let blocks = k / 32;
@@ -947,10 +1129,14 @@ fn qwen4_q4k_expert_passthrough_matches_the_file() {
             let lo = f16_to_f32(p.lofr[r * blocks + b]) as f64;
             for j in 0..16usize {
                 let byte = p.rowq[r * (k / 2) + b * 16 + j];
-                for (q, lane) in [(u16::from(byte & 0xF), 0usize), (u16::from(byte >> 4), 16usize)] {
+                for (q, lane) in [
+                    (u16::from(byte & 0xF), 0usize),
+                    (u16::from(byte >> 4), 16usize),
+                ] {
                     let w = d * f64::from(q) + lo;
                     let idx = r * k + b * 32 + j + lane;
-                    let rel = (w - f64::from(exact[idx])).abs() / f64::from(exact[idx]).abs().max(1e-3);
+                    let rel =
+                        (w - f64::from(exact[idx])).abs() / f64::from(exact[idx]).abs().max(1e-3);
                     worst = worst.max(rel);
                 }
             }
