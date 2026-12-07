@@ -9,7 +9,6 @@
 //!
 //! No tch, no Python, no libtorch, no safetensors, no hf-hub. Just the fold.
 
-use std::io::Write;
 use std::process::Command;
 
 /// The native model trait — no tch types, just bytes and floats.
@@ -67,8 +66,12 @@ impl NativeModel for SeedModel {
         };
 
         // Write tokens as newline-separated IDs
-        let tok_str = input_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>().join("\n");
-        let mut tok_path = tok_file.path().to_path_buf();
+        let tok_str = input_ids
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let tok_path = tok_file.path().to_path_buf();
         if std::fs::write(&tok_path, &tok_str).is_err() {
             return vec![0.0; self.vocab_size];
         }

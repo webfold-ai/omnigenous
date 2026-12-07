@@ -92,7 +92,11 @@ pub fn clamp_code(v: f64, nmax: u32) -> u32 {
     if r <= 0.0 {
         0
     } else {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "r > 0.0 here, and nmax (a small quantization width, <= 256 in practice) bounds the useful range")]
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "r > 0.0 here, and nmax (a small quantization width, <= 256 in practice) bounds the useful range"
+        )]
         let k = r as u32;
         k.min(nmax)
     }
@@ -127,7 +131,10 @@ pub fn q_code(x: f64, inv_scale: f64, nmax: u32) -> i64 {
 pub fn q_grad(g: &[f64], h: &[f64], nmax: u32) -> Vec<GH> {
     let isg = inv_scale_of(g, nmax);
     let ish = inv_scale_of(h, nmax);
-    g.iter().zip(h.iter()).map(|(&gi, &hi)| (q_code(gi, isg, nmax), q_code(hi, ish, nmax))).collect()
+    g.iter()
+        .zip(h.iter())
+        .map(|(&gi, &hi)| (q_code(gi, isg, nmax), q_code(hi, ish, nmax)))
+        .collect()
 }
 
 // ── The Lloyd codebook — the δS=0 data-fit floor (`Song.BoostKernel`) ───────────────────────
@@ -158,7 +165,13 @@ pub fn lloyd_step(xs: &[f64], c: &[f64]) -> Vec<f64> {
         cnt[j] += 1;
     }
     (0..k)
-        .map(|j| if cnt[j] > 0 { sum[j] / u_to_f64(cnt[j]) } else { c[j] })
+        .map(|j| {
+            if cnt[j] > 0 {
+                sum[j] / u_to_f64(cnt[j])
+            } else {
+                c[j]
+            }
+        })
         .collect()
 }
 
@@ -178,7 +191,9 @@ pub fn lloyd_fit(xs: &[f64], k: usize, iters: usize) -> Vec<f64> {
     let lo = xs.iter().copied().fold(xs[0], f64::min);
     let hi = xs.iter().copied().fold(xs[0], f64::max);
     let d = u_to_f64(k.saturating_sub(1).max(1) as u64);
-    let mut c: Vec<f64> = (0..k).map(|i| lo + (hi - lo) * u_to_f64(i as u64) / d).collect();
+    let mut c: Vec<f64> = (0..k)
+        .map(|i| lo + (hi - lo) * u_to_f64(i as u64) / d)
+        .collect();
     for _ in 0..iters {
         c = lloyd_step(xs, &c);
     }
@@ -198,7 +213,10 @@ pub fn cb_quant(g: &[f64], h: &[f64], k: usize, nmax: u32) -> Vec<GH> {
     let ish = inv_scale_of(&ch, nmax);
     let cgi: Vec<i64> = cg.iter().map(|&v| q_code(v, isg, nmax)).collect();
     let chi: Vec<i64> = ch.iter().map(|&v| q_code(v, ish, nmax)).collect();
-    g.iter().zip(h.iter()).map(|(&gi, &hi)| (cgi[cb_assign(gi, &cg)], chi[cb_assign(hi, &ch)])).collect()
+    g.iter()
+        .zip(h.iter())
+        .map(|(&gi, &hi)| (cgi[cb_assign(gi, &cg)], chi[cb_assign(hi, &ch)]))
+        .collect()
 }
 
 /// Fold Seal-quantized gradients into per-`(feature, bin)` buckets under the count monoid
@@ -207,7 +225,13 @@ pub fn cb_quant(g: &[f64], h: &[f64], k: usize, nmax: u32) -> Vec<GH> {
 /// incremental merging and the order-free merge property both apply to the output.
 /// `Song.BoostKernel.histKernel`.
 #[must_use]
-pub fn hist_kernel(nrows: usize, nfeat: usize, nbins: usize, bin_of: impl Fn(usize, usize) -> usize, qg: &[GH]) -> Vec<GH> {
+pub fn hist_kernel(
+    nrows: usize,
+    nfeat: usize,
+    nbins: usize,
+    bin_of: impl Fn(usize, usize) -> usize,
+    qg: &[GH],
+) -> Vec<GH> {
     let mut hist = vec![(0_i64, 0_i64); nfeat * nbins];
     for (i, &g) in qg.iter().enumerate().take(nrows) {
         for j in 0..nfeat {
@@ -218,7 +242,10 @@ pub fn hist_kernel(nrows: usize, nfeat: usize, nbins: usize, bin_of: impl Fn(usi
     hist
 }
 
-#[allow(clippy::cast_precision_loss, reason = "counts here are histogram/codebook sizes, always far below f64's exact-integer range")]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "counts here are histogram/codebook sizes, always far below f64's exact-integer range"
+)]
 fn u_to_f64(n: u64) -> f64 {
     n as f64
 }
@@ -364,12 +391,14 @@ impl GramShard {
         let mut b = vec![0i64; d * out_dim];
         for i in 0..d {
             for j in 0..d {
-                g[i * d + j] =
-                    (i128::from(g_all[i * wz + j]) >> 16).try_into().unwrap_or(0);
+                g[i * d + j] = (i128::from(g_all[i * wz + j]) >> 16)
+                    .try_into()
+                    .unwrap_or(0);
             }
             for c in 0..out_dim {
-                b[i * out_dim + c] =
-                    (i128::from(g_all[i * wz + d + c]) >> 16).try_into().unwrap_or(0);
+                b[i * out_dim + c] = (i128::from(g_all[i * wz + d + c]) >> 16)
+                    .try_into()
+                    .unwrap_or(0);
             }
         }
         Self {
@@ -705,7 +734,10 @@ mod tests {
     #[test]
     fn merge_is_order_free() {
         // #guard add (add (1, 1) (2, 2)) (3, 3) == add (1, 1) (add (3, 3) (2, 2))
-        assert_eq!(add(add((1, 1), (2, 2)), (3, 3)), add((1, 1), add((3, 3), (2, 2))));
+        assert_eq!(
+            add(add((1, 1), (2, 2)), (3, 3)),
+            add((1, 1), add((3, 3), (2, 2)))
+        );
     }
 
     /// The property `merge_is_order_free` exercises directly, for arbitrary triples -- not just
@@ -730,9 +762,15 @@ mod tests {
     #[test]
     fn q_grad_matches_the_real_vectors() {
         // #guard qGrad #[1.0,-0.5] #[1.0,1.0] 127 == #[(127,127),(-64,127)]
-        assert_eq!(q_grad(&[1.0, -0.5], &[1.0, 1.0], 127), vec![(127, 127), (-64, 127)]);
+        assert_eq!(
+            q_grad(&[1.0, -0.5], &[1.0, 1.0], 127),
+            vec![(127, 127), (-64, 127)]
+        );
         // #guard qGrad #[0.8,-0.9,0.0] #[1.0,1.0,1.0] 1 == #[(1,1),(-1,1),(0,1)]
-        assert_eq!(q_grad(&[0.8, -0.9, 0.0], &[1.0, 1.0, 1.0], 1), vec![(1, 1), (-1, 1), (0, 1)]);
+        assert_eq!(
+            q_grad(&[0.8, -0.9, 0.0], &[1.0, 1.0, 1.0], 1),
+            vec![(1, 1), (-1, 1), (0, 1)]
+        );
     }
 
     #[test]
@@ -748,7 +786,10 @@ mod tests {
     #[test]
     fn hist_subtract_holds_on_real_buckets() {
         // #guard sub (hsum [(3,1),(5,2),(7,4)]) (hsum [(3,1),(5,2)]) == hsum [(7,4)]
-        assert_eq!(sub(hsum(&[(3, 1), (5, 2), (7, 4)]), hsum(&[(3, 1), (5, 2)])), hsum(&[(7, 4)]));
+        assert_eq!(
+            sub(hsum(&[(3, 1), (5, 2), (7, 4)]), hsum(&[(3, 1), (5, 2)])),
+            hsum(&[(7, 4)])
+        );
     }
 
     #[test]
@@ -764,7 +805,10 @@ mod tests {
         // the δS=0 ternary fit recovers the three modes {-,0,+} where the mass is (data-fit)
         let c = lloyd_fit(&[-1.0, -1.0, 0.0, 0.0, 0.0, 1.0, 1.0], 3, 12);
         assert!(c[0] < -0.5, "expected a negative centroid, got {c:?}");
-        assert!(c[1].abs() < 0.01, "expected a near-zero centroid, got {c:?}");
+        assert!(
+            c[1].abs() < 0.01,
+            "expected a near-zero centroid, got {c:?}"
+        );
         assert!(c[2] > 0.5, "expected a positive centroid, got {c:?}");
     }
 
@@ -772,7 +816,12 @@ mod tests {
     fn cb_quant_matches_the_real_vector() {
         // #guard cbQuant #[-1.0,-1.0,0.0,0.0,1.0] #[1.0,1.0,1.0,1.0,1.0] 3 1
         //         == #[(-1,1),(-1,1),(0,1),(0,1),(1,1)]
-        let q = cb_quant(&[-1.0, -1.0, 0.0, 0.0, 1.0], &[1.0, 1.0, 1.0, 1.0, 1.0], 3, 1);
+        let q = cb_quant(
+            &[-1.0, -1.0, 0.0, 0.0, 1.0],
+            &[1.0, 1.0, 1.0, 1.0, 1.0],
+            3,
+            1,
+        );
         assert_eq!(q, vec![(-1, 1), (-1, 1), (0, 1), (0, 1), (1, 1)]);
     }
 
@@ -789,7 +838,8 @@ mod tests {
     fn gram_shard_merges_order_free_and_unfolds_poisoned_peer() {
         let s1 = GramShard::from_quantized_codes(&[10, -20, 30, 40], &[15, 25], 2, 2, 1, 127);
         let s2 = GramShard::from_quantized_codes(&[-5, 12, 8, -16], &[-3, 9], 2, 2, 1, 127);
-        let poison = GramShard::from_quantized_codes(&[127, 127, -127, -127], &[-127, 127], 2, 2, 1, 127);
+        let poison =
+            GramShard::from_quantized_codes(&[127, 127, -127, -127], &[-127, 127], 2, 2, 1, 127);
 
         let mut a = GramShard::zeros(2, 1, 127);
         a.merge(&s1);
@@ -801,11 +851,12 @@ mod tests {
         b.merge(&s2);
         b.merge(&s1);
 
-        assert_eq!(a, b, "order-free merge + exact unfold must be bit-identical");
+        assert_eq!(
+            a, b,
+            "order-free merge + exact unfold must be bit-identical"
+        );
     }
 }
-
-
 
 #[cfg(test)]
 mod overlap_control {
@@ -839,9 +890,17 @@ mod overlap_control {
         let mut direct = vec![0i64; wz * wz];
         for r in 0..rows {
             for i in 0..wz {
-                let xi = if i < d { xq[r * d + i] } else { yq[r * k + i - d] };
+                let xi = if i < d {
+                    xq[r * d + i]
+                } else {
+                    yq[r * k + i - d]
+                };
                 for j in 0..wz {
-                    let xj = if j < d { xq[r * d + j] } else { yq[r * k + j - d] };
+                    let xj = if j < d {
+                        xq[r * d + j]
+                    } else {
+                        yq[r * k + j - d]
+                    };
                     direct[i * wz + j] += xi * xj;
                 }
             }
@@ -874,7 +933,10 @@ mod overlap_control {
             let split = GramShard::from_quantized_codes_sharded(&xq, &yq, rows, d, k, nmax, shards);
             assert_eq!(split.g, whole.g, "{shards} shards changed G");
             assert_eq!(split.b, whole.b, "{shards} shards changed B");
-            assert_eq!(split.rows, whole.rows, "{shards} shards changed the row count");
+            assert_eq!(
+                split.rows, whole.rows,
+                "{shards} shards changed the row count"
+            );
         }
     }
 

@@ -1,4 +1,4 @@
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
 use anchor_client::solana_sdk::system_program;

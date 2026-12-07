@@ -45,12 +45,36 @@ fn main() -> Result<(), String> {
     let nl = inbuf.iter().position(|&b| b == b'\n').ok_or("no header")?;
     let head = std::str::from_utf8(&inbuf[..nl]).map_err(|e| e.to_string())?;
     let mut parts = head.split_whitespace();
-    let rows: usize = parts.next().ok_or("no rows")?.parse::<usize>().map_err(|e| e.to_string())?;
-    let d: usize = parts.next().ok_or("no d")?.parse::<usize>().map_err(|e| e.to_string())?;
-    let k: usize = parts.next().ok_or("no k")?.parse::<usize>().map_err(|e| e.to_string())?;
-    let r: usize = parts.next().ok_or("no r")?.parse::<usize>().map_err(|e| e.to_string())?;
-    let ridge_ratio: f64 = parts.next().ok_or("no ridge_ratio")?.parse::<f64>().map_err(|e| e.to_string())?;
-    let nmax: f64 = parts.next().ok_or("no nmax")?.parse::<f64>().map_err(|e| e.to_string())?;
+    let rows: usize = parts
+        .next()
+        .ok_or("no rows")?
+        .parse::<usize>()
+        .map_err(|e| e.to_string())?;
+    let d: usize = parts
+        .next()
+        .ok_or("no d")?
+        .parse::<usize>()
+        .map_err(|e| e.to_string())?;
+    let k: usize = parts
+        .next()
+        .ok_or("no k")?
+        .parse::<usize>()
+        .map_err(|e| e.to_string())?;
+    let r: usize = parts
+        .next()
+        .ok_or("no r")?
+        .parse::<usize>()
+        .map_err(|e| e.to_string())?;
+    let ridge_ratio: f64 = parts
+        .next()
+        .ok_or("no ridge_ratio")?
+        .parse::<f64>()
+        .map_err(|e| e.to_string())?;
+    let nmax: f64 = parts
+        .next()
+        .ok_or("no nmax")?
+        .parse::<f64>()
+        .map_err(|e| e.to_string())?;
 
     let x: Vec<i8> = inbuf[nl + 1..nl + 1 + rows * d]
         .iter()
@@ -195,7 +219,11 @@ fn main() -> Result<(), String> {
     for g in &g_c_scaled {
         den += (*g as i128) * (*g as i128);
     }
-    let cone = if den == 0 { 0.0 } else { num as f64 / den as f64 };
+    let cone = if den == 0 {
+        0.0
+    } else {
+        num as f64 / den as f64
+    };
 
     // The read: one Cholesky over the folded Gram.
     let solved = apeiron::learn::solve::chol::chol_solve(&a, &bq, d, k)
@@ -204,7 +232,11 @@ fn main() -> Result<(), String> {
     let out = std::io::stdout();
     let mut w_out = out.lock();
     writeln!(w_out, "cone {cone:.6}").map_err(|e| e.to_string())?;
-    let lams: Vec<String> = top.evals.iter().map(|l| format!("{:.6}", q32_to_f64(*l))).collect();
+    let lams: Vec<String> = top
+        .evals
+        .iter()
+        .map(|l| format!("{:.6}", q32_to_f64(*l)))
+        .collect();
     writeln!(w_out, "lam {}", lams.join(" ")).map_err(|e| e.to_string())?;
     writeln!(w_out, "resid {}", solved.residual_max).map_err(|e| e.to_string())?;
     writeln!(w_out, "mean_diag {:.6e}", q32_to_f64(mean_diag as i64)).map_err(|e| e.to_string())?;
@@ -248,7 +280,9 @@ mod tests {
         // A deterministic LCG, so the test is a fact and not a seed.
         let mut s: i64 = 0x2545F4914F6CDD1D;
         let mut next = || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((s >> 33) as i8) % 7
         };
         let x: Vec<i8> = (0..rows * d).map(|_| next()).collect();
@@ -294,7 +328,12 @@ mod tests {
             }
         }
         // Q32.32 rounding leaves a few LSBs; the Gram's own scale is the yardstick for the rest.
-        let scale = g.iter().map(|v| (*v as i128).abs()).max().unwrap_or(1).max(1);
+        let scale = g
+            .iter()
+            .map(|v| (*v as i128).abs())
+            .max()
+            .unwrap_or(1)
+            .max(1);
         assert!(
             worst * 256 <= scale,
             "residual {worst} LSBs too large against the Gram's scale {scale}"

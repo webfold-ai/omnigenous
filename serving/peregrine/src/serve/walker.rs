@@ -7,6 +7,9 @@ use super::stats::JUNCTION;
 use super::*;
 use std::sync::atomic::Ordering;
 
+/// `(yanked spans, ranked candidate positions, ranges read)` — what a probe gather returns.
+type SpanGather = (Vec<Vec<usize>>, Vec<usize>, Vec<(usize, usize)>);
+
 /// Unnormalised `exp(l − max l)` — [`modelfold::runtime::semantic::SemStore::surprising`] normalises, so the
 /// partition function is never formed twice.
 fn softmax64(l: &[f32]) -> Vec<f64> {
@@ -312,7 +315,7 @@ impl Engine {
         ahead: usize,
         k: usize,
         room: usize,
-    ) -> (Vec<Vec<usize>>, Vec<usize>, Vec<(usize, usize)>) {
+    ) -> SpanGather {
         let saved = super::stats::last_gather();
         let spans = self.gather_sem(sess, query, back, ahead, k, room);
         let (cands, reads) = super::stats::last_gather();

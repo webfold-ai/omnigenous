@@ -1692,6 +1692,47 @@ pub fn gguf_main(args: &[String]) {
     );
 }
 
+/// **The tokenizer for a model PATH, whichever of the two shapes that path is.**
+///
+/// A HuggingFace directory keeps its tokenizer in a sibling `tokenizer.json`; a `.gguf` is
+/// self-contained and carries the same thing in metadata. Every caller used to spell the first case
+/// inline as `crate::serve::gguf::tokenizer_for(dir)` — ten copies of one
+/// assumption — so serving a `.gguf` panicked reading `<model>.gguf/tokenizer.json`, a path that
+/// cannot exist. One function, so the next reader that learns a shape teaches all of them.
+pub fn tokenizer_for(path: &str) -> crate::serve::Tokenizer {
+    use crate::serve::Tokenizer;
+    if !path.ends_with(".gguf") {
+        return Tokenizer::from_file(&format!("{path}/tokenizer.json"));
+    }
+    let g = Gguf::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let arr = |k: &str| g.meta(k).and_then(GVal::as_arr);
+    let strs = |k: &str| -> Vec<String> {
+        arr(k)
+            .map(|a| {
+                a.iter()
+                    .map(|v| v.as_str().unwrap_or_default().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let tokens = strs("tokenizer.ggml.tokens");
+    assert!(
+        !tokens.is_empty(),
+        "{path}: no tokenizer.ggml.tokens — this GGUF carries no vocabulary, so nothing can be \
+         tokenized against the model it holds"
+    );
+    let ttype: Vec<i32> = arr("tokenizer.ggml.token_type")
+        .map(|a| a.iter().map(|v| v.as_i64().unwrap_or(1) as i32).collect())
+        .unwrap_or_default();
+    Tokenizer::from_gguf_parts(
+        g.meta_str("tokenizer.ggml.model").unwrap_or("gpt2"),
+        g.meta_str("tokenizer.ggml.pre").unwrap_or(""),
+        tokens,
+        strs("tokenizer.ggml.merges"),
+        &ttype,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1732,45 +1773,4 @@ mod tests {
     fn rejects_non_gguf() {
         assert!(Gguf::parse("x", b"NOPE\x03\x00\x00\x00", 8).is_err());
     }
-}
-
-/// **The tokenizer for a model PATH, whichever of the two shapes that path is.**
-///
-/// A HuggingFace directory keeps its tokenizer in a sibling `tokenizer.json`; a `.gguf` is
-/// self-contained and carries the same thing in metadata. Every caller used to spell the first case
-/// inline as `crate::serve::gguf::tokenizer_for(dir)` — ten copies of one
-/// assumption — so serving a `.gguf` panicked reading `<model>.gguf/tokenizer.json`, a path that
-/// cannot exist. One function, so the next reader that learns a shape teaches all of them.
-pub fn tokenizer_for(path: &str) -> crate::serve::Tokenizer {
-    use crate::serve::Tokenizer;
-    if !path.ends_with(".gguf") {
-        return Tokenizer::from_file(&format!("{path}/tokenizer.json"));
-    }
-    let g = Gguf::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let arr = |k: &str| g.meta(k).and_then(GVal::as_arr);
-    let strs = |k: &str| -> Vec<String> {
-        arr(k)
-            .map(|a| {
-                a.iter()
-                    .map(|v| v.as_str().unwrap_or_default().to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let tokens = strs("tokenizer.ggml.tokens");
-    assert!(
-        !tokens.is_empty(),
-        "{path}: no tokenizer.ggml.tokens — this GGUF carries no vocabulary, so nothing can be \
-         tokenized against the model it holds"
-    );
-    let ttype: Vec<i32> = arr("tokenizer.ggml.token_type")
-        .map(|a| a.iter().map(|v| v.as_i64().unwrap_or(1) as i32).collect())
-        .unwrap_or_default();
-    Tokenizer::from_gguf_parts(
-        g.meta_str("tokenizer.ggml.model").unwrap_or("gpt2"),
-        g.meta_str("tokenizer.ggml.pre").unwrap_or(""),
-        tokens,
-        strs("tokenizer.ggml.merges"),
-        &ttype,
-    )
 }

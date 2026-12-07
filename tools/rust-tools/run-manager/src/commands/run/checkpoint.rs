@@ -1,13 +1,13 @@
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
 use anyhow::Result;
 use async_trait::async_trait;
-use peregrine_core::cli::Args;
 use peregrine_coordinator::model::HubRepo;
+use peregrine_core::cli::Args;
 use peregrine_core::FixedString;
 
-use peregrine_solana_rpc::SolanaBackend;
 use peregrine_solana_rpc::instructions;
+use peregrine_solana_rpc::SolanaBackend;
 
 #[derive(Debug, Clone)]
 pub struct CommandCheckpoint {

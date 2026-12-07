@@ -2,14 +2,14 @@ use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
 use iroh::EndpointId;
 use iroh_blobs::Hash as BlobHash;
-use peregrine_coordinator::{RunState, model::Checkpoint};
+use peregrine_coordinator::{model::Checkpoint, RunState};
 use peregrine_core::BatchId;
 use peregrine_metrics::SelectedPath;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::events::{
-    Client, Cooldown, CoordinatorEvent, Event, EventData, P2P, ResourceSnapshot, RpcCallType,
-    Train, Warmup,
+    Client, Cooldown, CoordinatorEvent, Event, EventData, ResourceSnapshot, RpcCallType, Train,
+    Warmup, P2P,
 };
 
 // ── Coordinator ───────────────────────────────────────────────────────────────
@@ -533,17 +533,17 @@ impl ClusterProjection {
                 EventData::ResourceSnapshot(rs) => {
                     if let Some((prev_ts, ref prev_rs)) = node.last_resource {
                         let dt_secs = (event.timestamp - prev_ts).num_milliseconds() as u64 / 1000;
-                        if dt_secs > 0 {
-                            node.network_tx_bps = Some(
-                                rs.network_bytes_sent_total
-                                    .saturating_sub(prev_rs.network_bytes_sent_total)
-                                    / dt_secs,
-                            );
-                            node.network_rx_bps = Some(
-                                rs.network_bytes_recv_total
-                                    .saturating_sub(prev_rs.network_bytes_recv_total)
-                                    / dt_secs,
-                            );
+                        let tx = rs
+                            .network_bytes_sent_total
+                            .saturating_sub(prev_rs.network_bytes_sent_total)
+                            .checked_div(dt_secs);
+                        let rx = rs
+                            .network_bytes_recv_total
+                            .saturating_sub(prev_rs.network_bytes_recv_total)
+                            .checked_div(dt_secs);
+                        if let (Some(tx), Some(rx)) = (tx, rx) {
+                            node.network_tx_bps = Some(tx);
+                            node.network_rx_bps = Some(rx);
                         }
                     }
                     node.last_resource = Some((event.timestamp, rs.clone()));

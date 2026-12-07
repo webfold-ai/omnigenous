@@ -8,6 +8,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The gather provenance record: candidate positions considered and the ranges read.
+type GatherLog = (Vec<usize>, Vec<(usize, usize)>);
+
 /// Attribution counters for the routed far-recall vote, so a NULL result can be told apart from a
 /// vote that never fired. `[0]` = boundaries the router saw, `[1]` = boundaries where the top1−top2
 /// gate opened, `[2]` = votes returned by the substrate, `[3]` = votes actually added to a logit.
@@ -223,11 +226,11 @@ pub fn look_stats() -> [u64; 6] {
 /// Six retrieval mechanisms were measured against the collapsed number before this existed, all of
 /// them changing (1) alone. `.0` is the ranked candidate positions the loop considered, `.1` the
 /// `(lo, hi)` ranges it actually read.
-pub static LAST_GATHER: std::sync::Mutex<(Vec<usize>, Vec<(usize, usize)>)> =
+pub static LAST_GATHER: std::sync::Mutex<GatherLog> =
     std::sync::Mutex::new((Vec::new(), Vec::new()));
 
 /// Snapshot [`LAST_GATHER`] — the candidates considered and the ranges read.
-pub fn last_gather() -> (Vec<usize>, Vec<(usize, usize)>) {
+pub fn last_gather() -> GatherLog {
     LAST_GATHER.lock().map(|g| g.clone()).unwrap_or_default()
 }
 

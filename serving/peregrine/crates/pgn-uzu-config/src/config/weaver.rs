@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 use pgn_uzu_macros::uzu_config;
 
-use crate::config::{linear::LinearConfig, normalization::NormalizationConfig, rope::AnyRoPEConfig};
+use crate::config::{
+    linear::LinearConfig, normalization::NormalizationConfig, rope::AnyRoPEConfig,
+};
 
 #[uzu_config(super::DraftAdapterConfig)]
 pub struct WeaverConfig {

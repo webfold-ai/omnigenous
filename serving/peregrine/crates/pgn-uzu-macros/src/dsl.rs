@@ -10,15 +10,13 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Fields, FnArg, ItemFn, ItemStruct, parse_macro_input};
 
-pub fn kernel(
-    args: TokenStream,
-    input: TokenStream,
-) -> TokenStream {
+pub fn kernel(args: TokenStream, input: TokenStream) -> TokenStream {
     let file = format!("/cpu/{}.rs", args);
 
     let mut func = parse_macro_input!(input as ItemFn);
 
-    func.attrs.retain(|attr| !attr.path().is_ident("variants") && !attr.path().is_ident("constraint"));
+    func.attrs
+        .retain(|attr| !attr.path().is_ident("variants") && !attr.path().is_ident("constraint"));
 
     for arg in &mut func.sig.inputs {
         if let FnArg::Typed(pat) = arg {
@@ -41,7 +39,10 @@ pub fn kernel(
     let candidates = [
         std::path::Path::new(&out_dir).join(file.trim_start_matches('/')),
         std::path::Path::new(&out_dir).join(
-            file.trim_start_matches('/').rsplit('/').next().unwrap_or_default(),
+            file.trim_start_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or_default(),
         ),
     ];
     let expansion = if candidates.iter().any(|p| p.exists()) {
@@ -58,10 +59,7 @@ pub fn kernel(
     .into()
 }
 
-pub fn gpu_type(
-    _args: TokenStream,
-    input: TokenStream,
-) -> TokenStream {
+pub fn gpu_type(_args: TokenStream, input: TokenStream) -> TokenStream {
     let mut item = parse_macro_input!(input as ItemStruct);
     if let Fields::Named(fields) = &mut item.fields {
         for field in &mut fields.named {

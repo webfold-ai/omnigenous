@@ -400,7 +400,10 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                 // — its `w` is dead without the ridge, and it is a full 151 936-entry max + exp-sum
                 // per position, so the default path was paying for it 640 times to discard it.
                 let last_only = mapped.is_some() && !interior;
+                #[cfg(feature = "gpu")]
                 let lrows: &[f32] = mapped.unwrap_or(&logits);
+                #[cfg(not(feature = "gpu"))]
+                let lrows: &[f32] = &logits;
                 for (j, &t) in chunk.iter().enumerate() {
                     if !last_only {
                         if beta_folds() {
@@ -758,6 +761,7 @@ fn argmax(v: &[f64]) -> usize {
 /// token as the f64 argmax since f32→f64 widening is monotone. The temperature/top-p path widens
 /// once and reuses the f64 `sample` (sampling already pays a vocab sort; the widen is noise there,
 /// and the draws stay bit-identical to the old path).
+///
 /// Divide the logits of recently emitted tokens by `pen` (or multiply, if negative) — the standard
 /// CTRL-style repetition penalty, applied to a COPY so the carried `last_logits` stay the model's own.
 ///

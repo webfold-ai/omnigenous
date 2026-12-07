@@ -1,11 +1,11 @@
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
 use anchor_client::solana_sdk::pubkey::Pubkey;
-use anyhow::Result;
 use anyhow::bail;
+use anyhow::Result;
 use async_trait::async_trait;
-use peregrine_core::cli::Args;
 use peregrine_coordinator::RunState;
+use peregrine_core::cli::Args;
 
 use peregrine_solana_rpc::SolanaBackend;
 

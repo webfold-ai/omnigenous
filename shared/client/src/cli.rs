@@ -1,7 +1,7 @@
 use crate::{CheckpointConfig, WandBInfo};
 
 use crate::UploadInfo;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{anyhow, bail, Result};
 use peregrine_core::cli::Args;
 use peregrine_data_provider::{GcsUploadInfo, HubUploadInfo};
 use peregrine_eval::tasktype_from_name;
@@ -358,7 +358,10 @@ impl TrainArgs {
     pub fn wandb_info(&self, run_name: String) -> Result<Option<WandBInfo>> {
         let wandb_info = match std::env::var("WANDB_API_KEY") {
             Ok(wandb_api_key) => Some(WandBInfo {
-                project: self.wandb_project.clone().unwrap_or("peregrine".to_string()),
+                project: self
+                    .wandb_project
+                    .clone()
+                    .unwrap_or("peregrine".to_string()),
                 run: self.wandb_run.clone().unwrap_or(run_name),
                 entity: self.wandb_entity.clone(),
                 api_key: wandb_api_key,

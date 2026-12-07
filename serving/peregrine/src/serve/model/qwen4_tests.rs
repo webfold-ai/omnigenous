@@ -17,6 +17,7 @@
 //!     7.6e-5 logits relative at the current fixture scale (hidden 512, hc_dim 2048; 6e-6
 //!     at the original hidden-64 fixture), bounds 2e-2 / 1e-3 — the gap is the forward's f32
 //!     activation narrowing and f32 dot accumulation, nothing else.
+//!
 //!   The fixture loads at Carrier::F32 (whose mirror is the source verbatim) with only the lm
 //!   face swapped off its Q4 chunk chart: carrier rounding (Q4 lm ≈4.5 bpw, the F16 mirror's
 //!   f16 round-trip) belongs to the carrier lane, not this comparison.
@@ -463,7 +464,7 @@ fn first_block_logits_match_an_independent_computation() {
     // and nothing else.
     let g = Gguf::open(&path).expect("open fixture");
     let deq = |n: &str| g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}"));
-    let hidden = m.cfg.hidden as usize;
+    let hidden = m.cfg.hidden;
     let (hc, hc_lr) = (m.cfg.hc, m.cfg.hc_low_rank);
     let eps = m.cfg.eps as f64;
     let dnc = m.cfg.dn.as_ref().unwrap();
@@ -576,7 +577,6 @@ fn first_block_logits_match_an_independent_computation() {
         let qkv = mvn(&qkv_gate[..cd * hidden], &mixed, hidden);
         let z = mvn(&qkv_gate[cd * hidden..], &mixed, hidden);
         let beta_raw = mvn(&beta_alpha[..hv * hidden], &mixed, hidden);
-        let _alpha = mvn(&beta_alpha[hv * hidden..], &mixed, hidden);
 
         // causal conv, zero history: only the current tap fires, then silu
         let taps = dnc.d_conv - 1;
@@ -1081,8 +1081,8 @@ fn ple_hash_matches_the_reference_walk_window_for_window() {
         let mut want = vec![0usize; p.n_heads()];
         for n in 2..=ngram {
             let mut mixed = (ctx[0] as u64).wrapping_mul(p.multipliers[0]);
-            for j in 1..n {
-                mixed ^= ctx[j].wrapping_mul(p.multipliers.get(j).copied().unwrap_or(0));
+            for (j, &cj) in ctx[1..n].iter().enumerate() {
+                mixed ^= cj.wrapping_mul(p.multipliers.get(j + 1).copied().unwrap_or(0));
             }
             let base = (n - 2) * per_gram;
             for g in 0..per_gram {
@@ -1161,7 +1161,7 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
     for c in 0..CH {
         one_hot[c * HIST + HIST - DIL] = 1.0;
     }
-    let out2 = ple_conv(&one_hot, &vec![0.0; CH], &taps, HIST, K, DIL);
+    let out2 = ple_conv(&one_hot, &[0.0; CH], &taps, HIST, K, DIL);
     for c in 0..CH {
         assert_eq!(
             out2[c],
@@ -1174,12 +1174,12 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
     for c in 0..CH {
         between[c * HIST + HIST - 1] = 1.0;
     }
-    let out4 = ple_conv(&between, &vec![0.0; CH], &taps, HIST, K, DIL);
-    for c in 0..CH {
-        assert_eq!(out4[c], 0.0, "channel {c}: offset-1 history is skipped");
+    let out4 = ple_conv(&between, &[0.0; CH], &taps, HIST, K, DIL);
+    for (c, &v) in out4.iter().enumerate() {
+        assert_eq!(v, 0.0, "channel {c}: offset-1 history is skipped");
     }
     // and the CURRENT token is tap K−1, offset 0
-    let out3 = ple_conv(&one_hot, &vec![1.0; CH], &taps, HIST, K, DIL);
+    let out3 = ple_conv(&one_hot, &[1.0; CH], &taps, HIST, K, DIL);
     for c in 0..CH {
         assert_eq!(
             out3[c],

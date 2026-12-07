@@ -59,8 +59,8 @@ pub(crate) fn attn_head_into(
     // the depth-1024 slowdown). f32 accumulation: i8→f32 widens 8-wide where f64 was
     // half the SIMD width; the score is an int8 dot, f32 holds it exactly enough.
     let mut sc32 = vec![0f32; len];
-    for i in 0..c.hd {
-        let qv = qh[i] as f32;
+    for (i, &qi8) in qh.iter().enumerate() {
+        let qv = qi8 as f32;
         let krow = &st.kc[l][(kvh * c.hd + i) * kv_cap()..(kvh * c.hd + i) * kv_cap() + len];
         for (scs, &kb) in sc32.iter_mut().zip(krow) {
             *scs += qv * kb as f32;
@@ -268,11 +268,11 @@ pub(crate) fn attn_head_into(
         }
     }
     let mut ah32 = vec![0f32; c.hd];
-    for s in 0..len {
-        if wts[s] == 0.0 {
+    for (s, &wt) in wts.iter().enumerate() {
+        if wt == 0.0 {
             continue;
         }
-        let p = (wts[s] / tot * st.vs[l][s * c.nkv + kvh] as f64) as f32;
+        let p = (wt / tot * st.vs[l][s * c.nkv + kvh] as f64) as f32;
         let vrow = &st.vc[l][(kvh * kv_cap() + s) * c.hd..(kvh * kv_cap() + s) * c.hd + c.hd];
         for (a, &vb) in ah32.iter_mut().zip(vrow) {
             *a += p * vb as f32;

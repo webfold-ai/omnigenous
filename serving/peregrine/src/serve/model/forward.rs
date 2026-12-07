@@ -12,7 +12,7 @@ pub(crate) fn cpu_rms(x: &[f64], g: &[f32], eps: f32) -> Vec<f64> {
 /// RMSNorm `qkv[base..base+width]` in place against `g`. The `.to_vec()` is the same copy the
 /// eleven hand-written copies of this loop made; kept so the `[hd]` branch stays bit-identical.
 fn rms_span(qkv: &mut [f64], base: usize, width: usize, g: &[f32], eps: f32) {
-    let seg = cpu_rms(&qkv[base..base + width].to_vec(), g, eps);
+    let seg = cpu_rms(&qkv[base..base + width], g, eps);
     qkv[base..base + width].copy_from_slice(&seg);
 }
 
@@ -78,12 +78,12 @@ pub(crate) fn cpu_qk_norm(
 /// softmax another len·nh·layers at depth.
 #[inline(always)]
 pub(crate) fn fast_exp(x: f32) -> f32 {
-    const LOG2_E: f32 = 1.442_695;
+    const LOG2_E: f32 = std::f32::consts::LOG2_E;
     let z = x.clamp(-87.0, 88.0) * LOG2_E;
     let zf = z.floor();
     let f = z - zf;
     let p = 1.0
-        + f * (0.693_147_2
+        + f * (std::f32::consts::LN_2
             + f * (0.240_226_5 + f * (0.055_504_1 + f * (0.009_618_129 + f * 0.001_333_355))));
     f32::from_bits((p.to_bits() as i32 + ((zf as i32) << 23)) as u32)
 }
@@ -142,9 +142,9 @@ pub fn cpu_step(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> Vec<f64
     cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &xf)
 }
 
-/// As `cpu_step` but with the query-dependent SPARSE read: attend to the `topk` heaviest keys (+ sinks
-/// + recent window). Full KV kept, so the needle is present and — being heavy for its own query —
-/// retrieved at any depth (`sparse_exact_on_support`; NIAH ✓). `topk = 0` ⇒ full softmax.
+/// As `cpu_step` but with the query-dependent SPARSE read: attend to the `topk` heaviest keys
+/// (+ sinks + recent window). Full KV kept, so the needle is present and — being heavy for its
+/// own query — retrieved at any depth (`sparse_exact_on_support`; NIAH ✓). `topk = 0` ⇒ full softmax.
 pub fn cpu_step_topk(
     m: &Model,
     st: &mut CpuState,
@@ -294,10 +294,10 @@ pub fn cpu_prefill_web(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
                 },
             );
             let ow = Wire::<Head>::open(out.as_bytes()).unwrap();
-            for p in 0..n {
+            for (p, row) in att_all[..n].iter_mut().enumerate() {
                 let att = ow.get(p);
                 for i in 0..hd {
-                    att_all[p][hh * hd + i] = att.v[i] as f64;
+                    row[hh * hd + i] = att.v[i] as f64;
                 }
             }
         }

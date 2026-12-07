@@ -88,7 +88,7 @@ impl LoadResidency {
     /// Finish: one line per family, largest first, then the total.
     pub fn finish(&self) {
         let mut fam = self.fam.clone();
-        fam.sort_by(|a, b| b.1.cmp(&a.1));
+        fam.sort_by_key(|x| std::cmp::Reverse(x.1));
         for (n, b) in &fam {
             eprintln!("[{}] {n:<16} {b:>10} B", self.label);
         }

@@ -11,7 +11,9 @@ fn main() -> anyhow::Result<()> {
     let args = Args::parse(std::env::args().skip(1));
     let cpu = match args.subcommand() {
         Some("expand") => args.flag("cpu"),
-        other => anyhow::bail!("expand-distro: expected subcommand `expand` (`--cpu` optional), got {other:?}"),
+        other => anyhow::bail!(
+            "expand-distro: expected subcommand `expand` (`--cpu` optional), got {other:?}"
+        ),
     };
     let target_type = tch::Kind::BFloat16;
     let target_device = if cpu {

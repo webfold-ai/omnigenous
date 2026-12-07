@@ -575,7 +575,7 @@ impl PleTable {
     /// Bytes of one row's storage, or `None` for a type this gather cannot stream.
     fn row_bytes(&self) -> Option<usize> {
         let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type)?;
-        (self.dim.is_multiple_of(qk)).then(|| self.dim / qk * bb)
+        self.dim.is_multiple_of(qk).then(|| self.dim / qk * bb)
     }
 
     /// Gather `ids` rows into `out` (row-major, `ids.len() × dim` f32), reading one row at a time

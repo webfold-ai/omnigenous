@@ -1,11 +1,11 @@
-use peregrine_coordinator::Round;
-use peregrine_coordinator::RunState;
 use peregrine_coordinator::model::Checkpoint;
 use peregrine_coordinator::model::HttpTrainingDataLocation;
 use peregrine_coordinator::model::LLMArchitecture;
 use peregrine_coordinator::model::LLMTrainingDataLocation;
 use peregrine_coordinator::model::LLMTrainingDataType;
 use peregrine_coordinator::model::Model;
+use peregrine_coordinator::Round;
+use peregrine_coordinator::RunState;
 use peregrine_core::CosineLR;
 use peregrine_core::FixedString;
 use peregrine_core::FixedVec;
@@ -14,8 +14,8 @@ use peregrine_core::OptimizerDefinition;
 use peregrine_core::Shuffle;
 use peregrine_core::SmallBoolean;
 use peregrine_core::TokenSize;
-use peregrine_solana_coordinator::CoordinatorAccount;
 use peregrine_solana_coordinator::coordinator_account_from_bytes;
+use peregrine_solana_coordinator::CoordinatorAccount;
 
 #[tokio::test]
 pub async fn run() {

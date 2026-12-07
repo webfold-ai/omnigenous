@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use peregrine_solana_rpc::SolanaBackend;
 use serde::{Deserialize, Serialize};
 
