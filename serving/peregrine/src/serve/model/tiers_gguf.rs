@@ -46,6 +46,12 @@ pub struct GgufTierSource {
     files: HashMap<String, std::fs::File>,
 }
 
+/// One slab read plan: (path, byte offset, byte length, ggml type).
+pub type SlabPlan = (String, u64, usize, u32);
+
+/// The plans for one expert's three slabs: gate, up, down.
+pub type SlabPlans = (SlabPlan, SlabPlan, SlabPlan);
+
 impl GgufTierSource {
     /// Snapshots the three fused expert tensors out of the already-open reader: NO weight bytes
     /// and no file handle yet — the first fetch opens what it needs and keeps it open. Each
@@ -96,6 +102,36 @@ impl GgufTierSource {
             .get(name)
             .unwrap_or_else(|| panic!("tiers-gguf: no fetch record for {name}"))
             .ggml_type
+    }
+
+    /// The plan one raw slab read needs — (path, byte offset, byte length, ggml type) — read
+    /// off the fetch records WITHOUT touching the file cache: the concurrent fetch phase
+    /// ([`crate::serve::model::tiers::fetch_experts_parallel`]) opens its own per-thread
+    /// handles and preads, so the source's `&mut` cache is not in the way. The same
+    /// whole-block checks [`Self::slab_raw`] makes.
+    pub fn slab_plan(&self, name: &str, elem_off: u64, n_elem: u64) -> SlabPlan {
+        let r = self
+            .recs
+            .get(name)
+            .unwrap_or_else(|| panic!("tiers-gguf: no fetch record for {name}"));
+        assert!(
+            elem_off.is_multiple_of(r.qk) && n_elem.is_multiple_of(r.qk),
+            "tiers-gguf: {name}: slab [{elem_off}, {}) is not whole {}-blocks",
+            elem_off + n_elem,
+            r.qk
+        );
+        assert!(
+            elem_off + n_elem <= r.n_elem,
+            "tiers-gguf: {name}: slab [{elem_off}, {}) past the tensor's {} elements",
+            elem_off + n_elem,
+            r.n_elem
+        );
+        (
+            r.path.clone(),
+            r.at + elem_off / r.qk * r.bb,
+            (n_elem / r.qk * r.bb) as usize,
+            r.ggml_type,
+        )
     }
 
     /// One expert slab's RAW block bytes, verbatim — the whole-block pread without the

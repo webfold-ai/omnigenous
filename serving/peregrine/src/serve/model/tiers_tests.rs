@@ -373,6 +373,11 @@ fn tiers_serving_with_fetches_is_bit_identical() {
     let uses = (TIER_FETCHES.load(Relaxed) - uses0) as usize;
     let misses = (TIER_FETCH_MISSES.load(Relaxed) - misses0) as usize;
     let hits = (TIER_CACHE_HITS.load(Relaxed) - hits0) as usize;
+    // THE PARALLEL-FETCH SEAM: the reads and the pack run ahead of the uses, but the ONE
+    // commit (touch or insert, counters included) sits at each use in the routed order —
+    // the fallback packs through `fetch_expert_weights`, which commits nothing — so the
+    // counts ARE the serial path's: every routed use of a disk expert fetches exactly
+    // once, hit or miss.
     assert_eq!(
         uses, want_uses,
         "fetch count must equal the routed uses of non-resident experts"

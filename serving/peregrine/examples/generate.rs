@@ -118,4 +118,23 @@ fn main() {
             peregrine::serve::model::TIER_EVICTIONS.load(Relaxed),
         );
     }
+    // THE ROUTE-TALLY DUMP (`SERVEFOLD_ROUTE_TALLY_FILE=<path>`): the per-layer, per-expert
+    // selection counts of this run, when the dial names a file. The oracle coverage — the
+    // share of uses the best 26/64/128/256 experts of each layer would have hit — computes
+    // from it; nothing writes without the dial.
+    peregrine::serve::model::route_tally_dump_if_armed();
+    // THE CLEAN SHUTDOWN: flush, then `_exit`. The Vulkan contexts live to process end (the
+    // never-freed convention; the pinned modelfold has no Drop), and the loader/ICD atexit
+    // cleanup has been observed to segfault intermittently after a completed run — two or
+    // more live contexts crash it deterministically. Everything this binary owes is already
+    // written: the text, the speeds, the counters above, the dump — flushed now, then the
+    // cleanup is skipped rather than crashed through.
+    {
+        use std::io::Write as _;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    // libc's exit_group: no atexit handlers, so the Vulkan loader's cleanup never runs.
+    // std has no `_exit` — `std::process::exit` runs the very atexit that segfaults.
+    unsafe { libc::_exit(0) };
 }
