@@ -858,7 +858,7 @@ impl ResonanceLane {
     pub fn new(w: usize, r: u32, bands: u32) -> Self {
         assert!((2..=64).contains(&r), "resonance code is 2..=64 bits");
         assert!(w >= 2, "window needs ≥2 bytes");
-        assert!(bands >= 1 && r % bands == 0, "bands must divide r");
+        assert!(bands >= 1 && r.is_multiple_of(bands), "bands must divide r");
         ResonanceLane {
             tab: Table::new(),
             w,

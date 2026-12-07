@@ -308,7 +308,7 @@ pub fn cold_seal_range(
     let block = ix.block;
     for i in 0..n {
         let pos = pos0 + i;
-        if (pos + 1) % block != 0 {
+        if !(pos + 1).is_multiple_of(block) {
             continue;
         }
         let b = pos / block;

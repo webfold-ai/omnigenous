@@ -47,7 +47,7 @@ pub fn gptq_pack(
     gram: &[f64],
     mirror: bool,
 ) -> Proj {
-    assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
+    assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
     let levels = carrier.qmask() as u32;
     let ch = gptq_affine(w, m, k, gram, levels, 32);
     let pack = carrier.pack() as usize;
@@ -709,7 +709,7 @@ pub fn q2sb_scales_per_row(k: usize) -> usize {
 /// (qwen2.5-0.5b: 896 and 4864; Bonsai-0.5B: 1536 and 4096 — all multiples of 128), but a width that
 /// is not is a silent-wrong-answer trap, so the packers return the per-32 chart instead of asserting.
 pub fn q2sb_fits(k: usize) -> bool {
-    k % Q2SB_UNIT == 0
+    k.is_multiple_of(Q2SB_UNIT)
 }
 
 /// Lay `{0,1,2}` ternary codes + one scale per 256 into the superblock chart. Byte `i` of a 128-weight
@@ -922,7 +922,7 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
 /// carry the f32 scale EXACTLY; `dm`/`dmf` (the GPU/portable face) carry its f16 image.
 pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
     let blocks = k / 32;
     let d = vec![scale; m * blocks];
@@ -946,7 +946,7 @@ pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Pr
 /// `levels=1` chart (`scales[row·blocks + b]`), the foldlm head's exact Q4 carrier.
 pub fn ternary_block_proj(trits: &[i8], scales: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let blocks = k / 32;
     assert_eq!(scales.len(), m * blocks);
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
@@ -1005,7 +1005,7 @@ pub fn q4_sub8_enabled() -> bool {
 /// against the EXACT `(d, lo)` and the sub-scale rounding then biases every weight by up to ~1/510.
 pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(w.len(), m * k);
-    assert!(k % 32 == 0, "the 3-bit chart is per-32-block");
+    assert!(k.is_multiple_of(32), "the 3-bit chart is per-32-block");
     let blocks = k / 32;
     let mut codes = vec![0u8; m * k];
     let (mut d, mut lo) = (vec![0f32; m * blocks], vec![0f32; m * blocks]);
@@ -1077,7 +1077,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
                 cpu[cbase + j] = dd * f32::from(codes[cbase + j]) + lo0;
                 // 4-bit row chart: two codes per byte, low nibble first — `rowq`'s convention
                 let idx = (cbase + j) / 2;
-                if (cbase + j) % 2 == 0 {
+                if (cbase + j).is_multiple_of(2) {
                     rowq[idx] |= codes[cbase + j];
                 } else {
                     rowq[idx] |= codes[cbase + j] << 4;
@@ -1186,7 +1186,7 @@ pub fn q4k_passthrough(
     const QK: u64 = 256;
     const BB: u64 = 144;
     let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
-    if elem_off % QK != 0 || n_elem % QK != 0 || elem_off + n_elem > t.n_elements() {
+    if !elem_off.is_multiple_of(QK) || !n_elem.is_multiple_of(QK) || elem_off + n_elem > t.n_elements() {
         return Err(format!(
             "{name}: passthrough [{elem_off}, {}) is not whole 256-blocks in range",
             elem_off + n_elem

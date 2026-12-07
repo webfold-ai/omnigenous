@@ -895,7 +895,7 @@ pub fn ternary_to_q4chart(
     scale: f32,
     qs: Option<(&[f32], usize)>,
 ) -> Proj {
-    assert!(k % 32 == 0, "ternary_to_q4chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "ternary_to_q4chart needs k % 32 == 0");
     let blocks = k / 32;
     let pack = 8usize;
     let width = 4u32;
