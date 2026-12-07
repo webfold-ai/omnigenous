@@ -237,9 +237,9 @@ pub(crate) fn ple_row_ids(p: &PleCfg, tok: usize, prev: &[Option<usize>]) -> Vec
     // vocab/offset window (lines 1362-1372)
     let mut ids = vec![0usize; p.n_heads()];
     for n in 2..=ngram {
-        let mut mixed = (ctx[0] as u64).wrapping_mul(mult(0));
-        for j in 1..n {
-            mixed ^= (ctx[j] as u64).wrapping_mul(mult(j));
+        let mut mixed = ctx[0].wrapping_mul(mult(0));
+        for (j, &cj) in ctx.iter().enumerate().take(n).skip(1) {
+            mixed ^= cj.wrapping_mul(mult(j));
         }
         let base = (n - 2) * per_gram;
         for g in 0..per_gram {
@@ -276,7 +276,7 @@ pub(crate) fn ple_gate(s: f64) -> f64 {
 /// (the `[hist, channels]` state row layout, ne[0] fastest), `taps` the `channels × K`
 /// channel-major weights (`ple_conv1d`, ne = {K, 1, channels}: tap fastest). Raw — the
 /// caller applies the silu of line 1513.
-fn ple_conv(
+pub(crate) fn ple_conv(
     hist: &[f32],
     cur: &[f64],
     taps: &[f32],
@@ -420,7 +420,14 @@ pub(crate) fn ple_step(
     // history, silu'd (lines 1481-1513)
     let hist_len = (pc.conv_kernel - 1) * pc.ngram_size;
     let normalized = grouped_norm(&gated, &ple.norm_conv);
-    let conv = ple_conv(hist, &normalized, &ple.conv1d, hist_len, pc.conv_kernel, pc.ngram_size);
+    let conv = ple_conv(
+        hist,
+        &normalized,
+        &ple.conv1d,
+        hist_len,
+        pc.conv_kernel,
+        pc.ngram_size,
+    );
 
     // res += gated + silu(conv) on every stream element (line 1517)
     for i in 0..hc_dim {
@@ -669,9 +676,14 @@ pub(crate) fn cpu_step_qwen4exp_layers(
             // predecessor s back exists iff at least s tokens have been decoded; anything
             // before the sequence start is None, which hashes as the eos token (line 1357's
             // LLAMA_TOKEN_NULL rule)
-            let prev: Vec<Option<usize>> = (1..=n_prev)
-                .map(|s| if s <= ring.len() { Some(ring[ring.len() - s]) } else { None })
-                .collect();
+            let mut prev: Vec<Option<usize>> = Vec::with_capacity(n_prev);
+            for s in 1..=n_prev {
+                prev.push(if s <= ring.len() {
+                    Some(ring[ring.len() - s])
+                } else {
+                    None
+                });
+            }
             let ids = ple_row_ids(pc, tok, &prev);
             let hist = &mut st.base.ple_hist;
             ple_step(m, ple, pc, &mut res, hist, &ids);

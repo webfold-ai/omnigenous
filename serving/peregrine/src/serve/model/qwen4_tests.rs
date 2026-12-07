@@ -38,6 +38,36 @@
 //!   is kept though it scores lowest (`qsa_tail_is_kept_even_when_it_scores_lowest`); **(d)**
 //!   the pooled key matches a plain-loop mean → RMS → rope
 //!   (`qsa_pooled_key_matches_a_plain_loop`).
+//!
+//! **The PLE tests** (the per-layer embedding slice):
+//! * **(a)** the per-head row ids for fixed token windows — the plain case, an eos among the
+//!   predecessors at BOTH depths, the token's OWN eos, and windows SHORTER than the n-gram —
+//!   equal the reference's walk written as a loop, on a cfg with real-sized head ranges AND on
+//!   the fixture's loaded metadata (`ple_hash_matches_the_reference_walk_window_for_window`).
+//! * **(b)** the table rows read through [`PleTable::gather`] equal the reader's own dequant of
+//!   file 2 — already pinned by `ple_table_rows_match_the_fixture_bytes` in
+//!   [`super::qwen4_load_tests`]; nothing new here.
+//! * **(c)** with the module's key/value/conv weights zeroed IN CODE, 16 steps are
+//!   BIT-IDENTICAL to the same model with the module absent, and both states' hash windows
+//!   advance identically (`ple_zeroed_weights_step_exactly_like_no_module`).
+//! * **(d)** a constant input through the convolution comes out as the sum of its taps, and a
+//!   one-hot history pins the tap order and the dilation spacing
+//!   (`ple_conv_of_a_constant_input_is_the_sum_of_its_taps`).
+//! * **(e)** the gate at one negative and one positive input equals a loop — sign through the
+//!   sigmoid centre, magnitude the clamped square root — plus the clamp at a near-zero input
+//!   (`ple_gate_is_the_signed_sqrt_sigmoid_against_a_loop`).
+//! * **(f)** the qwen3.5 path is pinned by the pre-existing tests — the chunk-prefill pins in
+//!   [`super::chunk_prefill_tests`] (the dial-off prefill is bit-identical to the committed
+//!   sequential path, carry included) and `qwen35_dir_first_token_unchanged` in
+//!   [`super::qwen4_load_tests`] (first token `<think>`) — nothing new to assert here: every
+//!   qwen35 config carries `hc = 0` and `ple = None`, so neither the qwen4exp branch nor the
+//!   PLE block is reachable from it.
+//! * **(g)** the fixture generates 16 tokens with the module ON, recorded against the run with
+//!   the module absent — both token lists and how many differ
+//!   (`ple_fixture_generates_16_tokens_with_the_module_recorded`).
+//! * plus the whole [`ple_step`] composition against a plain-loop walk on code-built weights
+//!   over the fixture's real table rows
+//!   (`ple_step_matches_a_plain_loop_on_the_block_input`).
 
 use super::*;
 use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
@@ -999,4 +1029,491 @@ fn qsa_fixture_generates_16_tokens_with_the_selection_recorded() {
         diff > 0,
         "the selection must change the generation once the budget bites"
     );
+}
+
+// ── the per-layer embedding (PLE): hash, table, gate, conv, and the block under it ──────────────
+
+/// **(PLE a)** the per-head row ids for fixed token windows equal the reference's walk written
+/// as a loop here (qwen4exp.cpp lines 1353-1371). Windows: the plain case, an eos among the
+/// predecessors at BOTH depths (older and younger slot), the token's OWN eos (which must NOT
+/// cut its own context), and windows SHORTER than the n-gram (one predecessor, then none —
+/// every missing slot hashes as the eos). The cfg is code-built with REAL-sized head ranges:
+/// the fixture's vocab sizes are all 1, so its row ids could not see the mixed value at all —
+/// the multipliers here cover all three n-gram positions so `ctx[1]`/`ctx[2]` actually move
+/// the hash. One window also runs through the FIXTURE's loaded metadata (one multiplier, unit
+/// vocabs), where every head must read exactly its offset row.
+#[test]
+fn ple_hash_matches_the_reference_walk_window_for_window() {
+    let p = PleCfg {
+        ngram_size: 3,
+        heads_per_ngram: 8,
+        conv_kernel: 4,
+        eos_token: 5,
+        image_token: 6,
+        head_dim: 32,
+        multipliers: vec![7, 11, 13],
+        head_offsets: (0..16).map(|h| 10_000_000 * (h as u64 + 1)).collect(),
+        head_vocab_sizes: (0..16).map(|h| 1_000_003 + 7 * h as u64).collect(),
+    };
+    let eos = p.eos_token;
+    let windows: Vec<(usize, Vec<Option<usize>>)> = vec![
+        (11, vec![Some(4), Some(9)]),   // the plain case
+        (11, vec![Some(eos), Some(9)]), // eos at s=2: it reads eos, the younger slot survives
+        (11, vec![Some(9), Some(eos)]), // eos at s=1: it AND the older slot read eos
+        (eos, vec![Some(1), Some(2)]),  // the token's OWN eos does not cut its own context
+        (11, vec![None, Some(9)]),      // one token into the sequence
+        (11, vec![None, None]),         // the sequence start: every predecessor missing
+    ];
+
+    // the reference walk, verbatim
+    let reference = |tok: usize, prev: &[Option<usize>]| -> Vec<usize> {
+        let ngram = p.ngram_size;
+        let per_gram = p.heads_per_ngram;
+        let mut ctx = vec![0u64; ngram];
+        ctx[0] = tok as u64;
+        let mut cut = false;
+        for s in 1..ngram {
+            let t = if cut { None } else { prev[s - 1] };
+            cut = cut || t.is_none() || t == Some(eos);
+            ctx[s] = if cut { eos as u64 } else { t.unwrap() as u64 };
+        }
+        let mut want = vec![0usize; p.n_heads()];
+        for n in 2..=ngram {
+            let mut mixed = (ctx[0] as u64).wrapping_mul(p.multipliers[0]);
+            for j in 1..n {
+                mixed ^= ctx[j].wrapping_mul(p.multipliers.get(j).copied().unwrap_or(0));
+            }
+            let base = (n - 2) * per_gram;
+            for g in 0..per_gram {
+                let h = base + g;
+                want[h] = (mixed % p.head_vocab_sizes[h] + p.head_offsets[h]) as usize;
+            }
+        }
+        want
+    };
+
+    for (tok, prev) in &windows {
+        assert_eq!(
+            ple_row_ids(&p, *tok, prev),
+            reference(*tok, prev),
+            "window tok {tok} prev {prev:?}"
+        );
+    }
+
+    // the eos at the OLDER slot (s=2) must actually enter the hash — visible because the
+    // multipliers cover every position: swapping that slot between eos and 4 moves head 8+'s
+    // row
+    let with_eos = ple_row_ids(&p, 11, &[Some(9), Some(eos)]);
+    let with_4 = ple_row_ids(&p, 11, &[Some(9), Some(4)]);
+    assert_ne!(with_eos[8..], with_4[8..], "ctx[2] feeds the width-3 heads");
+    assert_eq!(
+        with_eos[..8],
+        with_4[..8],
+        "the width-2 heads never see ctx[2]"
+    );
+    // and the token's own eos: NOT cutting means the plain window and the eos-token window
+    // hash the same when the predecessors match
+    assert_eq!(
+        ple_row_ids(&p, eos, &[Some(1), Some(2)]),
+        reference(eos, &[Some(1), Some(2)]),
+    );
+
+    // the fixture's loaded metadata: ONE multiplier, unit vocabs — every head reads its own
+    // offset row, the width split (heads 0-7 vs 8-15) is the only thing that distinguishes
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+    let pc = m.cfg.ple.as_ref().expect("fixture ple cfg");
+    assert_eq!(
+        ple_row_ids(pc, 11, &[Some(4), Some(9)]),
+        (0..pc.n_heads()).collect::<Vec<_>>(),
+        "row = hash % 1 + offset: the offset row of head h"
+    );
+}
+
+/// **(PLE d)** a constant input through the convolution comes out as the sum of its taps —
+/// `out[c] = v · Σ_k taps[c·K + k]` — and a one-hot NEWEST history slot pins the tap order and
+/// the dilation: that slot sits one dilation step back, which is tap `K−2` (tap `K−1` is the
+/// current token, offset 0).
+#[test]
+fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
+    const K: usize = 4;
+    const DIL: usize = 3;
+    const HIST: usize = (K - 1) * DIL; // 9
+    const CH: usize = 6;
+    let taps: Vec<f32> = (0..CH * K)
+        .map(|i| ((i * 13 % 7) as f32 - 3.0) * 0.5)
+        .collect();
+    let v = 1.25f64; // exact in f32, so the stored history is exactly v
+
+    let hist = vec![v as f32; HIST * CH];
+    let cur = vec![v; CH];
+    let out = ple_conv(&hist, &cur, &taps, HIST, K, DIL);
+    for c in 0..CH {
+        let want: f64 = (0..K)
+            .map(|k| taps[c * K + k] as f64 * (v as f32 as f64))
+            .sum();
+        assert_eq!(out[c], want, "channel {c}: constant input sums the taps");
+    }
+
+    // the newest history slot the dilation READS sits DIL steps back (offset DIL = tap K−2);
+    // the dilation skips the slots between — index HIST−1 is offset 1 back and no tap reads it
+    let mut one_hot = vec![0f32; HIST * CH];
+    for c in 0..CH {
+        one_hot[c * HIST + HIST - DIL] = 1.0;
+    }
+    let out2 = ple_conv(&one_hot, &vec![0.0; CH], &taps, HIST, K, DIL);
+    for c in 0..CH {
+        assert_eq!(
+            out2[c],
+            taps[c * K + K - 2] as f64,
+            "channel {c}: the newest read history tap must be K−2 at dilation {DIL}"
+        );
+    }
+    // and a hot slot BETWEEN the dilation reads (offset 1 back) never fires
+    let mut between = vec![0f32; HIST * CH];
+    for c in 0..CH {
+        between[c * HIST + HIST - 1] = 1.0;
+    }
+    let out4 = ple_conv(&between, &vec![0.0; CH], &taps, HIST, K, DIL);
+    for c in 0..CH {
+        assert_eq!(out4[c], 0.0, "channel {c}: offset-1 history is skipped");
+    }
+    // and the CURRENT token is tap K−1, offset 0
+    let out3 = ple_conv(&one_hot, &vec![1.0; CH], &taps, HIST, K, DIL);
+    for c in 0..CH {
+        assert_eq!(
+            out3[c],
+            (taps[c * K + K - 2] + taps[c * K + K - 1]) as f64,
+            "channel {c}: tap K−1 reads the current token"
+        );
+    }
+}
+
+/// **(PLE e)** the gate at one negative and one positive input equals a loop: the argument is
+/// `sgn(s) · sqrt(max(|s|, 1e-6))` — the SIGN of the input, the MAGNITUDE of the clamped
+/// square root — and the gate is its sigmoid, so a positive input gates above ½ and a negative
+/// one below ½ without ever flipping a value's sign. A near-zero input clamps to the 1e-6
+/// floor (the `ggml_clamp` of line 1470), and zero itself gates at exactly `sigmoid(0) = ½`
+/// (`ggml_sgn(0) = 0`).
+#[test]
+fn ple_gate_is_the_signed_sqrt_sigmoid_against_a_loop() {
+    let loop_gate = |s: f64| -> f64 {
+        let sgn = if s > 0.0 {
+            1.0
+        } else if s < 0.0 {
+            -1.0
+        } else {
+            0.0
+        };
+        sigmoid(sgn * s.abs().max(1.0e-6).sqrt())
+    };
+    for s in [-3.7f64, 2.9] {
+        let got = ple_gate(s);
+        let want = loop_gate(s);
+        assert_eq!(got, want, "s = {s}: the gate is the loop's sigmoid");
+        if s > 0.0 {
+            assert!(got > 0.5, "s = {s}: the sign shows as above the centre");
+        } else {
+            assert!(got < 0.5, "s = {s}: the sign shows as below the centre");
+        }
+    }
+    // the clamp: a near-zero input reads the 1e-6 floor, not sqrt(denormal-ish)
+    for s in [-1.0e-9f64, 1.0e-9] {
+        assert_eq!(ple_gate(s), loop_gate(s), "clamped s = {s}");
+        assert_eq!(
+            ple_gate(s),
+            sigmoid(sgn_of(s) * 1.0e-3),
+            "the argument magnitude is exactly sqrt(1e-6)"
+        );
+    }
+    assert_eq!(ple_gate(0.0), 0.5, "sgn(0) = 0 gates at ½");
+}
+
+/// The signum of the gate test, spelled out (0 keeps the reference's `ggml_sgn` zero).
+fn sgn_of(s: f64) -> f64 {
+    if s > 0.0 {
+        1.0
+    } else if s < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
+/// **(PLE c)** with the module's key/value/conv weights zeroed IN CODE, every step is
+/// BIT-IDENTICAL to the same model with the module absent: zero key ⇒ `s = 0` ⇒ gate ½, zero
+/// value ⇒ the gated mix 0 ⇒ the normalized mix and the conv 0 ⇒ the module adds `0 + silu(0)`
+/// = nothing, while its STATE still advances (the hash window grows in both runs, because both
+/// configs carry the `ple.*` metadata).
+#[test]
+fn ple_zeroed_weights_step_exactly_like_no_module() {
+    let mut on = load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true);
+    let mut off = load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true);
+    let (hidden, hc) = (on.cfg.hidden, on.cfg.hc);
+    let k = on.cfg.ple.as_ref().unwrap().conv_kernel;
+    {
+        let pl = on.layers[1].ple.as_mut().unwrap();
+        pl.key = zeros(hidden * hc, hidden);
+        pl.value = zeros(hidden, hidden);
+        pl.conv1d = vec![0.0; hidden * hc * k];
+    }
+    off.layers[1].ple = None;
+
+    let run = |m: &Model| -> (Vec<Vec<f64>>, Qwen4State) {
+        let mut st = Qwen4State::new(&m.cfg);
+        let mut tok = 0usize;
+        let mut logits = Vec::with_capacity(16);
+        for _ in 0..16 {
+            let lg = cpu_step_qwen4exp(m, &mut st, tok);
+            tok = lg
+                .iter()
+                .enumerate()
+                .max_by(|x, y| x.1.total_cmp(y.1))
+                .unwrap()
+                .0;
+            logits.push(lg);
+        }
+        (logits, st)
+    };
+    let (on_logits, on_st) = run(&on);
+    let (off_logits, off_st) = run(&off);
+
+    assert_eq!(
+        on_logits, off_logits,
+        "a zeroed module must be an arithmetic no-op: every step's logits identical"
+    );
+    assert_eq!(on_st.base.pos, 16);
+    // the hash window advanced in BOTH runs — the metadata drives it, not the weights
+    assert_eq!(on_st.base.ple_toks.len(), 2);
+    assert_eq!(on_st.base.ple_toks, off_st.base.ple_toks);
+    // and the conv state: sized in both, written only under the module — to zeros here
+    let hist_len = (k - 1) * on.cfg.ple.as_ref().unwrap().ngram_size;
+    assert_eq!(on_st.base.ple_hist.len(), hist_len * hidden * hc);
+    assert_eq!(on_st.base.ple_hist, off_st.base.ple_hist);
+    assert!(
+        on_st.base.ple_hist.iter().all(|&v| v == 0.0),
+        "a zeroed module writes zeros into the history"
+    );
+}
+
+/// **(PLE g)** the fixture generates 16 tokens with the module ON — recorded here against the
+/// run with the module absent (block 1's `ple` dropped): both token lists, both texts, and how
+/// many of the 16 differ. The module's conv history is nonzero after the ON run, proving the
+/// block actually computed.
+#[test]
+fn ple_fixture_generates_16_tokens_with_the_module_recorded() {
+    let gen = |with_ple: bool| -> (Vec<usize>, Qwen4State) {
+        let mut m = load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true);
+        if !with_ple {
+            m.layers[1].ple = None;
+        }
+        let mut st = Qwen4State::new(&m.cfg);
+        let mut tok = 0usize; // the fixture's one-char gpt2 vocab: token 0 = '!'
+        let mut out = Vec::with_capacity(16);
+        for _ in 0..16 {
+            let lg = cpu_step_qwen4exp(&m, &mut st, tok);
+            tok = lg
+                .iter()
+                .enumerate()
+                .max_by(|x, y| x.1.total_cmp(y.1))
+                .unwrap()
+                .0;
+            out.push(tok);
+        }
+        (out, st)
+    };
+    let (on_txt, on_st) = gen(true);
+    let (off_txt, _) = gen(false);
+    let chr = |ts: &[usize]| -> String { ts.iter().map(|&t| (33 + t) as u8 as char).collect() };
+    let diff = on_txt.iter().zip(&off_txt).filter(|(a, b)| a != b).count();
+    eprintln!("[ple-16] module ON : {:?}", on_txt);
+    eprintln!("[ple-16] module OFF: {:?}", off_txt);
+    eprintln!("[ple-16] \"{}\" vs \"{}\"", chr(&on_txt), chr(&off_txt));
+    eprintln!("[ple-16] {diff} of the 16 generated tokens differ (module vs absent)");
+    assert_eq!(on_txt.len(), 16);
+    assert!(
+        on_st.base.ple_hist.iter().any(|&v| v != 0.0),
+        "the module's conv history must be live after the ON run"
+    );
+    // the window ring holds the last two tokens FED: the 15th and 16th steps' inputs (the
+    // 16th generated token is never fed back)
+    assert_eq!(on_st.base.ple_toks, vec![on_txt[13], on_txt[14]]);
+    assert!(
+        diff > 0,
+        "recorded on this fixture: the module changes the generation ({} of 16)",
+        diff
+    );
+}
+
+/// **The whole [`ple_step`] composition** against a plain-loop walk of qwen4exp.cpp lines
+/// 1446-1518, on code-built weights over the FIXTURE's real table rows (the rows themselves
+/// are pinned by `ple_table_rows_match_the_fixture_bytes`). The matvecs run on the forward's
+/// f32 grid — inputs narrowed to f32, dots accumulated in f32 — exactly the `first-block`
+/// mimic's grid, which reproduces the forward bit-exactly; everything after the matvecs is
+/// f64 on both sides and must match exactly. The window carries an eos among the predecessors,
+/// so the hashed rows are the eos-reset ones.
+#[test]
+fn ple_step_matches_a_plain_loop_on_the_block_input() {
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::F32, true);
+    let c = m.cfg.clone();
+    let pc = c.ple.clone().expect("fixture ple cfg");
+    let (hidden, hc) = (c.hidden, c.hc);
+    let hc_dim = hidden * hc;
+    let eps = c.eps as f64;
+
+    // code-built weights: distinctive deterministic rows (the tests' own packer, f32 cpu face)
+    let wrng = || {
+        let mut s = 0x9E3779B9u64;
+        std::iter::repeat_with(move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            ((s % 2001) as f64 - 1000.0) / 500.0
+        })
+    };
+    let mk_rows = |rows: usize, k: usize| -> Vec<Vec<f64>> {
+        let mut r = wrng();
+        (0..rows)
+            .map(|_| (0..k).map(|_| r.next().unwrap()).collect())
+            .collect()
+    };
+    let ple = PleW {
+        key: proj(hc_dim, hidden, &mk_rows(hc_dim, hidden)),
+        value: proj(hidden, hidden, &mk_rows(hidden, hidden)),
+        norm_key: mk_rows(1, hc_dim)
+            .remove(0)
+            .iter()
+            .map(|v| *v as f32)
+            .collect(),
+        norm_query: mk_rows(1, hc_dim)
+            .remove(0)
+            .iter()
+            .map(|v| *v as f32)
+            .collect(),
+        norm_conv: mk_rows(1, hc_dim)
+            .remove(0)
+            .iter()
+            .map(|v| *v as f32)
+            .collect(),
+        conv1d: mk_rows(1, hc_dim * pc.conv_kernel)
+            .remove(0)
+            .iter()
+            .map(|v| *v as f32)
+            .collect(),
+    };
+
+    // the block input: distinct per stream; the history: a deterministic nonzero pattern; the
+    // window: previous tokens 4, 9 with the eos (5) OLDEST — the reset case
+    let res_in: Vec<f64> = (0..hc_dim)
+        .map(|i| (((i * 7) % 23) as f64 - 11.0) / 7.0)
+        .collect();
+    let hist_len = (pc.conv_kernel - 1) * pc.ngram_size;
+    let mut hist = vec![0f32; hist_len * hc_dim];
+    {
+        let mut r = wrng();
+        for v in hist.iter_mut() {
+            *v = (r.next().unwrap() * 0.3) as f32;
+        }
+    }
+    let eos = pc.eos_token;
+    let ids = ple_row_ids(&pc, 11, &[Some(eos), Some(9)]);
+    let mut res = res_in.clone();
+    let mut hist_out = hist.clone();
+    ple_step(&m, &ple, &pc, &mut res, &mut hist_out, &ids);
+
+    // ── the plain-loop walk, matvec inputs narrowed to the forward's f32 grid ──
+    let mvn = |w: &[f32], x: &[f64], k: usize| -> Vec<f64> {
+        let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
+        w.chunks_exact(k)
+            .map(|r| r.iter().zip(&xf).map(|(a, b)| a * b).sum::<f32>() as f64)
+            .collect()
+    };
+    let mut rows = vec![0f32; pc.n_heads() * pc.head_dim];
+    m.ple_table
+        .as_ref()
+        .unwrap()
+        .gather(&ids, &mut rows)
+        .expect("gather");
+    let emb: Vec<f64> = rows.iter().map(|&v| v as f64).collect();
+    let key = mvn(&ple.key.cpu, &emb, hidden);
+    let value = mvn(&ple.value.cpu, &emb, hidden);
+
+    let gnorm = |x: &[f64], gain: &[f32]| -> Vec<f64> {
+        let mut out = vec![0f64; hc_dim];
+        for s in 0..hc {
+            let ss: f64 = x[s * hidden..(s + 1) * hidden].iter().map(|v| v * v).sum();
+            let inv = 1.0 / (ss / hidden as f64 + eps).sqrt();
+            for i in 0..hidden {
+                out[s * hidden + i] = x[s * hidden + i] * inv * gain[s * hidden + i] as f64;
+            }
+        }
+        out
+    };
+    let key_n = gnorm(&key, &ple.norm_key);
+    let query_n = gnorm(&res_in, &ple.norm_query);
+    let mut gated = vec![0f64; hc_dim];
+    for s in 0..hc {
+        let dot: f64 = (0..hidden)
+            .map(|i| key_n[s * hidden + i] * query_n[s * hidden + i])
+            .sum::<f64>()
+            * (hidden as f64).sqrt().recip();
+        let g = ple_gate(dot);
+        for i in 0..hidden {
+            gated[s * hidden + i] = value[i] * g;
+        }
+    }
+    let normalized = gnorm(&gated, &ple.norm_conv);
+    // the conv over [state | current], tap k at (K−1−k)·dil back, then silu
+    let mut conv = vec![0f64; hc_dim];
+    for ch in 0..hc_dim {
+        let mut acc = 0f64;
+        for k in 0..pc.conv_kernel {
+            let back = (pc.conv_kernel - 1 - k) * pc.ngram_size;
+            let v = if back == 0 {
+                normalized[ch]
+            } else {
+                hist[ch * hist_len + (hist_len - back)] as f64
+            };
+            acc += ple.conv1d[ch * pc.conv_kernel + k] as f64 * v;
+        }
+        conv[ch] = acc * sigmoid(acc);
+    }
+    let mut want_res = res_in.clone();
+    for i in 0..hc_dim {
+        want_res[i] += gated[i] + conv[i];
+    }
+    let mut want_hist = hist.clone();
+    for ch in 0..hc_dim {
+        want_hist[ch * hist_len..(ch + 1) * hist_len].copy_within(1.., 0);
+        want_hist[(ch + 1) * hist_len - 1] = normalized[ch] as f32;
+    }
+
+    let relmax = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs() / y.abs().max(1.0))
+            .fold(0.0f64, f64::max)
+    };
+    let rr = relmax(&res, &want_res);
+    let hmax = want_hist
+        .iter()
+        .zip(&hist_out)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max) as f64;
+    eprintln!("[ple-step] res vs loop {rr:.3e} relative, hist {hmax:.3e} absolute");
+    assert!(
+        rr < 1e-9,
+        "the f32-grid loop must reproduce ple_step's streams exactly-ish ({rr:.3e})"
+    );
+    assert!(
+        hmax < 1e-5,
+        "the conv state must be the loop's shifted normalized mix ({hmax:.3e})"
+    );
+    // and the tails line up token for token: the history's newest slot IS this token's mix
+    for ch in 0..hc_dim {
+        assert_eq!(
+            hist_out[(ch + 1) * hist_len - 1],
+            normalized[ch] as f32,
+            "channel {ch}: the appended tail is the normalized mix"
+        );
+    }
 }
