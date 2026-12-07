@@ -1175,8 +1175,8 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
         between[c * HIST + HIST - 1] = 1.0;
     }
     let out4 = ple_conv(&between, &vec![0.0; CH], &taps, HIST, K, DIL);
-    for c in 0..CH {
-        assert_eq!(out4[c], 0.0, "channel {c}: offset-1 history is skipped");
+    for (c, &v) in out4.iter().enumerate() {
+        assert_eq!(v, 0.0, "channel {c}: offset-1 history is skipped");
     }
     // and the CURRENT token is tap K−1, offset 0
     let out3 = ple_conv(&one_hot, &vec![1.0; CH], &taps, HIST, K, DIL);

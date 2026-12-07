@@ -64,9 +64,9 @@ fn cold_cut_theta_keeps_the_argmax_block_where_the_rank_cut_does_not() {
         let (mut ub, mut lb) = (vec![0f64; nblk], vec![0f64; nblk]);
         for bi in 0..nblk {
             let mut mu = vec![0f64; hd];
-            for s in bi * block..(bi + 1) * block {
+            for krow in &keys[bi * block..(bi + 1) * block] {
                 for i in 0..hd {
-                    mu[i] += keys[s][i] / block as f64;
+                    mu[i] += krow[i] / block as f64;
                 }
             }
             let r = (bi * block..(bi + 1) * block)

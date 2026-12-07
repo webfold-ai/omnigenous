@@ -262,7 +262,7 @@ fn q5_k_group_structure_by_hand() {
 fn iq4_nl_values_by_hand() {
     // (a) sweep the codebook: one block per nibble value n, d = 1.0; w[j] = KV[n] for j < 16 and
     //     w[j + 16] = KV[n] for j < 16 — the LOW nibble of qs[j] is weight j, the HIGH is j+16.
-    for n in 0..16usize {
+    for (n, &kv) in KVALUES_IQ4NL_PUBLISHED.iter().enumerate() {
         let byte = ((n << 4) | n) as u8;
         let mut blk = vec![0x00u8, 0x3C]; // d = 1.0
         blk.extend_from_slice(&[byte; 16]);
@@ -271,12 +271,12 @@ fn iq4_nl_values_by_hand() {
         for j in 0..16 {
             assert_eq!(
                 w[j],
-                f32::from(KVALUES_IQ4NL_PUBLISHED[n]),
+                f32::from(kv),
                 "nibble {n} w[{j}]"
             );
             assert_eq!(
                 w[j + 16],
-                f32::from(KVALUES_IQ4NL_PUBLISHED[n]),
+                f32::from(kv),
                 "nibble {n} w[{}]",
                 j + 16
             );
