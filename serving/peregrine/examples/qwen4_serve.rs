@@ -14,7 +14,7 @@
 use peregrine::serve::{gguf::tokenizer_for, server, Engine, Precision};
 use std::sync::Arc;
 
-fn main() -> std::io::Result<()> {
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let path = args
         .first()
@@ -36,5 +36,20 @@ fn main() -> std::io::Result<()> {
         t0.elapsed().as_secs_f64()
     );
     let tok = Arc::new(tokenizer_for(&path));
-    server::serve(Arc::new(engine), tok, &addr, 256)
+    let served = server::serve(Arc::new(engine), tok, &addr, 256);
+    // THE CLEAN EXIT (the speed slice's exit fix, peewee/vram-pool 45fdffbc): `serve` returns
+    // only when the listener is refused; a normal return would run the C atexit Vulkan
+    // teardown behind the engine's live contexts — the exit-time segfault the pool arms
+    // measured (rc=139). libc's exit_group runs no atexit handler; stdout and stderr flush
+    // first. std has no `_exit`, and `std::process::exit` runs exactly the atexit that faults.
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    match served {
+        Ok(()) => unsafe { libc::_exit(0) },
+        Err(err) => {
+            eprintln!("qwen4_serve: serving {addr} failed: {err}");
+            let _ = std::io::stderr().flush();
+            unsafe { libc::_exit(1) }
+        }
+    }
 }
