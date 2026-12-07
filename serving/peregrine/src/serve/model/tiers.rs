@@ -474,24 +474,59 @@ impl TierCache {
     }
 }
 
+/// The tier fetch's refusal: an expert whose weights the CPU dispatcher cannot serve, named at
+/// the fetch boundary instead of surfacing as an index panic inside a matvec worker. `face` is
+/// the face kind ([`Proj::cpu_face`]'s name; `empty-slab` when the fetch's own read came back
+/// empty) and `detail` carries what makes it unservable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TierError {
+    /// the layer and expert the refused fetch was for
+    pub layer: usize,
+    pub expert: usize,
+    /// which half refused: `gateup`/`down` for a face refusal, the GGUF slab name
+    /// (`gate`/`up`/`down`) for an empty slab
+    pub tensor: &'static str,
+    /// the face kind, per [`Proj::cpu_face`]
+    pub face: &'static str,
+    /// what makes the face unservable
+    pub detail: String,
+}
+
+impl std::fmt::Display for TierError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "tiers: layer {} expert {}: refusing `{}` — face `{}` cannot be served ({})",
+            self.layer, self.expert, self.tensor, self.face, self.detail
+        )
+    }
+}
+
+impl std::error::Error for TierError {}
+
 /// Fetch one non-resident expert through the loader's own expert body: the same read and the
 /// same pack call (`pack_proj_codebook` for safetensors, `pack_proj_f32` for GGUF) at the same
 /// carriers the load loop used, shed the same way, behind the layer's fetch cache and its
 /// policy. A hit never touches the checkpoint; a miss packs from disk and then evicts, so the
 /// cache holds at most the tier-1 budget.
+///
+/// **Refusals.** An expert whose faces the CPU dispatcher cannot serve — or whose GGUF slab
+/// read came back empty — is refused HERE with a [`TierError`] naming the face kind, before
+/// the cache and the counters see it: the failure is visible at fetch and never inside a
+/// worker.
 pub fn fetch_expert(
     table: &TierTable,
     layer: usize,
     expert: usize,
     loc: &ExpertLoc,
-) -> Arc<ExpertW> {
+) -> Result<Arc<ExpertW>, TierError> {
     {
         let mut cache = tier_lock(&table.cache);
         if let Some(hit) = cache.touch(expert) {
             TIER_FETCHES.fetch_add(1, Relaxed);
             TIER_CACHE_HITS.fetch_add(1, Relaxed);
             TIER_FETCH_BYTES.fetch_add(table.bytes[expert], Relaxed);
-            return hit;
+            return Ok(hit);
         }
     }
     let t0 = std::time::Instant::now();
@@ -530,87 +565,150 @@ pub fn fetch_expert(
                         loc.gate
                     )
                 });
+                // An EMPTY SLAB is the fetch's own read coming back with nothing (the real-pair
+                // defect the SERVEFOLD_TIER_DEBUG diagnostic named): packing it would emit a
+                // zero-byte face and panic a matvec worker. Refuse here, naming the slab and
+                // its offsets - the diagnostic's fields, made unconditional by being an error
+                // instead of a debug print.
+                if slab.gate_len == 0 || slab.up_len == 0 || slab.down_len == 0 {
+                    let tensor = if slab.gate_len == 0 {
+                        "gate"
+                    } else if slab.up_len == 0 {
+                        "up"
+                    } else {
+                        "down"
+                    };
+                    return Err(TierError {
+                        layer,
+                        expert,
+                        tensor,
+                        face: "empty-slab",
+                        detail: format!(
+                            "slab of {} in {} is empty: gate {}/{} up {}/{} down {}/{}",
+                            loc.gate,
+                            loc.dir,
+                            slab.gate_off,
+                            slab.gate_len,
+                            slab.up_off,
+                            slab.up_len,
+                            slab.down_off,
+                            slab.down_len
+                        ),
+                    });
+                }
+                // FILE-PRECISION SERVING, the resident loop's own dispatch per slab: Q4_K
+                // gate/up 1:1 through the passthrough chart, a Q5_K/Q6_K/Q8_0 slab on its OWN
+                // block bytes (the native face), anything else the role chart. Every refusal
+                // is a `TierError` naming the tensor and the face kind - never a zero-byte
+                // face, never a matvec panic. The mirror (tests) reads the slab a second time
+                // as f32; serving reads only the file's own bytes.
                 let (gty, uty, dty) = (s.ty_of(&loc.gate), s.ty_of(&loc.up), s.ty_of(&loc.down));
-                let native_able = |t: u32| {
-                    matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0)
+                let native_able =
+                    |t: u32| matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0);
+                let native = |tensor: &'static str,
+                              ty: u32,
+                              raw: Vec<u8>,
+                              m: usize,
+                              k: usize,
+                              cpu: &[f32]| {
+                    crate::serve::model::quant::native_face_proj(
+                        tensor, ty, raw, m, k, table.mirror, cpu,
+                    )
+                    .map_err(|e| TierError {
+                        layer,
+                        expert,
+                        tensor,
+                        face: "native",
+                        detail: e,
+                    })
                 };
-                let (mut gateup, mut down) = if gty == crate::serve::gguf::GGML_TYPE_Q4_K
+                let mut gateup = if gty == crate::serve::gguf::GGML_TYPE_Q4_K
                     && uty == crate::serve::gguf::GGML_TYPE_Q4_K
                 {
                     let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
-                    let mut gt = crate::serve::model::quant::q4k_passthrough_raw(
-                        &loc.gate,
-                        graw,
-                        table.hidden,
-                    )
-                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.gate));
                     let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
-                    let ut = crate::serve::model::quant::q4k_passthrough_raw(
-                        &loc.up,
-                        uraw,
-                        table.hidden,
-                    )
-                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.up));
+                    let passthrough = |tensor: &'static str, raw: Vec<u8>| {
+                        crate::serve::model::quant::q4k_passthrough_raw(tensor, raw, table.hidden)
+                            .map_err(|e| TierError {
+                                layer,
+                                expert,
+                                tensor,
+                                face: "q4k-passthrough",
+                                detail: e,
+                            })
+                    };
+                    let mut gt = passthrough("gate", graw)?;
+                    let ut = passthrough("up", uraw)?;
                     gt.rowq.extend_from_slice(&ut.rowq);
                     gt.dfr.extend_from_slice(&ut.dfr);
                     gt.lofr.extend_from_slice(&ut.lofr);
                     gt.m += ut.m;
-                    let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
-                    (
-                        gt,
-                        pack_proj_f32(
-                            table.down_carrier,
-                            &[&dw],
-                            table.moe_dff,
-                            table.mirror,
-                        ),
-                    )
-                } else if native_able(gty) && gty == uty && native_able(dty) {
+                    gt
+                } else if native_able(gty) && gty == uty {
                     let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
                     let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
-                    let (_, draw) = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
                     let mut rown = graw;
                     rown.extend_from_slice(&uraw);
-                    let gateup = crate::serve::model::quant::native_face_proj(
-                        &loc.gate,
+                    let (gw, uw) = if table.mirror {
+                        (
+                            s.slab(&loc.gate, slab.gate_off, slab.gate_len),
+                            s.slab(&loc.up, slab.up_off, slab.up_len),
+                        )
+                    } else {
+                        (vec![], vec![])
+                    };
+                    let mut rows = gw;
+                    rows.extend_from_slice(&uw);
+                    native(
+                        "gate",
                         gty,
                         rown,
                         2 * slab.gate_len as usize / table.hidden,
                         table.hidden,
-                        table.mirror,
-                        &[],
+                        &rows,
+                    )?
+                } else {
+                    let (gw_type, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
+                    let (uw_type, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
+                    let gw = crate::serve::gguf::dequant_raw(
+                        &loc.gate,
+                        gw_type,
+                        &graw,
+                        slab.gate_len as usize,
                     )
-                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.gate));
-                    let down = crate::serve::model::quant::native_face_proj(
-                        &loc.down,
+                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.gate));
+                    let uw = crate::serve::gguf::dequant_raw(
+                        &loc.up,
+                        uw_type,
+                        &uraw,
+                        slab.up_len as usize,
+                    )
+                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.up));
+                    pack_proj_f32(table.gateup_carrier, &[&gw, &uw], table.hidden, table.mirror)
+                };
+                // the down slab: the SAME dispatch, independently of the gateup's - a Q5_K
+                // down behind a Q4_K gateup takes the native face here exactly as the resident
+                // loop packs it, and only a non-native type falls to the role chart.
+                let down = if native_able(dty) {
+                    let (_, draw) = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
+                    let dw = if table.mirror {
+                        s.slab(&loc.down, slab.down_off, slab.down_len)
+                    } else {
+                        vec![]
+                    };
+                    native(
+                        "down",
                         dty,
                         draw,
                         slab.down_len as usize / table.moe_dff,
                         table.moe_dff,
-                        table.mirror,
-                        &[],
-                    )
-                    .unwrap_or_else(|er| panic!("tiers: {}: {er}", loc.down));
-                    (gateup, down)
+                        &dw,
+                    )?
                 } else {
-                    let gw = s.slab(&loc.gate, slab.gate_off, slab.gate_len);
-                    let uw = s.slab(&loc.up, slab.up_off, slab.up_len);
-                    let gateup = pack_proj_f32(
-                        table.gateup_carrier,
-                        &[&gw, &uw],
-                        table.hidden,
-                        table.mirror,
-                    );
-                    drop((gw, uw));
                     let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
-                    let down = pack_proj_f32(
-                        table.down_carrier,
-                        &[&dw],
-                        table.moe_dff,
-                        table.mirror,
-                    );
+                    let d = pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
                     drop(dw);
-                    (gateup, down)
+                    d
                 };
                 shed_dead_faces(&mut gateup, table.mirror);
                 shed_dead_faces(&mut down, table.mirror);
@@ -618,6 +716,24 @@ pub fn fetch_expert(
             }
         }
     };
+    // THE FACE REFUSAL: the dispatcher must be able to serve what the fetch packed. A
+    // reference-carrier or dead-face-shed load can pack an expert with NO CPU stream
+    // ([`Proj::served_cpu_face`] `None`) — the shape that used to reach the matvec and panic a
+    // worker indexing an empty face. Refuse with the face kind named; the cache and the fetch
+    // counters stay untouched.
+    for (tensor, p) in [("gateup", &weights.gateup), ("down", &weights.down)] {
+        if p.served_cpu_face().is_none() {
+            return Err(TierError {
+                layer,
+                expert,
+                tensor,
+                face: p.cpu_face(),
+                detail: "every stream the CPU dispatch reads is empty (a GPU-only or \
+                         dead-face-shed pack)"
+                    .to_string(),
+            });
+        }
+    }
     let bytes = table.bytes[expert];
     {
         let mut cache = tier_lock(&table.cache);
@@ -633,5 +749,5 @@ pub fn fetch_expert(
     TIER_FETCHES.fetch_add(1, Relaxed);
     TIER_FETCH_MISSES.fetch_add(1, Relaxed);
     TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
-    weights
+    Ok(weights)
 }

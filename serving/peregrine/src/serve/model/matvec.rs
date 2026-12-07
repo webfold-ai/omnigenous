@@ -363,8 +363,14 @@ fn cpu_matmat_q2sb_into(w: &Proj, xs_in: &[&[f64]], out: &mut [f32], force_porta
 }
 
 /// Scalar row dot over the `rowq2`/`rowq` charts — the same per-block affine the AVX2 kernels apply,
-/// factored out so [`cpu_matmat_f32`] has one fallback instead of an inline copy per carrier.
-fn row_dot_portable(
+/// factored out so [`cpu_matmat_f32`] has one fallback instead of an inline copy per carrier. The
+/// sequential matvec's portable route and the rows-subset route run this same walk, so the tests
+/// can pin each route against it directly.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the kernel's arguments ARE the row's streams (chart, activation quantization, activation scales, block sums, extent); a struct would put a constructor on every call site in the dispatch"
+)]
+pub(crate) fn row_dot_portable(
     w: &Proj,
     r: usize,
     xq: &[i8],
@@ -423,10 +429,10 @@ fn row_dot_portable(
 /// the packed charts; one `quantize_act_sb` for the superblock chart), and each requested row runs
 /// the SAME `row_dot_*` kernel with the SAME arguments that row would have got at its own index in
 /// [`cpu_matvec_f32_with`]. Rows are independent there — every branch writes `out[r]` from row `r`'s
-/// bytes alone — so restricting the row set cannot re-associate anything. The col-major `words`
-/// fallback is the one branch whose full-projection form is row-BLOCKED (`&w.words[base..base+rows]`
-/// over a contiguous run); its per-row walk here keeps the identical block order `b = 0..blocks` and
-/// the identical `acc += d·(qsum·xscale) + lo·xsb` update, which is where its f32 association lives.
+/// bytes alone — so restricting the row set cannot re-associate anything. Every face is a per-row
+/// kernel call on both sides (the portable row-chart walk included), so the identity holds in every
+/// build; the old col-major `words` fallback — row-BLOCKED in the full projection, per-row here —
+/// is gone, and a chart that fills no `words` no longer has a branch that would index one.
 ///
 /// Serial over `rows`: the intended sizes are 1–64, where a pool barrier costs more than the dots.
 pub fn cpu_matvec_f32_rows(w: &Proj, x: &[f64], rows: &[usize]) -> Vec<f32> {
@@ -521,6 +527,14 @@ pub fn cpu_matvec_f32_rows_with(
     }
     // ── f32 mirror (no packed chart) ──
     if w.rowq.is_empty() && w.rowq2.is_empty() {
+        if w.cpu.is_empty() {
+            // The same refusal `cpu_matvec_f32_with` makes: no servable CPU face, so name the
+            // face kind instead of indexing an empty stream.
+            panic!(
+                "projection {m}×{k}: no servable CPU face — the dispatch names `{}` and every stream it reads is empty",
+                w.cpu_face()
+            );
+        }
         return rows
             .iter()
             .map(|&r| {
@@ -577,53 +591,13 @@ pub fn cpu_matvec_f32_rows_with(
                     )
                 };
             }
-            let _ = (&mut dbuf, &mut lobuf);
-            if !w.rowq2.is_empty() {
-                // The portable 2-bit walk, verbatim from `cpu_matvec_f32_with`'s own branch: integer
-                // block dot, one f32 fma per block, then the `lo` epilogue in a SECOND pass over
-                // blocks — that split is the association, so it is reproduced and not tidied.
-                let kq = k / 4;
-                let rq2 = &w.rowq2[r * kq..(r + 1) * kq];
-                let (dfr, lofr) = (
-                    &w.dfr[r * blocks..(r + 1) * blocks],
-                    &w.lofr[r * blocks..(r + 1) * blocks],
-                );
-                let mut a = 0f32;
-                for b in 0..blocks {
-                    let mut q = 0i32;
-                    for j in 0..8 {
-                        let byte = rq2[b * 8 + j];
-                        q += (byte & 3) as i32 * xq[b * 32 + j] as i32
-                            + ((byte >> 2) & 3) as i32 * xq[b * 32 + 8 + j] as i32
-                            + ((byte >> 4) & 3) as i32 * xq[b * 32 + 16 + j] as i32
-                            + ((byte >> 6) & 3) as i32 * xq[b * 32 + 24 + j] as i32;
-                    }
-                    a += f16_to_f32(dfr[b]) * xs[b] * q as f32;
-                }
-                for b in 0..blocks {
-                    a += f16_to_f32(lofr[b]) * xsum_b[b];
-                }
-                return a;
-            }
-            // COL-MAJOR `words` fallback, one row at a time. Same block order, same per-block update.
-            let mut acc = 0f32;
-            for b in 0..blocks {
-                let mut qsum = 0i32;
-                for wj in 0..4 {
-                    let word = w.words[(b * 4 + wj) * m + r];
-                    let ko = b * 32 + wj * 8;
-                    for j in 0..8 {
-                        let xj = xq[ko + j] as i32;
-                        if xj == 0 {
-                            continue;
-                        }
-                        qsum += ((word >> ((j as u32) * 4)) & 0xF) as i32 * xj;
-                    }
-                }
-                let (d, lo) = (w.dmf[2 * (b * m + r)], w.dmf[2 * (b * m + r) + 1]);
-                acc += d * (qsum as f32 * xs[b]) + lo * xsum_b[b];
-            }
-            acc
+            // the SAME portable kernel the sequential and batched paths run, on the SAME
+            // per-row decode — the subset is the full projection restricted, in every build.
+            // (The old code walked the col-major `words` face here: a second f32 association
+            // against every other path, and an index into an empty Vec on a chart that fills
+            // no `words` — the rowq direct packs and every dead-face shed.)
+            decode_scales_row(w, r, blocks, &mut dbuf, &mut lobuf);
+            row_dot_portable(w, r, &xq, &xs, &xsum_b, &dbuf, &lobuf, blocks, k)
         })
         .collect()
 }
@@ -754,6 +728,19 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
     // neither and reads the f32 mirror. Gate on the CPU carriers (not `dm`) so the lean loader can drop
     // the GPU/portable carriers (`words`/`dm`/`dmf`) without tripping this fallback.
     if w.rowq.is_empty() && w.rowq2.is_empty() {
+        if w.cpu.is_empty() {
+            // THE DISPATCH'S REFUSAL: every face the CPU can serve is empty — a GPU-only or
+            // dead-face-shed Proj reached the CPU matvec. There is no weight stream here to
+            // serve; indexing the empty face panicked a worker with no carrier named (the Q8
+            // hybrid-load class). Panic naming the face kind instead of indexing: the pack
+            // gate and the tier fetch (`Proj::served_cpu_face`) refuse this shape before a
+            // worker ever sees it, and a Result cannot be threaded from here without
+            // rewriting the whole forward, whose ~45 call sites return bare `Vec<f64>`.
+            panic!(
+                "projection {m}×{k}: no servable CPU face — the dispatch names `{}` and every stream it reads is empty",
+                w.cpu_face()
+            );
+        }
         let row_dot = |r: usize| -> f32 {
             let row = &w.cpu[r * k..(r + 1) * k];
             (0..k).map(|kk| row[kk] * xf[kk]).sum::<f32>()
@@ -863,68 +850,21 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
             }
             return;
         }
-        if !w.rowq2.is_empty() {
-            // PORTABLE 2-bit walk (non-AVX2 build, or SERVEFOLD_PORTABLE): the same `rowq2` +
-            // `dfr`/`lofr` row chart and per-block affine as `row_dot_q2_avx2`, scalar — integer
-            // block dot then one f32 fma per block, so it is bit-identical to the kernel. A q2
-            // Proj fills NO `words`, so the col-major fallback below would index an empty Vec
-            // (the old non-AVX2 panic).
-            let kq = k / 4;
-            for (dr, r) in ochunk.iter_mut().zip(r0..r1) {
-                let rq2 = &w.rowq2[r * kq..(r + 1) * kq];
-                let (dfr, lofr) = (
-                    &w.dfr[r * blocks..(r + 1) * blocks],
-                    &w.lofr[r * blocks..(r + 1) * blocks],
-                );
-                let mut a = 0f32;
-                for b in 0..blocks {
-                    // byte j of a block packs codes j, j+8, j+16, j+24 at bit offsets 0,2,4,6
-                    let mut q = 0i32;
-                    for j in 0..8 {
-                        let byte = rq2[b * 8 + j];
-                        q += (byte & 3) as i32 * xq[b * 32 + j] as i32
-                            + ((byte >> 2) & 3) as i32 * xq[b * 32 + 8 + j] as i32
-                            + ((byte >> 4) & 3) as i32 * xq[b * 32 + 16 + j] as i32
-                            + ((byte >> 6) & 3) as i32 * xq[b * 32 + 24 + j] as i32;
-                    }
-                    a += f16_to_f32(dfr[b]) * xs[b] * q as f32;
-                }
-                for b in 0..blocks {
-                    a += f16_to_f32(lofr[b]) * xsum_b[b];
-                }
-                *dr = a;
-            }
-            return;
+        // PORTABLE ROW-CHART WALK (a non-AVX2 build, or SERVEFOLD_PORTABLE): both row charts —
+        // `rowq2` (2-bit) and `rowq` (4-bit, the tern3 row face included) — run the SAME scalar
+        // kernel the batched path runs (`row_dot_portable`), on the SAME per-row scale decode
+        // (`decode_scales_row`, which reads the two-level `qsub`/`qsup` face as well as the f16
+        // pair). One walk, so the sequential, batched and row-subset dots are bit-identical in
+        // every build. The old code walked the COL-MAJOR `words` face here — a different f32
+        // association (the scalar prefill pins failed on exactly that) and, on a chart that
+        // fills no `words` (every q2/tern3/Q4 direct pack, every dead-face-shed load), an
+        // index into an empty Vec: the `range start index .. out of range for slice of
+        // length 0` panic at matvec.rs:906, per worker thread.
+        let (mut dbuf, mut lobuf) = (vec![0f32; blocks], vec![0f32; blocks]);
+        for (dr, r) in ochunk.iter_mut().zip(r0..r1) {
+            decode_scales_row(w, r, blocks, &mut dbuf, &mut lobuf);
+            *dr = row_dot_portable(w, r, &xq, &xs, &xsum_b, &dbuf, &lobuf, blocks, k);
         }
-        let mut qsum = vec![0i32; rows];
-        let mut acc = vec![0f32; rows];
-        for b in 0..blocks {
-            qsum.iter_mut().for_each(|q| *q = 0);
-            for wj in 0..4 {
-                let base = (b * 4 + wj) * m + r0; // contiguous run of `rows` col-major words
-                let ko = b * 32 + wj * 8;
-                let wrow = &w.words[base..base + rows];
-                // j-outer, r-inner: one shift amount per pass, contiguous u32 loads — the
-                // vectorizable shape (8 rows per AVX2 lane group).
-                for j in 0..8 {
-                    let xj = xq[ko + j] as i32;
-                    if xj == 0 {
-                        continue;
-                    }
-                    let sh = (j as u32) * 4;
-                    for (qr, &word) in qsum.iter_mut().zip(wrow) {
-                        *qr += ((word >> sh) & 0xF) as i32 * xj;
-                    }
-                }
-            }
-            let (xsb, xscale) = (xsum_b[b], xs[b]);
-            let dmrow = &w.dmf[2 * (b * m + r0)..2 * (b * m + r0 + rows)];
-            for r in 0..rows {
-                let (d, lo) = (dmrow[2 * r], dmrow[2 * r + 1]);
-                acc[r] += d * (qsum[r] as f32 * xscale) + lo * xsb;
-            }
-        }
-        ochunk.copy_from_slice(&acc);
     });
     out
 }

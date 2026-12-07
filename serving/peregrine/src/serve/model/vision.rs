@@ -338,9 +338,9 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 planes: vec![],
             };
             layer_weights.push(LayerW {
-            hc: None,
-            idx: None,
-            ple: None,
+                hc: None,
+                idx: None,
+                ple: None,
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),
@@ -525,9 +525,9 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 planes: vec![],
             };
             layer_weights.push(LayerW {
-            hc: None,
-            idx: None,
-            ple: None,
+                hc: None,
+                idx: None,
+                ple: None,
                 qkv: Proj {
                     cb: Vec::new(),
                     cbc: Vec::new(),

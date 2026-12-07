@@ -107,14 +107,7 @@ impl GgufTierSource {
                 .recs
                 .get(name)
                 .unwrap_or_else(|| panic!("tiers-gguf: no fetch record for {name}"));
-            (
-                r.path.clone(),
-                r.at,
-                r.ggml_type,
-                r.n_elem,
-                r.qk,
-                r.bb,
-            )
+            (r.path.clone(), r.at, r.ggml_type, r.n_elem, r.qk, r.bb)
         };
         assert!(
             elem_off.is_multiple_of(qk) && n_elem.is_multiple_of(qk),

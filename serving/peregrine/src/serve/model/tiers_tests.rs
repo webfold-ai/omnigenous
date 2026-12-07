@@ -571,11 +571,6 @@ fn tiers_fixture_residency_numbers() {
 // ── (g) the freq policy (`SERVEFOLD_TIER_POLICY`) ───────────────────────────────────────────────
 
 /// **THE SAME SERVING SEQUENCE UNDER BOTH POLICIES IS BIT-IDENTICAL, AND THE FETCH COUNTS ARE
-/// THE POLICYS OWN.** The fixture routes 17 uses of on-disk experts
-
-// ── (g) the freq policy (`SERVEFOLD_TIER_POLICY`) ───────────────────────────────────────────────
-
-/// **THE SAME SERVING SEQUENCE UNDER BOTH POLICIES IS BIT-IDENTICAL, AND THE FETCH COUNTS ARE
 /// THE POLICY'S OWN.** The fixture routes 17 uses of on-disk experts; the cache holds exactly
 /// one expert per layer (one on-disk expert, a one-slot budget) so neither policy ever evicts:
 /// both fetch each layer's on-disk expert exactly once (2 fetches, 15 hits). The policy is read

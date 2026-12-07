@@ -1943,12 +1943,6 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
     load_model_qwen4exp_gguf_tiers(path, carrier, mirror, tier_opts_from_env())
 }
 
-/// [`load_model_qwen4exp_gguf`] with the tier plan injected — the seam `load_model_moe_tiers`
-/// gives the safetensors loaders, so tests pin budgets instead of reading the gate from the
-/// environment. `None` (`SERVEFOLD_MOE_TIERS` unset) is exactly the pre-tiers load: every expert
-/// packed resident, byte for byte. `Some` plans per layer and leaves tier-2 experts on disk
-/// (`ExpertSlot::OnDisk`), fetched on demand through the GGUF tier source ([`GgufTierSource`]) —
-/// only the non-expert weights and the tier-0/1 experts are packed resident.
 pub fn load_model_qwen4exp_gguf_tiers(
     path: &str,
     carrier: Carrier,
@@ -2376,8 +2370,10 @@ pub fn load_model_qwen4exp_gguf_tiers(
         // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`), the safetensors loader's block at the GGUF's
         // fused tensors: same planner, same plan bytes, same caps; the fetch source is the GGUF
         // reader's tensor table (`tiers_gguf`), preading each expert's slab from the split file
-        // that owns the tensor. A refusal falls back to all-resident and is logged, never
-        // swallowed — unreachable here too (the disk tier is unbounded).
+        // that owns the tensor — at the file's own precision for Q4_K (`q4k_passthrough`), so a
+        // fetched expert is the resident one bitwise. A planner refusal falls back to
+        // all-resident and is logged, never swallowed — unreachable here too (the disk tier is
+        // unbounded).
         let tier_table = tier_opts.as_ref().map(|o| {
             let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
             let bytes = vec![per_expert; n_experts];
@@ -2560,7 +2556,8 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 }));
             } else {
                 // tier 2: the slab stays on disk at zero resident bytes; the slot names where a
-                // fetch re-reads and re-packs it exactly as this loop would have
+                // fetch re-reads and re-serves it exactly as this loop would have — at the
+                // file's own precision for Q4_K, so the fetch is the resident expert bitwise.
                 experts.push(ExpertSlot::OnDisk(Box::new(ExpertLoc {
                     dir: std::path::Path::new(&g.path)
                         .parent()
@@ -2692,8 +2689,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
         }
         res.f32s(
             "attn-norms",
-            lw.q_norm.as_ref().map_or(0, |v| v.len())
-                + lw.k_norm.as_ref().map_or(0, |v| v.len()),
+            lw.q_norm.as_ref().map_or(0, |v| v.len()) + lw.k_norm.as_ref().map_or(0, |v| v.len()),
         );
         let kind = if lw.dn.is_some() {
             "delta-net"
@@ -2851,6 +2847,8 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 cpu: vec![],
                 m: rows,
                 k: hidden,
+                rown: vec![],
+                rown_ty: 0,
                 planes: vec![],
             }
         } else if rowh.is_empty() {
@@ -2880,7 +2878,11 @@ pub fn load_model_qwen4exp_gguf_tiers(
             }
         } else {
             assert!(
-                rowq.is_empty() && dfr.is_empty() && lofr.is_empty() && qsub.is_empty() && qsup.is_empty(),
+                rowq.is_empty()
+                    && dfr.is_empty()
+                    && lofr.is_empty()
+                    && qsub.is_empty()
+                    && qsup.is_empty(),
                 "chunked lm pack mixed an f16 face with a chart face"
             );
             Proj {

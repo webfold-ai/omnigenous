@@ -1343,6 +1343,8 @@ pub fn native_face_proj(
         cpu: if mirror { cpu.to_vec() } else { vec![] },
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     })
 }

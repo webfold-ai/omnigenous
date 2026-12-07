@@ -456,7 +456,8 @@ fn q2_naive_scale_is_the_nonzero_mean() {
         "native ternary must land on the 2-bit chart at zero residual"
     );
     // ── 3. an all-zero block dequantizes to zero ────────────────────────────────────────────
-    let pz = tern3_pack_q2_naive(&vec![0f32; k], 1, k);
+    let zeros = vec![0f32; k];
+    let pz = tern3_pack_q2_naive(&zeros, 1, k);
     assert!(
         pz.cpu.iter().all(|&v| v == 0.0),
         "an all-zero block must dequantize to zero"
@@ -885,6 +886,231 @@ fn row_subset_projection_is_the_full_projection_restricted() {
     }
 }
 
+// ── face-dispatch: one kernel per face kind, in both routes ─────────────────────────────────────
+
+/// **EVERY FACE KIND IS SERVED BY ITS OWN KERNEL IN BOTH ROUTES.** The face kinds are the
+/// dispatch arms of [`cpu_matvec_f32_with`]: codebook, rowh, rowq2s, rowq (per-32 and two-level
+/// scales), rowq2 and the f32 mirror. For each one this test builds a Proj carrying exactly that
+/// face, asserts the dispatch NAMES it ([`Proj::served_cpu_face`]), and asserts the arithmetic:
+/// the portable route bit-equals the scalar row walk it is defined by (`row_dot_portable` on the
+/// same activation quantization and scale decode the dispatch uses — checked for the row-chart
+/// faces it defines), and on an AVX2 build, where the kernel route is a different binary, the
+/// kernel route bit-equals the direct AVX2 kernel call on the same row. A `rowq` face that fills
+/// no `words` (the `q4_row_chart_direct` pack, and everything `shed_dead_faces` leaves) is in
+/// the loop deliberately: it is the shape that panicked a scalar build at `matvec.rs:906`.
+#[test]
+fn every_face_kind_is_served_by_its_own_kernel_in_both_routes() {
+    let (m, k) = (8usize, 128usize); // k a multiple of 128: admits the superblock chart
+    let mut st = 0xface_d155_d17cu64;
+    let mut rnd = || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let w32: Vec<f32> = (0..m * k).map(|_| rnd()).collect();
+    let bf: Vec<u16> = w32.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+    let x: Vec<f64> = (0..k)
+        .map(|i| ((i * 37) % 23) as f64 / 23.0 - 0.5)
+        .collect();
+
+    let named = |want: &'static str, p: Proj, what: &str| -> Proj {
+        assert_eq!(
+            p.served_cpu_face(),
+            Some(want),
+            "{what}: the dispatch must name the face it serves on"
+        );
+        p
+    };
+
+    // `rowq` — the 4-bit row chart, DIRECT (no `words`): the scalar-build panic shape.
+    let rowq_direct = named(
+        "rowq",
+        pack_proj(Carrier::Q4, &[&bf], k, false),
+        "rowq direct",
+    );
+    // `rowq` with the TWO-LEVEL scale face (`qsub`/`qsup`, `dfr`/`lofr` released).
+    let mut rowq_tl = pack_proj(Carrier::Q4, &[&bf], k, false);
+    fold_scales_two_level(&mut rowq_tl);
+    let rowq_tl = named("rowq", rowq_tl, "rowq two-level");
+    // `rowq2` — the 2-bit ternary chart.
+    let rowq2 = named("rowq2", pack_proj(Carrier::Q2, &[&bf], k, false), "rowq2");
+    // `rowq2s` — the superblock chart.
+    let rowq2s = named("rowq2s", tern3_pack_q2sb_naive(&w32, m, k), "rowq2s");
+    // `rowh` — the f16 row face.
+    let rowh = named("rowh", f16_row_proj(&w32, m, k, false), "rowh");
+    // `codebook` — the Lloyd fit, straight (the env-gated loader path is off in tests).
+    let mut cb = pack_proj(Carrier::Q4, &[&bf], k, false);
+    apply_codebook_fit(&mut cb, &w32, 4, 2, 64, false);
+    let cb = named("codebook", cb, "codebook");
+    // `f32-mirror` — the reference face.
+    let mirror = named(
+        "f32-mirror",
+        pack_proj(Carrier::F16, &[&bf], k, true),
+        "mirror",
+    );
+
+    let charts: [(&'static str, &Proj); 7] = [
+        ("rowq", &rowq_direct),
+        ("rowq two-level", &rowq_tl),
+        ("rowq2", &rowq2),
+        ("rowq2s", &rowq2s),
+        ("rowh", &rowh),
+        ("codebook", &cb),
+        ("f32-mirror", &mirror),
+    ];
+
+    // the activation prep, the dispatch's own: per-32 int8 absmax quantization.
+    let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
+    let blocks = k / 32;
+    let mut xq = vec![0i8; k];
+    let mut xs = vec![0f32; blocks];
+    let mut xsum = vec![0f32; blocks];
+    for b in 0..blocks {
+        let seg = &xf[b * 32..b * 32 + 32];
+        let mx = seg.iter().fold(0f32, |a, &v| a.max(v.abs()));
+        let s = if mx > 0.0 { mx / 127.0 } else { 1.0 };
+        xs[b] = s;
+        xsum[b] = seg.iter().sum();
+        for (q, &v) in xq[b * 32..b * 32 + 32].iter_mut().zip(seg) {
+            *q = (v / s).round() as i8;
+        }
+    }
+    let (mut dbuf, mut lobuf) = (vec![0f32; blocks], vec![0f32; blocks]);
+
+    for (name, p) in charts {
+        let port = cpu_matvec_f32_forced(p, &x, true);
+        assert_eq!(port.len(), m, "{name}: row count");
+        assert!(
+            port.iter().any(|&v| v != 0.0),
+            "{name}: the portable route returned all zeros"
+        );
+
+        // THE PORTABLE ROUTE, against its definition, for the faces `row_dot_portable` defines:
+        // the row-chart walks. (The other portables — superblock, codebook, f16, mirror — have
+        // their own kernel-matches-portable gates.)
+        if matches!(name, "rowq" | "rowq two-level" | "rowq2") {
+            for r in 0..m {
+                decode_scales_row(p, r, blocks, &mut dbuf, &mut lobuf);
+                let want = row_dot_portable(p, r, &xq, &xs, &xsum, &dbuf, &lobuf, blocks, k);
+                assert_eq!(
+                    port[r].to_bits(),
+                    want.to_bits(),
+                    "{name} row {r}: the portable route is not the row walk it is defined by"
+                );
+            }
+        }
+
+        // THE KERNEL ROUTE: on an AVX2 build it is the face's AVX2 kernel per row; on a scalar
+        // build it IS the portable walk (one kernel per face, per route — never an indexing
+        // fallback).
+        let kern = cpu_matvec_f32_forced(p, &x, false);
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        for r in 0..m {
+            let want = match name {
+                // SAFETY: avx2/f16c/fma are compile-time target features here (the x86-64-v3
+                // floor of `.cargo/config.toml`); every slice is this row's own window, sized
+                // against `k` above. Only the row-chart faces decode scales per row — the
+                // superblock face widens `dsb`, exactly as the dispatch does.
+                "rowq" | "rowq two-level" => {
+                    decode_scales_row(p, r, blocks, &mut dbuf, &mut lobuf);
+                    unsafe {
+                        row_dot_q4_avx2(
+                            &p.rowq[r * k / 2..(r + 1) * k / 2],
+                            &xq,
+                            &xs,
+                            &xsum,
+                            &dbuf,
+                            &lobuf,
+                            blocks,
+                        )
+                    }
+                }
+                "rowq2" => {
+                    decode_scales_row(p, r, blocks, &mut dbuf, &mut lobuf);
+                    unsafe {
+                        row_dot_q2_avx2(
+                            &p.rowq2[r * k / 4..(r + 1) * k / 4],
+                            &xq,
+                            &xs,
+                            &xsum,
+                            &dbuf,
+                            &lobuf,
+                            blocks,
+                        )
+                    }
+                }
+                "rowq2s" => {
+                    let nsb = q2sb_scales_per_row(k);
+                    let mut dsb = vec![0f32; nsb];
+                    widen_f16(&p.dsb[r * nsb..(r + 1) * nsb], &mut dsb);
+                    let (xqs, xsb, ysum) = quantize_act_sb(&xf, k);
+                    row_dot_q2sb(
+                        &p.rowq2s[r * k / 4..(r + 1) * k / 4],
+                        &xqs,
+                        &xsb,
+                        &ysum,
+                        &dsb,
+                        k,
+                        false,
+                    )
+                }
+                "rowh" => unsafe { row_dot_f16_avx2(&p.rowh[r * k..(r + 1) * k], &xf) },
+                "codebook" => {
+                    let bits = cb_bits(p.cb.len());
+                    let block = codebook_block_of(p);
+                    let prb = cb_row_bytes(k, bits);
+                    let mut sbuf = vec![0f32; k_blocks(k, block)];
+                    cb_scale_row(p, r, &mut sbuf);
+                    // the codebook arm quantizes with `quantize_act_cb`, not the generic
+                    // per-32 walk — mirror it exactly or the bit-equality proves nothing.
+                    let (xqcb, xscb) = quantize_act_cb(&xf);
+                    row_dot_cb(
+                        &p.cb,
+                        &p.cbc[r * prb..(r + 1) * prb],
+                        bits,
+                        &sbuf,
+                        block,
+                        &xqcb,
+                        &xscb,
+                        k,
+                        false,
+                    )
+                }
+                _ => port[r], // f32-mirror: one walk, both routes
+            };
+            assert_eq!(
+                kern[r].to_bits(),
+                want.to_bits(),
+                "{name} row {r}: the kernel route is not the {name} kernel"
+            );
+        }
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+        for (r, (kv, pv)) in kern.iter().zip(&port).enumerate() {
+            assert_eq!(
+                kv.to_bits(),
+                pv.to_bits(),
+                "{name} row {r}: on a scalar build the kernel route IS the portable walk"
+            );
+        }
+        let _ = kern;
+    }
+}
+
+/// **A PROJECTION WITH NO SERVABLE FACE IS REFUSED BY NAME, NOT INDEXED.** The all-streams-empty
+/// shape (a GPU-only or dead-face-shed `Proj` with a shape — the Q8-hybrid-load class) used to
+/// reach the f32 mirror arm and index the empty `cpu`: a worker panic with no carrier named.
+/// The dispatch refuses first and names the face kind.
+#[test]
+#[should_panic(expected = "no servable CPU face — the dispatch names `f32-mirror`")]
+fn an_unservable_projection_is_refused_by_name_not_indexed() {
+    let mut p = Proj::empty();
+    p.m = 8;
+    p.k = 64;
+    let x = vec![0.5f64; 64];
+    let _ = cpu_matvec_f32_forced(&p, &x, false);
+}
+
 /// A tiny deterministic [`Model`] on the Q4 row chart — the SERVING dispatch (`rowq` + `dfr`/`lofr`),
 /// not the f32 mirror, so an equivalence proved on it is proved on the kernel the product runs. Small
 /// enough (2 layers, hidden 64) that a whole-forward comparison is microseconds, which is what lets
@@ -905,7 +1131,7 @@ fn tiny_model(
         st ^= st << 17;
         (st >> 40) as f32 / 8388608.0 - 0.5
     };
-    let mut proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
+    let proj = |m_rows: usize, k: usize, r: &mut dyn FnMut() -> f32| {
         let w: Vec<f32> = (0..m_rows * k).map(|_| r()).collect();
         let bf: Vec<u16> = w.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
         pack_proj(Carrier::Q4, &[&bf], k, true)
@@ -1127,9 +1353,22 @@ fn web_prefill_output_is_pinned_across_the_projection_batching() {
     let toks: Vec<usize> = (0..9).map(|i| (i * 37 + 5) % 128).collect();
     let d = logit_digest(&cpu_prefill_web(&m, &toks));
     println!("WEB_PREFILL_DIGEST {d:#018x}");
+    // The digest is per-ROUTE, and that is what it always was: the q4 row kernel and its
+    // portable scalar walk are two different f32 associations, so the lanes never agreed
+    // bitwise, and the scalar lane could not hold the AVX2 lane's pin. Face-dispatch gave the
+    // scalar lane ONE walk everywhere (sequential == batched == row-subset, bit-for-bit), so
+    // each lane pins its own stable value: the AVX2 value is the pre-change binary's (the
+    // batching reorder must not move a ULP), the portable value dates from the face-dispatch
+    // change and pins the same claim on the scalar lane.
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
     assert_eq!(
         d, 0xdf60_7a95_f407_38a4,
-        "cpu_prefill_web output moved: {d:#018x}"
+        "cpu_prefill_web output moved (avx2 lane): {d:#018x}"
+    );
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+    assert_eq!(
+        d, 0x535a_009d_4fdb_e8b9,
+        "cpu_prefill_web output moved (portable lane): {d:#018x}"
     );
 }
 
@@ -1215,7 +1454,7 @@ fn sigmoid_router_bias_moves_selection_but_not_the_weight() {
 #[test]
 fn sigmoid_routing_always_renormalises() {
     let cfg = moe_cfg(4, 2, MoeScoring::Sigmoid, false);
-    let s: f64 = route_topk(&cfg, &vec![2.0, 1.0, 0.5, -1.0], None)
+    let s: f64 = route_topk(&cfg, &[2.0, 1.0, 0.5, -1.0], None)
         .iter()
         .map(|&(_, w)| w)
         .sum();

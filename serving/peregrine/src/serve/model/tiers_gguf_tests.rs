@@ -31,11 +31,7 @@ fn fixtures() -> PathBuf {
     let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
         .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
     let p = PathBuf::from(dir);
-    assert!(
-        p.is_dir(),
-        "GGUF fixtures missing at {}",
-        p.display()
-    );
+    assert!(p.is_dir(), "GGUF fixtures missing at {}", p.display());
     p
 }
 
@@ -95,7 +91,12 @@ fn one_expert_face_bytes(m: &Model) -> usize {
 #[test]
 fn gguf_tiers_serving_with_fetches_is_bit_identical() {
     let base = gate_off(Carrier::Q4, false);
-    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    let bpe = expert_plan_bytes(
+        Carrier::Q4,
+        &q2_keep_set(),
+        base.cfg.hidden,
+        base.cfg.moe_dff,
+    );
     let gated = gate_on(Carrier::Q4, false, bpe, 0);
     let cfg = base.cfg.clone();
 
@@ -145,11 +146,13 @@ fn gguf_tiers_serving_with_fetches_is_bit_identical() {
     let _g = COUNTER_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let snap = || (
-        TIER_FETCHES.load(Relaxed),
-        TIER_FETCH_MISSES.load(Relaxed),
-        TIER_CACHE_HITS.load(Relaxed),
-    );
+    let snap = || {
+        (
+            TIER_FETCHES.load(Relaxed),
+            TIER_FETCH_MISSES.load(Relaxed),
+            TIER_CACHE_HITS.load(Relaxed),
+        )
+    };
     let before = snap();
     let mut want = Vec::new();
     let mut got = Vec::new();
@@ -199,7 +202,12 @@ fn gguf_tiers_resident_bytes_shrink_by_the_disk_experts_share() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     std::env::set_var("SERVEFOLD_MEM", "1");
     let base = gate_off(Carrier::Q4, false);
-    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    let bpe = expert_plan_bytes(
+        Carrier::Q4,
+        &q2_keep_set(),
+        base.cfg.hidden,
+        base.cfg.moe_dff,
+    );
     mem_report(&base, "gguf tiers fixture, gate off");
     let gated = gate_on(Carrier::Q4, false, bpe, 0);
     mem_report(&gated, "gguf tiers fixture, gate on");
@@ -209,7 +217,10 @@ fn gguf_tiers_resident_bytes_shrink_by_the_disk_experts_share() {
     // one packed expert's face bytes equal the planner bytes on the same carrier — the plan and
     // the pack cannot disagree about a size
     let one = one_expert_face_bytes(&base);
-    assert_eq!(one, bpe as usize, "face bytes per packed expert vs plan bytes");
+    assert_eq!(
+        one, bpe as usize,
+        "face bytes per packed expert vs plan bytes"
+    );
 
     let face = |p: &Proj| p.face_bytes().iter().map(|(_, b)| *b).sum::<usize>();
     let resident_experts = |m: &Model| -> usize {
@@ -298,7 +309,7 @@ fn gguf_fetched_expert_equals_the_resident_one() {
                 let resident = lb.experts[e]
                     .resident()
                     .unwrap_or_else(|| panic!("{tag} layer {l} expert {e}: not resident"));
-                let got = fetch_expert(table, l, e, loc);
+                let got = fetch_expert(table, l, e, loc).expect("fetch");
                 assert_proj_eq(
                     &got.gateup,
                     &resident.gateup,
@@ -356,7 +367,11 @@ fn write_split(
         b.extend_from_slice(data);
     }
     let path = dir
-        .join(format!("tiers-gguf-{tag}-0000{}-of-0000{}.gguf", no + 1, count))
+        .join(format!(
+            "tiers-gguf-{tag}-0000{}-of-0000{}.gguf",
+            no + 1,
+            count
+        ))
         .to_string_lossy()
         .into_owned();
     std::fs::write(&path, b).expect("write split");
@@ -422,7 +437,11 @@ fn gguf_tier_source_fetches_from_the_second_split() {
         0,
         2,
         &[
-            ("blk.0.ffn_gate_exps.weight", vec![64, 32, 2], f32_bytes(&gw)),
+            (
+                "blk.0.ffn_gate_exps.weight",
+                vec![64, 32, 2],
+                f32_bytes(&gw),
+            ),
             ("blk.0.ffn_up_exps.weight", vec![64, 32, 2], f32_bytes(&uw)),
         ],
     );
@@ -431,7 +450,11 @@ fn gguf_tier_source_fetches_from_the_second_split() {
         "x",
         1,
         2,
-        &[("blk.0.ffn_down_exps.weight", vec![32, 64, 2], f32_bytes(&dw))],
+        &[(
+            "blk.0.ffn_down_exps.weight",
+            vec![32, 64, 2],
+            f32_bytes(&dw),
+        )],
     );
     let g = Gguf::open(&p1).expect("open the pair");
     assert_eq!(g.splits.len(), 1, "the second split is open");
@@ -510,7 +533,7 @@ fn gguf_tier_fetch_timing_reports_the_per_expert_cost() {
     .map(|n| g.tensor(n).unwrap().n_bytes().unwrap() / ne)
     .sum();
     let mut times_us: Vec<(bool, f64)> = Vec::new(); // (cold first fetch?, µs)
-    // the fetches move the process-global counters — hold the counter lock
+                                                     // the fetches move the process-global counters — hold the counter lock
     let _c = COUNTER_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -520,7 +543,7 @@ fn gguf_tier_fetch_timing_reports_the_per_expert_cost() {
             let e = (round % 2) as usize; // alternate: the one-entry cache never hits
             let loc = lw.experts[e].loc().expect("on disk");
             let t0 = std::time::Instant::now();
-            let _w = fetch_expert(table, l, e, loc);
+            let _w = fetch_expert(table, l, e, loc).expect("fetch");
             times_us.push((l == 0 && round == 0, t0.elapsed().as_secs_f64() * 1e6));
         }
     }
@@ -554,7 +577,12 @@ fn gguf_tier_fetch_timing_reports_the_per_expert_cost() {
 #[test]
 fn gguf_tiers_tier0_at_zero_splits_experts_between_ram_and_disk_bit_identically() {
     let base = gate_off(Carrier::Q4, false);
-    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    let bpe = expert_plan_bytes(
+        Carrier::Q4,
+        &q2_keep_set(),
+        base.cfg.hidden,
+        base.cfg.moe_dff,
+    );
     let gated = gate_on(Carrier::Q4, false, 0, bpe);
     let cfg = base.cfg.clone();
 
@@ -602,11 +630,13 @@ fn gguf_tiers_tier0_at_zero_splits_experts_between_ram_and_disk_bit_identically(
     let _g = COUNTER_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let snap = || (
-        TIER_FETCHES.load(Relaxed),
-        TIER_FETCH_MISSES.load(Relaxed),
-        TIER_CACHE_HITS.load(Relaxed),
-    );
+    let snap = || {
+        (
+            TIER_FETCHES.load(Relaxed),
+            TIER_FETCH_MISSES.load(Relaxed),
+            TIER_CACHE_HITS.load(Relaxed),
+        )
+    };
     let before = snap();
     let mut want = Vec::new();
     let mut got = Vec::new();
@@ -676,9 +706,7 @@ fn gguf_tiers_tier0_budget_env_refuses_junk_loudly() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
     std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "8gb");
-    let payload = std::panic::catch_unwind(tier_opts_from_env)
-        .err()
-        .expect("junk must refuse");
+    let payload = std::panic::catch_unwind(tier_opts_from_env).expect_err("junk must refuse");
     let msg = payload
         .downcast_ref::<String>()
         .cloned()
@@ -691,4 +719,145 @@ fn gguf_tiers_tier0_budget_env_refuses_junk_loudly() {
     std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
     std::env::remove_var("SERVEFOLD_MOE_TIERS");
     drop(_g);
+}
+
+// ── the face-dispatch refusals ──────────────────────────────────────────────────────────────────
+
+/// **A FETCH WHOSE FACES THE DISPATCHER CANNOT SERVE IS REFUSED AT FETCH, WITH THE FACE KIND
+/// NAMED.** `Carrier::Q8` is the reference carrier: its CPU face is the f32 mirror, and with
+/// `mirror = false` the shed pass clears that mirror, so the packed expert has NO stream the
+/// CPU dispatch reads. The old path packed it anyway, cached it, and panicked a matvec worker
+/// indexing an empty face; the fetch now refuses with a [`TierError`], and the cache and the
+/// fetch counters stay untouched — a refusal is not a fetch.
+#[test]
+fn gguf_tiers_fetch_refuses_a_face_the_dispatcher_cannot_serve() {
+    let gated = gate_on(Carrier::Q8, false, 0, 0);
+    let _c = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let before = (TIER_FETCHES.load(Relaxed), TIER_FETCH_MISSES.load(Relaxed));
+    let (l, lw) = gated.layers.iter().enumerate().next().unwrap();
+    let table = lw
+        .tiers
+        .as_ref()
+        .unwrap_or_else(|| panic!("layer {l}: no tier table with the gate on"));
+    let e = table
+        .tier
+        .iter()
+        .position(|&t| t == 2)
+        .expect("a disk expert (zero budgets)");
+    let loc = gated.layers[l].experts[e].loc().expect("on disk");
+    let err = match fetch_expert(table, l, e, loc) {
+        Err(err) => err,
+        Ok(_) => panic!("the Q8 mirror-less pack must refuse — face `f32-mirror` is empty"),
+    };
+    assert_eq!(
+        err.face, "f32-mirror",
+        "the refusal names the face kind: {err}"
+    );
+    // the half named is whichever the table carrier cannot serve: on this fixture the
+    // gate/up slabs are Q4_K and fetch at the file's own precision (their own chart),
+    // so the carrier's shed mirror face is the DOWN half's.
+    assert!(
+        matches!(err.tensor, "gateup" | "down"),
+        "the refusal names the half: {err}"
+    );
+    assert!(err.detail.contains("empty"), "the refusal says why: {err}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "tiers: layer {l} expert {e}: refusing `{}` — face `f32-mirror` cannot be served ({})",
+            err.tensor, err.detail
+        ),
+        "the Display carries layer, expert and face"
+    );
+    assert_eq!(
+        table.cache_entries(),
+        0,
+        "a refused fetch must not enter the cache"
+    );
+    let after = (TIER_FETCHES.load(Relaxed), TIER_FETCH_MISSES.load(Relaxed));
+    assert_eq!(before, after, "a refused fetch moves no counter");
+}
+
+/// **A FETCHED EXPERT'S ROW DOT RUNS THROUGH EVERY FACE KIND IT CARRIES, IN BOTH ROUTES — and
+/// equals the resident expert's dot bitwise on each route.** The GGUF tier source dequantizes
+/// the on-disk slabs and repacks at the load's carrier, so the face kinds a fetched expert
+/// carries here are `rowq` (the 4-bit row chart: every Carrier::Q4 projection, and at
+/// Carrier::Q2 every role the mixed recipe keeps at Q4, `down` among them) and `rowq2` (the
+/// 2-bit chart: Carrier::Q2's other roles) and the f32 mirror (a mirror load). A native Q4_K
+/// passthrough face does not exist at this tree — the GGUF fetch path dequantizes (including
+/// native Q4_K slabs) and repacks; that face belongs to the native-faces lane. Each fetched
+/// Proj must carry the RESIDENT's dispatch face (`served_cpu_face`), and the fetched weights
+/// must dot identically to the resident ones through BOTH the kernel and the portable route —
+/// the fetch is the resident load's twin or it serves a different model. Runs under the
+/// counter lock: its fetches must not land in a parallel counter-counting window.
+#[test]
+fn gguf_tiers_fetched_expert_row_dot_runs_every_face_kind_in_both_routes() {
+    let _c = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut seen_faces: std::collections::BTreeSet<&'static str> = Default::default();
+    for (carrier, mirror, tag) in [
+        (Carrier::Q4, false, "q4"),
+        (Carrier::Q2, false, "q2"),
+        (Carrier::Q4, true, "q4+mirror"),
+        (Carrier::F32, true, "f32+mirror"),
+    ] {
+        let base = gate_off(carrier, mirror);
+        let gated = gate_on(carrier, mirror, 0, 0);
+        let l = 0;
+        let table = gated.layers[l]
+            .tiers
+            .as_ref()
+            .unwrap_or_else(|| panic!("{tag}: no tier table with the gate on"));
+        let e = table
+            .tier
+            .iter()
+            .position(|&t| t == 2)
+            .unwrap_or_else(|| panic!("{tag}: no disk expert"));
+        let loc = gated.layers[l].experts[e].loc().expect("on disk");
+        let resident = base.layers[l].experts[e]
+            .resident()
+            .unwrap_or_else(|| panic!("{tag}: the gate-off expert is not resident"));
+        let got = fetch_expert(table, l, e, loc).expect("fetch");
+        for (name, (a, b)) in [
+            ("gateup", (&got.gateup, &resident.gateup)),
+            ("down", (&got.down, &resident.down)),
+        ] {
+            let face = a.served_cpu_face().expect("a servable face");
+            assert_eq!(
+                Some(face),
+                b.served_cpu_face(),
+                "{tag} {name}: the fetched expert must carry the resident's dispatch face"
+            );
+            seen_faces.insert(face);
+            let mut st = 0x5eed_c0de_u64;
+            let mut rnd = move || {
+                st ^= st << 13;
+                st ^= st >> 7;
+                st ^= st << 17;
+                next_f64(&mut st) - 0.5
+            };
+            let x: Vec<f64> = (0..a.k).map(|_| rnd()).collect();
+            for &portable in &[false, true] {
+                let ga = cpu_matvec_f32_forced(a, &x, portable);
+                let gb = cpu_matvec_f32_forced(b, &x, portable);
+                assert_eq!(ga.len(), a.m, "{tag} {name}: row count");
+                for (r, (u, v)) in ga.iter().zip(&gb).enumerate() {
+                    assert_eq!(
+                        u.to_bits(),
+                        v.to_bits(),
+                        "{tag} {name} row {r} portable {portable}: fetched vs resident"
+                    );
+                }
+            }
+        }
+    }
+    for want in ["rowq", "f32-mirror"] {
+        assert!(
+            seen_faces.contains(want),
+            "the sweep must cover the {want} face (saw {seen_faces:?})"
+        );
+    }
 }

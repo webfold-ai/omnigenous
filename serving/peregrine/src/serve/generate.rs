@@ -758,7 +758,6 @@ fn argmax(v: &[f64]) -> usize {
 /// token as the f64 argmax since f32→f64 widening is monotone. The temperature/top-p path widens
 /// once and reuses the f64 `sample` (sampling already pays a vocab sort; the widen is noise there,
 /// and the draws stay bit-identical to the old path).
-
 /// Divide the logits of recently emitted tokens by `pen` (or multiply, if negative) — the standard
 /// CTRL-style repetition penalty, applied to a COPY so the carried `last_logits` stay the model's own.
 ///

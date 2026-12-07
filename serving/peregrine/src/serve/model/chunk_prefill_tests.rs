@@ -512,7 +512,7 @@ fn head_case(
 ) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f32>) {
     let unit = |rng: &mut u64| -> Vec<f64> {
         let raw: Vec<f64> = (0..hd)
-            .map(|_| ((xorshift(rng) % 2001) as f64 / 1000.0 - 1.0))
+            .map(|_| (xorshift(rng) % 2001) as f64 / 1000.0 - 1.0)
             .collect();
         let n = raw.iter().map(|x| x * x).sum::<f64>().sqrt();
         raw.into_iter().map(|x| x / n).collect()
