@@ -140,6 +140,12 @@ impl Session {
     pub fn store_stream(&self) -> Option<&[u32]> {
         self.sub.as_ref().map(|st| st.span(0, st.len()))
     }
+    /// **The boundary read**: the logits after the last folded token, verbatim — the same slice
+    /// the sampler argmaxes. Read-only, for instruments that must rank a token against what the
+    /// model actually scored (the qwen4 first-token rank check; 2026-12-07).
+    pub fn last_logits(&self) -> &[f32] {
+        &self.last_logits
+    }
     /// **Absorb history into the SUBSTRATE ONLY** — the walker reads a stream at the store's speed
     /// (~200 M tok/s) without paying the model's O(n) prefill or any KV. The tokens are retrievable
     /// (exactly, at any distance) but never enter the decode state, so this is how a 1M-token context is
