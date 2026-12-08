@@ -71,6 +71,16 @@ pub static TIER_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
 pub static TIER_FETCH_BYTES: AtomicU64 = AtomicU64::new(0);
 /// Cached experts evicted by the LRU.
 pub static TIER_EVICTIONS: AtomicU64 = AtomicU64::new(0);
+/// **The prefetch bill** (`SERVEFOLD_ROUTE_HEADS`), counted apart from the demand path: reads
+/// issued for predicted candidates that were not cached at issue time, prefetched experts a
+/// later route used, and prefetched experts evicted or unused by the time the next token
+/// passed. Every read settles into exactly one of the two outcomes, so reads = hits + wasted
+/// once a run is done — the invariant the prefetch test pins.
+pub static TIER_PREFETCH_READS: AtomicU64 = AtomicU64::new(0);
+/// Prefetched experts a later route used.
+pub static TIER_PREFETCH_HITS: AtomicU64 = AtomicU64::new(0);
+/// Prefetched experts evicted or unused by the time the next token passed.
+pub static TIER_PREFETCH_WASTED: AtomicU64 = AtomicU64::new(0);
 
 /// The tier plan's inputs, as the loader takes them. `None` (`SERVEFOLD_MOE_TIERS` unset) is the
 /// gate-off path; tests build one explicitly to pin budgets and traffic without touching the
@@ -359,6 +369,13 @@ pub struct TierTable {
     /// the per-layer fetch cache of experts that were not resident at load, bounded by
     /// `cpu_budget`, run by the policy `SERVEFOLD_TIER_POLICY` selected at load.
     pub cache: Mutex<TierCache>,
+    /// **The layer-ahead heads** (`SERVEFOLD_ROUTE_HEADS=<file>`): one ridge head per layer
+    /// pair over the router logits ([`super::moe::RouteHeads`], exported by
+    /// `tools/route-sim/predict.py --export-heads`), read once per model load. Layer `l`'s
+    /// table carries them and scores layer `l + 1`'s experts from `l`'s logits;
+    /// `None` — the variable unset, a refused file, a shape that disagrees with the model —
+    /// arms nothing and the prefetch never runs.
+    pub heads: Option<Arc<super::moe::RouteHeads>>,
 }
 
 impl TierTable {
@@ -380,6 +397,40 @@ impl TierTable {
     /// scale the measured policy's 128-token half-life assumes.
     pub fn advance_token(&self) {
         tier_lock(&self.cache).advance();
+    }
+
+    /// **THE PREFETCH ISSUE'S RESIDENCY PASS** — over the head's candidates, in predicted-score
+    /// order: a cached candidate is only refreshed (an LRU touch — the simulator's
+    /// move-to-end; no frequency signal, no counters), a missing one gets the pending record
+    /// and ONE prefetch read counted at issue ([`TIER_PREFETCH_READS`]) and is returned for
+    /// the caller to fetch on the background threads. A candidate already pending — a read
+    /// still in flight from an earlier issue — is not issued twice.
+    pub fn prefetch_candidates(&self, candidates: &[usize]) -> Vec<usize> {
+        let mut cache = tier_lock(&self.cache);
+        let mut missing = Vec::new();
+        for &e in candidates {
+            if cache.peek(e).is_some() {
+                if cache.policy == PolicyKind::Lru {
+                    cache.refresh(e);
+                }
+            } else if !cache.pending.contains(&e) {
+                cache.pending.push(e);
+                TIER_PREFETCH_READS.fetch_add(1, Relaxed);
+                missing.push(e);
+            }
+        }
+        missing
+    }
+
+    /// **THE PREFETCH SETTLE** — whatever this layer's cache still holds pending was issued
+    /// for the token whose demand pass just ran ([`crate::serve::model::moe::cpu_ffn`] calls
+    /// this after the experts are applied) and went unused: one wasted prefetch each
+    /// ([`TIER_PREFETCH_WASTED`]). Evictions settle their victims' pending as wasted
+    /// immediately, so a pending record here was never evicted — it simply sat unused.
+    pub fn settle_prefetch_wasted(&self) {
+        let mut cache = tier_lock(&self.cache);
+        TIER_PREFETCH_WASTED.fetch_add(cache.pending.len() as u64, Relaxed);
+        cache.pending.clear();
     }
 }
 
@@ -509,6 +560,13 @@ pub struct TierCache {
     /// budget over the inserted expert's plan bytes. Per-layer experts share shapes, so the
     /// estimate is exact in practice; the byte loop in `insert` is the hard bound regardless.
     freq: Option<ExpertCache>,
+    /// **The outstanding prefetches**: expert ids a layer-ahead issue counted a read for, in
+    /// issue order, not yet used by a route. A demand use consumes the record as a prefetch
+    /// hit, an eviction of the expert settles it as wasted, and
+    /// [`TierTable::settle_prefetch_wasted`] settles whatever survives the token's demand
+    /// pass as wasted — so every read counted at issue is a hit or a wasted, never both,
+    /// never neither. Empty whenever `SERVEFOLD_ROUTE_HEADS` is unset.
+    pending: Vec<usize>,
 }
 
 impl Default for TierCache {
@@ -520,6 +578,7 @@ impl Default for TierCache {
             entries: Vec::new(),
             bytes: 0,
             freq: None,
+            pending: Vec::new(),
         }
     }
 }
@@ -537,6 +596,16 @@ fn take_payload(
     let old = entries.remove(at);
     *bytes -= old.2;
     true
+}
+
+/// Drops one expert's pending prefetch record as wasted — the expert was just evicted and can
+/// never be used. A free function over the field, so the freq path can call it while holding
+/// `&mut` into `self.freq`.
+fn settle_evicted_wasted(pending: &mut Vec<usize>, expert: usize) {
+    if let Some(at) = pending.iter().position(|&e| e == expert) {
+        pending.remove(at);
+        TIER_PREFETCH_WASTED.fetch_add(1, Relaxed);
+    }
 }
 
 impl TierCache {
@@ -562,7 +631,16 @@ impl TierCache {
             .map(|(_, w, _)| w.clone())
     }
 
+    /// A DEMAND use's touch: the cache refresh, and — when a prefetch was issued for this
+    /// expert and no use consumed the record yet — the prefetch hit this use just paid off.
     fn touch(&mut self, expert: usize) -> Option<Arc<ExpertW>> {
+        let hit = self.touch_entry(expert)?;
+        self.consume_pending_hit(expert);
+        Some(hit)
+    }
+
+    /// The touch proper, without the prefetch accounting.
+    fn touch_entry(&mut self, expert: usize) -> Option<Arc<ExpertW>> {
         match self.policy {
             PolicyKind::Lru => {
                 let at = self.entries.iter().position(|&(e, _, _)| e == expert)?;
@@ -588,9 +666,67 @@ impl TierCache {
         }
     }
 
+    /// Consumes a pending prefetch record as a hit, when one is outstanding for `expert`.
+    fn consume_pending_hit(&mut self, expert: usize) {
+        if let Some(at) = self.pending.iter().position(|&e| e == expert) {
+            self.pending.remove(at);
+            TIER_PREFETCH_HITS.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// The prefetch path's refresh of an already-cached candidate: recency only, no frequency
+    /// signal, no counters, no pending consumption — the simulator's move-to-end.
+    fn refresh(&mut self, expert: usize) {
+        if let Some(at) = self.entries.iter().position(|&(e, _, _)| e == expert) {
+            let entry = self.entries.remove(at);
+            self.entries.push(entry);
+        }
+    }
+
+    /// The victim of an eviction can never be used: a prefetch still pending for it is wasted.
+    fn settle_evicted(&mut self, expert: usize) {
+        if let Some(at) = self.pending.iter().position(|&e| e == expert) {
+            self.pending.remove(at);
+            TIER_PREFETCH_WASTED.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// A DEMAND miss's insert: the payload a route just fetched. A prefetch still pending for
+    /// this expert is consumed as a hit — the route predicted it, whether the route found the
+    /// prefetch's payload or fetched its own identical one (the double read is that demand
+    /// miss above). `pub(crate)` so the prefetch tests can drive the demand commits directly.
+    pub(crate) fn insert_demand(
+        &mut self,
+        expert: usize,
+        weights: Arc<ExpertW>,
+        bytes: u64,
+        budget: u64,
+    ) {
+        self.consume_pending_hit(expert);
+        self.insert(expert, weights, bytes, budget);
+    }
+
+    /// THE PREFETCH COMMIT: the background fetch's payload lands as cache content. An entry
+    /// that appeared in the meantime — a demand fetch, an earlier prefetch — is left exactly
+    /// as it is; this payload was counted at issue and settles through the entry that stands.
+    /// `pub(crate)` so the prefetch tests can drive the commits directly.
+    pub(crate) fn insert_prefetch(
+        &mut self,
+        expert: usize,
+        weights: Arc<ExpertW>,
+        bytes: u64,
+        budget: u64,
+    ) {
+        if self.peek(expert).is_some() {
+            return;
+        }
+        self.insert(expert, weights, bytes, budget);
+    }
+
     /// Inserts at hottest, evicting until the budget holds again — under `lru` the least
     /// recently used entries, under `freq` whichever experts the policy names (lowest frequency
-    /// class, least recently used inside the class).
+    /// class, least recently used inside the class). Every evicted expert settles its own
+    /// pending prefetch as wasted.
     fn insert(&mut self, expert: usize, weights: Arc<ExpertW>, bytes: u64, budget: u64) {
         match self.policy {
             PolicyKind::Lru => {
@@ -603,6 +739,7 @@ impl TierCache {
                 while self.bytes > budget && self.entries.len() > 1 {
                     let evicted = self.entries.remove(0);
                     self.bytes -= evicted.2;
+                    self.settle_evicted(evicted.0);
                     TIER_EVICTIONS.fetch_add(1, Relaxed);
                 }
             }
@@ -618,6 +755,7 @@ impl TierCache {
                 let victim = cache.insert(e, token);
                 if let Some(v) = victim {
                     take_payload(&mut self.entries, &mut self.bytes, v as usize);
+                    settle_evicted_wasted(&mut self.pending, v as usize);
                     TIER_EVICTIONS.fetch_add(1, Relaxed);
                 }
                 self.bytes += bytes;
@@ -627,6 +765,7 @@ impl TierCache {
                         break;
                     };
                     if take_payload(&mut self.entries, &mut self.bytes, v as usize) {
+                        settle_evicted_wasted(&mut self.pending, v as usize);
                         TIER_EVICTIONS.fetch_add(1, Relaxed);
                     } else {
                         // the policy holds a resident id whose payload is already gone — drop
@@ -720,7 +859,7 @@ pub fn fetch_expert(
     let bytes = table.bytes[expert];
     {
         let mut cache = tier_lock(&table.cache);
-        cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
+        cache.insert_demand(expert, weights.clone(), bytes, table.cpu_budget);
         eprintln!(
             "[moe-tiers] layer {layer} expert {expert}: fetched {bytes} B in {:.1} ms (cache {} experts, {} B / budget {} B)",
             t0.elapsed().as_secs_f64() * 1e3,
@@ -849,7 +988,7 @@ pub(crate) fn fetch_expert_use(
         if hit {
             cache.touch(expert);
         } else {
-            cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
+            cache.insert_demand(expert, weights.clone(), bytes, table.cpu_budget);
         }
         eprintln!(
             "[moe-tiers] layer {layer} expert {expert}: {} in {:.1} ms (cache {} experts, {} B / budget {} B)",
@@ -1168,4 +1307,88 @@ fn fetch_expert_gguf_body(
     shed_dead_faces(&mut gateup, table.mirror);
     shed_dead_faces(&mut down, table.mirror);
     Ok(Arc::new(ExpertW { gateup, down }))
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// THE LAYER-AHEAD PREFETCH READS (`SERVEFOLD_ROUTE_HEADS`) — the issue counted a read per
+// missing candidate ([`TierTable::prefetch_candidates`]); these functions fetch the payloads
+// on a background thread and land them as cache content, so the reads of layer L + 1 and the
+// compute of layer L overlap and nothing waits at issue time. Same pread, same packing, same
+// LRU insertion as the demand path ([`fetch_experts_parallel`], [`TierCache::insert`]) — a
+// prefetched expert is the bytes the demand path would have read. The demand counters are not
+// touched: the read was counted at issue, and the payload pays for itself when a route uses
+// it ([`TIER_PREFETCH_HITS`]) or not ([`TIER_PREFETCH_WASTED`]).
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+/// **THE PREFETCH READS** — `picks` are `(expert, file location)` pairs of layer `layer`'s
+/// not-cached candidates, fetched on ONE background thread through the tier's own fetch path
+/// ([`fetch_experts_parallel`]: the GGUF slabs pread together on its bounded pool, the pack
+/// through the one body both paths run) and committed with [`TierCache::insert_prefetch`].
+/// A refused fetch — a face the dispatcher cannot serve, an empty slab — is one stderr line;
+/// a diagnostic must not take the token down with it.
+pub(crate) fn prefetch_issue(table: Arc<TierTable>, layer: usize, picks: Vec<(usize, ExpertLoc)>) {
+    let spawned = std::thread::Builder::new()
+        .name("moe-prefetch".to_string())
+        .spawn(move || {
+            let refs: Vec<(usize, &ExpertLoc)> =
+                picks.iter().map(|&(e, ref loc)| (e, loc)).collect();
+            let fetched = fetch_experts_parallel(&table, layer, &refs);
+            for (k, &(e, _)) in picks.iter().enumerate() {
+                match &fetched[k] {
+                    Ok(f) => prefetch_commit(&table, e, f.weights.clone()),
+                    Err(err) => eprintln!(
+                        "[moe-prefetch] layer {layer} expert {e}: prefetch refused, dropped: {err}"
+                    ),
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        eprintln!("[moe-prefetch] layer {layer}: the prefetch thread refused to spawn ({err}) — the reads are dropped");
+    }
+}
+
+/// One prefetch payload's landing: cache content only, no demand counters, no pending record
+/// (pending was recorded at issue).
+fn prefetch_commit(table: &TierTable, expert: usize, weights: Arc<ExpertW>) {
+    let mut cache = tier_lock(&table.cache);
+    cache.insert_prefetch(expert, weights, table.bytes[expert], table.cpu_budget);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// THE TIER BILL — the run's counters, split the way the prefetch splits them, printed once a
+// run: in the `[speed]` line of the decode examples and as a row of the `SERVEFOLD_MEM=1`
+// report. Nothing here reads the environment; the callers decide where it goes.
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+/// The bill's numbers: `(demand fetches, prefetch reads, prefetch hits, prefetch wastes,
+/// demand uses, demand cache hits)`.
+pub(crate) fn tier_bill_numbers() -> (u64, u64, u64, u64, u64, u64) {
+    (
+        TIER_FETCH_MISSES.load(Relaxed),
+        TIER_PREFETCH_READS.load(Relaxed),
+        TIER_PREFETCH_HITS.load(Relaxed),
+        TIER_PREFETCH_WASTED.load(Relaxed),
+        TIER_FETCHES.load(Relaxed),
+        TIER_CACHE_HITS.load(Relaxed),
+    )
+}
+
+/// The bill as a `[speed]`-line suffix — `""` when the run moved nothing (the gate-off run's
+/// `[speed]` line stays byte-for-byte the old one), else e.g.
+/// ` · demand 68 · prefetch 109 · prefetch-hit 41 · prefetch-wasted 3 · demand-cache-hit 65.2%`.
+/// Demand fetches are the routed uses that missed the cache; the hit rate is the cache's, on
+/// demand uses ([`TIER_CACHE_HITS`] over [`TIER_FETCHES`]).
+pub fn tier_bill_suffix() -> String {
+    let (demand, reads, hits, wasted, uses, cache_hits) = tier_bill_numbers();
+    if demand == 0 && reads == 0 {
+        return String::new();
+    }
+    let rate = if uses > 0 {
+        100.0 * cache_hits as f64 / uses as f64
+    } else {
+        0.0
+    };
+    format!(
+        " · demand {demand} · prefetch {reads} · prefetch-hit {hits} · prefetch-wasted {wasted} · demand-cache-hit {rate:.1}%"
+    )
 }

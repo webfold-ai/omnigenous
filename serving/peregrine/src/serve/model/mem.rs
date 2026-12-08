@@ -211,7 +211,8 @@ pub fn mem_report(m: &Model, label: &str) {
     // tier, then the fetch cost the tier moved. Gate off → no lines, so the report is
     // byte-identical to the pre-tiers one. Resident bytes here are FACE bytes (what is actually
     // held), not the plan bytes the caps are denominated in — see `tiers.rs`'s accountancy note.
-    let tiered: Vec<&TierTable> = m.layers.iter().filter_map(|l| l.tiers.as_ref()).collect();
+    let tiered: Vec<&std::sync::Arc<TierTable>> =
+        m.layers.iter().filter_map(|l| l.tiers.as_ref()).collect();
     if !tiered.is_empty() {
         let mut counts = [0usize; 3];
         let mut resident = [0usize; 3];
@@ -251,6 +252,22 @@ pub fn mem_report(m: &Model, label: &str) {
             gb(TIER_FETCH_BYTES.load(Relaxed) as usize),
             entries,
             gb(cache as usize)
+        );
+        // THE PREFETCH BILL: settle whatever the last token left outstanding (a run's normal
+        // end has nothing — every layer settles its own demand pass), then the split the
+        // prefetch counts apart from the demand path.
+        for t in &tiered {
+            t.settle_prefetch_wasted();
+        }
+        let (demand, reads, hits, wasted, uses, cache_hits) = tier_bill_numbers();
+        let rate = if uses > 0 {
+            100.0 * cache_hits as f64 / uses as f64
+        } else {
+            0.0
+        };
+        eprintln!(
+            "  {:<16} demand {demand} · prefetch {reads} · prefetch-hit {hits} · prefetch-wasted {wasted} · demand-cache-hit {rate:.1}%",
+            "moe-prefetch",
         );
     }
     eprintln!("  {:<16} {:>9.3} GB   RSS now", "RSS", gb(rss));

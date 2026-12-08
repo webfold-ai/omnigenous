@@ -95,13 +95,14 @@ fn main() {
     let ps = prefill.as_secs_f64().max(1e-9);
     let ds = decode.as_secs_f64().max(1e-9);
     println!(
-        "[speed] prompt: {} tok in {:.2} s = {:.1} tok/s · generation: {} tok in {:.2} s = {:.1} tok/s",
+        "[speed] prompt: {} tok in {:.2} s = {:.1} tok/s · generation: {} tok in {:.2} s = {:.1} tok/s{}",
         prompt.len(),
         prefill.as_secs_f64(),
         prompt.len() as f64 / ps,
         out.len(),
         decode.as_secs_f64(),
-        out.len() as f64 / ds
+        out.len() as f64 / ds,
+        peregrine::serve::model::tier_bill_suffix()
     );
     // THE CLEAN SHUTDOWN (generate.rs's): flush, then `_exit` — the loader/ICD atexit teardown
     // has been observed to segfault after a completed run; exit_group runs no atexit handler.

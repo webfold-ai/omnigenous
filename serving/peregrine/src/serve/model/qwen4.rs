@@ -756,7 +756,10 @@ pub(crate) fn cpu_step_qwen4exp_layers(
         let (mixed, inject) = hc_mix(c, &hcw.ffn, &res, c.eps);
         tap::f64(&format!("t{tappos}_l{l}_fmixed"), &mixed);
         tap::f64(&format!("t{tappos}_l{l}_finj"), &inject);
-        let f = cpu_ffn(c, lw, l, &mixed);
+        // the layer-ahead seam: this layer's logits issue the next layer's reads
+        // (SERVEFOLD_ROUTE_HEADS) while its experts are fetched and applied — `next` is
+        // None at the last layer, which predicts nothing
+        let f = cpu_ffn_next(c, lw, m.layers.get(l + 1), l, &mixed);
         tap::f64(&format!("t{tappos}_l{l}_f"), &f);
         res = hc_combine(&res, &f, &inject);
         tap::f64(&format!("t{tappos}_l{l}_res_ffn"), &res);

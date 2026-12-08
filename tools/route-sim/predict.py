@@ -33,6 +33,26 @@ the prefetch bill apart. numpy >= 1.26, nothing else.
 
 Usage:
   python3 predict.py --trace chat.bin --train 1000 [--caps 26,64] [--lam auto]
+  python3 predict.py --trace chat.bin,chatx.bin --export-heads heads.f32 [--test-tokens 400]
+
+--export-heads trains one ridge head per layer pair on EVERY trace given (--trace, a
+comma-separated list) and holds out the last --test-tokens tokens of the LAST trace; it
+writes the f32 binary the server parses for `SERVEFOLD_ROUTE_HEADS` and prints the recall
+the file carries. The file's layout, little-endian:
+
+  offset  size      field
+  0       8         magic "SFHEAD01"
+  8       4         u32 n_heads — one per layer pair, head i scores layer i+1 from layer i
+  12      4         u32 n — the logits width in and out (the model's expert count)
+  16      ...       n_heads records, each:
+                      u32 layer (== the record's index)
+                      f32[n]    mean  — the input standardisation mean
+                      f32[n]    scale — the input standardisation sd (floored at 1e-8)
+                      f32[n]    bias  — the fit's target mean (per-expert: dropping it
+                                        would reorder the top-k)
+                      f32[n·n]  w     — row-major, w[o·n + i] weights input i to output o
+                                        (ridge_fit's W is (n_in, n_out), so the exporter
+                                        writes its transpose)
 """
 
 from __future__ import annotations
@@ -191,6 +211,116 @@ def sim_prefetch(rows_picks, rows_pf, cap):
     return demands, misses, pf
 
 
+# ── the heads export (--export-heads) ─────────────────────────────────────────────────────────
+
+
+def export_heads(a):
+    """--export-heads: train one ridge head per layer pair on EVERY trace given (--trace, a
+    comma-separated list — token ordinals continue across traces, one trace = whole tokens),
+    hold out the last --test-tokens tokens of the LAST trace, write the f32 binary the server
+    parses for `SERVEFOLD_ROUTE_HEADS`, and print the recall the file carries."""
+    paths = [p.strip() for p in a.trace.split(",") if p.strip()]
+    tok, layer, ids, logits = [], [], [], []
+    base = 0
+    for p in paths:
+        t, l, i, g = load(p)
+        restart = np.empty(len(t), bool)
+        restart[0] = False
+        restart[1:] = l[1:] <= l[:-1]
+        dtok = np.cumsum(restart)
+        ntok = int(dtok[-1]) + 1
+        tok.append(dtok + base)
+        layer.append(l)
+        ids.append(i)
+        logits.append(g)
+        base += ntok
+    tok = np.concatenate(tok)
+    layer = np.concatenate(layer)
+    ids = np.concatenate(ids)
+    logits = np.concatenate(logits)
+    layers = np.unique(layer)
+    k = ids.shape[1]
+    print(f"== export: {len(paths)} traces, {base} derived tokens, {len(tok)} records, k={k}, "
+          f"layers {layers[0]}..{layers[-1]}", flush=True)
+    nte = a.test_tokens
+    train_cut = base - nte
+    print(f"   train tokens 0..{train_cut}, held out {train_cut}..{base} "
+          f"(the last {nte} tokens of {paths[-1]})", flush=True)
+
+    # the picks must be the top-k of the logits for the heads to be lossless in their input
+    probe = min(200, len(tok))
+    ok = all(set(np.argsort(-logits[i])[:k]) == set(ids[i]) for i in range(probe))
+    print(f"   picks == top-{k} of logits (first {probe} records): {ok}")
+    if not ok:
+        print("   WARNING: picks are not the logits' top-k; heads see less than the router did")
+
+    pos = {int(L): np.flatnonzero(layer == L) for L in layers}
+    tokl = {int(L): tok[pos[int(L)]] for L in layers}
+
+    # ridge lambda: holdout sweep on the first pair, TRAIN rows only
+    L0, L1 = int(layers[0]), int(layers[1])
+    n = min(len(pos[L0]), len(pos[L1]))
+    same = tokl[L0][:n] == tokl[L1][:n]
+    Xa, Ya = logits[pos[L0]][:n][same], logits[pos[L1]][:n][same]
+    ta = tokl[L0][:n][same]
+    tr = ta < train_cut
+    ntr = int(tr.sum())
+    hold = min(100, ntr // 4)
+    rows = np.flatnonzero(tr)
+    fit_idx, eval_idx = rows[: ntr - hold], rows[ntr - hold:]
+    sweep = {}
+    for cand in LAMS:
+        h = ridge_fit(Xa[fit_idx], Ya[fit_idx], cand)
+        sweep[cand] = recall_at(ridge_apply(h, Xa[eval_idx]), ids[pos[L1]][:n][same][eval_idx])[0]
+    lam = max(sweep, key=sweep.get)
+    print(f"   ridge lambda (holdout {hold} train rows on pair {L0}->{L1}, recall@8): "
+          + ", ".join(f"{c}: {v:.1f}%" for c, v in sweep.items()) + f" -> {lam}", flush=True)
+
+    # one head per pair, trained on the train window, tested on the held-out window
+    print(f"-- layer-ahead heads for export: ridge {logits.shape[1]}x{logits.shape[1]} per "
+          f"pair, lam={lam} --", flush=True)
+    print("  pair     @8    @16    @32")
+    heads = []
+    recs = []
+    for L, Lp in zip(layers[:-1], layers[1:]):
+        L, Lp = int(L), int(Lp)
+        n = min(len(pos[L]), len(pos[Lp]))
+        same = tokl[L][:n] == tokl[Lp][:n]
+        X, Y = logits[pos[L]][:n][same], logits[pos[Lp]][:n][same]
+        te = tokl[L][:n][same] >= train_cut
+        true_te = ids[pos[Lp]][:n][same][te]
+        if int(te.sum()) == 0:
+            print(f"  {L:3d}->{Lp:<3d}  (no held-out rows)")
+            continue
+        head = ridge_fit(X[~te], Y[~te], lam)
+        r = recall_at(ridge_apply(head, X[te]), true_te)
+        heads.append((L, head))
+        recs.append(r)
+        print(f"  {L:3d}->{Lp:<3d}  {r[0]:5.1f}  {r[1]:6.1f}  {r[2]:6.1f}", flush=True)
+    mean = [float(np.mean([r[i] for r in recs])) for i in range(3)]
+    print(f"  layer-ahead mean recall@8/16/32 over {len(recs)} pairs: "
+          f"{mean[0]:.1f}% / {mean[1]:.1f}% / {mean[2]:.1f}%  (held out: last {nte} tokens)",
+          flush=True)
+
+    # the file: ridge_fit's W is (n_in, n_out) — the layout wants w[o·n + i], the transpose
+    n = logits.shape[1]
+    buf = bytearray()
+    buf += b"SFHEAD01"
+    buf += np.array(len(heads), dtype="<u4").tobytes()
+    buf += np.array(n, dtype="<u4").tobytes()
+    for L, (mu, sd, yb, W) in heads:
+        buf += np.array(L, dtype="<u4").tobytes()
+        buf += mu.astype("<f4").tobytes()
+        buf += sd.astype("<f4").tobytes()
+        buf += yb.astype("<f4").tobytes()
+        buf += W.T.astype("<f4").tobytes()
+    with open(a.export_heads, "wb") as f:
+        f.write(buf)
+    print(f"== exported {len(heads)} heads of {n}x{n} f32 to {a.export_heads} ({len(buf)} bytes)",
+          flush=True)
+    return 0
+
+
 # ── main ──────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -201,7 +331,23 @@ def main(argv=None):
     ap.add_argument("--caps", default="26,64", help="per-layer experts for the cache sim")
     ap.add_argument("--expert-bytes", type=int, default=EXPERT_BYTES_DEFAULT)
     ap.add_argument("--lam", default="auto", help="ridge lambda, or 'auto' (holdout sweep)")
+    ap.add_argument(
+        "--export-heads",
+        default=None,
+        help="train one ridge head per layer pair on EVERY trace given (--trace, a "
+        "comma-separated list) and write the f32 layout moe.rs parses "
+        "(SERVEFOLD_ROUTE_HEADS); --train is ignored and the test window is the last "
+        "--test-tokens tokens",
+    )
+    ap.add_argument(
+        "--test-tokens",
+        type=int,
+        default=400,
+        help="held-out tokens for --export-heads, taken from the last trace (default 400)",
+    )
     a = ap.parse_args(argv)
+    if a.export_heads:
+        return export_heads(a)
     caps = [int(x) for x in a.caps.split(",")]
 
     tok, layer, ids, logits = load(a.trace)
