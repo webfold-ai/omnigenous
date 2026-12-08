@@ -23,9 +23,12 @@
 //! the host with the exact convention `GpuPrefill::matmat` established: per-32-block
 //! absmax/127, round-half-away int8, the DEINTERLEAVED word order `dpw` fixes, one true-f32
 //! `Σx` stream and one scale stream per block), then per pooled expert one gateup gemv, one
-//! slot-0 `silu_mul_q_slot`, one down gemv into that expert's mapped readback row — all
-//! recorded into ONE command buffer, one `submit_wait` per layer, read back into the f64
-//! accumulator with the router's mixture weight. A pool MISS runs today's CPU path verbatim
+//! slot-0 `silu_mul_q_slot`, one down gemv into that expert's own mapped row — all
+//! recorded into ONE command buffer with ONE `submit_wait` per layer. The layer's down rows —
+//! the host-served rows (misses, f64 → f32) first, then each valid hit's, copied in by the
+//! chain — meet in one shared buffer and ONE reduce dispatch (the chain's own stage-2 form,
+//! the router's mixture weights riding as its `ones` operand, uploaded with the activation),
+//! and the seam reads back ONE reduced row into the f64 accumulator. A pool MISS runs today's CPU path verbatim
 //! and may admit afterwards; a STALE handle (the policy evicted between the route and the
 //! chain — a same-token admission can name a hit as its victim) degrades that expert to the
 //! same CPU path, which is what makes a stale generation harmless.
@@ -39,12 +42,12 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use modelfold::gpu::*;
-use modelfold::simt::Carrier;
+use modelfold::simt::{gemv_bytes, Carrier};
 use modelfold::simt_nn::{silu_mul_q_slot_bytes, two_level_chart_buffer};
 
 use crate::serve::gpu::{
-    carrier_of, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs, tl_face, Gemv,
-    GpuCtx, Step, STAGE_CAP,
+    carrier_of, local_wg, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs, tl_face,
+    Gemv, GpuCtx, Step, STAGE_CAP,
 };
 use crate::serve::model::{
     cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights,
@@ -113,8 +116,8 @@ struct ExpertBuf {
     dn: Gemv,
     /// the gateup output (device-local; the silu step reads it twice — silu(g)·u)
     y_gu: Handle,
-    /// the down output, written by the down gemv straight into a HOST-CACHED mapped row the
-    /// host reads after `submit_wait` — the same mapped-readback shape the decode logits use
+    /// the down output, written by the down gemv into a HOST-CACHED mapped row the chain then
+    /// copies into the pool's shared reduce-row buffer (`dn_rows`) — never read by the host
     y_dn: Handle,
     y_dn_ptr: *mut u8,
     /// the device bytes this buffer set occupies (the policy side's accounting mirror)
@@ -174,6 +177,17 @@ pub struct PoolGpu {
     slot_words: (Handle, *mut u8),
     slot_sx: (Handle, *mut u8),
     slot_xs: (Handle, *mut u8),
+    /// the ONE reduce: row i of a mapped buffer — the host-served rows first, then the pooled
+    /// hits (the host's own accumulation order today) — the chain's copies fill the hit slots
+    /// and the host writes the host-served slots; the router's mixture weight of each row
+    /// rides `wts` (one f32, uploaded with the activation); the reduce writes the single row
+    /// `y_out` and the seam reads that one row back
+    dn_rows: (Handle, *mut u8),
+    wts: (Handle, *mut u8),
+    y_out: (Handle, *mut u8),
+    /// the reduce dispatch per row count — its three bindings are pool-level constants and
+    /// only the segment count varies, so each count builds its step once
+    reduces: HashMap<u32, Step>,
     /// split-K stage-1 partials and the all-ones reduce operand — (re)allocated once the
     /// widest expert shape admitted so far outgrows them
     partials: Handle,
@@ -409,6 +423,12 @@ impl PoolGpu {
         let slot_words = unsafe { mapped_coherent(&vk, mdff) }?;
         let slot_sx = unsafe { mapped_coherent(&vk, mdff / 8) }?;
         let slot_xs = unsafe { mapped_coherent(&vk, mdff / 8) }?;
+        // the reduce rows: one slot per expert of a layer is the ceiling (hits + misses
+        // partition `sel`, and `sel` cannot name more than `n_experts` experts), so the
+        // windows are sized once here and never grown
+        let dn_rows = unsafe { mapped_coherent(&vk, n_experts * hidden * 4) }?;
+        let wts = unsafe { mapped_coherent(&vk, n_experts * 4) }?;
+        let y_out = unsafe { mapped_readback(&vk, hidden * 4) }?;
         Ok(PoolGpu {
             vk,
             stage_buf,
@@ -423,6 +443,10 @@ impl PoolGpu {
             slot_words,
             slot_sx,
             slot_xs,
+            dn_rows,
+            wts,
+            y_out,
+            reduces: HashMap::new(),
             partials: Handle::default(),
             ones: Handle::default(),
             ones_len: 0,
@@ -496,13 +520,15 @@ impl PoolGpu {
         // the post-fill trickle), the rest stay CPU-only while their use feeds the stream
         let ids: Vec<usize> = misses.iter().map(|&(e, _)| e).collect();
         let weights = routed_experts_weights_parallel(lw, layer, &ids);
+        // the misses' rows are computed here at the reference precision (f64,
+        // `cpu_expert_swiglu`) but not added to `out` — they ride the device reduce as its
+        // FIRST rows, exactly the host's own accumulation order (misses ascending, then the
+        // hits ascending)
+        let mut host_rows: Vec<(f64, Vec<f64>)> = Vec::with_capacity(misses.len());
         for (k, &(e, w)) in misses.iter().enumerate() {
             let ex = &weights[k];
             price_expert_for_pool(layer, e, ex);
-            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
-            for (o, di) in out.iter_mut().zip(&d) {
-                *o += w * di;
-            }
+            host_rows.push((w, cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff)));
             let fill = self
                 .pool
                 .as_ref()
@@ -517,9 +543,10 @@ impl PoolGpu {
                 self.admit_expert(layer, e, ex);
             }
         }
-        // THE HITS: one command buffer for the whole layer's pooled experts
-        if !hits.is_empty() {
-            let ok = self.run_hits(layer, &hits, h2, out);
+        // THE HITS: one command buffer for the whole layer's pooled experts, the host-served
+        // rows riding the same reduce
+        if !hits.is_empty() || !host_rows.is_empty() {
+            let ok = self.run_hits(layer, &hits, &host_rows, h2, out);
             for ((e, w, _h), good) in hits.iter().zip(&ok) {
                 if !good {
                     // a generation the buffer no longer carries: today's CPU path
@@ -642,8 +669,10 @@ impl PoolGpu {
             .map(|at| self.free.remove(at));
         // the gateup gemv runs fold=true (no stage-2): its split-K partial rows land in
         // y_gu and the silu step finalises them, the SAME segs() expression the gemv
-        // derives its grid from. The down gemv stays split+stage2: its consumer is the
-        // HOST's f64 seam, and folding there would move the sum off the exact design.
+        // derives its grid from. The down gemv stays split+stage2: its stage-2 reduces the
+        // split-K partials into the expert's own row, which the chain copies into the pool's
+        // shared reduce buffer — that row is one reduce input either way, and this keeps the
+        // chain's own stage-2 form.
         let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32);
         let buf;
         {
@@ -743,16 +772,21 @@ impl PoolGpu {
         }
     }
 
-    /// **The layer's pooled hits, in one recorded chain.** Validates every handle against the
-    /// live buffers first (a same-token admission may have evicted a hit — its generation no
-    /// longer matches, and that expert degrades to the CPU path), quantises `h2` once, then
-    /// per expert: gateup gemv, slot-0 silu quantise, weighted-read down gemv. One submit,
-    /// one drain, then the mapped rows fold into the f64 accumulator. Returns per-hit success;
-    /// `false` entries were NOT accumulated.
+    /// **The layer's pooled hits and host-served rows: one reduce, one readback.** Validates
+    /// every handle against the live buffers first (a same-token admission may have evicted a
+    /// hit — its generation no longer matches, and that expert degrades to the CPU path), then
+    /// fills the reduce rows — the `host_rows` (a miss's CPU-computed SwiGLU row, f64 → f32)
+    /// first, then per valid hit a copy of the expert's `y_dn` row — and records the ONE
+    /// reduce dispatch (`gemv_bytes(hidden, n_rows, …, F32)` over [rows, weights, y]: the
+    /// chain's own stage-2 form with the router's mixture weights as the `ones` operand). One
+    /// submit, one drain, and the seam reads back the ONE reduced row into the f64
+    /// accumulator. Returns per-hit success; `false` entries were NOT accumulated (the
+    /// caller's CPU fallback adds them after).
     fn run_hits(
         &mut self,
         layer: usize,
         hits: &[(usize, f64, PoolHandle)],
+        host_rows: &[(f64, Vec<f64>)],
         h2: &[f64],
         out: &mut [f64],
     ) -> Vec<bool> {
@@ -769,24 +803,78 @@ impl PoolGpu {
                 }
             }
         }
-        if valid.is_empty() {
+        let n_rows = host_rows.len() + valid.len();
+        if n_rows == 0 {
             return ok;
         }
-        self.quantize_h2(h2, dpw);
+        if !valid.is_empty() {
+            self.quantize_h2(h2, dpw);
+        }
         {
             // THE PER-DISPATCH LINE (`SERVEFOLD_GPU_DEBUG=1`): device timestamps around every
             // dispatch of the pool's chain — the mechanism `GpuDecode::new`'s DEC_PROF uses — so
             // the pool's segment can be held against the bytes rule per dispatch, not only per
             // submit_wait bracket. The pool is sized EXACTLY for the ticks written (one before
-            // the chain, one after each dispatch): `read_timestamps` waits on every query the
-            // pool carries, so an over-allocated pool would wait forever.
+            // the chain, one after each dispatch, one after the copies, one after the reduce):
+            // `read_timestamps` waits on every query the pool carries, so an over-allocated
+            // pool would wait forever.
             let prof = std::env::var("SERVEFOLD_GPU_DEBUG")
                 .map(|v| v != "0")
                 .unwrap_or(false)
                 && self.vk.timestamp_valid_bits > 0;
             let mut plabels: Vec<String> = Vec::new();
-            let nticks = 1 + valid.len() * 3;
+            let ncopies = usize::from(!valid.is_empty());
+            let nticks = 1 + valid.len() * 3 + ncopies + 1;
             let qpool = prof.then(|| unsafe { self.vk.timestamp_pool(nticks as u32) });
+            // THE HOST'S PER-LAYER UPLOAD, CONTINUED (the activation rode `quantize_h2`): the
+            // mixture weight of every reduce row and the host-served rows themselves — a miss's
+            // expert is not resident, so its row is computed on the CPU and written here, cast
+            // to the reduce's f32. The row ORDER is the host's own accumulation order today —
+            // host-served rows ascending, then the pooled hits ascending — and the reduce folds
+            // ascending fp32, so the order is kept; the weights ride with the row indices, one
+            // f32 per slot.
+            // SAFETY: hits + misses partition `sel`, and `sel` cannot name more than
+            // `n_experts` experts, so `n_rows ≤ n_experts` and every write below stays inside
+            // the windows sized at open; the device reads them only after the submit below.
+            unsafe {
+                let wtsp = self.wts.1.cast::<f32>();
+                for (i, (w, _)) in host_rows.iter().enumerate() {
+                    *wtsp.add(i) = *w as f32;
+                }
+                for (k, &i) in valid.iter().enumerate() {
+                    *wtsp.add(host_rows.len() + k) = hits[i].1 as f32;
+                }
+                let rp = self.dn_rows.1.cast::<f32>();
+                for (j, (_w, d)) in host_rows.iter().enumerate() {
+                    assert!(
+                        d.len() == self.hidden,
+                        "vram-pool: a host-served row is {} wide, hidden is {}",
+                        d.len(),
+                        self.hidden
+                    );
+                    let row = std::slice::from_raw_parts_mut(rp.add(j * self.hidden), self.hidden);
+                    for (r, &v) in row.iter_mut().zip(d) {
+                        *r = v as f32;
+                    }
+                }
+            }
+            // the reduce dispatch for this row count: its three bindings are pool-level
+            // constants, so each count builds its step once and the cache rides admissions
+            let nr = n_rows as u32;
+            if !self.reduces.contains_key(&nr) {
+                let ctx = self.ctx();
+                let step = unsafe {
+                    make_step_named(
+                        &ctx,
+                        &gemv_bytes(self.hidden as u32, nr, local_wg(), 1, Carrier::F32),
+                        &[self.dn_rows.0, self.wts.0, self.y_out.0],
+                        (self.hidden as u32).div_ceil(local_wg()),
+                        1,
+                        "pool_row_reduce",
+                    )
+                };
+                self.reduces.insert(nr, step);
+            }
             // SAFETY: every buffer below was allocated by this pool and its descriptors were
             // bound at admission; the command buffer is reset, recorded, ended and drained
             // synchronously, so the mapped readback rows are complete when they are read.
@@ -845,6 +933,63 @@ impl PoolGpu {
                         );
                     }
                 }
+                if !valid.is_empty() {
+                    // the valid hits' down rows into their reduce slots — one copy each. The
+                    // COMPUTE→TRANSFER edge orders the down gemv's stage-2 writes ahead of the
+                    // copies; the TRANSFER→COMPUTE edge (the upload path's own, reversed)
+                    // orders the copies ahead of the reduce.
+                    self.vk.barrier(
+                        self.cb,
+                        STAGE_COMPUTE,
+                        STAGE_TRANSFER,
+                        ACCESS_SHADER_WRITE,
+                        ACCESS_TRANSFER_READ,
+                    );
+                    for (k, &i) in valid.iter().enumerate() {
+                        let h = &hits[i].2;
+                        let buf = self
+                            .bufs
+                            .get(&self.key_of(h.layer, h.expert))
+                            .expect("validated above");
+                        let region = BufferCopy {
+                            src_offset: 0,
+                            dst_offset: ((host_rows.len() + k) * self.hidden * 4) as u64,
+                            size: (self.hidden * 4) as u64,
+                        };
+                        (self.vk.copy_buffer)(self.cb, buf.y_dn, self.dn_rows.0, 1, &region);
+                    }
+                    if let Some(q) = &qpool {
+                        plabels.push("cp".to_string());
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
+                    self.vk.barrier(
+                        self.cb,
+                        STAGE_TRANSFER,
+                        STAGE_COMPUTE,
+                        ACCESS_TRANSFER_WRITE,
+                        ACCESS_SHADER_READ,
+                    );
+                }
+                // THE REDUCE: one dispatch — rows ascending (the host-served rows first, then
+                // the hits, the host's own accumulation order), each weighted by the router's
+                // mixture weight; its own dispatch because a fold inside a consuming kernel
+                // would race past the workgroup barrier (the seam-floor finding)
+                let red = self.reduces.get(&nr).expect("built above");
+                rec_step(&self.vk, self.cb, red);
+                if let Some(q) = &qpool {
+                    plabels.push("reduce".to_string());
+                    self.vk.cmd_write_timestamp(
+                        self.cb,
+                        q,
+                        STAGE_ALL_COMMANDS,
+                        plabels.len() as u32,
+                    );
+                }
                 check((self.vk.end_cb)(self.cb), "vkEndCommandBuffer");
                 self.vk.submit_wait(self.cb);
                 if let Some(q) = &qpool {
@@ -858,20 +1003,17 @@ impl PoolGpu {
                     }
                     eprintln!("[gpuprof-pool] layer {layer} hits {} {}", valid.len(), line);
                 }
-                for &i in &valid {
-                    let (_e, w, h) = &hits[i];
-                    let buf = self
-                        .bufs
-                        .get(&self.key_of(h.layer, h.expert))
-                        .expect("validated above");
-                    // the down gemv wrote exactly `ex.down.m` f32 rows — the hidden width
-                    let row = std::slice::from_raw_parts(buf.y_dn_ptr.cast::<f32>(), self.hidden);
-                    for (o, &v) in out.iter_mut().zip(row) {
-                        *o += w * v as f64;
-                    }
-                    ok[i] = true;
+                // THE ONE READBACK: the reduced row carries every hit's and every host-served
+                // row's weighted contribution, so the f64 accumulator takes it once — the
+                // seam's whole read
+                let row = std::slice::from_raw_parts(self.y_out.1.cast::<f32>(), self.hidden);
+                for (o, &v) in out.iter_mut().zip(row) {
+                    *o += v as f64;
                 }
             }
+        }
+        for &i in &valid {
+            ok[i] = true;
         }
         ok
     }
@@ -1068,7 +1210,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 0))
             .expect("admitted");
         let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out);
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &[], &h2, &mut out);
         assert!(ok[0], "the chain did not run");
         assert_chain_close(&out, &want, "single expert");
 
@@ -1104,7 +1246,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 1))
             .expect("e1 resident");
         let mut out2 = vec![0f64; hidden];
-        let ok = pg.run_hits(0, &[(0, 0.3, ha), (1, 0.7, hb)], &h2, &mut out2);
+        let ok = pg.run_hits(0, &[(0, 0.3, ha), (1, 0.7, hb)], &[], &h2, &mut out2);
         assert!(ok[0] && ok[1], "the chain did not run for both slots");
         assert_chain_close(&out2, &want2, "two-slot weighted chain");
 
@@ -1142,7 +1284,7 @@ mod gpu_pool_tests {
         assert!(pg.bufs.contains_key(&pg.key_of(0, 1)));
         assert!(!pg.bufs.contains_key(&pg.key_of(0, 0)), "e0 still buffered");
         assert_eq!(pg.free.len(), 1, "e0's set did not reach the free list");
-        let ok = pg.run_hits(0, &[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden]);
+        let ok = pg.run_hits(0, &[(0, 1.0, stale)], &[], &h2, &mut vec![0f64; hidden]);
         assert!(!ok[0], "a stale handle ran a chain");
         pg.pool.as_mut().unwrap().route(0, 0);
         pg.admit_expert(0, 0, &ex0);
@@ -1158,7 +1300,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 0))
             .expect("e0 re-admitted");
         let mut out3 = vec![0f64; hidden];
-        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out3);
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &[], &h2, &mut out3);
         assert!(ok[0], "the re-admitted expert's chain did not run");
         assert_chain_close(&out3, &want, "re-admitted expert");
     }
