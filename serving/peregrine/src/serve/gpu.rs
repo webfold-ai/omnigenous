@@ -7232,7 +7232,7 @@ delta-net layers; charts built from the served faces at pack {})",
                                 a.kpool,
                             ),
                             &[a.iq, a.ipooled, params, a.iscores],
-                            a.nb.div_ceil(64).max(1),
+                            a.nb.max(1),
                             1,
                             "idx_score",
                         )

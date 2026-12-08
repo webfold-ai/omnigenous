@@ -1381,27 +1381,67 @@ pub fn idx_q_prepare_bytes(nqh: u32, d: u32, eps: f32, rope_dims: u32, theta: f3
     idx_words_to_bytes(&idx_q_prepare_module(nqh, d, eps, rope_dims, theta))
 }
 
-/// **One score per COMPLETE pool** — `Σ_h relu(q_h · k_pool) / √idx_dim`, one lane per pool
-/// (the dot is `nqh·idx_dim` serial MACs; the real file: 4·128 = 512, a rounding error against
-/// the flash it feeds). Incomplete pools never score: the guard reads `n_pool = (pos+1)/kpool`
-/// out of `params`, the same count the CPU's `n / kpool` walk scores. Scores land in the
-/// layer's scratch row, NOT shared — at kpool 4 and tmax 49 152 the list is 12 288 f32 = 48 KiB,
-/// and the cut below walks it in L2.
+/// **One score per COMPLETE pool** — `Σ_h relu(q_h · k_pool) / √idx_dim`, one POOL per workgroup.
+/// The old form ran one lane per pool — `nqh·idx_dim` serial MACs on one accumulator chain (the
+/// real file: 4·128 = 512; measured 208 µs isolated against 21 µs of pooled bytes on the box's
+/// 3060 — the same latency-serial disease as the delta rule's dot). Now the workgroup's 64 lanes
+/// split each pool's MACs: `64/nqh` lanes per score head, lane `l` of head `h` owning the
+/// contiguous slice of `q_h · k_pool` (`idx_dim/(64/nqh)` elements when that divides — the real
+/// file: 16 lanes × 8 = 128 — else ceil, with per-element guards on the overhang); each head's
+/// dot is its lanes' partials combined by a stride-halving tree over the shared array (fixed by
+/// lane id — no atomics on floats, no scheduling-dependent order, so a run reproduces bit for
+/// bit on the same card), and lane 0 relus each head's dot and sums them in head order `0..nqh`
+/// — the OLD order for everything above one head's dot; only the grouping INSIDE each head's dot
+/// changed, the last-bit change `qwen4_device_tests`' 5%-of-row-scale grader bounds and
+/// `[gpuprof-acc]` measures. Incomplete pools never SCORE: the guard reads
+/// `n_pool = (pos+1)/kpool` out of `params`, the same count the CPU's `n / kpool` walk scores,
+/// and everything the pool's lanes compute otherwise lands in shared slots only the guarded
+/// store writes out. Scores land in the layer's scratch row, NOT shared — at kpool 4 and tmax
+/// 49 152 the list is 12 288 f32 = 48 KiB, and the cut below walks it in L2.
+///
+/// **Why one pool per workgroup, measured:** the alternative tried here — FOUR pools per
+/// workgroup so the `iq` row set (2 KB) is read once per four pools instead of once per pool
+/// (one pool per workgroup pulls 12 289 × 2 KB = 25 MB of query through L2, four times the
+/// pooled stream) — quadruples the per-lane slice (8 → 32 serial MACs) and MEASURED SLOWER:
+/// 145-157 µs against 132 µs at the same clocks, the longer chain costing more than the query
+/// traffic saves. The named next step is beyond a lane-slice layout: stage `iq` in SHARED once
+/// per (wider) workgroup and walk pools against it — `LOCAL=256`, four pools, `16/nqh` lanes
+/// per head back at 8-element slices, query traffic at the pooled stream's size — its own
+/// measurement cycle. **No OpSelect and no UMin in this module**: the first parallel cut
+/// clamped overhanging element indices and masked their products (OpSelect + GLSL UMin); this
+/// driver refused that module outright (vkCreateComputePipelines, VkResult -13
+/// VK_ERROR_INVALID_SHADER), while the same module with guarded loads instead of clamp+mask
+/// validates and runs — so the overhang (idx_dim narrower than its lane group: the pool's tiny
+/// fixture scores idx_dim 8 with 64 lanes per pool) is guarded per-element loads, and the
+/// exact-slice shape — every shape where `idx_dim % (64/nqh) == 0`, including the real file and
+/// the profile run — has no guard at all: straight-line loads.
 ///
 /// Bindings: 0 = `iq` (f32, `nqh·idx_dim`, PREPARED), 1 = `pooled` (f32, `nb·idx_dim`), 2 =
-/// `params` (u32), 3 = `scores` (f32, `nb`, write). Dispatch ≥ `nb/64` workgroups (guards
-/// against the live `n_pool`), 64 lanes.
+/// `params` (u32), 3 = `scores` (f32, `nb`, write). Dispatch ≥ `nb` workgroups of 64 lanes (one
+/// pool per workgroup; guards against the live `n_pool`).
 pub fn idx_score_module(nqh: u32, d: u32, kpool: u32) -> Vec<u32> {
     const LOCAL: u32 = 64;
+    debug_assert!(
+        nqh >= 1 && LOCAL % nqh == 0,
+        "nqh {nqh} must divide the scorer's {LOCAL} lanes (a power of two does)"
+    );
+    let lph = LOCAL / nqh; // lanes per score head
+    let exact = d % lph == 0;
+    let slice = (if exact { d / lph } else { d.div_ceil(lph) }) as usize;
     let mut k = Kb::new();
     let iq = k.ssbo_f(0);
     let pooled = k.ssbo_f(1);
     let params = k.ssbo_u(2);
     let scores = k.ssbo_f(3);
-    let p = k.gid_comp(0);
+    let (red, redp) = k.shared_f32(LOCAL);
+    let gx = k.gid_comp(0);
+    let lane = k.local_index();
+    let clocal = k.cu(LOCAL);
+    let p = k.udiv(gx, clocal); // the pool this workgroup scores
     let cd = k.cu(d);
+    let clph = k.cu(lph);
+    let cslice = k.cu(slice as u32);
     let ckp = k.cu(kpool);
-    let cnqh = k.cu(nqh);
     let c0 = k.cu(0);
     let z = k.cf(0.0);
     let pos = k.load_u(params, c0);
@@ -1409,35 +1449,91 @@ pub fn idx_score_module(nqh: u32, d: u32, kpool: u32) -> Vec<u32> {
     let n = k.iadd(pos, cone);
     let n_pool = k.udiv(n, ckp);
     let guard = k.ult(p, n_pool);
+    let h = k.udiv(lane, clph); // this lane's score head (< nqh: lane < LOCAL = nqh·lph)
+    let l = k.umod(lane, clph); // this lane's position within the head's group
+                                // this lane's slice of q_h · k_pool, loaded straight-line: the kernel stores nothing into
+                                // either buffer, so nothing can alias and the loads pipeline. An inactive pool's lanes (p ≥
+                                // n_pool) read in-bounds rows and their products never leave shared (the store is guarded).
     k.iff(guard, |k| {
         let pbase = k.imul(p, cd);
+        let qbase = k.imul(h, cd);
+        let lslice = k.imul(l, cslice);
         let acc = k.fvar_f();
         k.store_var(acc, z);
-        k.loop_u(c0, cnqh, |k, h| {
-            let hbase = k.imul(h, cd);
-            let dot = k.fvar_f();
-            k.store_var(dot, z);
-            k.loop_u(c0, cd, |k, i| {
-                let qi = k.iadd(hbase, i);
+        if exact {
+            for i in 0..slice {
+                let si = k.cu(i as u32);
+                let so = k.iadd(lslice, si);
+                let qi = k.iadd(qbase, so);
                 let qv = k.load_f(iq, qi);
-                let ki = k.iadd(pbase, i);
+                let ki = k.iadd(pbase, so);
                 let kv = k.load_f(pooled, ki);
                 let prod = k.fmul(qv, kv);
-                let d0 = k.load_var_f(dot);
-                let d1 = k.fadd(d0, prod);
-                k.store_var(dot, d1);
-            });
-            // relu: a negative q·k contributes nothing (the lightning indexer's max(qk, 0))
-            let dv = k.load_var_f(dot);
-            let rel = k.ext2(GLSL_FMAX, dv, z);
-            let a0 = k.load_var_f(acc);
-            let a1 = k.fadd(a0, rel);
-            k.store_var(acc, a1);
+                let a0 = k.load_var_f(acc);
+                let a1 = k.fadd(a0, prod);
+                k.store_var(acc, a1);
+            }
+        } else {
+            // overhang rows (idx_dim narrower than its lane group): per-element guards, the
+            // accumulator VARIABLE carrying across them legally (it is a load/store variable,
+            // not an SSA id)
+            for i in 0..slice {
+                let si = k.cu(i as u32);
+                let eidx = k.iadd(lslice, si);
+                let inb = k.ult(eidx, cd);
+                k.iff(inb, |k| {
+                    let qi = k.iadd(qbase, eidx);
+                    let qv = k.load_f(iq, qi);
+                    let ki = k.iadd(pbase, eidx);
+                    let kv = k.load_f(pooled, ki);
+                    let prod = k.fmul(qv, kv);
+                    let a0 = k.load_var_f(acc);
+                    let a1 = k.fadd(a0, prod);
+                    k.store_var(acc, a1);
+                });
+            }
+        }
+        let av = k.load_var_f(acc);
+        k.shared_store(red, redp, lane, av);
+    });
+    k.wg_barrier();
+    // per-head tree over the lph lane partials: stride lph/2 down to 1, lane l adds slot
+    // l+stride iff l < stride, one barrier per stride — the pairing is fixed by the lane id.
+    let mut st = lph / 2;
+    while st >= 1 {
+        let cs = k.cu(st);
+        let act = k.ult(l, cs);
+        k.iff(act, |k| {
+            let a = k.shared_load(red, redp, lane);
+            let bidx = k.iadd(lane, cs);
+            let b = k.shared_load(red, redp, bidx);
+            let r = k.fadd(a, b);
+            k.shared_store(red, redp, lane, r);
         });
-        let s = k.load_var_f(acc);
-        let inv_scale = k.cf(1.0 / (d as f32).sqrt());
-        let sc = k.fmul(s, inv_scale);
-        k.store_f(scores, p, sc);
+        k.wg_barrier();
+        st /= 2;
+    }
+    // lane 0: relu each head's dot (a negative q·k contributes nothing — the lightning
+    // indexer's max(qk, 0)), sum them in head order 0..nqh, scale, store — guarded by the live
+    // pool count, so an inactive pool's workgroup stores nothing.
+    k.iff(guard, |k| {
+        let lead = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+        k.iff(lead, |k| {
+            let tot = k.fvar_f();
+            k.store_var(tot, z);
+            for hh in 0..nqh {
+                let slot = k.cu(hh * lph);
+                let dv = k.shared_load(red, redp, slot);
+                let rel = k.ext2(GLSL_FMAX, dv, z);
+                let t0 = k.load_var_f(tot);
+                let t1 = k.fadd(t0, rel);
+                k.store_var(tot, t1);
+            }
+            let s = k.load_var_f(tot);
+            let inv_scale = k.cf(1.0 / (d as f32).sqrt());
+            let sc = k.fmul(s, inv_scale);
+            k.store_f(scores, p, sc);
+        });
     });
     k.finish(LOCAL)
 }
