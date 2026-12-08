@@ -33,7 +33,7 @@
 //! split-K, stage-1 partials at `OUT[s·M + r]` reduced by the SAME F32 stage-2 the other
 //! chart carriers use, so the pool builds this with the scratch it already sizes
 //! ([`crate::serve::gpu_pool::reduce_scratch_for`] counts this carrier's `span = k/32`).
-//! Per 32-block, per half h ∈ {0, 1}: `acc += d·s_h·(sx[b]·ACCQ_h − 32·SXQ_h)`, where ACCQ_h
+//! Per 32-block, per half h ∈ {0, 1}: `acc += d·s_h·sx[b]·(ACCQ_h − 32·SXQ_h)`, where ACCQ_h
 //! is four `OpSUDot`s over the half's four weight words and SXQ_h the four lane sums —
 //! the CPU order (weights in k order, scales applied per 16) preserved, one f32 fold per
 //! block instead of per weight. This module is deliberately SEPARATE from
@@ -133,11 +133,14 @@ pub fn q6k_gemv_bytes(m: u32, k: u32, local: u32, segments: u32) -> Vec<u8> {
 /// (f32 per-32-block activation scale — the pool's existing `sx` stream). Dispatch
 /// `groups = (⌈m/local⌉, segments)`.
 ///
-/// Per 32-block the epilogue folds `d·s_h·(sx·ACCQ_h − 32·SXQ_h)` for both halves, where
+/// Per 32-block the epilogue folds `d·s_h·sx·(ACCQ_h − 32·SXQ_h)` for both halves, where
 /// `ACCQ_h = Σ_h q·xq` (DP4A) and `SXQ_h = Σ_h xq` (DP4A against `0x01010101`, the signed
-/// lane sum) — `sx·ACCQ` is the quantised form of `Σ_h q·x`, `32·sx·SXQ` of `32·Σ_h x`, so
-/// the term is `d·s_h·Σ_h (q−32)·x`, the CPU kernel's own fold at the shared int8 activation
-/// quantisation.
+/// lane sum) — the WHOLE fold carries the block's activation scale: `sx·(ACCQ − 32·SXQ)` is
+/// the quantised form of `Σ_h (q−32)·x`, so the term is `d·s_h·Σ_h (q−32)·x`, the CPU
+/// kernel's own fold at the shared int8 activation quantisation. (Leaving `sx` off the
+/// affine leg — `sx·ACCQ − 32·SXQ` — keeps `32·Σ c` unscaled where the CPU folds
+/// `32·sx·Σ c`: the block term lands `32·Σc·(1−sx)` off, ~1/sx of the true value. That
+/// was the first hardware run's wrong partials, fixed 2026-12-08.)
 fn q6k_gemv_module(m: u32, k: u32, local: u32, segments: u32) -> Vec<u32> {
     assert!(
         k.is_multiple_of(32),
@@ -583,19 +586,21 @@ fn q6k_gemv_module(m: u32, k: u32, local: u32, segments: u32) -> Vec<u32> {
             sxq1 = lnext;
         }
     }
-    // epilogue: acc += d·s_h·(sx·ACCQ_h − 32·SXQ_h), halves in k order
+    // epilogue: acc += d·s_h·sx·(ACCQ_h − 32·SXQ_h), halves in k order — the whole fold
+    // carries the per-32 activation scale, exactly the doc's `32·sx·SXQ` quantised form
+    // (`32·SXQ` alone would compute Σ (q−32)·c·sx − 32·Σc, ~1/sx too large)
     w.extend([(4 << 16) | OP_CONVERT_S_TO_F, float, aq0f, accq0]);
-    w.extend([(5 << 16) | OP_FMUL, float, t0, xsv, aq0f]);
     w.extend([(4 << 16) | OP_CONVERT_S_TO_F, float, sq0f, sxq0]);
     w.extend([(5 << 16) | OP_FMUL, float, q0, c_f32, sq0f]);
-    w.extend([(5 << 16) | OP_FSUB, float, dif0, t0, q0]);
+    w.extend([(5 << 16) | OP_FSUB, float, t0, aq0f, q0]);
+    w.extend([(5 << 16) | OP_FMUL, float, dif0, xsv, t0]);
     w.extend([(5 << 16) | OP_FMUL, float, dd0, dv, s0f]);
     w.extend([(5 << 16) | OP_FMUL, float, terma, dd0, dif0]);
     w.extend([(4 << 16) | OP_CONVERT_S_TO_F, float, aq1f, accq1]);
-    w.extend([(5 << 16) | OP_FMUL, float, t1, xsv, aq1f]);
     w.extend([(4 << 16) | OP_CONVERT_S_TO_F, float, sq1f, sxq1]);
     w.extend([(5 << 16) | OP_FMUL, float, q1, c_f32, sq1f]);
-    w.extend([(5 << 16) | OP_FSUB, float, dif1, t1, q1]);
+    w.extend([(5 << 16) | OP_FSUB, float, t1, aq1f, q1]);
+    w.extend([(5 << 16) | OP_FMUL, float, dif1, xsv, t1]);
     w.extend([(5 << 16) | OP_FMUL, float, dd1, dv, s1f]);
     w.extend([(5 << 16) | OP_FMUL, float, termb, dd1, dif1]);
     w.extend([(5 << 16) | OP_FADD, float, tsum, terma, termb]);
