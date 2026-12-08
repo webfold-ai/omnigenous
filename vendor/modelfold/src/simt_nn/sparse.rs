@@ -1513,29 +1513,45 @@ pub fn idx_topk_serial_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Ve
     idx_words_to_bytes(&k.finish(1))
 }
 
-/// **The cut, SCAN stage** — 64 lanes in ONE workgroup: each lane argmaxes its strided share
-/// of `scores` (strict `>`, so a lane's first maximum — the lowest pool id — wins its
-/// internal tie) and stores its `(best, index)` pair into the global scratch. No barrier, no
-/// fold here: the handoff to the fold stage rides the recorded pipeline barrier between the
-/// two dispatches — the same mechanism every other kernel handoff in this file uses. A
-/// ONE-KERNEL fold (over a shared array AND over global scratch) was built and measured on
-/// 2026-12-09 and is WRONG on this driver: its early fold loads race the scan's stores past
-/// the workgroup barrier (`idx_topk_probe_dump`: the pos-7 fold picked pool 1 over pool 0
-/// while the final scratch held pool 0's pair all along — the loads read pre-store values;
-/// the slot-rotated and UniformMemory-barrier variants failed identically). Across dispatches
-/// the driver cannot race it.
+/// **The cut, SCAN stage** — 64 lanes in ONE workgroup, dispatched by pool size (MEASURED,
+/// `idx_topk_cut_timings`: the one-lane serial form wins below the crossover, this split wins
+/// above it; the threshold is `IDX_SPLIT_MIN_POOLS`, read off the printed table with the
+/// margin toward the serial side):
 ///
-/// Bindings: 0 = `scores` (f32, `nb`, read-only), 1 = `params` (u32), 2 = `pairf` (f32, 64,
-/// write), 3 = `pairu` (u32, 64, write). Dispatch (1, 1, 1).
-pub fn idx_pair_scan_module(kpool: u32) -> Vec<u32> {
+/// * **small** (`n_pool < IDX_SPLIT_MIN_POOLS`) — lane 0 runs the 07cb7433 one-lane cut
+///   in-kernel (kept for every head, strikes, tail — its loads and stores are
+///   program-ordered per invocation, exact) and sets the flag word `pairu[64] = 1`.
+/// * **large** — each lane argmaxes its strided share of `scores` (strict `>`, so a lane's
+///   first maximum — the lowest pool id — wins its internal tie) and stores its `(best,
+///   index)` pair into the global scratch; lane 0 sets `pairu[64] = 0`.
+///
+/// No barrier, no fold here: the handoff to the fold stage rides the recorded pipeline
+/// barrier between the two dispatches — the same mechanism every other kernel handoff in
+/// this file uses. A ONE-KERNEL fold (over a shared array AND over global scratch) was built
+/// and measured on 2026-12-09 and is WRONG on this driver: its early fold loads race the
+/// scan's stores past the workgroup barrier (`idx_topk_probe_dump`: the pos-7 fold picked
+/// pool 1 over pool 0 while the final scratch held pool 0's pair all along — the loads read
+/// pre-store values; the slot-rotated and UniformMemory-barrier variants failed
+/// identically). Across dispatches the driver cannot race it. The fold reads the flag and
+/// returns immediately when the serial path already wrote kept/nkept.
+///
+/// Bindings (the FOLD'S OWN LAYOUT — one 6-handle list serves both dispatches): 0 = `scores`
+/// (f32, `nb`, read-write: struck in the small path), 1 = `params` (u32), 2 = `kept` (u32,
+/// `nh·nb`, write in the small path), 3 = `nkept` (u32, `nh`, write in the small path),
+/// 4 = `pairf` (f32, 64, write), 5 = `pairu` (u32, 65, write: 64 pairs + the flag word).
+/// Dispatch (1, 1, 1).
+pub fn idx_pair_scan_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
     const LOCAL: u32 = 64;
     let mut k = Kb::new();
     let scores = k.ssbo_f(0);
     let params = k.ssbo_u(1);
-    let pairf = k.ssbo_f(2);
-    let pairu = k.ssbo_u(3);
+    let kept = k.ssbo_u(2);
+    let nkept = k.ssbo_u(3);
+    let pairf = k.ssbo_f(4);
+    let pairu = k.ssbo_u(5);
     let lane = k.gid_comp(0);
     let cl = k.cu(LOCAL);
+    let cflag = k.cu(64);
     let ckp = k.cu(kpool);
     let c0 = k.cu(0);
     let c1 = k.cu(1);
@@ -1543,30 +1559,98 @@ pub fn idx_pair_scan_module(kpool: u32) -> Vec<u32> {
     let pos = k.load_u(params, c0);
     let n = k.iadd(pos, c1);
     let n_pool = k.udiv(n, ckp);
-    let best = k.fvar_f();
-    let bidx = k.fvar_u();
-    k.store_var(best, neg);
-    k.store_var(bidx, c0);
-    k.loop_step(lane, n_pool, cl, |k, p| {
-        let v = k.load_f(scores, p);
-        let b0 = k.load_var_f(best);
-        let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
-        k.iff(gt, |k| {
-            k.store_var(best, v);
-            k.store_var(bidx, p);
-        });
-    });
-    let bv = k.load_var_f(best);
-    let bi = k.load_var_u(bidx);
-    k.store_f(pairf, lane, bv);
-    k.store_u(pairu, lane, bi);
+    let is0 = k.ult(lane, c1);
+    let cthr = k.cu(IDX_SPLIT_MIN_POOLS);
+    // the split dispatches STRICTLY ABOVE the threshold; at the threshold (and below) the
+    // serial cut runs — the threshold is the last serial-winning measured size
+    let small = k.ult(cthr, n_pool);
+    k.iff_else(
+        small,
+        |k| {
+            // small: the one-lane cut, lane 0 only (07cb7433's exact walk)
+            k.iff(is0, |k| {
+                let cnb = k.cu(nb);
+                let cnh = k.cu(nh);
+                let ctp = k.cu(top_pools);
+                let is_small = k.ult(n_pool, ctp);
+                let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
+                k.loop_u(c0, ntop, |k, j| {
+                    let wbest = k.fvar_f();
+                    let widx = k.fvar_u();
+                    k.store_var(wbest, neg);
+                    k.store_var(widx, c0);
+                    k.loop_u(c0, n_pool, |k, p| {
+                        let v = k.load_f(scores, p);
+                        let wb = k.load_var_f(wbest);
+                        let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, wb]);
+                        k.iff(gt, |k| {
+                            k.store_var(wbest, v);
+                            k.store_var(widx, p);
+                        });
+                    });
+                    let win = k.load_var_u(widx);
+                    k.loop_u(c0, cnh, |k, h| {
+                        let hbase = k.imul(h, cnb);
+                        let slot = k.iadd(hbase, j);
+                        k.store_u(kept, slot, win);
+                    });
+                    k.store_f(scores, win, neg);
+                });
+                let npk = k.imul(n_pool, ckp);
+                let has_tail = k.ult(npk, n);
+                k.loop_u(c0, cnh, |k, h| {
+                    let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
+                    let nk = k.iadd(ntop, extra);
+                    k.store_u(nkept, h, nk);
+                    let hbase = k.imul(h, cnb);
+                    let slot = k.iadd(hbase, ntop);
+                    k.iff(has_tail, |k| {
+                        k.store_u(kept, slot, n_pool);
+                    });
+                });
+                k.store_u(pairu, cflag, c1);
+            });
+        },
+        |k| {
+            // large: the per-lane scan into pairs
+            let best = k.fvar_f();
+            let bidx = k.fvar_u();
+            k.store_var(best, neg);
+            k.store_var(bidx, c0);
+            k.loop_step(lane, n_pool, cl, |k, p| {
+                let v = k.load_f(scores, p);
+                let b0 = k.load_var_f(best);
+                let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
+                k.iff(gt, |k| {
+                    k.store_var(best, v);
+                    k.store_var(bidx, p);
+                });
+            });
+            let bv = k.load_var_f(best);
+            let bi = k.load_var_u(bidx);
+            k.store_f(pairf, lane, bv);
+            k.store_u(pairu, lane, bi);
+            k.iff(is0, |k| {
+                k.store_u(pairu, cflag, c0);
+            });
+        },
+    );
     k.finish(LOCAL)
 }
 
 /// [`idx_pair_scan_module`] as bytes.
-pub fn idx_pair_scan_bytes(kpool: u32) -> Vec<u8> {
-    idx_words_to_bytes(&idx_pair_scan_module(kpool))
+#[allow(clippy::too_many_arguments)]
+pub fn idx_pair_scan_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_pair_scan_module(nh, nb, top_pools, kpool))
 }
+
+/// The pool count above which the scan stage runs the 64-lane pair-scan and the fold stage
+/// the one-lane merge (at and below it, the scan runs the 07cb7433 one-lane cut in-kernel and
+/// the fold skips — flag word `pairu[64] = 1`). MEASURED, not guessed: the crossover between
+/// the serial and the split form is read off `idx_topk_cut_timings`' printed table — the two
+/// forms tie at ~384 pools on the box's 3060 (2050µs vs 1819-2055µs) — and the threshold
+/// takes that number with the owner's 25% margin toward the serial side: 384 × 0.75 = 288.
+pub const IDX_SPLIT_MIN_POOLS: u32 = 288;
 
 /// **The cut, FOLD stage** — ONE lane, `n_top` passes, three phases each (every op here is
 /// battle-tested on this driver: OpFOrdGreaterThan, OpULessThan, OpSelect, plain loads and
@@ -1592,7 +1676,7 @@ pub fn idx_pair_scan_bytes(kpool: u32) -> Vec<u8> {
 ///
 /// Bindings: 0 = `scores` (f32, `nb`, read-write: scratched), 1 = `params` (u32), 2 = `kept`
 /// (u32, `nh·nb`, write), 3 = `nkept` (u32, `nh`, write), 4 = `pairf` (f32, 64, read-write),
-/// 5 = `pairu` (u32, 64, read-write).
+/// 5 = `pairu` (u32, 65, read-write: 64 pairs + the scan's flag word at [64]).
 #[allow(clippy::too_many_arguments)]
 pub fn idx_pair_fold_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
     const LOCAL: u32 = 64;
@@ -1618,91 +1702,104 @@ pub fn idx_pair_fold_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec
     let ctp = k.cu(top_pools);
     let is_small = k.ult(n_pool, ctp);
     let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
-    k.loop_u(c0, ntop, |k, j| {
-        // Phases A+B — the max score over the pairs AND the lowest pool id at it, one walk:
-        // `m > v` skips, `v > m` takes a new max, else the tie takes the lower pool id. No
-        // OpFOrdEqual, no logical ops, and the tie goes to the lower pool: `qsa_select`'s
-        // stable descending order.
-        let m = k.fvar_f();
-        let bestp = k.fvar_u();
-        let lstar = k.fvar_u();
-        k.store_var(m, neg);
-        k.store_var(bestp, cdead);
-        k.store_var(lstar, c0);
-        k.loop_u(c0, cl, |k, l| {
-            let v = k.load_f(pairf, l);
-            let pi = k.load_u(pairu, l);
-            let m0 = k.load_var_f(m);
-            let bp = k.load_var_u(bestp);
-            let lt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[m0, v]);
-            k.iff_else(
-                lt,
-                |_k| {
-                    // v < m — not this pass's score
-                },
-                |k| {
-                    let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, m0]);
+    // the scan stage's flag: pairu[64] = 1 means the small-pool serial path already wrote
+    // kept/nkept and struck the scores — this dispatch exits without touching anything
+    let cflag = k.cu(64);
+    let flag = k.load_u(pairu, cflag);
+    let done = k.ult(c0, flag);
+    k.iff_else(
+        done,
+        |_k| {
+            // the scan's serial pass already decided the cut
+        },
+        |k| {
+            k.loop_u(c0, ntop, |k, j| {
+                // Phases A+B — the max score over the pairs AND the lowest pool id at it, one walk:
+                // `m > v` skips, `v > m` takes a new max, else the tie takes the lower pool id. No
+                // OpFOrdEqual, no logical ops, and the tie goes to the lower pool: `qsa_select`'s
+                // stable descending order.
+                let m = k.fvar_f();
+                let bestp = k.fvar_u();
+                let lstar = k.fvar_u();
+                k.store_var(m, neg);
+                k.store_var(bestp, cdead);
+                k.store_var(lstar, c0);
+                k.loop_u(c0, cl, |k, l| {
+                    let v = k.load_f(pairf, l);
+                    let pi = k.load_u(pairu, l);
+                    let m0 = k.load_var_f(m);
+                    let bp = k.load_var_u(bestp);
+                    let lt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[m0, v]);
                     k.iff_else(
-                        gt,
-                        |k| {
-                            // v > m — a new max
-                            k.store_var(m, v);
-                            k.store_var(bestp, pi);
-                            k.store_var(lstar, l);
+                        lt,
+                        |_k| {
+                            // v < m — not this pass's score
                         },
                         |k| {
-                            // v == m (v > m is impossible here): the tie is the LOWER pool
-                            let low = k.ult(pi, bp);
-                            k.iff(low, |k| {
-                                k.store_var(bestp, pi);
-                                k.store_var(lstar, l);
-                            });
+                            let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, m0]);
+                            k.iff_else(
+                                gt,
+                                |k| {
+                                    // v > m — a new max
+                                    k.store_var(m, v);
+                                    k.store_var(bestp, pi);
+                                    k.store_var(lstar, l);
+                                },
+                                |k| {
+                                    // v == m (v > m is impossible here): the tie is the LOWER pool
+                                    let low = k.ult(pi, bp);
+                                    k.iff(low, |k| {
+                                        k.store_var(bestp, pi);
+                                        k.store_var(lstar, l);
+                                    });
+                                },
+                            );
                         },
                     );
-                },
-            );
-        });
-        let win = k.load_var_u(bestp);
-        // the winner's list slot, for EVERY head (the selection is head-shared)...
-        k.loop_u(c0, cnh, |k, h| {
-            let hbase = k.imul(h, cnb);
-            let slot = k.iadd(hbase, j);
-            k.store_u(kept, slot, win);
-        });
-        // ...and out of the running
-        k.store_f(scores, win, neg);
-        // Phase C — refresh the winning lane's pair from its own stride of the struck scores
-        let l0 = k.load_var_u(lstar);
-        let best2 = k.fvar_f();
-        let bidx2 = k.fvar_u();
-        k.store_var(best2, neg);
-        k.store_var(bidx2, c0);
-        k.loop_step(l0, n_pool, c64, |k, p| {
-            let v = k.load_f(scores, p);
-            let b0 = k.load_var_f(best2);
-            let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
-            k.iff(gt, |k| {
-                k.store_var(best2, v);
-                k.store_var(bidx2, p);
+                });
+                let win = k.load_var_u(bestp);
+                // the winner's list slot, for EVERY head (the selection is head-shared)...
+                k.loop_u(c0, cnh, |k, h| {
+                    let hbase = k.imul(h, cnb);
+                    let slot = k.iadd(hbase, j);
+                    k.store_u(kept, slot, win);
+                });
+                // ...and out of the running
+                k.store_f(scores, win, neg);
+                // Phase C — refresh the winning lane's pair from its own stride of the struck scores
+                let l0 = k.load_var_u(lstar);
+                let best2 = k.fvar_f();
+                let bidx2 = k.fvar_u();
+                k.store_var(best2, neg);
+                k.store_var(bidx2, c0);
+                k.loop_step(l0, n_pool, c64, |k, p| {
+                    let v = k.load_f(scores, p);
+                    let b0 = k.load_var_f(best2);
+                    let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
+                    k.iff(gt, |k| {
+                        k.store_var(best2, v);
+                        k.store_var(bidx2, p);
+                    });
+                });
+                let bv = k.load_var_f(best2);
+                let bi = k.load_var_u(bidx2);
+                k.store_f(pairf, l0, bv);
+                k.store_u(pairu, l0, bi);
             });
-        });
-        let bv = k.load_var_f(best2);
-        let bi = k.load_var_u(bidx2);
-        k.store_f(pairf, l0, bv);
-        k.store_u(pairu, l0, bi);
-    });
-    let npk = k.imul(n_pool, ckp);
-    let has_tail = k.ult(npk, n);
-    k.loop_u(c0, cnh, |k, h| {
-        let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
-        let nk = k.iadd(ntop, extra);
-        k.store_u(nkept, h, nk);
-        let hbase = k.imul(h, cnb);
-        let slot = k.iadd(hbase, ntop);
-        k.iff(has_tail, |k| {
-            k.store_u(kept, slot, n_pool);
-        });
-    });
+            let npk = k.imul(n_pool, ckp);
+            let has_tail = k.ult(npk, n);
+            k.loop_u(c0, cnh, |k, h| {
+                let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
+                let nk = k.iadd(ntop, extra);
+                k.store_u(nkept, h, nk);
+                let hbase = k.imul(h, cnb);
+                let slot = k.iadd(hbase, ntop);
+                k.iff(has_tail, |k| {
+                    k.store_u(kept, slot, n_pool);
+                });
+            });
+        },
+    );
     k.finish(1)
 }
 
@@ -1730,13 +1827,18 @@ pub fn idx_pair_sentinel_bytes(lanes: u32) -> Vec<u8> {
     let scratch = k.ssbo_f(2);
     let lane = k.gid_comp(0);
     let c0 = k.cu(0);
+    let c1 = k.cu(1);
+    let c64 = k.cu(64);
     let cmax = k.cf(f32::MAX);
     let cdead = k.cu(0xFFFF_FFFF);
     k.store_f(pairf, lane, cmax);
     k.store_u(pairu, lane, cdead);
-    let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+    let is0 = k.ult(lane, c1);
     k.iff(is0, |k| {
         k.store_f(scratch, c0, cmax);
+        // the scan's flag word, poisoned too: a lost store→load on it skips the whole fold,
+        // which leaves the marker kept list behind and fails the test loudly
+        k.store_u(pairu, c64, cdead);
     });
     idx_words_to_bytes(&k.finish(lanes))
 }

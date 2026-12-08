@@ -1842,7 +1842,7 @@ mod tests {
             ("idxpool", idx_pool_build_module(128, 4, 1e-6, 64, 1e7)),
             ("idxqprep", idx_q_prepare_module(4, 128, 1e-6, 64, 1e7)),
             ("idxscore", idx_score_module(4, 128, 4)),
-            ("idxscan", idx_pair_scan_module(4)),
+            ("idxscan", idx_pair_scan_module(16, 12288, 512, 4)),
             ("idxfold", idx_pair_fold_module(16, 12288, 512, 4)),
         ];
         for (name, m) in mods {
