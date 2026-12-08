@@ -140,3 +140,125 @@ CARGO_HOME=$HOME/factory/.cargo-home cargo clippy --example expert_matvec_bench 
 
 Raw run logs: `~/factory/peewee-notes/kernelbench/runA-default.log`,
 `runB-v3.log` (both builds on the box).
+
+## After: the native rows serve through apeiron's `row_dot_fast` (`SERVEFOLD_ROWS`, branch `peewee/fast-rows-wire`)
+
+The apeiron pin moved `c4632984` → `23b133b5e19c0744d3e95f31c567f2d87e9d0ccd` (apeiron
+`peewee/fast-rows`, PR #58 — the fastrows row kernels), and the dispatch reads
+`SERVEFOLD_ROWS` once per call: `fast` — the default on a build with AVX2 — serves
+`row_dot_fast`'s f32 directly, and any family it refuses falls back to today's exact path;
+`exact` is the pre-pin path unchanged. Without AVX2 compiled in, the exact path serves
+whatever the variable says and the memory report names it. One shared `native_row_dot` serves
+BOTH rown arms (`cpu_matvec_f32_with` and the rows subset `cpu_matvec_f32_rows_with`), so the
+sequential route, the subset route and this bench cannot drift apart. The new bound test
+(`servefold_rows_fast_stays_inside_the_fetch_bound_and_exact_is_todays`, tiers_gguf_tests.rs,
+runs under the 25-test `cargo test --lib tiers` lane) pins Q5_K AND Q6_K: `fast` within the
+fetch half-step bound of the dequantized f64 reference, `|fast − exact|` within the same
+bound, and `exact` bit-identical (`to_bits`) to the old `row_dot_plan` → `native_dot_to_f32`
+call.
+
+Both runs below are the SAME v3 binary as Run B (`RUSTFLAGS="-C target-cpu=x86-64-v3"`,
+private target `~/.target/rowswire`), one pinned core, 200 runs after 5 warm-ups; only
+`SERVEFOLD_ROWS` differs. Load was heavier than Run B's (14.48 / 13.80 vs 8.31), so the
+unchanged rows wobble a few percent — the native row does not.
+
+## Run B′: v3 build, `SERVEFOLD_ROWS=exact` (today's path, unchanged)
+
+```
+# Tue Dec  8 21:02:06 UTC 2026  load: 14.48 11.99 10.09
+format             proj face         kernel                                  bytes       ns min   ns/1024w     GB/s    max|diff|  bound@worst
+Q2 chart         gateup rowq2        row_dot_q2_avx2                        786432     125459.0      61.26     6.27     1.688e-3     3.286e-2
+Q2 chart           down rowq2        row_dot_q2_avx2                        393216      74742.0      72.99     5.26     9.238e-4     1.647e-2
+Q4 chart         gateup rowq         row_dot_q4_avx2                       1310720     107024.0      52.26    12.25     2.147e-3     7.860e-3
+Q4 chart           down rowq         row_dot_q4_avx2                        655360      68300.0      66.70     9.60     1.189e-3     4.082e-3
+f16 row chart    gateup rowh         row_dot_f16_avx2                      4194304     106573.0      52.04    39.36     8.036e-8     8.868e-4
+f16 row chart      down rowh         row_dot_f16_avx2                      2097152      47530.0      46.42    44.12     3.596e-8     1.161e-4
+Q4_K file        gateup rowq         row_dot_q4_avx2                       1310720     104740.0      51.14    12.51     2.136e-3     8.025e-3
+Q5_K file          down native       row_dot_plan>q8act_q5_k(avx)           720896     252681.0     246.76     2.85     2.550e-3     4.050e-2
+
+format              ns gateup      ns down  ns per expert B per expert  floor 8/layer
+Q2 chart             125459.0      74742.0       200201.0      1179648       1.602 ms
+Q4 chart             107024.0      68300.0       175324.0      1966080       1.403 ms
+f16 row chart        106573.0      47530.0       154103.0      6291456       1.233 ms
+Q4_K file            104740.0          0.0       104740.0      1310720 n/a (one dot only)
+Q5_K file                 0.0     252681.0       252681.0       720896 n/a (one dot only)
+```
+
+## Run B″: v3 build, `SERVEFOLD_ROWS=fast`
+
+```
+# Tue Dec  8 21:02:12 UTC 2026  load: 13.80 11.89 10.07
+format             proj face         kernel                                  bytes       ns min   ns/1024w     GB/s    max|diff|  bound@worst
+Q2 chart         gateup rowq2        row_dot_q2_avx2                        786432     119899.0      58.54     6.56     1.688e-3     3.286e-2
+Q2 chart           down rowq2        row_dot_q2_avx2                        393216      72879.0      71.17     5.40     9.238e-4     1.647e-2
+Q4 chart         gateup rowq         row_dot_q4_avx2                       1310720     107035.0      52.26    12.25     2.147e-3     7.860e-3
+Q4 chart           down rowq         row_dot_q4_avx2                        655360      67809.0      66.22     9.66     1.189e-3     4.082e-3
+f16 row chart    gateup rowh         row_dot_f16_avx2                      4194304     105721.0      51.62    39.67     8.036e-8     8.868e-4
+f16 row chart      down rowh         row_dot_f16_avx2                      2097152      45206.0      44.15    46.39     3.596e-8     1.161e-4
+Q4_K file        gateup rowq         row_dot_q4_avx2                       1310720     104579.0      51.06    12.53     2.136e-3     8.025e-3
+Q5_K file          down native       row_dot_fast>q5_k(avx2)                720896      87798.0      85.74     8.21     2.550e-3     4.050e-2
+
+format              ns gateup      ns down  ns per expert B per expert  floor 8/layer
+Q2 chart             119899.0      72879.0       192778.0      1179648       1.542 ms
+Q4 chart             107035.0      67809.0       174844.0      1966080       1.399 ms
+f16 row chart        105721.0      45206.0       150927.0      6291456       1.207 ms
+Q4_K file            104579.0          0.0       104579.0      1310720 n/a (one dot only)
+Q5_K file                 0.0      87798.0        87798.0       720896 n/a (one dot only)
+```
+
+THE HEADLINE ROW: the file's own Q5_K down falls 232.87 → **85.74 ns/1024 weights**
+(238455 → 87798 ns min, 2.71× on the same down projection), its kernel column naming
+`row_dot_fast>q5_k(avx2)` where `SERVEFOLD_ROWS=exact` names `row_dot_plan>q8act_q5_k(avx)`.
+The checksum is untouched: `max|diff| 2.550e-3` against `bound 4.050e-2` in BOTH runs — the
+fast twin lands inside the same fetch bound, and the new test pins that (plus exact's bit
+identity) for Q5_K and Q6_K. It does not reach FastRows' microbench 50.0 ns/1024w: that
+number drives ONE cache-hot 2048-wide row through the bare kernel 1000×; this bench's
+number carries the dispatch's own per-call activation plan and the 512-row sweep of the real
+matvec. The Q2/Q4/f16/Q4_K rows are byte-identical code paths — their deltas are load noise.
+
+Per-layer floor, 8 experts, gate/up at the file's Q4_K passthrough + down at the native rate:
+`SERVEFOLD_ROWS=exact` 8×(104.7+252.7) µs = 2.859 ms — `SERVEFOLD_ROWS=fast`
+8×(104.6+87.8) µs = **1.539 ms** (the before-tree's mixed pair was 2.709 ms). The file's own
+mixed pair now sits between the Q4 chart (1.399 ms) and f16 (1.207 ms) per-layer floors
+instead of at twice the Q4 chart.
+
+## Command lines (the after runs)
+
+```sh
+# build (x86-64-v3, the same flags as Run B)
+cd serving/peregrine
+CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=$HOME/.target/rowswire RUSTFLAGS="-C target-cpu=x86-64-v3" \
+  cargo build --release --offline --example expert_matvec_bench
+# run twice, only the dial differs (min of 200 after 5 warm-ups, one pinned core)
+HASHTRINITY_POOL_WIDTH=1 SERVEFOLD_ROWS=exact taskset -c 7 nice -n 10 \
+  ~/.target/rowswire/release/examples/expert_matvec_bench \
+  ~/factory/peewee-notes/lazytier/medium-qwen4-00001-of-00002.gguf 200
+HASHTRINITY_POOL_WIDTH=1 SERVEFOLD_ROWS=fast  taskset -c 7 nice -n 10 \
+  ~/.target/rowswire/release/examples/expert_matvec_bench \
+  ~/factory/peewee-notes/lazytier/medium-qwen4-00001-of-00002.gguf 200
+# tiers lane (25 tests incl. the new bound test), same v3 flags
+CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=$HOME/.target/rowswire RUSTFLAGS="-C target-cpu=x86-64-v3" \
+  cargo test --offline --lib tiers
+# lints
+CARGO_TARGET_DIR=$HOME/.target/rowswire RUSTFLAGS="-C target-cpu=x86-64-v3" \
+  cargo clippy --lib --offline -- -D warnings          # rc 0
+CARGO_TARGET_DIR=$HOME/.target/rowswire cargo clippy --example expert_matvec_bench \
+  --offline -- -D warnings                             # rc 0
+```
+
+The memory report's own receipt line, on a real load of the same file through `qwen4_serve`
+(`SERVEFOLD_MEM=1 SERVEFOLD_ROWS=fast`): the v3 build prints
+
+```
+  native rows      Q5_K rows served fast (apeiron row_dot_fast, avx2)
+```
+
+and a default-flags build of the same run prints the honest no-AVX2 case,
+
+```
+  native rows      Q5_K rows served exact (SERVEFOLD_ROWS=fast, no AVX2 compiled in)
+```
+
+so a receipt can never mistake the format that served.
+
+Ran against apeiron `23b133b5e19c0744d3e95f31c567f2d87e9d0ccd` (`peewee/fast-rows`, PR #58).
