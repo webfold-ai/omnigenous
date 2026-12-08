@@ -449,3 +449,58 @@ weighted sum — same shape, its weights are the router's f64 values.
 Heads on `peewee/seam-floor` (off `peewee/gpu-seams` f904a948): `0b5d3115` (the seam-floor
 bench) → `d18a8a5b` (the one-row readback). Not pushed. Receipt seams-section appended by the
 seamfloor run.
+
+### The pool reduce (`531ee64a`, branch `peewee/pool-reduce`)
+
+**Machine and fixture: the box RTX 3060 (8 GB, driver 580.196.07; box load 14-17 through both
+walks, GPU idle besides the foreign 1.8 GB reservation), fixture
+`gpuprofbox/medium-qwen4-00001-of-00002.gguf` (4 MoE layers × 256 experts, hidden 2048 / mdff
+512, top_k 8); worktree `~/factory/peewee-omniguous-wt/poolreduce`, branch
+`peewee/pool-reduce` off `peewee/seam-floor` `20d52941`, private target `~/.target/poolreduce`.**
+
+The named case above, built: the pool's eight 8 KiB hit rows (the down gemv stage-2 outputs,
+per-expert mapped rows) whose consumer was the host's f64 weighted sum. The rows now meet in
+ONE shared buffer — the host-served rows (misses, f64 → f32) first, then each valid hit's
+`y_dn` copied in by the chain (`vkCmdCopyBuffer` at record time: the expert bindings are
+admission-fixed, so the assembly rides copies rather than per-token descriptor work) — and ONE
+reduce dispatch folds them: the chain's own stage-2 form (`gemv_bytes(hidden, n_rows,
+local_wg(), 1, Carrier::F32)` over [rows, weights, y], the router's mixture weights riding as
+the `ones` operand, written with the activation in the existing per-layer upload). The row
+order IS the host's own order today (misses ascending, then hits ascending), the kernel folds
+ascending fp32 — the order is kept, the arithmetic changes (per-hit f64 weighted adds → one
+ascending f32 device sum, weights cast f32). The seam reads back ONE 8 KiB row and the f64
+accumulator takes it once. Counts: submits unchanged (1/layer pool-on), recorded ops 32 →
+41/layer (8 copies + 1 reduce; the reduce is its own dispatch — a fold inside a consumer races
+past the workgroup barrier — with COMPUTE→TRANSFER and TRANSFER→COMPUTE edges, the upload
+path's own reversed, ordering the copies); **read-backs 4.02 → 1.83 MiB/token** (pool 2.5 →
+0.31 MiB/token; −2.19 MiB of PCIe DMA).
+
+- Hash: the 49-step raw-f32 logits walk with the pool armed is **BIT-IDENTICAL to
+  `seamfloor-hashA.log`, 49/49 positions, two runs A=B**
+  (`gpuprofbox/poolreduce-after-hashA.log` / `-hashB.log`; pos 0 `d61d111fbee5f725`, pos 48
+  `cb2487d5f3485b25`) — the f32-sum change never crossed a quantisation boundary, the mixer
+  precedent again.
+- Accuracy: `[gpuprof-acc]` over the same walk, pool on: worst maxabs **3.658e-4**, worst rel
+  **9.053e-3** — unchanged to 4 digits against the receipt's figures, bound worst |dev| ≤ 5%
+  of row scale.
+- Tests: `cargo test --release --features gpu qwen4_device` **6 passed, 0 failed**; `vram_pool`
+  **10 passed, 0 failed**. Gates: `cargo check -p peregrine --features gpu`, `cargo fmt -p
+  peregrine`, `cargo clippy -p peregrine --lib --features gpu -- -D warnings` — clean. (The
+  `vram_pool` assertions needed no porting: none pin the read-back count or shape; the device
+  chain test's grader is `assert_chain_close`, worst |dev| ≤ 5% of row scale, unchanged.)
+- `[gpuprof-pool]` matched A/B (same 550-token walk minutes apart, warm window tokens 100-550,
+  1800 layer lines per arm; the BEFORE arm is the tree minus `531ee64a`): layer mean 265.5 µs
+  (per hit 33.2: gu 12.7 / silu 6.3 / dn 14.2) → 326.3 µs (per hit 38.4: gu 14.2 / silu 8.0 /
+  dn 16.2, + cp 9.2 + reduce 9.9). Of the +61 µs/layer, ~42 µs is the box's clock drift on the
+  UNCHANGED kernels between arms and ~19 µs is the new ops. The 2154-token walk means (8616 →
+  8620 layer lines): 302.6 → 411.8 µs/layer, same clock caveat — the structural counts above
+  are the instrument, per the receipt's own convention.
+- After `[gpuprof]` rows (pool on, walked 550/2154; noise-dominated under box load):
+
+    [gpuprof] pos 550 wall 41.6ms submits 13 | dev ms: attn 0.3 dn 4.2 ffn 7.4 head 5.4 pre 0.8 iproj 0.3 score 0.3 cut 0.2 | host ms: embed 0.0 ple 2.2 mix_a 4.4 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 6.1 read_d 0.0 gate 0.0 router 1.2 experts 7.3 comb_f 0.1 head 0.5
+    [gpuprof] pos 2154 wall 18.6ms submits 13 | dev ms: attn 0.2 dn 2.4 ffn 0.5 head 4.4 pre 0.5 iproj 0.2 score 0.1 cut 0.2 | host ms: embed 0.0 ple 1.1 mix_a 1.7 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.8 read_d 0.0 gate 0.0 router 0.9 experts 3.2 comb_f 0.0 head 0.7
+
+  (`submits 13` unchanged, as the count predicts.)
+
+Heads on `peewee/pool-reduce` (off `peewee/seam-floor` `20d52941`): `531ee64a` (the pool
+reduce). Not pushed. Receipt seams-section extended by the poolreduce run.
