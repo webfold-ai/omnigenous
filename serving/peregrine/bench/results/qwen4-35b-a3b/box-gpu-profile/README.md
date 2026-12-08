@@ -119,3 +119,104 @@ latency chains are named above but need either split-K/threshold changes that br
 accumulation order, or an IR aliasing facility the builder does not have — both out of this
 profile's scope. The largest honest lever left is CONFIG, not code: arm the VRAM pool (14.1 vs
 36.4 ms/token at 550).
+
+## After — the delta rule's dot and the indexer's scorer (branch `peewee/delta-parallel`, commits 5b87b2cd + 6bc6a78b)
+
+The numbers below are again the BOX's RTX 3060 on the same 4-trunk-layer fixture
+(`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`, the same repaired forwarding fixture
+the tables above used) — NOT the 35B model and not the desktop. Runs 2026-12-08 18:5x-19:5x UTC;
+the box's other 1764 MiB VRAM holder was still resident; the box's CPU load had FALLEN between
+the before-walks above (load ~7-9) and these after-walks (~4), so the walk's HOST milliseconds
+and the idle-clock share of the dev brackets are NOT comparable run to run — the isolation bench
+is the like-for-like instrument and the walk tables are recorded for completeness.
+
+### What changed (commits `5b87b2cd` rule, `6bc6a78b` scorer, on `peewee/delta-parallel` off 7e1c27c2)
+
+- `deltanet_rule_module` (deltanet.rs): one workgroup per HEAD with one lane per row (16
+  workgroups of 256, 128 lanes active, the row's 128 elements walked in program order) became
+  `lpr(hd)` lanes per row × `256/lpr(hd)` rows per workgroup × `hd/(256/lpr)` row blocks in
+  dispatch x — 128 workgroups of 256 lanes on the real shape (hd 128, lpr 16, 16 rows per
+  workgroup), all lanes active. `lpr(hd)` adapts (largest power of two ≤ 16 dividing hd) because
+  the pool's own tiny fixture runs state_size 8, which the fixed 16-lane slice reduces to zero —
+  the first cut dispatched ZERO rule workgroups there and the chain tests caught it at pos 0
+  (worst |dev| 2.49e-3 of a 9.68e-3 scale). Slice loads straight-line (no store between them),
+  the decayed intermediate round-trips SHARED memory (not global — the state's global traffic
+  stays one read + one write, 2 MB), pass 2 stores only m2; both dots reduce per row INSIDE the
+  workgroup with a stride-halving tree over the lane partials (fixed lane-id pairing, one barrier
+  per stride, no atomics). Elementwise arithmetic identical to the two-pass form; the summation
+  grouping differs (stated in the module doc).
+- `idx_score_module` (sparse.rs): one lane per pool (512 serial MACs) became one POOL per
+  workgroup of 64 lanes — `64/nqh` lanes per score head (16 × 8 elements in the real file),
+  per-head stride-halving tree, lane 0 relus and sums the head dots in the old head order.
+
+### Isolation bench (examples/qwen4_gpuprof_isolate.rs, same method both sides: recorded once,
+submit_wait per rep, min of 3×N round-means, ~48 µs round-trip floor included; state/pooled
+device-local, the chain's own placement):
+
+| kernel | before | after | bytes | after vs bytes |
+|---|---|---|---|---|
+| dn_rule (hd 128, hv 16, blocks 1→8) | 134.9 µs | **60.0 µs** (2.25×) | 7.0 µs (state r+w 2 MB) | 8.6× total; **kernel ~12 µs ≈ 1.7× bytes — inside the 2× bar** |
+| idx_score (nqh 4, idxd 128, kpool 4, groups 193→12289) | 208.5 µs | **132.3 µs** (1.6×) | 21.1 µs (pooled 6.3 MB) | 6.3× total; NOT inside the bar (below) |
+
+Workgroups in flight for one layer: rule 16 → **128** (of ~448 the card hosts at 256-lane
+workgroups: 28 SMs × 16 blocks, before holding 16 SMs × 1); scorer 193 → 12 289 (of 448).
+
+The scorer is NOT at the bar and the next step is not a layout: a four-pools-per-workgroup cut
+that amortises the query (one pool per workgroup re-reads the 2 KB `iq` per workgroup — 12 289 ×
+2 KB = 25 MB through L2, four times the pooled stream) quadruples the per-lane slice to 32
+serial MACs and MEASURED SLOWER (145-157 µs at pinned 1777 MHz clocks against 132 µs). The named
+next step: stage `iq` in SHARED once per wider workgroup (LOCAL 256, four pools, 16/nqh lanes
+per head back at 8-element slices, query traffic at the pooled stream's size) — its own
+measurement cycle. The isolation bench caught two wrong cuts before they shipped: a pool-wide
+reduction tree that mixed heads, and a workgroup id taken from the global invocation id (which
+left pools 1-3 unscored; the bench's first-scores print against a Python ground truth of the
+fill nailed both).
+
+### The walk tables (pool OFF, walked 550/2154, jump:49152; then pool ON at 550)
+
+    [gpuprof] pos 550 wall 25.7ms submits 13 | dev ms: attn 0.2 dn 3.0 ffn 1.0 head 4.6 pre 0.6 iproj 0.2 score 0.2 cut 0.1 | host ms: embed 0.0 ple 1.6 mix_a 1.7 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.4 read_d 0.0 gate 0.0 router 0.7 experts 9.3 comb_f 0.0 head 0.4
+    [gpuprof] pos 2154 wall 24.5ms submits 13 | dev ms: attn 0.2 dn 2.9 ffn 0.5 head 4.5 pre 0.6 iproj 0.2 score 0.2 cut 0.2 | host ms: embed 0.0 ple 1.0 mix_a 1.6 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.3 read_d 0.0 gate 0.0 router 0.8 experts 9.3 comb_f 0.0 head 0.4
+    [gpuprof] pos 49152 wall 27.7ms submits 13 | dev ms: attn 0.2 dn 2.9 ffn 0.5 head 4.6 pre 0.6 iproj 0.2 score 0.2 cut 2.8 | host ms: embed 0.0 ple 1.0 mix_a 1.5 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.4 read_d 0.0 gate 0.0 router 0.8 experts 9.8 comb_f 0.0 head 0.4
+
+A/B pool ON (`SERVEFOLD_VRAM_POOL=1`, tmax 600, target 550):
+
+    [gpuprof] pos 550 wall 11.6ms submits 13 | dev ms: attn 0.1 dn 1.0 ffn 0.3 head 2.8 pre 0.2 iproj 0.1 score 0.0 cut 0.1 | host ms: embed 0.0 ple 1.1 mix_a 1.4 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.3 read_d 0.0 gate 0.0 router 0.9 experts 1.4 comb_f 0.0 head 0.3
+
+Against the before-tables above (36.4-44.7 ms pool off, 14.1 pool on): the wall improved 25.7
+vs 36.4 ms pool-off and 11.6 vs 14.1 pool-on, but the box quieted between the runs — the rule's
+ISOLATED saving is the honest number (75 µs/layer × 3 dn layers ≈ 0.2 ms/token).
+
+### Accuracy, hash, determinism
+
+- 49-step raw-f32 logits hash (SERVEFOLD_GPUPROF_HASH, walked pos 0..48, tmax 49154):
+  **bit-identical to the pre-change walk** — pos 0 `d61d111fbee5f725`, pos 48 `2318fad007163b25`,
+  all 49 positions equal to `hash0.txt` (GpuProfBox's pre-change run) and to this branch's own
+  before-run. The summation grouping DID change (both modules' docs state it); the chain
+  quantises the rule's readout (the ActQ::Copy int8 face) before anything reaches the raw
+  logits, and the ulp-level differences never crossed a quantisation boundary in this walk —
+  the state carries them sub-visibly ([gpuprof-acc] unchanged to 4 digits, below).
+- Determinism: TWO runs after — `hash-acc-49.txt` vs `hash-run2-49.txt`, 49 hashes each,
+  **identical** (diff empty). One hash, two runs: proven.
+- Accuracy vs the CPU reference over the same 49-step walk (SERVEFOLD_GPUPROF_CPU, the
+  `cpu_step_qwen4exp` grader the device tests use): worst maxabs **3.658e-4**, worst rel
+  **9.053e-3** — BEFORE and AFTER identical to 4 digits, inside the quoted device-test bound:
+  `worst <= 0.05 * scale` — worst |dev| ≤ 5% of the CPU row scale, the pool graders'
+  hardware-calibrated floor for two int8 quantisations (measured ≈1.7% on the 3060; 5% is the
+  bar with headroom).
+
+### Gates (final tree, from serving/peregrine, private target)
+
+- `cargo test --release --features gpu qwen4_device_tests`: **test result: ok. 6 passed; 0
+  failed** (the seventh, delta_seed_matches_the_full_seed_across_owner_switches, is
+  #[ignore]-gated on a model fixture).
+- `cargo check -p peregrine --features gpu` clean; `cargo fmt -p peregrine` +
+  `rustfmt --edition 2021` on the two vendor files clean; `cargo clippy -p peregrine --lib
+  --features gpu -- -D warnings` clean.
+- Bench lessons recorded in the example's docs: BAR1 host-visible buffers time the mapping, not
+  the kernel (inputs go through GpuCtx::up_f32 to device-local); an isolation bench that
+  re-submits ONE recorded rank-1 step must CONTRACT (beta·‖k‖² < 1) or the state overflows to
+  NaN; this driver refuses OpSelect+UMin clamp/mask forms outright (VK_ERROR_INVALID_SHADER),
+  guarded loads validate.
+
+Heads: `6bc6a78b` (scorer) → `5b87b2cd` (rule) on `peewee/delta-parallel`, off `peewee/gpu-perf`
+7e1c27c2. Not pushed. Receipt after-section appended by the delta-parallel run.
