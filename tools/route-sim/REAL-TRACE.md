@@ -146,3 +146,37 @@ predictor's own reads in brackets:
 The layer-ahead head keeps most of its margin on a document it was not fitted on (52.3%
 against 59.8% on chat); token-ahead stays under its recency floor. The server's own counts on
 this run: prefill 2.6 tok/s over the 4,632 tokens, decode 2.7 tok/s over the 1,024.
+
+## A third document: the code trace, and the head across documents
+
+`code.bin` (two source files of this tree and a question): 11,291 prompt tokens and 1,024
+generated, 12,315 tokens, 492,860 records. The server's own run: prefill 2.5 tok/s, decode 2.6.
+On its 1,025 decode tokens, per layer, cold: LRU at 26 experts a layer hits 58.4% (262 MB missed
+a token), at 64 a layer 82.6% (109 MB), at 120 a layer 94.4% (35 MB); Belady 76.7, 91.5, 96.7.
+The routing is the widest of the three documents: the best 26 a layer cover 42.4% of uses, the
+best 64 cover 67.7%, the best 120 cover 87.5%; the carried selection is 2.8% of picks, the
+same-layer reuse a token later 29.1%.
+
+The cross-trace mode (`predict.py --fit-traces ... --score-trace ... --decode-window-from N`,
+on `peewee/layer-ahead-prefetch`): heads fitted on the two chat traces and scored on documents
+they never saw.
+
+| Scored on (never seen by the fit) | Recall at top 8 / 16 / 32 | Carried / recency floors | Demand misses a token at 26 a layer: LRU, then with the prefetch | At 64 a layer |
+|---|---|---|---|---|
+| longcontext.bin | 38.7% / 52.8% / 66.7% | 2.9% / 30.6% | 129.3, 92.3 [129 reads] | 55.8, 42.7 [47 reads] |
+| code.bin | 33.4% / 46.1% / 59.5% | 2.9% / 29.5% | 133.1, 95.3 [135 reads] | 55.6, 44.9 [53 reads] |
+
+And the other direction, fitted on the long document and scored on chatx: 55.7% at top 8
+(72.3 at 16, 83.8 at 32) against a recency floor of 38.6%; demand misses 114.8 to 65.6 at 26 a
+layer (Belady 62.6) and 39.2 to 27.8 at 64 (Belady 20.7).
+
+In domain the head recalls 59.8% of the next layer's picks at top 8 (71.8% when fitted on both
+chat traces); across documents 38.7% on prose and 33.4% on code, a few points above what plain
+temporal reuse gives there (30.6 and 29.5). The cache effect survives the shift but shrinks: on
+code the demand misses fall 28% at 26 a layer and 19% at 64. A head fitted on all three
+documents and scored on the one left out is the measurement that says how much of the drop is
+the domain and how much the fit.
+
+In the server (`SERVEFOLD_ROUTE_HEADS`, chat prompt, 26 experts a layer): demand misses 91.9 to
+59.5 a token with the prefetch on, exactly the replay's bill, and decode 3.2 to 3.3 tok/s: a
+third fewer misses leaves most layers still waiting on one read.
