@@ -10,8 +10,13 @@
 //! `SERVEFOLD_MOE_TIER0_BYTES` (the device budget; `SERVEFOLD_VRAM_POOL=1` +
 //! `SERVEFOLD_VRAM_POOL_BYTES` are the #33 forward's names for it), and `SERVEFOLD_TIER_POLICY`
 //! (`lru` | `freq`) for the cache policy. Unset, every expert packs resident byte for byte.
+//!
+//! The KV capacity, the longest context the server accepts, is the library's `kv_cap` (4096
+//! tokens by default) and must be set before the model loads: `SERVEFOLD_KV_CAP=<tokens>` raises
+//! it. The int8 KV costs 41,600 bytes a token for this model, so 65536 is 2.7 GB of RAM beside
+//! the resident tiers.
 
-use peregrine::serve::{gguf::tokenizer_for, server, Engine, Precision};
+use peregrine::serve::{gguf::tokenizer_for, server, set_kv_cap, Engine, Precision};
 use std::io::Write;
 use std::sync::Arc;
 
@@ -30,6 +35,14 @@ fn main() {
         .map(|s| Precision::parse(s).unwrap_or_else(|| panic!("unknown precision {s}")))
         .unwrap_or(Precision::Q4);
 
+    if let Ok(v) = std::env::var("SERVEFOLD_KV_CAP") {
+        let n: usize = v
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("SERVEFOLD_KV_CAP={v}: not a token count"));
+        set_kv_cap(n);
+        println!("[kv] capacity {n} tokens");
+    }
     let t0 = std::time::Instant::now();
     let engine = Engine::load(&path, prec, 0);
     println!(
