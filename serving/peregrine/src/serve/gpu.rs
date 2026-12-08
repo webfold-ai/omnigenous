@@ -6841,6 +6841,14 @@ delta-net layers; charts built from the served faces at pack {})",
         }
         let partials = unsafe { g.dev(max_part * 4) };
         let ones = unsafe { g.up_f32(&vec![1f32; max_ones]) };
+        // the QSA cut's fold handoff: the per-lane (best, index) pairs cross from the scan
+        // to the one-lane fold through GLOBAL scratch, not a shared array - this driver loses
+        // shared loads that cross lanes after a barrier inside nested control flow (MEASURED
+        // 2026-12-09, the pos-7 isolation run). One chain-level pair of 64-word buffers: the
+        // cut dispatches sequentially (queue barrier between segments), so the layers never
+        // race for it.
+        let idx_pairf = unsafe { g.dev(64 * 4) };
+        let idx_pairu = unsafe { g.dev(64 * 4) };
         // the device argmax pair, unchanged from the dense chain
         let amaxp = unsafe { g.dev(2 * AMAX_P as usize * 4) };
         let amax_out = unsafe { g.dev(8) };
@@ -7212,16 +7220,26 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_topk_bytes(
+                            &modelfold::simt_nn::idx_pair_scan_bytes(a.kpool),
+                            &[a.iscores, params, idx_pairf, idx_pairu],
+                            1,
+                            1,
+                            "idx_pair_scan",
+                        )
+                    }));
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_pair_fold_bytes(
                                 nh,
                                 a.nb,
                                 c.idx_top_k as u32 / a.kpool,
                                 a.kpool,
                             ),
-                            &[a.iscores, params, a.ikept, a.inkept],
+                            &[a.iscores, params, a.ikept, a.inkept, idx_pairf, idx_pairu],
                             1,
                             1,
-                            "idx_topk",
+                            "idx_pair_fold",
                         )
                     }));
                 }
@@ -7823,6 +7841,8 @@ mod qwen4_device_tests {
         let (params_h, params_p) = hostbuf(8);
         let (kept_h, kept_p) = hostbuf(nh as usize * nb as usize * 4);
         let (nk_h, nk_p) = hostbuf(nh as usize * 4);
+        let (pairf_h, _pairf_p) = hostbuf(64 * 4);
+        let (pairu_h, _pairu_p) = hostbuf(64 * 4);
         let sp = scores_p.cast::<f32>();
         for (i, v) in (0..nscores)
             .map(|i| (i, score0 * (1.0 - i as f32 * 0.1)))
@@ -7854,20 +7874,31 @@ mod qwen4_device_tests {
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
         };
-        let step = unsafe {
+        let scan = unsafe {
             make_step_named(
                 &g,
-                &modelfold::simt_nn::idx_topk_bytes(nh, nb, top_pools, kpool),
-                &[scores_h, params_h, kept_h, nk_h],
+                &modelfold::simt_nn::idx_pair_scan_bytes(kpool),
+                &[scores_h, params_h, pairf_h, pairu_h],
                 1,
                 1,
-                "idx_topk_isolation",
+                "idx_pair_scan_isolation",
+            )
+        };
+        let fold = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_fold_isolation",
             )
         };
         let cb = unsafe { vk.reusable_command_buffer() };
         unsafe {
             vk.begin(cb);
-            rec_step(&vk, cb, &step);
+            rec_step(&vk, cb, &scan);
+            rec_step(&vk, cb, &fold);
             check((vk.end_cb)(cb), "vkEndCommandBuffer");
             vk.submit_wait(cb);
         }
@@ -7903,6 +7934,463 @@ mod qwen4_device_tests {
         assert_eq!(bad, 0, "{bad} wrong kept/nkept entries at pos {pos}");
         assert_eq!(struck, -1.0e30, "scores[0] must be struck, got {struck}");
         eprintln!("idx_topk isolation clean: nh {nh} nb {nb} pos {pos} score0 {score0} nscores {nscores} nofill {nofill}");
+    }
+
+    /// **THE CUT'S FOLD SCRATCH IS NEVER READ UNDEFINED OR STALE** — the sentinel kernel
+    /// ([`modelfold::simt_nn::idx_pair_sentinel_bytes`], the cut's own scratch shape, 64
+    /// lanes) fills the fold-handoff buffers with (f32::MAX, 0xFFFF_FFFF) IMMEDIATELY BEFORE
+    /// the cut in the same command buffer, so any pair the cut's fold reads without the cut's
+    /// scan having written it holds a value that beats every real score and a dead index: the
+    /// kept list would carry the poison and the test fails. This is the pin for the 07cb7433
+    /// class of bug — undefined handoff scratch read as winners — and for this driver's
+    /// lost shared-array form of the same handoff (MEASURED 2026-12-09: the pos-7 isolation
+    /// run picked pool 1 over pool 0, the slot-rotated form failed identically, and the
+    /// global-scratch handoff is correct). Runs at the real dims (nh 64, nb 12288, pos 7 →
+    /// two complete pools, two winners, no tail). Skips without a Vulkan device.
+    #[test]
+    fn idx_topk_fold_sentinel_before_dispatch() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let (nh, nb, kpool, top_pools, pos) = (64u32, 12288u32, 4u32, 2u32, 7u32);
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let (scores_h, scores_p) = hostbuf(nb as usize * 4);
+        let (params_h, params_p) = hostbuf(8);
+        let (kept_h, kept_p) = hostbuf(nh as usize * nb as usize * 4);
+        let (nk_h, nk_p) = hostbuf(nh as usize * 4);
+        let (pairf_h, _pairf_p) = hostbuf(64 * 4);
+        let (pairu_h, _pairu_p) = hostbuf(64 * 4);
+        let (scratch_h, _scratch_p) = hostbuf(16);
+        // pool 0 the winner, pool 1 the runner-up, everything else a clear also-ran: two
+        // passes, both winners real, a poisoned slot beats both
+        let sp = scores_p.cast::<f32>();
+        for i in 0..nb as usize {
+            let v = match i {
+                0 => 0.5f32,
+                1 => 0.4,
+                _ => 0.25,
+            };
+            unsafe { *sp.add(i) = v };
+        }
+        let pp = params_p.cast::<u32>();
+        unsafe {
+            *pp.add(0) = pos;
+            *pp.add(1) = 7;
+        }
+        let kp = kept_p.cast::<u32>();
+        for i in 0..nh as usize * nb as usize {
+            unsafe { *kp.add(i) = 0xABAB_ABAB };
+        }
+        let np = nk_p.cast::<u32>();
+        for i in 0..nh as usize {
+            unsafe { *np.add(i) = 0x7777_7777 };
+        }
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        let sentinel = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_sentinel_bytes(64),
+                &[pairf_h, pairu_h, scratch_h],
+                1,
+                1,
+                "idx_pair_sentinel",
+            )
+        };
+        let scan = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_scan_bytes(kpool),
+                &[scores_h, params_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_scan_sentinel",
+            )
+        };
+        let fold = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_fold_sentinel",
+            )
+        };
+        let cb = unsafe { vk.reusable_command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &sentinel);
+            rec_step(&vk, cb, &scan);
+            rec_step(&vk, cb, &fold);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        let n_pool = (pos + 1) / kpool; // 2
+        let ntop = n_pool.min(top_pools) as usize; // 2
+        let has_tail = (n_pool * kpool) < (pos + 1); // false
+        let mut bad = 0usize;
+        for h in 0..nh as usize {
+            for j in 0..ntop {
+                let want = j as u32;
+                let got = unsafe { *kp.add(h * nb as usize + j) };
+                if got != want {
+                    if bad < 4 {
+                        eprintln!("kept[{h}][{j}] = {got} (0x{got:08X}), want {want}");
+                    }
+                    bad += 1;
+                }
+            }
+            let got_nk = unsafe { *np.add(h) };
+            let want_nk = ntop as u32 + u32::from(has_tail);
+            if got_nk != want_nk {
+                if bad < 8 {
+                    eprintln!("nkept[{h}] = {got_nk}, want {want_nk}");
+                }
+                bad += 1;
+            }
+        }
+        assert_eq!(
+            bad, 0,
+            "{bad} wrong kept/nkept entries with the sentinel seeded"
+        );
+        let (s0, s1) = unsafe { (*sp.add(0), *sp.add(1)) };
+        assert_eq!(s0, -1.0e30, "scores[0] must be struck, got {s0}");
+        assert_eq!(s1, -1.0e30, "scores[1] must be struck, got {s1}");
+        eprintln!(
+            "idx_topk fold-sentinel clean: the fold read only scan-written pairs (nh {nh} nb {nb} pos {pos})"
+        );
+    }
+
+    /// **THE SPLIT CUT AGAINST THE ONE-LANE CUT IT REPLACED, TIMED** — at the real
+    /// indexer's shape (nh 16, kpool 4, top_pools 512) at the three positions the served walk
+    /// covers (550 and 2154 prompt tokens, the 49 152 KV capacity): the pair-scan + fold
+    /// dispatch pair runs on freshly filled strictly-descending scores against the kept
+    /// one-lane form, their kept lists and strikes must AGREE (exactness), and each variant's
+    /// wall time (submit + wait + kernel) averages over repeated replays. The numbers land on
+    /// stderr as `idx_topk cut timing:` lines. Skips without a Vulkan device.
+    #[test]
+    fn idx_topk_cut_timings() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let (nh, kpool, top_pools) = (16u32, 4u32, 512u32);
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        for pos in [550u32, 2154, 49152] {
+            let nb = pos.div_ceil(kpool);
+            let n_pool = ((pos + 1) / kpool) as usize;
+            let ntop = (n_pool as u32).min(top_pools) as usize;
+            let has_tail = (n_pool as u32 * kpool) < (pos + 1);
+            let (s_h, s_p) = hostbuf(nb as usize * 4);
+            let (p_h, p_p) = hostbuf(8);
+            let (k_h, k_p) = hostbuf(nh as usize * nb as usize * 4);
+            let (n_h, n_p) = hostbuf(nh as usize * 4);
+            let (pf_h, _pf_p) = hostbuf(64 * 4);
+            let (pu_h, _pu_p) = hostbuf(64 * 4);
+            unsafe { *p_p.cast::<u32>().add(0) = pos };
+            unsafe { *p_p.cast::<u32>().add(1) = 7 };
+            let fill = |ptr: *mut u8| {
+                let q = ptr.cast::<f32>();
+                for i in 0..nb as usize {
+                    unsafe { *q.add(i) = 1.0 - i as f32 * 1.0e-6 };
+                }
+            };
+            let serial = unsafe {
+                make_step_named(
+                    &g,
+                    &modelfold::simt_nn::idx_topk_serial_bytes(nh, nb, top_pools, kpool),
+                    &[s_h, p_h, k_h, n_h],
+                    1,
+                    1,
+                    "idx_topk_serial",
+                )
+            };
+            let scan = unsafe {
+                make_step_named(
+                    &g,
+                    &modelfold::simt_nn::idx_pair_scan_bytes(kpool),
+                    &[s_h, p_h, pf_h, pu_h],
+                    1,
+                    1,
+                    "idx_pair_scan_bench",
+                )
+            };
+            let fold = unsafe {
+                make_step_named(
+                    &g,
+                    &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                    &[s_h, p_h, k_h, n_h, pf_h, pu_h],
+                    1,
+                    1,
+                    "idx_pair_fold_bench",
+                )
+            };
+            let run = |steps: &[&Step],
+                       kptr: *mut u32,
+                       nptr: *mut u32,
+                       sptr: *mut f32,
+                       cb: CommandBuffer|
+             -> (Vec<u32>, Vec<u32>, Vec<f32>) {
+                fill(sptr.cast());
+                unsafe {
+                    vk.begin(cb);
+                    for s in steps {
+                        rec_step(&vk, cb, s);
+                    }
+                    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                    vk.submit_wait(cb);
+                }
+                (
+                    unsafe { std::slice::from_raw_parts(kptr, nh as usize * nb as usize) }.to_vec(),
+                    unsafe { std::slice::from_raw_parts(nptr, nh as usize) }.to_vec(),
+                    unsafe { std::slice::from_raw_parts(sptr, ntop) }.to_vec(),
+                )
+            };
+            let cb = unsafe { vk.reusable_command_buffer() };
+            let (kept_s, nk_s, sc_s) = run(&[&serial], k_p.cast(), n_p.cast(), s_p.cast(), cb);
+            let (kept_p, nk_p2, sc_p2) =
+                run(&[&scan, &fold], k_p.cast(), n_p.cast(), s_p.cast(), cb);
+            assert_eq!(kept_s, kept_p, "pos {pos}: the two cuts disagree on kept");
+            assert_eq!(nk_s, nk_p2, "pos {pos}: the two cuts disagree on nkept");
+            assert_eq!(
+                sc_s, sc_p2,
+                "pos {pos}: the two cuts disagree on the strikes"
+            );
+            for h in 0..nh as usize {
+                for j in 0..ntop {
+                    assert_eq!(
+                        kept_s[h * nb as usize + j],
+                        j as u32,
+                        "pos {pos}: kept[{h}][{j}]"
+                    );
+                }
+                let want = ntop as u32 + u32::from(has_tail);
+                assert_eq!(nk_s[h], want, "pos {pos}: nkept[{h}]");
+            }
+            // the timing loop: fresh scores each rep, both dispatches bracketed separately
+            let reps = if pos >= 49152 { 5usize } else { 30 };
+            let (mut acc_s, mut acc_p) = (0f64, 0f64);
+            for _ in 0..reps {
+                fill(s_p.cast());
+                unsafe {
+                    vk.begin(cb);
+                    rec_step(&vk, cb, &serial);
+                    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                }
+                let t0 = std::time::Instant::now();
+                unsafe { vk.submit_wait(cb) };
+                acc_s += t0.elapsed().as_secs_f64();
+                unsafe {
+                    vk.begin(cb);
+                    rec_step(&vk, cb, &scan);
+                    rec_step(&vk, cb, &fold);
+                    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                }
+                let t1 = std::time::Instant::now();
+                unsafe { vk.submit_wait(cb) };
+                acc_p += t1.elapsed().as_secs_f64();
+            }
+            eprintln!(
+                "idx_topk cut timing: pos {pos} n_pool {n_pool} ntop {ntop} serial {:.0}µs split {:.0}µs ({reps} reps, submit+wait+kernel)",
+                acc_s / reps as f64 * 1e6,
+                acc_p / reps as f64 * 1e6,
+            );
+        }
+    }
+
+    /// **TEMPORARY DIAGNOSTIC v2** — splits the split cut: (a) host-prepared pairs → fold
+    /// only; (b) scores → scan only, pairs dumped. Delete once the cut is green.
+    #[test]
+    fn idx_topk_probe_dump() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let (nh, nb, kpool, top_pools, pos) = (1u32, 12288u32, 4u32, 2u32, 7u32);
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let (scores_h, scores_p) = hostbuf(nb as usize * 4);
+        let (params_h, params_p) = hostbuf(8);
+        let (kept_h, kept_p) = hostbuf(nh as usize * nb as usize * 4);
+        let (nk_h, nk_p) = hostbuf(nh as usize * 4);
+        let (pairf_h, pairf_p) = hostbuf(64 * 4);
+        let (pairu_h, pairu_p) = hostbuf(64 * 4);
+        let sp = scores_p.cast::<f32>();
+        let set_scores = || {
+            for i in 0..nb as usize {
+                let v = match i {
+                    0 => 0.5f32,
+                    1 => 0.4,
+                    _ => 0.25,
+                };
+                unsafe { *sp.add(i) = v };
+            }
+        };
+        set_scores();
+        unsafe { *params_p.cast::<u32>().add(0) = pos };
+        unsafe { *params_p.cast::<u32>().add(1) = 7 };
+        let pf = pairf_p.cast::<f32>();
+        let pu = pairu_p.cast::<u32>();
+        let dump_pairs = |tag: &str| {
+            eprintln!(
+                "{tag} pairf: {:?}",
+                (0..8).map(|i| unsafe { *pf.add(i) }).collect::<Vec<_>>()
+            );
+            eprintln!(
+                "{tag} pairu: {:?}",
+                (0..8).map(|i| unsafe { *pu.add(i) }).collect::<Vec<_>>()
+            );
+        };
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        let scan = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_scan_bytes(kpool),
+                &[scores_h, params_h, pairf_h, pairu_h],
+                1,
+                1,
+                "probe_scan",
+            )
+        };
+        let fold = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "probe_fold",
+            )
+        };
+        let cb = unsafe { vk.reusable_command_buffer() };
+        // (a) host pairs → fold only
+        for i in 0..64usize {
+            unsafe {
+                *pf.add(i) = match i {
+                    0 => 0.5,
+                    1 => 0.4,
+                    _ => -1.0e30,
+                }
+            };
+            unsafe {
+                *pu.add(i) = match i {
+                    0 => 0,
+                    1 => 1,
+                    _ => 0,
+                }
+            };
+        }
+        for i in 0..nh as usize * nb as usize {
+            unsafe { *kept_p.cast::<u32>().add(i) = 0xABAB_ABAB };
+        }
+        unsafe { *nk_p.cast::<u32>().add(0) = 0x7777_7777 };
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &fold);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        let kp = kept_p.cast::<u32>();
+        eprintln!(
+            "(a) fold-only on host pairs: kept[0][0..3] = {:?} nkept {} scores[0..3] {:?}",
+            (0..3).map(|j| unsafe { *kp.add(j) }).collect::<Vec<_>>(),
+            unsafe { *nk_p.cast::<u32>().add(0) },
+            (0..3).map(|i| unsafe { *sp.add(i) }).collect::<Vec<_>>()
+        );
+        // (b) scan only
+        set_scores();
+        for i in 0..64usize {
+            unsafe { *pf.add(i) = 0.0 };
+            unsafe { *pu.add(i) = 0xEEEE_0000 + i as u32 };
+        }
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &scan);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        dump_pairs("(b) scan-only");
+        // (c) scan + fold, full cut
+        set_scores();
+        for i in 0..nh as usize * nb as usize {
+            unsafe { *kp.add(i) = 0xABAB_ABAB };
+        }
+        unsafe { *nk_p.cast::<u32>().add(0) = 0x7777_7777 };
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &scan);
+            rec_step(&vk, cb, &fold);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        dump_pairs("(c) full pairf");
+        eprintln!(
+            "(c) full: kept[0][0..3] = {:?} nkept {} scores[0..3] {:?}",
+            (0..3).map(|j| unsafe { *kp.add(j) }).collect::<Vec<_>>(),
+            unsafe { *nk_p.cast::<u32>().add(0) },
+            (0..3).map(|i| unsafe { *sp.add(i) }).collect::<Vec<_>>()
+        );
     }
 
     /// **THE QWEN4 HC DEVICE CHAIN AGAINST THE CPU REFERENCE.** The fixture loads the way the

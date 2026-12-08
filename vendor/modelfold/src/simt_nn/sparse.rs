@@ -1071,11 +1071,10 @@ pub fn flash_combine_module(nh: u32, hd: u32, nsplit: u32) -> Vec<u32> {
 // The split is not taste, it is the real file's shape: the 35B indexes at kpool 4 with top_k
 // 2048, so a 49k context holds 12 288 pools and the per-token score list is 48 KiB — a shared
 // memory tenant the selection workgroup cannot afford, and does not need: the scores live in a
-// per-layer scratch row, the queries prepare once into their own tiny buffer, and the cut is
-// sequential argmax passes over the scratch (n_top · n_pool reads, all L2-resident).
-
-const OP_FORD_EQUAL: u32 = 184; // OpFOrdEqual — `simt_nn` carries only the GREATER_THAN twin
-const OP_LOGICAL_AND: u32 = 165; // OpLogicalAnd — the OR twin lives at simt_nn.rs:3069
+// per-layer scratch row, the queries prepare once into their own tiny buffer, and the cut is a
+// split two-stage argmax over the scratch: a 64-lane per-lane scan into pairs, then a one-lane
+// fold across the dispatch barrier (`idx_pair_scan_module` / `idx_pair_fold_module` — the
+// reads all L2-resident).
 
 fn idx_words_to_bytes(w: &[u32]) -> Vec<u8> {
     w.iter().flat_map(|x| x.to_le_bytes()).collect()
@@ -1177,7 +1176,7 @@ pub fn idx_pool_build_module(d: u32, kpool: u32, eps: f32, rope_dims: u32, theta
             let q0 = k.load_var_f(sumsq);
             let msq = k.fmul(mean, mean);
             let q1 = k.fadd(q0, msq);
-                k.store_var(sumsq, q1);
+            k.store_var(sumsq, q1);
         });
         // Σx² across the lanes, then the inv every lane reads back
         let invd = k.cf(1.0 / d as f32);
@@ -1313,7 +1312,7 @@ pub fn idx_q_prepare_module(nqh: u32, d: u32, eps: f32, rope_dims: u32, theta: f
                 });
                 let t = k.load_var_f(tot);
                 let tm = k.fmul(t, invd);
-            let me = k.fadd(tm, ce);
+                let me = k.fadd(tm, ce);
                 let inv = k.ext1(GLSL_INVERSE_SQRT, me);
                 k.shared_store(red, redp, c0, inv);
             });
@@ -1325,7 +1324,7 @@ pub fn idx_q_prepare_module(nqh: u32, d: u32, eps: f32, rope_dims: u32, theta: f
                 let v = k.load_f(iq, idx);
                 let g = k.load_f(qn, i);
                 let vi = k.fmul(v, inv);
-            let out = k.fmul(vi, g);
+                let out = k.fmul(vi, g);
                 k.store_f(iq, idx, out);
             });
             // the rope at pos, pair-leader lanes
@@ -1453,19 +1452,13 @@ pub fn idx_score_bytes(nqh: u32, d: u32, kpool: u32) -> Vec<u8> {
 /// the selection is head-shared. `nb` is the kept list's row stride: `ceil(tmax/kpool)`, the
 /// SAME count `flash_partial` derives from `(tmax, blk)`, so its addressing holds.
 ///
-/// One lane scans `scores` itself (`ntop` sequential argmax passes, each winner struck with
-/// -inf). This used to be a per-lane scan into shared arrays plus a lane-0 serial fold, and the
-/// fold read the shared arrays through the workgroup barrier — which this driver fails to
-/// honour for that store→barrier→load shape inside nested control flow: the served walk's first
-/// non-finite was exactly this kernel picking leftover scratch bits as the winner (struck pool
-/// re-picked in the two-pass case, foreign f32 bits in the served chain), the strike landing
-/// out of bounds, and the flash folding zero valid keys into 0/0 = NaN. A single-lane scan has
-/// no cross-lane handoff to misorder: its loads and stores are program-ordered per invocation.
-///
-/// Bindings: 0 = `scores` (f32, `nb`, read-write: scratched), 1 = `params` (u32), 2 = `kept`
-/// (u32, `nh·nb`, write), 3 = `nkept` (u32, `nh`, write). Dispatch (1, 1, 1).
+/// [`idx_topk_serial_bytes`]'s ONE-LANE form as committed at 07cb7433, kept ONLY for the timing
+/// comparison against the split cut (`qwen4_device_tests::idx_topk_cut_timings`) — the
+/// chain never dispatches it. `ntop · n_pool` serial reads: the shape the split cut must
+/// beat.
 #[allow(clippy::too_many_arguments)]
-pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
+#[doc(hidden)]
+pub fn idx_topk_serial_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u8> {
     let mut k = Kb::new();
     let scores = k.ssbo_f(0);
     let params = k.ssbo_u(1);
@@ -1480,7 +1473,6 @@ pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32>
     let pos = k.load_u(params, c0);
     let n = k.iadd(pos, c1);
     let n_pool = k.udiv(n, ckp);
-    // n_top = min(n_pool, top_pools)
     let ctp = k.cu(top_pools);
     let is_small = k.ult(n_pool, ctp);
     let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
@@ -1499,6 +1491,178 @@ pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32>
             });
         });
         let win = k.load_var_u(widx);
+        k.loop_u(c0, cnh, |k, h| {
+            let hbase = k.imul(h, cnb);
+            let slot = k.iadd(hbase, j);
+            k.store_u(kept, slot, win);
+        });
+        k.store_f(scores, win, neg);
+    });
+    let npk = k.imul(n_pool, ckp);
+    let has_tail = k.ult(npk, n);
+    k.loop_u(c0, cnh, |k, h| {
+        let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
+        let nk = k.iadd(ntop, extra);
+        k.store_u(nkept, h, nk);
+        let hbase = k.imul(h, cnb);
+        let slot = k.iadd(hbase, ntop);
+        k.iff(has_tail, |k| {
+            k.store_u(kept, slot, n_pool);
+        });
+    });
+    idx_words_to_bytes(&k.finish(1))
+}
+
+/// **The cut, SCAN stage** — 64 lanes in ONE workgroup: each lane argmaxes its strided share
+/// of `scores` (strict `>`, so a lane's first maximum — the lowest pool id — wins its
+/// internal tie) and stores its `(best, index)` pair into the global scratch. No barrier, no
+/// fold here: the handoff to the fold stage rides the recorded pipeline barrier between the
+/// two dispatches — the same mechanism every other kernel handoff in this file uses. A
+/// ONE-KERNEL fold (over a shared array AND over global scratch) was built and measured on
+/// 2026-12-09 and is WRONG on this driver: its early fold loads race the scan's stores past
+/// the workgroup barrier (`idx_topk_probe_dump`: the pos-7 fold picked pool 1 over pool 0
+/// while the final scratch held pool 0's pair all along — the loads read pre-store values;
+/// the slot-rotated and UniformMemory-barrier variants failed identically). Across dispatches
+/// the driver cannot race it.
+///
+/// Bindings: 0 = `scores` (f32, `nb`, read-only), 1 = `params` (u32), 2 = `pairf` (f32, 64,
+/// write), 3 = `pairu` (u32, 64, write). Dispatch (1, 1, 1).
+pub fn idx_pair_scan_module(kpool: u32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let scores = k.ssbo_f(0);
+    let params = k.ssbo_u(1);
+    let pairf = k.ssbo_f(2);
+    let pairu = k.ssbo_u(3);
+    let lane = k.gid_comp(0);
+    let cl = k.cu(LOCAL);
+    let ckp = k.cu(kpool);
+    let c0 = k.cu(0);
+    let c1 = k.cu(1);
+    let neg = k.cf(-1.0e30);
+    let pos = k.load_u(params, c0);
+    let n = k.iadd(pos, c1);
+    let n_pool = k.udiv(n, ckp);
+    let best = k.fvar_f();
+    let bidx = k.fvar_u();
+    k.store_var(best, neg);
+    k.store_var(bidx, c0);
+    k.loop_step(lane, n_pool, cl, |k, p| {
+        let v = k.load_f(scores, p);
+        let b0 = k.load_var_f(best);
+        let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
+        k.iff(gt, |k| {
+            k.store_var(best, v);
+            k.store_var(bidx, p);
+        });
+    });
+    let bv = k.load_var_f(best);
+    let bi = k.load_var_u(bidx);
+    k.store_f(pairf, lane, bv);
+    k.store_u(pairu, lane, bi);
+    k.finish(LOCAL)
+}
+
+/// [`idx_pair_scan_module`] as bytes.
+pub fn idx_pair_scan_bytes(kpool: u32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_pair_scan_module(kpool))
+}
+
+/// **The cut, FOLD stage** — ONE lane, `n_top` passes, three phases each (every op here is
+/// battle-tested on this driver: OpFOrdGreaterThan, OpULessThan, OpSelect, plain loads and
+/// stores — the shared-array and global-scratch one-kernel folds died on the tie ops and the
+/// post-barrier load ordering; see idx_pair_scan_module's doc):
+///
+/// * **Phase A** — the max score `M` over the 64 pairs (strict `>`, order-free: only the
+///   value survives).
+/// * **Phase B** — the winning pool: the LOWEST pool id whose pair score equals `M`, via
+///   nested selections (`M > v` skips; else `pi < best` takes). `v > M` cannot happen (M is
+///   the max), so "not `M > v`" is exactly equality for these finite scores — no OpFOrdEqual,
+///   no logical ops, and the tie goes to the lower pool: `qsa_select`'s stable descending
+///   order.
+/// * kept writes for EVERY head, then the strike `scores[win] = −inf`.
+/// * **Phase C** — refresh the winning LANE: re-scan its own stride of `scores` (strict `>`,
+///   ascending, so its internal ties keep the lower pool) — the strike already removed the
+///   winner, so the lane's pair becomes its next best, and the next pass is exact without
+///   re-scanning the other 63 lanes.
+///
+/// Single-lane by construction — every load and store is program-ordered per invocation,
+/// the 07cb7433 shape's safety at `n_top · (128 + n_pool/64)` reads instead of its
+/// `n_top · n_pool`. LocalSize 1, dispatch (1, 1, 1), a SECOND dispatch after the scan's.
+///
+/// Bindings: 0 = `scores` (f32, `nb`, read-write: scratched), 1 = `params` (u32), 2 = `kept`
+/// (u32, `nh·nb`, write), 3 = `nkept` (u32, `nh`, write), 4 = `pairf` (f32, 64, read-write),
+/// 5 = `pairu` (u32, 64, read-write).
+#[allow(clippy::too_many_arguments)]
+pub fn idx_pair_fold_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let scores = k.ssbo_f(0);
+    let params = k.ssbo_u(1);
+    let kept = k.ssbo_u(2);
+    let nkept = k.ssbo_u(3);
+    let pairf = k.ssbo_f(4);
+    let pairu = k.ssbo_u(5);
+    let cl = k.cu(LOCAL);
+    let c64 = k.cu(LOCAL);
+    let cnb = k.cu(nb);
+    let cnh = k.cu(nh);
+    let ckp = k.cu(kpool);
+    let c0 = k.cu(0);
+    let c1 = k.cu(1);
+    let cdead = k.cu(0xFFFF_FFFF);
+    let neg = k.cf(-1.0e30);
+    let pos = k.load_u(params, c0);
+    let n = k.iadd(pos, c1);
+    let n_pool = k.udiv(n, ckp);
+    let ctp = k.cu(top_pools);
+    let is_small = k.ult(n_pool, ctp);
+    let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
+    k.loop_u(c0, ntop, |k, j| {
+        // Phases A+B — the max score over the pairs AND the lowest pool id at it, one walk:
+        // `m > v` skips, `v > m` takes a new max, else the tie takes the lower pool id. No
+        // OpFOrdEqual, no logical ops, and the tie goes to the lower pool: `qsa_select`'s
+        // stable descending order.
+        let m = k.fvar_f();
+        let bestp = k.fvar_u();
+        let lstar = k.fvar_u();
+        k.store_var(m, neg);
+        k.store_var(bestp, cdead);
+        k.store_var(lstar, c0);
+        k.loop_u(c0, cl, |k, l| {
+            let v = k.load_f(pairf, l);
+            let pi = k.load_u(pairu, l);
+            let m0 = k.load_var_f(m);
+            let bp = k.load_var_u(bestp);
+            let lt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[m0, v]);
+            k.iff_else(
+                lt,
+                |_k| {
+                    // v < m — not this pass's score
+                },
+                |k| {
+                    let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, m0]);
+                    k.iff_else(
+                        gt,
+                        |k| {
+                            // v > m — a new max
+                            k.store_var(m, v);
+                            k.store_var(bestp, pi);
+                            k.store_var(lstar, l);
+                        },
+                        |k| {
+                            // v == m (v > m is impossible here): the tie is the LOWER pool
+                            let low = k.ult(pi, bp);
+                            k.iff(low, |k| {
+                                k.store_var(bestp, pi);
+                                k.store_var(lstar, l);
+                            });
+                        },
+                    );
+                },
+            );
+        });
+        let win = k.load_var_u(bestp);
         // the winner's list slot, for EVERY head (the selection is head-shared)...
         k.loop_u(c0, cnh, |k, h| {
             let hbase = k.imul(h, cnb);
@@ -1507,10 +1671,26 @@ pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32>
         });
         // ...and out of the running
         k.store_f(scores, win, neg);
+        // Phase C — refresh the winning lane's pair from its own stride of the struck scores
+        let l0 = k.load_var_u(lstar);
+        let best2 = k.fvar_f();
+        let bidx2 = k.fvar_u();
+        k.store_var(best2, neg);
+        k.store_var(bidx2, c0);
+        k.loop_step(l0, n_pool, c64, |k, p| {
+            let v = k.load_f(scores, p);
+            let b0 = k.load_var_f(best2);
+            let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
+            k.iff(gt, |k| {
+                k.store_var(best2, v);
+                k.store_var(bidx2, p);
+            });
+        });
+        let bv = k.load_var_f(best2);
+        let bi = k.load_var_u(bidx2);
+        k.store_f(pairf, l0, bv);
+        k.store_u(pairu, l0, bi);
     });
-    // the tail: `nkept[h] = n_top + (tail nonempty)`, kept[h·nb + n_top] = n_pool whenever
-    // positions survive past the last complete pool — and with NO complete pool (n_pool 0) the
-    // tail IS the whole prefix, block 0, partial
     let npk = k.imul(n_pool, ckp);
     let has_tail = k.ult(npk, n);
     k.loop_u(c0, cnh, |k, h| {
@@ -1526,8 +1706,37 @@ pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32>
     k.finish(1)
 }
 
-/// [`idx_topk_module`] as bytes.
+/// [`idx_pair_fold_module`] as bytes.
 #[allow(clippy::too_many_arguments)]
-pub fn idx_topk_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u8> {
-    idx_words_to_bytes(&idx_topk_module(nh, nb, top_pools, kpool))
+pub fn idx_pair_fold_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_pair_fold_module(nh, nb, top_pools, kpool))
+}
+
+/// **The cut's fold-scratch SENTINEL** — test aid for
+/// `idx_topk_fold_sentinel_before_dispatch`, never dispatched by the chain. One workgroup of
+/// `lanes` lanes writes (f32::MAX, 0xFFFF_FFFF) into the cut's own fold-handoff scratch
+/// (bindings 0/1, `lanes` f32 + `lanes` u32 — the exact buffers the cut's fold reads) and
+/// stores one sentinel word through binding 2 so the descriptor is materialised; no barrier —
+/// the stores are invocation-ordered. Dispatched immediately before the cut in the same
+/// command buffer, it seeds the scratch with the worst possible value: any pair the cut's
+/// fold reads without the cut's scan having written it holds (f32::MAX, 0xFFFF_FFFF), which
+/// beats every real score and hands the fold a dead index — an undefined or stale read
+/// cannot pass the test. Bindings: 0 = `pairf` (f32, `lanes`), 1 = `pairu` (u32, `lanes`),
+/// 2 = a 4-byte scratch f32 buffer.
+pub fn idx_pair_sentinel_bytes(lanes: u32) -> Vec<u8> {
+    let mut k = Kb::new();
+    let pairf = k.ssbo_f(0);
+    let pairu = k.ssbo_u(1);
+    let scratch = k.ssbo_f(2);
+    let lane = k.gid_comp(0);
+    let c0 = k.cu(0);
+    let cmax = k.cf(f32::MAX);
+    let cdead = k.cu(0xFFFF_FFFF);
+    k.store_f(pairf, lane, cmax);
+    k.store_u(pairu, lane, cdead);
+    let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+    k.iff(is0, |k| {
+        k.store_f(scratch, c0, cmax);
+    });
+    idx_words_to_bytes(&k.finish(lanes))
 }

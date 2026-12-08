@@ -530,6 +530,22 @@ impl Kb {
         self.ins(OP_BRANCH, &[end_l]);
         self.ins(OP_LABEL, &[end_l]);
     }
+    /// `if cond { then(self) } else { els(self) }` — the two-target selection construct, same
+    /// proven instructions as [`Kb::iff`] (OpSelectionMerge / OpBranchConditional with both
+    /// targets / OpBranch). Only the idx_pair_fold's Phase B uses it (skip-not-equal, else
+    /// consider-the-tie).
+    fn iff_else(&mut self, cond: u32, then: impl FnOnce(&mut Kb), els: impl FnOnce(&mut Kb)) {
+        let (then_l, else_l, end_l) = (self.id(), self.id(), self.id());
+        self.ins(OP_SELECTION_MERGE, &[end_l, 0]);
+        self.ins(OP_BRANCH_CONDITIONAL, &[cond, then_l, else_l]);
+        self.ins(OP_LABEL, &[then_l]);
+        then(self);
+        self.ins(OP_BRANCH, &[end_l]);
+        self.ins(OP_LABEL, &[else_l]);
+        els(self);
+        self.ins(OP_BRANCH, &[end_l]);
+        self.ins(OP_LABEL, &[end_l]);
+    }
     /// `for c in start..bound { body(self, c) }` — a structured loop; `c` is the loaded counter.
     fn loop_u(&mut self, start: u32, bound: u32, body: impl FnOnce(&mut Kb, u32)) {
         let ctr = self.fvar_u();
@@ -721,8 +737,9 @@ const SC_WORKGROUP: u32 = 4;
 const SCOPE_WORKGROUP: u32 = 2;
 // MemorySemantics: AcquireRelease (0x8) | WorkgroupMemory (0x100): the shared-array handoffs
 // (flash's tree_reduce, rmsnorm_wg). Buffer accesses need no intra-dispatch ordering anywhere:
-// every cross-dispatch handoff rides the queue barrier, and idx_topk's old intra-kernel
-// strike→rescan was removed with its undefined-lane fold (see idx_topk_module's doc).
+// every cross-dispatch handoff rides the queue barrier — which is why the QSA cut's fold is a
+// separate dispatch after the pair-scan's (a one-kernel fold lost this driver's store→load
+// ordering past the barrier; see idx_pair_scan_module's doc).
 const SEM_WG_ACQREL: u32 = 0x108;
 
 /// Where `Kb::rmsnorm_wg` writes its normalized·gain output: a shared array (`buf, bufp`, the
@@ -1825,7 +1842,8 @@ mod tests {
             ("idxpool", idx_pool_build_module(128, 4, 1e-6, 64, 1e7)),
             ("idxqprep", idx_q_prepare_module(4, 128, 1e-6, 64, 1e7)),
             ("idxscore", idx_score_module(4, 128, 4)),
-            ("idxtopk", idx_topk_module(16, 12288, 512, 4)),
+            ("idxscan", idx_pair_scan_module(4)),
+            ("idxfold", idx_pair_fold_module(16, 12288, 512, 4)),
         ];
         for (name, m) in mods {
             assert_eq!(m[0], SPV_MAGIC, "{name}");
