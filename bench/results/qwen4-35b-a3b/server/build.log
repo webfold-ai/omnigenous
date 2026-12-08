@@ -1,0 +1,103 @@
+warning: unused workspace dependency `axum`
+  --> Cargo.toml:86:1
+   |
+86 | axum = "0.7"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `axum`
+warning: unused workspace dependency `crypto-common`
+   --> Cargo.toml:126:1
+    |
+126 | crypto-common = "0.2"
+    | ^^^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `crypto-common`
+warning: unused workspace dependency `digest`
+   --> Cargo.toml:125:1
+    |
+125 | digest = { version = "=0.11.0-rc.10", default-features = false }
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `digest`
+warning: unused workspace dependency `peregrine-solana-client`
+  --> Cargo.toml:39:1
+   |
+39 | peregrine-solana-client = { path = "./architectures/decentralized/solana-client" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-solana-client`
+warning: unused workspace dependency `peregrine-solana-tooling`
+  --> Cargo.toml:44:1
+   |
+44 | peregrine-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-solana-tooling`
+warning: unused workspace dependency `run-manager`
+  --> Cargo.toml:45:1
+   |
+45 | run-manager = { path = "./tools/rust-tools/run-manager" }
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `run-manager`
+warning: unused workspace dependency `sha2`
+  --> Cargo.toml:76:1
+   |
+76 | sha2 = "0.10.8"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `sha2`
+warning: unused workspace dependency `tower`
+  --> Cargo.toml:87:1
+   |
+87 | tower = "0.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `tower`
+warning: unused workspace dependency `tower-http`
+  --> Cargo.toml:88:1
+   |
+88 | tower-http = { version = "0.6", features = ["trace"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tower-http`
+warning: workspace (manifest) generated 9 warnings
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.44
+   Compiling unicode-ident v1.0.23
+   Compiling crossbeam-utils v0.8.21
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling rayon-core v1.13.0
+   Compiling zmij v1.0.21
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling syn v2.0.115
+   Compiling crossbeam-epoch v0.9.18
+   Compiling serde_json v1.0.149
+   Compiling crossbeam-deque v0.8.6
+   Compiling serde v1.0.228
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+   Compiling memchr v2.8.0
+   Compiling serde_derive v1.0.228
+   Compiling either v1.15.0
+   Compiling itoa v1.0.17
+   Compiling rayon v1.12.0
+   Compiling cast-cli-macro v0.1.0 (/home/liam/peewee/serve/vendor/modelfold/cast-cli-macro)
+   Compiling transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+   Compiling guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e#c4632984)
+   Compiling wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling modelfold v0.1.0 (/home/liam/peewee/serve/vendor/modelfold)
+   Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+   Compiling peregrine v0.1.0 (/home/liam/peewee/serve/serving/peregrine)
+    Finished `release` profile [optimized] target(s) in 51.83s

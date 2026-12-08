@@ -1,0 +1,61 @@
+n,prompt,wall_s,prompt_tok,completion_tok,tok_s,rss_kb,hwm_kb,gpu_mib
+0,"What is the capital of France?",17.39,15,48,2.76,8584688,8617436,NA
+1,"def add(a, b):",17.26,14,48,2.78,8581552,8641516,NA
+2,"Johann Sebastian Bach was born in",17.78,16,48,2.70,8594404,8659776,NA
+3,"The capital of France is",13.57,13,39,2.87,8607064,8659776,NA
+4,"What is 17 times 4?",19.01,17,48,2.52,8692064,8718372,NA
+5,"Name three primary colors.",18.79,13,48,2.55,8652356,8718760,NA
+6,"Who wrote Pride and Prejudice?",18.72,16,48,2.56,8641676,8718760,NA
+7,"What do cats usually eat?",17.78,14,48,2.70,8581992,8718760,NA
+8,"Give me a synonym for happy.",17.67,15,48,2.72,8652244,8728304,NA
+9,"At what temperature does water boil in Celsius?",19.75,17,48,2.43,8679620,8728304,NA
+10,"What is the capital of France?",17.36,15,48,2.76,8689676,8728304,NA
+11,"def add(a, b):",17.38,14,48,2.76,8653412,8728304,NA
+12,"Johann Sebastian Bach was born in",17.65,16,48,2.72,8706796,8728304,NA
+13,"The capital of France is",13.65,13,39,2.86,8693468,8728304,NA
+14,"What is 17 times 4?",19.10,17,48,2.51,8694036,8728304,NA
+15,"Name three primary colors.",18.83,13,48,2.55,8669228,8728304,NA
+16,"Who wrote Pride and Prejudice?",18.74,16,48,2.56,8724896,8728304,NA
+17,"What do cats usually eat?",17.89,14,48,2.68,8601792,8728304,NA
+18,"Give me a synonym for happy.",17.61,15,48,2.73,8530040,8728304,NA
+19,"At what temperature does water boil in Celsius?",19.66,17,48,2.44,8623736,8728304,NA
+20,"What is the capital of France?",17.44,15,48,2.75,8750244,8750244,NA
+21,"def add(a, b):",17.60,14,48,2.73,8708964,8745044,NA
+22,"Johann Sebastian Bach was born in",17.87,16,48,2.69,8672584,8745044,NA
+23,"The capital of France is",13.59,13,39,2.87,8712948,8745044,NA
+24,"What is 17 times 4?",19.18,17,48,2.50,8803144,8803144,NA
+25,"Name three primary colors.",18.73,13,48,2.56,8774464,8798232,NA
+26,"Who wrote Pride and Prejudice?",18.65,16,48,2.57,8704660,8798232,NA
+27,"What do cats usually eat?",17.92,14,48,2.68,8692776,8798232,NA
+28,"Give me a synonym for happy.",17.56,15,48,2.73,8711988,8798232,NA
+29,"At what temperature does water boil in Celsius?",19.74,17,48,2.43,8706540,8798232,NA
+30,"What is the capital of France?",17.20,15,48,2.79,8713288,8798232,NA
+31,"def add(a, b):",17.52,14,48,2.74,8764516,8798232,NA
+32,"Johann Sebastian Bach was born in",17.64,16,48,2.72,8776140,8798232,NA
+33,"The capital of France is",13.54,13,39,2.88,8724884,8798232,NA
+34,"What is 17 times 4?",19.04,17,48,2.52,8659756,8798232,NA
+35,"Name three primary colors.",18.59,13,48,2.58,8596104,8798232,NA
+36,"Who wrote Pride and Prejudice?",18.47,16,48,2.60,8661056,8798232,NA
+37,"What do cats usually eat?",17.71,14,48,2.71,8546664,8798232,NA
+38,"Give me a synonym for happy.",17.39,15,48,2.76,8541332,8798232,NA
+39,"At what temperature does water boil in Celsius?",19.49,17,48,2.46,8608140,8798232,NA
+40,"What is the capital of France?",17.19,15,48,2.79,8669008,8798232,NA
+41,"def add(a, b):",17.37,14,48,2.76,8592552,8798232,NA
+42,"Johann Sebastian Bach was born in",17.53,16,48,2.74,8598748,8798232,NA
+43,"The capital of France is",13.48,13,39,2.89,8632112,8798232,NA
+44,"What is 17 times 4?",18.99,17,48,2.53,8740776,8798232,NA
+45,"Name three primary colors.",18.70,13,48,2.57,8694128,8798232,NA
+46,"Who wrote Pride and Prejudice?",18.62,16,48,2.58,8746840,8798232,NA
+47,"What do cats usually eat?",17.81,14,48,2.69,8658568,8798232,NA
+48,"Give me a synonym for happy.",17.58,15,48,2.73,8697328,8798232,NA
+49,"At what temperature does water boil in Celsius?",19.61,17,48,2.45,8750308,8798232,NA
+50,"What is the capital of France?",17.20,15,48,2.79,8750308,8798232,NA
+51,"def add(a, b):",17.39,14,48,2.76,8670220,8798232,NA
+52,"Johann Sebastian Bach was born in",17.60,16,48,2.73,8763824,8798232,NA
+53,"The capital of France is",13.50,13,39,2.89,8634112,8798232,NA
+54,"What is 17 times 4?",19.10,17,48,2.51,8681600,8798232,NA
+55,"Name three primary colors.",18.48,13,48,2.60,8684796,8798232,NA
+56,"Who wrote Pride and Prejudice?",18.49,16,48,2.60,8694652,8798232,NA
+57,"What do cats usually eat?",17.82,14,48,2.69,8713640,8798232,NA
+58,"Give me a synonym for happy.",17.54,15,48,2.74,8773384,8800980,NA
+59,"At what temperature does water boil in Celsius?",19.60,17,48,2.45,8676032,8800980,NA

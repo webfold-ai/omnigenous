@@ -56,7 +56,7 @@ request yet.
 | the serving path repaired (the shared expert's gate was read as absent on row-chart weights) and face dispatch (an unservable weight is refused by name instead of indexed) | `peewee/face-dispatch`, `b5c1e904` | in #34 | a regression test that fails before and passes after |
 | native rows: Q8_0, Q4_K, Q5_K and Q6_K tensors computed from their own block bytes through apeiron's row kernels (`apeiron::engine::chart_native`, apeiron `peewee/q5k-export` `c4632984`, pinned in `serving/peregrine/Cargo.toml`) | `peewee/native-faces`, `d71a9fba` | #34 (draft) | four prompts through `generate`, native rows: [`box-fourprompts-native.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-native.log); the native-rows exactness test |
 | the GPU hot-expert pool (Vulkan), parallel fetch of a layer's disk misses, the per-run route tally and its oracle coverage (`examples/route_oracle.rs`) | `peewee/vram-pool`, `45fdffbc` | none yet | the desktop rows below |
-| an OpenAI-shaped HTTP server example, `qwen4_serve` (from `twn-lloyd/qwen4-serve-real` `7fa79c6b`), the speed slice above merged in, a clean exit | `peewee/serve-desktop`, `d0d10339` | none yet | on the build box with the 36 GB model: `cargo fmt --all -- --check`, `cargo clippy -p peregrine --all-targets --features gpu -- -D warnings` and the release build of the example exit 0; one RAM tier of 50 MiB per layer: load 14.0 s, 4.60 GiB resident; the first request peaks at 9.2 to 9.75 GiB. The logs are on the build box and not in this repository |
+| an OpenAI-shaped HTTP server example, `qwen4_serve` (from `twn-lloyd/qwen4-serve-real` `7fa79c6b`), the speed slice above merged in, a clean exit | `peewee/serve-desktop`, `d0d10339` | none yet | on the build box with the 36 GB model: `cargo fmt --all -- --check`, `cargo clippy -p peregrine --all-targets --features gpu -- -D warnings` and the release build of the example exit 0. On the desktop, 30 minutes of requests: [`server/SUMMARY.md`](../bench/results/qwen4-35b-a3b/server/SUMMARY.md), with the start recipe |
 
 ### Measurements (our runs, no llama.cpp)
 
@@ -72,6 +72,7 @@ The model is Qwen4-35B-A3B, the 36 GB UD-Q4_K_XL pair (two GGUF files; the secon
 | desktop | on NVMe; 4 GiB cached in RAM; GPU pool off | 2.7 / 1.8 / 2.3 / 2.6 tok/s; about 660 reads a second | | same receipt, arm `t4-off` |
 | desktop | on NVMe; 4 GiB cached in RAM; GPU pool on | 1.5 / 1.5 / 1.5 / 1.6 tok/s; about 37 % served from the pool | up to 10.5 GiB | same receipt, arm `t4-on` |
 | desktop | on NVMe; 2 GiB cached in RAM; GPU pool on; 1024 tokens, one prompt | 1.7 tok/s; 39.1 % served from the pool at the end; 9.3 GiB of device memory | | same receipt, arm `long` |
+| desktop, the HTTP server (`qwen4_serve`, `/v1/chat/completions`) | on NVMe; 2 GiB cached in RAM; GPU pool off | 2.43 to 2.89 tok/s a request, mean 2.65, over 60 requests of 39 to 48 tokens; none failed | 8.16 to 8.37 GiB steady, 8.39 GiB at peak; swap 0 | 6.8 to 7.2 s | [`server/SUMMARY.md`](../bench/results/qwen4-35b-a3b/server/SUMMARY.md), `server/loop.csv` |
 
 What the four prompts gave, native rows, on the build box:
 

@@ -42,6 +42,7 @@ The model is the 36 GB UD-Q4_K_XL pair. Every number is from a receipt under
 | build box, same | all in RAM, dequantised to f16 | 1.1 to 1.6 tok/s | 37.08 GiB | [`box-fourprompts-dequant.log`](bench/results/qwen4-35b-a3b/box-fourprompts-dequant.log) |
 | desktop: Ryzen 9 9950X3D, 14.9 GB RAM, RTX 3060 12 GB, NVMe | on NVMe, 2 GiB cached in RAM; GPU pool off | 2.6 to 2.9 tok/s, 256 tokens, four prompts; about 800 expert reads a second from NVMe | 5.2 GiB | [`desktop/SUMMARY.md`](bench/results/qwen4-35b-a3b/desktop/SUMMARY.md) |
 | desktop, GPU hot-expert pool on, 7 to 8 GiB of device memory | on NVMe, 2 GiB cached in RAM; 37 % of routed uses served from the pool | 1.5 to 1.6 tok/s | | same receipt |
+| desktop, the HTTP server example `qwen4_serve` (branch `peewee/serve-desktop`) | on NVMe, 2 GiB cached in RAM; GPU pool off | 2.4 to 2.9 tok/s over 60 requests of 39 to 48 tokens | 8.4 GiB at peak | [`server/SUMMARY.md`](bench/results/qwen4-35b-a3b/server/SUMMARY.md) |
 
 - The four prompts: "What is the capital of France?" answers Paris; "def add(a, b):" answers
   `return a + b` and goes on to `subtract` and `multiply`; "Johann Sebastian Bach was born in"
@@ -58,6 +59,20 @@ The model is the 36 GB UD-Q4_K_XL pair. Every number is from a receipt under
   grid, the reasons and what a profiled placement could reach are in `docs/STATE.md`.
 - Against llama.cpp on the same machine there is no receipt yet. llama.cpp is the baseline this
   stack is measured against, never its inference path.
+
+## Run the server
+
+The OpenAI-shaped server is the example `qwen4_serve`, on the branch `peewee/serve-desktop`, with the model's first file as its argument. As it ran on the desktop on 8 December 2026 (the full recipe and its receipt are in [`bench/results/qwen4-35b-a3b/server/SUMMARY.md`](bench/results/qwen4-35b-a3b/server/SUMMARY.md)):
+
+```sh
+cargo build --release -p peregrine --features gpu --example qwen4_serve
+SERVEFOLD_MOE_TIERS=52428800 SERVEFOLD_MOE_TIER0_BYTES=0 SERVEFOLD_VRAM_POOL=0 \
+  ./target/release/examples/qwen4_serve /path/to/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf 0.0.0.0:8090 q4
+curl -s http://127.0.0.1:8090/v1/chat/completions -H "Content-Type: application/json" \
+  -d '{"model":"servefold-q4","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":48,"temperature":0}'
+```
+
+`SERVEFOLD_MOE_TIERS` is the RAM tier for experts, per layer (50 MiB a layer is about 2 GiB); the other experts are read from the file when a token needs them. Do not set `MALLOC_ARENA_MAX` for it: that cap cost a factor of 2.5 in our run. The server keeps 8.2 to 8.4 GiB resident in this shape; start it inside a memory limit suited to the machine.
 
 ## What it does
 
