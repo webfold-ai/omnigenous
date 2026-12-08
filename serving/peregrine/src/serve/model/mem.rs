@@ -2,6 +2,8 @@
 
 use super::*;
 
+use std::sync::atomic::Ordering::Relaxed;
+
 /// Resident set size of THIS process, in bytes — `/proc/self/statm` field 2 × page size. Zero on a
 /// platform without procfs.
 pub fn rss_bytes() -> usize {
@@ -28,6 +30,75 @@ pub fn peak_rss_bytes() -> usize {
             })
         })
         .map_or(0, |kb| kb * 1024)
+}
+
+/// **Incremental resident-byte accounting for a load in progress.** The same faces [`mem_report`]
+/// totals, bucketed per family as the loader fills them, so a load reports what it holds WHILE it
+/// holds it — including one that dies part-way (the 35B Q4_K_XL run reached block 32 of 40 at
+/// 18.1 GB RSS and reported no split; this is the instrument that would have). `proj` reads the
+/// projection's own [`Proj::face_bytes`] — measured, not estimated; `f32s` prices a norm or small
+/// dense vec at 4 B per element; `raw` counts bytes already resident. Always-on: it is a few
+/// `usize` adds per packed tensor and prints only on the loader's own progress cadence.
+pub struct LoadResidency {
+    label: &'static str,
+    fam: Vec<(&'static str, usize)>,
+}
+
+impl LoadResidency {
+    pub fn new(label: &'static str) -> Self {
+        Self {
+            label,
+            fam: Vec::new(),
+        }
+    }
+
+    fn bucket(&mut self, name: &'static str, b: usize) {
+        if let Some(f) = self.fam.iter_mut().find(|(n, _)| *n == name) {
+            f.1 += b;
+        } else {
+            self.fam.push((name, b));
+        }
+    }
+
+    /// Add every face of one packed projection.
+    pub fn proj(&mut self, name: &'static str, p: &Proj) {
+        self.bucket(name, p.face_bytes().iter().map(|(_, b)| *b).sum());
+    }
+
+    /// Add `n` f32 elements (norms, conv states, small dense vecs).
+    pub fn f32s(&mut self, name: &'static str, n: usize) {
+        self.bucket(name, n * 4);
+    }
+
+    /// Add raw resident bytes (the embedding's checkpoint-row copy).
+    pub fn raw(&mut self, name: &'static str, b: usize) {
+        self.bucket(name, b);
+    }
+
+    /// Bytes bucketed so far.
+    pub fn total(&self) -> usize {
+        self.fam.iter().map(|(_, b)| *b).sum()
+    }
+
+    /// One progress line: `[label] <msg> · <total> B resident`.
+    pub fn progress(&self, msg: &str) {
+        eprintln!("[{}] {msg} · {} B resident", self.label, self.total());
+    }
+
+    /// Finish: one line per family, largest first, then the total.
+    pub fn finish(&self) {
+        let mut fam = self.fam.clone();
+        fam.sort_by(|a, b| b.1.cmp(&a.1));
+        for (n, b) in &fam {
+            eprintln!("[{}] {n:<16} {b:>10} B", self.label);
+        }
+        eprintln!(
+            "[{}] total resident {} B ({:.2} GiB)",
+            self.label,
+            self.total(),
+            self.total() as f64 / (1 << 30) as f64
+        );
+    }
 }
 
 /// **`SERVEFOLD_MEM=1` — the resident-memory breakdown that has to ADD UP.** Prints one line per
@@ -61,16 +132,50 @@ pub fn mem_report(m: &Model, label: &str) {
         ] {
             add(p);
         }
+        if let Some(hc) = &l.hc {
+            for m in [&hc.attn, &hc.ffn] {
+                add(&m.up);
+                add(&m.down_inject);
+            }
+        }
+        if let Some(ix) = &l.idx {
+            add(&ix.q);
+            add(&ix.k);
+        }
+        if let Some(pl) = &l.ple {
+            add(&pl.key);
+            add(&pl.value);
+        }
+        if let Some(d) = &l.dn {
+            for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
+                add(p);
+            }
+        }
         norms += (l.ln1.len() + l.ln2.len() + l.qa_ln.len() + l.kva_ln.len()) * 4;
         norms += l.qkv_bias.as_ref().map_or(0, |b| b.len() * 4);
         norms += l.q_norm.as_ref().map_or(0, |b| b.len() * 4)
             + l.k_norm.as_ref().map_or(0, |b| b.len() * 4);
+        if let Some(hc) = &l.hc {
+            norms += (hc.attn.norm.len() + hc.ffn.norm.len()) * 4;
+        }
+        if let Some(ix) = &l.idx {
+            norms += (ix.q_norm.len() + ix.k_norm.len()) * 4;
+        }
+        if let Some(pl) = &l.ple {
+            norms += (pl.norm_key.len() + pl.norm_query.len() + pl.norm_conv.len()) * 4;
+            norms += pl.conv1d.len() * 4;
+        }
     }
     add(&m.embed);
     if let Some(lm) = &m.lm {
         add(lm);
     }
     norms += m.final_norm.len() * 4;
+    if let Some(h) = &m.head_hc {
+        add(&h.up);
+        add(&h.down_inject);
+        norms += h.norm.len() * 4;
+    }
     let c = &m.cfg;
     let kv_per_tok = c.layers * (c.nkv * c.hd * 2 + c.nkv * 4 * 2);
     let gb = |b: usize| b as f64 / 1e9;
@@ -102,6 +207,52 @@ pub fn mem_report(m: &Model, label: &str) {
         kv_per_tok,
         kv_cap()
     );
+    // THE MOE TIER FACE (`SERVEFOLD_MOE_TIERS`): resident bytes and expert counts per storage
+    // tier, then the fetch cost the tier moved. Gate off → no lines, so the report is
+    // byte-identical to the pre-tiers one. Resident bytes here are FACE bytes (what is actually
+    // held), not the plan bytes the caps are denominated in — see `tiers.rs`'s accountancy note.
+    let tiered: Vec<&TierTable> = m.layers.iter().filter_map(|l| l.tiers.as_ref()).collect();
+    if !tiered.is_empty() {
+        let mut counts = [0usize; 3];
+        let mut resident = [0usize; 3];
+        for l in &m.layers {
+            if let Some(t) = &l.tiers {
+                for (e, slot) in l.experts.iter().enumerate() {
+                    let tier = usize::from(t.tier[e]);
+                    counts[tier] += 1;
+                    if let Some(w) = slot.resident() {
+                        let face = |p: &Proj| p.face_bytes().iter().map(|(_, b)| *b).sum::<usize>();
+                        resident[tier] += face(&w.gateup) + face(&w.down);
+                    }
+                }
+            }
+        }
+        let cache: u64 = tiered.iter().map(|t| t.cache_bytes()).sum();
+        let entries: usize = tiered.iter().map(|t| t.cache_entries()).sum();
+        eprintln!(
+            "  {:<16} tier0 {} experts {:>9.3} GB · tier1 {} experts {:>9.3} GB · tier2 {} experts {:>9.3} GB ({} of {} layers tiered)",
+            "moe-tiers",
+            counts[0],
+            gb(resident[0]),
+            counts[1],
+            gb(resident[1]),
+            counts[2],
+            gb(resident[2]),
+            tiered.len(),
+            m.layers.len()
+        );
+        eprintln!(
+            "  {:<16} {} uses of non-resident experts ({} disk fetches, {} cache hits, {} evictions), {:.3} GB fetched; LRU {} experts {:.3} GB",
+            "moe-fetch",
+            TIER_FETCHES.load(Relaxed),
+            TIER_FETCH_MISSES.load(Relaxed),
+            TIER_CACHE_HITS.load(Relaxed),
+            TIER_EVICTIONS.load(Relaxed),
+            gb(TIER_FETCH_BYTES.load(Relaxed) as usize),
+            entries,
+            gb(cache as usize)
+        );
+    }
     eprintln!("  {:<16} {:>9.3} GB   RSS now", "RSS", gb(rss));
     eprintln!("  {:<16} {:>9.3} GB   VmHWM (load peak)", "PEAK", gb(hwm));
     eprintln!(

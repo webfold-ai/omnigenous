@@ -410,7 +410,7 @@ pub fn cpu_hidden_with(
                 x[i] += d[i];
             }
         } else {
-            let d = cpu_ffn(c, lw, &h2);
+            let d = cpu_ffn(c, lw, l, &h2);
             for i in 0..c.hidden {
                 x[i] += d[i];
             }

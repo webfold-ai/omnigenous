@@ -1,6 +1,7 @@
 //! Unit tests for the model modules — moved verbatim from the single-file `model.rs`.
 
 use super::*;
+use apeiron::engine::PlannerError;
 use modelfold::simt::Carrier;
 
 /// A deterministic f64 stream in `[-1, 1)` — no rand dependency, and the same draws every run.
@@ -936,6 +937,13 @@ fn tiny_model(
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let ls = (0..layers)
         .map(|_| LayerW {
@@ -957,10 +965,14 @@ fn tiny_model(
             dff,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         })
         .collect();
     let embed = proj(vocab, hidden, &mut rnd);
@@ -970,6 +982,9 @@ fn tiny_model(
         embed,
         lm: None,
         final_norm: (0..hidden).map(|_| 1.0 + rnd() * 0.1).collect(),
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -1207,6 +1222,149 @@ fn sigmoid_routing_always_renormalises() {
     assert!((s - 1.0).abs() < 1e-12, "sigmoid top-k weights sum to {s}");
 }
 
+// ══ THE APEIRON PLANNER WIRING (steps 1 and 2 of the integration map) ══════════════════════════
+// These fixtures build the MoE layer `cpu_ffn` routes over from packed charts, so the route tally
+// and the format choice are tested the way serving runs them — no model files, no env gate.
+
+/// A one-layer MoE fixture: `n` packed experts of `dff` width under a packed Q4 router over the
+/// 64-wide hidden — every face `cpu_ffn`'s MoE branch reads, with the dense faces left over from
+/// [`tiny_model`] (the MoE branch never touches them).
+fn moe_fixture(n: usize, k: usize, dff: usize) -> (Config, LayerW) {
+    let mut cfg = moe_cfg(n, k, MoeScoring::Softmax, true);
+    cfg.moe_dff = dff;
+    let mut st = 0x9e37_79b9_7f4a_7c15u64;
+    let mut rnd = move || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 40) as f32 / 8388608.0 - 0.5
+    };
+    let proj = |m_rows: usize, kk: usize, r: &mut dyn FnMut() -> f32| {
+        let w: Vec<f32> = (0..m_rows * kk).map(|_| r()).collect();
+        let bf: Vec<u16> = w.iter().map(|&v| (v.to_bits() >> 16) as u16).collect();
+        pack_proj(Carrier::Q4, &[&bf], kk, true)
+    };
+    let base = tiny_model(1, 64, 4, 2, 16, 96, 128).layers.pop().unwrap();
+    let lw = LayerW {
+        router: proj(n, 64, &mut rnd),
+        experts: (0..n)
+            .map(|_| {
+                ExpertSlot::Resident(ExpertW {
+                    gateup: proj(2 * dff, 64, &mut rnd),
+                    down: proj(64, dff, &mut rnd),
+                })
+            })
+            .collect(),
+        ..base
+    };
+    (cfg, lw)
+}
+
+/// **THE ROUTE TALLY COUNTS WHAT THE ROUTER SELECTED — per expert, exactly.** The fixture routes
+/// four tokens of top-2 at the same hidden through a window of eight, so the counts must say
+/// exactly 4 hits per selected expert, 0 for the unselected, and 8 in sum: tokens × experts-used.
+/// Four tokens more fold a second window into the same accumulator, so the sum doubles —
+/// accumulation across windows is what `plan_tiers`' traffic vector reads.
+#[test]
+fn route_tally_counts_tokens_times_experts_used() {
+    let (cfg, lw) = moe_fixture(4, 2, 96);
+    let h2 = vec![0.25f64; cfg.hidden];
+    let logits = cpu_matvec(&lw.router, &h2);
+    let ids: Vec<usize> = route_topk(&cfg, &logits, lw.router_bias.as_deref())
+        .iter()
+        .map(|&(e, _)| e)
+        .collect();
+    assert_eq!(ids.len(), 2, "the fixture routes top-2");
+
+    let mut tally = RouteTally::new(1, cfg.n_experts, 8);
+    for _ in 0..4 {
+        let sel = route_topk(&cfg, &logits, lw.router_bias.as_deref());
+        tally
+            .feed(0, &sel)
+            .expect("the router only selects experts below the expert count");
+    }
+    let traffic = tally.traffic_of(0);
+    let sum: u64 = traffic.iter().sum();
+    assert_eq!(sum, 8, "tally sum {sum} != 4 tokens × 2 experts");
+    for (e, hits) in traffic.iter().enumerate() {
+        let want = u64::from(ids.contains(&e)) * 4;
+        assert_eq!(*hits, want, "expert {e}: counted {hits}, routed {want}");
+    }
+
+    for _ in 0..4 {
+        let sel = route_topk(&cfg, &logits, lw.router_bias.as_deref());
+        tally
+            .feed(0, &sel)
+            .expect("same selections, still in range");
+    }
+    let sum: u64 = tally.traffic_of(0).iter().sum();
+    assert_eq!(sum, 16, "the second window must fold into the same traffic");
+}
+
+/// **THE PLANNER'S REFUSAL PASSES THROUGH THE TALLY UNCHANGED** — the tally never decides what
+/// counts as an expert, so an out-of-range selection comes back as `tally_routes`' own
+/// `IndexOutOfRange`, with the index and the expert count the planner named.
+#[test]
+fn route_tally_passes_the_planners_refusal_through() {
+    let mut tally = RouteTally::new(1, 4, 2);
+    tally
+        .feed(0, &[(1, 0.5)])
+        .expect("in-range selections buffer, they do not refuse");
+    let err = tally
+        .feed(0, &[(7, 0.5)])
+        .expect_err("index 7 is past the 4 experts");
+    assert_eq!(
+        err,
+        PlannerError::IndexOutOfRange {
+            index: 7,
+            n_experts: 4
+        }
+    );
+}
+
+/// **THE FORMAT CHOICE NAMES THE ADMISSIBLE CARRIER OF LEAST CHART BYTES, AND REFUSES LIKE THE
+/// PLANNER.** Over the candidate table `[F16, Q8, Q4, Q2]` at a 1024×4096 chart (every `k` count
+/// divides), an all-admissible table takes Q2 — least bytes; a bound that cuts the finer carriers
+/// takes the least-bytes carrier still in range, Q8; and `NoAdmissibleFormat` and
+/// `LengthMismatch` come back verbatim from `apeiron::engine::choose_format`.
+#[test]
+fn expert_format_choice_is_admissible_and_least_bytes() {
+    let (m, k) = (1024usize, 4096usize);
+    let (at, bytes) =
+        choose_expert_format(&[0, 1, 2, 3], m, k, 15).expect("every candidate is admissible");
+    assert_eq!(at, 3, "Q2 is the least-bytes candidate at every m×k");
+    assert_eq!(bytes, chart_bytes(m as u32, k as u32, Carrier::Q2));
+
+    // the bound cuts Q4 and Q2 (errors 2 and 3 above 1): the least-bytes carrier still in range
+    // is Q8, against F16's wider chart
+    let (at, bytes) =
+        choose_expert_format(&[0, 1, 2, 3], m, k, 1).expect("F16 and Q8 are admissible");
+    assert_eq!(at, 1);
+    assert_eq!(bytes, chart_bytes(m as u32, k as u32, Carrier::Q8));
+    assert!(bytes < chart_bytes(m as u32, k as u32, Carrier::F16));
+
+    assert_eq!(
+        choose_expert_format(&[0, 1], m, k, 15),
+        Err(PlannerError::LengthMismatch { left: 2, right: 4 })
+    );
+    assert_eq!(
+        choose_expert_format(&[16, 17, 18, 19], m, k, 15),
+        Err(PlannerError::NoAdmissibleFormat)
+    );
+}
+
+/// **THE MOE FIXTURE ROUTES**: `cpu_ffn` over the fixture takes the expert branch and returns a
+/// finite hidden — the shape check the two planner tests lean on, and the seam the `layer`
+/// argument enters at.
+#[test]
+fn cpu_ffn_routes_the_moe_fixture() {
+    let (cfg, lw) = moe_fixture(4, 2, 96);
+    let h2 = vec![0.25f64; cfg.hidden];
+    let out = cpu_ffn(&cfg, &lw, 0, &h2);
+    assert_eq!(out.len(), cfg.hidden);
+    assert!(out.iter().all(|v| v.is_finite()));
+}
+
 /// A dense LAYER inside a MoE stack routes through the dense arithmetic — the branch is on the
 /// layer's own experts, not on the model, which is what makes DeepSeek's leading dense layers and
 /// Qwen2-MoE's `decoder_sparse_step` gaps work without a config key.
@@ -1219,7 +1377,7 @@ fn cpu_ffn_branches_on_the_layer_not_the_model() {
     // the layer itself has no experts, so this must take the dense path and not index `experts`
     assert!(m.layers[0].experts.is_empty());
     let h2 = vec![0.25f64; cfg.hidden];
-    let out = cpu_ffn(&cfg, &m.layers[0], &h2);
+    let out = cpu_ffn(&cfg, &m.layers[0], 0, &h2);
     assert_eq!(out.len(), cfg.hidden);
     assert!(out.iter().all(|v| v.is_finite()));
 }
@@ -1398,4 +1556,605 @@ fn q4_direct_matches_the_two_pass_chart() {
     assert_eq!(two.dfr, direct.dfr, "the f16 scales must be identical");
     assert_eq!(two.lofr, direct.lofr, "the f16 offsets must be identical");
     assert_eq!(direct.cpu_face(), declared_cpu_face(Carrier::Q4));
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// The Lloyd codebook carrier (`SERVEFOLD_CODEBOOK_BITS`): the Q32.32 rounding, kernel vs dequant
+// reference, fit determinism and the L1 tie law, dispatch through `cpu_matvec`, byte accounting.
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+
+// NOTE on the rounding bound: `row_dot_cb_portable`'s per-chunk integer dot is exact (`i128`),
+// so the contract has two pieces — the ACTIVATION half-step `|x_j − xs_b·q_j| ≤ xs_b/2` and the
+// KERNEL roundings `≤ (2 + 2·blocks)·2^-24·Σ xs_b·s_bw·|q_b|·2^-32`. The kernel tests below
+// re-derive both inline against the SCALE face (the bound carries `s_bw` now); the AVX2 twin adds
+// its own documented terms on top (rowdot.rs).
+
+#[test]
+fn to_q32_32_rounds_half_away_from_zero() {
+    let q = |v: f32| to_q32_32(&[v])[0];
+    assert_eq!(q(1.0), 1 << 32);
+    assert_eq!(q(-1.0), -(1i64 << 32));
+    let half = 1.0 / (1u64 << 33) as f32; // exactly half a Q32.32 quantum — THE tie
+    assert_eq!(q(half), 1, "positive tie must round away from zero");
+    assert_eq!(q(-half), -1, "negative tie must round away from zero");
+    let three_halves = 1.5 / (1u64 << 32) as f32;
+    assert_eq!(q(three_halves), 2);
+    assert_eq!(q(-three_halves), -2);
+    assert_eq!(
+        q(0.49 / (1u64 << 32) as f32),
+        0,
+        "under the tie rounds to zero"
+    );
+}
+
+#[test]
+fn lloyd_fit_deterministic_and_nearest_tie_is_lowest_index() {
+    use apeiron::learn::code::lloyd::nearest_index;
+    let slab: Vec<f32> = lcg(7, 4096).iter().map(|&d| (d * 0.5) as f32).collect();
+    let a = fit_codebook(&slab, 4, 8).unwrap();
+    let b = fit_codebook(&slab, 4, 8).unwrap();
+    assert_eq!(
+        a.0, b.0,
+        "two fits on one input must give byte-identical codebooks"
+    );
+    assert_eq!(
+        a.1, b.1,
+        "two fits on one input must give byte-identical codes"
+    );
+
+    // L1's lowest-index tie law against brute force, with duplicated words so ties really occur.
+    for t in 0..200u64 {
+        let draws = lcg(10_000 + t, 16);
+        let mut cb: Vec<i64> = draws.iter().map(|&d| (d * 8.0) as i64 * 65536).collect();
+        if t % 2 == 0 {
+            cb[3] = cb[7]; // a guaranteed tie pair
+        }
+        let x: i64 = (lcg(20_000 + t, 1)[0] * 8.0) as i64 * 65536;
+        let got = nearest_index(x, &cb).unwrap();
+        let brute = (0..cb.len())
+            .map(|j| (i128::abs_diff(i128::from(x), i128::from(cb[j])), j))
+            .min_by_key(|&(d, j)| (d, j))
+            .unwrap()
+            .1;
+        assert_eq!(
+            got, brute,
+            "nearest_index must be the ascending-scan argmin (lowest index on ties)"
+        );
+    }
+    // the explicit equidistant tie, both orders: the LOWEST INDEX wins, whichever word it holds —
+    // with `&[4, 0]` the winner is the 4, proving selection is by index and not by value
+    assert_eq!(nearest_index(2, &[0, 4]).unwrap(), 0);
+    assert_eq!(nearest_index(2, &[4, 0]).unwrap(), 0);
+}
+
+/// Build a SERVED codebook face the way the fit leaves it: `fit_codebook_blocks` at `bits`/
+/// `block`, f16 scales, packed codes. The one face constructor every kernel/dispatch test shares.
+fn cb_face(slab: &[f32], m: usize, k: usize, bits: u32, block: usize) -> Proj {
+    let (cb, cbc, scales) = fit_codebook_blocks(slab, m, k, bits, 4, block, false)
+        .expect("fit on a valid slab must not refuse");
+    let mut p = Proj::empty();
+    p.m = m;
+    p.k = k;
+    p.cb = cb;
+    p.cbc = cbc;
+    match scales {
+        CbScale::F16(v) => p.cbs = v,
+        CbScale::F32(v) => p.cbs32 = v,
+    }
+    p
+}
+
+/// Row `r`'s scales widened, its code slice, and the derived row geometry — the per-row view the
+/// kernels take, shared by the tests so the slicing rules live in exactly one place.
+fn cb_row_view<'a>(
+    p: &'a Proj,
+    r: usize,
+    sbuf: &'a mut [f32],
+) -> (&'a [u8], &'a [f32], u32, usize) {
+    let bits = cb_bits(p.cb.len());
+    let prb = cb_row_bytes(p.k, bits);
+    let block = codebook_block_of(p);
+    cb_scale_row(p, r, sbuf);
+    (&p.cbc[r * prb..(r + 1) * prb], sbuf, bits, block)
+}
+
+#[test]
+fn codebook_row_dot_matches_f32_dequant_reference() {
+    let mut max_diff = 0f64;
+    let mut max_bound = 0f64;
+    for trial in 0..16u64 {
+        let k = [96usize, 64, 70, 32][(trial % 4) as usize]; // 70 keeps a short tail block
+        let nk = 16usize;
+        let weights: Vec<f32> = lcg(1000 + trial, nk)
+            .iter()
+            .map(|&d| (d * 2.0) as f32)
+            .collect();
+        let cb = to_q32_32(&weights);
+        let codes: Vec<u8> = lcg(2000 + trial, k)
+            .iter()
+            .map(|&d| (((d + 1.0) * 0.5) * nk as f64).floor() as u8)
+            .collect();
+        let xf: Vec<f32> = lcg(3000 + trial, k)
+            .iter()
+            .map(|&d| (d * 3.0) as f32)
+            .collect();
+        let (xq, xs) = quantize_act_cb(&xf);
+        // the scale face: block 32, every block its own absmax-style scale (varied so the bw
+        // indexing is actually exercised), widened to f32 the way the kernel reads it
+        let block = 32usize;
+        let blocks = k.div_ceil(block);
+        let s: Vec<f32> = (0..blocks)
+            .map(|b| (1.0 + lcg(4000 + trial, blocks)[b].abs()) as f32)
+            .collect();
+        let packed = cb_pack_row(&codes, cb_bits(cb.len()));
+
+        let got = row_dot_cb_portable(&cb, &packed, cb_bits(cb.len()), &s, block, &xq, &xs, k);
+        // the f64 dequant reference over the ORIGINAL f32 activations, through the SERVED
+        // per-weight value `cb[code]·2^-32·s[bw]`
+        let reference: f64 = codes
+            .iter()
+            .enumerate()
+            .map(|(j, &c)| {
+                (cb[usize::from(c)] as f64 / 4294967296.0)
+                    * f64::from(s[j / block])
+                    * f64::from(xf[j])
+            })
+            .sum();
+        // the bound, updated for the scale face: the activation term carries `s[j/block]`, the
+        // kernel term folds each chunk's exact integer dot through `s[bw]`
+        let act = 0.5
+            * codes
+                .iter()
+                .enumerate()
+                .map(|(j, &c)| {
+                    (cb[usize::from(c)] as f64 / 4294967296.0).abs()
+                        * f64::from(s[j / block])
+                        * f64::from(xs[j / 32])
+                })
+                .sum::<f64>();
+        let mut qsum = 0f64;
+        for (b, cblk) in codes.chunks(32).enumerate() {
+            let mut q = 0i128;
+            for (j, &c) in cblk.iter().enumerate() {
+                q += i128::from(cb[usize::from(c)]) * i128::from(xq[b * 32 + j]);
+            }
+            qsum += f64::from(xs[b]) * f64::from(s[b]) * (q as f64).abs() / 4294967296.0;
+        }
+        let bound = act + (2.0 + 2.0 * blocks as f64) * 2f64.powi(-24) * qsum;
+        let diff = (f64::from(got) - reference).abs();
+        assert!(
+            diff <= bound * (1.0 + 1e-12),
+            "trial {trial}: |kernel − dequant ref| = {diff:.3e} exceeds the contract bound {bound:.3e}"
+        );
+        max_diff = max_diff.max(diff);
+        max_bound = max_bound.max(bound);
+    }
+    println!(
+        "codebook row dot vs f64 dequant reference: max |Δ| = {max_diff:.3e}, contract bound ≤ {max_bound:.3e}"
+    );
+}
+
+#[test]
+fn cpu_matvec_codebook_face_matches_reference_matvec() {
+    let (m, k) = (8usize, 128usize);
+    let slab: Vec<f32> = lcg(31, m * k).iter().map(|&d| (d * 0.3) as f32).collect();
+    let p = cb_face(&slab, m, k, 4, 64);
+    assert_eq!(
+        p.cpu_face(),
+        "codebook",
+        "dispatch must name the codebook arm"
+    );
+
+    let x: Vec<f64> = lcg(32, k);
+    let out = cpu_matvec_f32_forced(&p, &x, false);
+    let out_portable = cpu_matvec_f32_forced(&p, &x, true);
+    // the two switches are NOT bit-identical any more: the AVX2 twin reads the codebook through
+    // the f32 LUT and accumulates in lanes (contract in rowdot.rs), the portable one keeps the
+    // exact per-chunk integer dot. Both must sit inside the stated per-row bound; print the
+    // measured spread so the bound stays honest.
+    let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
+    let (xq, xs) = quantize_act_cb(&xf);
+    let mut max_switch = 0f64;
+    let mut max_diff = 0f64;
+    let mut max_bound = 0f64;
+    let mut sbuf = vec![0f32; k / 64];
+    for r in 0..m {
+        let (codes, s, _bits, block) = cb_row_view(&p, r, &mut sbuf);
+        // f64 dequant reference for this row
+        let reference: f64 = (0..k)
+            .map(|kk| {
+                (p.cb[usize::from(cb_code_at(codes, kk, 4, k))] as f64 / 4294967296.0)
+                    * f64::from(s[kk / block])
+                    * f64::from(x[kk])
+            })
+            .sum();
+        // the two contract terms (activation half-step, kernel rounding of the exact dot)
+        let act = 0.5
+            * (0..k)
+                .map(|kk| {
+                    (p.cb[usize::from(cb_code_at(codes, kk, 4, k))] as f64 / 4294967296.0).abs()
+                        * f64::from(s[kk / block])
+                        * f64::from(xs[kk / 32])
+                })
+                .sum::<f64>();
+        let mut mag = 0f64;
+        let mut qsum = 0f64;
+        for b in 0..k / 32 {
+            let mut q = 0i128;
+            for j in 0..32 {
+                let c = usize::from(cb_code_at(codes, b * 32 + j, 4, k));
+                q += i128::from(p.cb[c]) * i128::from(xq[b * 32 + j]);
+                mag += (p.cb[c] as f64 / 4294967296.0).abs()
+                    * f64::from(s[b * 32 / block])
+                    * f64::from(xq[b * 32 + j]).abs()
+                    / 127.0;
+            }
+            qsum +=
+                f64::from(xs[b]) * f64::from(s[b * 32 / block]) * (q as f64).abs() / 4294967296.0;
+        }
+        let kernel = (2.0 + 2.0 * (k / 32) as f64) * 2f64.powi(-24) * qsum;
+        // the AVX2 twin adds its f32 LUT + lane-accumulation contract on top (rowdot.rs): ≤ 40
+        // roundings of ≤ 2^-24 relative against the dot magnitude `mag`
+        let bound = act + kernel + 40.0 * 2f64.powi(-24) * mag;
+        let diff = (f64::from(out[r]) - reference).abs();
+        assert!(
+            diff <= bound * (1.0 + 1e-12),
+            "row {r}: |out − ref| = {diff:.3e} exceeds the contract bound {bound:.3e}"
+        );
+        let sw = (f64::from(out[r]) - f64::from(out_portable[r])).abs();
+        assert!(
+            sw <= bound * (1.0 + 1e-12),
+            "row {r}: |avx2 − portable| = {sw:.3e} exceeds the combined contract bound {bound:.3e}"
+        );
+        max_diff = max_diff.max(diff);
+        max_bound = max_bound.max(bound);
+        max_switch = max_switch.max(sw);
+    }
+    println!(
+        "codebook cpu_matvec: fit relative reconstruction error = {:.3e} ({:.3}%), served = {:.4} bpw",
+        codebook_rel_error(&p, &slab),
+        100.0 * codebook_rel_error(&p, &slab),
+        served_bpw(&p)
+    );
+    println!(
+        "codebook cpu_matvec vs f64 reference: max |Δ| = {max_diff:.3e}, contract bound ≤ {max_bound:.3e}; max |avx2 − portable| = {max_switch:.3e}"
+    );
+}
+
+#[test]
+fn codebook_faces_are_accounted_exactly() {
+    // the identity: every scale arm named exactly once, served_bytes == face_bytes on the face
+    let (m, k) = (4usize, 64usize);
+    let mut p = Proj::empty();
+    let before: usize = p.face_bytes().iter().map(|(_, b)| *b).sum();
+    p.m = m;
+    p.k = k;
+    p.cb = vec![1i64; 16];
+    p.cbc = vec![0u8; m * k / 2]; // 4-bit codes, packed two per byte
+    p.cbs = vec![0u16; m * 2]; // block 32 → 2 blocks per 64-wide row
+    let face = 8 * p.cb.len() + p.cbc.len() + p.cbs.len() * 2;
+    let after: usize = p.face_bytes().iter().map(|(_, b)| *b).sum();
+    assert_eq!(
+        after - before,
+        face,
+        "face_bytes must grow by exactly 8·cb.len() + cbc.len() + 2·cbs.len()"
+    );
+    assert_eq!(
+        p.served_bytes(),
+        face,
+        "served_bytes must grow by exactly the same face"
+    );
+    let fb = p.face_bytes();
+    assert!(
+        fb.iter().any(|&(n, b)| n == "cb" && b == 8 * 16),
+        "cb must be named once with its own bytes"
+    );
+    assert!(
+        fb.iter().any(|&(n, b)| n == "cbc" && b == m * k / 2),
+        "cbc must be named once with its own bytes"
+    );
+    assert!(
+        fb.iter().any(|&(n, b)| n == "cbs" && b == m * 4),
+        "cbs must be named once with its own bytes"
+    );
+    // the f32 scale arm accounts identically when it is the filled one
+    let mut q = Proj::empty();
+    q.m = m;
+    q.k = k;
+    q.cb = vec![1i64; 16];
+    q.cbc = vec![0u8; m * k / 2];
+    q.cbs32 = vec![0f32; m * 2];
+    let face32 = 8 * q.cb.len() + q.cbc.len() + q.cbs32.len() * 4;
+    assert_eq!(
+        q.served_bytes(),
+        face32,
+        "the f32 arm must account at 4 B/scale"
+    );
+    assert_eq!(
+        q.face_bytes().iter().map(|(_, b)| *b).sum::<usize>(),
+        face32
+    );
+    // the codebook arm outranks the row charts in the byte accounting and in the dispatch name —
+    // a state the fit never leaves behind, but the priority is the contract, so pin it
+    let mut r = Proj::empty();
+    r.cb = vec![0i64; 4];
+    r.cbc = vec![0u8; 8];
+    r.rowq = vec![0u8; 100];
+    assert_eq!(r.served_bytes(), 8 * 4 + 8);
+    assert_eq!(r.cpu_face(), "codebook");
+    // release_cpu_mirrors names them: here it frees exactly the codebook face's bytes
+    let freed = p.release_cpu_mirrors();
+    assert_eq!(freed, face);
+    assert!(p.cb.is_empty() && p.cbc.is_empty() && p.cbs.is_empty());
+    let freed32 = q.release_cpu_mirrors();
+    assert_eq!(freed32, face32);
+    assert!(q.cbs32.is_empty());
+}
+
+/// **The served bits-per-weight contract**: on the codebook face, `served_bytes·8 / (m·k)` must
+/// read `bits + 16/block` (f16 scales) or `bits + 32/block` (f32 scales) within rounding — the
+/// codebook's own `2^bits` words are the only slack, and at realistic projection sizes that is
+/// thousandths of a bit. Verified at both measured widths and both scale arms, at the block sizes
+/// the dial accepts.
+#[test]
+fn codebook_served_bpw_reads_bits_plus_scale_overhead() {
+    let (m, k) = (2048usize, 1024usize); // a gate_proj-shaped real projection
+    let prb = |bits: u32| cb_row_bytes(k, bits);
+    let blocks = |block: usize| k / block;
+    for &bits in &[4u32, 6] {
+        for &block in &[32usize, 64, 128, 256] {
+            let mut p = Proj::empty();
+            p.m = m;
+            p.k = k;
+            p.cb = vec![0i64; 1usize << bits];
+            p.cbc = vec![0u8; m * prb(bits)];
+            p.cbs = vec![0u16; m * blocks(block)];
+            let want = f64::from(bits) + 16.0 / block as f64;
+            let got = served_bpw(&p);
+            assert!(
+                (got - want).abs() < 0.01,
+                "{bits}-bit f16 face at block {block}: served {got:.4} bpw, contract {want:.4}"
+            );
+            let mut q = p.clone();
+            q.cbs = Vec::new();
+            q.cbs32 = vec![0f32; m * blocks(block)];
+            let want32 = f64::from(bits) + 32.0 / block as f64;
+            let got32 = served_bpw(&q);
+            assert!(
+                (got32 - want32).abs() < 0.01,
+                "{bits}-bit f32 face at block {block}: served {got32:.4} bpw, contract {want32:.4}"
+            );
+        }
+    }
+}
+
+/// **The pack/unpack round trip** — every width the dial accepts: `cb_pack_row` then
+/// `cb_code_at` must return the original code for every position, the row occupies exactly
+/// `cb_row_bytes(k, bits)` bytes, and the nibble/6-bit byte offsets are the documented ones
+/// (code 1 in the HIGH nibble of byte 0; 6-bit code 1 in byte 0 bits 6..8 + byte 1 bits 0..4).
+#[test]
+fn codebook_pack_round_trip_all_widths() {
+    for bits in 2u32..=8 {
+        for k in [31usize, 32, 33, 96, 1024] {
+            let codes: Vec<u8> = lcg(7000 + u64::from(bits) * 100 + k as u64, k)
+                .iter()
+                .map(|&d| {
+                    (((d + 1.0) * 0.5) * f64::from(1u32 << bits))
+                        .floor()
+                        .min(f64::from((1u32 << bits).saturating_sub(1))) as u8
+                })
+                .collect();
+            let packed = cb_pack_row(&codes, bits);
+            assert_eq!(
+                packed.len(),
+                cb_row_bytes(k, bits),
+                "{bits}-bit row of {k} codes must fill exactly cb_row_bytes"
+            );
+            for (j, &c) in codes.iter().enumerate() {
+                assert_eq!(
+                    cb_code_at(&packed, j, bits, k),
+                    c,
+                    "{bits}-bit code {j} of a {k}-wide row changed through the round trip"
+                );
+            }
+        }
+    }
+    // the layout pins themselves: 4-bit nibble order, and 6-bit little-endian bit order
+    assert_eq!(cb_pack_row(&[1, 2], 4), vec![0x21]);
+    assert_eq!(cb_code_at(&[0x21], 0, 4, 2), 1);
+    assert_eq!(cb_code_at(&[0x21], 1, 4, 2), 2);
+    // codes 0..4 through the little-endian bit fills: byte0 = 0x40 (code 1's low 2 bits on top),
+    // byte1 = 0x20 (code 2's low 4 on top), byte2 = 0x0C (code 3 in the top 6)
+    let p6 = cb_pack_row(&[0, 1, 2, 3], 6);
+    assert_eq!(p6.len(), 3);
+    assert_eq!(p6, vec![0x40, 0x20, 0x0C]);
+    assert_eq!(cb_code_at(&p6, 1, 6, 4), 1);
+    assert_eq!(cb_code_at(&p6, 3, 6, 4), 3);
+    // unpacked widths: one byte per code, identity both ways
+    assert_eq!(cb_pack_row(&[7, 200], 8), vec![7, 200]);
+}
+
+/// **The face is OFF by default**: with `SERVEFOLD_CODEBOOK_BITS` unset in the process,
+/// `pack_proj_codebook` IS `pack_proj` bit for bit — no fit, no scale streams, no accounting
+/// change. (The dial is a `LazyLock`, so this pins the test process's own environment: no other
+/// test in this binary may set the var.)
+#[test]
+fn codebook_face_off_by_default_is_pack_proj() {
+    assert!(
+        codebook_dial().is_none(),
+        "SERVEFOLD_CODEBOOK_BITS is set in the test process; the off-by-default pin cannot bind"
+    );
+    let t: Vec<u16> = lcg(11, 8 * 64)
+        .iter()
+        .map(|&d| f32_to_bf16((d * 0.5) as f32))
+        .collect();
+    let a = pack_proj(Carrier::Q4, &[&t], 64, true);
+    let b = pack_proj_codebook(Carrier::Q4, &[&t], 64, true);
+    assert_eq!(a.cb, b.cb, "no fit must run with the dial unset");
+    assert_eq!(a.cbc, b.cbc, "no fit must run with the dial unset");
+    assert!(
+        b.cbs.is_empty() && b.cbs32.is_empty(),
+        "no scales must appear"
+    );
+    assert_eq!(a.words, b.words);
+    assert_eq!(a.rowq, b.rowq);
+    assert_eq!(a.dfr, b.dfr);
+    assert_eq!(a.lofr, b.lofr);
+    assert_eq!(a.cpu, b.cpu, "the packed faces must be bit-identical");
+    assert_eq!(a.served_bytes(), b.served_bytes());
+    assert_eq!(a.cpu_face(), b.cpu_face());
+}
+
+/// **`SERVEFOLD_CODEBOOK_BLOCK`'s parse** — the accepted set is exactly {32, 64, 128, 256}, the
+/// default 128, anything else refused before a fit can run on it.
+#[test]
+fn codebook_block_dial_accepts_exactly_the_documented_set() {
+    use std::ffi::OsStr;
+    assert_eq!(parse_codebook_block(None), 128);
+    for &ok in &[32usize, 64, 128, 256] {
+        assert_eq!(parse_codebook_block(Some(OsStr::new(&ok.to_string()))), ok);
+    }
+    for bad in ["16", "0", "48", "512", "abc", "-32"] {
+        let r = std::panic::catch_unwind(|| parse_codebook_block(Some(OsStr::new(bad))));
+        assert!(r.is_err(), "SERVEFOLD_CODEBOOK_BLOCK={bad} must be refused");
+    }
+}
+
+/// **The two scale arms agree on what they serve** — the f16 arm's error against its slab sits
+/// within the f16 scale rounding of the f32 arm's error (measured here on a fit, not asserted
+/// bit-equality: the arms quantize the scale differently by design). This is the measurement that
+/// picks the default arm; it stays in the suite so the gap cannot drift silently.
+#[test]
+fn codebook_scale_arms_f16_tracks_f32_within_f16_rounding() {
+    let (m, k) = (4usize, 128usize);
+    let slab: Vec<f32> = lcg(41, m * k).iter().map(|&d| (d * 2.5) as f32).collect();
+    let bits = 4u32;
+    let block = 64usize;
+    let (_, cbc, scales) = fit_codebook_blocks(&slab, m, k, bits, 8, block, false).unwrap();
+    let (cb, cbc32, scales32) = fit_codebook_blocks(&slab, m, k, bits, 8, block, true).unwrap();
+    // NOTE: two fits, and lloyd's assignment is deterministic per input — but the inputs differ
+    // by the scale rounding, so compare ARMS on their own fits, not the codes against each other.
+    let mut f16p = Proj::empty();
+    f16p.m = m;
+    f16p.k = k;
+    f16p.cb = cb.clone();
+    f16p.cbc = cbc;
+    f16p.cbs = match &scales {
+        CbScale::F16(v) => v.clone(),
+        CbScale::F32(_) => unreachable!("narrow fit returned the f32 arm"),
+    };
+    let mut f32p = Proj::empty();
+    f32p.m = m;
+    f32p.k = k;
+    f32p.cb = cb;
+    f32p.cbc = cbc32;
+    f32p.cbs32 = match scales32 {
+        CbScale::F32(v) => v,
+        CbScale::F16(_) => unreachable!("wide fit returned the f16 arm"),
+    };
+    let e16 = codebook_rel_error(&f16p, &slab);
+    let e32 = codebook_rel_error(&f32p, &slab);
+    println!(
+        "scale arms on an 8x128 fit: f16 rel err {:.4}% · f32 rel err {:.4}% · gap {:.4} pp",
+        100.0 * e16,
+        100.0 * e32,
+        100.0 * (e16 - e32).abs()
+    );
+    // f16 rounds the scale by ≤ 2^-12 relative; the error gap must stay inside the scale rounding
+    // it induces (5× slack for the code assignment moving with it)
+    assert!(
+        (e16 - e32).abs() <= 5.0 * (1f64 / 4096.0),
+        "f16 scale arm drifted {e16} vs f32 {e32} — the arm choice needs re-measuring"
+    );
+}
+
+/// **The kernel margin, measured** — one fitted 2048×1024 face, 256 activations, both kernels
+/// over identical rows: ns per row-dot and the MB/s the codes stream. This is the number item 5
+/// keeps or drops the AVX2 twin on; the end-to-end tok/s corroborates it in the slice report.
+#[test]
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+fn row_dot_cb_avx2_faster_than_portable_by_margin() {
+    let (m, k) = (512usize, 1024usize);
+    let slab: Vec<f32> = lcg(91, m * k).iter().map(|&d| (d * 0.4) as f32).collect();
+    let p = cb_face(&slab, m, k, 4, 128);
+    let xf: Vec<f32> = lcg(92, k).iter().map(|&d| (d * 2.0) as f32).collect();
+    let (xq, xs) = quantize_act_cb(&xf);
+    let bits = cb_bits(p.cb.len());
+    let prb = cb_row_bytes(k, bits);
+    let block = codebook_block_of(&p);
+    let blocks = k_blocks(k, block);
+    let mut sbuf = vec![0f32; blocks];
+    let rows: Vec<usize> = (0..256).map(|i| (i * 2) % m).collect();
+    // warm both paths once (page in, branch predictors), then time the same row set
+    let mut time = |portable: bool| -> f64 {
+        let t0 = std::time::Instant::now();
+        let mut sink = 0f32;
+        for _ in 0..3 {
+            for &r in &rows {
+                cb_scale_row(&p, r, &mut sbuf);
+                let codes = &p.cbc[r * prb..(r + 1) * prb];
+                sink += row_dot_cb(&p.cb, codes, bits, &sbuf, block, &xq, &xs, k, portable);
+            }
+        }
+        let dt = t0.elapsed().as_secs_f64();
+        std::hint::black_box(sink);
+        dt / (3 * rows.len()) as f64 * 1e9 // ns per row dot
+    };
+    let t_avx = time(false);
+    let t_port = time(true);
+    let bytes_per_row = prb as f64 + blocks as f64 * 2.0;
+    println!(
+        "codebook row dot: avx2 {t_avx:.0} ns/row · portable {t_port:.0} ns/row · speedup {:.2}x · codes stream {:.2} GB/s (avx2)",
+        t_port / t_avx,
+        bytes_per_row / t_avx // ns → GB/s directly: bytes / ns = GB/s
+    );
+    assert!(
+        t_avx < t_port * 0.8,
+        "the AVX2 twin must hold a ≥1.25x kernel margin to stay (avx2 {t_avx:.0} ns vs portable {t_port:.0} ns)"
+    );
+}
+
+#[test]
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+fn row_dot_cb_avx2_within_bound_of_portable() {
+    let mut max_sw = 0f64;
+    let mut max_bound = 0f64;
+    for trial in 0..6u64 {
+        let k = [256usize, 128, 96][(trial % 3) as usize]; // 96 keeps a tail chunk of 32
+        let m = 4usize;
+        let slab: Vec<f32> = lcg(5000 + trial, m * k)
+            .iter()
+            .map(|&d| (d * 2.0) as f32)
+            .collect();
+        let p = cb_face(&slab, m, k, 4, 128);
+        let xf: Vec<f32> = lcg(6000 + trial, k)
+            .iter()
+            .map(|&d| (d * 3.0) as f32)
+            .collect();
+        let (xq, xs) = quantize_act_cb(&xf);
+        let mut sbuf = vec![0f32; k.div_ceil(codebook_block_of(&p))];
+        let (codes, s, bits, block) = cb_row_view(&p, trial as usize % m, &mut sbuf);
+        let port = row_dot_cb_portable(&p.cb, codes, bits, s, block, &xq, &xs, k);
+        // SAFETY: avx2 is a compile-time target feature here; the slices are the row windows this
+        // test just sized against `k`.
+        let avx = unsafe { row_dot_cb_avx2(&p.cb, codes, s, block, &xq, &xs, k) };
+        // combined contract bound: portable's two terms + the AVX2 f32 terms, all against the row
+        // magnitude — deliberately loose in the cancellation case, exact in shape (rowdot.rs)
+        let mut mag = 0f64;
+        for j in 0..k {
+            let c = usize::from(cb_code_at(codes, j, 4, k));
+            mag += (p.cb[c] as f64 / 4294967296.0).abs()
+                * f64::from(s[j / block])
+                * f64::from(xf[j]).abs();
+        }
+        let bound = 48.0 * 2f64.powi(-24) * mag.max(1e-30);
+        let sw = (f64::from(avx) - f64::from(port)).abs();
+        assert!(
+            sw <= bound * (1.0 + 1e-12),
+            "trial {trial}: |avx2 − portable| = {sw:.3e} exceeds the stated bound {bound:.3e}"
+        );
+        max_sw = max_sw.max(sw);
+        max_bound = max_bound.max(bound);
+    }
+    println!("codebook avx2 vs portable: max |Δ| = {max_sw:.3e}, stated bound ≤ {max_bound:.3e}");
 }

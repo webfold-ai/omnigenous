@@ -11,7 +11,7 @@
 //!      indicator, and the class-conditional [`CountLM`] Kneser–Ney bits-per-byte differential
 //!      `bpb_small(x) − bpb_large(x)`), quantized to `i8` (`[-127, 127]`).
 //! 2. **Exact-Integer Gram Accumulation (`SEED-2`)**:
-//!    * [`apeiron::learn::gram::gram_fold_i8`] folds the `i8` design matrix `X` into an exact
+//!    * [`apeiron::learn::syrk_i8::syrk_fold`] folds the `i8` design matrix `X` into an exact
 //!      `i64` Gram accumulator `G = XᵀX` (`Sanguine.TrainingCollapse.gram_stack` — order-free,
 //!      shard-mergeable, zero float rounding).
 //! 3. **Q32.32 SPD Cholesky Readout (`FACE-3`)**:
@@ -30,9 +30,9 @@
 
 use crate::countlm::{CountLM, Reader};
 use crate::serve::server::{esc, field, jnum, jstr, read_request, respond};
-use apeiron::learn::gram::gram_fold_i8;
 use apeiron::learn::solve::chol::chol_solve;
 use apeiron::learn::solve::eig::top_eigh;
+use apeiron::learn::syrk_i8::syrk_fold;
 use apeiron::map::hashtrinity::base64::engine::general_purpose::STANDARD;
 use apeiron::map::hashtrinity::base64::Engine;
 use modalities::spectral_image::{RgbImage, SpectralImage};
@@ -544,7 +544,7 @@ pub fn lift_i8_with_image(
 }
 
 impl FoldDecider {
-    /// Fit the closed-form decider in one pass over `examples` using [`apeiron::learn::gram::gram_fold_i8`]
+    /// Fit the closed-form decider in one pass over `examples` using [`apeiron::learn::syrk_i8::syrk_fold`]
     /// and [`apeiron::learn::solve::chol::chol_solve`].
     pub fn fit(examples: &[DeciderExample], lambda: f64) -> Result<Self, String> {
         let t0 = Instant::now();
@@ -606,8 +606,8 @@ impl FoldDecider {
         }
 
         let g_zero = vec![0_i64; dim * dim];
-        let g_i64 = gram_fold_i8(g_zero, &x_i8, rows, dim)
-            .map_err(|e| format!("apeiron::gram_fold_i8 failed: {e:?}"))?;
+        let g_i64 = syrk_fold(g_zero, &x_i8, rows, dim)
+            .map_err(|e| format!("apeiron::syrk_fold failed: {e:?}"))?;
 
         // The flat cross-moment, kept so a revocation can subtract from it.
         let mut xty_flat = vec![0_i64; dim * 2];
@@ -914,8 +914,8 @@ impl ReservoirBaseline {
             }
         }
 
-        let g_i64 = gram_fold_i8(vec![0_i64; D_TOTAL * D_TOTAL], &z_i8, rows, D_TOTAL)
-            .map_err(|e| format!("RFF gram_fold_i8: {e:?}"))?;
+        let g_i64 = syrk_fold(vec![0_i64; D_TOTAL * D_TOTAL], &z_i8, rows, D_TOTAL)
+            .map_err(|e| format!("RFF syrk_fold: {e:?}"))?;
         let scale_norm = (rows as f64) * (127.0 * 127.0);
         let mut a_q32: Vec<i64> = g_i64
             .iter()

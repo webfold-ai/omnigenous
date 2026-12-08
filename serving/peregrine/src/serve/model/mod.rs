@@ -16,9 +16,11 @@
 mod attn;
 mod batch;
 mod calib;
+mod codebook;
 mod cold;
 mod cold_diag;
 mod deltanet;
+mod expert_cache;
 mod forward;
 mod instrument;
 pub mod kvpool;
@@ -29,6 +31,7 @@ mod moe;
 mod pack;
 mod q1;
 mod quant;
+mod qwen4;
 mod rowdot;
 mod shards;
 mod spine;
@@ -36,7 +39,10 @@ mod state;
 mod stress;
 mod tensors;
 mod tier;
+mod tiers;
+mod tiers_gguf;
 mod types;
+mod vram_pool;
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // MERGED FROM github/main (Clay's lane) — vision encoders, GLM/MLA forwards, tern3 (de)serialization.
@@ -62,9 +68,11 @@ pub use attn::*;
 pub use batch::*;
 pub use calib::*;
 pub use chart::*;
+pub use codebook::*;
 pub use cold::*;
 pub use cold_diag::*;
 pub use deltanet::*;
+pub use expert_cache::*;
 pub use fastweight::*;
 pub use forward::*;
 pub use glm::*;
@@ -77,6 +85,7 @@ pub use moe::*;
 pub use pack::*;
 pub use q1::*;
 pub use quant::*;
+pub use qwen4::*;
 pub(crate) use rowdot::*; // every row kernel is pub(crate) — nothing to re-export publicly
 pub use shards::*;
 pub use spine::*;
@@ -85,8 +94,25 @@ pub use stress::*;
 pub use tensors::*;
 pub use tern3_io::*;
 pub use tier::*;
+pub use tiers::*;
+pub use tiers_gguf::*;
 pub use types::*;
 pub use vision::*;
+pub use vram_pool::*;
 
 #[cfg(test)]
+mod chunk_prefill_tests;
+#[cfg(test)]
+mod expert_cache_tests;
+#[cfg(test)]
+mod qwen4_load_tests;
+#[cfg(test)]
+mod qwen4_prefill_tests;
+#[cfg(test)]
+mod qwen4_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tiers_gguf_tests;
+#[cfg(test)]
+mod tiers_tests;

@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 /// Disarms `POOL_DIAG` on scope exit — an early return or a panic must not leave it armed
 /// through the next prefill, which would fold prefill selections into a decode-only number.
-struct PoolDisarm;
+pub(crate) struct PoolDisarm;
 impl Drop for PoolDisarm {
     fn drop(&mut self) {
         crate::serve::model::set_pool_diag_armed(false);
@@ -64,6 +64,53 @@ impl Engine {
     ) -> (Vec<f32>, Option<Vec<f64>>) {
         if toks.is_empty() {
             return (Vec::new(), None);
+        }
+        // ── THE CHUNKED HYBRID PREFILL (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`) ────────────────
+        // apeiron's composed kernel `delta_head_chunk` carries one head across up to 64 steps of a
+        // chunk — exact against its own step oracle at C = 1, within its stated bound B(C) above —
+        // which is precisely the piece the "hybrid does not batch" argument below said did not
+        // exist. Under the dial the delta-net quarter composes per chunk
+        // (`cpu_prefill_qwen35_chunked`), and the qwen4exp stack folds through its own chunk read
+        // (`cpu_prefill_qwen4exp_chunked` — delta-net composed per chunk, hc/PLE/attention/MoE
+        // per row, the head for the LAST row only); conv, the four projections and the attention
+        // quarter stay per token, exactly as the fallback loop runs them. Unset, this block is
+        // not entered and everything below is today's schedule byte for byte — pinned by
+        // `chunk_prefill_tests::gate_off_prefill_is_the_committed_sequential_path` and
+        // `qwen4_prefill_tests::qwen4_dial_off_prefill_is_the_committed_sequential_path`; the
+        // measured equivalence numbers live beside those tests, not in this comment.
+        if crate::serve::model::chunked_prefill_chunk() > 0 {
+            let rows =
+                match st {
+                    DecodeState::Hybrid(s) => Some(
+                        crate::serve::model::cpu_prefill_qwen35_chunked(&self.model, s, toks),
+                    ),
+                    DecodeState::Qwen4(s) => {
+                        let rows =
+                            crate::serve::model::cpu_prefill_qwen4exp_chunked(&self.model, s, toks);
+                        // empty = the dial was read as 0 (the guard above should have caught it,
+                        // but the dial is read per call): fall back rather than return no rows.
+                        (!rows.is_empty()).then_some(rows)
+                    }
+                    DecodeState::HybridCold(s) => {
+                        crate::serve::model::set_pool_diag_armed(true);
+                        let _pool_disarm = PoolDisarm;
+                        Some(crate::serve::model::cpu_prefill_qwen35_cold_chunked(
+                            &self.model,
+                            s,
+                            toks,
+                        ))
+                    }
+                    _ => None,
+                };
+            if let Some(rows) = rows {
+                // the hybrid read returns LOGITS (its head ran inside the forward), like the
+                // fallback arm below — no hidden, so the ridge adapter does not apply here either.
+                let l = rows
+                    .last()
+                    .map(|row| row.iter().map(|&x| x as f32).collect())
+                    .unwrap_or_default();
+                return (l, None);
+            }
         }
         // ONE policy, not two: `DecodeState::batches()` already decides which faces the batched
         // kernel can drive, and it is a TOTAL match precisely so this question cannot be answered
@@ -176,6 +223,10 @@ impl Engine {
             // stated rather than hidden: the ridge adapter needs the hidden and does NOT apply on
             // this path yet.
             DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => None,
+            // same as the hybrid arms: `cpu_step_qwen4exp` returns LOGITS (its head hc mix runs
+            // inside the forward), so it short-circuits below and carries no hidden for the
+            // ridge adapter.
+            DecodeState::Qwen4(_) => None,
         };
         match hidden {
             Some(h) => {
@@ -218,6 +269,21 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                     );
                     (
                         cpu_step_qwen35(&self.model, s, tok)
+                            .iter()
+                            .map(|&x| x as f32)
+                            .collect(),
+                        None,
+                    )
+                }
+                DecodeState::Qwen4(s) => {
+                    assert_eq!(
+                        s.base.pos, pos,
+                        "qwen4exp decode state is at {} but was asked for position {pos} — the \
+delta-net carry is destructive and cannot be rewound or replayed out of order",
+                        s.base.pos
+                    );
+                    (
+                        cpu_step_qwen4exp(&self.model, s, tok)
                             .iter()
                             .map(|&x| x as f32)
                             .collect(),
@@ -267,6 +333,23 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
     /// out because a WINDOW change must be able to rebuild the decode state without destroying the
     /// session's carried history.
     pub(crate) fn fresh_decode_state(&self, p: &GenParams) -> DecodeState {
+        // ── AND QWEN4EXP IS ITS OWN STATE, AHEAD OF EVERY FLAG ─────────────────────────────────
+        // Hyper-connection streams have no dense/cold/spinor/device form: like the hybrid branch
+        // below, the branch is on the CONFIG (`cfg.hc > 1`), not on a dial. `SERVEFOLD_GPU` and
+        // `--cold` are not honoured on this stack yet — the device chain and the cold tier know
+        // the qwen3.5 carry but not the hc streams — and this says so rather than silently
+        // serving a forward that would read the wrong residual.
+        if self.model.cfg.hc > 1 {
+            if p.cold || p.spinor || p.flat_store {
+                eprintln!(
+                    "qwen4exp: the cold/spinor/flat-store reads have no hyper-connection form — \
+                     serving the plain hc state"
+                );
+            }
+            return DecodeState::Qwen4(Box::new(crate::serve::model::Qwen4State::new(
+                &self.model.cfg,
+            )));
+        }
         // ── THE MODEL DECIDES THIS ONE, AHEAD OF EVERY FLAG ──────────────────────────────────────
         // A hybrid stack has no dense forward to fall back to: `cpu_hidden`, `cpu_step_spine` and
         // `cpu_hidden_cold_live` all read a model whose every layer holds a KV, and 48 of this

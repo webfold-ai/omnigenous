@@ -147,3 +147,11 @@ tag-name = "v{{version}}"
 sign-tag = true
 push = true
 publish = false
+
+# THE QWEN4 PRE-TOKENIZER, vendored: upstream modelfold (git, rev 729d436 pinned by the lock)
+# refuses `tokenizer.ggml.pre = "qwen4"` — the real Qwen4-35B GGUF carries exactly that, so the
+# load panics after the weights are in. The patch adds the family (llama.cpp LLAMA_VOCAB_PRE_TYPE_
+# QWEN35 regex + ignore_merges) to a copy of the pinned checkout under vendor/modelfold. Drop this
+# entry when webfold-ai/modelfold lands the family and the lock moves past it.
+[patch."https://github.com/webfold-ai/modelfold"]
+modelfold = { path = "vendor/modelfold" }

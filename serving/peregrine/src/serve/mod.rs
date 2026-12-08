@@ -21,7 +21,7 @@
 /// The GGUF reader + the PQ2_0 ternary dequantizer (the fork-only ggml type 142).
 /// Serving a fold-trained byte count model (`countlm.seed`) through the OpenAI-shaped routes.
 pub mod countlm_serve;
-/// Pure-Rust closed-form non-causal decider readout over `apeiron` (`gram_fold_i8`, `chol_solve`,
+/// Pure-Rust closed-form non-causal decider readout over `apeiron` (`syrk_fold`, `chol_solve`,
 /// `top_eigh`) and `CountLM`, serving `/health`, `/decide`, and `/search`.
 pub mod decider;
 #[cfg(test)]
@@ -33,6 +33,11 @@ pub mod gguf_tables;
 /// CPU decode need no Vulkan. Shared by `examples/simt_decode` and the served GPU branch.
 #[cfg(feature = "gpu")]
 pub mod gpu;
+/// The VRAM hot-expert pool's device half (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`): buffers, the
+/// per-expert gemvs, the per-layer chain. The GPU-free policy and accounting is
+/// [`crate::serve::model::vram_pool`].
+#[cfg(feature = "gpu")]
+pub mod gpu_pool;
 pub mod merge;
 #[allow(missing_docs)]
 pub mod model;
@@ -475,6 +480,13 @@ pub(crate) enum DecodeState {
     /// a write-time-amortized ball index; gathers only the heavy blocks, EXACT softmax over survivors,
     /// retrieves at any depth. Hot footprint is the index (O(context/block)·(hd+1) f32), not the KV.
     Cold(ColdDecode),
+    /// The qwen4exp DECODE (`cpu_step_qwen4exp`): the qwen3.5 hybrid carry (delta-net states +
+    /// attention KV) riding on `hc` hyper-connection residual streams — `Config::hc > 1` selects
+    /// it ahead of every dial, exactly as `cfg.dn` selects `Hybrid`. The hc streams themselves do
+    /// not grow with context (`[hidden · hc]` for the CURRENT token, [`Qwen4State::hc`]); the
+    /// only growing half is the attention KV, same as `Hybrid`. No cold/spinor/GPU form yet: the
+    /// state's reads all run on the CPU reference forward.
+    Qwen4(Box<crate::serve::model::Qwen4State>),
     /// The SERVED GPU decode (`gpu::GpuDecode`) — the device-resident chain with its logits handed
     /// back to the host, so a session/cold tier/substrate can ride it. `[STACK-SPLIT]`'s missing half:
     /// before this, attaching any of them forced the whole run onto the CPU path, where a real 8B
@@ -513,6 +525,7 @@ impl DecodeState {
             DecodeState::Kv(_) => "Kv",
             DecodeState::Hybrid(_) => "Hybrid",
             DecodeState::HybridCold(_) => "HybridCold",
+            DecodeState::Qwen4(_) => "Qwen4",
             DecodeState::Spinor(_, _) => "Spinor",
             DecodeState::Spine(_) => "Spine",
             DecodeState::Cold(_) => "Cold",
@@ -524,14 +537,36 @@ impl DecodeState {
     fn batches(&self) -> bool {
         match self {
             DecodeState::Kv(_) | DecodeState::Spinor(_, _) => true,
-            // ❌ HYBRID DOES NOT BATCH, and the reason is the architecture, not an unwritten kernel.
-            // A gated-delta-net block carries a recurrent state that every token DECAYS, corrects by
-            // a rank-1 update and reads back, plus a causal conv whose history shifts by one per
-            // token. Token `t+1`'s state is a function of token `t`'s POST-update state, so there is
-            // no reordering that computes them together — unlike `Spine`, whose projections were
-            // separable from its eviction. The attention quarter would batch; the recurrent three
-            // quarters set the schedule.
-            DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => false,
+            // ❌ HYBRID DOES NOT BATCH — its recurrent state every token decays, corrects by a
+            // rank-1 update and reads back, plus a causal conv whose history shifts by one per
+            // token, so token `t+1`'s state is a function of token `t`'s POST-update state.
+            // ✅ HYBRID BATCHES UNDER THE DIAL (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`): apeiron's
+            // composed kernel `delta_head_chunk` is exactly the "different kernel" this argument
+            // said would be needed. It composes up to 64 steps of one head (exact at C = 1,
+            // within its stated bound B(C) above), so the delta-net quarter composes per chunk
+            // (`cpu_prefill_qwen35_chunked`) while conv and the four projections stay per token.
+            // The dial OFF leaves both faces on the one-token-at-a-time loop below, byte-identical
+            // to before — pinned by `chunk_prefill_tests::gate_off_prefill_is_the_committed_
+            // sequential_path`. The consumer of this arm lives in the batched block of
+            // `generate.rs` (and `Engine::prefill`); those two must be changed together — the
+            // Spine defect below is the record of what happens when they are not.
+            DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => {
+                crate::serve::model::chunked_prefill_chunk() > 0
+            }
+            // ❌ QWEN4 IS NOT ADMITTED TO THE SESSION LOOP — the chunk-level read exists
+            // (`cpu_prefill_qwen4exp_chunked_with`, pinned by `qwen4_prefill_tests`) and
+            // `Engine::prefill` routes the tool path through it under the dial, but this loop's
+            // batched block needs PER-POSITION logits: the beta fold reads `sess.last_logits` at
+            // every position, the ridge learn runs per position, and `sess.toks` grows per
+            // position — while the qwen4exp chunk computes the head for the LAST row only
+            // (prefill needs the boundary read, not a vocab-wide matvec per prompt token).
+            // Admitting the arm without those logits would leave the session's token bookkeeping
+            // at the chunk's last position only — the Spine defect below is the record of exactly
+            // that failure shape (a guard and the match it guards disagreeing). So `batches()`
+            // stays false and the session folds one token at a time, byte-identical to before;
+            // the hc/PLE per-row walks and the composed delta-net chunk are the same code the
+            // sequential step runs.
+            DecodeState::Qwen4(_) => false,
             // ✅ SPINE BATCHES (2026-08-05, `fb8b25f`). The line below used to read that Spine's
             // eviction "is genuinely per-step, so it does not batch without a different argument."
             // The argument was found and it is narrower than the claim: **eviction binds the

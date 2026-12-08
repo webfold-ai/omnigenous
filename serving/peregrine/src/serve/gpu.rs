@@ -17,6 +17,8 @@ use modelfold::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
 use modelfold::simt_nn::*;
 use std::sync::OnceLock;
 
+use crate::serve::{chart_bytes, chart_bytes_tl};
+
 static LOCAL_CELL: OnceLock<u32> = OnceLock::new();
 pub fn local_wg() -> u32 {
     *LOCAL_CELL.get_or_init(|| envu("DEC_LOCAL", 128))
@@ -70,38 +72,6 @@ pub struct Gemv {
     /// is really "is it slow at THIS m", and one aggregated row cannot answer it.
     pub m: u32,
     pub k: u32,
-}
-
-/// Chart bytes for one `m×k` projection: `k/pack` code words + `k/32` scale words, per row.
-/// `prefill_tile` computes the identical quantity at `gpu.rs:2072`; it lives here so the profiler
-/// and the tiler cannot drift apart.
-pub fn chart_bytes(m: u32, k: u32, carrier: Carrier) -> u64 {
-    chart_bytes_tl(m, k, carrier, false)
-}
-
-/// [`chart_bytes`] with the scale face declared. The two-level face (`tl_face`) stores a `(d8, l8)`
-/// BYTE pair per (block, row) packed two rows to a word, plus one f16 super-pair per row — half the
-/// per-32 scale stream, and the whole point of the face.
-///
-/// This is the roofline's DENOMINATOR, so getting it wrong does not just misreport a number: it
-/// reports a kernel as closer to the card's limit than it is. The first version of the two-level
-/// face left this at the single-level formula, and `DEC_PROF` on the 27B duly claimed 11 735 MB of
-/// weight traffic against 11.60 GB actually resident.
-pub fn chart_bytes_tl(m: u32, k: u32, carrier: Carrier, two_level: bool) -> u64 {
-    if carrier.is_chart() {
-        // `code_words_per_row` and not `k / pack`: Carrier::Q3 is TWO planes, and `pack()` only
-        // describes the first. Using `pack()` here would undercount the 3-bit chart by a third and
-        // report its gemvs as a third closer to the roofline than they are.
-        let codes = carrier.code_words_per_row(k) as u64 * m as u64 * 4;
-        let scales = if two_level {
-            (k / 32) as u64 * m.div_ceil(2) as u64 * 4 + m as u64 * 4
-        } else {
-            (k / 32) as u64 * m as u64 * 4
-        };
-        codes + scales
-    } else {
-        m as u64 * k as u64 * 4 / carrier.pack() as u64
-    }
 }
 
 /// Bytes ONE row-sweep of the SUPERBLOCK chart moves: 2 bits per weight of codes plus one f16 per
@@ -1055,9 +1025,23 @@ impl GpuDecode {
         let ex_sb = model.layers.iter().any(|l| {
             l.experts
                 .iter()
+                .filter_map(|s| s.resident())
                 .any(|e| sb_face(&e.gateup) || sb_face(&e.down))
         });
         let head_sb_face = model.lm.as_ref().map(sb_face).unwrap_or(false) || sb_face(&model.embed);
+        // ── AND A TIERED MODEL IS REFUSED TOO, FOR A DIFFERENT REASON WORTH WRITING DOWN ────────
+        // `SERVEFOLD_MOE_TIERS` may leave experts as file locations. The device path does not
+        // fetch in this slice, and the routed gemv's `words_per_expert` stride assumes ALL of a
+        // layer's experts were concatenated — uploading only the residents would serve a partial
+        // expert set silently. Refuse the way the superblock path refuses: `Engine` falls back to
+        // the CPU path with the reason on stderr, and the fetch runs there.
+        if model.layers.iter().any(|l| l.has_on_disk_experts()) {
+            eprintln!(
+                "gpu: a tiered model (SERVEFOLD_MOE_TIERS) keeps some experts as file locations; \
+the device path does not fetch them in this slice. Serving on the CPU path, where the fetch runs."
+            );
+            return None;
+        }
         // ── AND THE DENSE PROJECTIONS TOO, FOR A REASON WORTH WRITING DOWN ──────────────────────
         // Swapping in `gemv_dp4a_sb_bytes` is NOT sufficient, which cost a full wiring pass to
         // learn. The kernel is correct — `q2sb_gpu` gates it at argmax MATCH on four shapes — but
@@ -1175,7 +1159,7 @@ different pack. Refusing.",
         let expert_carrier = model
             .layers
             .iter()
-            .find_map(|l| l.experts.first())
+            .find_map(|l| l.experts.iter().find_map(|s| s.resident()))
             .map(|e| req(&e.gateup, "an expert gateup"))
             .unwrap_or(inert);
         // Reported once, not acted on here — every gemv now takes its OWN projection's carrier from
@@ -1641,7 +1625,7 @@ tok/s while emitting one token forever. Refusing.",
             // Experts are concatenated IN EXPERT ORDER (the routed gemv's `words_per_expert` stride
             // depends on it), so the superblock transpose has to happen PER EXPERT and then join —
             // converting the concatenation would interleave two experts' rows.
-            let ex_chart = |es: &[crate::serve::ExpertW], gu: bool| -> (Vec<u32>, Vec<u32>) {
+            let ex_chart = |es: &[&crate::serve::ExpertW], gu: bool| -> (Vec<u32>, Vec<u32>) {
                 let (mut w, mut d) = (Vec::new(), Vec::new());
                 // PER EXPERT, then join: the routed gemv's `words_per_expert` stride depends on
                 // expert order, and transposing the concatenation would interleave two experts' rows.
@@ -1703,8 +1687,9 @@ tok/s while emitting one token forever. Refusing.",
                     } else {
                         (upw(&lw.down.words), updm(&lw.down))
                     };
-                    let ex_gu = (!lw.experts.is_empty()).then(|| ex_chart(&lw.experts, true));
-                    let ex_dn = (!lw.experts.is_empty()).then(|| ex_chart(&lw.experts, false));
+                    let exs = lw.resident_experts();
+                    let ex_gu = (!exs.is_empty()).then(|| ex_chart(&exs, true));
+                    let ex_dn = (!exs.is_empty()).then(|| ex_chart(&exs, false));
                     LayerG {
                         // On a RECURRENT layer these two Projs are `Proj::empty()` and nothing
                         // dispatches over them — the value is inert and the model carrier is a
@@ -1737,12 +1722,14 @@ tok/s while emitting one token forever. Refusing.",
                         // ...and a DENSE layer has no experts, so these are the mirror case
                         ex_gu_cr: lw
                             .experts
-                            .first()
+                            .iter()
+                            .find_map(|s| s.resident())
                             .map(|e| req(&e.gateup, "expert gateup"))
                             .unwrap_or(inert),
                         ex_dn_cr: lw
                             .experts
-                            .first()
+                            .iter()
+                            .find_map(|s| s.resident())
                             .map(|e| req(&e.down, "expert down"))
                             .unwrap_or(inert),
                         qkv_sb: sb_face(&lw.qkv),
@@ -1751,7 +1738,8 @@ tok/s while emitting one token forever. Refusing.",
                         dn_sb: lw.experts.is_empty() && sb_face(&lw.down),
                         ex_sb: lw
                             .experts
-                            .first()
+                            .iter()
+                            .find_map(|s| s.resident())
                             .map(|e| sb_face(&e.gateup))
                             .unwrap_or(false),
                         qkv_tl: tl_face(&lw.qkv),
@@ -4111,7 +4099,10 @@ pub fn tl_face(p: &Proj) -> bool {
         && p.qsup.len() == p.m * 2
 }
 
-fn carrier_of(p: &Proj) -> Option<Carrier> {
+/// The carrier a projection's chart is READ at — required where it is read, inert where it is
+/// not. `pub(crate)`: the VRAM pool's GPU half reuses it for its per-expert uploads instead of
+/// a second copy of the ratio test.
+pub(crate) fn carrier_of(p: &Proj) -> Option<Carrier> {
     if p.words.is_empty() || p.dm.is_empty() || p.k % 32 != 0 {
         return None;
     }

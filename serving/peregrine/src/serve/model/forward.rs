@@ -216,7 +216,7 @@ pub fn cpu_prefill_web(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
 
     // The batch-major projection scratch, sized for the widest of the four (`2·dff` for gateup).
     let mut proj32 = vec![0f32; n * m.layers[0].qkv.m.max(2 * c.dff)];
-    for lw in m.layers.iter() {
+    for (l, lw) in m.layers.iter().enumerate() {
         // per-position q,k,v (roped) — the projections, over the WHOLE batch in one weight pass
         let hs: Vec<Vec<f64>> = (0..n).map(|p| cpu_rms(&x[p], &lw.ln1, c.eps)).collect();
         let hrefs: Vec<&[f64]> = hs.iter().map(|v| v.as_slice()).collect();
@@ -328,7 +328,7 @@ pub fn cpu_prefill_web(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
         // (`results/unsloth-topology.md` §3), which is a different kernel, not this one widened.
         if !lw.experts.is_empty() {
             for p in 0..n {
-                let d = cpu_ffn(c, lw, &h2s[p]);
+                let d = cpu_ffn(c, lw, l, &h2s[p]);
                 for (i, &v) in d.iter().enumerate() {
                     x[p][i] += v;
                 }
@@ -453,7 +453,7 @@ pub fn pr_budgets(m: &Model, toks: &[usize]) -> Vec<usize> {
                 x[p][i] += o[i];
             }
             let h2 = cpu_rms(&x[p], &lw.ln2, c.eps);
-            let d = cpu_ffn(c, lw, &h2);
+            let d = cpu_ffn(c, lw, l, &h2);
             for i in 0..c.hidden {
                 x[p][i] += d[i];
             }

@@ -1,0 +1,920 @@
+//! Load tests for the qwen4exp GGUF loader against a tiny deterministic fixture pair
+//! (`~/factory/peewee-models/fixtures/tiny-qwen4-0000{1,2}-of-00002.gguf`, written by
+//! `~/factory/peewee-models/write_gguf.py`'s `qwen4_fixture`, regenerate with
+//! `python3 -c "from write_gguf import qwen4_fixture; qwen4_fixture('fixtures')"`).
+//!
+//! The fixture mirrors the real Qwen4-35B-A3B header shape-for-shape at toy scale (hidden 512 —
+//! the PLE gather width head_dim·heads = 32·16 must equal it, as the real 128·16 = 2048 does —
+//! 4 trunk blocks + 1 nextn, hc 4×8, delta-net 8/2/4, 2 experts of 16, one PLE block, the PLE
+//! row table alone in file 2), so every tensor family the loader reads is exercised: what these
+//! tests assert about placement and shapes holds for the real file too.
+//!
+//! Pins:
+//! - **(a)** file 1 loads by architecture through `Engine::load`'s detection arm and
+//!   `load_model_qwen4exp_gguf`: the nextn block is dropped, `hc` sits on every layer, the
+//!   delta-net on layers 0–2, attention + indexer on layer 3, two resident experts per layer,
+//!   the PLE module on its one block, the head mixer and raw-rows embedding in place.
+//! - **(b)** the PLE table is opened from file 2 at the right offset and its rows read back
+//!   through [`PleTable::gather`] bit-identical to the reader's own IQ4_NL dequant.
+//! - **(c)** `gate_sigmoid` flips the gated readout between sigmoid(z) and silu(z) at the same
+//!   z — the qwen4exp difference — while the qwen35 loaders keep `false`.
+//! - **(d)** the qwen3.5 directory checkpoint still loads and still yields its recorded first
+//!   token.
+
+use super::*;
+use crate::serve::gguf::{
+    dequant_iq4_nl, Gguf, GVal, GGML_TYPE_BF16, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_IQ1_M,
+    GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_S, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS,
+    GGML_TYPE_PQ2_0, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K,
+    GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+};
+use crate::serve::{Engine, GenParams, Precision, Tokenizer};
+use modelfold::simt::Carrier;
+use std::path::PathBuf;
+
+/// Fixture dir; override with `PEREGRINE_GGUF_FIXTURES` when not on the build box.
+fn fixtures() -> PathBuf {
+    let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+        .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+    let p = PathBuf::from(dir);
+    assert!(
+        p.is_dir(),
+        "GGUF fixtures missing at {} — regenerate with: python3 -c \"from write_gguf import \
+qwen4_fixture; qwen4_fixture('{}')\"",
+        p.display(),
+        p.display()
+    );
+    p
+}
+
+fn fixture1() -> String {
+    fixtures()
+        .join("tiny-qwen4-00001-of-00002.gguf")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The toy header the writer emits — the shapes these tests assert against, in one place.
+/// hidden 512 because the PLE graph needs `head_dim · n_heads == hidden` (the real file:
+/// 128 · 16 = 2048), and IQ4_NL rows are whole 32-element blocks, so head_dim ≥ 32 at 16 heads.
+const HIDDEN: usize = 512;
+const HC_DIM: usize = 4 * HIDDEN; // 256
+const HC_LR: usize = 32; // row-chart carriers need k % 32 == 0; the real file's 256 is aligned too
+const VOCAB: usize = 32;
+const DN_HD: usize = 8;
+const PLE_HD: usize = 32;
+const PLE_ROWS: usize = 16;
+
+/// The whole fixture pair through the reader: 102 tensors, the split keys, the PLE table's
+/// metadata — and the tensor table itself, printed (run with `--nocapture`).
+#[test]
+fn fixture_opens_and_prints_tensor_table() {
+    let g = Gguf::open(&fixture1()).expect("open fixture 1");
+    assert_eq!(g.arch(), "qwen4exp");
+    assert_eq!(g.meta_i64("split.count"), Some(2));
+    assert_eq!(g.meta_i64("split.no"), Some(0));
+    assert_eq!(g.meta_i64("split.tensors.count"), Some(102));
+    assert_eq!(g.tensors.len(), 101);
+    assert_eq!(g.splits.len(), 1);
+    assert_eq!(g.splits[0].tensors.len(), 1);
+    assert_eq!(g.splits[0].tensors[0].name, "per_layer_token_embd.weight");
+    assert_eq!(g.splits[0].tensors[0].ggml_type, GGML_TYPE_IQ4_NL);
+    // every block shape the loader reads, straight off the directory
+    for t in &g.tensors {
+        eprintln!(
+            "  {:44} ne={:?} {:>7} {} B",
+            t.name,
+            t.dims,
+            crate::serve::gguf::ggml_type_name(t.ggml_type),
+            t.n_bytes().unwrap_or(0)
+        );
+    }
+    // the three tensors whose fused row count is easiest to get wrong
+    assert_eq!(
+        g.tensor("blk.0.attn_qkv_gate.weight").unwrap().dims,
+        vec![HIDDEN as u64, 96]
+    );
+    assert_eq!(
+        g.tensor("blk.0.hc_attn_down_inject.weight").unwrap().dims,
+        vec![HC_DIM as u64, (HC_LR + 4) as u64]
+    );
+    assert_eq!(
+        g.tensor("blk.3.attn_q.weight").unwrap().dims,
+        vec![HIDDEN as u64, 128]
+    );
+}
+
+/// **(a)** the loader places every tensor family: 4 trunk layers (the nextn block gone), `hc`
+/// everywhere, delta-net 0–2, attention + indexer on 3, two resident experts per layer, PLE on
+/// its one block, head mixer + raw-rows embedding + on-disk PLE table set, and `mem_report`
+/// runs over the result.
+#[test]
+fn qwen4_fixture_loads_by_architecture() {
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+    let c = &m.cfg;
+    assert_eq!(c.layers, 4);
+    assert_eq!(m.layers.len(), 4, "the nextn block must not become a layer");
+    assert_eq!((c.hidden, c.nh, c.nkv, c.hd), (HIDDEN, 4, 1, 16));
+    assert_eq!((c.hc, c.hc_low_rank), (4, HC_LR));
+    assert_eq!((c.idx_heads, c.idx_dim, c.idx_top_k), (1, 8, 4));
+    assert_eq!(c.compress, vec![0, 0, 0, 4]);
+    assert_eq!((c.n_experts, c.n_experts_used), (2, 2));
+    assert_eq!((c.moe_dff, c.shared_dff), (32, 32));
+    assert_eq!(c.vocab, VOCAB);
+    assert!(c.attn_gate);
+    let pc = c.ple.as_ref().expect("ple cfg");
+    assert_eq!(pc.n_heads(), 16);
+    assert_eq!(
+        pc.multipliers,
+        vec![7],
+        "the real file carries ONE multiplier"
+    );
+    assert_eq!(pc.head_offsets, (0..16).collect::<Vec<u64>>());
+    assert_eq!(pc.head_vocab_sizes, vec![1u64; 16]);
+    assert_eq!(pc.head_dim, PLE_HD);
+    assert_eq!(pc.eos_token, 5);
+    let dnc = c.dn.expect("delta-net cfg");
+    assert!(dnc.gate_sigmoid, "THE qwen4exp difference");
+    assert_eq!(
+        (dnc.head_dim, dnc.n_k_heads, dnc.n_v_heads, dnc.d_conv),
+        (DN_HD, 2, 4, 4)
+    );
+    assert_eq!(dnc.value_dim(), 32);
+    assert_eq!(dnc.conv_dim(), 64);
+
+    for (l, lw) in m.layers.iter().enumerate() {
+        let hc = lw
+            .hc
+            .as_ref()
+            .unwrap_or_else(|| panic!("layer {l}: hc missing"));
+        assert_eq!(hc.attn.norm.len(), HC_DIM);
+        assert_eq!(hc.ffn.norm.len(), HC_DIM);
+        assert_eq!(lw.experts.len(), 2, "layer {l}: both experts resident");
+        assert!(
+            lw.experts
+                .iter()
+                .all(|s| matches!(s, ExpertSlot::Resident(_))),
+            "layer {l}: every slot resident"
+        );
+        assert!(
+            lw.ln1.is_empty() && lw.ln2.is_empty(),
+            "hc replaces the norms"
+        );
+        if l < 3 {
+            let dn = lw
+                .dn
+                .as_ref()
+                .unwrap_or_else(|| panic!("layer {l}: delta-net missing"));
+            assert_eq!(
+                dn.conv1d.len(),
+                4 * 64,
+                "layer {l}: conv is channel-major [4, 64]"
+            );
+            assert_eq!(dn.a.len(), 4);
+            assert_eq!(dn.dt_bias.len(), 4);
+            assert_eq!(dn.norm.len(), DN_HD);
+            assert!(
+                lw.idx.is_none(),
+                "layer {l}: no indexer on a delta-net layer"
+            );
+        } else {
+            assert!(lw.dn.is_none(), "layer 3 is the attention quarter");
+            let ix = lw.idx.as_ref().expect("layer 3: indexer missing");
+            assert_eq!(ix.q_norm.len(), 8);
+            assert_eq!(ix.k_norm.len(), 8);
+            assert_eq!(
+                lw.q_norm.as_ref().unwrap().len(),
+                16,
+                "attn_q_norm (the BF16 one)"
+            );
+            assert_eq!(lw.k_norm.as_ref().unwrap().len(), 16);
+        }
+        assert_eq!(
+            lw.ple.is_some(),
+            l == 1,
+            "the PLE module sits on block 1 only"
+        );
+    }
+
+    // the head: hc mixer instead of a final norm, RAW embedding rows, chunked lm head
+    let h = m.head_hc.as_ref().expect("head hc mixer");
+    assert_eq!(h.norm.len(), HC_DIM);
+    assert!(m.final_norm.is_empty());
+    assert!(
+        m.embed.words.is_empty() && m.embed.rowq.is_empty(),
+        "embedding stays RAW, not packed"
+    );
+    let er = m.embed_raw.as_ref().expect("raw embedding rows");
+    assert_eq!((er.rows, er.dim), (VOCAB, HIDDEN));
+    // 32 rows × 512 dims = 16 whole IQ4_NL blocks per row × 18 B
+    assert_eq!(er.raw.len(), VOCAB * (HIDDEN / 32) * 18);
+    assert!(m.lm.is_some(), "output.weight packed chunked");
+
+    // the PLE table opened from the SPLIT, never resident
+    let pt = m.ple_table.as_ref().expect("ple table");
+    assert_eq!(pt.ggml_type, GGML_TYPE_IQ4_NL);
+    assert_eq!(pt.dim, PLE_HD);
+    assert_eq!(pt.rows, PLE_ROWS);
+    assert!(
+        pt.path.ends_with("tiny-qwen4-00002-of-00002.gguf"),
+        "{}",
+        pt.path
+    );
+
+    // `mem_report` runs (prints under SERVEFOLD_MEM=1, no-ops without it)
+    mem_report(&m, "qwen4 fixture");
+}
+
+/// The measured residency walk over a loaded model: per tensor FAMILY, the bytes the load
+/// holds — the packed charts (`Proj::face_bytes` summed), the small f32 vecs at 4 B per
+/// element, the raw embedding rows. The SAME bucketing the loader's `LoadResidency` reports
+/// per layer and the table projection below predicts, so all three agree by construction.
+fn measured_family_bytes(m: &Model) -> Vec<(&'static str, usize)> {
+    let face = |p: &Proj| p.face_bytes().iter().map(|(_, b)| *b).sum::<usize>();
+    let mut fam: Vec<(&'static str, usize)> = Vec::new();
+    let mut bucket = |name: &'static str, b: usize| {
+        if b == 0 {
+            return; // an absent module (no shared expert, no indexer) must not appear as a row
+        }
+        if let Some(f) = fam.iter_mut().find(|(n, _)| *n == name) {
+            f.1 += b;
+        } else {
+            fam.push((name, b));
+        }
+    };
+    for lw in &m.layers {
+        bucket("qkv", face(&lw.qkv));
+        bucket("o", face(&lw.o));
+        bucket("router", face(&lw.router));
+        bucket("shared-gate", face(&lw.shared_gate));
+        for s in &lw.experts {
+            if let ExpertSlot::Resident(w) = s {
+                bucket("experts", face(&w.gateup) + face(&w.down));
+            }
+        }
+        if let Some(s) = &lw.shared {
+            bucket("shared-expert", face(&s.gateup) + face(&s.down));
+        }
+        if let Some(d) = &lw.dn {
+            let mut b = 0usize;
+            for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
+                b += face(p);
+            }
+            b += 4 * (d.conv1d.len() + d.dt_bias.len() + d.a.len() + d.norm.len());
+            bucket("delta-net", b);
+        }
+        if let Some(h) = &lw.hc {
+            let mut b = 0usize;
+            for mm in [&h.attn, &h.ffn] {
+                b += face(&mm.up) + face(&mm.down_inject) + 4 * mm.norm.len();
+            }
+            bucket("hc-mixers", b);
+        }
+        if let Some(ix) = &lw.idx {
+            bucket(
+                "indexer",
+                face(&ix.q) + face(&ix.k) + 4 * (ix.q_norm.len() + ix.k_norm.len()),
+            );
+        }
+        if let Some(pl) = &lw.ple {
+            let mut b = face(&pl.key) + face(&pl.value);
+            b += 4 * (pl.norm_key.len() + pl.norm_query.len() + pl.norm_conv.len());
+            b += 4 * pl.conv1d.len();
+            bucket("ple-module", b);
+        }
+        bucket(
+            "attn-norms",
+            4 * (lw.q_norm.as_ref().map_or(0, |v| v.len())
+                + lw.k_norm.as_ref().map_or(0, |v| v.len())),
+        );
+    }
+    if let Some(h) = &m.head_hc {
+        bucket(
+            "head-hc",
+            face(&h.up) + face(&h.down_inject) + 4 * h.norm.len(),
+        );
+    }
+    if let Some(lm) = &m.lm {
+        bucket("lm-head", face(lm));
+    }
+    if let Some(er) = &m.embed_raw {
+        bucket("embed-raw-rows", er.raw.len());
+    }
+    fam.sort_by(|a, b| b.1.cmp(&a.1));
+    fam
+}
+
+/// **(a, cont.)** resident bytes: nothing denser than an f32 mirror is held (the loader packs
+/// straight to charts), the raw rows are the ONLY bulk copy of `token_embd`, and the packed
+/// faces are the resident weights — recomputed here as one independent walk over the model.
+#[test]
+fn qwen4_fixture_resident_bytes_are_the_packed_faces() {
+    let t0 = std::time::Instant::now();
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+    let load_ms = t0.elapsed().as_secs_f64() * 1e3;
+    let fam = measured_family_bytes(&m);
+    for (n, b) in &fam {
+        eprintln!("  {n:<16} {b:>8} B");
+    }
+    let resident: usize = fam.iter().map(|(_, b)| b).sum();
+    eprintln!(
+        "[qwen4-load-test] fixture loaded in {:.1} ms · {} resident B",
+        load_ms, resident
+    );
+    let raw_rows = m.embed_raw.as_ref().unwrap().raw.len();
+    assert!(resident > 0);
+    // the file's own payload as the upper bound: nothing denser than f32 (a mirror) may appear
+    let g = Gguf::open(&fixture1()).unwrap();
+    let payload: u64 = g
+        .tensors
+        .iter()
+        .chain(g.splits[0].tensors.iter())
+        .map(|t| t.n_bytes().unwrap_or(0))
+        .sum();
+    assert!(
+        resident <= payload as usize,
+        "resident {resident} B exceeds the fixture payload {payload} B"
+    );
+    assert_eq!(
+        raw_rows,
+        VOCAB * (HIDDEN / 32) * 18,
+        "embed raw rows are the only bulk copy"
+    );
+}
+
+/// **(a, cont.)** `Engine::load` routes the fixture to the qwen4exp loader by architecture —
+/// the detection arm, not a direct call.
+#[test]
+fn engine_load_routes_qwen4exp_by_architecture() {
+    let e = Engine::load(&fixture1(), Precision::Q4, 0);
+    let c = e.config();
+    assert_eq!(c.layers, 4);
+    assert_eq!((c.hidden, c.hc, c.hc_low_rank), (HIDDEN, 4, HC_LR));
+    assert!(c.ple.is_some());
+    assert!(c.dn.is_some());
+    assert!(c.dn.unwrap().gate_sigmoid);
+    assert_eq!(c.vocab, VOCAB);
+}
+
+/// **(b)** every PLE row read back through [`PleTable::gather`] equals the reader's own
+/// dequant of the same IQ4_NL bytes in file 2, in order and scattered.
+#[test]
+fn ple_table_rows_match_the_fixture_bytes() {
+    let g = Gguf::open(&fixture1()).unwrap();
+    let owner = g
+        .owner("per_layer_token_embd.weight")
+        .expect("the table's split is open");
+    let t = owner
+        .tensor("per_layer_token_embd.weight")
+        .expect("table tensor");
+    let raw = owner.tensor_bytes(t).expect("table bytes");
+    assert_eq!(
+        raw.len(),
+        PLE_ROWS * 18,
+        "one 32-element IQ4_NL block per row"
+    );
+    let expected = dequant_iq4_nl(&raw, PLE_ROWS * PLE_HD);
+
+    let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+    let pt = m.ple_table.as_ref().expect("ple table");
+    // the table's data pointer is the split's data section plus the tensor offset
+    assert_eq!(pt.at, owner.data0 + t.offset);
+    assert_eq!(pt.path, owner.path);
+
+    let mut out = vec![0f32; PLE_ROWS * PLE_HD];
+    let ids: Vec<usize> = (0..PLE_ROWS).collect();
+    pt.gather(&ids, &mut out).expect("gather");
+    for i in 0..PLE_ROWS * PLE_HD {
+        assert_eq!(
+            out[i].to_bits(),
+            expected[i].to_bits(),
+            "row {} element {}",
+            i / PLE_HD,
+            i % PLE_HD
+        );
+    }
+    // a scattered order reads the same rows
+    let mut out2 = vec![0f32; 3 * PLE_HD];
+    pt.gather(&[7, 0, 15], &mut out2).expect("gather scattered");
+    for (r, id) in [7usize, 0, 15].iter().enumerate() {
+        for j in 0..PLE_HD {
+            assert_eq!(
+                out2[r * PLE_HD + j].to_bits(),
+                expected[id * PLE_HD + j].to_bits(),
+                "row {id} element {j}"
+            );
+        }
+    }
+}
+
+/// **(c)** `gate_sigmoid` is the qwen4exp/qwen35 fork in the gated readout: at the same z,
+/// sigmoid(z) and silu(z) = z·sigmoid(z) scale the normed readout by exactly a factor `1/z`,
+/// in the hand-checked direction (sigmoid the larger gate for positive z, and the non-negative
+/// one for negative z where silu turns negative).
+#[test]
+fn gate_sigmoid_flips_the_gated_readout_direction() {
+    // two-element input: one v-head of head_dim 2, z = [+0.5, −2.0]
+    let w = DeltaNetW {
+        qkv: Proj::empty(),
+        z: Proj::empty(),
+        beta: Proj::empty(),
+        alpha: Proj::empty(),
+        out: Proj::empty(),
+        conv1d: vec![],
+        dt_bias: vec![],
+        a: vec![],
+        norm: vec![2.0, 0.5],
+    };
+    let cfg = |sigmoid: bool| DeltaNetCfg {
+        head_dim: 2,
+        n_k_heads: 1,
+        n_v_heads: 1,
+        d_conv: 4,
+        eps: 1e-6,
+        gate_sigmoid: sigmoid,
+    };
+    let (o, z) = (vec![3.0f64, 4.0], vec![0.5f64, -2.0]);
+    let mut sig = o.clone();
+    deltanet_gated_norm(&mut sig, &z, &w, &cfg(true));
+    let mut silu = o.clone();
+    deltanet_gated_norm(&mut silu, &z, &w, &cfg(false));
+    for j in 0..2 {
+        // same normed value under both gates ⇒ the ratio IS gate(z)/silu(z) = 1/z
+        let ratio = sig[j] / silu[j];
+        let want = 1.0 / z[j];
+        assert!(
+            (ratio - want).abs() < 1e-9,
+            "element {j}: ratio {ratio} vs hand value {want}"
+        );
+    }
+    // direction: σ(z) > silu(z) everywhere here — strictly for z > 0, and non-negative against
+    // a negative silu for z < 0
+    assert!(
+        sig[0] > silu[0],
+        "z=+0.5: sigmoid gate must read out larger"
+    );
+    assert!(
+        sig[1] > silu[1] && sig[1] > 0.0 && silu[1] < 0.0,
+        "z=−2: silu flips sign, sigmoid does not"
+    );
+    // and the qwen35 loaders stay on silu (the off-by-default claim, pinned where it is set)
+    assert!(!cfg(false).gate_sigmoid);
+}
+
+/// **(d)** the qwen3.5 directory checkpoint still loads and still yields the first token it
+/// gave before the qwen4 work touched anything (`examples/generate.rs` on the default prompt,
+/// recorded 2026-12-07 on this box: the run in /tmp/qwen35_baseline_generate.txt).
+#[test]
+fn qwen35_dir_first_token_unchanged() {
+    let dir = std::env::var("PEREGRINE_QWEN35_DIR")
+        .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/qwen35-0.8b".into());
+    assert!(
+        std::path::Path::new(&dir).is_dir(),
+        "qwen35 checkpoint missing at {dir}"
+    );
+    const PROMPT: &str = "<|im_start|>user\nTell me an interesting fact about the universe.\
+<|im_end|>\n<|im_start|>assistant\n";
+    let engine = Engine::load(&dir, Precision::Q4, 0);
+    let tk = Tokenizer::from_file(&format!("{dir}/tokenizer.json"));
+    let prompt = tk.encode(PROMPT);
+    assert_eq!(prompt.len(), 17, "the recorded prompt tokenization");
+    let p = GenParams {
+        max_tokens: 1,
+        temperature: 0.0,
+        eos: tk.eos_id(),
+        ..GenParams::default()
+    };
+    let mut sess = engine.new_session(&p);
+    let out = engine.session_generate_stream(&mut sess, &prompt, &p, |_| true);
+    assert_eq!(out.len(), 1);
+    let piece = tk.decode(&[out[0]]);
+    assert_eq!(piece, "<think>", "the recorded first token changed");
+}
+
+// ── the REAL pair: table probe, the residency projection, the qwen4 tokenizer ────────────────
+
+/// File 1 (and 2) of the real pair; `None` off the build box (or override the directory with
+/// `PEREGRINE_QWEN4_GGUF`).
+fn real_pair() -> Option<(String, String)> {
+    let dir = std::env::var("PEREGRINE_QWEN4_GGUF")
+        .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/qwen4".into());
+    let one = format!("{dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf");
+    let two = format!("{dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf");
+    std::path::Path::new(&one)
+        .is_file()
+        .then_some((one, two))
+}
+
+/// The loader's residency arithmetic, run from the TENSOR TABLE alone (metadata-only reads):
+/// every packed chart priced by [`chart_bytes`] at the (rows, width) the loader's pack call
+/// passes, every norm/small vec at 4 B per element, the embedding at its checkpoint bytes; the
+/// PLE table and the whole nextn block excluded exactly as the loader excludes them. Pinned
+/// against the measured walk on the fixture pair (the next test), so the real pair's projection
+/// is the loader's own arithmetic, not a parallel guess. Returns the per-trunk-layer totals and
+/// the tail families (head mixer, chunked lm head, raw embedding rows).
+fn project_qwen4exp_residency(g: &Gguf) -> (Vec<usize>, Vec<(&'static str, usize)>) {
+    let a = g.arch().to_string();
+    let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
+    let hidden = mi("embedding_length").unwrap() as usize;
+    let nh = mi("attention.head_count").unwrap() as usize;
+    let hd = mi("attention.key_length").unwrap_or((hidden / nh) as i64) as usize;
+    let blocks = mi("block_count").unwrap() as usize;
+    let nextn = mi("nextn_predict_layers").unwrap_or(0) as usize;
+    let layers = blocks - nextn;
+    let n_experts = mi("expert_count").unwrap_or(0) as usize;
+    let moe_dff = g
+        .meta(&format!("{a}.expert_feed_forward_length"))
+        .and_then(GVal::as_arr)
+        .map(|arr| arr[0].as_i64().unwrap() as usize)
+        .or_else(|| mi("expert_feed_forward_length").map(|v| v as usize))
+        .unwrap();
+    let shared_dff = mi("expert_shared_feed_forward_length").unwrap_or(moe_dff as i64) as usize;
+    let hc = mi("hyper_connection.count").unwrap_or(0) as usize;
+    let hc_lr = mi("hyper_connection.low_rank").unwrap_or(0) as usize;
+    let hc_dim = hc * hidden;
+    let dn_hd = mi("ssm.state_size").unwrap_or(128) as usize;
+    let n_k = mi("ssm.group_count").unwrap_or(16) as usize;
+    let n_v = mi("ssm.time_step_rank").unwrap_or(16) as usize;
+    let key_dim = n_k * dn_hd;
+    let value_dim = n_v * dn_hd;
+    let kv_dim = 2 * key_dim + value_dim; // `DeltaNetCfg::conv_dim`
+    let interval = mi("full_attention_interval").unwrap_or(4) as usize;
+    let recurrent_arr: Option<Vec<bool>> = g
+        .meta(&format!("{a}.attention.recurrent_layers"))
+        .and_then(GVal::as_arr)
+        .map(|arr| arr.iter().map(|v| v.as_i64().unwrap_or(1) != 0).collect());
+    let is_recurrent = |l: usize| match &recurrent_arr {
+        Some(v) => v[l],
+        None => (l + 1).is_multiple_of(interval) == false,
+    };
+    let ple_layers: Vec<usize> = g
+        .meta(&format!("{a}.ple.layers"))
+        .and_then(GVal::as_arr)
+        .map(|arr| arr.iter().map(|v| v.as_i64().unwrap() as usize).collect())
+        .unwrap_or_default();
+
+    let elems = |name: &str| -> usize { g.tensor(name).map_or(0, |t| t.n_elements() as usize) };
+    // The resident bytes of ONE Q4 row chart exactly as `row_chart_of` lays it out: `rowq`
+    // m·k/2 code bytes + `dfr`/`lofr` m·k/32 scale bytes each — `5·elems/8` total (the pack
+    // kernel's own "5.0 streamed bits/weight"), for `k` the WIDTH the loader's pack call
+    // passes and m = elems/k. `chart_bytes` (the planner's roofline formula) prices the
+    // traffic stream and stays with the planner; this projection must match the HEAP, which
+    // `Proj::face_bytes` sums — the fixture cross-check below pins the two.
+    let chart = |k: usize, elems: usize| -> usize {
+        assert!(k % 32 == 0 && elems % k == 0, "q4 chart: width {k} vs {elems} elems");
+        5 * elems / 8
+    };
+    let mut fam: Vec<(&'static str, usize)> = Vec::new();
+    fn add(fam: &mut Vec<(&'static str, usize)>, name: &'static str, b: usize) {
+        if b == 0 {
+            return;
+        }
+        if let Some(f) = fam.iter_mut().find(|(n, _)| *n == name) {
+            f.1 += b;
+        } else {
+            fam.push((name, b));
+        }
+    }
+    let total = |fam: &[(&'static str, usize)]| fam.iter().map(|(_, b)| *b).sum::<usize>();
+
+    let mut per_layer = Vec::with_capacity(layers);
+    for l in 0..layers {
+        let before = total(&fam);
+        let p = format!("blk.{l}.");
+        // hc mixers, every layer: up packs width hc_lr, down_inject width hc_dim
+        for nm in ["hc_attn", "hc_ffn"] {
+            let up = elems(&format!("{p}{nm}_up.weight"));
+            let down = elems(&format!("{p}{nm}_down_inject.weight"));
+            assert!(up % hc_lr == 0 && down % hc_dim == 0, "{p}{nm}: hc ne vs hc_lr/hc_dim");
+            add(
+                &mut fam,
+                "hc-mixers",
+                chart(hc_lr, up)
+                    + chart(hc_dim, down)
+                    + 4 * elems(&format!("{p}{nm}_norm.weight")),
+            );
+        }
+        if is_recurrent(l) {
+            let qkvz = elems(&format!("{p}attn_qkv_gate.weight"));
+            assert!(qkvz % hidden == 0 && qkvz > kv_dim * hidden, "{p}qkv_gate");
+            let ba = elems(&format!("{p}ssm_beta_alpha.weight"));
+            assert!(ba == 2 * n_v * hidden, "{p}ssm_beta_alpha");
+            let out_e = elems(&format!("{p}ssm_out.weight"));
+            add(
+                &mut fam,
+                "delta-net",
+                chart(hidden, kv_dim * hidden)
+                    + chart(hidden, qkvz - kv_dim * hidden) // z: the rows past qkv
+                    + 2 * chart(hidden, ba / 2) // beta, alpha
+                    + chart(value_dim, out_e)
+                    + 4 * (elems(&format!("{p}ssm_conv1d.weight"))
+                        + elems(&format!("{p}ssm_dt.bias"))
+                        + elems(&format!("{p}ssm_a"))
+                        + elems(&format!("{p}ssm_norm.weight"))),
+            );
+        } else {
+            let q = elems(&format!("{p}attn_q.weight"));
+            let k = elems(&format!("{p}attn_k.weight"));
+            let v = elems(&format!("{p}attn_v.weight"));
+            let oe = elems(&format!("{p}attn_output.weight"));
+            add(&mut fam, "qkv", chart(hidden, q + k + v));
+            add(&mut fam, "o", chart(nh * hd, oe));
+            add(
+                &mut fam,
+                "attn-norms",
+                4 * (elems(&format!("{p}attn_q_norm.weight"))
+                    + elems(&format!("{p}attn_k_norm.weight"))),
+            );
+            let iq = elems(&format!("{p}indexer.q_proj.weight"));
+            if iq > 0 {
+                let ik = elems(&format!("{p}indexer.k_proj.weight"));
+                add(
+                    &mut fam,
+                    "indexer",
+                    chart(hidden, iq)
+                        + chart(hidden, ik)
+                        + 4 * (elems(&format!("{p}indexer.q_norm.weight"))
+                            + elems(&format!("{p}indexer.k_norm.weight"))),
+                );
+            }
+        }
+        let router_e = elems(&format!("{p}ffn_gate_inp.weight"));
+        add(&mut fam, "router", chart(hidden, router_e));
+        let gate_e = elems(&format!("{p}ffn_gate_exps.weight"));
+        if gate_e > 0 {
+            let up_e = elems(&format!("{p}ffn_up_exps.weight"));
+            let down_e = elems(&format!("{p}ffn_down_exps.weight"));
+            assert!(
+                gate_e == n_experts * hidden * moe_dff
+                    && up_e == gate_e
+                    && down_e == n_experts * moe_dff * hidden,
+                "{p}experts: {gate_e}/{up_e}/{down_e} vs {n_experts}·{hidden}·{moe_dff}"
+            );
+            let per = chart(hidden, (gate_e + up_e) / n_experts)
+                + chart(moe_dff, down_e / n_experts);
+            add(&mut fam, "experts", per * n_experts);
+        }
+        let sh = elems(&format!("{p}ffn_gate_shexp.weight"));
+        if sh > 0 {
+            let shu = elems(&format!("{p}ffn_up_shexp.weight"));
+            let shd = elems(&format!("{p}ffn_down_shexp.weight"));
+            add(
+                &mut fam,
+                "shared-expert",
+                chart(hidden, sh + shu) + chart(shared_dff, shd),
+            );
+        }
+        let shg = elems(&format!("{p}ffn_gate_inp_shexp.weight"));
+        if shg > 0 {
+            add(&mut fam, "shared-gate", chart(hidden, shg));
+        }
+        per_layer.push(total(&fam) - before);
+    }
+    // the PLE module, on its block(s) — a module, not the table (which stays file-backed)
+    for &l in &ple_layers {
+        if l >= layers {
+            continue;
+        }
+        let p = format!("blk.{l}.");
+        let key = elems(&format!("{p}ple_key.weight"));
+        if key == 0 {
+            continue;
+        }
+        let value = elems(&format!("{p}ple_value.weight"));
+        add(
+            &mut fam,
+            "ple-module",
+            chart(hidden, key)
+                + chart(hidden, value)
+                + 4 * (elems(&format!("{p}ple_norm_key.weight"))
+                    + elems(&format!("{p}ple_norm_query.weight"))
+                    + elems(&format!("{p}ple_norm_conv.weight"))
+                    + elems(&format!("{p}ple_conv1d.weight"))),
+        );
+    }
+    // the head: hc mixer, chunked lm head (packed at Q4 REGARDLESS of the model carrier), raw rows
+    let up = elems("output_hc_up.weight");
+    let down = elems("output_hc_down.weight");
+    assert!(up % hc_lr == 0 && down % hc_dim == 0, "output_hc ne");
+    add(
+        &mut fam,
+        "head-hc",
+        chart(hc_lr, up)
+            + chart(hc_dim, down)
+            + 4 * elems("output_hc_norm.weight"),
+    );
+    let vocab = elems("token_embd.weight") / hidden;
+    add(&mut fam, "lm-head", chart(hidden, vocab * hidden));
+    add(
+        &mut fam,
+        "embed-raw-rows",
+        g.tensor("token_embd.weight")
+            .map_or(0, |t| t.n_bytes().unwrap_or(0)) as usize,
+    );
+    fam.sort_by(|a, b| b.1.cmp(&a.1));
+    (per_layer, fam)
+}
+
+/// The projection IS the loader's arithmetic, pinned: on the fixture pair it must equal the
+/// measured walk family-for-family — that is the license for trusting it on the real pair.
+#[test]
+fn qwen4_fixture_residency_projection_matches_the_measured_walk() {
+    let g = Gguf::open(&fixture1()).unwrap();
+    let (_, mut proj) = project_qwen4exp_residency(&g);
+    proj.sort_by(|a, b| b.1.cmp(&a.1));
+    let measured = measured_family_bytes(&load_model_qwen4exp_gguf(
+        &fixture1(),
+        Carrier::Q4,
+        false,
+    ));
+    assert_eq!(proj, measured, "table projection vs measured walk");
+}
+
+/// The REAL pair through the reader: header table, per-type counts (every type in the reader's
+/// dequant set), the per-layer layout at the three distinct blocks, the expert tensors and their
+/// slab arithmetic, the split PLE table, the dropped nextn block — and the residency projection
+/// against the measured anchors (18,149,080 kB RSS at block 32; 21,894,724 kB peak at completion;
+/// the 2026-12-07 runs, /home/ctown-admin/factory/qwen4-run{,2}.log).
+#[test]
+fn qwen4_real_pair_probe_and_residency() {
+    let Some((one, _two)) = real_pair() else {
+        eprintln!("skipping: the real Qwen4 pair is not on this machine");
+        return;
+    };
+    let g = Gguf::open(&one).expect("open real file 1");
+    assert_eq!(g.arch(), "qwen4exp");
+    let mi = |k: &str| g.meta_i64(&format!("qwen4exp.{k}"));
+    let kv_usize = |k: &str| mi(k).unwrap() as usize;
+    let arr = |k: &str| -> Vec<u64> {
+        g.meta(&format!("qwen4exp.{k}"))
+            .and_then(GVal::as_arr)
+            .map(|a| a.iter().map(|v| v.as_i64().unwrap_or(0) as u64).collect())
+            .unwrap_or_default()
+    };
+    let fmt_arr = |v: &[u64]| -> String {
+        let head: Vec<String> = v.iter().take(8).map(|x| x.to_string()).collect();
+        if v.len() > 8 {
+            format!("[{}, … {}]", head.join(", "), v.len())
+        } else {
+            format!("[{}]", head.join(", "))
+        }
+    };
+
+    eprintln!("== header");
+    for (k, v) in [
+        ("block_count", kv_usize("block_count").to_string()),
+        ("nextn_predict_layers", kv_usize("nextn_predict_layers").to_string()),
+        ("embedding_length", kv_usize("embedding_length").to_string()),
+        ("attention.head_count", kv_usize("attention.head_count").to_string()),
+        ("attention.head_count_kv", kv_usize("attention.head_count_kv").to_string()),
+        ("attention.key_length", kv_usize("attention.key_length").to_string()),
+        ("attention.value_length", kv_usize("attention.value_length").to_string()),
+        ("attention.indexer.head_count", kv_usize("attention.indexer.head_count").to_string()),
+        ("attention.indexer.key_length", kv_usize("attention.indexer.key_length").to_string()),
+        ("attention.indexer.top_k", kv_usize("attention.indexer.top_k").to_string()),
+        ("full_attention_interval", kv_usize("full_attention_interval").to_string()),
+        ("expert_count", kv_usize("expert_count").to_string()),
+        ("expert_used_count", kv_usize("expert_used_count").to_string()),
+        ("expert_feed_forward_length", kv_usize("expert_feed_forward_length").to_string()),
+        ("hyper_connection.count", kv_usize("hyper_connection.count").to_string()),
+        ("hyper_connection.low_rank", kv_usize("hyper_connection.low_rank").to_string()),
+        ("ssm.state_size", kv_usize("ssm.state_size").to_string()),
+        ("ssm.group_count", kv_usize("ssm.group_count").to_string()),
+        ("ssm.time_step_rank", kv_usize("ssm.time_step_rank").to_string()),
+        ("ssm.inner_size", kv_usize("ssm.inner_size").to_string()),
+        ("rope.dimension_count", kv_usize("rope.dimension_count").to_string()),
+        ("rope.freq_base", format!("{:e}", g.meta_f64("qwen4exp.rope.freq_base").unwrap())),
+        ("split.count", g.meta_i64("split.count").unwrap().to_string()),
+        ("split.tensors.count", g.meta_i64("split.tensors.count").unwrap().to_string()),
+        ("context_length", kv_usize("context_length").to_string()),
+        ("tokenizer.ggml.model", g.meta_str("tokenizer.ggml.model").unwrap().to_string()),
+        ("tokenizer.ggml.pre", g.meta_str("tokenizer.ggml.pre").unwrap().to_string()),
+    ] {
+        eprintln!("  {k:<28} {v}");
+    }
+    let recurrent = arr("attention.recurrent_layers");
+    let marks: String = recurrent
+        .iter()
+        .map(|&r| if r != 0 { 'D' } else { 'A' })
+        .collect();
+    eprintln!("  {:<28} {marks} (D delta-net, A attention)", "attention.recurrent_layers");
+    eprintln!("  {:<28} {}", "attention.compress_ratios", fmt_arr(&arr("attention.compress_ratios")));
+    eprintln!("  {:<28} {}", "rope.dimension_sections", fmt_arr(&arr("rope.dimension_sections")));
+    assert_eq!(recurrent.len(), kv_usize("block_count"), "one flag per block");
+
+    eprintln!("== tensor types");
+    let mut types: std::collections::BTreeMap<&'static str, usize> = Default::default();
+    for t in g.tensors.iter().chain(g.splits.iter().flat_map(|s| s.tensors.iter())) {
+        let name = crate::serve::gguf::ggml_type_name(t.ggml_type);
+        *types.entry(name).or_default() += 1;
+        match t.ggml_type {
+            GGML_TYPE_F32 | GGML_TYPE_F16 | GGML_TYPE_BF16 | GGML_TYPE_Q8_0 | GGML_TYPE_Q2_K
+            | GGML_TYPE_Q3_K | GGML_TYPE_Q4_K | GGML_TYPE_Q5_K | GGML_TYPE_Q6_K
+            | GGML_TYPE_IQ1_M | GGML_TYPE_IQ2_S | GGML_TYPE_IQ3_S | GGML_TYPE_IQ3_XXS
+            | GGML_TYPE_IQ4_NL | GGML_TYPE_IQ4_XS | GGML_TYPE_PQ2_0 => {}
+            other => panic!("{}: ggml type {other} has no dequant in this reader", t.name),
+        }
+    }
+    for (name, n) in &types {
+        eprintln!("  {name:<8} {n}");
+    }
+
+    for b in [0, 3, 40] {
+        eprintln!("== blk.{b} ({} tensors)", g.tensors.iter().filter(|t| t.name.starts_with(&format!("blk.{b}."))).count());
+        for t in g.tensors.iter().filter(|t| t.name.starts_with(&format!("blk.{b}."))) {
+            eprintln!(
+                "  {:<40} ne={:?} {:>7} {} B",
+                t.name,
+                t.dims,
+                crate::serve::gguf::ggml_type_name(t.ggml_type),
+                t.n_bytes().unwrap_or(0)
+            );
+        }
+    }
+
+    eprintln!("== experts (the routed MoE slabs)");
+    for nm in ["ffn_gate_exps.weight", "ffn_up_exps.weight", "ffn_down_exps.weight"] {
+        if let Some(t) = g.tensor(&format!("blk.0.{nm}")) {
+            eprintln!(
+                "  blk.0.{nm:<24} ne={:?} {:>7} {} B (one expert = {} B slab)",
+                t.dims,
+                crate::serve::gguf::ggml_type_name(t.ggml_type),
+                t.n_bytes().unwrap_or(0),
+                t.n_bytes().unwrap_or(0) / kv_usize("expert_count") as u64
+            );
+        }
+    }
+
+    eprintln!("== the per-layer embedding table (file 2, never resident)");
+    assert_eq!(g.splits.len(), 1);
+    let pt = &g.splits[0].tensors[0];
+    assert_eq!(pt.name, "per_layer_token_embd.weight");
+    assert_eq!(pt.ggml_type, GGML_TYPE_IQ4_NL);
+    eprintln!("  {} ne={:?} {} {} B", pt.name, pt.dims, crate::serve::gguf::ggml_type_name(pt.ggml_type), pt.n_bytes().unwrap_or(0));
+    let head_dim = kv_usize("embedding_length_per_layer_input");
+    let rows = pt.n_elements() as usize / head_dim;
+    let offsets = arr("ple.head_offsets");
+    let sizes = arr("ple.head_vocab_sizes");
+    let mult = arr("ple.layer_multipliers");
+    let ngram = kv_usize("ple.ngram_size");
+    let per_ngram = kv_usize("ple.heads_per_ngram");
+    eprintln!("  rows {rows} (dim {head_dim}) · ngram {ngram} · heads/ngram {per_ngram}");
+    eprintln!("  head_offsets       {}", fmt_arr(&offsets));
+    eprintln!("  head_vocab_sizes   {}", fmt_arr(&sizes));
+    eprintln!("  layer_multipliers  {}", fmt_arr(&mult));
+    assert_eq!(
+        (ngram - 1) * per_ngram,
+        offsets.len(),
+        "the loader's n_heads formula must match the file's table count"
+    );
+    assert!(!mult.is_empty() && mult.len() <= ngram, "the loader's multiplier assert");
+    let summed: u64 = sizes.iter().sum();
+    eprintln!("  sum(head_vocab_sizes) {summed} vs rows {rows}");
+    assert!(rows >= summed as usize, "the table must cover every head's range");
+
+    eprintln!("== residency projection (table arithmetic, Carrier::Q4 charts)");
+    let (per_layer, tail) = project_qwen4exp_residency(&g);
+    for (l, b) in per_layer.iter().enumerate() {
+        let kind = if recurrent[l] != 0 { "delta-net" } else { "attention" };
+        eprintln!("  blk {l:>2}: {b:>12} B ({kind})");
+    }
+    let blocks32: usize = per_layer[..=32].iter().sum();
+    let layers_total: usize = per_layer.iter().sum();
+    let full: usize = tail.iter().map(|(_, b)| b).sum(); // tail IS the whole family table
+    let gib = (1 << 30) as f64;
+    let b32 = blocks32 as f64;
+    let fullb = full as f64;
+    eprintln!("  blocks 0..=32   {blocks32} B ({:.2} GiB) · measured RSS there 18_149_080 kB", b32 / gib);
+    eprintln!("  full model      {full} B ({:.2} GiB) · measured peak RSS 21_894_724 kB", fullb / gib);
+    for (n, b) in &tail {
+        eprintln!("    {n:<16} {b:>10} B");
+    }
+    assert!(
+        b32 > 14.0 * gib && b32 < 18.5 * gib,
+        "blocks 0..=32 projection {blocks32} B vs the 18.1 GB measured RSS (which carries process overhead)"
+    );
+    assert!(
+        fullb > 19.0 * gib && fullb < 23.0 * gib,
+        "full projection {full} B vs the 21.9 GB measured peak RSS"
+    );
+}
+
+/// The real pair's tokenizer loads (the unpatched build refused it:
+/// `tokenizer.ggml.pre = "qwen4"`) and splits the real prompt the way llama.cpp's qwen4
+/// pre-tokenizer does: five pieces, ` Paris` one vocab token — the prompt stays under 12 tokens.
+#[test]
+fn qwen4_real_tokenizer_loads_and_splits() {
+    let Some((one, _)) = real_pair() else {
+        eprintln!("skipping: the real Qwen4 pair is not on this machine");
+        return;
+    };
+    let tk = crate::serve::gguf::tokenizer_for(&one);
+    let prompt = tk.encode("The capital of France is");
+    let pieces: Vec<String> = prompt.iter().map(|&i| tk.decode(&[i])).collect();
+    eprintln!("prompt {prompt:?} pieces {pieces:?}");
+    assert!(prompt.len() <= 12, "the brief's prompt cap");
+    assert_eq!(tk.decode(&prompt), "The capital of France is");
+    let paris = tk.encode(" Paris");
+    assert_eq!(paris.len(), 1, "` Paris` must be one vocab token under qwen4");
+    assert_eq!(tk.decode(&paris), " Paris");
+}

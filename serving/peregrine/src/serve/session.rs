@@ -140,6 +140,12 @@ impl Session {
     pub fn store_stream(&self) -> Option<&[u32]> {
         self.sub.as_ref().map(|st| st.span(0, st.len()))
     }
+    /// **The boundary read**: the logits after the last folded token, verbatim — the same slice
+    /// the sampler argmaxes. Read-only, for instruments that must rank a token against what the
+    /// model actually scored (the qwen4 first-token rank check; 2026-12-07).
+    pub fn last_logits(&self) -> &[f32] {
+        &self.last_logits
+    }
     /// **Absorb history into the SUBSTRATE ONLY** — the walker reads a stream at the store's speed
     /// (~200 M tok/s) without paying the model's O(n) prefill or any KV. The tokens are retrievable
     /// (exactly, at any distance) but never enter the decode state, so this is how a 1M-token context is
@@ -435,6 +441,9 @@ impl Session {
             // the delta-net carry cannot rewind (see above), and that binds the whole state even
             // though the cold tier's own KV rewinds to a block boundary exactly as `Cold` does.
             DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => None,
+            // the qwen4exp carry is destructive in exactly the same sense (the delta-net quarter
+            // decays and rank-1 updates in place; the hc streams are the current token's residual).
+            DecodeState::Qwen4(_) => None,
             // the GPU KV is a plain per-position cache like `Kv`, overwritten forward, so a rewind to
             // any position is exact — same reasoning as the `Kv` arm. Under the batched-prefill
             // bridge the floor is additionally capped at the MIRROR's watermark: positions past it

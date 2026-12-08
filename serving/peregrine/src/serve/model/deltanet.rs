@@ -71,6 +71,8 @@ pub struct DeltaNetCfg {
     /// `ssm.conv_kernel`. [4]
     pub d_conv: usize,
     pub eps: f32,
+    /// Qwen4 gates the readout with `sigmoid(z)`; Qwen3.5 with `silu(z)`.
+    pub gate_sigmoid: bool,
 }
 
 impl DeltaNetCfg {
@@ -163,6 +165,80 @@ pub fn deltanet_core(
     st: &mut DeltaNetState,
 ) -> Vec<f64> {
     let (hd, hk, hv) = (c.head_dim, c.n_k_heads, c.n_v_heads);
+    let vd = c.value_dim();
+    let tok = deltanet_token_conv(c, w, qkv, beta_raw, alpha, st);
+
+    // ── the delta rule, per v-head ──
+    let scale = 1.0 / (hd as f64).sqrt();
+    let mut o = vec![0f64; vd];
+    let mut delta = vec![0f64; hd];
+    for h in 0..hv {
+        // q/k heads are FEWER than v heads and the map is MODULO (reference: iq1 = iv1 % neq1)
+        let kh = h % hk;
+        let (qh, kkh) = (
+            &tok.q[kh * hd..(kh + 1) * hd],
+            &tok.k[kh * hd..(kh + 1) * hd],
+        );
+        let vh = &tok.v[h * hd..(h + 1) * hd];
+        let m = &mut st.recur[h * hd * hd..(h + 1) * hd * hd];
+
+        let decay = tok.decay[h] as f32;
+        for e in m.iter_mut() {
+            *e *= decay;
+        }
+        for j in 0..hd {
+            let row = &m[j * hd..(j + 1) * hd];
+            let dot: f64 = row.iter().zip(kkh).map(|(a, b)| *a as f64 * b).sum();
+            delta[j] = (vh[j] - dot) * tok.beta[h];
+        }
+        for j in 0..hd {
+            let dj = delta[j];
+            let row = &mut m[j * hd..(j + 1) * hd];
+            for (e, kv) in row.iter_mut().zip(kkh) {
+                *e += (dj * kv) as f32;
+            }
+        }
+        for j in 0..hd {
+            let row = &m[j * hd..(j + 1) * hd];
+            let dot: f64 = row.iter().zip(qh).map(|(a, b)| *a as f64 * b).sum();
+            o[h * hd + j] = dot * scale;
+        }
+    }
+
+    // ── gated norm: RMSNorm(o, w.norm) · silu(z), per head ──
+    deltanet_gated_norm(&mut o, z, w, c);
+
+    o
+}
+
+/// One token's inputs to the delta rule — everything between the four projections and the per-head
+/// recurrence, extracted VERBATIM from the pre-extraction `deltanet_core` so the sequential oracle
+/// and the chunked prefill ([`deltanet_chunk`]) advance the causal conv history through the same
+/// code. `st.conv` is advanced in place by this one token.
+///
+/// `q`/`k` are the conv→SiLU→L2-normalised heads (`key_dim` each, k-head major); `v` is
+/// `value_dim`; `beta` is `sigmoid(beta_raw)` and `decay` is `exp(g)` with
+/// `g = softplus(alpha + dt_bias) · a`, both `hv` long — the same quantities, computed in the same
+/// order, that `deltanet_core` used to compute inline.
+struct DeltaNetTok {
+    q: Vec<f64>,
+    k: Vec<f64>,
+    v: Vec<f64>,
+    beta: Vec<f64>,
+    /// `exp(g)` in f64; the sequential oracle narrows it to f32 at its one use, the chunked path
+    /// encodes it Q32.32.
+    decay: Vec<f64>,
+}
+
+fn deltanet_token_conv(
+    c: &DeltaNetCfg,
+    w: &DeltaNetW,
+    qkv: &[f64],
+    beta_raw: &[f64],
+    alpha: &[f64],
+    st: &mut DeltaNetState,
+) -> DeltaNetTok {
+    let (hd, hk, hv) = (c.head_dim, c.n_k_heads, c.n_v_heads);
     let (kd, vd, cd) = (c.key_dim(), c.value_dim(), c.conv_dim());
 
     let beta: Vec<f64> = beta_raw.iter().map(|v| 1.0 / (1.0 + (-v).exp())).collect();
@@ -201,54 +277,163 @@ pub fn deltanet_core(
 
     let mut q: Vec<f64> = y[..kd].to_vec();
     let mut k: Vec<f64> = y[kd..2 * kd].to_vec();
-    let v: &[f64] = &y[2 * kd..2 * kd + vd];
+    let v: Vec<f64> = y[2 * kd..2 * kd + vd].to_vec();
     l2_norm_heads(&mut q, hk, hd, c.eps);
     l2_norm_heads(&mut k, hk, hd, c.eps);
 
-    // ── the delta rule, per v-head ──
-    let scale = 1.0 / (hd as f64).sqrt();
-    let mut o = vec![0f64; vd];
-    let mut delta = vec![0f64; hd];
-    for h in 0..hv {
-        // q/k heads are FEWER than v heads and the map is MODULO (reference: iq1 = iv1 % neq1)
-        let kh = h % hk;
-        let (qh, kkh) = (&q[kh * hd..(kh + 1) * hd], &k[kh * hd..(kh + 1) * hd]);
-        let vh = &v[h * hd..(h + 1) * hd];
-        let m = &mut st.recur[h * hd * hd..(h + 1) * hd * hd];
-
-        let decay = g[h].exp() as f32;
-        for e in m.iter_mut() {
-            *e *= decay;
-        }
-        for j in 0..hd {
-            let row = &m[j * hd..(j + 1) * hd];
-            let dot: f64 = row.iter().zip(kkh).map(|(a, b)| *a as f64 * b).sum();
-            delta[j] = (vh[j] - dot) * beta[h];
-        }
-        for j in 0..hd {
-            let dj = delta[j];
-            let row = &mut m[j * hd..(j + 1) * hd];
-            for (e, kv) in row.iter_mut().zip(kkh) {
-                *e += (dj * kv) as f32;
-            }
-        }
-        for j in 0..hd {
-            let row = &m[j * hd..(j + 1) * hd];
-            let dot: f64 = row.iter().zip(qh).map(|(a, b)| *a as f64 * b).sum();
-            o[h * hd + j] = dot * scale;
-        }
+    let decay = g.iter().map(|g| g.exp()).collect();
+    DeltaNetTok {
+        q,
+        k,
+        v,
+        beta,
+        decay,
     }
+}
 
-    // ── gated norm: RMSNorm(o, w.norm) · silu(z), per head ──
+/// The gated-norm tail both reads share — RMSNorm(o, w.norm) · silu(z), per v-head. One copy, not
+/// two: a second bracketing here would make the chunked prefill's readout stage differ from the
+/// sequential oracle's by an arithmetic choice, not by the kernel under test. `pub(crate)` so
+/// the qwen4 load tests can pin the `gate_sigmoid` fork against hand values.
+pub(crate) fn deltanet_gated_norm(o: &mut [f64], z: &[f64], w: &DeltaNetW, c: &DeltaNetCfg) {
+    let (hd, hv) = (c.head_dim, c.n_v_heads);
     for h in 0..hv {
         let s = &mut o[h * hd..(h + 1) * hd];
         let ss: f64 = s.iter().map(|v| v * v).sum();
         let inv = 1.0 / (ss / hd as f64 + c.eps as f64).sqrt();
         for (j, e) in s.iter_mut().enumerate() {
             let zj = z[h * hd + j];
-            *e = *e * inv * w.norm[j] as f64 * (zj / (1.0 + (-zj).exp()));
+            let gate = if c.gate_sigmoid {
+                1.0 / (1.0 + (-zj).exp())
+            } else {
+                zj / (1.0 + (-zj).exp())
+            };
+            *e = *e * inv * w.norm[j] as f64 * gate;
+        }
+    }
+}
+
+/// Round-to-nearest, ties up, onto the Q32.32 grid — apeiron's `round_shift_32` convention (`R`)
+/// read on a real value: `floor(x·2³² + ½)`, the same rounding `(v + 2³¹) >> 32` applies to an
+/// exact integer product. Every quantity encoded here sits far inside the `i64` word range: state
+/// words below `STATE_BOUND/2³² = 2¹⁶`, gates and L2-normalised heads below 1, values O(1).
+pub(crate) fn q32_word(x: f64) -> i64 {
+    (x * 4294967296.0 + 0.5).floor() as i64
+}
+
+/// apeiron's `engine::mixer::CHUNK_MAX` — the composed kernel's largest chunk — which apeiron does
+/// not re-export (`engine` keeps `mixer` private and exports only the two kernels). A LOCAL COPY,
+/// stated as such: `delta_head_chunk` refuses anything longer with `BadConfig`, so a drift between
+/// the two numbers surfaces as a loud refusal, never as a silent narrow.
+pub(crate) const CHUNK_MAX: usize = 64;
+
+/// **One chunk of a gated-delta-net layer through apeiron's composed kernel.**
+///
+/// `qkv`/`z`/`beta_raw`/`alpha` carry the four projections per token (what `deltanet_step`
+/// computes per token); conv and the projections stay per token — they are causal and cheap — and
+/// only the per-head recurrence composes, ONE [`apeiron::engine::delta_head_chunk`] call per head
+/// for the whole chunk.
+///
+/// Conversion, as the kernel's law defines it. Enter with `c = 2^32` and
+/// `s[i·dv + j] = q32_word(M[h][j][i])` — the stored state is transposed (`M[j][i] = S[i][j]`), so
+/// the kernel's key-row-major layout is the transpose read. Per token, `decay[t]` and `beta[t]`
+/// are the Q32.32 encodings of the same `exp(g_h)` and `sigmoid(beta_raw)` the sequential oracle
+/// uses. Queries carry the `1/√hd` readout scale, so the kernel's `o_t[l] / 2^32` feeds the
+/// gated-norm stage directly, exactly as `deltanet_core`'s `dot · scale` does. The exit state maps
+/// back `M[h][j][i] = round(c·s'[i·dv + j]) / 2^32` — the deferred-decay product, rounded once to
+/// Q32.32 with the kernel's own `R` convention, then narrowed to f32 — the grid the sequential
+/// state lives on, so a following decode step reads it as if the chunk had been N steps. At
+/// C ≥ 2 the kernel exits with `c = 2^32` and the product is the word itself; at C = 1 the step
+/// oracle leaves the step's decay in `c` and the fold here is what leaves nothing pending.
+/// Nothing else is left pending: the conv history has advanced once per token, and `st.recur`
+/// holds the composed state.
+///
+/// At `chunk == 1` the kernel IS the step oracle, so this is exact against it; at `C ≥ 2` the
+/// kernel's own bound `B(C)` applies against ITS oracle, and the f32 sequential oracle adds the
+/// f32 grid (2⁻²⁴ relative) the kernel does not have — the measured numbers for that comparison
+/// are in `chunk_prefill_tests`, not asserted here.
+///
+/// A kernel refusal is a bug here, not a numeric regime: every entry quantity is inside the
+/// kernel's bounds by construction, so it panics naming the head rather than silently degrading.
+pub(crate) fn deltanet_chunk(
+    c: &DeltaNetCfg,
+    w: &DeltaNetW,
+    qkv: &[Vec<f64>],
+    z: &[Vec<f64>],
+    beta_raw: &[Vec<f64>],
+    alpha: &[Vec<f64>],
+    st: &mut DeltaNetState,
+) -> Vec<Vec<f64>> {
+    let n = qkv.len();
+    assert!(
+        (1..=CHUNK_MAX).contains(&n),
+        "deltanet_chunk asked for {n} tokens — the kernel composes 1..=CHUNK_MAX"
+    );
+    let (hd, hk, hv) = (c.head_dim, c.n_k_heads, c.n_v_heads);
+    let vd = c.value_dim();
+
+    // conv + norms per token, in order — the causal history advances exactly as N sequential
+    // steps would leave it.
+    let toks: Vec<DeltaNetTok> = (0..n)
+        .map(|t| deltanet_token_conv(c, w, &qkv[t], &beta_raw[t], &alpha[t], st))
+        .collect();
+
+    let scale = 1.0 / (hd as f64).sqrt();
+    let mut o = vec![vec![0f64; vd]; n];
+    for h in 0..hv {
+        // q/k heads are FEWER than v heads and the map is MODULO, as in the sequential oracle
+        let kh = h % hk;
+        let mut q = vec![0i64; n * hd];
+        let mut k = vec![0i64; n * hd];
+        let mut v = vec![0i64; n * hd];
+        let mut decay = vec![0i64; n];
+        let mut beta = vec![0i64; n];
+        for (t, tok) in toks.iter().enumerate() {
+            for i in 0..hd {
+                q[t * hd + i] = q32_word(tok.q[kh * hd + i] * scale);
+                k[t * hd + i] = q32_word(tok.k[kh * hd + i]);
+                v[t * hd + i] = q32_word(tok.v[h * hd + i]);
+            }
+            decay[t] = q32_word(tok.decay[h]);
+            beta[t] = q32_word(tok.beta[h]);
+        }
+        // entry state: kernel key-row major is the transpose read of the stored state
+        let m = &mut st.recur[h * hd * hd..(h + 1) * hd * hd];
+        let mut s = vec![0i64; hd * hd];
+        for j in 0..hd {
+            for i in 0..hd {
+                s[i * hd + j] = q32_word(m[j * hd + i] as f64);
+            }
+        }
+        let mut cc = 1i64 << 32;
+        let out = apeiron::engine::delta_head_chunk(
+            &mut s, &mut cc, &q, &k, &v, &decay, &beta, hd, hd, n,
+        )
+        .unwrap_or_else(|e| {
+            panic!("delta_head_chunk refused (head {h}, chunk of {n} tokens): {e:?}")
+        });
+        // exit state back, transposed, onto the f32 grid the sequential state lives on. The real
+        // exit state is the deferred-decay product `c·s`: at C ≥ 2 the kernel exits with
+        // `c = 2^32` (the composition folds everything) and this is the plain narrow; at C = 1
+        // the step oracle leaves the step's decay PENDING in `c`, and folding it in here is what
+        // leaves nothing pending — the mapped-back state is the decayed, composed one, exactly
+        // what N sequential f32 steps would hold.
+        for j in 0..hd {
+            for i in 0..hd {
+                let w = ((i128::from(s[i * hd + j]) * i128::from(cc) + (1i128 << 31)) >> 32) as i64;
+                m[j * hd + i] = (w as f64 / 4294967296.0) as f32;
+            }
+        }
+        for (t, ot) in out.chunks_exact(hd).enumerate() {
+            for (l, word) in ot.iter().enumerate() {
+                o[t][h * hd + l] = *word as f64 / 4294967296.0;
+            }
         }
     }
 
+    // the gated norm, per token — the same tail the sequential read runs
+    for (t, ot) in o.iter_mut().enumerate() {
+        deltanet_gated_norm(ot, &z[t], w, c);
+    }
     o
 }

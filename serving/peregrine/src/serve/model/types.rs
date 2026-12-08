@@ -3,6 +3,7 @@
 
 use super::deltanet::{DeltaNetCfg, DeltaNetW};
 use super::moe::MoeScoring;
+use super::tiers::TierTable;
 
 // ── the model on the host ───────────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,63 @@ pub struct Config {
     /// Rotary dims actually rotated (`rope.dimension_count`), which is `partial_rotary_factor · hd`
     /// — 64 of 256 on Qwen3.8. 0 = rotate the whole head.
     pub rope_dims: usize,
+    /// **HYPER-CONNECTIONS stream count** (`hyper_connection.count`), 0 = none. Qwen4 (`qwen4exp`)
+    /// keeps `hc` parallel residual streams where a llama keeps one, with two learned mix modules
+    /// per block (attn, ffn) and one at the head; the per-layer norms are GONE — the hc norm inside
+    /// each module replaces them. The forward reads this to pick [`cpu_step_qwen4exp`] over
+    /// [`cpu_step_qwen35`].
+    pub hc: usize,
+    /// Hyper-connections LOW RANK (`hyper_connection.low_rank`, Qwen4: 256): the hc mix's
+    /// down projection feeds a `hc_lr`-wide bottleneck before `hc_up`. DeepSeek-V4 omits the key
+    /// and runs full rank; Qwen4 does not.
+    pub hc_low_rank: usize,
+    /// Sparse-indexer heads per attention layer (`attention.indexer.head_count`, Qwen4: 4).
+    /// 0 = no indexer tensors were loaded, so attention is dense.
+    pub idx_heads: usize,
+    /// Sparse-indexer head width (`attention.indexer.key_length`, Qwen4: 128).
+    pub idx_dim: usize,
+    /// Sparse-indexer budget (`attention.indexer.top_k`, Qwen4: 2048): cells attended per token,
+    /// taken as top `top_k / compress[l]` POOLS plus the incomplete tail.
+    pub idx_top_k: usize,
+    /// Per-layer QSA compress ratio (`attention.compress_ratios`, Qwen4: 4 at every attention
+    /// layer, 0 elsewhere): the indexer keys of `r` consecutive cells are pooled into ONE key,
+    /// and selection picks whole pools. Length `layers`; `0` = dense attention at that layer.
+    pub compress: Vec<usize>,
+    /// **PLE (n-gram hash embedding) config** — `Some` only when the GGUF carries the `ple.*`
+    /// key group. Qwen4 puts one PLE module on one block (a linear-attention block: its conv
+    /// history lives in that layer's recurrent row).
+    pub ple: Option<PleCfg>,
+}
+
+/// The PLE n-gram hash embedding's shape constants, read straight off the GGUF metadata keys.
+#[derive(Clone, Debug)]
+pub struct PleCfg {
+    /// `ple.ngram_size` (3): the biggest n-gram the hash mixes.
+    pub ngram_size: usize,
+    /// `ple.heads_per_ngram` (8): hash tables per n-gram; the rest are bigger n-grams of the same
+    /// tokens, so `heads = (ngram_size − 1) · heads_per_ngram`.
+    pub heads_per_ngram: usize,
+    /// `ple.conv_kernel` (4): the depthwise conv that runs after the gated mix.
+    pub conv_kernel: usize,
+    /// `ple.eos_token_id`: an EOS (or a missing predecessor) in the window resets the n-gram.
+    pub eos_token: usize,
+    /// `ple.image_token_id`: what an embedding batch hashes as (falls back to `eos_token`).
+    pub image_token: usize,
+    /// `embedding_length_per_layer_input` (128): one table row's width.
+    pub head_dim: usize,
+    /// `ple.layer_multipliers` — one u64 per n-gram position, XORed into the hash.
+    pub multipliers: Vec<u64>,
+    /// `ple.head_offsets` — head `h`'s rows start here in the shared table.
+    pub head_offsets: Vec<u64>,
+    /// `ple.head_vocab_sizes` — head `h`'s row count; `row = hash % vocab + offset`.
+    pub head_vocab_sizes: Vec<u64>,
+}
+
+impl PleCfg {
+    /// Total hash heads: one per (n-gram width, table) pair.
+    pub fn n_heads(&self) -> usize {
+        (self.ngram_size - 1) * self.heads_per_ngram
+    }
 }
 
 impl Config {
@@ -123,6 +181,28 @@ pub struct Proj {
     /// Empty unless built by [`f16_row_proj`]. The f32 `cpu` mirror stays a REFERENCE face —
     /// serving never dispatches on it when `rowh` is present.
     pub rowh: Vec<u16>,
+    /// **Lloyd CODEBOOK carrier** — the codebook as `2^bits` Q32.32 `i64` words (apeiron
+    /// `learn::code::lloyd`, laws L1–L7) and, beside it, the packed codes and the per-(row,
+    /// block) scales. Filled ONLY at load by `codebook::apply_codebook_fit`, behind
+    /// `SERVEFOLD_CODEBOOK_BITS` (2..=8; unset = off; `SERVEFOLD_CODEBOOK_ITERS`,
+    /// `SERVEFOLD_CODEBOOK_BLOCK`) — and the fit releases every chart face it replaces, so a
+    /// non-empty `cb` is the projection's whole serving face. The row kernels stream
+    /// `w = cb[code]·2^-32·s`: a table word per weight, scaled by the weight block's absmax.
+    pub cb: Vec<i64>,
+    /// The codebook face's codes, ROW MAJOR and PACKED ([`cb_row_bytes`]): [`cb_code_at`]
+    /// decodes byte `j` — two nibbles per byte at bits ≤ 4, four codes per three bytes at 6,
+    /// one byte per code at 5/7/8. Row `r` sits at `cbc[r · cb_row_bytes(k, bits) ..]`.
+    pub cbc: Vec<u8>,
+    /// The codebook face's per-(row, weight-block) scales, ROW MAJOR as f16 bits:
+    /// `cbs[r·blocks + b]` scales the `SERVEFOLD_CODEBOOK_BLOCK` weights (default 128) of row
+    /// `r` inside block `b`. The fit divided by exactly this scale, so serve reconstructs
+    /// `w = cb[code]·2^-32·s` against the values the fit optimised. Empty when the f32 arm
+    /// below is filled — exactly one of the two arms is the face's scale stream.
+    pub cbs: Vec<u16>,
+    /// The same scales stored f32 (`+32/block` bits/weight instead of `+16/block`): the arm a
+    /// load takes when the f16 rounding of the absmax measurably costs error. The slice
+    /// measurement picks the default; this field is the fallback the measurement reads.
+    pub cbs32: Vec<f32>,
     /// Row-major per-(row, block) scales `d` / offset `lo` (the col-major dmf strides `m` per
     /// block in a row-streaming kernel — these are its cache-friendly twins).
     /// Row-major per-(row, block) scale `d` / offset `lo`, stored as **f16 bits** (the chart's scales
@@ -171,16 +251,30 @@ impl Proj {
     /// `words`, `dm` and `planes` are KEPT: `carrier_of` inspects their lengths to decide a
     /// projection's carrier, and re-deriving that would be a second opinion on a question the pack
     /// already answered.
+    ///
+    /// `cb`/`cbc`/`cbs`/`cbs32` join `rowq` in the dropped group: all are CPU faces with no
+    /// device chart, so under `SERVEFOLD_GPU_ONLY` a codebook-carried projection — which has
+    /// nothing else — is left with no face at all. That is the flag's documented trade ("makes
+    /// the CPU decode paths unable to run") taken one step further, and it is stated here rather
+    /// than discovered.
     pub fn release_cpu_mirrors(&mut self) -> usize {
         let freed = self.dmf.capacity() * 4
             + self.rowq.capacity()
             + self.rowq2.capacity()
+            + self.cb.capacity() * 8
+            + self.cbc.capacity()
+            + self.cbs.capacity() * 2
+            + self.cbs32.capacity() * 4
             + self.qsub.capacity()
             + self.qsup.capacity() * 2
             + self.cpu.capacity() * 4;
         self.dmf = Vec::new();
         self.rowq = Vec::new();
         self.rowq2 = Vec::new();
+        self.cb = Vec::new();
+        self.cbc = Vec::new();
+        self.cbs = Vec::new();
+        self.cbs32 = Vec::new();
         self.qsub = Vec::new();
         self.qsup = Vec::new();
         self.cpu = Vec::new();
@@ -200,6 +294,10 @@ impl Proj {
             qsub: vec![],
             qsup: vec![],
             rowh: vec![],
+            cb: vec![],
+            cbc: vec![],
+            cbs: vec![],
+            cbs32: vec![],
             dfr: vec![],
             lofr: vec![],
             cpu: vec![],
@@ -223,8 +321,14 @@ impl Proj {
     /// *"tern3 now IS a Q8 chart … run it through the normal Q8 path"*. On the CPU there are exactly
     /// two row kernels, `row_dot_q4_avx2` and `row_dot_q2_avx2`, so the old rule classed `Q8` as a
     /// defect for a chart it does not have on this side of the machine.
+    ///
+    /// **`"codebook"`** — the Lloyd codebook face (`Proj::cb`/`Proj::cbc`, fit at load behind
+    /// `SERVEFOLD_CODEBOOK_BITS`) — sits FIRST: the fit releases every chart face it replaces,
+    /// so a non-empty `cb` is the whole serving face and no chart can compete with it.
     pub fn cpu_face(&self) -> &'static str {
-        if !self.rowh.is_empty() {
+        if !self.cb.is_empty() {
+            "codebook"
+        } else if !self.rowh.is_empty() {
             "rowh"
         } else if !self.rowq2s.is_empty() {
             "rowq2s"
@@ -241,7 +345,7 @@ impl Proj {
     /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
     /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap
     /// between this total and RSS rather than being silently uncounted.
-    pub fn face_bytes(&self) -> [(&'static str, usize); 12] {
+    pub fn face_bytes(&self) -> [(&'static str, usize); 16] {
         let sz = |n: usize, w: usize| n * w;
         [
             ("words", sz(self.words.len(), 4)),
@@ -252,6 +356,10 @@ impl Proj {
             ("rowq2s", self.rowq2s.len()),
             ("dsb", sz(self.dsb.len(), 2)),
             ("rowh", sz(self.rowh.len(), 2)),
+            ("cb", sz(self.cb.len(), 8)),
+            ("cbc", self.cbc.len()),
+            ("cbs", sz(self.cbs.len(), 2)),
+            ("cbs32", sz(self.cbs32.len(), 4)),
             ("dfr", sz(self.dfr.len(), 2)),
             ("lofr", sz(self.lofr.len(), 2)),
             ("cpu-f32-mirror", sz(self.cpu.len(), 4)),
@@ -293,12 +401,21 @@ pub struct LayerW {
     /// **MoE router** — `[n_experts, hidden]`, the logits the top-k selection reads. Empty when
     /// dense.
     pub router: Proj,
-    /// **MoE experts**, one entry per expert, each holding its OWN `gateup`/`down`. Deliberately
-    /// not one fused `[n_experts * moe_dff, hidden]` chart: the chart word layout is
-    /// `words[(kk/pack)*m + rr]`, so fusing would stride each expert's bytes across the whole
-    /// tensor, and `results/moe-route-locality.md` prices a cache whose whole premise is that ONE
-    /// expert is ONE contiguous 1.5 MB transfer (measured at 96% of bulk PCIe bandwidth).
-    pub experts: Vec<ExpertW>,
+    /// **MoE experts**, one slot per expert, index-stable with the router's output: a resident
+    /// slot holds the expert's own packed `gateup`/`down` (deliberately per-expert and contiguous
+    /// — not one fused `[n_experts * moe_dff, hidden]` chart, whose word layout
+    /// `words[(kk/pack)*m + rr]` would stride each expert's bytes across the whole tensor, while
+    /// `results/moe-route-locality.md` prices a cache whose whole premise is that ONE expert is
+    /// ONE contiguous 1.5 MB transfer, measured at 96% of bulk PCIe bandwidth). A non-resident
+    /// slot — only behind `SERVEFOLD_MOE_TIERS` — holds the file location instead and costs zero
+    /// resident bytes until it is fetched.
+    pub experts: Vec<ExpertSlot>,
+    /// **The MoE tier table** (`SERVEFOLD_MOE_TIERS=<bytes>`): one tier id per expert beside the
+    /// list above (0 = device budget, 1 = CPU-resident budget, 2 = disk), the per-expert plan
+    /// bytes the plan was priced at, and the fetch path (checkpoint reader + per-layer LRU).
+    /// `None` = the gate is off: every slot above is [`ExpertSlot::Resident`] and the model is
+    /// byte-for-byte the pre-tiers one.
+    pub tiers: Option<TierTable>,
     /// **The always-on shared expert**, run for every token outside the top-k. `None` when the
     /// model has none (Mixtral) — present on Qwen2/3-MoE, DeepSeek, GLM.
     pub shared: Option<ExpertW>,
@@ -310,6 +427,157 @@ pub struct LayerW {
     pub router_bias: Option<Vec<f32>>,
     /// **This layer is a gated delta-net layer** — `Some` replaces `qkv`/`o` entirely.
     pub dn: Option<DeltaNetW>,
+    /// **Hyper-connection mix modules** (Qwen4 `qwen4exp`) — `Some` replaces `ln1`/`ln2`, which
+    /// stay empty: the hc norm inside each module IS this block's norm. One module before the
+    /// token mixer, one before the FFN.
+    pub hc: Option<LayerHc>,
+    /// **The sparse indexer** (QSA) on an attention layer — `Some` adds the projections the
+    /// selection scores with. The attention q/k/v/o weights are unchanged.
+    pub idx: Option<IdxW>,
+    /// **The PLE n-gram hash module** — `Some` on its one block only.
+    pub ple: Option<PleW>,
+}
+
+/// One hyper-connection mix module: grouped norm gain `[n_embd · hc]`, a low-rank gate
+/// `up [hc_lr, hc_dim]`, and the MERGED `down_inject [hc_dim, hc_lr + hc]` — the down rows that
+/// feed the bottleneck and the inject rows that scatter the block output back onto the streams,
+/// one tensor because both read the same normed input.
+#[derive(Clone)]
+pub struct HcMod {
+    /// `[n_embd · hc]` grouped-norm gain, already carrying the converter's folded `+1`.
+    pub norm: Vec<f32>,
+    /// `[hc_lr, hc_dim]` — the gate's up projection.
+    pub up: Proj,
+    /// `[hc_dim, hc_lr + hc]` — down rows `[..hc_lr]`, inject rows `[hc_lr..]`.
+    pub down_inject: Proj,
+}
+
+/// A block's two hc modules.
+#[derive(Clone)]
+pub struct LayerHc {
+    pub attn: HcMod,
+    pub ffn: HcMod,
+}
+
+/// The sparse indexer's projections on one attention layer.
+#[derive(Clone)]
+pub struct IdxW {
+    /// `[idx_heads · idx_dim, n_embd]` — one query per head.
+    pub q: Proj,
+    /// `[idx_dim, n_embd]` — the raw key written to the indexer cache.
+    pub k: Proj,
+    /// `[idx_dim]` — RMS gain on q (per head) and on each pooled key.
+    pub q_norm: Vec<f32>,
+    pub k_norm: Vec<f32>,
+}
+
+/// The PLE module's weights on its one block.
+#[derive(Clone)]
+pub struct PleW {
+    /// `[hc_dim, n_embd]` — the key projection over the gathered hash rows.
+    pub key: Proj,
+    /// `[n_embd, n_embd]` — the gated value projection.
+    pub value: Proj,
+    /// `[n_embd · hc]` grouped-norm gains (key, query, post-mix), `+1` folded.
+    pub norm_key: Vec<f32>,
+    pub norm_query: Vec<f32>,
+    pub norm_conv: Vec<f32>,
+    /// `[hc_dim][conv_kernel]` channel-major taps, dilated by the n-gram size in the forward.
+    pub conv1d: Vec<f32>,
+}
+
+/// **The PLE n-gram hash table, still ON DISK.** Qwen4's ships as 160 M rows × 128 dims
+/// (IQ4_NL, 11.5 GB — its own GGUF split), and a token gathers ≤ 16 of those rows: holding the
+/// table resident is 11.5 GB for four reads' worth of bytes. So this keeps the file handle and
+/// seeks, exactly what [`crate::serve::gguf::Gguf::tensor_bytes_prefix`] does per tensor —
+/// streaming at ROW granularity instead. A row is 4 whole 32-blocks (128 dims), so a gather
+/// never splits a block.
+pub struct PleTable {
+    pub path: String,
+    /// Data-section offset of the table tensor in `path`.
+    pub at: u64,
+    pub ggml_type: u32,
+    /// Row width in elements (`ple.head_dim`).
+    pub dim: usize,
+    /// Rows in the table (the converter pads past the largest head range).
+    pub rows: usize,
+    file: std::sync::Mutex<std::fs::File>,
+}
+
+impl PleTable {
+    pub fn open(path: &str, at: u64, ggml_type: u32, dim: usize, rows: usize) -> std::io::Result<PleTable> {
+        Ok(PleTable {
+            path: path.to_string(),
+            at,
+            ggml_type,
+            dim,
+            rows,
+            file: std::sync::Mutex::new(std::fs::File::open(path)?),
+        })
+    }
+
+    /// Bytes of one row's storage, or `None` for a type this gather cannot stream.
+    fn row_bytes(&self) -> Option<usize> {
+        let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type)?;
+        (self.dim % qk == 0).then(|| self.dim / qk * bb)
+    }
+
+    /// Gather `ids` rows into `out` (row-major, `ids.len() × dim` f32), reading one row at a time
+    /// through the shared handle. Out-of-range ids read as zeros — a caller bug, not a padding
+    /// rule, so it panics first.
+    pub fn gather(&self, ids: &[usize], out: &mut [f32]) -> Result<(), String> {
+        use std::io::{Read, Seek};
+        let rb = self
+            .row_bytes()
+            .ok_or_else(|| format!("ple table: cannot stream ggml type {}", self.ggml_type))?;
+        let mut f = self.file.lock().unwrap();
+        let mut raw = vec![0u8; rb];
+        let mut i = 0usize;
+        for (r, &id) in ids.iter().enumerate() {
+            assert!(id < self.rows, "ple row {id} past the table's {} rows", self.rows);
+            f.seek(std::io::SeekFrom::Start(self.at + id as u64 * rb as u64))
+                .map_err(|e| e.to_string())?;
+            f.read_exact(&mut raw).map_err(|e| e.to_string())?;
+            let row =
+                crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
+            out[i..i + self.dim].copy_from_slice(&row);
+            i += self.dim;
+        }
+        Ok(())
+    }
+}
+
+/// **A quantized ROW table held in its RAW checkpoint bytes, dequantized a row at a time.**
+/// Qwen4's `token_embd` is IQ4_NL (4.5 bpw): packing it would hold BOTH a 2 GB f32 mirror (the
+/// gather reads `Proj.cpu`) and the chart, and dequantizing it to f32 for the packer is a 2 GB
+/// transient. 286 MB of raw bytes with a per-row dequant is the whole cost — the same arithmetic
+/// [`PleTable::gather`] does across a file handle, here against resident memory.
+pub struct RawRows {
+    /// The checkpoint bytes of the whole tensor, in storage order.
+    pub raw: Vec<u8>,
+    pub ggml_type: u32,
+    /// Row width in elements.
+    pub dim: usize,
+    pub rows: usize,
+}
+
+impl RawRows {
+    /// Dequantize row `id` into `out` (`out.len() == dim`). The row must be a whole number of
+    /// storage blocks — an IQ4_NL row of 128 dims is 4 whole blocks, which is why this works.
+    pub fn row_into(&self, id: usize, out: &mut [f32]) {
+        assert!(id < self.rows, "raw row {id} past {} rows", self.rows);
+        let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type).expect("raw row type");
+        assert!(
+            self.dim % qk == 0,
+            "raw row width {} is not whole {qk}-blocks — a gather would split a block",
+            self.dim
+        );
+        let b0 = id * (self.dim / qk);
+        let raw = &self.raw[b0 * bb..(b0 + self.dim / qk) * bb];
+        let r = crate::serve::gguf::dequant_raw("raw row", self.ggml_type, raw, self.dim)
+            .expect("raw row dequant");
+        out.copy_from_slice(&r);
+    }
 }
 
 /// One MoE expert's FFN pair. Layout note in [`LayerW::experts`]: kept per-expert and contiguous
@@ -318,6 +586,89 @@ pub struct LayerW {
 pub struct ExpertW {
     pub gateup: Proj,
     pub down: Proj,
+}
+
+/// A GGUF expert's slab of its layer's three FUSED tensors (`ffn_{gate,up,down}_exps.weight`):
+/// element offsets and lengths of expert e's contiguous slab in each. GGUF stores a layer's
+/// experts along the LAST dimension with the per-expert slab contiguous, so slab `e` starts at
+/// `e·hidden·moe_dff` (gate/up) and `e·moe_dff·hidden` (down); the count is a whole number of the
+/// tensor's storage blocks, which is what makes a slice dequantizable at all. The safetensors
+/// path has one whole tensor per expert and carries `None`.
+#[derive(Clone, Debug)]
+pub struct ExpertSlab {
+    pub gate_off: u64,
+    pub gate_len: u64,
+    pub up_off: u64,
+    pub up_len: u64,
+    pub down_off: u64,
+    pub down_len: u64,
+}
+
+/// Where a NON-resident expert's weights live: the checkpoint directory the loader read it from,
+/// its index in its layer, and the three tensor names — everything a fetch needs to re-read and
+/// re-pack the expert exactly as the load loop did. For a GGUF checkpoint the three names are the
+/// layer's fused expert tensors and [`ExpertLoc::slab`] names the expert's slab inside each.
+#[derive(Clone, Debug)]
+pub struct ExpertLoc {
+    pub dir: String,
+    pub layer: usize,
+    pub expert: usize,
+    pub gate: String,
+    pub up: String,
+    pub down: String,
+    /// the expert's slab of each fused tensor, on the GGUF path
+    pub slab: Option<ExpertSlab>,
+}
+
+/// One expert slot on [`LayerW`]: resident ([`ExpertW`], packed, per-expert contiguous) or a file
+/// location ([`ExpertLoc`], boxed — the cold variant — fetched on demand behind
+/// `SERVEFOLD_MOE_TIERS`).
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the resident slot IS the payload: `ExpertW` stays inline so one expert's packed \
+              charts stay one contiguous block (the premise `results/moe-route-locality.md` \
+              prices), and boxing it would put a pointer hop on the FFN hot path. `ExpertLoc` \
+              is already boxed; the size difference is the tiered slice's whole point."
+)]
+pub enum ExpertSlot {
+    Resident(ExpertW),
+    OnDisk(Box<ExpertLoc>),
+}
+
+impl ExpertSlot {
+    /// The packed weights, when this slot is resident.
+    pub fn resident(&self) -> Option<&ExpertW> {
+        match self {
+            ExpertSlot::Resident(w) => Some(w),
+            ExpertSlot::OnDisk(_) => None,
+        }
+    }
+    /// Mutable variant, for the load-time face sheds.
+    pub fn resident_mut(&mut self) -> Option<&mut ExpertW> {
+        match self {
+            ExpertSlot::Resident(w) => Some(w),
+            ExpertSlot::OnDisk(_) => None,
+        }
+    }
+    /// The file location, when this slot is non-resident.
+    pub fn loc(&self) -> Option<&ExpertLoc> {
+        match self {
+            ExpertSlot::Resident(_) => None,
+            ExpertSlot::OnDisk(loc) => Some(loc),
+        }
+    }
+}
+
+impl LayerW {
+    /// The resident experts, in expert order — what the byte walkers and the device upload read.
+    /// A non-resident slot holds no packed weights and contributes nothing.
+    pub fn resident_experts(&self) -> Vec<&ExpertW> {
+        self.experts.iter().filter_map(|s| s.resident()).collect()
+    }
+    /// True when some expert of this layer is a file location.
+    pub fn has_on_disk_experts(&self) -> bool {
+        self.experts.iter().any(|s| s.loc().is_some())
+    }
 }
 
 impl Model {
@@ -348,13 +699,29 @@ impl Model {
                 freed += p.release_cpu_mirrors();
             }
             for e in &mut l.experts {
-                freed += e.gateup.release_cpu_mirrors();
-                freed += e.down.release_cpu_mirrors();
+                if let Some(w) = e.resident_mut() {
+                    freed += w.gateup.release_cpu_mirrors();
+                    freed += w.down.release_cpu_mirrors();
+                }
             }
             if let Some(d) = l.dn.as_mut() {
                 for p in [&mut d.qkv, &mut d.z, &mut d.beta, &mut d.alpha, &mut d.out] {
                     freed += p.release_cpu_mirrors();
                 }
+            }
+            if let Some(hc) = l.hc.as_mut() {
+                for m in [&mut hc.attn, &mut hc.ffn] {
+                    freed += m.up.release_cpu_mirrors();
+                    freed += m.down_inject.release_cpu_mirrors();
+                }
+            }
+            if let Some(ix) = l.idx.as_mut() {
+                freed += ix.q.release_cpu_mirrors();
+                freed += ix.k.release_cpu_mirrors();
+            }
+            if let Some(pl) = l.ple.as_mut() {
+                freed += pl.key.release_cpu_mirrors();
+                freed += pl.value.release_cpu_mirrors();
             }
         }
         freed
@@ -367,6 +734,15 @@ pub struct Model {
     pub embed: Proj,
     pub lm: Option<Proj>,
     pub final_norm: Vec<f32>,
+    /// The head's hyper-connection mixer (Qwen4 `output_hc_*`) — there is NO `output_norm`:
+    /// this module is the final norm, and `final_norm` stays empty on a qwen4exp load.
+    pub head_hc: Option<HcMod>,
+    /// The PLE hash table, still on disk — see [`PleTable`]. `None` when the GGUF has no `ple.*`
+    /// key group.
+    pub ple_table: Option<std::sync::Arc<PleTable>>,
+    /// The token embedding as RAW checkpoint rows ([`RawRows`]) — the qwen4exp form of `embed`.
+    /// `None` on every other loader, which pack `embed` as a `Proj`.
+    pub embed_raw: Option<std::sync::Arc<RawRows>>,
 }
 
 impl Proj {
@@ -377,6 +753,14 @@ impl Proj {
     /// counting it makes every carrier look like 32 bits/weight, which is how a sweep once reported
     /// Q4 at 37 bits/weight — *wider than F32*, the tell that the wrong thing was being measured.
     pub fn served_bytes(&self) -> usize {
+        if !self.cb.is_empty() {
+            // the codebook face: `2^bits` Q32.32 words + the packed codes + one scale per
+            // (row, weight block) — f16 (2 B) or f32 (4 B), exactly one arm filled. The fit
+            // released every chart it replaced, so this IS the narrow face a token streams,
+            // and per weight it reads `bits + 16/block` (`+32/block` on the f32 arm) up to
+            // the codebook's own bytes.
+            return self.cb.len() * 8 + self.cbc.len() + self.cbs.len() * 2 + self.cbs32.len() * 4;
+        }
         if !self.rowq.is_empty() || !self.rowq2.is_empty() || !self.rowq2s.is_empty() {
             self.rowq.len()
                 + self.rowq2.len()
@@ -418,8 +802,10 @@ impl Model {
                 add(p);
             }
             for e in &l.experts {
-                add(&e.gateup);
-                add(&e.down);
+                if let Some(w) = e.resident() {
+                    add(&w.gateup);
+                    add(&w.down);
+                }
             }
             if let Some(sh) = &l.shared {
                 add(&sh.gateup);
@@ -429,6 +815,20 @@ impl Model {
                 for p in [&d.qkv, &d.z, &d.beta, &d.alpha, &d.out] {
                     add(p);
                 }
+            }
+            if let Some(hc) = &l.hc {
+                for m in [&hc.attn, &hc.ffn] {
+                    add(&m.up);
+                    add(&m.down_inject);
+                }
+            }
+            if let Some(ix) = &l.idx {
+                add(&ix.q);
+                add(&ix.k);
+            }
+            if let Some(pl) = &l.ple {
+                add(&pl.key);
+                add(&pl.value);
             }
         }
         (b, n)
@@ -452,10 +852,27 @@ impl Model {
                     b += p.served_bytes();
                 }
             }
+            if let Some(hc) = &l.hc {
+                for m in [&hc.attn, &hc.ffn] {
+                    b += m.up.served_bytes() + m.down_inject.served_bytes();
+                }
+            }
+            if let Some(ix) = &l.idx {
+                b += ix.q.served_bytes() + ix.k.served_bytes();
+            }
+            if let Some(pl) = &l.ple {
+                b += pl.key.served_bytes() + pl.value.served_bytes();
+            }
             // the routed half: `n_experts_used` of them, averaged over which ones (they are
-            // uniform in shape, so any `used` experts stream the same bytes)
+            // uniform in shape, so any `used` experts stream the same bytes). The estimate reads
+            // the packed resident face; a non-resident expert is a file location until its first
+            // fetch prices its bytes into the tier report instead.
             if !l.experts.is_empty() {
-                let per = l.experts[0].gateup.served_bytes() + l.experts[0].down.served_bytes();
+                let per = l
+                    .experts
+                    .iter()
+                    .find_map(|s| s.resident())
+                    .map_or(0, |w| w.gateup.served_bytes() + w.down.served_bytes());
                 b += per * self.cfg.n_experts_used.min(l.experts.len());
             }
         }

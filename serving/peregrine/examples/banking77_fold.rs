@@ -10,8 +10,8 @@
 //! task format: the lift is `decider::lift_i8`, the statistic is `G = XᵀX` folded once, the read is
 //! `(Ḡ+λI)W = XᵀY` in Q32.32, and the answer is the argmax over the criteria.
 
-use apeiron::learn::gram::gram_fold_i8;
 use apeiron::learn::solve::chol::chol_solve;
+use apeiron::learn::syrk_i8::syrk_fold;
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -67,7 +67,7 @@ fn main() {
                 xty[j * k + c] += i64::from(v) * 127;
             }
         }
-        let g = gram_fold_i8(vec![0_i64; h * h], &x, rows, h).expect("gram_fold_i8");
+        let g = syrk_fold(vec![0_i64; h * h], &x, rows, h).expect("syrk_fold");
         let scale = (rows as f64) * (127.0 * 127.0);
         let lambda = 1.0_f64;
         let mut a = vec![0_i64; h * h];

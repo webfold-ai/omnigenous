@@ -247,6 +247,10 @@ fn rd_proj(r: &mut PackRd) -> Proj {
     let np = r.u64() as usize;
     let planes = (0..np).map(|_| (r.vec(), r.vec())).collect();
     Proj {
+        cb: Vec::new(),
+        cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         words,
         dm,
         dmf,
@@ -376,6 +380,13 @@ pub fn load_pack(path: &str, fp: u64) -> Option<Model> {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let nl = r.u64() as usize;
     let mut lws = Vec::with_capacity(nl);
@@ -419,10 +430,14 @@ pub fn load_pack(path: &str, fp: u64) -> Option<Model> {
             dff: ldff,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     let embed = rd_proj(&mut r);
@@ -435,6 +450,9 @@ pub fn load_pack(path: &str, fp: u64) -> Option<Model> {
         embed,
         lm,
         final_norm,
+        embed_raw: None,
+        head_hc: None,
+        ple_table: None,
     })
 }
 
@@ -601,6 +619,10 @@ pub fn load_tern3_saved(path: &str) -> Model {
         let m = rd_u64(p) as usize;
         let k = rd_u64(p) as usize;
         Proj {
+            cb: Vec::new(),
+            cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: vec![],
             rowq: vec![],
             rowq2: vec![],
@@ -649,6 +671,10 @@ pub fn load_tern3_saved(path: &str) -> Model {
             None
         };
         let empty = Proj {
+            cb: Vec::new(),
+            cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: vec![],
             rowq: vec![],
             rowq2: vec![],
@@ -685,10 +711,14 @@ pub fn load_tern3_saved(path: &str) -> Model {
             dff: 0,
             router: Proj::empty(),
             experts: vec![],
+            tiers: None,
             shared: None,
             shared_gate: Proj::empty(),
             router_bias: None,
             dn: None,
+            hc: None,
+            idx: None,
+            ple: None,
         });
     }
     let embed = rd_proj(&mut p, &rd_u64, &rd_u32s);
@@ -730,6 +760,13 @@ pub fn load_tern3_saved(path: &str) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     Model {
         cfg,
@@ -737,6 +774,9 @@ pub fn load_tern3_saved(path: &str) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }
 
@@ -922,6 +962,10 @@ pub fn ternary_to_q4chart(
     }
 
     Proj {
+        cb: Vec::new(),
+        cbc: Vec::new(),
+        cbs: Vec::new(),
+        cbs32: Vec::new(),
         dmf: vec![],
         rowq: vec![],
         rowq2: vec![],
@@ -1027,6 +1071,13 @@ pub fn load_model_ternary(dir: &str) -> Model {
         full_attn_interval: 0,
         attn_gate: false,
         rope_dims: 0,
+        hc: 0,
+        hc_low_rank: 0,
+        idx_heads: 0,
+        idx_dim: 0,
+        idx_top_k: 0,
+        compress: Vec::new(),
+        ple: None,
     };
     let tied = json_bool(&cfg_s, "tie_word_embeddings").unwrap_or(false);
     assert!(
@@ -1167,6 +1218,10 @@ pub fn load_model_ternary(dir: &str) -> Model {
             }
         }
         Proj {
+            cb: Vec::new(),
+            cbc: Vec::new(),
+            cbs: Vec::new(),
+            cbs32: Vec::new(),
             dmf: vec![],
             rowq: vec![],
             rowq2: vec![],
@@ -1267,6 +1322,10 @@ pub fn load_model_ternary(dir: &str) -> Model {
 
             layers.push(LayerW {
                 qkv: Proj {
+                    cb: Vec::new(),
+                    cbc: Vec::new(),
+                    cbs: Vec::new(),
+                    cbs32: Vec::new(),
                     dmf: vec![],
                     rowq: vec![],
                     rowq2: vec![],
@@ -1301,10 +1360,14 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 dff: layer_dff,
                 router: Proj::empty(),
                 experts: vec![],
+                tiers: None,
                 shared: None,
                 shared_gate: Proj::empty(),
                 router_bias: None,
                 dn: None,
+                hc: None,
+                idx: None,
+                ple: None,
             });
         } else {
             let q = load_ternary_chart(
@@ -1371,6 +1434,10 @@ pub fn load_model_ternary(dir: &str) -> Model {
             let ln1 = f32_vec(&sh.get(&format!("{p}input_layernorm.weight")));
             let ln2 = f32_vec(&sh.get(&format!("{p}post_attention_layernorm.weight")));
             let empty_proj = Proj {
+                cb: Vec::new(),
+                cbc: Vec::new(),
+                cbs: Vec::new(),
+                cbs32: Vec::new(),
                 dmf: vec![],
                 rowq: vec![],
                 rowq2: vec![],
@@ -1408,10 +1475,14 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 dff: cfg.dff,
                 router: Proj::empty(),
                 experts: vec![],
+                tiers: None,
                 shared: None,
                 shared_gate: Proj::empty(),
                 router_bias: None,
                 dn: None,
+                hc: None,
+                idx: None,
+                ple: None,
             });
         }
     }
@@ -1433,5 +1504,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
         embed,
         lm,
         final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
     }
 }

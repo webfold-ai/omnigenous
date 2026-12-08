@@ -1,0 +1,694 @@
+//! Tests for the GGUF tier source (`tiers_gguf`) — the on-disk expert path of
+//! `SERVEFOLD_MOE_TIERS` behind `load_model_qwen4exp_gguf_tiers`, on the tiny qwen4exp fixture
+//! pair. Pins:
+//! - **(a)** gate-on serving is bit-identical to the gate-off run, and the fetch counters move
+//!   with the routed uses of disk experts.
+//! - **(b)** resident bytes with the gate on shrink by exactly the disk experts' share, printed
+//!   through the existing memory report.
+//! - **(c)** a fetched expert's packed weights equal the resident ones, tensor for tensor, at the
+//!   serving carrier (Q4) and the reference carrier (F32 + mirrors).
+//! - **(e)** a tensor living in the SECOND split file is fetched from that file. The fixture's
+//!   second file carries only the PLE table, so the cross-split fetch itself runs on a synthetic
+//!   two-file GGUF pair written here; the fixture-side test asserts where its own expert tensors
+//!   live and states what it therefore does not cover.
+//! - the per-expert fetch cost (read + decode + pack) is timed in isolation and printed, so the
+//!   per-expert cost on the real file can be estimated from the real tensor sizes.
+
+use super::*;
+use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
+use modelfold::simt::Carrier;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
+
+/// The env and counter locks are SHARED with `tiers_tests` — one mutex per hazard, not one per
+/// module: my GGUF tier tests set `SERVEFOLD_MEM`, move the same fetch counters, and load GGUF
+/// models that any leaked `SERVEFOLD_MOE_TIERS` would tier.
+use super::tiers_tests::{COUNTER_LOCK, ENV_LOCK};
+static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Fixture dir; override with `PEREGRINE_GGUF_FIXTURES` when not on the build box.
+fn fixtures() -> PathBuf {
+    let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+        .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+    let p = PathBuf::from(dir);
+    assert!(
+        p.is_dir(),
+        "GGUF fixtures missing at {}",
+        p.display()
+    );
+    p
+}
+
+fn fixture1() -> String {
+    fixtures()
+        .join("tiny-qwen4-00001-of-00002.gguf")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Deterministic f64 in [0, 1): the same xorshift the safetensors tier tests use.
+fn next_f64(st: &mut u64) -> f64 {
+    *st ^= *st << 13;
+    *st ^= *st >> 7;
+    *st ^= *st << 17;
+    ((*st >> 11) as f64) / ((1u64 << 53) as f64)
+}
+
+/// The gate-off load: every expert packed resident, the pre-tiers loader byte for byte.
+fn gate_off(carrier: Carrier, mirror: bool) -> Model {
+    load_model_qwen4exp_gguf_tiers(&fixture1(), carrier, mirror, None)
+}
+
+/// The gate-on load with pinned budgets (never through the env gate: the device tier's 8 GB
+/// default would hold the whole toy fixture resident, which is exactly what the real gate does).
+fn gate_on(carrier: Carrier, mirror: bool, device: u64, cpu: u64) -> Model {
+    load_model_qwen4exp_gguf_tiers(
+        &fixture1(),
+        carrier,
+        mirror,
+        Some(TierOpts {
+            device_budget: device,
+            cpu_budget: cpu,
+            traffic: None,
+        }),
+    )
+}
+
+/// One packed expert's resident face bytes (gateup + down), off a model.
+fn one_expert_face_bytes(m: &Model) -> usize {
+    let face = |p: &Proj| p.face_bytes().iter().map(|(_, b)| *b).sum::<usize>();
+    let w = m.layers[0]
+        .experts
+        .iter()
+        .find_map(|s| s.resident())
+        .expect("a resident expert");
+    face(&w.gateup) + face(&w.down)
+}
+
+// ── (a) bit-identical serving + the fetch counters ──────────────────────────────────────────────
+
+/// **(a) GATE-ON SERVING WITH FETCHES IS BIT-IDENTICAL TO THE GATE-OFF RUN.** The plan holds one
+/// expert per layer on the device tier and leaves the other on disk; every routed use of the disk
+/// expert is fetched through the GGUF tier source and must reproduce the resident expert's
+/// arithmetic exactly. The counters move with the routed uses: `TIER_FETCHES` equals the uses the
+/// plan makes of tier-2 experts, and misses + hits conserve it.
+#[test]
+fn gguf_tiers_serving_with_fetches_is_bit_identical() {
+    let base = gate_off(Carrier::Q4, false);
+    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    let gated = gate_on(Carrier::Q4, false, bpe, 0);
+    let cfg = base.cfg.clone();
+
+    // the plan: one device expert and one disk expert per layer (the device cap is exactly one
+    // expert's plan bytes; the CPU cap is zero)
+    for (l, lw) in gated.layers.iter().enumerate() {
+        let t = lw
+            .tiers
+            .as_ref()
+            .unwrap_or_else(|| panic!("layer {l}: no tier table with the gate on"));
+        assert_eq!(
+            t.tier.iter().filter(|&&x| x == 0).count(),
+            1,
+            "layer {l}: {:?}",
+            t.tier
+        );
+        assert_eq!(
+            t.tier.iter().filter(|&&x| x == 2).count(),
+            1,
+            "layer {l}: {:?}",
+            t.tier
+        );
+    }
+
+    // the tokens, deterministic; the routed uses of tier-2 experts the sequence must make
+    let mut st = 0xfeed_beef_cafe_f00du64;
+    let tokens: Vec<Vec<f64>> = (0..16)
+        .map(|_| (0..cfg.hidden).map(|_| next_f64(&mut st)).collect())
+        .collect();
+    let mut want_uses = 0usize;
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            let t = gated.layers[l].tiers.as_ref().expect("gate on");
+            let logits = cpu_matvec(&gated.layers[l].router, h2);
+            for &(e, _) in &route_topk(&cfg, &logits, gated.layers[l].router_bias.as_deref()) {
+                if t.tier[e] == 2 {
+                    want_uses += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        want_uses > 0,
+        "the fixture must route through disk experts, or this test proves nothing"
+    );
+
+    let _g = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let snap = || (
+        TIER_FETCHES.load(Relaxed),
+        TIER_FETCH_MISSES.load(Relaxed),
+        TIER_CACHE_HITS.load(Relaxed),
+    );
+    let before = snap();
+    let mut want = Vec::new();
+    let mut got = Vec::new();
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            want.push(cpu_ffn(&cfg, &base.layers[l], l, h2));
+            got.push(cpu_ffn(&cfg, &gated.layers[l], l, h2));
+        }
+    }
+    let after = snap();
+    drop(_g);
+    assert_eq!(
+        got, want,
+        "gate-on serving with fetches must be bit-identical to the gate-off model"
+    );
+    let (uses, misses, hits) = (
+        (after.0 - before.0) as usize,
+        (after.1 - before.1) as usize,
+        (after.2 - before.2) as usize,
+    );
+    eprintln!(
+        "[tiers-gguf] serving: {uses} uses of disk experts ({want_uses} expected), {misses} disk fetches, {hits} cache hits"
+    );
+    assert_eq!(
+        uses, want_uses,
+        "every routed use of a disk expert must count one fetch"
+    );
+    assert_eq!(
+        misses + hits,
+        uses,
+        "the fetch counters must conserve the routed uses"
+    );
+    assert!(misses > 0, "the disk fetch path must actually run");
+}
+
+// ── (b) resident bytes ──────────────────────────────────────────────────────────────────────────
+
+/// **(b) RESIDENT BYTES SHRINK BY EXACTLY THE DISK EXPERTS' SHARE.** Both models print through
+/// the existing memory report (`SERVEFOLD_MEM=1`, under the env lock); the numbers it must show
+/// are asserted exactly: one disk expert per layer costs zero resident bytes, the gate-on total
+/// shrinks by four packed experts, and a packed expert's face bytes equal the planner bytes the
+/// caps are denominated in.
+#[test]
+fn gguf_tiers_resident_bytes_shrink_by_the_disk_experts_share() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::set_var("SERVEFOLD_MEM", "1");
+    let base = gate_off(Carrier::Q4, false);
+    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    mem_report(&base, "gguf tiers fixture, gate off");
+    let gated = gate_on(Carrier::Q4, false, bpe, 0);
+    mem_report(&gated, "gguf tiers fixture, gate on");
+    std::env::remove_var("SERVEFOLD_MEM");
+    drop(_g);
+
+    // one packed expert's face bytes equal the planner bytes on the same carrier — the plan and
+    // the pack cannot disagree about a size
+    let one = one_expert_face_bytes(&base);
+    assert_eq!(one, bpe as usize, "face bytes per packed expert vs plan bytes");
+
+    let face = |p: &Proj| p.face_bytes().iter().map(|(_, b)| *b).sum::<usize>();
+    let resident_experts = |m: &Model| -> usize {
+        m.layers
+            .iter()
+            .map(|l| {
+                l.experts
+                    .iter()
+                    .filter_map(|s| s.resident())
+                    .map(|w| face(&w.gateup) + face(&w.down))
+                    .sum::<usize>()
+            })
+            .sum()
+    };
+    let disk_experts = 4usize; // one per layer × 4 layers
+    assert_eq!(
+        resident_experts(&base) - resident_experts(&gated),
+        disk_experts * one,
+        "the disk experts must cost zero resident bytes"
+    );
+    let (b_base, _) = base.served_bytes();
+    let (b_gated, _) = gated.served_bytes();
+    assert_eq!(
+        b_base - b_gated,
+        disk_experts * one,
+        "served bytes shrink by the same share"
+    );
+    eprintln!(
+        "[tiers-gguf] resident: gate off {b_base} B, gate on {b_gated} B (−{} B = {disk_experts} disk experts × {one} B)",
+        b_base - b_gated
+    );
+}
+
+// ── (c) fetched equals resident, tensor for tensor ──────────────────────────────────────────────
+
+fn assert_proj_eq(a: &Proj, b: &Proj, what: &str) {
+    assert_eq!((a.m, a.k), (b.m, b.k), "{what}: shape");
+    assert_eq!(a.words, b.words, "{what}: words");
+    assert_eq!(a.dm, b.dm, "{what}: dm");
+    assert_eq!(a.dmf, b.dmf, "{what}: dmf");
+    assert_eq!(a.rowq, b.rowq, "{what}: rowq");
+    assert_eq!(a.rowq2, b.rowq2, "{what}: rowq2");
+    assert_eq!(a.rowq2s, b.rowq2s, "{what}: rowq2s");
+    assert_eq!(a.dsb, b.dsb, "{what}: dsb");
+    assert_eq!(a.rowh, b.rowh, "{what}: rowh");
+    assert_eq!(a.cb, b.cb, "{what}: cb");
+    assert_eq!(a.cbc, b.cbc, "{what}: cbc");
+    assert_eq!(a.cbs, b.cbs, "{what}: cbs");
+    assert_eq!(a.cbs32, b.cbs32, "{what}: cbs32");
+    assert_eq!(a.dfr, b.dfr, "{what}: dfr");
+    assert_eq!(a.lofr, b.lofr, "{what}: lofr");
+    assert_eq!(a.qsub, b.qsub, "{what}: qsub");
+    assert_eq!(a.qsup, b.qsup, "{what}: qsup");
+    assert_eq!(a.cpu, b.cpu, "{what}: cpu");
+    assert_eq!(a.planes, b.planes, "{what}: planes");
+}
+
+/// **(c) A FETCHED EXPERT EQUALS THE RESIDENT ONE, TENSOR FOR TENSOR.** All experts on disk
+/// (zero budgets); every expert of the gated model is fetched once and compared field for field
+/// against the same expert of the gate-off model, at Carrier::Q4 (the serving dispatch) and
+/// Carrier::F32 with mirrors (the reference path).
+#[test]
+fn gguf_fetched_expert_equals_the_resident_one() {
+    for (carrier, mirror, tag) in [
+        (Carrier::Q4, false, "q4"),
+        (Carrier::F32, true, "f32+mirror"),
+    ] {
+        let base = gate_off(carrier, mirror);
+        let gated = gate_on(carrier, mirror, 0, 0);
+        let mut fetched = 0usize;
+        // the fetches move the process-global counters — hold the counter lock so a parallel
+        // counter-reading test sees no fetches from this one
+        let _c = COUNTER_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (l, (lb, lg)) in base.layers.iter().zip(gated.layers.iter()).enumerate() {
+            let table = lg
+                .tiers
+                .as_ref()
+                .unwrap_or_else(|| panic!("{tag} layer {l}: no tier table"));
+            for e in 0..base.cfg.n_experts {
+                assert_eq!(table.tier[e], 2, "{tag} layer {l} expert {e}: the plan");
+                let loc = lg.experts[e]
+                    .loc()
+                    .unwrap_or_else(|| panic!("{tag} layer {l} expert {e}: not on disk"));
+                let resident = lb.experts[e]
+                    .resident()
+                    .unwrap_or_else(|| panic!("{tag} layer {l} expert {e}: not resident"));
+                let got = fetch_expert(table, l, e, loc);
+                assert_proj_eq(
+                    &got.gateup,
+                    &resident.gateup,
+                    &format!("{tag} layer {l} expert {e} gateup"),
+                );
+                assert_proj_eq(
+                    &got.down,
+                    &resident.down,
+                    &format!("{tag} layer {l} expert {e} down"),
+                );
+                fetched += 1;
+            }
+        }
+        eprintln!(
+            "[tiers-gguf] {tag}: {fetched} fetched experts equal the residents tensor for tensor"
+        );
+    }
+}
+
+// ── (e) a tensor in the second split file ───────────────────────────────────────────────────────
+
+fn put_gguf_str(b: &mut Vec<u8>, s: &str) {
+    b.extend((s.len() as u64).to_le_bytes());
+    b.extend_from_slice(s.as_bytes());
+}
+
+/// Emit a GGUF v3 file with `split.no`/`split.count` and the named F32 tensors; every tensor's
+/// payload is appended after the aligned data-section start. The header length is
+/// offset-independent (each offset is a fixed `u64`), so `data0` is computable in one pass.
+fn write_split(
+    dir: &std::path::Path,
+    tag: &str,
+    no: u64,
+    count: u64,
+    tensors: &[(&str, Vec<u64>, Vec<u8>)],
+) -> String {
+    let header_len = {
+        let mut b = Vec::new();
+        put_gguf_header(&mut b, no, count, tensors, &|_| 0u64);
+        b.len()
+    };
+    let data0 = header_len.div_ceil(32) * 32;
+    let mut off = 0u64;
+    let mut offs = Vec::new();
+    for (_, _, data) in tensors {
+        offs.push(off);
+        off += data.len() as u64;
+    }
+    let mut b = Vec::new();
+    put_gguf_header(&mut b, no, count, tensors, &|i| offs[i]);
+    while b.len() < data0 {
+        b.push(0);
+    }
+    for (_, _, data) in tensors {
+        b.extend_from_slice(data);
+    }
+    let path = dir
+        .join(format!("tiers-gguf-{tag}-0000{}-of-0000{}.gguf", no + 1, count))
+        .to_string_lossy()
+        .into_owned();
+    std::fs::write(&path, b).expect("write split");
+    path
+}
+
+fn put_gguf_header(
+    b: &mut Vec<u8>,
+    no: u64,
+    count: u64,
+    tensors: &[(&str, Vec<u64>, Vec<u8>)],
+    off: &dyn Fn(usize) -> u64,
+) {
+    b.extend_from_slice(b"GGUF");
+    b.extend(3u32.to_le_bytes());
+    b.extend((tensors.len() as u64).to_le_bytes());
+    b.extend(2u64.to_le_bytes()); // split.no + split.count
+    put_gguf_str(b, "split.no");
+    b.extend(10u32.to_le_bytes()); // GGUF type u64
+    b.extend(no.to_le_bytes());
+    put_gguf_str(b, "split.count");
+    b.extend(10u32.to_le_bytes());
+    b.extend(count.to_le_bytes());
+    for (i, (name, dims, _)) in tensors.iter().enumerate() {
+        put_gguf_str(b, name);
+        b.extend((dims.len() as u32).to_le_bytes());
+        for d in dims {
+            b.extend(d.to_le_bytes());
+        }
+        b.extend(GGML_TYPE_F32.to_le_bytes());
+        b.extend(off(i).to_le_bytes());
+    }
+}
+
+fn f32_bytes(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|f| f.to_le_bytes()).collect()
+}
+
+/// **(e) A TENSOR IN THE SECOND SPLIT FILE IS FETCHED FROM THAT FILE.** The fixture's second file
+/// carries only the PLE table, so no fixture expert tensor crosses the split — the cross-split
+/// fetch runs on a synthetic two-file pair written here: gate and up in file 1, down in file 2,
+/// two experts per tensor. The fetched slabs equal the bytes written, per expert, including the
+/// second expert's slab read from the handles kept open.
+#[test]
+fn gguf_tier_source_fetches_from_the_second_split() {
+    let dir = std::env::temp_dir().join(format!(
+        "peregrine-tiers-gguf-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    // fused tensors: [64, 32, 2] gate/up and [32, 64, 2] down — 2048 elements per expert slab
+    let gw: Vec<f32> = (0..64 * 32 * 2).map(|i| (i as f32) * 0.25 - 8.0).collect();
+    let uw: Vec<f32> = (0..64 * 32 * 2)
+        .map(|i| ((i * 7 % 256) as f32) / 16.0 - 8.0)
+        .collect();
+    let dw: Vec<f32> = (0..32 * 64 * 2)
+        .map(|i| ((i * 13 % 512) as f32) / 32.0 - 8.0)
+        .collect();
+    let p1 = write_split(
+        &dir,
+        "x",
+        0,
+        2,
+        &[
+            ("blk.0.ffn_gate_exps.weight", vec![64, 32, 2], f32_bytes(&gw)),
+            ("blk.0.ffn_up_exps.weight", vec![64, 32, 2], f32_bytes(&uw)),
+        ],
+    );
+    let _p2 = write_split(
+        &dir,
+        "x",
+        1,
+        2,
+        &[("blk.0.ffn_down_exps.weight", vec![32, 64, 2], f32_bytes(&dw))],
+    );
+    let g = Gguf::open(&p1).expect("open the pair");
+    assert_eq!(g.splits.len(), 1, "the second split is open");
+    let mut src = GgufTierSource::open(
+        &g,
+        [
+            "blk.0.ffn_gate_exps.weight",
+            "blk.0.ffn_up_exps.weight",
+            "blk.0.ffn_down_exps.weight",
+        ],
+    );
+    // expert 0 and expert 1 of each tensor; the down tensor lives in FILE 2
+    assert_eq!(src.slab("blk.0.ffn_gate_exps.weight", 0, 2048), gw[..2048]);
+    assert_eq!(
+        src.slab("blk.0.ffn_gate_exps.weight", 2048, 2048),
+        gw[2048..]
+    );
+    assert_eq!(src.slab("blk.0.ffn_up_exps.weight", 0, 2048), uw[..2048]);
+    assert_eq!(
+        src.slab("blk.0.ffn_down_exps.weight", 0, 2048),
+        dw[..2048],
+        "the down tensor lives in the second split and is read from it"
+    );
+    assert_eq!(
+        src.slab("blk.0.ffn_down_exps.weight", 2048, 2048),
+        dw[2048..]
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// **(e, fixture side) THE FIXTURE'S OWN EXPERT TENSORS ALL LIVE IN FILE 1.** The second file
+/// carries only the PLE table, so the fixture covers the tier source's record-keeping and the
+/// same-file fetch, and NOT a cross-split expert fetch — that is the synthetic pair's job above,
+/// which exercises the same owner lookup the loader's records take.
+#[test]
+fn gguf_tier_source_records_where_the_fixture_expert_tensors_live() {
+    let g = Gguf::open(&fixture1()).expect("open fixture");
+    for l in 0..g.arch_i64("block_count").unwrap_or(0) as usize - 1 {
+        for name in [
+            format!("blk.{l}.ffn_gate_exps.weight"),
+            format!("blk.{l}.ffn_up_exps.weight"),
+            format!("blk.{l}.ffn_down_exps.weight"),
+        ] {
+            let owner = g
+                .owner(&name)
+                .unwrap_or_else(|| panic!("{name}: no owning file"));
+            assert_eq!(
+                owner.path, g.path,
+                "{name} must live in file 1 (the fixture's second file holds only the PLE table)"
+            );
+        }
+    }
+    assert_eq!(g.splits.len(), 1);
+    assert_eq!(g.splits[0].tensors.len(), 1);
+    assert_eq!(g.splits[0].tensors[0].name, "per_layer_token_embd.weight");
+}
+
+// ── (4) the per-expert fetch cost, in isolation ─────────────────────────────────────────────────
+
+/// **THE PER-EXPERT FETCH COST (READ + DECODE + PACK), TIMED IN ISOLATION.** All experts on disk,
+/// the fetch cache held to one entry, experts alternated so every call is a disk fetch. Prints
+/// the cold first fetch and the steady-state distribution with the slab bytes each fetch moves,
+/// so the per-expert cost on the real file can be estimated from the real tensor sizes.
+#[test]
+fn gguf_tier_fetch_timing_reports_the_per_expert_cost() {
+    let gated = gate_on(Carrier::Q4, false, 0, 0);
+    // slab bytes per expert, straight off the file's own tensor table
+    let g = Gguf::open(&fixture1()).expect("open fixture");
+    let ne = gated.cfg.n_experts as u64;
+    let slab_bytes: u64 = [
+        "blk.0.ffn_gate_exps.weight",
+        "blk.0.ffn_up_exps.weight",
+        "blk.0.ffn_down_exps.weight",
+    ]
+    .iter()
+    .map(|n| g.tensor(n).unwrap().n_bytes().unwrap() / ne)
+    .sum();
+    let mut times_us: Vec<(bool, f64)> = Vec::new(); // (cold first fetch?, µs)
+    // the fetches move the process-global counters — hold the counter lock
+    let _c = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (l, lw) in gated.layers.iter().enumerate() {
+        let table = lw.tiers.as_ref().expect("gate on: the table");
+        for round in 0..16u32 {
+            let e = (round % 2) as usize; // alternate: the one-entry cache never hits
+            let loc = lw.experts[e].loc().expect("on disk");
+            let t0 = std::time::Instant::now();
+            let _w = fetch_expert(table, l, e, loc);
+            times_us.push((l == 0 && round == 0, t0.elapsed().as_secs_f64() * 1e6));
+        }
+    }
+    let mut xs: Vec<f64> = times_us.iter().map(|t| t.1).collect();
+    xs.sort_by(|a, b| a.total_cmp(b));
+    let n = xs.len();
+    let cold = times_us.iter().find(|t| t.0).map(|t| t.1);
+    eprintln!(
+        "[tiers-gguf-timing] {n} disk fetches: median {:.0} µs, p10 {:.0} µs, p90 {:.0} µs, min {:.0} µs, max {:.0} µs; cold first {} µs; slab {} B/fetch (read + decode + pack)",
+        xs[n / 2],
+        xs[n / 10],
+        xs[(9 * n) / 10],
+        xs[0],
+        xs[n - 1],
+        cold.map(|c| format!("{c:.0}")).unwrap_or_else(|| "n/a".into()),
+        slab_bytes
+    );
+    assert_eq!(n, gated.cfg.layers * 16);
+}
+
+// ── (5) tier 0 at zero: the real-file gate ──────────────────────────────────────────────────────
+
+/// **(TIER 0 AT ZERO) WITH THE DEVICE TIER DISABLED AND A TIER-1 BUDGET OF EXACTLY ONE EXPERT,
+/// THE EXPERTS SPLIT BETWEEN THE RAM RESIDENT SET AND DISK, AND SERVING STAYS BIT-IDENTICAL.**
+/// This is the gate the real pair needs: the resident load's 20.9 GiB is above the target's 14
+/// GB, so tier 0 must be disablable (`SERVEFOLD_MOE_TIER0_BYTES=0`) with the survivors in tier 1
+/// (pinned resident at load) and the rest on disk fetched through the GGUF tier source. Pins: the
+/// plan is tier0 0 / tier1 1 / tier2 1 per layer; the tier-1 expert is resident and the tier-2
+/// expert `OnDisk`; every routed use of the disk expert is fetched and reproduces the resident
+/// expert's arithmetic exactly.
+#[test]
+fn gguf_tiers_tier0_at_zero_splits_experts_between_ram_and_disk_bit_identically() {
+    let base = gate_off(Carrier::Q4, false);
+    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), base.cfg.hidden, base.cfg.moe_dff);
+    let gated = gate_on(Carrier::Q4, false, 0, bpe);
+    let cfg = base.cfg.clone();
+
+    for (l, lw) in gated.layers.iter().enumerate() {
+        let t = lw
+            .tiers
+            .as_ref()
+            .unwrap_or_else(|| panic!("layer {l}: no tier table with the gate on"));
+        let counts = |tier: u8| t.tier.iter().filter(|&&x| x == tier).count();
+        assert_eq!(counts(0), 0, "layer {l}: tier 0 must hold nothing at cap 0");
+        assert_eq!(counts(1), 1, "layer {l}: one RAM expert at budget bpe");
+        assert_eq!(counts(2), 1, "layer {l}: one disk expert past the budget");
+        assert!(
+            lw.experts.iter().filter(|s| s.resident().is_some()).count() == 1,
+            "layer {l}: exactly the tier-1 expert is resident"
+        );
+        assert!(
+            lw.experts.iter().filter(|s| s.loc().is_some()).count() == 1,
+            "layer {l}: exactly the tier-2 expert is on disk"
+        );
+    }
+
+    // the tokens, deterministic; the routed uses of tier-2 experts the sequence must make
+    let mut st = 0xfeed_beef_cafe_f00du64;
+    let tokens: Vec<Vec<f64>> = (0..16)
+        .map(|_| (0..cfg.hidden).map(|_| next_f64(&mut st)).collect())
+        .collect();
+    let mut want_uses = 0usize;
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            let t = gated.layers[l].tiers.as_ref().expect("gate on");
+            let logits = cpu_matvec(&gated.layers[l].router, h2);
+            for &(e, _) in &route_topk(&cfg, &logits, gated.layers[l].router_bias.as_deref()) {
+                if t.tier[e] == 2 {
+                    want_uses += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        want_uses > 0,
+        "the fixture must route through disk experts, or this test proves nothing"
+    );
+
+    let _g = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let snap = || (
+        TIER_FETCHES.load(Relaxed),
+        TIER_FETCH_MISSES.load(Relaxed),
+        TIER_CACHE_HITS.load(Relaxed),
+    );
+    let before = snap();
+    let mut want = Vec::new();
+    let mut got = Vec::new();
+    for h2 in &tokens {
+        for l in 0..cfg.layers {
+            want.push(cpu_ffn(&cfg, &base.layers[l], l, h2));
+            got.push(cpu_ffn(&cfg, &gated.layers[l], l, h2));
+        }
+    }
+    let after = snap();
+    drop(_g);
+    assert_eq!(
+        got, want,
+        "tier-0-disabled serving with fetches must be bit-identical to the gate-off model"
+    );
+    let (uses, misses, hits) = (
+        (after.0 - before.0) as usize,
+        (after.1 - before.1) as usize,
+        (after.2 - before.2) as usize,
+    );
+    eprintln!(
+        "[tiers-gguf] tier0 at zero: {uses} uses of disk experts ({want_uses} expected), {misses} disk fetches, {hits} cache hits"
+    );
+    assert_eq!(uses, want_uses, "every disk use must count one fetch");
+    assert_eq!(misses + hits, uses, "the counters must conserve the uses");
+    assert!(misses > 0, "the disk fetch path must actually run");
+}
+
+/// **THE TIER-0 BUDGET DIAL PARSES LIKE ITS SIBLING.** Unset and empty both default to
+/// [`DEVICE_TIER0_BYTES`] (nothing changes when the dial is absent), a value is read per layer,
+/// `0` disables the tier — and junk refuses loudly, the way a mistyped gate must.
+#[test]
+fn gguf_tiers_tier0_budget_env_defaults_and_parses() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+    std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, DEVICE_TIER0_BYTES, "unset: the default");
+
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "   ");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, DEVICE_TIER0_BYTES, "empty: the default");
+
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, 0, "0: the tier is disabled");
+
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", " 1073741824 ");
+    let opts = tier_opts_from_env().expect("the tier-1 gate is set");
+    assert_eq!(opts.device_budget, 1_073_741_824, "a value: read per layer");
+
+    std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+    std::env::remove_var("SERVEFOLD_MOE_TIERS");
+    drop(_g);
+}
+
+/// **THE TIER-0 BUDGET DIAL REFUSES JUNK LOUDLY** (only when the tier gate itself is on — with
+/// the gate off nothing reads it). The refusal is caught rather than `should_panic` so the env
+/// lock is never released with the junk still set: the next test under [`ENV_LOCK`] must not
+/// inherit it.
+#[test]
+fn gguf_tiers_tier0_budget_env_refuses_junk_loudly() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+    std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "8gb");
+    let payload = std::panic::catch_unwind(tier_opts_from_env)
+        .err()
+        .expect("junk must refuse");
+    let msg = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
+        .expect("the refusal carries a message");
+    assert!(
+        msg.contains("SERVEFOLD_MOE_TIER0_BYTES=8gb: not a byte count"),
+        "the refusal names the dial: {msg}"
+    );
+    std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+    std::env::remove_var("SERVEFOLD_MOE_TIERS");
+    drop(_g);
+}

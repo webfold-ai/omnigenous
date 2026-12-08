@@ -247,7 +247,11 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                     Precision::Q2 => Carrier::Q2,
                     _ => Carrier::Q4,
                 };
-                if dir.ends_with(".gguf") {
+                // Qwen4 (architecture `qwen4exp`): hyper-connections, an attention indexer and
+                // per-layer embeddings on top of the hybrid stack; its own GGUF reader.
+                if dir.ends_with(".gguf") && model::is_qwen4exp_gguf(dir) {
+                    model::load_model_qwen4exp_gguf(dir, c, false)
+                } else if dir.ends_with(".gguf") {
                     model::load_model_qwen35_gguf(dir, c, false)
                 } else {
                     model::load_model_qwen35(dir, c, false)
