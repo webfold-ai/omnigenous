@@ -1156,3 +1156,426 @@ fn parallel_fetch_matches_the_serial_fetch() {
         assert_eq!(faces(&serial), faces(&par.weights), "batch pick {k}");
     }
 }
+
+// ── (g) THE TIER LOAD'S PAGE-CACHE CHARGE ───────────────────────────────────────────────────────
+
+/// xorshift32 byte source for the tier-load model's payload (never yields 0).
+struct TierLoadXor(u32);
+impl TierLoadXor {
+    fn byte(&mut self) -> u8 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 & 0xFF) as u8
+    }
+}
+
+/// One template block of `ty` whose f16 scale fields are the small exact normal (2^-14), the
+/// rest xorshift bytes, repeated over the whole tensor. LOAD-ONLY: the weights are never
+/// forwarded, only packed — the shapes and ggml types are what the tier fill reads.
+fn tierload_payload(ty: u32, n_elem: u64, seed: u32) -> Vec<u8> {
+    use crate::serve::gguf::{
+        block_geom, GGML_TYPE_IQ4_NL, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q8_0,
+    };
+    let (qk, bb) = block_geom(ty).unwrap_or_else(|| panic!("tierload: no block geometry for {ty}"));
+    assert!(
+        n_elem % qk as u64 == 0,
+        "tierload: {n_elem} elements is not whole {qk}-blocks"
+    );
+    let mut rng = TierLoadXor(seed | 1);
+    let mut block = vec![0u8; bb];
+    for x in block.iter_mut() {
+        *x = rng.byte();
+    }
+    let tiny = [0x00u8, 0x02]; // f16 LE 2^-14
+    if ty == GGML_TYPE_Q8_0 || ty == GGML_TYPE_IQ4_NL {
+        block[0..2].copy_from_slice(&tiny);
+    } else if ty == GGML_TYPE_Q4_K || ty == GGML_TYPE_Q5_K {
+        block[0..4].copy_from_slice(&[0x00, 0x02, 0x00, 0x02]);
+        block[4..16].iter_mut().for_each(|x| *x &= 0x3F); // small scales
+    } else if ty == GGML_TYPE_F32 {
+        for c in block.chunks_exact_mut(4) {
+            c.copy_from_slice(&0x3D800000u32.to_le_bytes()); // 0.0625
+        }
+    } else {
+        panic!("tierload: ggml type {ty} is not templated");
+    }
+    block.repeat((n_elem / qk as u64) as usize)
+}
+
+/// KV values the tier-load model needs, at the widths write_gguf.py writes (u64 ints, f64
+/// floats, GGUF strings, bool/u32 arrays).
+enum TlKv {
+    U64(u64),
+    F64(f64),
+    Str(&'static str),
+    BoolArr(Vec<bool>),
+    U32Arr(Vec<u32>),
+}
+
+fn put_tl_kv(b: &mut Vec<u8>, k: &str, v: &TlKv) {
+    put_gguf_str(b, k);
+    match v {
+        TlKv::U64(x) => {
+            b.extend(10u32.to_le_bytes());
+            b.extend(x.to_le_bytes());
+        }
+        TlKv::F64(x) => {
+            b.extend(12u32.to_le_bytes());
+            b.extend(x.to_le_bytes());
+        }
+        TlKv::Str(s) => {
+            b.extend(8u32.to_le_bytes());
+            put_gguf_str(b, s);
+        }
+        TlKv::BoolArr(a) => {
+            b.extend(9u32.to_le_bytes());
+            b.extend(7u32.to_le_bytes());
+            b.extend((a.len() as u64).to_le_bytes());
+            for &x in a {
+                b.push(u8::from(x));
+            }
+        }
+        TlKv::U32Arr(a) => {
+            b.extend(9u32.to_le_bytes());
+            b.extend(4u32.to_le_bytes());
+            b.extend((a.len() as u64).to_le_bytes());
+            for &x in a {
+                b.extend(x.to_le_bytes());
+            }
+        }
+    }
+}
+
+/// A loadable single-file qwen4exp model at the REAL file's expert layout — fused tensors
+/// `[hidden, dff, experts]`, gate/up Q4_K, down Q5_K — scaled to a test-sized file: hidden
+/// 1024, dff 256, 128 experts, three all-delta-net trunk blocks, no PLE, no output head, no
+/// tokenizer. 64 experts a layer of THIS file is ~30.4 MB of raw slab bytes.
+fn write_tierload_model(dir: &std::path::Path) -> String {
+    use crate::serve::gguf::{GGML_TYPE_IQ4_NL, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q8_0};
+    let (h, dff, exp) = (1024u64, 256u64, 128u64);
+    let hc_dim = 4 * h;
+    let key_dim = 8 * 2u64; // ssm hd × hk
+    let value_dim = 8 * 4u64; // ssm hd × hv
+    let kv: Vec<(&str, TlKv)> = vec![
+        ("general.architecture", TlKv::Str("qwen4exp")),
+        ("qwen4exp.embedding_length", TlKv::U64(h)),
+        ("qwen4exp.block_count", TlKv::U64(4)),
+        ("qwen4exp.nextn_predict_layers", TlKv::U64(1)),
+        ("qwen4exp.full_attention_interval", TlKv::U64(4)),
+        ("qwen4exp.attention.head_count", TlKv::U64(4)),
+        ("qwen4exp.attention.head_count_kv", TlKv::U64(1)),
+        ("qwen4exp.attention.key_length", TlKv::U64(32)),
+        ("qwen4exp.attention.layer_norm_rms_epsilon", TlKv::F64(1e-5)),
+        (
+            "qwen4exp.attention.recurrent_layers",
+            TlKv::BoolArr(vec![true, true, true, false]),
+        ),
+        (
+            "qwen4exp.attention.compress_ratios",
+            TlKv::U32Arr(vec![0, 0, 0, 0]),
+        ),
+        ("qwen4exp.rope.freq_base", TlKv::F64(1_000_000.0)),
+        ("qwen4exp.rope.dimension_count", TlKv::U64(16)),
+        ("qwen4exp.expert_count", TlKv::U64(exp)),
+        ("qwen4exp.expert_used_count", TlKv::U64(8)),
+        ("qwen4exp.expert_feed_forward_length", TlKv::U64(dff)),
+        ("qwen4exp.expert_shared_feed_forward_length", TlKv::U64(dff)),
+        ("qwen4exp.hyper_connection.count", TlKv::U64(4)),
+        ("qwen4exp.hyper_connection.low_rank", TlKv::U64(32)),
+        ("qwen4exp.attention.indexer.head_count", TlKv::U64(1)),
+        ("qwen4exp.attention.indexer.key_length", TlKv::U64(32)),
+        ("qwen4exp.attention.indexer.top_k", TlKv::U64(4)),
+        ("qwen4exp.ssm.state_size", TlKv::U64(8)),
+        ("qwen4exp.ssm.group_count", TlKv::U64(2)),
+        ("qwen4exp.ssm.time_step_rank", TlKv::U64(4)),
+        ("qwen4exp.ssm.conv_kernel", TlKv::U64(4)),
+        ("qwen4exp.ssm.inner_size", TlKv::U64(value_dim)),
+    ];
+    // (name, dims, ggml type) — the tiny fixture's family layout at the tierload dims
+    let mut tensors: Vec<(String, Vec<u64>, u32)> = Vec::new();
+    for l in 0..3u64 {
+        let p = format!("blk.{l}.");
+        let mut t = |name: String, dims: Vec<u64>, ty: u32| tensors.push((name, dims, ty));
+        t(
+            format!("{p}attn_qkv_gate.weight"),
+            vec![h, 2 * key_dim + 2 * value_dim],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}ssm_beta_alpha.weight"),
+            vec![h, 2 * value_dim],
+            GGML_TYPE_Q8_0,
+        );
+        t(format!("{p}ssm_a"), vec![4], GGML_TYPE_F32);
+        t(format!("{p}ssm_dt.bias"), vec![4], GGML_TYPE_F32);
+        t(
+            format!("{p}ssm_conv1d.weight"),
+            vec![4, 2 * key_dim + value_dim],
+            GGML_TYPE_F32,
+        );
+        t(format!("{p}ssm_norm.weight"), vec![8], GGML_TYPE_F32);
+        t(
+            format!("{p}ssm_out.weight"),
+            vec![value_dim, h],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}hc_attn_norm.weight"),
+            vec![hc_dim],
+            GGML_TYPE_F32,
+        );
+        t(
+            format!("{p}hc_attn_up.weight"),
+            vec![32, hc_dim],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}hc_attn_down_inject.weight"),
+            vec![hc_dim, 36],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}hc_ffn_norm.weight"),
+            vec![hc_dim],
+            GGML_TYPE_F32,
+        );
+        t(
+            format!("{p}hc_ffn_up.weight"),
+            vec![32, hc_dim],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}hc_ffn_down_inject.weight"),
+            vec![hc_dim, 36],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}ffn_gate_inp.weight"),
+            vec![h, exp],
+            GGML_TYPE_F32,
+        );
+        t(
+            format!("{p}ffn_gate_inp_shexp.weight"),
+            vec![h],
+            GGML_TYPE_F32,
+        );
+        t(
+            format!("{p}ffn_gate_shexp.weight"),
+            vec![h, dff],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}ffn_up_shexp.weight"),
+            vec![h, dff],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}ffn_down_shexp.weight"),
+            vec![dff, h],
+            GGML_TYPE_Q8_0,
+        );
+        t(
+            format!("{p}ffn_gate_exps.weight"),
+            vec![h, dff, exp],
+            GGML_TYPE_Q4_K,
+        );
+        t(
+            format!("{p}ffn_up_exps.weight"),
+            vec![h, dff, exp],
+            GGML_TYPE_Q4_K,
+        );
+        t(
+            format!("{p}ffn_down_exps.weight"),
+            vec![dff, h, exp],
+            GGML_TYPE_Q5_K,
+        );
+    }
+    tensors.push(("output_hc_norm.weight".into(), vec![hc_dim], GGML_TYPE_F32));
+    tensors.push((
+        "output_hc_up.weight".into(),
+        vec![32, hc_dim],
+        GGML_TYPE_Q8_0,
+    ));
+    tensors.push((
+        "output_hc_down.weight".into(),
+        vec![hc_dim, 32],
+        GGML_TYPE_Q8_0,
+    ));
+    tensors.push(("token_embd.weight".into(), vec![h, 512], GGML_TYPE_IQ4_NL));
+
+    let payloads: Vec<Vec<u8>> = tensors
+        .iter()
+        .map(|t| {
+            let seed = t.0.len() as u32 ^ 0x5EED_0000 ^ (t.0.as_bytes()[0] as u32);
+            tierload_payload(t.2, t.1.iter().product::<u64>(), seed)
+        })
+        .collect();
+    let lens: Vec<usize> = payloads.iter().map(|p| p.len()).collect();
+    let kv_len = {
+        let mut b = Vec::new();
+        for (k, v) in &kv {
+            put_tl_kv(&mut b, k, v);
+        }
+        b.len()
+    };
+    let infos_len = {
+        let mut b = Vec::new();
+        for (name, dims, _) in &tensors {
+            put_gguf_str(&mut b, name);
+            b.extend((dims.len() as u32).to_le_bytes());
+            for d in dims {
+                b.extend(d.to_le_bytes());
+            }
+            b.extend(0u32.to_le_bytes()); // type, rewritten below
+            b.extend(0u64.to_le_bytes()); // offset, rewritten below
+        }
+        b.len()
+    };
+    let header_len = 4 + 4 + 8 + 8 + kv_len + infos_len;
+    let data0 = header_len.div_ceil(32) * 32;
+    let mut b = Vec::with_capacity(data0 + lens.iter().sum::<usize>());
+    b.extend_from_slice(b"GGUF");
+    b.extend(3u32.to_le_bytes());
+    b.extend((tensors.len() as u64).to_le_bytes());
+    b.extend((kv.len() as u64).to_le_bytes());
+    for (k, v) in &kv {
+        put_tl_kv(&mut b, k, v);
+    }
+    let mut off = 0u64;
+    for (i, (name, dims, ty)) in tensors.iter().enumerate() {
+        put_gguf_str(&mut b, name);
+        b.extend((dims.len() as u32).to_le_bytes());
+        for d in dims {
+            b.extend(d.to_le_bytes());
+        }
+        b.extend(ty.to_le_bytes());
+        b.extend(off.to_le_bytes());
+        off += lens[i] as u64;
+    }
+    while b.len() < data0 {
+        b.push(0);
+    }
+    for p in &payloads {
+        b.extend_from_slice(p);
+    }
+    let path = dir
+        .join("tierload-qwen4.gguf")
+        .to_string_lossy()
+        .into_owned();
+    std::fs::write(&path, &b).expect("write tierload model");
+    path
+}
+
+/// The load's tier-1 slab read must not leave the file's page-cache copy behind: the charge the
+/// cgroup reports for the load is bounded by ONE LAYER's tier file bytes plus the stated
+/// constant, and the tier-1 residents are the gate-off residents bit for bit. THE TRANSIENT
+/// THIS PIN REFUSES: a 64-experts-a-layer load holding every tier-1 slab's raw bytes cached
+/// beside the packed rows — all `TRUNK_LAYERS × one layer's tier bytes` of charge on the
+/// server's cgroup, RSS-invisible, which wedged the 14 GB desktop at the real file (the two
+/// stopped runs of 8 December). Both numbers print under `SERVEFOLD_MEM=1`.
+#[test]
+fn gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes() {
+    use std::os::unix::io::AsRawFd;
+    let _env = ENV_LOCK.lock().unwrap();
+    let _cnt = COUNTER_LOCK.lock().unwrap();
+    std::env::set_var("SERVEFOLD_MEM", "1");
+    let dir = std::env::temp_dir().join(format!(
+        "peregrine-tierload-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let path = write_tierload_model(&dir);
+    // writeback + release: the fixture write's own dirty pages must not sit in the load's delta
+    {
+        let f = std::fs::File::open(&path).expect("reopen the model");
+        f.sync_all().expect("fsync the fixture");
+        unsafe {
+            libc::posix_fadvise(
+                f.as_raw_fd(),
+                0,
+                f.metadata().expect("fixture len").len() as i64,
+                libc::POSIX_FADV_DONTNEED,
+            );
+        }
+    }
+    // one layer's tier FILE bytes: 64 experts × (Q4_K gate 147456 + Q4_K up 147456 + Q5_K down
+    // 180224); the constant covers the non-expert reads (embed, hc/dn smalls) and rounding
+    let per_expert_file: usize = 147456 + 147456 + 180224;
+    let one_layer: usize = 64 * per_expert_file;
+    let constant: usize = 32 * 1024 * 1024;
+    let bound: usize = one_layer + constant;
+
+    let bpe = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), 1024, 256);
+    let f0 = cgroup_file_cache_bytes().expect("cgroup v2 memory.stat — the pin needs it");
+    let t0 = std::time::Instant::now();
+    let gated = load_model_qwen4exp_gguf_tiers(
+        &path,
+        Carrier::Q4,
+        false,
+        Some(TierOpts {
+            device_budget: 0,
+            cpu_budget: bpe * 64,
+            traffic: None,
+        }),
+    );
+    let load_secs = t0.elapsed().as_secs_f64();
+    let f1 = cgroup_file_cache_bytes().expect("cgroup v2 memory.stat — the pin needs it");
+    let delta = f1.saturating_sub(f0);
+    mem_report(&gated, "tier-load pin, gate on");
+    eprintln!(
+        "[tier-load-pin] tier 64 experts a layer · page-cache charge {delta} B · bound {bound} B (one layer {one_layer} B + constant {constant} B) · load {load_secs:.2} s"
+    );
+    for (l, lw) in gated.layers.iter().enumerate() {
+        let t = lw.tiers.as_ref().expect("tiered");
+        assert_eq!(
+            t.tier.iter().filter(|&&x| x == 1).count(),
+            64,
+            "layer {l}: the tier must hold 64 experts a layer"
+        );
+    }
+    assert!(
+        delta <= bound,
+        "the tier load's page-cache charge {delta} B exceeds the bound {bound} B \
+         (one layer's tier file bytes {one_layer} B + constant {constant} B): raw slab bytes \
+         are being kept cached beside the packed rows"
+    );
+    // THE FORWARD'S BAR: the tier-1 residents are the gate-off residents, face for face
+    let base = load_model_qwen4exp_gguf_tiers(&path, Carrier::Q4, false, None);
+    let face_eq = |a: &Proj, b: &Proj| {
+        a.m == b.m
+            && a.k == b.k
+            && a.rowq == b.rowq
+            && a.dfr == b.dfr
+            && a.lofr == b.lofr
+            && a.rown == b.rown
+            && a.rown_ty == b.rown_ty
+            && a.cpu == b.cpu
+    };
+    let mut checked = 0usize;
+    for (l, lw) in gated.layers.iter().enumerate() {
+        let tiers = lw.tiers.as_ref().expect("tiered");
+        for (e, slot) in lw.experts.iter().enumerate() {
+            if tiers.tier[e] != 1 {
+                continue;
+            }
+            let gw = slot.resident().expect("tier-1 expert resident");
+            let bw = base.layers[l].experts[e]
+                .resident()
+                .expect("gate-off resident");
+            assert!(
+                face_eq(&gw.gateup, &bw.gateup) && face_eq(&gw.down, &bw.down),
+                "layer {l} expert {e}: the tier-1 fill's faces differ from the gate-off load"
+            );
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 3 * 64, "every tier-1 expert compared");
+    eprintln!(
+        "[tier-load-pin] {checked} tier-1 experts bit-identical to the gate-off load · RSS now {} B · VmHWM {} B",
+        rss_bytes(),
+        peak_rss_bytes()
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
