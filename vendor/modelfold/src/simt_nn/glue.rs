@@ -131,23 +131,23 @@ pub fn fused_rope_kv_fold_module(
     let mut k = Kb::new();
     let qkv = k.ssbo_f(0);
     let kcq = k.ssbo_u(1); // int8 K cache, word-i-major: Kq[(kvh·(hd/4)+w)·tmax + pos], 4 codes/word
-                           // V cache. `v8`: int8, position-major 4 codes/word —
-                           // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
+    // V cache. `v8`: int8, position-major 4 codes/word —
+    // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
     let vc = if v8 { k.ssbo_u(2) } else { k.ssbo_f16(2) };
     let params = k.ssbo_u(3);
     let sk = k.ssbo_f(4); // per-token K absmax scale sk[kvh·tmax + pos]
-                          // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
-                          // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
+    // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
+    // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
     let bx = (blk > 0).then(|| k.ssbo_f16(5)); // centroid c: bx[(kvh·hd+i)·nblocks+b] (dim-major-by-block)
     let bxq = (blk > 0).then(|| k.ssbo_u(6)); // int8 centroid plane: bxq[(kvh·(hd/4)+w)·nblocks+b]
     let sbb = (blk > 0).then(|| k.ssbo_f(7)); // per-block centroid scale sc[kvh·nblocks+b]
     let rho = (blk > 0).then(|| k.ssbo_f(8)); // per-block covering radius ρ[kvh·nblocks+b]
     let qkvp = prologue.then(|| k.ssbo_f(5)); // qkv stage-1 split-K partials, src[s·qkvm + i]
     let qkvb = bias.then(|| k.ssbo_f(6)); // qkv bias
-                                          // **The binding index is COMPUTED, because the slots below it are optional.** Descriptors are
-                                          // bound positionally, so a fixed number here would silently mis-address every buffer whenever
-                                          // the knot or the prologue was off — the class of defect that emits tokens rather than failing.
-                                          // Order: 0-4 always · 5-8 the knot · 5 the fold prologue · 6 its bias · then this.
+    // **The binding index is COMPUTED, because the slots below it are optional.** Descriptors are
+    // bound positionally, so a fixed number here would silently mis-address every buffer whenever
+    // the knot or the prologue was off — the class of defect that emits tokens rather than failing.
+    // Order: 0-4 always · 5-8 the knot · 5 the fold prologue · 6 its bias · then this.
     let vsc_bind = if blk > 0 {
         9
     } else if bias {
@@ -244,7 +244,7 @@ pub fn fused_rope_kv_fold_module(
             let ct = k.cu(tmax);
             let ki = k.iadd(kbase, lane);
             let kval = k.load_f(qkv, ki); // roped k at this lane (for the key box below)
-                                          // V[(kvh·tmax + pos)·hd + lane] = qkv[qn + kn + kvh·hd + lane]
+            // V[(kvh·tmax + pos)·hd + lane] = qkv[qn + kn + kvh·hd + lane]
             let ckn = k.cu(kn);
             let vsrc0 = k.iadd(cqn, ckn);
             let vsrc1 = k.iadd(vsrc0, kvbase0);
@@ -905,32 +905,44 @@ pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32) -> Vec<u32> {
     k.iff(guard, |k| {
         let cqn = k.cu(qn);
         let chd = k.cu(hd);
+        let c2 = k.cu(2);
         let is_q = k.ult(i, cqn);
-        k.iff(is_q, |k| {
-            // q element `i` is head `i/hd`, lane `i%hd`, living at `head·2·hd + lane`
-            let h = k.udiv(i, chd);
-            let lane = k.umod(i, chd);
-            let c2 = k.cu(2);
-            let h2 = k.imul(h, c2);
-            let qb = k.imul(h2, chd);
-            let qi = k.iadd(qb, lane);
-            let qv = k.load_f(src, qi);
-            k.store_f(dst, i, qv);
-            let gi0 = k.iadd(qb, chd);
-            let gi = k.iadd(gi0, lane);
-            let gv = k.load_f(src, gi);
-            k.store_f(gate, i, gv);
-        });
-        // k and v sit AFTER the interleaved q/gate block, i.e. at `nh·2·hd` in the source and at
-        // `qn` in the destination — the whole point of the split.
-        let is_kv = k.e(OP_UGE, k.bool_t, &[i, cqn]);
-        k.iff(is_kv, |k| {
-            let off = k.e(OP_ISUB, k.uint, &[i, cqn]);
-            let csrc0 = k.cu(2 * qn);
-            let si = k.iadd(csrc0, off);
-            let v = k.load_f(src, si);
-            k.store_f(dst, i, v);
-        });
+        // q element `i` is head `i/hd`, lane `i%hd`, living at `head·2·hd + lane`; the gate sits
+        // beside it at `+hd`. k/v element `i` lives at `2·qn + (i − qn)` — the whole point of
+        // the split.
+        //
+        // ONE guarded straight-line block with SELECTS, no sibling branches: this module used to
+        // emit two sibling `iff`s inside this guard (the q/gate half, then the k/v half), and it
+        // was the only module in the file with that structure — every other one guards once and
+        // nests. It was rewritten to this form while the qwen4exp fixture's split output looked
+        // like deterministic garbage; the follow-up probe (GpuChain3, 2026-12-08) exonerated the
+        // emission — the garbage was the fixture's own BF16 `attn_q_norm` gain bytes (4.96e36)
+        // multiplied through the QK-norm, and later the pseudorandom weight scales saturating
+        // the f16 KV cache — but the select form stays: it loads only in-bounds indices (the
+        // inactive lane's index is clamped, never dereferenced past the row) and stores both
+        // outputs unconditionally under the one guard, which is the shape every other module in
+        // this file uses; the gate lanes past `qn` receive 0 and are never read by the output
+        // gate.
+        let h_raw = k.udiv(i, chd);
+        let lane = k.umod(i, chd);
+        let c0u = k.cu(0);
+        let h = k.e(OP_SELECT, k.uint, &[is_q, h_raw, c0u]);
+        let h2 = k.imul(h, c2);
+        let qb = k.imul(h2, chd);
+        let qi = k.iadd(qb, lane);
+        let gi = k.iadd(qi, chd);
+        let offv = k.e(OP_ISUB, k.uint, &[i, cqn]);
+        let koff = k.e(OP_SELECT, k.uint, &[is_q, c0u, offv]);
+        let csrc0 = k.cu(2 * qn);
+        let si = k.iadd(csrc0, koff);
+        let s_q = k.load_f(src, qi);
+        let s_k = k.load_f(src, si);
+        let qv = k.e(OP_SELECT, k.float, &[is_q, s_q, s_k]);
+        k.store_f(dst, i, qv);
+        let s_g = k.load_f(src, gi);
+        let zero = k.cf(0.0);
+        let gv = k.e(OP_SELECT, k.float, &[is_q, s_g, zero]);
+        k.store_f(gate, i, gv);
     });
     k.finish(LOCAL)
 }
