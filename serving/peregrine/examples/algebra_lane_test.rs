@@ -1,4 +1,7 @@
-//! Hyperbolic lane pairing & certified drop test on real Qwen3.6-35B-A3B expert matrices.
+//! Hyperbolic lane pairing & certified drop test on real Qwen3.6/Qwen4-35B-A3B expert matrices.
+//!
+//! The GGUF walk measures the trunk only: `block_count - nextn_predict_layers`, the same
+//! slice the model loader keeps (the trailing blocks are the MTP draft).
 //!
 //! Measures how much column-pair energy concentrates into the hyperbolic upper channel
 //! `upper = a + s*b` vs lower channel `lower = a - s*b` (`s in {+1, -1}`) across real
@@ -1238,7 +1241,11 @@ fn run_gguf_suite(
 ) -> Result<(), String> {
     let t_all = Instant::now();
     let g = Gguf::open(gguf_path)?;
-    let n_layers = g.arch_i64("block_count").unwrap_or(40) as usize;
+    let block_count = g.arch_i64("block_count").unwrap_or(40) as usize;
+    let nextn = g.arch_i64("nextn_predict_layers").unwrap_or(0) as usize;
+    // The MTP draft block(s) at the end of a Qwen4 file are not trunk layers: the model
+    // loader drops them (`layers = blocks - nextn`), so the lane test does too.
+    let n_layers = block_count.saturating_sub(nextn);
     let n_experts = g.arch_i64("expert_count").unwrap_or(256) as usize;
     let hidden = g.arch_i64("embedding_length").unwrap_or(2048) as usize;
     let moe_dff = g.arch_i64("expert_feed_forward_length").unwrap_or(512) as usize;
@@ -1247,6 +1254,11 @@ fn run_gguf_suite(
         "GGUF opened: path={gguf_path}, arch={}, layers={n_layers}, experts={n_experts}, hidden={hidden}, moe_dff={moe_dff}",
         g.arch()
     );
+    if nextn > 0 {
+        println!(
+            "MTP blocks skipped: block_count={block_count}, nextn_predict_layers={nextn}, measured trunk={n_layers}"
+        );
+    }
 
     let kinds = [
         ("ffn_gate_exps", moe_dff, hidden),

@@ -1,0 +1,59 @@
+=== QWEN4-35B-A3B ALGEBRA LANE TEST: PENDING RUN, NOT A MEASUREMENT ===
+
+This file is a placeholder for the raw log of the Qwen4 run. It contains no measured
+numbers, and it must not be read as a receipt. Qwen4-35B-A3B is a DISTINCT model from
+Qwen3.6-35B-A3B and is never substituted by it (owner correction, 2026-12-09). The
+Qwen3.6 receipt in algebra_lane_results.txt does not stand for this model.
+
+MODEL:  Qwen4-35B-A3B  (Qwen/Qwen4-35B-A3B)
+        unsloth/Qwen4-35B-A3B-GGUF UD-Q4_K_M = 23.66 GB
+        + the 11.52 GB PLE/Engram table       = 35.18 GB
+        held at /mnt/rammodel (40 GiB tmpfs on the build box 10.0.63.10)
+ARCH:   qwen4exp
+        40 trunk layers = 30 DeltaNet + 10 sparse/full attention with indexer,
+        4 hyper-connection streams, hidden 2048, MoE d_ff 512, 256 experts.
+        The file also carries an MTP draft block; the test measures
+        block_count - nextn_predict_layers.
+
+WHY THIS IS EMPTY: the dispatch that wrote it had no access to the build box, and cargo
+is never run on the workstation. No number here was invented or copied from Qwen3.6.
+
+EXACT RUN (on the build box, from the worktree):
+
+  BOXRUN_WORK=/home/ctown-admin/factory/omnigenous-algebra-lane-test \
+    MODEL_DIR=/mnt/rammodel \
+    sh bench/results/algebra-lane/box-run-qwen4.sh
+
+The script writes this file. It refuses a Qwen3.x path, refuses the Qwen3.6 UD-Q4_K_M
+sha256 ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61, and after the
+run refuses anything whose GGUF arch line is not qwen4exp.
+
+WHAT THE FINISHED LOG MUST CONTAIN (values from the run, not from here):
+
+  === MODEL IDENTITY (Qwen4-35B-A3B; never Qwen3.6) ===
+  MODEL_MAIN=<Qwen4 main split under /mnt/rammodel>
+  MODEL_DIR=/mnt/rammodel
+  <df -h line for the tmpfs>
+  === ENV ===
+  <uname -a, rustc/cargo versions, CPU model>
+  === FMT & CLIPPY ===
+  <rustfmt --check exit 0, clippy -D warnings exit 0>
+  === UNIT TESTS ... ===
+  test result: ok. 5 passed; 0 failed; ...
+  === RELEASE BUILD ===
+  Finished `release` profile ...
+  === INPUT VERIFICATION (sha256 of every split) ===
+  <stat and sha256sum for every Qwen4 split>
+  === MEASUREMENT RUN: QWEN4-35B-A3B + GAUSSIAN CONTROL ===
+  GGUF opened: path=..., arch=qwen4exp, layers=40, experts=256, hidden=2048, moe_dff=512
+  MTP blocks skipped: block_count=..., nextn_predict_layers=..., measured trunk=40
+  === EXPERT TENSOR INVENTORY ===
+  ... the same Matrix Concentration / Per-Block rho_b / Certified Activation Slack tables,
+      the 40-LAYER STRIDED SWEEP, the full natural sweep and the Matched Gaussian Controls ...
+  MEASURED_ARCH=qwen4exp
+  === TARGET DIR SIZE ===
+
+If the example cannot read the Qwen4 tensor layout, the log ends in the exact error
+(`GGUF suite failed` followed by `missing tensor blk.<N>.<kind>.weight` or a dims
+mismatch). That error is the result: it is reported as-is, never replaced by a
+Qwen3.6 run.
