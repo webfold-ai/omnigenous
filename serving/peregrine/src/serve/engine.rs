@@ -60,9 +60,7 @@ impl Engine {
     ) -> Option<&std::sync::Mutex<crate::serve::gpu::GpuPrefill>> {
         self.prefill_gpu
             .get_or_init(|| {
-                if std::env::var_os("SERVEFOLD_PREFILL_GPU").is_none() {
-                    return None;
-                }
+                std::env::var_os("SERVEFOLD_PREFILL_GPU")?;
                 let t0 = std::time::Instant::now();
                 let g = crate::serve::gpu::GpuPrefill::new(&self.model, maxb.max(32));
                 if let Some(g) = &g {
@@ -94,9 +92,7 @@ impl Engine {
         &self,
         maxb: usize,
     ) -> Option<&std::sync::Mutex<crate::serve::gpu::GpuPrefillStack>> {
-        if std::env::var_os("SERVEFOLD_PREFILL_STACK").is_none() {
-            return None;
-        }
+        std::env::var_os("SERVEFOLD_PREFILL_STACK")?;
         self.prefill_stack_ctx(maxb)
     }
 

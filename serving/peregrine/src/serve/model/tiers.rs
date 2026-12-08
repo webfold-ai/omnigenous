@@ -389,6 +389,16 @@ impl TierCache {
 
     /// Bumps `expert` to hottest and returns its weights, when cached. Under `freq` the hit
     /// itself is a frequency signal — this is where the use stream is fed.
+    /// A read-only classification for the parallel fetch's pass: the cached expert WITHOUT
+    /// the LRU refresh and without the counters — the use-time touch stays in the caller's
+    /// routed order, so the cache's trajectory is the serial path's exactly.
+    pub fn peek(&self, expert: usize) -> Option<Arc<ExpertW>> {
+        self.entries
+            .iter()
+            .find(|&&(e, _, _)| e == expert)
+            .map(|(_, w, _)| w.clone())
+    }
+
     fn touch(&mut self, expert: usize) -> Option<Arc<ExpertW>> {
         match self.policy {
             PolicyKind::Lru => {
@@ -530,6 +540,53 @@ pub fn fetch_expert(
         }
     }
     let t0 = std::time::Instant::now();
+    let weights = fetch_expert_weights(table, layer, expert, loc)?;
+    for (tensor, p) in [("gateup", &weights.gateup), ("down", &weights.down)] {
+        if p.served_cpu_face().is_none() {
+            return Err(TierError {
+                layer,
+                expert,
+                tensor,
+                face: p.cpu_face(),
+                detail: "every stream the CPU dispatch reads is empty (a GPU-only or \
+                         dead-face-shed pack)"
+                    .to_string(),
+            });
+        }
+    }
+    let bytes = table.bytes[expert];
+    {
+        let mut cache = tier_lock(&table.cache);
+        cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
+        eprintln!(
+            "[moe-tiers] layer {layer} expert {expert}: fetched {bytes} B in {:.1} ms (cache {} experts, {} B / budget {} B)",
+            t0.elapsed().as_secs_f64() * 1e3,
+            cache.entries_len(),
+            cache.resident_bytes(),
+            table.cpu_budget
+        );
+    }
+    TIER_FETCHES.fetch_add(1, Relaxed);
+    TIER_FETCH_MISSES.fetch_add(1, Relaxed);
+    TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
+    Ok(weights)
+}
+
+/// **THE PACK BODY, NO COMMIT** — the source read and the pack (safetensors' three tensors
+/// under the source lock; GGUF's three slabs through the one body both paths run), and
+/// NOTHING else: no cache operation, no counter. [`fetch_expert`] wraps this with the
+/// touch/insert commit and the counters; the parallel driver's fallback arm — the source
+/// its concurrent reads cannot serve ([`fetch_experts_parallel`]) — calls THIS, so a
+/// fallback miss commits ONCE, at the use, through [`fetch_expert_use`], exactly where
+/// the serial path's commit sat. (Falling back to [`fetch_expert`] itself double-committed:
+/// its insert and counters ran here AND again in the caller's use-commit — the +2 fetches
+/// and the relabeled hits the serving fixtures caught.)
+pub(crate) fn fetch_expert_weights(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    loc: &ExpertLoc,
+) -> Result<Arc<ExpertW>, TierError> {
     let weights = {
         let mut src = tier_lock(&table.src);
         match &mut *src {
@@ -557,7 +614,6 @@ pub fn fetch_expert(
                 // one. FILE-PRECISION SERVING: the same type dispatch the resident loop makes —
                 // Q4_K gate/up 1:1 through the passthrough chart, Q5_K/Q6_K/Q8_0 slabs on their
                 // OWN block bytes through the native face, anything else the role chart.
-                use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
                 let slab = loc.slab.as_ref().unwrap_or_else(|| {
                     panic!(
                         "tiers: GGUF fetch of {} without its slab offsets — only the GGUF loader \
@@ -596,131 +652,75 @@ pub fn fetch_expert(
                         ),
                     });
                 }
-                // FILE-PRECISION SERVING, the resident loop's own dispatch per slab: Q4_K
-                // gate/up 1:1 through the passthrough chart, a Q5_K/Q6_K/Q8_0 slab on its OWN
-                // block bytes (the native face), anything else the role chart. Every refusal
-                // is a `TierError` naming the tensor and the face kind - never a zero-byte
-                // face, never a matvec panic. The mirror (tests) reads the slab a second time
-                // as f32; serving reads only the file's own bytes.
-                let (gty, uty, dty) = (s.ty_of(&loc.gate), s.ty_of(&loc.up), s.ty_of(&loc.down));
-                let native_able =
-                    |t: u32| matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0);
-                let native = |tensor: &'static str,
-                              ty: u32,
-                              raw: Vec<u8>,
-                              m: usize,
-                              k: usize,
-                              cpu: &[f32]| {
-                    crate::serve::model::quant::native_face_proj(
-                        tensor,
-                        ty,
-                        raw,
-                        m,
-                        k,
-                        table.mirror,
-                        cpu,
-                    )
-                    .map_err(|e| TierError {
-                        layer,
-                        expert,
-                        tensor,
-                        face: "native",
-                        detail: e,
-                    })
-                };
-                // MIRROR loads serve the VERBATIM dequant (the resident loop's contract), so
-                // the passthrough and native arms are serving-only (`!table.mirror`) — the
-                // chart arm below packs the cpu-only mirror face.
-                let mut gateup = if !table.mirror
-                    && gty == crate::serve::gguf::GGML_TYPE_Q4_K
-                    && uty == crate::serve::gguf::GGML_TYPE_Q4_K
-                {
-                    let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
-                    let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
-                    let passthrough = |tensor: &'static str, raw: Vec<u8>| {
-                        crate::serve::model::quant::q4k_passthrough_raw(tensor, raw, table.hidden)
-                            .map_err(|e| TierError {
-                                layer,
-                                expert,
-                                tensor,
-                                face: "q4k-passthrough",
-                                detail: e,
-                            })
-                    };
-                    let mut gt = passthrough("gate", graw)?;
-                    let ut = passthrough("up", uraw)?;
-                    gt.rowq.extend_from_slice(&ut.rowq);
-                    gt.dfr.extend_from_slice(&ut.dfr);
-                    gt.lofr.extend_from_slice(&ut.lofr);
-                    gt.m += ut.m;
-                    gt
-                } else if !table.mirror && native_able(gty) && gty == uty {
-                    let (_, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
-                    let (_, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
-                    let mut rown = graw;
-                    rown.extend_from_slice(&uraw);
-                    native(
-                        "gate",
-                        gty,
-                        rown,
-                        2 * slab.gate_len as usize / table.hidden,
-                        table.hidden,
-                        &[],
-                    )?
-                } else {
-                    let (gw_type, graw) = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
-                    let (uw_type, uraw) = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
-                    let gw = crate::serve::gguf::dequant_raw(
-                        &loc.gate,
-                        gw_type,
-                        &graw,
-                        slab.gate_len as usize,
-                    )
-                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.gate));
-                    let uw = crate::serve::gguf::dequant_raw(
-                        &loc.up,
-                        uw_type,
-                        &uraw,
-                        slab.up_len as usize,
-                    )
-                    .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.up));
-                    pack_proj_f32(
-                        table.gateup_carrier,
-                        &[&gw, &uw],
-                        table.hidden,
-                        table.mirror,
-                    )
-                };
-                // the down slab: the SAME dispatch, independently of the gateup's - a Q5_K
-                // down behind a Q4_K gateup takes the native face here exactly as the resident
-                // loop packs it, and only a non-native type falls to the role chart.
-                let mut down = if !table.mirror && native_able(dty) {
-                    let (_, draw) = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
-                    native(
-                        "down",
-                        dty,
-                        draw,
-                        slab.down_len as usize / table.moe_dff,
-                        table.moe_dff,
-                        &[],
-                    )?
-                } else {
-                    let dw = s.slab(&loc.down, slab.down_off, slab.down_len);
-                    let d = pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
-                    drop(dw);
-                    d
-                };
-                shed_dead_faces(&mut gateup, table.mirror);
-                shed_dead_faces(&mut down, table.mirror);
-                Arc::new(ExpertW { gateup, down })
+                // THE READS, once: the three slabs pread as raw block bytes — every pack arm
+                // below consumes exactly these bytes, so the parallel fetch
+                // ([`fetch_experts_parallel`]) can take them concurrently and pack through
+                // the identical body ([`fetch_expert_gguf_body`]): bit-identical by
+                // construction, not by duplicated code.
+                let gate = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
+                let up = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
+                let down = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
+                fetch_expert_gguf_body(table, layer, expert, loc, gate, up, down)?
             }
         }
     };
-    // THE FACE REFUSAL: the dispatcher must be able to serve what the fetch packed. A
-    // reference-carrier or dead-face-shed load can pack an expert with NO CPU stream
-    // ([`Proj::served_cpu_face`] `None`) — the shape that used to reach the matvec and panic a
-    // worker indexing an empty face. Refuse with the face kind named; the cache and the fetch
-    // counters stay untouched.
+    Ok(weights)
+}
+
+/// **THE USE-TIME COMMIT** — one routed use of a fetched expert, in the caller's routed
+/// order: the LRU touch (hit) or insert (miss, which may evict), and the fetch counters.
+/// The parallel driver preads and packs concurrently but leaves THESE operations to this
+/// function, so the cache's trajectory is the serial path's exactly.
+pub(crate) fn fetch_expert_use(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    weights: Arc<ExpertW>,
+    hit: bool,
+    bytes_moved: u64,
+    t0: std::time::Instant,
+) -> Arc<ExpertW> {
+    let bytes = table.bytes[expert];
+    {
+        let mut cache = tier_lock(&table.cache);
+        if hit {
+            cache.touch(expert);
+        } else {
+            cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
+        }
+        eprintln!(
+            "[moe-tiers] layer {layer} expert {expert}: {} in {:.1} ms (cache {} experts, {} B / budget {} B)",
+            if hit {
+                "cache hit".to_string()
+            } else {
+                format!("fetched {bytes} B")
+            },
+            t0.elapsed().as_secs_f64() * 1e3,
+            cache.entries_len(),
+            cache.resident_bytes(),
+            table.cpu_budget
+        );
+    }
+    TIER_FETCHES.fetch_add(1, Relaxed);
+    if hit {
+        TIER_CACHE_HITS.fetch_add(1, Relaxed);
+        TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
+    } else {
+        TIER_FETCH_MISSES.fetch_add(1, Relaxed);
+        TIER_FETCH_BYTES.fetch_add(bytes_moved, Relaxed);
+    }
+    weights
+}
+
+/// The face refusal a fetched expert must pass before its use is counted: a pack with NO
+/// CPU stream ([`Proj::served_cpu_face`] `None`) used to reach the matvec and panic a
+/// worker indexing an empty face — refused here with the face kind named.
+pub(crate) fn fetch_expert_refuse(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    weights: &Arc<ExpertW>,
+) -> Result<(), TierError> {
     for (tensor, p) in [("gateup", &weights.gateup), ("down", &weights.down)] {
         if p.served_cpu_face().is_none() {
             return Err(TierError {
@@ -734,20 +734,275 @@ pub fn fetch_expert(
             });
         }
     }
-    let bytes = table.bytes[expert];
-    {
-        let mut cache = tier_lock(&table.cache);
-        cache.insert(expert, weights.clone(), bytes, table.cpu_budget);
-        eprintln!(
-            "[moe-tiers] layer {layer} expert {expert}: fetched {bytes} B in {:.1} ms (cache {} experts, {} B / budget {} B)",
-            t0.elapsed().as_secs_f64() * 1e3,
-            cache.entries_len(),
-            cache.resident_bytes(),
-            table.cpu_budget
-        );
+    let _ = table;
+    Ok(())
+}
+
+/// One expert's three slab raws, pread: (ggml type, bytes) per slab — gate, up, down.
+pub type FetchSlabs = ((u32, Vec<u8>), (u32, Vec<u8>), (u32, Vec<u8>));
+
+/// The read plans for one expert's three slabs.
+pub type GgufSlabPlans = (
+    crate::serve::model::tiers_gguf::SlabPlan,
+    crate::serve::model::tiers_gguf::SlabPlan,
+    crate::serve::model::tiers_gguf::SlabPlan,
+);
+
+/// One routed pick's fetched expert, LAZY on the cache: the weights are packed (miss) or
+/// peeked (hit), and the caller commits the use — touch or insert, counters — in the routed
+/// order, exactly where the serial path's per-use fetch sat.
+pub struct FetchedExpert {
+    pub weights: Arc<ExpertW>,
+    /// the entry was already in the cache (a use-time touch refreshes it)
+    pub hit: bool,
+    /// when the driver's fetch phase began — the commit's milliseconds print
+    pub t0: std::time::Instant,
+}
+
+/// **THE PARALLEL FETCH** — all of a layer's routed misses pread together, then pack and
+/// commit IN THE ROUTED ORDER, so the fetched faces and the cache's state are the serial
+/// path's, token for token: the reads run on a small bounded pool (one fresh `File` per
+/// thread per split — `read_exact_at` is a pread, position-independent), while the packing
+/// and the cache stay serial, because the commit's order IS the cache's eviction order and
+/// [`fetch_expert_gguf_body`] is the one pack body both paths run. GGUF sources parallelize;
+/// anything else falls back to the serial [`fetch_expert`] per expert. The thread cap is
+/// `SERVEFOLD_FETCH_THREADS` (default 8).
+pub fn fetch_experts_parallel(
+    table: &TierTable,
+    layer: usize,
+    picks: &[(usize, &ExpertLoc)],
+) -> Vec<Result<FetchedExpert, TierError>> {
+    let threads: usize = std::env::var("SERVEFOLD_FETCH_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(8)
+        .max(1);
+    // 1. THE CACHE PASS, routed order — exactly [`fetch_expert`]'s, counters included.
+    let mut out: Vec<Option<Result<FetchedExpert, TierError>>> = picks
+        .iter()
+        .map(|(e, _)| {
+            let cache = tier_lock(&table.cache);
+            // read-only: the LRU touch happens at USE time (the caller's routed order)
+            cache.peek(*e).map(|weights| {
+                Ok(FetchedExpert {
+                    weights,
+                    hit: true,
+                    t0: std::time::Instant::now(),
+                })
+            })
+        })
+        .collect();
+    let misses: Vec<usize> = (0..picks.len()).filter(|&k| out[k].is_none()).collect();
+    // 2. THE READS, concurrently — the slab plans come off the fetch records under one lock,
+    // then each worker preads its slice through its own file handles.
+    let plans: Option<Vec<GgufSlabPlans>> = {
+        let src = tier_lock(&table.src);
+        match &*src {
+            TierSource::Gguf(s) => Some(
+                misses
+                    .iter()
+                    .map(|&k| {
+                        let (_e, loc) = picks[k];
+                        let slab = loc.slab.as_ref().unwrap_or_else(|| {
+                            panic!(
+                                "tiers: GGUF fetch of {} without its slab offsets — only the \
+                                 GGUF loader builds a GGUF tier source",
+                                loc.gate
+                            )
+                        });
+                        (
+                            s.slab_plan(&loc.gate, slab.gate_off, slab.gate_len),
+                            s.slab_plan(&loc.up, slab.up_off, slab.up_len),
+                            s.slab_plan(&loc.down, slab.down_off, slab.down_len),
+                        )
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        }
+    };
+    let read = |plan: &(String, u64, usize, u32)| -> (u32, Vec<u8>) {
+        let (path, at, len, ty) = plan;
+        let mut raw = vec![0u8; *len];
+        let f = std::fs::File::open(path).unwrap_or_else(|e| panic!("tiers: open {path}: {e}"));
+        f.read_exact_at(&mut raw, *at)
+            .unwrap_or_else(|e| panic!("tiers: read {path} at {at}: {e}"));
+        (*ty, raw)
+    };
+    let mut raws: Vec<Option<FetchSlabs>> = std::vec![None; misses.len()];
+    if let Some(plans) = &plans {
+        let nthreads = threads.min(misses.len()).max(1);
+        let chunk = misses.len().div_ceil(nthreads);
+        let done: Vec<Vec<FetchSlabs>> = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for t in 0..nthreads {
+                let slice = &plans[t * chunk..((t + 1) * chunk).min(misses.len())];
+                handles.push(scope.spawn(move || {
+                    slice
+                        .iter()
+                        .map(|(g, u, d)| (read(g), read(u), read(d)))
+                        .collect::<Vec<_>>()
+                }));
+            }
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("the fetch read pool panicked"))
+                .collect()
+        });
+        for (k, r) in done.into_iter().flatten().enumerate() {
+            raws[k] = Some(r);
+        }
     }
-    TIER_FETCHES.fetch_add(1, Relaxed);
-    TIER_FETCH_MISSES.fetch_add(1, Relaxed);
-    TIER_FETCH_BYTES.fetch_add(bytes, Relaxed);
-    Ok(weights)
+    // 3. THE PACK+COMMIT PASS, routed order — the same body, the same tail, one expert at a
+    // time. A source the parallel reads cannot serve (safetensors) fetches serially here.
+    for (k, &mi) in misses.iter().enumerate() {
+        let (e, loc) = picks[mi];
+        let weights = match raws[k].take() {
+            Some((g, u, d)) => fetch_expert_gguf_body(table, layer, e, loc, g, u, d),
+            // raws is None only for a source the parallel reads do not serve (safetensors):
+            // pack through the body ALONE ([`fetch_expert_weights`], no caller lock held —
+            // it takes the src lock itself), never through [`fetch_expert`]: that committed
+            // HERE (insert + counters) and AGAIN at the caller's [`fetch_expert_use`] — the
+            // +2 fetches the serving fixtures caught. The one commit stays at the use, in
+            // the routed order.
+            None => fetch_expert_weights(table, layer, e, loc),
+        };
+        // the commit (face refusal + cache insert + counters) is the CALLER's, per pick
+        // in the routed order — the cache operations must interleave with the serving
+        // exactly as the serial path's did
+        out[mi] = Some(match weights {
+            Ok(w) => Ok(FetchedExpert {
+                weights: w,
+                hit: false,
+                t0: std::time::Instant::now(),
+            }),
+            Err(err) => Err(err),
+        });
+    }
+    out.into_iter()
+        .map(|o| o.expect("every routed pick must have been fetched or cached"))
+        .collect()
+}
+
+/// **The GGUF pack body both fetch paths run** — [`fetch_expert`] over its own serial
+/// reads, [`fetch_experts_parallel`] over concurrently pread slabs: the same empty-slab
+/// check, the same file-precision dispatch (Q4_K gate/up 1:1 through the passthrough
+/// chart, a Q5_K/Q6_K/Q8_0 slab on its OWN block bytes through the native face, anything
+/// else the role chart), the same bytes in, one implementation. The `s` accesses the
+/// serial path had became the `(type, raw)` tuples the concurrent phase pread.
+fn fetch_expert_gguf_body(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    loc: &ExpertLoc,
+    gate: (u32, Vec<u8>),
+    up: (u32, Vec<u8>),
+    down: (u32, Vec<u8>),
+) -> Result<Arc<ExpertW>, TierError> {
+    use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+    let slab = loc.slab.as_ref().unwrap_or_else(|| {
+        panic!(
+            "tiers: GGUF fetch of {} without its slab offsets — only the GGUF loader \
+             builds a GGUF tier source",
+            loc.gate
+        )
+    });
+    // FILE-PRECISION SERVING, the resident loop's own dispatch per slab: Q4_K
+    // gate/up 1:1 through the passthrough chart, a Q5_K/Q6_K/Q8_0 slab on its OWN
+    // block bytes (the native face), anything else the role chart. Every refusal
+    // is a `TierError` naming the tensor and the face kind - never a zero-byte
+    // face, never a matvec panic. The mirror (tests) reads the slab a second time
+    // as f32; serving reads only the file's own bytes.
+    let (gty, uty, dty) = (gate.0, up.0, down.0);
+    let native_able = |t: u32| matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0);
+    let native = |tensor: &'static str, ty: u32, raw: Vec<u8>, m: usize, k: usize, cpu: &[f32]| {
+        crate::serve::model::quant::native_face_proj(tensor, ty, raw, m, k, table.mirror, cpu)
+            .map_err(|e| TierError {
+                layer,
+                expert,
+                tensor,
+                face: "native",
+                detail: e,
+            })
+    };
+    // MIRROR loads serve the VERBATIM dequant (the resident loop's contract), so
+    // the passthrough and native arms are serving-only (`!table.mirror`) — the
+    // chart arm below packs the cpu-only mirror face.
+    let mut gateup = if !table.mirror
+        && gty == crate::serve::gguf::GGML_TYPE_Q4_K
+        && uty == crate::serve::gguf::GGML_TYPE_Q4_K
+    {
+        let graw = gate.1;
+        let uraw = up.1;
+        let passthrough = |tensor: &'static str, raw: Vec<u8>| {
+            crate::serve::model::quant::q4k_passthrough_raw(tensor, raw, table.hidden).map_err(
+                |e| TierError {
+                    layer,
+                    expert,
+                    tensor,
+                    face: "q4k-passthrough",
+                    detail: e,
+                },
+            )
+        };
+        let mut gt = passthrough("gate", graw)?;
+        let ut = passthrough("up", uraw)?;
+        gt.rowq.extend_from_slice(&ut.rowq);
+        gt.dfr.extend_from_slice(&ut.dfr);
+        gt.lofr.extend_from_slice(&ut.lofr);
+        gt.m += ut.m;
+        gt
+    } else if !table.mirror && native_able(gty) && gty == uty {
+        let graw = gate.1;
+        let uraw = up.1;
+        let mut rown = graw;
+        rown.extend_from_slice(&uraw);
+        native(
+            "gate",
+            gty,
+            rown,
+            2 * slab.gate_len as usize / table.hidden,
+            table.hidden,
+            &[],
+        )?
+    } else {
+        let gw_type = gate.0;
+        let graw = gate.1;
+        let uw_type = up.0;
+        let uraw = up.1;
+        let gw = crate::serve::gguf::dequant_raw(&loc.gate, gw_type, &graw, slab.gate_len as usize)
+            .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.gate));
+        let uw = crate::serve::gguf::dequant_raw(&loc.up, uw_type, &uraw, slab.up_len as usize)
+            .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.up));
+        pack_proj_f32(
+            table.gateup_carrier,
+            &[&gw, &uw],
+            table.hidden,
+            table.mirror,
+        )
+    };
+    // the down slab: the SAME dispatch, independently of the gateup's - a Q5_K
+    // down behind a Q4_K gateup takes the native face here exactly as the resident
+    // loop packs it, and only a non-native type falls to the role chart.
+    let mut down = if !table.mirror && native_able(dty) {
+        let draw = down.1;
+        native(
+            "down",
+            dty,
+            draw,
+            slab.down_len as usize / table.moe_dff,
+            table.moe_dff,
+            &[],
+        )?
+    } else {
+        let dw =
+            crate::serve::gguf::dequant_raw(&loc.down, down.0, &down.1, slab.down_len as usize)
+                .unwrap_or_else(|e| panic!("tiers-gguf: {}: {e}", loc.down));
+        let d = pack_proj_f32(table.down_carrier, &[&dw], table.moe_dff, table.mirror);
+        drop(dw);
+        d
+    };
+    shed_dead_faces(&mut gateup, table.mirror);
+    shed_dead_faces(&mut down, table.mirror);
+    Ok(Arc::new(ExpertW { gateup, down }))
 }

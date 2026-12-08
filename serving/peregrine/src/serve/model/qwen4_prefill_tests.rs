@@ -45,6 +45,7 @@
 
 use super::*;
 use crate::serve::gguf::GGML_TYPE_F32;
+#[cfg(not(feature = "gpu"))]
 use crate::serve::{DecodeState, Engine, Precision};
 use modelfold::simt::Carrier;
 use std::path::PathBuf;
@@ -478,6 +479,50 @@ fn qwen4_chunked_prefill_state_matches_sequential_per_c() {
             "C={csize}: carry drifted beyond {tol_s} (hc {dhc:.3e}, recur {max_recur:.3e}, conv \
              {max_conv:.3e}, kv {max_kv:.3e}, idx_k {max_idx:.3e}, ple_hist {dple:.3e})"
         );
+    }
+}
+
+// ── (1b) the super-chunk: rows above the dial's width equal the dial's width ────────────────────
+
+/// **THE SUPER-CHUNK (`SERVEFOLD_PREFILL_ROWS`) CHANGES ONLY HOW OFTEN EXPERTS ARE OBTAINED**:
+/// with rows above the dial's width the delta-net quarter composes in the same sub-chunks and
+/// attention, the PLE and the hyper-connections stay per row, so the logits and the carried
+/// state are those of the dial's width, bit for bit.
+#[test]
+#[cfg(not(feature = "gpu"))] // the schedule tests are `chunk_prefill_tests`' family, off under gpu
+fn qwen4_prefill_rows_above_the_dial_equal_the_dial_width() {
+    use super::chunk_prefill_tests::SCHEDULE_LOCK;
+    let _g = SCHEDULE_LOCK.lock().unwrap();
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            super::qwen4::set_prefill_rows(0);
+        }
+    }
+    let m = equiv_model();
+    let toks = prompt();
+    for &csize in &[4usize, 8, 16] {
+        super::qwen4::set_prefill_rows(0);
+        let mut a = Qwen4State::new(&m.cfg);
+        let la = cpu_prefill_qwen4exp_chunked_with(&m, &mut a, &toks, csize);
+        let _reset = Reset;
+        super::qwen4::set_prefill_rows(4 * csize);
+        let mut b = Qwen4State::new(&m.cfg);
+        let lb = cpu_prefill_qwen4exp_chunked_with(&m, &mut b, &toks, csize);
+        assert!(
+            la.iter().zip(&lb).all(|(x, y)| x.to_bits() == y.to_bits()),
+            "C={csize}: the super-chunk moved the logits"
+        );
+        assert_eq!(a.base.pos, b.base.pos, "C={csize}: position diverged");
+        for (l, (da, db)) in a.base.dn.iter().zip(&b.base.dn).enumerate() {
+            assert!(
+                da.recur
+                    .iter()
+                    .zip(&db.recur)
+                    .all(|(x, y)| x.to_bits() == y.to_bits()),
+                "C={csize}: the recurrent state of layer {l} diverged"
+            );
+        }
     }
 }
 

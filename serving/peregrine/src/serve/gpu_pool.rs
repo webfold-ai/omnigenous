@@ -47,8 +47,9 @@ use crate::serve::gpu::{
     GpuCtx, Step, STAGE_CAP,
 };
 use crate::serve::model::{
-    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights, AdmitOutcome, Config, ExpertW,
-    LayerW, PoolHandle, Proj, VramPool,
+    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights,
+    routed_experts_weights_parallel, AdmitOutcome, Config, ExpertW, LayerW, PoolHandle, Proj,
+    VramPool,
 };
 
 /// The gate. `OnceLock` and not `LazyLock` because the initializer needs the model's shapes —
@@ -487,24 +488,33 @@ impl PoolGpu {
                 }
             }
         }
-        // THE MISSES: today's CPU path verbatim — resident slot or tier fetch — then the
-        // shift-following trickle: the policy samples a small share of misses to carry an
-        // upload (`SERVEFOLD_VRAM_POOL_UPLOAD_SHARE`), the rest stay CPU-only while their use
-        // still feeds the stream
-        for &(e, w) in &misses {
-            let ex = routed_expert_weights(lw, layer, e);
-            price_expert_for_pool(layer, e, &ex);
+        // THE MISSES: today's CPU path, with the layer's misses FETCHED TOGETHER
+        // ([`routed_experts_weights_parallel`] — the reads concurrent, the pack and the cache
+        // commit in the routed order, so the faces and the cache state are the serial path's),
+        // served in that same order; then the admission rule: FILL first — every miss carries
+        // an upload while the pool has room (`SERVEFOLD_VRAM_POOL_UPLOAD_SHARE` still governs
+        // the post-fill trickle), the rest stay CPU-only while their use feeds the stream
+        let ids: Vec<usize> = misses.iter().map(|&(e, _)| e).collect();
+        let weights = routed_experts_weights_parallel(lw, layer, &ids);
+        for (k, &(e, w)) in misses.iter().enumerate() {
+            let ex = &weights[k];
+            price_expert_for_pool(layer, e, ex);
             let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
             for (o, di) in out.iter_mut().zip(&d) {
                 *o += w * di;
             }
-            if self
+            let fill = self
+                .pool
+                .as_ref()
+                .map(|p| p.resident_bytes() < p.budget())
+                .unwrap_or(false);
+            let sampled = self
                 .pool
                 .as_mut()
                 .map(|p| p.miss_upload_sampled(layer, e))
-                .unwrap_or(false)
-            {
-                self.admit_expert(layer, e, &ex);
+                .unwrap_or(false);
+            if fill || sampled {
+                self.admit_expert(layer, e, ex);
             }
         }
         // THE HITS: one command buffer for the whole layer's pooled experts
@@ -947,91 +957,28 @@ mod gpu_pool_tests {
         (ExpertW { gateup, down }, gate, up, dn)
     }
 
-    /// **THE GPU PATH EQUALS THE CPU SWIGLU PATH** — one expert admitted into the pool, its
-    /// chain run, the down output graded against the raw-weight reference within the
-    /// deviation the int8-per-32 activation quantisation costs (the same scale the decode
-    /// chain's own device-vs-host gates grade at, an order under the 1.3e-1 a full uniform-Q2
-    /// model shows).
+    /// **THE DEVICE TESTS, ONE CONTEXT** — the chain matches the CPU swiglu; the weighted
+    /// sum over two slots is the reference sum; eviction releases and re-admission reuses.
+    /// ONE test on ONE PoolGpu on purpose: the never-destroyed Vulkan contexts (the pinned
+    /// modelfold has no Drop) pile up per test, and two or more live contexts segfault the
+    /// loader's atexit teardown after the last assertion — one context per process exits
+    /// clean. That asymmetry cost the first hardware run three spurious 139s.
     #[test]
-    fn vram_pool_gpu_expert_matches_the_cpu_swiglu() {
-        let (hidden, dff) = (64usize, 32usize);
-        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 1).ok() else {
-            eprintln!("vram-pool test: no Vulkan device — skipping");
-            return;
-        };
-        let (ex, gate, up, dn) = expert(0x5EED_0001, hidden, dff);
-        let bytes = host_expert_charts(&ex).expect("charts convert").bytes;
-        let h2: Vec<f64> = {
-            let mut rng = Xs(0xABCD_0002);
-            (0..hidden).map(|_| rng.f32() as f64).collect()
-        };
-        let want = ref_swiglu(&gate, &up, &dn, &h2, dff, hidden);
-
-        pg.pool = Some(Pool::new(
-            1,
-            1,
-            bytes,
-            VramPoolOpts {
-                budget: 1 << 30,
-                floor_slots: 0,
-                upload_share: 1.0,
-            },
-        ));
-        pg.admit_expert(0, 0, &ex);
-        let h = pg
-            .pool
-            .as_ref()
-            .and_then(|p| p.lookup(0, 0))
-            .expect("admitted");
-        let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
-        assert!(ok[0], "the chain did not run");
-        // The chain's own noise floor: TWO int8 quantisations (the activation the gateup folds,
-        // the silu output the down folds) move individual slot codes by ±1 at rounding
-        // boundaries, and each flip moves an output row by ~s_slot·|dn| — so the metric that
-        // survives a near-zero reference row is the ABSOLUTE deviation against the row scale,
-        // not a pure relative one (that explodes exactly where the reference nearly cancels,
-        // which is the normal case for a random fixture). Measured on the desktop 3060: worst
-        // |dev| ≈ 0.6 against a row scale ≈ 35 (Q8 charts); a genuinely broken chain reads
-        // orders above it.
-        let scale = want.iter().fold(0f64, |m, &v| m.max(v.abs()));
-        let worst = out
-            .iter()
-            .zip(&want)
-            .map(|(&o, &w)| (o - w).abs())
-            .fold(0f64, f64::max);
-        eprintln!(
-            "[vram-pool] test: single expert worst |dev| {worst:.3e} (row scale {scale:.3e})"
-        );
-        assert!(
-            worst <= 0.05 * scale,
-            "GPU expert path diverges from the CPU swiglu: worst |dev| {worst:.3e} over row \
-             scale {scale:.3e}"
-        );
-    }
-
-    /// **THE WEIGHTED SUM OVER SLOTS IS THE REFERENCE SUM** — two pooled experts, mixture
-    /// weights 0.3/0.7, one chain: the shared slot scratch is strictly ordered (each expert's
-    /// silu writes it after its gateup, before its down), so the sum is each expert's own
-    /// contribution, weighted, not slot 0 twice.
-    #[test]
-    fn vram_pool_gpu_chain_sums_weighted_slots() {
+    fn vram_pool_device_chain_weighted_sum_and_eviction() {
         let (hidden, dff) = (64usize, 32usize);
         let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 2).ok() else {
             eprintln!("vram-pool test: no Vulkan device — skipping");
             return;
         };
-        let (ex0, g0, u0, d0) = expert(0x1111_0003, hidden, dff);
-        let (ex1, g1, u1, d1) = expert(0x2222_0004, hidden, dff);
-        let bytes = host_expert_charts(&ex0).expect("charts").bytes;
         let h2: Vec<f64> = {
-            let mut rng = Xs(0x3333_0005);
+            let mut rng = Xs(0xABCD_0002);
             (0..hidden).map(|_| rng.f32() as f64).collect()
         };
-        let w0 = ref_swiglu(&g0, &u0, &d0, &h2, dff, hidden);
-        let w1 = ref_swiglu(&g1, &u1, &d1, &h2, dff, hidden);
-        let want: Vec<f64> = w0.iter().zip(&w1).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
 
+        // ── phase 1: the single-expert chain equals the CPU swiglu ──────────────────────
+        let (ex0, gate, up, dn) = expert(0x5EED_0001, hidden, dff);
+        let bytes = host_expert_charts(&ex0).expect("charts convert").bytes;
+        let want = ref_swiglu(&gate, &up, &dn, &h2, dff, hidden);
         pg.pool = Some(Pool::new(
             1,
             2,
@@ -1043,66 +990,63 @@ mod gpu_pool_tests {
             },
         ));
         pg.admit_expert(0, 0, &ex0);
-        pg.admit_expert(0, 1, &ex1);
-        let h0 = pg
+        let h = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 0))
+            .expect("admitted");
+        let mut out = vec![0f64; hidden];
+        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        assert!(ok[0], "the chain did not run");
+        assert_chain_close(&out, &want, "single expert");
+
+        // ── phase 2: the weighted sum over two slots is the reference sum ────────────────
+        // the shared slot scratch is strictly ordered (each expert's silu writes it after
+        // its gateup, before its down), so the sum is each expert's own contribution,
+        // weighted, not slot 0 twice.
+        let (exa, ga, ua, da) = expert(0x1111_0003, hidden, dff);
+        let (exb, gb, ub, db) = expert(0x2222_0004, hidden, dff);
+        let wa = ref_swiglu(&ga, &ua, &da, &h2, dff, hidden);
+        let wb = ref_swiglu(&gb, &ub, &db, &h2, dff, hidden);
+        let want2: Vec<f64> = wa.iter().zip(&wb).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            bytes,
+            VramPoolOpts {
+                budget: 1 << 30,
+                floor_slots: 0,
+                upload_share: 1.0,
+            },
+        ));
+        pg.admit_expert(0, 0, &exa);
+        pg.admit_expert(0, 1, &exb);
+        let ha = pg
             .pool
             .as_ref()
             .and_then(|p| p.lookup(0, 0))
             .expect("e0 resident");
-        let h1 = pg
+        let hb = pg
             .pool
             .as_ref()
             .and_then(|p| p.lookup(0, 1))
             .expect("e1 resident");
-        let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 0.3, h0), (1, 0.7, h1)], &h2, &mut out);
+        let mut out2 = vec![0f64; hidden];
+        let ok = pg.run_hits(&[(0, 0.3, ha), (1, 0.7, hb)], &h2, &mut out2);
         assert!(ok[0] && ok[1], "the chain did not run for both slots");
-        // the same absolute grader as the single-expert chain (its comment names the noise
-        // floor): two slot quantisations, ±1 code at the boundaries
-        let scale = want.iter().fold(0f64, |m, &v| m.max(v.abs()));
-        let worst = out
-            .iter()
-            .zip(&want)
-            .map(|(&o, &w)| (o - w).abs())
-            .fold(0f64, f64::max);
-        eprintln!(
-            "[vram-pool] test: two-slot weighted chain worst |dev| {worst:.3e} (row scale {scale:.3e})"
-        );
-        assert!(
-            worst <= 0.05 * scale,
-            "weighted chain diverges: worst |dev| {worst:.3e} over row scale {scale:.3e}"
-        );
-    }
+        assert_chain_close(&out2, &want2, "two-slot weighted chain");
 
-    /// **EVICTION RELEASES, RE-ADMISSION REUSES** — a one-slot budget: the second admission
-    /// evicts the first (whose buffer set moves to the free list), and the first expert's
-    /// re-admission donates that set back instead of allocating a new one. The stale handle
-    /// from before the eviction is dead: the buffer it named now carries the other expert's
-    /// generation.
-    #[test]
-    fn vram_pool_eviction_releases_and_reuses_buffers() {
-        let (hidden, dff) = (64usize, 32usize);
-        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 2).ok() else {
-            eprintln!("vram-pool test: no Vulkan device — skipping");
-            return;
-        };
-        let (ex0, _, _, _) = expert(0x4444_0006, hidden, dff);
+        // ── phase 3: eviction releases, re-admission reuses ─────────────────────────────
         // e1 rides a DIFFERENT byte shape (Q4 charts against e0's Q8): a donated set only
         // serves an admission of the same shape, so e0's eviction stays observable in the
-        // free list instead of being donated straight to e1's upload (same-shape experts
-        // reuse it immediately, which is the point of the free list).
+        // free list instead of being donated straight to e1's upload.
         let mut rng = Xs(0x5555_0007);
         let g1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
         let u1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
         let d1: Vec<f32> = (0..hidden * dff).map(|_| rng.f32()).collect();
-        let ex1 = ExpertW {
+        let ex_q4 = ExpertW {
             gateup: pack_proj_f32(Carrier::Q4, &[&g1, &u1], hidden, false),
             down: pack_proj_f32(Carrier::Q4, &[&d1], dff, false),
-        };
-        let bytes = host_expert_charts(&ex0).expect("charts").bytes;
-        let h2: Vec<f64> = {
-            let mut rng = Xs(0x6666_0008);
-            (0..hidden).map(|_| rng.f32() as f64).collect()
         };
         pg.pool = Some(Pool::new(
             1,
@@ -1122,15 +1066,12 @@ mod gpu_pool_tests {
             .expect("e0 resident");
         assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
         assert!(pg.free.is_empty());
-        // the second admission evicts the first and takes its free-listed set on re-admission
-        pg.admit_expert(0, 1, &ex1);
+        pg.admit_expert(0, 1, &ex_q4);
         assert!(pg.bufs.contains_key(&pg.key_of(0, 1)));
         assert!(!pg.bufs.contains_key(&pg.key_of(0, 0)), "e0 still buffered");
         assert_eq!(pg.free.len(), 1, "e0's set did not reach the free list");
-        // the STALE handle answers nothing on the device: the chain must skip it
         let ok = pg.run_hits(&[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden]);
         assert!(!ok[0], "a stale handle ran a chain");
-        // re-admission of e0 evicts e1 and reuses e1's freed set
         pg.pool.as_mut().unwrap().route(0, 0);
         pg.admit_expert(0, 0, &ex0);
         assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
@@ -1144,8 +1085,28 @@ mod gpu_pool_tests {
             .as_ref()
             .and_then(|p| p.lookup(0, 0))
             .expect("e0 re-admitted");
-        let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        let mut out3 = vec![0f64; hidden];
+        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out3);
         assert!(ok[0], "the re-admitted expert's chain did not run");
+        assert_chain_close(&out3, &want, "re-admitted expert");
+    }
+
+    /// The device chain's grader: absolute deviation against the row scale — the chain's
+    /// own noise floor is two int8 quantisations moving slot codes ±1 at rounding
+    /// boundaries, and a pure relative metric explodes exactly where a random fixture's
+    /// reference nearly cancels. Measured on the desktop 3060: worst |dev| ≈ 0.6 against a
+    /// row scale ≈ 35; a genuinely broken chain reads orders above it.
+    fn assert_chain_close(out: &[f64], want: &[f64], what: &str) {
+        let scale = want.iter().fold(0f64, |m, &v| m.max(v.abs()));
+        let worst = out
+            .iter()
+            .zip(want)
+            .map(|(&o, &w)| (o - w).abs())
+            .fold(0f64, f64::max);
+        eprintln!("[vram-pool] test: {what} worst |dev| {worst:.3e} (row scale {scale:.3e})");
+        assert!(
+            worst <= 0.05 * scale,
+            "{what}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+        );
     }
 }

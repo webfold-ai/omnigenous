@@ -1057,3 +1057,102 @@ fn gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// **THE PARALLEL FETCH IS THE SERIAL FETCH** — the same routed picks fetched twice on two
+/// independent fixture loads (the serial [`fetch_expert`] vs
+/// [`fetch_experts_parallel`]: the misses pread together, then packed and committed in the
+/// routed order), the faces byte-identical — a layer's concurrent misses change nothing
+/// the tokens see. The loads are separate so neither run's cache answers the other's.
+#[test]
+fn parallel_fetch_matches_the_serial_fetch() {
+    use crate::serve::model::fetch_experts_parallel;
+    use crate::serve::model::tiers::fetch_expert;
+    // the fetch counters are process-global: hold the shared counter lock so this test's
+    // fetches cannot drift the serving tests' counter deltas (they assert exact counts)
+    let _counters = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m_serial = gate_on(Carrier::Q4, false, 0, 1024);
+    let m_parallel = gate_on(Carrier::Q4, false, 0, 1024);
+    let layer = 0;
+    let table_s = m_serial.layers[layer]
+        .tiers
+        .as_ref()
+        .expect("a tiered fixture load");
+    let table_p = m_parallel.layers[layer]
+        .tiers
+        .as_ref()
+        .expect("a tiered fixture load");
+    // the routed picks: every OnDisk expert of the layer, capped at 8 — the small device
+    // budget keeps most of the fixture's experts as file locations
+    let picks_s: Vec<(usize, &crate::serve::model::ExpertLoc)> = m_serial.layers[layer]
+        .experts
+        .iter()
+        .enumerate()
+        .filter_map(|(e, s)| s.loc().map(|loc| (e, loc)))
+        .take(8)
+        .collect();
+    assert!(
+        !picks_s.is_empty(),
+        "the fixture left no expert on disk to fetch"
+    );
+    let picks_p: Vec<(usize, &crate::serve::model::ExpertLoc)> = m_parallel.layers[layer]
+        .experts
+        .iter()
+        .enumerate()
+        .filter_map(|(e, s)| s.loc().map(|loc| (e, loc)))
+        .take(8)
+        .collect();
+
+    /// The faces and the shape the serial and the parallel fetch must match on, tuple for
+    /// tuple (the alias keeps the closure's signature readable for the compiler's lint).
+    type Faces = (Vec<u8>, Vec<u16>, Vec<u16>, Vec<u8>, u32, usize, usize);
+    let faces = |w: &crate::serve::model::ExpertW| -> Faces {
+        (
+            w.gateup.rowq.clone(),
+            w.gateup.dfr.clone(),
+            w.gateup.lofr.clone(),
+            w.down.rown.clone(),
+            w.down.rown_ty,
+            w.gateup.m,
+            w.gateup.k,
+        )
+    };
+
+    for (k, &(e, loc)) in picks_s.iter().enumerate() {
+        let serial = fetch_expert(table_s, layer, e, loc).expect("serial fetch");
+        let (e2, loc2) = picks_p[k];
+        assert_eq!(e, e2);
+        let par = fetch_experts_parallel(table_p, layer, &[(e2, loc2)])
+            .into_iter()
+            .next()
+            .expect("one pick")
+            .expect("parallel fetch");
+        let (sq, sd, sl, sn, sty, sm, sk) = faces(&serial);
+        let (pq, pd, pl, pn, pty, pm, pk) = faces(&par.weights);
+        assert_eq!((sm, sk), (pm, pk), "pick {k}: shape");
+        assert_eq!(sq, pq, "pick {k}: gateup rowq");
+        assert_eq!(sd, pd, "pick {k}: gateup dfr");
+        assert_eq!(sl, pl, "pick {k}: gateup lofr");
+        assert_eq!(sn, pn, "pick {k}: down rown");
+        assert_eq!(sty, pty, "pick {k}: down native type");
+    }
+    // and ONE multi-miss parallel call over the whole pick set on a third load — the
+    // routed-order commit the layer loop actually takes
+    let m3 = gate_on(Carrier::Q4, false, 0, 1024);
+    let table3 = m3.layers[layer].tiers.as_ref().expect("tiered");
+    let picks3: Vec<(usize, &crate::serve::model::ExpertLoc)> = m3.layers[layer]
+        .experts
+        .iter()
+        .enumerate()
+        .filter_map(|(e, s)| s.loc().map(|loc| (e, loc)))
+        .take(8)
+        .collect();
+    let batch = fetch_experts_parallel(table3, layer, &picks3);
+    for (k, r) in batch.iter().enumerate() {
+        let serial =
+            fetch_expert(table_s, layer, picks_s[k].0, picks_s[k].1).expect("serial refetch");
+        let par = r.as_ref().expect("parallel fetch ok");
+        assert_eq!(faces(&serial), faces(&par.weights), "batch pick {k}");
+    }
+}
