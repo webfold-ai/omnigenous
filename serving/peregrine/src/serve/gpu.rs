@@ -6056,22 +6056,6 @@ struct Qwen4Chain {
     /// this refuses instead of serving a stride bug).
     dpw: u32,
     hidden: usize,
-    /// `SERVEFOLD_GPU_DEBUG`'s dn-intermediates area at the window's tail (0 rows when unset):
-    /// `[y | z | beta | g | o_pre | recur head]`, the dn mixer segments' debug readbacks, so the
-    /// host seam can bracket the first non-finite without a second submit.
-    off_dbg: usize,
-    dbg_win: bool,
-    /// the attn feed dump's row lengths (the qkv gemv's raw width and the post-split width)
-    qkv_m_proj_dbg: usize,
-    qkv_m_dbg: usize,
-    /// `SERVEFOLD_GPU_DEBUG`: the qkv gemv alone as its own segment, submitted before the rest of
-    /// the mixer, so the host can read the gemv's raw output mid-segment (None when unset or on
-    /// a delta-net layer).
-    mixer_pre: Vec<Option<QSeg>>,
-    /// `SERVEFOLD_GPU_DEBUG`: the mixer's post-gemv kernels up to the flash (split/norms/rope/
-    /// indexer), submitted between the pre-segment and the flash — the host reads `qkv_live`
-    /// after them, bracketing the corruptor to one half of the segment.
-    mixer_mid: Vec<Option<QSeg>>,
 }
 
 /// **The chart's own codes back as f32 rows** — the packer's mirror walk inverted
@@ -6334,18 +6318,6 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let (hidden, vocab) = (c.hidden, c.vocab);
         let hidden_u = hidden as u32;
         let (nh, nkv, hd) = (c.nh as u32, c.nkv as u32, c.hd as u32);
-        // `SERVEFOLD_GPU_NOIDX=1` forces the indexer layers' dense flash (below the QSA bite the
-        // CPU's own selection covers every position, so dense == selected and the graders stay
-        // valid) — the bisection switch between the indexer kernels and the shared attn path.
-        let no_idx = std::env::var("SERVEFOLD_GPU_NOIDX")
-            .map(|v| v != "0")
-            .unwrap_or(false);
-        // `SERVEFOLD_GPU_NOSPLIT=1` skips the gate-split node (live stays the raw gated qkv row
-        // — wrong values on purpose, clean data): it bisects a split that runs from one that
-        // never lands.
-        let no_split = std::env::var("SERVEFOLD_GPU_NOSPLIT")
-            .map(|v| v != "0")
-            .unwrap_or(false);
         let (qn, kn) = (nh * hd, nkv * hd);
         let qkv_m = qn + 2 * kn;
         let qkv_m_proj = if c.attn_gate { 2 * qn + 2 * kn } else { qkv_m };
@@ -6358,7 +6330,6 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let no_attn_gate = envu("DEC_NOATTNGATE", 0) == 1;
         let norope = envu("DEC_NOROPE", 0) == 1;
         let noqk = envu("DEC_NOQKNORM", 0) == 1;
-        let dbg_gains = std::env::var_os("SERVEFOLD_GPU_DEBUG").is_some();
 
         // ── per-projection device faces, and the one activation pack the chain quantises for ──
         // Every chart built from a rowh/rown face is Q8; a projection that ALREADY carries a
@@ -6587,7 +6558,7 @@ checkpoint disagrees with itself",
                     // `blk = kpool`). The indexer projections read the SAME quantised mix
                     // streams the qkv gemv does, so their charts join the uniform-pack assert.
                     let kpool = c.compress[li] as u32;
-                    let has_idx = lw.idx.is_some() && kpool > 0 && !no_idx;
+                    let has_idx = lw.idx.is_some() && kpool > 0;
                     if std::env::var("SERVEFOLD_GPU_DEBUG")
                         .map(|v| v != "0")
                         .unwrap_or(false)
@@ -6713,28 +6684,6 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
                         nb,
                         has_idx,
                     }));
-                    // THE GAIN PROBE (SERVEFOLD_GPU_DEBUG): the qk-norm gains AS UPLOADED —
-                    // `up_f32` copies these host lanes verbatim and the qk_norm kernels multiply
-                    // finite activations by exactly them, so a full-range gain lane IS the
-                    // chain's deterministic garbage (2026-12-08, GpuChain3: the fixture's BF16
-                    // attn_q_norm carried 4.96e36; the qkv_live max measured on the 3060,
-                    // 5.497543e36, is 4.96e36 × ~1.1 — the largest gain lane times one
-                    // normalized activation, rotated by rope).
-                    if dbg_gains {
-                        let qg8: Vec<String> = lw.q_norm.as_ref().map_or_else(Vec::new, |v| {
-                            v.iter().take(8).map(|x| format!("{x:.3e}")).collect()
-                        });
-                        let kg8: Vec<String> = lw.k_norm.as_ref().map_or_else(Vec::new, |v| {
-                            v.iter().take(8).map(|x| format!("{x:.3e}")).collect()
-                        });
-                        eprintln!(
-                            "gpu(qwen4): L{li} gain probe — q_norm[{}] {:?} | k_norm[{}] {:?}",
-                            lw.q_norm.as_ref().map_or(0, |v| v.len()),
-                            qg8,
-                            lw.k_norm.as_ref().map_or(0, |v| v.len()),
-                            kg8
-                        );
-                    }
                     dns.push(None);
                     shs.push(sh_dev);
                 }
@@ -6770,11 +6719,7 @@ delta-net layers; charts built from the served faces at pack {})",
         let qkv = unsafe { g.dev(qkv_m_proj as usize * 4) };
         let qkv_split = c.attn_gate.then(|| unsafe { g.dev(qkv_m as usize * 4) });
         let attn_gatebuf = c.attn_gate.then(|| unsafe { g.dev(qn as usize * 4) });
-        let qkv_live = if no_split {
-            qkv
-        } else {
-            qkv_split.unwrap_or(qkv)
-        };
+        let qkv_live = qkv_split.unwrap_or(qkv);
         let att = unsafe { g.dev(qn as usize * 4) };
         let psh_cap = envu("DEC_FLASH_SHARED_CAP", 48 * 1024);
         let nblocks = tmax.div_ceil(64);
@@ -6905,47 +6850,7 @@ delta-net layers; charts built from the served faces at pack {})",
         // first (the dense chain's two-step preference), plain coherent as the fallback.
         let off_o = vocab + 1;
         let off_d = off_o + o_rows_max as usize * hidden;
-        // `SERVEFOLD_GPU_DEBUG=1` widens the window by one dn-intermediates area (floats):
-        // `[y(cd) | z(vd) | beta(nv) | g(nv) | o_pre(vd) | recur head(min(state_len, 256))]`,
-        // where the dn mixer segments' extra readbacks land.
-        let dbg_win = std::env::var("SERVEFOLD_GPU_DEBUG")
-            .map(|v| v != "0")
-            .unwrap_or(false)
-            && n_dn > 0;
-        let (dn_cdw, dn_vdw, dn_nvw, dn_rhead) =
-            dnc.as_ref().map_or((0usize, 0usize, 0usize, 0usize), |x| {
-                (
-                    x.conv_dim(),
-                    x.value_dim(),
-                    x.n_v_heads,
-                    x.state_len().min(256),
-                )
-            });
-        let dn_dbg_floats = dn_cdw + 2 * dn_vdw + 2 * dn_nvw + dn_rhead;
-        // the attn layers' dump: the qkv gemv's raw output, the post-split q|k|v row, the gate
-        // buffer, and the KV row 0 (vc f16 pairs, sk, kcq bytes) — the whole attention feed in
-        // one copy, so the first NaN names its kernel.
-        let attn_dbg_floats = qkv_m_proj as usize
-            + qkv_m as usize
-            + qn as usize
-            + kn as usize / 2
-            + 1
-            + kn as usize / 4
-            // + the shared split-K scratch's head: if the split's destination bound THIS buffer
-            // the live dump and this head are the same bytes, which names the defect outright
-            + 96
-            // + the small-buffer sweep: att, iq, ikraw, iscores, pooled, kept — whichever holds
-            // the clean split copy (or the garbage source) names the mis-bound descriptor
-            + qn as usize * 2
-            + 8 * 4
-            + 16 * 2;
-        let dbg_floats = if dbg_win {
-            dn_dbg_floats.max(attn_dbg_floats)
-        } else {
-            0
-        };
-        let off_dbg = off_d + hidden;
-        let rbytes = ((off_d + hidden + dbg_floats) as u64) * 4;
+        let rbytes = ((off_d + hidden) as u64) * 4;
         let (rb_buf, rb_mem) = {
             let cached = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT | MEMORY_HOST_CACHED;
             let plain = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT;
@@ -7010,17 +6915,10 @@ delta-net layers; charts built from the served faces at pack {})",
         };
 
         let mut mixer_segs: Vec<QSeg> = Vec::with_capacity(model.layers.len());
-        let mut mixer_pre: Vec<Option<QSeg>> = Vec::with_capacity(model.layers.len());
-        let mut mixer_mid: Vec<Option<QSeg>> = Vec::with_capacity(model.layers.len());
         let mut ffn_segs: Vec<Option<QSeg>> = Vec::with_capacity(model.layers.len());
         for li in 0..model.layers.len() {
             // ── the MIXER segment ──────────────────────────────────────────────────────────────
             let mut nodes: Vec<Node> = Vec::new();
-            // `SERVEFOLD_GPU_DEBUG` on an attention layer: the qkv gemv becomes its OWN segment
-            // with its own readback, submitted before the rest, so the host reads the gemv's raw
-            // output between the two submits.
-            let mut pre_seg: Option<QSeg> = None;
-            let mut mid_seg: Option<QSeg> = None;
             if let Some(d) = dns[li].as_ref() {
                 let dc = dnc.as_ref().expect("recurrent layer without Config::dn");
                 let (hdv, hk, hv) = (dc.head_dim as u32, dc.n_k_heads as u32, dc.n_v_heads as u32);
@@ -7163,30 +7061,17 @@ delta-net layers; charts built from the served faces at pack {})",
                 }));
                 // 2. de-interleave the gated q projection — everything below addresses
                 //    `qkv_live`, the plain [q | k | v]
-                if !no_split {
-                    if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
-                        nodes.push(Node::Step(unsafe {
-                            make_step_named(
-                                &g,
-                                &attn_qgate_split_bytes(nh, nkv, hd),
-                                &[qkv, split, gbuf],
-                                qkv_m.div_ceil(256),
-                                1,
-                                "attn_qgate_split",
-                            )
-                        }));
-                    }
-                    if dbg_win {
-                        // the split alone as its own segment: the host reads the split's raw
-                        // output before the norms/rope run — clean output + garbage later
-                        // points at the consumer, garbage here points at this dispatch
-                        let mid = std::mem::take(&mut nodes);
-                        let mid_reads = vec![(qkv_live, (off_dbg as u64) * 4, (qkv_m as u64) * 4)];
-                        let (mcb, mn) = record_seg(&mid, &mid_reads);
-                        n_disp += mn;
-                        mid_seg = Some(QSeg { cb: mcb });
-                        nodes = mid;
-                    }
+                if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &attn_qgate_split_bytes(nh, nkv, hd),
+                            &[qkv, split, gbuf],
+                            qkv_m.div_ceil(256),
+                            1,
+                            "attn_qgate_split",
+                        )
+                    }));
                 }
                 // 3. the QK norms, shape-detected exactly as the dense chain detects them
                 if let Some(qg) = a.qg.filter(|_| !noqk) {
@@ -7409,121 +7294,18 @@ delta-net layers; charts built from the served faces at pack {})",
                         false,
                     )
                 }));
-                if dbg_win {
-                    // pull the qkv gemv (the segment's first node) into its own pre-segment
-                    let mut pre = std::mem::take(&mut nodes);
-                    let gemv = pre.drain(..1).collect::<Vec<Node>>();
-                    let pre_reads = vec![(qkv, (off_dbg as u64) * 4, (qkv_m_proj as u64) * 4)];
-                    let (pcb, pn) = record_seg(&gemv, &pre_reads);
-                    n_disp += pn;
-                    pre_seg = Some(QSeg { cb: pcb });
-                    nodes = pre;
-                }
             }
             // the mixer's readback: its `o` rows into the readback window
-            let mut reads = vec![(
+            let reads = vec![(
                 o,
                 (off_o as u64) * 4,
                 mixer_rows[li] as u64 * hidden as u64 * 4,
             )];
-            // `SERVEFOLD_GPU_DEBUG`: the dn intermediates into the window's debug area — post-
-            // conv y, post-gk beta/g, post-rule recur head, post-gate-norm o_pre (the copies
-            // run at the segment's end, so every dump is the layer's final value).
-            if dbg_win && dns[li].is_some() {
-                let db = (off_dbg as u64) * 4;
-                let f4 = |n: usize| (n as u64) * 4;
-                reads.push((dny.expect("dbg window"), db, f4(dn_cdw)));
-                reads.push((dnz.expect("dbg window"), db + f4(dn_cdw), f4(dn_vdw)));
-                reads.push((
-                    dnb.expect("dbg window"),
-                    db + f4(dn_cdw + dn_vdw),
-                    f4(dn_nvw),
-                ));
-                reads.push((
-                    dngv.expect("dbg window"),
-                    db + f4(dn_cdw + dn_vdw + dn_nvw),
-                    f4(dn_nvw),
-                ));
-                reads.push((
-                    dno.expect("dbg window"),
-                    db + f4(dn_cdw + dn_vdw + 2 * dn_nvw),
-                    f4(dn_vdw),
-                ));
-                reads.push((
-                    dns[li].as_ref().expect("dbg window").recur,
-                    db + f4(dn_cdw + 2 * dn_vdw + 2 * dn_nvw),
-                    f4(dn_rhead),
-                ));
-            }
-            if dbg_win && dns[li].is_none() {
-                // the attn dump: the whole attention feed, into the same area
-                let db = (off_dbg as u64) * 4;
-                let (kcq, sk, vc) = kv_handles[li];
-                reads.push((qkv, db, (qkv_m_proj as u64) * 4));
-                reads.push((
-                    qkv_live,
-                    db + (qkv_m_proj as usize as u64) * 4,
-                    (qkv_m as u64) * 4,
-                ));
-                if let Some(gb) = attn_gatebuf {
-                    reads.push((
-                        gb,
-                        db + ((qkv_m_proj as usize + qkv_m as usize) as u64) * 4,
-                        (qn as u64) * 4,
-                    ));
-                }
-                reads.push((
-                    vc,
-                    db + ((qkv_m_proj as usize + qkv_m as usize + qn as usize) as u64) * 4,
-                    (kn as u64) * 2,
-                ));
-                reads.push((
-                    sk,
-                    db + ((qkv_m_proj as usize + qkv_m as usize + qn as usize + kn as usize / 2)
-                        as u64)
-                        * 4,
-                    4,
-                ));
-                reads.push((
-                    kcq,
-                    db + ((qkv_m_proj as usize + qkv_m as usize + qn as usize + kn as usize / 2 + 1)
-                        as u64)
-                        * 4,
-                    (kn as u64),
-                ));
-                reads.push((
-                    partials,
-                    db + ((qkv_m_proj as usize
-                        + qkv_m as usize
-                        + qn as usize
-                        + kn as usize / 2
-                        + 1
-                        + kn as usize / 4) as u64)
-                        * 4,
-                    96 * 4,
-                ));
-                // the small-buffer sweep at the area's tail: att, then the indexer's iq /
-                // ikraw / iscores / pooled / kept heads (8 floats each) — whichever holds the
-                // clean split copy or the garbage source names the mis-bound descriptor
-                if let Some(a) = attns[li].as_ref() {
-                    let tail = (qkv_m_proj + qkv_m + qn + kn / 2 + 1 + kn / 4 + 96) as u64;
-                    reads.push((att, db + tail * 4, (qn as u64) * 4));
-                    if a.has_idx {
-                        reads.push((a.iq, db + (tail + qn as u64) * 4, 32));
-                        reads.push((a.ikraw, db + (tail + qn as u64 + 8) * 4, 32));
-                        reads.push((a.iscores, db + (tail + qn as u64 + 16) * 4, 64));
-                        reads.push((a.ipooled, db + (tail + qn as u64 + 32) * 4, 64));
-                        reads.push((a.ikept, db + (tail + qn as u64 + 48) * 4, 64));
-                    }
-                }
-            }
             let (cb, n) = record_seg(&nodes, &reads);
             n_disp += n;
             all_nodes.append(&mut nodes);
             // the mixer's readback lands at the chain's `off_o` window offset, recorded below
             mixer_segs.push(QSeg { cb });
-            mixer_pre.push(pre_seg);
-            mixer_mid.push(mid_seg);
 
             // ── the FFN segment: the shared expert pair (the routed top-k is the host's seam) ──
             let seg = shs[li].as_ref().map(|sh| {
@@ -7654,12 +7436,6 @@ dispatches",
             rb,
             off_o,
             off_d,
-            off_dbg,
-            dbg_win,
-            qkv_m_proj_dbg: qkv_m_proj as usize,
-            qkv_m_dbg: qkv_m as usize,
-            mixer_pre,
-            mixer_mid,
             mix_rows: mixer_rows,
             dpw,
             hidden,
@@ -7792,45 +7568,6 @@ dispatches",
             }
             unsafe { quant_act(ch, &mixed) };
             let t_gpu0 = std::time::Instant::now();
-            // the debug pre-segment: the qkv gemv alone, its raw output readable between the
-            // two submits
-            if let Some(pre) = ch.mixer_pre[li].as_ref() {
-                unsafe { self.vk.submit_wait(pre.cb) };
-                let p0: *const f32 = unsafe { ch.rb.add(ch.off_dbg) };
-                let mut q0 = String::new();
-                for i in 0..12.min(ch.qkv_m_proj_dbg) {
-                    q0.push_str(&format!("{:.3e} ", unsafe { *p0.add(i) }));
-                }
-                let (mx, nf) =
-                    dbg_stats(unsafe { std::slice::from_raw_parts(p0, ch.qkv_m_proj_dbg) });
-                eprintln!(
-                    "[gpudbg] tok {} L{li} qkv GEMV RAW: max {mx:.6e} nf {nf} | [0..12] {q0}",
-                    st.pos
-                );
-            }
-            // the debug mid-segment: split/norms/rope/indexer done, the flash not yet run —
-            // `qkv_live` read here brackets the corruptor to one half of the mixer
-            if let Some(mid) = ch.mixer_mid[li].as_ref() {
-                unsafe { self.vk.submit_wait(mid.cb) };
-                let nosplit = std::env::var("SERVEFOLD_GPU_NOSPLIT")
-                    .map(|v| v != "0")
-                    .unwrap_or(false);
-                let livew = if nosplit {
-                    ch.qkv_m_proj_dbg
-                } else {
-                    ch.qkv_m_dbg
-                };
-                let p1: *const f32 = unsafe { ch.rb.add(ch.off_dbg) };
-                let mut l0 = String::new();
-                for i in 0..12.min(livew) {
-                    l0.push_str(&format!("{:.3e} ", unsafe { *p1.add(i) }));
-                }
-                let (mx, nf) = dbg_stats(unsafe { std::slice::from_raw_parts(p1, livew) });
-                eprintln!(
-                    "[gpudbg] tok {} L{li} live MID: max {mx:.6e} nf {nf} | [0..12] {l0}",
-                    st.pos
-                );
-            }
             unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
             self.t_gpu += t_gpu0.elapsed().as_secs_f64() * 1e6;
             let delta: Vec<f64> = unsafe {
@@ -7851,171 +7588,6 @@ dispatches",
                     st.pos,
                     if lw.dn.is_some() { "dn" } else { "attn" }
                 );
-                if ch.dbg_win {
-                    if let Some(dnw) = lw.dn.as_ref() {
-                        let dc = c.dn.as_ref().expect("dn config");
-                        let (cdw, vdw, nvw) = (dc.conv_dim(), dc.value_dim(), dc.n_v_heads);
-                        let rhead = dc.state_len().min(256);
-                        let (hd, hk) = (dc.head_dim, dc.n_k_heads);
-                        let p: *const f32 = unsafe { ch.rb.add(ch.off_dbg) };
-                        let seg = |from: usize, n: usize| {
-                            let mut mx = 0f64;
-                            let mut nf = 0usize;
-                            for i in from..from + n {
-                                let v = unsafe { *p.add(i) } as f64;
-                                if v.is_finite() {
-                                    mx = mx.max(v.abs());
-                                } else {
-                                    nf += 1;
-                                }
-                            }
-                            (mx, nf)
-                        };
-                        let (ymx, ynf) = seg(0, cdw);
-                        let (zmx, znf) = seg(cdw, vdw);
-                        let beta0: Vec<f64> = (0..nvw.min(8))
-                            .map(|i| unsafe { *p.add(cdw + vdw + i) } as f64)
-                            .collect();
-                        let (gmx, gnf) = seg(cdw + vdw, nvw);
-                        let (omx, onf) = seg(cdw + vdw + 2 * nvw, vdw);
-                        let (rmx, rnf) = seg(cdw + 2 * vdw + 2 * nvw, rhead);
-                        // the CPU references from the SAME f64 mixed the device quantised
-                        let qkv_c = cpu_matvec(&dnw.qkv, &mixed);
-                        let z_c = cpu_matvec(&dnw.z, &mixed);
-                        let b_c = cpu_matvec(&dnw.beta, &mixed);
-                        let a_c = cpu_matvec(&dnw.alpha, &mixed);
-                        let (qmx, qnf) = dbg_stats(&qkv_c);
-                        let (zcmx, zcnf) = dbg_stats(&z_c);
-                        let (bcmx, _) = dbg_stats(&b_c);
-                        let (acmx, _) = dbg_stats(&a_c);
-                        let mut cpu_line = format!(
-                        " | cpu: qkv max {qmx:.3e} nf {qnf} z max {zcmx:.3e} nf {zcnf} beta_raw max {bcmx:.3e} alpha max {acmx:.3e}"
-                    );
-                        if st.pos == 0 {
-                            // the device state is the zero-seeded one here, so the CPU walk from a
-                            // fresh state is the exact reference: conv → l2 → rule → gate norm
-                            let mut stc = crate::serve::model::DeltaNetState::new(dc);
-                            let o_c = crate::serve::model::deltanet_core(
-                                dc, dnw, &qkv_c, &z_c, &b_c, &a_c, &mut stc,
-                            );
-                            let (ocmx, ocnf) = dbg_stats(&o_c);
-                            let (rcmx, rcnf) = dbg_stats(&stc.recur[..rhead]);
-                            let taps = dc.d_conv - 1;
-                            let mut y_c: Vec<f64> = (0..cdw)
-                                .map(|chn| {
-                                    let w = dnw.conv1d[chn * dc.d_conv + taps] as f64;
-                                    let a = w * qkv_c[chn];
-                                    a / (1.0 + (-a).exp())
-                                })
-                                .collect();
-                            for off in [0usize, dc.key_dim()] {
-                                for h in 0..hk {
-                                    let s = &mut y_c[off + h * hd..off + (h + 1) * hd];
-                                    let ss: f64 = s.iter().map(|v| v * v).sum();
-                                    let inv = 1.0 / (ss + dc.eps as f64).sqrt();
-                                    for v in s.iter_mut() {
-                                        *v *= inv;
-                                    }
-                                }
-                            }
-                            let (ycmx, ycnf) = dbg_stats(&y_c);
-                            cpu_line.push_str(&format!(
-                            " | pos0-ref: y max {ycmx:.3e} nf {ycnf} o max {ocmx:.3e} nf {ocnf} recur0 max {rcmx:.3e} nf {rcnf}"
-                        ));
-                        }
-                        eprintln!(
-                        "[gpudbg] tok {} L{li} dn: y max {ymx:.3e} nf {ynf} | z max {zmx:.3e} nf {znf} | beta {:?} | g max {gmx:.3e} nf {gnf} | o_pre max {omx:.3e} nf {onf} | recur0 max {rmx:.3e} nf {rnf}{cpu_line}",
-                        st.pos, &beta0
-                    );
-                    }
-                }
-                if lw.dn.is_none() && ch.dbg_win {
-                    let qnv = c.nh * c.hd;
-                    let knv = c.nkv * c.hd;
-                    let p: *const f32 = unsafe { ch.rb.add(ch.off_dbg) };
-                    let seg = |from: usize, n: usize| {
-                        let mut mx = 0f64;
-                        let mut nf = 0usize;
-                        for i in from..from + n {
-                            let v = unsafe { *p.add(i) } as f64;
-                            if v.is_finite() {
-                                mx = mx.max(v.abs());
-                            } else {
-                                nf += 1;
-                            }
-                        }
-                        (mx, nf)
-                    };
-                    let qmp = ch.qkv_m_proj_dbg;
-                    let qm = ch.qkv_m_dbg;
-                    let (qmx, qnf) = seg(0, qmp);
-                    let (lmx, lnf) = seg(qmp, qm);
-                    let (gmx, gnf) = seg(qmp + qm, qnv);
-                    let voff = qmp + qm + qnv;
-                    let mut v0 = String::new();
-                    for w in 0..knv / 2 {
-                        let word = unsafe { *p.add(voff + w).cast::<u32>() };
-                        for half in 0..2 {
-                            let bits = ((word >> (16 * half)) & 0xffff) as u16;
-                            v0.push_str(&format!("{:04x} ", bits));
-                        }
-                    }
-                    let skv = unsafe { *p.add(voff + knv / 2) };
-                    let koff = voff + knv / 2 + 1;
-                    let mut k0 = String::new();
-                    for w in 0..knv / 4 {
-                        let word = unsafe { *p.add(koff + w).cast::<u32>() };
-                        for byt in 0..4 {
-                            let b = ((word >> (8 * byt)) & 0xff) as u8;
-                            k0.push_str(&format!("{} ", b as i8));
-                        }
-                    }
-                    eprintln!(
-                        "[gpudbg] tok {} L{li} attn feed: qkv max {qmx:.3e} nf {qnf} | live max {lmx:.3e} nf {lnf} | gate max {gmx:.3e} nf {gnf} | vc0 f16 {v0}| sk0 {skv:.3e} | kcq0 {k0}",
-                        st.pos
-                    );
-                    let mut q0 = String::new();
-                    let mut l0 = String::new();
-                    for i in 0..12.min(qmp) {
-                        q0.push_str(&format!("{:.3e} ", unsafe { *p.add(i) }));
-                    }
-                    for i in 0..12.min(qm) {
-                        l0.push_str(&format!("{:.3e} ", unsafe { *p.add(qmp + i) }));
-                    }
-                    eprintln!(
-                        "[gpudbg] tok {} L{li} qkv[0..12] {q0}| live[0..12] {l0}",
-                        st.pos
-                    );
-                    let pbase = voff + knv / 2 + 1 + knv / 4;
-                    let mut ph = String::new();
-                    for i in 0..12 {
-                        ph.push_str(&format!("{:.3e} ", unsafe { *p.add(pbase + i) }));
-                    }
-                    eprintln!("[gpudbg] tok {} L{li} partials[0..12] {ph}", st.pos);
-                    // the small-buffer sweep: att (64), then iq / ikraw / iscores / pooled / kept
-                    // heads (8 floats each)
-                    let stail = voff + knv / 2 + 1 + knv / 4 + 96;
-                    let mut am = String::new();
-                    for i in 0..8 {
-                        am.push_str(&format!("{:.3e} ", unsafe { *p.add(stail + i) }));
-                    }
-                    eprintln!("[gpudbg] tok {} L{li} att[0..8] {am}", st.pos);
-                    let mut sweep = String::new();
-                    for (nm, base) in [
-                        ("iq", stail + 64),
-                        ("ikraw", stail + 72),
-                        ("isc", stail + 80),
-                        ("pool", stail + 88),
-                        ("kept", stail + 96),
-                    ] {
-                        let mut s = String::new();
-                        for i in 0..8 {
-                            s.push_str(&format!("{:.3e} ", unsafe { *p.add(base + i) }));
-                        }
-                        sweep.push_str(&format!("{nm}[0..8] {s}| "));
-                    }
-                    eprintln!("[gpudbg] tok {} L{li} sweep {sweep}", st.pos);
-                }
             }
             st.hc = hc_combine(&st.hc, &delta, &inj_a);
             if dbg {
@@ -8199,6 +7771,138 @@ mod qwen4_device_tests {
             .join("tiny-qwen4-00001-of-00002.gguf")
             .to_string_lossy()
             .into_owned()
+    }
+
+    /// **THE QSA CUT IN ISOLATION AT THE REAL MODEL'S DIMS** — `idx_topk` alone against
+    /// synthetic planes (nh 64, nb 12288, kpool 4, one complete pool at pos 3): the served
+    /// walk's first non-finite traces to this cut, so the cut must stand on its own. kept is
+    /// marker-filled; the winner must be pool 0 (`kept[0] = 0` for every head), the winner
+    /// struck (`scores[0] = −1e30`), and `nkept = 1`. Env knobs (SERVEFOLD_TOPK_NH/NB/POOLS/
+    /// POS/SCORE0/NOFILL/NSCORES) shrink the shape for the bisect. Skips without a Vulkan
+    /// device.
+    #[test]
+    fn idx_topk_isolation_at_real_dims() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let envu32 = |k: &str, d: u32| -> u32 {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (nh, nb) = (
+            envu32("SERVEFOLD_TOPK_NH", 64),
+            envu32("SERVEFOLD_TOPK_NB", 12288),
+        );
+        let kpool = 4u32;
+        let top_pools = envu32("SERVEFOLD_TOPK_POOLS", 2);
+        let pos = envu32("SERVEFOLD_TOPK_POS", 3);
+        let score0: f32 = std::env::var("SERVEFOLD_TOPK_SCORE0")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.5);
+        let nscores = envu32("SERVEFOLD_TOPK_NSCORES", 1) as usize;
+        let nofill = std::env::var("SERVEFOLD_TOPK_NOFILL").is_ok();
+        let n_pool = (pos + 1) / kpool;
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let (scores_h, scores_p) = hostbuf(nb as usize * 4);
+        let (params_h, params_p) = hostbuf(8);
+        let (kept_h, kept_p) = hostbuf(nh as usize * nb as usize * 4);
+        let (nk_h, nk_p) = hostbuf(nh as usize * 4);
+        let sp = scores_p.cast::<f32>();
+        for (i, v) in (0..nscores)
+            .map(|i| (i, score0 * (1.0 - i as f32 * 0.1)))
+            .collect::<Vec<_>>()
+        {
+            unsafe { *sp.add(i) = v };
+        }
+        let pp = params_p.cast::<u32>();
+        unsafe {
+            *pp.add(0) = pos;
+            *pp.add(1) = 7;
+        }
+        let kp = kept_p.cast::<u32>();
+        if !nofill {
+            for i in 0..nh as usize * nb as usize {
+                unsafe { *kp.add(i) = 0xABAB_ABAB };
+            }
+        }
+        let np = nk_p.cast::<u32>();
+        for i in 0..nh as usize {
+            unsafe { *np.add(i) = 0x7777_7777 };
+        }
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        let step = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_topk_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h],
+                1,
+                1,
+                "idx_topk_isolation",
+            )
+        };
+        let cb = unsafe { vk.reusable_command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &step);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        // the cut: ntop = min(n_pool, top_pools) winners at kept[h·nb + j], the tail entry at
+        // ntop when positions survive past the last complete pool, nkept = ntop + tail.
+        let ntop = n_pool.min(top_pools) as usize;
+        let has_tail = (n_pool * kpool) < (pos + 1);
+        let nk_exp = ntop as u32 + u32::from(has_tail);
+        let mut bad = 0usize;
+        for h in 0..nh as usize {
+            for j in 0..ntop {
+                let want = j as u32; // ascending scores: pool j wins slot j
+                let got = unsafe { *kp.add(h * nb as usize + j) };
+                if got != want {
+                    if bad < 4 {
+                        eprintln!("kept[{h}][{j}] = {got} (0x{got:08X}), want {want}");
+                    }
+                    bad += 1;
+                }
+            }
+            if has_tail && unsafe { *kp.add(h * nb as usize + ntop) } != n_pool {
+                bad += 1;
+            }
+            let got_nk = unsafe { *np.add(h) };
+            if got_nk != nk_exp {
+                if bad < 8 {
+                    eprintln!("nkept[{h}] = {got_nk}, want {nk_exp}");
+                }
+                bad += 1;
+            }
+        }
+        let struck = unsafe { *sp.add(0) };
+        assert_eq!(bad, 0, "{bad} wrong kept/nkept entries at pos {pos}");
+        assert_eq!(struck, -1.0e30, "scores[0] must be struck, got {struck}");
+        eprintln!("idx_topk isolation clean: nh {nh} nb {nb} pos {pos} score0 {score0} nscores {nscores} nofill {nofill}");
     }
 
     /// **THE QWEN4 HC DEVICE CHAIN AGAINST THE CPU REFERENCE.** The fixture loads the way the

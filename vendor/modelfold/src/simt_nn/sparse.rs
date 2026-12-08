@@ -1453,110 +1453,74 @@ pub fn idx_score_bytes(nqh: u32, d: u32, kpool: u32) -> Vec<u8> {
 /// the selection is head-shared. `nb` is the kept list's row stride: `ceil(tmax/kpool)`, the
 /// SAME count `flash_partial` derives from `(tmax, blk)`, so its addressing holds.
 ///
-/// Sequential argmax passes over the scratch row: `n_top · ceil(n_pool/64)` reads per workgroup,
-/// all of it the L2-resident score list. The winner is struck with -inf before the next pass.
+/// One lane scans `scores` itself (`ntop` sequential argmax passes, each winner struck with
+/// -inf). This used to be a per-lane scan into shared arrays plus a lane-0 serial fold, and the
+/// fold read the shared arrays through the workgroup barrier — which this driver fails to
+/// honour for that store→barrier→load shape inside nested control flow: the served walk's first
+/// non-finite was exactly this kernel picking leftover scratch bits as the winner (struck pool
+/// re-picked in the two-pass case, foreign f32 bits in the served chain), the strike landing
+/// out of bounds, and the flash folding zero valid keys into 0/0 = NaN. A single-lane scan has
+/// no cross-lane handoff to misorder: its loads and stores are program-ordered per invocation.
 ///
 /// Bindings: 0 = `scores` (f32, `nb`, read-write: scratched), 1 = `params` (u32), 2 = `kept`
 /// (u32, `nh·nb`, write), 3 = `nkept` (u32, `nh`, write). Dispatch (1, 1, 1).
 #[allow(clippy::too_many_arguments)]
 pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
-    const LOCAL: u32 = 64;
     let mut k = Kb::new();
     let scores = k.ssbo_f(0);
     let params = k.ssbo_u(1);
     let kept = k.ssbo_u(2);
     let nkept = k.ssbo_u(3);
-    let (red, redp) = k.shared_f32(LOCAL);
-    let (redi, redip) = k.shared_u32(LOCAL);
-    let lane = k.local_index();
-    let cl = k.cu(LOCAL);
     let cnb = k.cu(nb);
     let cnh = k.cu(nh);
     let ckp = k.cu(kpool);
     let c0 = k.cu(0);
     let c1 = k.cu(1);
     let neg = k.cf(-1.0e30);
-    let gid = k.gid_comp(0);
-    let guard = k.ult(gid, c1);
-    k.iff(guard, |k| {
-        let pos = k.load_u(params, c0);
-        let n = k.iadd(pos, c1);
-        let n_pool = k.udiv(n, ckp);
-        // n_top = min(n_pool, top_pools)
-        let ctp = k.cu(top_pools);
-        let is_small = k.ult(n_pool, ctp);
-        let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
-        k.loop_u(c0, ntop, |k, j| {
-            // per-lane best over this lane's pools (ascending, so a lane's first max wins)
-            let best = k.fvar_f();
-            let bidx = k.fvar_u();
-            k.store_var(best, neg);
-            k.store_var(bidx, c0);
-            k.loop_step(lane, n_pool, cl, |k, p| {
-                let v = k.load_f(scores, p);
-                let b0 = k.load_var_f(best);
-                let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
-                k.iff(gt, |k| {
-                    k.store_var(best, v);
-                    k.store_var(bidx, p);
-                });
+    let pos = k.load_u(params, c0);
+    let n = k.iadd(pos, c1);
+    let n_pool = k.udiv(n, ckp);
+    // n_top = min(n_pool, top_pools)
+    let ctp = k.cu(top_pools);
+    let is_small = k.ult(n_pool, ctp);
+    let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
+    k.loop_u(c0, ntop, |k, j| {
+        let wbest = k.fvar_f();
+        let widx = k.fvar_u();
+        k.store_var(wbest, neg);
+        k.store_var(widx, c0);
+        k.loop_u(c0, n_pool, |k, p| {
+            let v = k.load_f(scores, p);
+            let wb = k.load_var_f(wbest);
+            let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, wb]);
+            k.iff(gt, |k| {
+                k.store_var(wbest, v);
+                k.store_var(widx, p);
             });
-            let bv = k.load_var_f(best);
-            let bi = k.load_var_u(bidx);
-            k.shared_store(red, redp, lane, bv);
-            k.shared_store_u(redi, redip, lane, bi);
-            k.wg_barrier();
-            // serial fold over the lanes: higher score wins, a tie goes to the LOWER pool
-            let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
-            k.iff(is0, |k| {
-                let wbest = k.fvar_f();
-                let widx = k.fvar_u();
-                k.store_var(wbest, neg);
-                k.store_var(widx, c0);
-                k.loop_u(c0, cl, |k, l| {
-                    let v = k.shared_load(red, redp, l);
-                    let pi = k.shared_load_u(redi, redip, l);
-                    let wb = k.load_var_f(wbest);
-                    let wi = k.load_var_u(widx);
-                    let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, wb]);
-                    let istie = k.e(OP_FORD_EQUAL, k.bool_t, &[v, wb]);
-                    let lower = k.ult(pi, wi);
-                    let tie_lo = k.e(OP_LOGICAL_AND, k.bool_t, &[istie, lower]);
-                    let take = k.e(OP_LOGICAL_OR, k.bool_t, &[gt, tie_lo]);
-                    k.iff(take, |k| {
-                        k.store_var(wbest, v);
-                        k.store_var(widx, pi);
-                    });
-                });
-                let win = k.load_var_u(widx);
-                // the winner's list slot, for EVERY head (the selection is head-shared)...
-                k.loop_u(c0, cnh, |k, h| {
-                    let hbase = k.imul(h, cnb);
-                    let slot = k.iadd(hbase, j);
-                    k.store_u(kept, slot, win);
-                });
-                // ...and out of the running
-                k.store_f(scores, win, neg);
-            });
-            k.wg_barrier();
         });
-        // the tail: written by lane 0, `nkept[h] = n_top + (tail nonempty)`, kept[h·nb + n_top]
-        // = n_pool whenever positions survive past the last complete pool — and with NO
-        // complete pool (n_pool 0) the tail IS the whole prefix, block 0, partial
-        let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
-        k.iff(is0, |k| {
-            let npk = k.imul(n_pool, ckp);
-            let has_tail = k.ult(npk, n);
-            k.loop_u(c0, cnh, |k, h| {
-                let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
-                let nk = k.iadd(ntop, extra);
-                k.store_u(nkept, h, nk);
-                let hbase = k.imul(h, cnb);
-                let slot = k.iadd(hbase, ntop);
-                k.iff(has_tail, |k| {
-                    k.store_u(kept, slot, n_pool);
-                });
-            });
+        let win = k.load_var_u(widx);
+        // the winner's list slot, for EVERY head (the selection is head-shared)...
+        k.loop_u(c0, cnh, |k, h| {
+            let hbase = k.imul(h, cnb);
+            let slot = k.iadd(hbase, j);
+            k.store_u(kept, slot, win);
+        });
+        // ...and out of the running
+        k.store_f(scores, win, neg);
+    });
+    // the tail: `nkept[h] = n_top + (tail nonempty)`, kept[h·nb + n_top] = n_pool whenever
+    // positions survive past the last complete pool — and with NO complete pool (n_pool 0) the
+    // tail IS the whole prefix, block 0, partial
+    let npk = k.imul(n_pool, ckp);
+    let has_tail = k.ult(npk, n);
+    k.loop_u(c0, cnh, |k, h| {
+        let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
+        let nk = k.iadd(ntop, extra);
+        k.store_u(nkept, h, nk);
+        let hbase = k.imul(h, cnb);
+        let slot = k.iadd(hbase, ntop);
+        k.iff(has_tail, |k| {
+            k.store_u(kept, slot, n_pool);
         });
     });
     k.finish(1)

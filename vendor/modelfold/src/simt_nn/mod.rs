@@ -101,8 +101,8 @@ const OP_UMOD: u32 = 137;
 const OP_SELECT: u32 = 169;
 const OP_ULESS_THAN: u32 = 176;
 const OP_FORD_GREATER_THAN: u32 = 186;
-const OP_FORD_EQUAL: u32 = 180;
 const OP_FORD_LESS_THAN: u32 = 184;
+const OP_FORD_EQUAL: u32 = 180;
 const OP_LOGICAL_AND: u32 = 167;
 const OP_SHIFT_LEFT_LOGICAL: u32 = 196;
 const OP_BITWISE_XOR: u32 = 198;
@@ -719,7 +719,10 @@ const OP_TYPE_ARRAY: u32 = 28;
 const OP_CONTROL_BARRIER: u32 = 224;
 const SC_WORKGROUP: u32 = 4;
 const SCOPE_WORKGROUP: u32 = 2;
-// MemorySemantics: AcquireRelease (0x8) | WorkgroupMemory (0x100)
+// MemorySemantics: AcquireRelease (0x8) | WorkgroupMemory (0x100): the shared-array handoffs
+// (flash's tree_reduce, rmsnorm_wg). Buffer accesses need no intra-dispatch ordering anywhere:
+// every cross-dispatch handoff rides the queue barrier, and idx_topk's old intra-kernel
+// strike→rescan was removed with its undefined-lane fold (see idx_topk_module's doc).
 const SEM_WG_ACQREL: u32 = 0x108;
 
 /// Where `Kb::rmsnorm_wg` writes its normalized·gain output: a shared array (`buf, bufp`, the
