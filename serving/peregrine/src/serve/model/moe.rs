@@ -743,3 +743,82 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     }
     out
 }
+
+/// **THE MoE FFN OF SEVERAL ROWS OF ONE LAYER, EACH EXPERT OBTAINED ONCE** — the chunked Qwen4
+/// prefill's MoE quarter. Per row the same arithmetic as [`cpu_ffn`] in the same order: the
+/// router, the top-k choice, the stability step, the tally feed and the tier clock run per row;
+/// then every distinct expert the rows of this layer route to is obtained in one call
+/// ([`routed_experts_weights_parallel`]: residents borrow their slot, the disk-tier experts
+/// pread together), and each row sums its own experts in its routed order. A row's summed
+/// output is [`cpu_ffn`]'s for that row, bit for bit; what changes is how often the drive is
+/// read: once per expert per batch of rows instead of once per expert per row. With the VRAM
+/// pool on (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`) every row keeps [`cpu_ffn`], because the
+/// pool's device chain is per row. A dense layer, or one row, is [`cpu_ffn`].
+pub(crate) fn cpu_ffn_rows(
+    cfg: &Config,
+    lw: &LayerW,
+    layer: usize,
+    rows: &[Vec<f64>],
+) -> Vec<Vec<f64>> {
+    let pool_on =
+        cfg!(feature = "gpu") && std::env::var("SERVEFOLD_VRAM_POOL").as_deref() == Ok("1");
+    if rows.len() == 1 || lw.experts.is_empty() || pool_on {
+        return rows.iter().map(|h2| cpu_ffn(cfg, lw, layer, h2)).collect();
+    }
+    let mut sels: Vec<Vec<(usize, f64)>> = Vec::with_capacity(rows.len());
+    for h2 in rows {
+        let logits = cpu_matvec(&lw.router, h2);
+        let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
+        route_stability(cfg, lw, h2, &sel);
+        if planner_on() || route_tally_armed() {
+            moe_tally_feed(cfg, layer, &sel);
+        }
+        if let Some(table) = &lw.tiers {
+            table.advance_token();
+        }
+        sels.push(sel);
+    }
+    let mut ids: Vec<usize> = Vec::new();
+    for sel in &sels {
+        for &(e, _) in sel {
+            if !ids.contains(&e) {
+                ids.push(e);
+            }
+        }
+    }
+    let weights = routed_experts_weights_parallel(lw, layer, &ids);
+    let mut outs = Vec::with_capacity(rows.len());
+    for (h2, sel) in rows.iter().zip(&sels) {
+        let mut out = vec![0f64; cfg.hidden];
+        for &(e, w) in sel.iter() {
+            let k = ids
+                .iter()
+                .position(|&i| i == e)
+                .expect("a routed expert is in the batch");
+            if planner_on() {
+                if let Some(ex) = lw.experts[e].resident() {
+                    price_expert_format(layer, e, &ex.gateup);
+                }
+            }
+            let ex = &weights[k];
+            let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
+            for i in 0..cfg.hidden {
+                out[i] += w * d[i];
+            }
+        }
+        if let Some(sh) = &lw.shared {
+            let d = swiglu(&sh.gateup, &sh.down, h2, cfg.shared_dff);
+            let g = if lw.shared_gate.served_bytes() == 0 {
+                1.0
+            } else {
+                let s = cpu_matvec(&lw.shared_gate, h2);
+                1.0 / (1.0 + (-s[0]).exp())
+            };
+            for i in 0..cfg.hidden {
+                out[i] += g * d[i];
+            }
+        }
+        outs.push(out);
+    }
+    outs
+}

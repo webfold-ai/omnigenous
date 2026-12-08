@@ -841,7 +841,8 @@ pub(crate) fn cpu_prefill_qwen4exp_chunked(
 ///   layer's conv history exactly as `n` sequential steps would. NOT batched: the dilated conv
 ///   could carry the chunk in one pass, but the decode shape is kept so the sequential oracle
 ///   stays the same code — this slice's equivalence argument;
-/// * the MoE FFN goes through the existing [`cpu_ffn`] per row;
+/// * the MoE FFN obtains each of the layer's experts once for all rows of the super-chunk
+///   ([`cpu_ffn_rows`]); a row's sum is [`cpu_ffn`]'s for that row;
 /// * the head (the hc mix with NO inject, then the lm matvec) runs for the LAST row only —
 ///   [`Qwen4State::hc`] holds that row's streams afterwards, what the sequential path would hold
 ///   after the chunk's last token.
@@ -856,17 +857,57 @@ pub(crate) fn cpu_prefill_qwen4exp_chunked_with(
         "chunk {chunk} outside 1..=CHUNK_MAX ({})",
         CHUNK_MAX
     );
+    let rows = prefill_rows(chunk);
     let mut out = Vec::new();
-    for sub in toks.chunks(chunk) {
-        out = qwen4_chunk_forward(m, st, sub);
+    for sub in toks.chunks(rows) {
+        out = qwen4_chunk_forward(m, st, sub, chunk);
     }
     out
+}
+
+/// Rows per Qwen4 prefill super-chunk (`SERVEFOLD_PREFILL_ROWS=<chunk..=4096>`, unset or `0` =
+/// the dial's width, the committed schedule): the MoE quarter obtains each of the layer's
+/// experts once for all rows of the super-chunk ([`cpu_ffn_rows`]), while the delta-net quarter
+/// keeps composing in chunks of the dial's width inside it, and attention, the PLE and the
+/// hyper-connections stay per row. Read once from the environment; a value below the dial's
+/// width or above 4096 is refused, not narrowed.
+fn prefill_rows(chunk: usize) -> usize {
+    let mut v = PREFILL_ROWS.load(std::sync::atomic::Ordering::SeqCst);
+    if v == usize::MAX {
+        v = match std::env::var("SERVEFOLD_PREFILL_ROWS") {
+            Err(_) => 0,
+            Ok(s) => s.trim().parse().unwrap_or_else(|_| {
+                panic!(
+                    "SERVEFOLD_PREFILL_ROWS={s:?} is not a number — refusing rather than silently \
+                     using the dial's width"
+                )
+            }),
+        };
+        PREFILL_ROWS.store(v, std::sync::atomic::Ordering::SeqCst);
+    }
+    if v == 0 {
+        return chunk;
+    }
+    assert!(
+        (chunk..=4096).contains(&v),
+        "SERVEFOLD_PREFILL_ROWS={v} outside {chunk}..=4096"
+    );
+    v
+}
+
+static PREFILL_ROWS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// Set the Qwen4 prefill super-chunk at runtime (`0` = the dial's width). The equivalence tests
+/// need both settings inside one process.
+pub(super) fn set_prefill_rows(n: usize) {
+    PREFILL_ROWS.store(n, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// One chunk of at most [`CHUNK_MAX`] tokens through the qwen4exp stack. `st.base.pos` on entry
 /// is the first position of the chunk; on exit it is advanced by the chunk length. Returns the
 /// LAST row's logits.
-fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize]) -> Vec<f64> {
+fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize], chunk: usize) -> Vec<f64> {
     let c = &m.cfg;
     let dnc =
         c.dn.as_ref()
@@ -953,7 +994,19 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize]) -> Vec<f6
                 let beta_raw: Vec<Vec<f64>> =
                     mixes.iter().map(|h| cpu_matvec(&w.beta, h)).collect();
                 let alpha: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.alpha, h)).collect();
-                let oo = deltanet_chunk(dnc, w, &qkv, &z, &beta_raw, &alpha, &mut st.base.dn[l]);
+                let mut oo = Vec::with_capacity(n);
+                for i in (0..n).step_by(chunk) {
+                    let j = (i + chunk).min(n);
+                    oo.extend(deltanet_chunk(
+                        dnc,
+                        w,
+                        &qkv[i..j],
+                        &z[i..j],
+                        &beta_raw[i..j],
+                        &alpha[i..j],
+                        &mut st.base.dn[l],
+                    ));
+                }
                 for t in 0..n {
                     let d = cpu_matvec(&w.out, &oo[t]);
                     x[t] = hc_combine(&x[t], &d, &injects[t]);
@@ -991,11 +1044,13 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize]) -> Vec<f6
             }
         }
 
-        // ── the MoE FFN, PER ROW through the existing call ──
-        for xt in x.iter_mut() {
-            let (mixed, inject) = hc_mix(c, &hcw.ffn, xt, c.eps);
-            let f = cpu_ffn(c, lw, l, &mixed);
-            *xt = hc_combine(xt, &f, &inject);
+        // ── the MoE FFN: the rows of this super-chunk together, each expert obtained once ──
+        let mixes: Vec<(Vec<f64>, Vec<f64>)> =
+            x.iter().map(|xt| hc_mix(c, &hcw.ffn, xt, c.eps)).collect();
+        let mixed: Vec<Vec<f64>> = mixes.iter().map(|(mx, _)| mx.clone()).collect();
+        let fs = cpu_ffn_rows(c, lw, l, &mixed);
+        for ((xt, (_, inject)), f) in x.iter_mut().zip(mixes.iter()).zip(fs) {
+            *xt = hc_combine(xt, &f, inject);
         }
     }
     st.base.pos = base_pos + n;
