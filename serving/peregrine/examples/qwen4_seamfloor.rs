@@ -49,7 +49,13 @@ fn mapped(vk: &Vk, bytes: u64) -> (Handle, *mut u8) {
     // read, not the seam (the receipt's own bench lesson)
     let cached = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT | MEMORY_HOST_CACHED;
     let plain = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT;
-    let (b, m) = match unsafe { vk.buffer(bytes, BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC | BUFFER_USAGE_TRANSFER_DST, cached) } {
+    let (b, m) = match unsafe {
+        vk.buffer(
+            bytes,
+            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC | BUFFER_USAGE_TRANSFER_DST,
+            cached,
+        )
+    } {
         Some((b, m)) => (b, m),
         None => unsafe {
             vk.buffer(
@@ -285,7 +291,7 @@ fn main() {
     let (hdst, hdst_p) = mapped(&vk, RB_BIG + 4096); // its mapped destination
     let (hsrc, hsrc_p) = mapped(&vk, RB_BIG + 4096); // host→device upload source
     let ddst = devlocal(&vk, RB_BIG + 4096); // its device destination
-    // patterned fills (the copies move real bytes)
+                                             // patterned fills (the copies move real bytes)
     unsafe {
         let src = std::slice::from_raw_parts_mut(hsrc_p.cast::<f32>(), (RB_BIG / 4) as usize);
         for (i, v) in src.iter_mut().enumerate() {
