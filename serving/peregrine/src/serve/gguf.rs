@@ -23,7 +23,8 @@
 
 use apeiron::map::hashtrinity::Table;
 use rayon::prelude::*;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
+use std::os::unix::fs::FileExt;
 
 /// `GGML_TYPE_Q8_0` — 32 weights per block as `{ f16 d; i8 qs[32] }`, 34 bytes. The simplest ggml
 /// quant and the one a GGUF load path should be proven on before the codebook i-quants.
@@ -429,12 +430,35 @@ fn read_prefix(path: &str, n: usize) -> std::io::Result<(Vec<u8>, u64)> {
 
 /// Seek `path` to `at` and read exactly `n` bytes. The one disk read every block-range read goes
 /// through; a range past EOF fails here as a plain io error.
+///
+/// **READ-ONCE, CACHE-RELEASED** (`posix_fadvise(POSIX_FADV_DONTNEED)` after the pread): every
+/// GGUF byte read lands in a heap `Vec` the caller packs or holds; the file's own page-cache
+/// copy is dead weight the moment the copy exists — and a MoE load preads every tier-1 expert's
+/// slab, so without the release the whole tier's RAW bytes stay cached beside the packed rows,
+/// charged to the server's cgroup. That charge was the 64-experts-a-layer load transient (the
+/// 9 Dec fixture run: `file` grew to 1.40 GB during a 3.4 s load whose resident faces are
+/// 1.32 GiB, and STAYED after exit). Release at the choke point, not per caller, so a new read
+/// path cannot quietly reintroduce it. THE FETCH PATH IS DELIBERATELY EXEMPT: its own handles
+/// keep the cache — a re-fetch of an LRU-evicted expert is served warm at 1.35 ms against
+/// 3.7 ms with a release (9 Dec, the medium fixture, 614 re-fetches of a 1.5×LRU working
+/// set), so releasing there would trade a 2.7× slower serving miss for RAM the scope rule
+/// already bounds (desktop: the scope at resident plus 6 GiB; file pages are reclaimed before
+/// anything dies).
 pub(crate) fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
-    let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
-    f.seek(SeekFrom::Start(at))
-        .map_err(|e| format!("{path}: {e}"))?;
+    let f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let mut buf = vec![0u8; n as usize];
-    f.read_exact(&mut buf).map_err(|e| format!("{path}: {e}"))?;
+    f.read_exact_at(&mut buf, at)
+        .map_err(|e| format!("{path} at {at}: {e}"))?;
+    // the bytes are in `buf`; drop the page-cache copy now
+    // SAFETY: libc's fadvise takes a valid fd; errors (tmpfs, old kernels) are advice-only.
+    unsafe {
+        libc::posix_fadvise(
+            std::os::unix::io::AsRawFd::as_raw_fd(&f),
+            at as i64,
+            n as i64,
+            libc::POSIX_FADV_DONTNEED,
+        );
+    }
     Ok(buf)
 }
 
@@ -671,11 +695,9 @@ impl Gguf {
                 g.file_len
             ));
         }
-        let mut f = std::fs::File::open(&g.path).map_err(|e| e.to_string())?;
-        f.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
-        let mut buf = vec![0u8; n as usize];
-        f.read_exact(&mut buf).map_err(|e| e.to_string())?;
-        Ok(buf)
+        // through [`read_at`], so the kernel's page-cache copy is released as the heap copy
+        // lands (the embed's raw rows are held in RAM; their file copy must not be held too)
+        read_at(&g.path, at, n)
     }
 
     /// Dequantize a tensor to `f32`. PQ2_0 goes through [`dequant_pq2_0`]; the k-quant/i-quant

@@ -157,6 +157,8 @@ impl GgufTierSource {
         );
         let at = at + elem_off / qk * bb;
         let mut raw = vec![0u8; (n_elem / qk * bb) as usize];
+        // the fetch path keeps the page-cache copy (warm re-fetch measured 1.35 ms against
+        // 3.7 ms with a release — see gguf::read_at for where the release belongs)
         self.file(&path)
             .read_exact_at(&mut raw, at)
             .unwrap_or_else(|e| panic!("tiers-gguf: read {name} at {at}: {e}"));

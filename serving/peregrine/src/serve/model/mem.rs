@@ -32,6 +32,24 @@ pub fn peak_rss_bytes() -> usize {
         .map_or(0, |kb| kb * 1024)
 }
 
+/// This process's cgroup page-cache charge (cgroup v2 `memory.stat` `file`): the bytes read
+/// into heap that the kernel also holds for the file — the load transient RSS cannot see and
+/// `VmHWM` does not move with. `None` off Linux cgroup v2. `pub(crate)`: the tier-load pin
+/// test measures the same counter around its load.
+pub(crate) fn cgroup_file_cache_bytes() -> Option<usize> {
+    let cgroup = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let path = cgroup
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))?
+        .trim()
+        .to_string();
+    let stat = std::fs::read_to_string(format!("/sys/fs/cgroup{path}/memory.stat")).ok()?;
+    stat.lines()
+        .find(|l| l.starts_with("file "))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|v| v.parse::<usize>().ok())
+}
+
 /// **Incremental resident-byte accounting for a load in progress.** The same faces [`mem_report`]
 /// totals, bucketed per family as the loader fills them, so a load reports what it holds WHILE it
 /// holds it — including one that dies part-way (the 35B Q4_K_XL run reached block 32 of 40 at
@@ -286,6 +304,25 @@ pub fn mem_report(m: &Model, label: &str) {
     }
     eprintln!("  {:<16} {:>9.3} GB   RSS now", "RSS", gb(rss));
     eprintln!("  {:<16} {:>9.3} GB   VmHWM (load peak)", "PEAK", gb(hwm));
+    // THE LOAD'S PAGE-CACHE CHARGE (cgroup v2 `memory.stat` `file`): the raw slab bytes a MoE
+    // load preads stay cached in the kernel beside the packed faces — charged to the server's
+    // cgroup, invisible to RSS, and the reason a 64-experts-a-layer load wedged a 14 GB
+    // desktop (9 Dec: the scope's charge peaked 1.6 GB over a 1.32 GiB resident total on the
+    // fixture, and the cache STAYED after exit). The LOAD's reads release (`gguf::read_at`);
+    // the serving fetch path keeps the cache by measurement (a warm re-fetch is 1.35 ms
+    // against 3.7 ms with a release), so past the load this row grows with fetched experts
+    // and the bound is the scope's, not this process's.
+    match cgroup_file_cache_bytes() {
+        Some(charge) => eprintln!(
+            "  {:<16} {:>9.3} GB   (cgroup page cache; raw reads not yet released)",
+            "file-cache",
+            gb(charge)
+        ),
+        None => eprintln!(
+            "  {:<16} {:>9}   (no cgroup v2 memory.stat found)",
+            "file-cache", "n/a"
+        ),
+    }
     eprintln!(
         "  {:<16} {:>9.3} GB   RSS − weights − 1 KV",
         "residual",
