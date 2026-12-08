@@ -417,6 +417,14 @@ dependencies = [
 [[package]]
 name = "apeiron"
 version = "0.1.0"
+source = "git+https://github.com/webfold-ai/apeiron?rev=23b133b5e19c0744d3e95f31c567f2d87e9d0ccd#23b133b5e19c0744d3e95f31c567f2d87e9d0ccd"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "apeiron"
+version = "0.1.0"
 source = "git+https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac#676eb23cc8886a108be6ff9570a2b67a4a58d8ac"
 dependencies = [
  "libc",
@@ -442,14 +450,6 @@ dependencies = [
 name = "apeiron"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/apeiron?rev=b101b156b0924af19a8fd40dfcd5ab1ab7343ca6#b101b156b0924af19a8fd40dfcd5ab1ab7343ca6"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "apeiron"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e#c4632984bffa881e35b2ece2ef15970802bbf59e"
 dependencies = [
  "libc",
 ]
@@ -7260,7 +7260,7 @@ dependencies = [
 name = "peregrine"
 version = "0.1.0"
 dependencies = [
- "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e)",
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=23b133b5e19c0744d3e95f31c567f2d87e9d0ccd)",
  "libc",
  "modalities",
  "modelfold 0.1.0",
@@ -15322,11 +15322,11 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "iotadb"
+name = "memoryfold"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcbd29dca1e0f027281c2b88aefd005f2fa"
 
 [[patch.unused]]
-name = "memoryfold"
+name = "iotadb"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcbd29dca1e0f027281c2b88aefd005f2fa"
