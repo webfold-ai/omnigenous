@@ -449,3 +449,143 @@ weighted sum — same shape, its weights are the router's f64 values.
 Heads on `peewee/seam-floor` (off `peewee/gpu-seams` f904a948): `0b5d3115` (the seam-floor
 bench) → `d18a8a5b` (the one-row readback). Not pushed. Receipt seams-section appended by the
 seamfloor run.
+
+## Fold 2 — the shared expert's gate/up and the attention qkv (branch `peewee/gpu-fold-2`, commits `c3a8d6fa` + `b771bdd9`)
+
+This section is the BOX's RTX 3060 (GA106, 28 SMs, 8 GB, driver 580.196.07; the foreign 1764
+MiB VRAM holder resident throughout; box load 15-18 — the Aeneas extraction job held the CPUs,
+so the walk's HOST milliseconds and the idle-clock share of the dev brackets are inflated and
+the isolation bench is the like-for-like instrument, as every section above) on the SAME
+repaired forwarding fixture every section above used
+(`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`, 4 trunk layers at the real shapes,
+pool on for the walk rows, pool off for the primary hash walks) — NOT the 35B model and not
+the desktop. Runs 2026-12-08 22:4x-23:2x UTC. Worktree `~/factory/peewee-omniguous-wt/gpufold2`,
+private target `~/.target/gpufold2`, base `peewee/seam-floor` `20d52941`.
+
+### The pricing (isolation bench first, then the fix each row names)
+
+Isolation `qkv`/`qkvs1` arms at the fixture's exact shapes (recorded-once submit_wait, min of
+3×N; the ~50 µs round trip rides BOTH arms, so split-vs-stage-1 is the stage-2's dispatch +
+kernel). Every projection these two segments touch is a Q8 chart in the fixture
+(`gen_medium_fwd.py`: attn q/k/v/gate, attn_output, the `ffn_*_shexp` pair — 1.25 B/weight),
+so the bench's hardcoded Q8 arm prices them exactly. Head bar re-measured each run:
+2653.2 µs / 572.1 MB = **215.6 GB/s** — inside the receipt's 211-236.
+
+| kernel (shape, s = segs()) | split | stage-1 only | bytes | @300 GB/s | what it is |
+|---|---|---|---|---|---|
+| head 248320×2048 s1 — the bar | 2653.2 µs | 2805.4 (noise) | 572.1 MB | 1907 µs | roofline, untouched |
+| shared gu 1024×2048 s16 | 104.7 µs | 83.7 µs | 2.36 MB | 7.9 µs | **FIX 1** — stage-2's one consumer is the silu |
+| shared down 2048×512 s8 | 98.4 µs | 70.9 µs | 1.18 MB | 3.9 µs | consumer is the HOST f64 dsh seam — named, stopped (the pool's identical shape, fault 3) |
+| attn qkv 4608×2048 s4 (gated) | 168.2 µs | 113.9 µs | 10.62 MB | 35.4 µs | **FIX 2** — stage-2's one consumer is the qgate split |
+| attn o (actq 2048×2048 s8 + o_seg_reduce) | 69.9 µs | 90.9 µs (noise) | 4.72 MB | 15.7 µs | already the folded form |
+| flash + combine | in-chain | — | ≤16 KiB KV + q | ~0 | knot over ≤8 kept keys + tail; latency stage |
+| ik 128×2048 s64 | 75.1 µs | 88.0 µs (noise) | 0.295 MB | 1.0 µs | floor-dominated; named, not fixed |
+| iq 512×2048 s64 | 80.1 µs | 75.3 µs | 1.18 MB | 3.9 µs | stage-2 ~5 µs, floor noise; named, not fixed |
+| score (staged) / cut | 0.2-0.8 ms in-chain | — | 6.3 MB pooled / ≤49 KB | 21 µs / ~0 | at this receipt's own stops |
+
+**Honesty note on the marginals:** under load 15-18 the isolated stage-2 marginal is inside
+the bench's noise — re-running the pairs stage-1-first moved them (gu 75.5 vs 77.6, attn qkv
+122.9 vs 128.5, the down INVERTED). The structural claims carry the fixes: one fewer dispatch
+per segment (fixture token 80 → 76 → 75 dispatches), and the reduce kernel's device time —
+for the gu shape that is MEASURED on this receipt's own `[gpuprof-pool]` timestamps (fault 3:
+15.4 → 9.2 µs, −6.2 µs device for the identical m1024 k2048 gemv, the silu paying ~+1 µs for
+the 16 partial-row reads); the attn qkv's stage-2 was priced at 31.5 µs at load 4-8 by the
+gpuseams sweep (m2560; this shape's reduce reads a comparable 74 KB).
+
+### Fix 1 — the shared expert's gate/up folds into the silu (`c3a8d6fa`)
+
+The ffn segment ran `gu split + stage2, silu, down split + stage2` (5 dispatches). The gu
+gemv now runs `fold=true`: `gu` holds `segs(2·sdff, hidden/32)` = 16 partial rows of
+2·sdff, and `silu_mul_q` gained the `segs` parameter (`silu_mul_q_slot`'s contract) and
+finalises them ascending-r — the F32 reduce's own order — before the SwiGLU. Dispatches
+5 → 4. The DOWN gemv stays split+stage2: its consumer is the host f64 seam (the 8 KiB dsh
+readback into the hc combine), and folding would move that sum off the exactness design —
+the same named stop the pool's down already carries (its 11.3 µs device ≈ 2.9× bytes).
+
+### Fix 2 — the attention qkv folds into the qgate split (`b771bdd9`)
+
+The attn mixer's qkv gemv (the gated face m4608 = 2·qn + 2·kn) ran split + stage2, its ONE
+consumer under the output gate being `attn_qgate_split`. The gemv now runs `fold=true` when
+the gate exists (`qkv` holds `segs(qkv_m_proj, hidden/32)` = 4 partial rows — the scratch
+buffer grew), and the split gained the `segs` parameter: each element sums the rows
+ascending-r before the de-interleave. Without the gate the consumers are several (the qk
+norms, the rope, flash all read `qkv_live`) and the gemv keeps its stage-2 — the dense chain's
+call passes `segs 1`, whose split always reads a reduced row (its own qkv folds through
+`fused_rope_kv_fold`). Dispatches per attn layer −1.
+
+### The walk rows (pool on, walked 550/2154; box load 15-18 — the brackets are idle-clock
+inflated, recorded for completeness; the honest instruments are above)
+
+BEFORE (`20d52941`, gpufold2-base-poolon.log):
+
+    [gpuprof] pos 550 wall 64.6ms submits 13 | dev ms: attn 0.3 dn 12.2 ffn 8.1 head 9.8 pre 3.8 iproj 0.7 score 0.7 cut 0.6 | host ms: embed 0.0 ple 2.3 mix_a 14.3 quant 0.1 read_o 0.0 comb_a 0.1 mix_f 2.2 read_d 0.0 gate 0.0 router 1.2 experts 6.5 comb_f 0.0 head 0.6
+    [gpuprof] pos 2154 wall 50.3ms submits 13 | dev ms: attn 0.8 dn 7.5 ffn 2.6 head 7.7 pre 1.0 iproj 0.8 score 0.8 cut 0.9 | host ms: embed 0.0 ple 1.2 mix_a 8.6 quant 0.1 read_o 0.0 comb_a 0.1 mix_f 4.5 read_d 0.0 gate 0.0 router 1.9 experts 8.7 comb_f 0.1 head 2.3
+
+AFTER both fixes (`b771bdd9`, gpufold2-f2-poolon.log; 75 dispatches/token):
+
+    [gpuprof] pos 550 wall 31.6ms submits 13 | dev ms: attn 0.2 dn 4.3 ffn 3.9 head 5.9 pre 1.3 iproj 0.2 score 0.2 cut 0.2 | host ms: embed 0.0 ple 1.1 mix_a 2.8 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 3.5 read_d 0.0 gate 0.0 router 1.6 experts 4.9 comb_f 0.0 head 0.6
+    [gpuprof] pos 2154 wall 42.1ms submits 13 | dev ms: attn 0.2 dn 4.1 ffn 6.7 head 5.6 pre 0.7 iproj 1.3 score 0.4 cut 0.3 | host ms: embed 0.0 ple 1.4 mix_a 3.9 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 6.5 read_d 0.0 gate 0.0 router 4.6 experts 5.2 comb_f 0.0 head 0.4
+
+(submits 13 unchanged — the folds remove dispatches INSIDE submits, exactly the floor bench's
+prediction; `[gpuprof-pool]` unchanged: gu 9.2 / silu 4.1 / dn 10.2-11.3 per hit.)
+
+### Hashes, accuracy, gates
+
+- **The 49-step raw-f32 logits walk is BIT-IDENTICAL after EACH fix, both pool settings:**
+  pool OFF equals `hash0.txt`/`hashA.txt`/`hashB.txt` and every gpuseams hash log, 49/49, two
+  runs identical per fix (`gpufold2-f1-hashA/B`, `gpufold2-f2-hashA/B`; pos 0
+  `d61d111fbee5f725`, pos 48 `2318fad007163b25` — the receipt's quoted anchors); pool ON
+  equals `seamfloor-hashA.log`, 49/49 (`gpufold2-f2-acc.log`, the CPU-graded walk). The two
+  families differ from pos 2 — the pool-on and pool-off logits differ in bits on this chain
+  (the experts' device swiglu vs the host f64), which is also why the poolreduce runs'
+  hashes match the pool-on family; the seam-floor bullet above quoted hash0-family values
+  against what is actually the pool-on walk file.
+- **Accuracy:** `[gpuprof-acc]` over the pool-on 49-step walk (SERVEFOLD_GPUPROF_CPU, the
+  `cpu_step_qwen4exp` grader): worst maxabs **3.658e-4**, worst rel **9.053e-3** — the
+  receipt's before figures to 4 digits, inside the bound worst |dev| ≤ 5% of the CPU row
+  scale. (The arithmetic never changed: both folds sum the same rows in the reduce's own
+  order.)
+- **Tests:** `cargo test -p peregrine --release --features gpu qwen4_device_tests`: **6
+  passed, 0 failed** (`idx_topk_cut_timings` flaked once under load 15-18 — the documented
+  submit-dominated timing flake — green on rerun); `vram_pool`: **10 passed, 0 failed**.
+- **Gates:** `cargo check -p peregrine --features gpu`, `cargo fmt -p peregrine`,
+  `rustfmt --edition 2021` on the touched vendor files (norm.rs, glue.rs, mod.rs —
+  `--check` clean; the write-mode run absorbed four pre-existing comment hunks in glue.rs),
+  `cargo clippy -p peregrine --lib --features gpu -- -D warnings` — clean at every commit.
+
+### The arithmetic, re-stated (a PROJECTION from the fixture — the receipt's own formula with
+the after-numbers)
+
+The seam-floor formula: device work = 30×(dn) + 10×(attn) + 40×(ffn) + 40×(pool), per-layer
+bracket times at load ~4 with the submit floor f = 56.7 µs removed, pool from the
+`[gpuprof-pool]` device timestamps (which carry none). Fold 2 removes the gu stage-2 from
+every ffn bracket (−5.2 µs/layer device, the pool's measured −6.2 + silu +1) and the qkv
+stage-2 from every attn bracket (−5 to −8 µs/layer device, its reduce reading a comparable
+74 KB to the gu reduce's 64 KB — the isolated 31.5 µs figure carries the submit path, which
+the bracket arithmetic has already subtracted as f):
+
+- device work = 21.65 − 40×0.0052 − 10×0.0065 ≈ **21.37 ms** (was 21.65);
+- seam term = 121 × f = **6.86 ms** — unchanged (submits and read-backs are untouched: the
+  shared down's dsh row stays a host seam, the mixer's o_sum row stays the seam-floor's
+  one-row form);
+- head = **2.63 ms** — unchanged (the bar, 215.6 GB/s re-measured).
+
+**Token ≈ 30.86 ms ≈ 32.4 tok/s** (was 31.14 ms / 32.1); the seams take 6.86/30.86 =
+**22.2%** — still over the 20% line, as the seam-floor section concluded: the structure fits
+only barely, and the remaining honest lever is CONFIG (arming the pool as the serving
+default), not kernel work. Dispatches per 40-layer token ≈ 2033 → **1983** (−40 ffn, −10
+attn); submits stay 121.
+
+### Stops (named, not taken)
+
+- **Shared down 2048×512 s8** (and the pool's down): split+stage2 at ~2.9× its 3.9 µs byte
+  cost, consumer the host f64 seam — folding it moves the sum off the exactness design; the
+  split-K/threshold changes that would raise the stage-1 rate break the exact accumulation
+  order. STOP.
+- **ik/iq stage-2s**: ≤5 µs marginals inside floor noise, one-workgroup glue consumers.
+- **Score/cut**: bound by per-lane chains, not bytes — the gpuseams stop (different algorithm
+  or layout), unchanged.
+
+Heads on `peewee/gpu-fold-2` (off `peewee/seam-floor` 20d52941): `c3a8d6fa` (the shared gu
+fold) → `b771bdd9` (the attn qkv fold). Not pushed. Receipt fold-2 section appended by the
+gpufold2 run.

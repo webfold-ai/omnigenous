@@ -131,23 +131,23 @@ pub fn fused_rope_kv_fold_module(
     let mut k = Kb::new();
     let qkv = k.ssbo_f(0);
     let kcq = k.ssbo_u(1); // int8 K cache, word-i-major: Kq[(kvh·(hd/4)+w)·tmax + pos], 4 codes/word
-    // V cache. `v8`: int8, position-major 4 codes/word —
-    // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
+                           // V cache. `v8`: int8, position-major 4 codes/word —
+                           // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
     let vc = if v8 { k.ssbo_u(2) } else { k.ssbo_f16(2) };
     let params = k.ssbo_u(3);
     let sk = k.ssbo_f(4); // per-token K absmax scale sk[kvh·tmax + pos]
-    // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
-    // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
+                          // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
+                          // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
     let bx = (blk > 0).then(|| k.ssbo_f16(5)); // centroid c: bx[(kvh·hd+i)·nblocks+b] (dim-major-by-block)
     let bxq = (blk > 0).then(|| k.ssbo_u(6)); // int8 centroid plane: bxq[(kvh·(hd/4)+w)·nblocks+b]
     let sbb = (blk > 0).then(|| k.ssbo_f(7)); // per-block centroid scale sc[kvh·nblocks+b]
     let rho = (blk > 0).then(|| k.ssbo_f(8)); // per-block covering radius ρ[kvh·nblocks+b]
     let qkvp = prologue.then(|| k.ssbo_f(5)); // qkv stage-1 split-K partials, src[s·qkvm + i]
     let qkvb = bias.then(|| k.ssbo_f(6)); // qkv bias
-    // **The binding index is COMPUTED, because the slots below it are optional.** Descriptors are
-    // bound positionally, so a fixed number here would silently mis-address every buffer whenever
-    // the knot or the prologue was off — the class of defect that emits tokens rather than failing.
-    // Order: 0-4 always · 5-8 the knot · 5 the fold prologue · 6 its bias · then this.
+                                          // **The binding index is COMPUTED, because the slots below it are optional.** Descriptors are
+                                          // bound positionally, so a fixed number here would silently mis-address every buffer whenever
+                                          // the knot or the prologue was off — the class of defect that emits tokens rather than failing.
+                                          // Order: 0-4 always · 5-8 the knot · 5 the fold prologue · 6 its bias · then this.
     let vsc_bind = if blk > 0 {
         9
     } else if bias {
@@ -244,7 +244,7 @@ pub fn fused_rope_kv_fold_module(
             let ct = k.cu(tmax);
             let ki = k.iadd(kbase, lane);
             let kval = k.load_f(qkv, ki); // roped k at this lane (for the key box below)
-            // V[(kvh·tmax + pos)·hd + lane] = qkv[qn + kn + kvh·hd + lane]
+                                          // V[(kvh·tmax + pos)·hd + lane] = qkv[qn + kn + kvh·hd + lane]
             let ckn = k.cu(kn);
             let vsrc0 = k.iadd(cqn, ckn);
             let vsrc1 = k.iadd(vsrc0, kvbase0);
@@ -755,8 +755,8 @@ pub fn gemv_dp4a_norm_bytes(
     gemv_norm_bytes(m, k, local, segments, carrier, eps, residual)
 }
 /// `silu_mul_q_module` as bytes.
-pub fn silu_mul_q_bytes(n: u32, u_off: u32, dpw: u32) -> Vec<u8> {
-    bytes(silu_mul_q_module(n, u_off, dpw))
+pub fn silu_mul_q_bytes(n: u32, u_off: u32, dpw: u32, segs: u32) -> Vec<u8> {
+    bytes(silu_mul_q_module(n, u_off, dpw, segs))
 }
 /// `rmsnorm_module` (f16-carrier f32 out, no residual) as bytes.
 pub fn rmsnorm_fused_bytes(n: u32, eps: f32) -> Vec<u8> {
@@ -891,7 +891,12 @@ pub fn qk_norm_bytes(heads: u32, hd: u32, eps: f32, off: u32) -> Vec<u8> {
 ///
 /// Bindings: 0 = `qkv_in` (f32, `nh·2·hd + 2·nkv·hd`), 1 = `qkv_out` (f32, `nh·hd + 2·nkv·hd`),
 /// 2 = `gate` (f32, `nh·hd`). Dispatch ≥ `nh·hd + 2·nkv·hd`.
-pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32) -> Vec<u32> {
+/// `segs` — the qkv gemv's split-K fold (`make_gemv`'s `fold=true` contract): when the gemv
+/// ran folded (no stage-2 reduce), `src` holds `segs` partial rows of the gemv's `m` and each
+/// element sums them ascending, the F32 reduce's own order, its exact replacement. Under the
+/// output gate this split is the projection's ONE consumer, so the fold is free; `segs = 1`
+/// is the pre-fold read.
+pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32, segs: u32) -> Vec<u32> {
     const LOCAL: u32 = 256;
     let qn = nh * hd;
     let kvn = 2 * nkv * hd;
@@ -935,11 +940,60 @@ pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32) -> Vec<u32> {
         let koff = k.e(OP_SELECT, k.uint, &[is_q, c0u, offv]);
         let csrc0 = k.cu(2 * qn);
         let si = k.iadd(csrc0, koff);
-        let s_q = k.load_f(src, qi);
-        let s_k = k.load_f(src, si);
+        // the three fold accumulators: declared here, inside the guard (this builder's
+        // variables live where they are declared), rewritten before every read — the sum is
+        // ascending `r`, the F32 reduce's own order
+        let crow = k.cu(2 * qn + kvn);
+        let c0 = k.cu(0);
+        let csegs = k.cu(segs);
+        let zf = k.cf(0.0);
+        let qacc = k.fvar_f();
+        let kacc = k.fvar_f();
+        let gacc = k.fvar_f();
+        let s_q = if segs == 1 {
+            k.load_f(src, qi)
+        } else {
+            k.store_var(qacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, qi);
+                let t = k.load_f(src, vi);
+                let a0 = k.load_var_f(qacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(qacc, a1);
+            });
+            k.load_var_f(qacc)
+        };
+        let s_k = if segs == 1 {
+            k.load_f(src, si)
+        } else {
+            k.store_var(kacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, si);
+                let t = k.load_f(src, vi);
+                let a0 = k.load_var_f(kacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(kacc, a1);
+            });
+            k.load_var_f(kacc)
+        };
         let qv = k.e(OP_SELECT, k.float, &[is_q, s_q, s_k]);
         k.store_f(dst, i, qv);
-        let s_g = k.load_f(src, gi);
+        let s_g = if segs == 1 {
+            k.load_f(src, gi)
+        } else {
+            k.store_var(gacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, gi);
+                let t = k.load_f(src, vi);
+                let a0 = k.load_var_f(gacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(gacc, a1);
+            });
+            k.load_var_f(gacc)
+        };
         let zero = k.cf(0.0);
         let gv = k.e(OP_SELECT, k.float, &[is_q, s_g, zero]);
         k.store_f(gate, i, gv);
@@ -978,8 +1032,8 @@ pub fn attn_gate_apply_module(n: u32) -> Vec<u32> {
 }
 
 /// [`attn_qgate_split_module`] as bytes.
-pub fn attn_qgate_split_bytes(nh: u32, nkv: u32, hd: u32) -> Vec<u8> {
-    bytes(attn_qgate_split_module(nh, nkv, hd))
+pub fn attn_qgate_split_bytes(nh: u32, nkv: u32, hd: u32, segs: u32) -> Vec<u8> {
+    bytes(attn_qgate_split_module(nh, nkv, hd, segs))
 }
 
 /// [`attn_gate_apply_module`] as bytes.

@@ -2543,7 +2543,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                         if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
                             nodes.push(Node::Step(make_step_named(
                                 &g,
-                                &attn_qgate_split_bytes(nh, nkv, hd),
+                                &attn_qgate_split_bytes(nh, nkv, hd, 1),
                                 &[qkv, split, gbuf],
                                 qkv_m.div_ceil(256),
                                 1,
@@ -3112,7 +3112,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 } else {
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_bytes(dff, dff, dpw),
+                        &silu_mul_q_bytes(dff, dff, dpw, 1),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
@@ -6719,7 +6719,12 @@ delta-net layers; charts built from the served faces at pack {})",
         );
 
         // ── scratch ────────────────────────────────────────────────────────────────────────────
-        let qkv = unsafe { g.dev(qkv_m_proj as usize * 4) };
+        // the attn qkv gemv runs fold=true under the output gate (no stage-2): `qkv` holds its
+        // split-K partial rows and `attn_qgate_split` — the projection's ONE consumer —
+        // finalises them, ascending row order; without the gate the consumers are several
+        // (the norms, the rope, flash) and the gemv keeps its stage-2 reduce
+        let s_qkv = segs(qkv_m_proj, hidden_u.max(32) / 32);
+        let qkv = unsafe { g.dev(qkv_m_proj as usize * s_qkv as usize * 4) };
         let qkv_split = c.attn_gate.then(|| unsafe { g.dev(qkv_m as usize * 4) });
         let attn_gatebuf = c.attn_gate.then(|| unsafe { g.dev(qn as usize * 4) });
         let qkv_live = qkv_split.unwrap_or(qkv);
@@ -6755,7 +6760,11 @@ delta-net layers; charts built from the served faces at pack {})",
         // the FFN silu scratch: the widest silu input the chain quantises (the shared expert's
         // shared_dff, and a dense-FFN layer's dff — qwen4 has no dense FFN, dff is 0 there)
         let silu_k = c.dff.max(c.shared_dff).max(1);
-        let gu = unsafe { g.dev(2 * silu_k * 4) };
+        // the shared gate/up gemv runs fold=true (no stage-2): `gu` holds its split-K partial
+        // rows and `silu_mul_q` finalises them — the same `segs` expression `make_gemv` derives
+        // its grid from; segs shrinks as m grows, so the widest shape sizes the buffer
+        let s_gu_max = segs((2 * silu_k) as u32, hidden_u.max(32) / 32);
+        let gu = unsafe { g.dev(2 * silu_k * s_gu_max as usize * 4) };
         let xq = unsafe { g.dev((silu_k / 4).max(1) * 4) };
         let xs = unsafe { g.dev((silu_k / 32).max(1) * 4) };
         let sxb = unsafe { g.dev((silu_k / 32).max(1) * 4) };
@@ -7114,7 +7123,13 @@ delta-net layers; charts built from the served faces at pack {})",
                 let a = attns[li]
                     .as_ref()
                     .expect("layer is neither attention nor delta-net");
-                // 1. the fused qkv off the host-quantised mix streams
+                // 1. the fused qkv off the host-quantised mix streams — fold=true under the
+                //    output gate: the qgate split below is the ONE kernel that reads the
+                //    projection, so its split-K partial rows are finalised there in the F32
+                //    reduce's own ascending order (the dense chain's own `fused_rope_kv_fold`
+                //    precedent, the dn projections' fold). Without the gate the consumers are
+                //    several and the stage-2 reduce stays
+                let gated = qkv_split.is_some() && attn_gatebuf.is_some();
                 nodes.push(Node::Gemv(unsafe {
                     make_gemv(
                         &g,
@@ -7128,7 +7143,7 @@ delta-net layers; charts built from the served faces at pack {})",
                         ones,
                         qkv_m_proj,
                         hidden_u,
-                        false,
+                        gated,
                         false,
                         false,
                     )
@@ -7139,7 +7154,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &attn_qgate_split_bytes(nh, nkv, hd),
+                            &attn_qgate_split_bytes(nh, nkv, hd, if gated { s_qkv } else { 1 }),
                             &[qkv, split, gbuf],
                             qkv_m.div_ceil(256),
                             1,
@@ -7449,6 +7464,13 @@ delta-net layers; charts built from the served faces at pack {})",
             // ── the FFN segment: the shared expert pair (the routed top-k is the host's seam) ──
             let seg = shs[li].as_ref().map(|sh| {
                 let mut ffn_nodes: Vec<Node> = Vec::new();
+                // the shared gate/up gemv runs fold=true — its ONE consumer is the silu below,
+                // so the stage-2 reduce goes away and `silu_mul_q` finalises the partial rows
+                // in the F32 reduce's own ascending order (the dn projections' fold, the pool's
+                // gateup fold). The down gemv stays split+stage2: its consumer is the HOST f64
+                // seam (the dsh readback), and folding would move that sum off the exactness
+                // design — the receipt's named stop for the pool's down, the same shape here.
+                let s_gu = segs(2 * sh.sdff, hidden_u.max(32) / 32);
                 ffn_nodes.push(Node::Gemv(unsafe {
                     make_gemv(
                         &g,
@@ -7462,7 +7484,7 @@ delta-net layers; charts built from the served faces at pack {})",
                         ones,
                         2 * sh.sdff,
                         hidden_u,
-                        false,
+                        true,
                         false,
                         false,
                     )
@@ -7470,7 +7492,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 ffn_nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw),
+                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw, s_gu),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
