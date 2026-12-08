@@ -212,7 +212,11 @@ pub fn moe_topk_bytes(
 ///
 /// Bindings: 0 = g (f32, the gemv output — g and u are the same buffer, `u_off` apart), 1 = u,
 /// 2 = xq (packed codes), 3 = scales, 4 = xs. Dispatch `groups = (1, n_used)`.
-pub fn silu_mul_q_slot_module(dff: u32, dpw: u32) -> Vec<u32> {
+/// **`segs` — the gateup gemv's split-K fold** (`deltanet_conv_silu_module`'s contract): when
+/// the gateup gemv ran `fold=true` (no stage-2 reduce), the gate and up rows hold `segs`
+/// partial rows of `2·dff` and this kernel finalises row `slot` in place, ascending `j` —
+/// the F32 reduce's own order, its exact replacement. `segs = 1` is the pre-fold read.
+pub fn silu_mul_q_slot_module(dff: u32, dpw: u32, segs: u32) -> Vec<u32> {
     const WG: u32 = 256;
     let mut k = Kb::new();
     let g = k.ssbo_f(0);
@@ -237,12 +241,46 @@ pub fn silu_mul_q_slot_module(dff: u32, dpw: u32) -> Vec<u32> {
     let cwg = k.cu(WG);
     let cn = k.cu(dff);
     let cuo = k.cu(dff); //        u sits one dff past g within the same slot
+    let c0 = k.cu(0);
+    let zf = k.cf(0.0);
+    let crow = k.cu(2 * dff);
+    let csegs = k.cu(segs);
+    // the two fold accumulators: declared here, outside the element loop (this builder's
+    // variables live where they are declared), rewritten before every read
+    let gacc = k.fvar_f();
+    let uacc = k.fvar_f();
     k.loop_step(tid, cn, cwg, |k, i| {
         let gi = k.iadd(in_base, i);
-        let gv = k.load_f(g, gi);
+        let gv = if segs == 1 {
+            k.load_f(g, gi)
+        } else {
+            k.store_var(gacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, gi);
+                let t = k.load_f(g, vi);
+                let a0 = k.load_var_f(gacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(gacc, a1);
+            });
+            k.load_var_f(gacc)
+        };
         let ui0 = k.iadd(i, cuo);
         let ui = k.iadd(in_base, ui0);
-        let uv = k.load_f(u, ui);
+        let uv = if segs == 1 {
+            k.load_f(u, ui)
+        } else {
+            k.store_var(uacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, ui);
+                let t = k.load_f(u, vi);
+                let a0 = k.load_var_f(uacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(uacc, a1);
+            });
+            k.load_var_f(uacc)
+        };
         let f = k.float;
         let ng = k.e(OP_FNEG, f, &[gv]);
         let eg = k.ext1(GLSL_EXP, ng);
@@ -270,8 +308,8 @@ pub fn silu_mul_q_slot_module(dff: u32, dpw: u32) -> Vec<u32> {
 }
 
 /// [`silu_mul_q_slot_module`] as bytes.
-pub fn silu_mul_q_slot_bytes(dff: u32, dpw: u32) -> Vec<u8> {
-    silu_mul_q_slot_module(dff, dpw)
+pub fn silu_mul_q_slot_bytes(dff: u32, dpw: u32, segs: u32) -> Vec<u8> {
+    silu_mul_q_slot_module(dff, dpw, segs)
         .iter()
         .flat_map(|w| w.to_le_bytes())
         .collect()

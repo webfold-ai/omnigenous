@@ -3022,7 +3022,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                     // 5. SwiGLU + quantise per slot, one workgroup each (gid.y = slot).
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_slot_bytes(mdff, dpw),
+                        &silu_mul_q_slot_bytes(mdff, dpw, 1),
                         &[megu, megu, mxq, msx, mxs],
                         1,
                         nx,

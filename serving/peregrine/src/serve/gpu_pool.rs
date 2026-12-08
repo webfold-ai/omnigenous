@@ -519,7 +519,7 @@ impl PoolGpu {
         }
         // THE HITS: one command buffer for the whole layer's pooled experts
         if !hits.is_empty() {
-            let ok = self.run_hits(&hits, h2, out);
+            let ok = self.run_hits(layer, &hits, h2, out);
             for ((e, w, _h), good) in hits.iter().zip(&ok) {
                 if !good {
                     // a generation the buffer no longer carries: today's CPU path
@@ -640,6 +640,11 @@ impl PoolGpu {
             .iter()
             .position(|f| f.bytes == conv.bytes)
             .map(|at| self.free.remove(at));
+        // the gateup gemv runs fold=true (no stage-2): its split-K partial rows land in
+        // y_gu and the silu step finalises them, the SAME segs() expression the gemv
+        // derives its grid from. The down gemv stays split+stage2: its consumer is the
+        // HOST's f64 seam, and folding there would move the sum off the exact design.
+        let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32);
         let buf;
         {
             let ctx = self.ctx();
@@ -651,7 +656,7 @@ impl PoolGpu {
                 let (y_gu, y_dn, y_dn_ptr) = match reused {
                     Some(f) => (f.y_gu, f.y_dn, f.y_dn_ptr),
                     None => {
-                        let y_gu = ctx.dev((ex.gateup.m * 4).max(4));
+                        let y_gu = ctx.dev(ex.gateup.m * gu_s as usize * 4);
                         let (y_dn, y_dn_ptr) = mapped_readback(&self.vk, ex.down.m * 4)?;
                         (y_gu, y_dn, y_dn_ptr)
                     }
@@ -668,13 +673,13 @@ impl PoolGpu {
                     ones,
                     ex.gateup.m as u32,
                     ex.gateup.k as u32,
-                    false,
+                    true,
                     conv.gu_sb,
                     conv.gu_tl,
                 );
                 let silu = make_step_named(
                     &ctx,
-                    &silu_mul_q_slot_bytes(self.mdff as u32, conv.dn_dpw as u32),
+                    &silu_mul_q_slot_bytes(self.mdff as u32, conv.dn_dpw as u32, gu_s),
                     &[
                         y_gu,
                         y_gu,
@@ -746,6 +751,7 @@ impl PoolGpu {
     /// `false` entries were NOT accumulated.
     fn run_hits(
         &mut self,
+        layer: usize,
         hits: &[(usize, f64, PoolHandle)],
         h2: &[f64],
         out: &mut [f64],
@@ -768,12 +774,30 @@ impl PoolGpu {
         }
         self.quantize_h2(h2, dpw);
         {
+            // THE PER-DISPATCH LINE (`SERVEFOLD_GPU_DEBUG=1`): device timestamps around every
+            // dispatch of the pool's chain — the mechanism `GpuDecode::new`'s DEC_PROF uses — so
+            // the pool's segment can be held against the bytes rule per dispatch, not only per
+            // submit_wait bracket. The pool is sized EXACTLY for the ticks written (one before
+            // the chain, one after each dispatch): `read_timestamps` waits on every query the
+            // pool carries, so an over-allocated pool would wait forever.
+            let prof = std::env::var("SERVEFOLD_GPU_DEBUG")
+                .map(|v| v != "0")
+                .unwrap_or(false)
+                && self.vk.timestamp_valid_bits > 0;
+            let mut plabels: Vec<String> = Vec::new();
+            let nticks = 1 + valid.len() * 3;
+            let qpool = prof.then(|| unsafe { self.vk.timestamp_pool(nticks as u32) });
             // SAFETY: every buffer below was allocated by this pool and its descriptors were
             // bound at admission; the command buffer is reset, recorded, ended and drained
             // synchronously, so the mapped readback rows are complete when they are read.
             unsafe {
                 self.vk.reset_cb(self.cb);
                 self.vk.begin(self.cb);
+                if let Some(q) = &qpool {
+                    self.vk.cmd_reset_timestamps(self.cb, q);
+                    self.vk
+                        .cmd_write_timestamp(self.cb, q, STAGE_ALL_COMMANDS, 0);
+                }
                 for &i in &valid {
                     let (_e, _w, h) = &hits[i];
                     let buf = self
@@ -781,11 +805,59 @@ impl PoolGpu {
                         .get(&self.key_of(h.layer, h.expert))
                         .expect("validated above");
                     rec_gemv(&self.vk, self.cb, &buf.gu);
+                    if let Some(q) = &qpool {
+                        plabels.push(format!(
+                            "gu m{} k{} {:.2}MB",
+                            buf.gu.m,
+                            buf.gu.k,
+                            buf.gu.bytes as f64 / 1e6
+                        ));
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
                     rec_step(&self.vk, self.cb, &buf.silu);
+                    if let Some(q) = &qpool {
+                        plabels.push("silu".to_string());
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
                     rec_gemv(&self.vk, self.cb, &buf.dn);
+                    if let Some(q) = &qpool {
+                        plabels.push(format!(
+                            "dn m{} k{} {:.2}MB",
+                            buf.dn.m,
+                            buf.dn.k,
+                            buf.dn.bytes as f64 / 1e6
+                        ));
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
                 }
                 check((self.vk.end_cb)(self.cb), "vkEndCommandBuffer");
                 self.vk.submit_wait(self.cb);
+                if let Some(q) = &qpool {
+                    let ts = self.vk.read_timestamps(q);
+                    let mut line = String::new();
+                    for (w, l) in plabels.iter().enumerate() {
+                        let us = (ts[w + 1].wrapping_sub(ts[w])) as f64
+                            * self.vk.timestamp_period as f64
+                            / 1000.0;
+                        line.push_str(&format!(" {l} {us:.1} |"));
+                    }
+                    eprintln!("[gpuprof-pool] layer {layer} hits {} {}", valid.len(), line);
+                }
                 for &i in &valid {
                     let (_e, w, h) = &hits[i];
                     let buf = self
@@ -996,7 +1068,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 0))
             .expect("admitted");
         let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out);
         assert!(ok[0], "the chain did not run");
         assert_chain_close(&out, &want, "single expert");
 
@@ -1032,7 +1104,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 1))
             .expect("e1 resident");
         let mut out2 = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 0.3, ha), (1, 0.7, hb)], &h2, &mut out2);
+        let ok = pg.run_hits(0, &[(0, 0.3, ha), (1, 0.7, hb)], &h2, &mut out2);
         assert!(ok[0] && ok[1], "the chain did not run for both slots");
         assert_chain_close(&out2, &want2, "two-slot weighted chain");
 
@@ -1070,7 +1142,7 @@ mod gpu_pool_tests {
         assert!(pg.bufs.contains_key(&pg.key_of(0, 1)));
         assert!(!pg.bufs.contains_key(&pg.key_of(0, 0)), "e0 still buffered");
         assert_eq!(pg.free.len(), 1, "e0's set did not reach the free list");
-        let ok = pg.run_hits(&[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden]);
+        let ok = pg.run_hits(0, &[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden]);
         assert!(!ok[0], "a stale handle ran a chain");
         pg.pool.as_mut().unwrap().route(0, 0);
         pg.admit_expert(0, 0, &ex0);
@@ -1086,7 +1158,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 0))
             .expect("e0 re-admitted");
         let mut out3 = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out3);
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out3);
         assert!(ok[0], "the re-admitted expert's chain did not run");
         assert_chain_close(&out3, &want, "re-admitted expert");
     }
