@@ -15,15 +15,21 @@
 //!   o[j]     = dot(M[j], q) / sqrt(hd)       readout
 //! ```
 //!
-//! **The mapping is one workgroup per HEAD and one thread per ROW `j`.** That is what makes this a
-//! tractable kernel rather than a scan: within a token, row `j` is touched only by thread `j` —
-//! decay, the `k` dot, the rank-1 update and the `q` dot all read and write `M[j]` alone. The only
-//! shared data is `k` and `q`, staged once per head. The sequentiality of the delta rule is ACROSS
-//! tokens, not within one, and decode feeds tokens one at a time regardless.
+//! **The mapping is `lpr(hd)` lanes per row, `256/lpr(hd)` rows per workgroup, row-block
+//! workgroups per head** ([`deltanet_rule_row_blocks`], [`deltanet_rule_lpr`]): within a token,
+//! row `j` is touched only by its OWN lanes — decay, the `k` dot, the rank-1 update and the `q`
+//! dot all read and write `M[j]` alone, and both dots reduce INSIDE the workgroup (a per-row tree
+//! over the lane partials), so a row never crosses a workgroup boundary and no second-stage
+//! reduction kernel is needed. The only cross-lane data is `k` and `q`, staged once per head. The
+//! sequentiality of the delta rule is ACROSS tokens, not within one, and decode feeds tokens one
+//! at a time regardless.
 //!
 //! Two passes over the row, not one, and the reason is the data dependence: `d[j]` needs the whole
 //! `dot(M[j], k)` before the update can start, and the readout needs the UPDATED row. Fusing them
-//! would compute the `q` dot against a half-updated state.
+//! would compute the `q` dot against a half-updated state. The two passes are barrier PHASES of
+//! one kernel (partials → tree → delta → update+dot → tree → readout); the decayed intermediate
+//! `m0·decay` round-trips SHARED memory, not global — the state's global traffic stays one read
+//! plus one write per token.
 //!
 //! **The state is stored TRANSPOSED** (`M[j][i] = S[i][j]`), as the reference stores it, so a row of
 //! `M` is a column of `S` and every inner loop is a contiguous walk. Getting that backwards is
@@ -34,10 +40,51 @@
 
 use super::*;
 
+/// Lanes per row: the largest power of two ≤ 16 that divides `hd` — 16 on the real shape (hd 128,
+/// 8-element slices), 8 on the pool's tiny fixture (hd 8, 1-element slices). A power of two so
+/// the stride-halving reduction pairs lanes exactly.
+#[must_use]
+pub fn deltanet_rule_lpr(hd: u32) -> u32 {
+    let mut lpr = RULE_LPR.max(1);
+    while lpr > 1 && hd % lpr != 0 {
+        lpr /= 2;
+    }
+    lpr
+}
+
+/// Lanes cooperating on one state row cap, and the workgroup's 256 lanes = `rows × lpr`.
+pub const RULE_LPR: u32 = 16;
+
 /// Bindings: 0 = `M` (f32, `n_v_heads·hd·hd`, read-write), 1 = `k`, 2 = `q` (f32, `n_k_heads·hd`,
 /// already L2-normed), 3 = `v` (f32, `n_v_heads·hd`), 4 = `g` (f32, `n_v_heads`, the LOG decay),
 /// 5 = `beta` (f32, `n_v_heads`, already sigmoid'd), 6 = `o` (f32, `n_v_heads·hd`, written).
-/// Dispatch `(1, n_v_heads, 1)`.
+/// Dispatch `(hd/16, n_v_heads, 1)` — see [`deltanet_rule_row_blocks`].
+///
+/// The isolation bench's fault, spread over lanes: the old form ran one workgroup per HEAD with
+/// one lane per row — 128 of 256 lanes active on the real shape, each walking all `hd` elements
+/// in program order, every element's load pinned under the store it may alias (~700 cycles per
+/// element; 151 µs isolated against 13 µs of state traffic on the box's 3060). Now lane `l ∈
+/// 0..lpr(hd)` of row `r` owns the contiguous `hd/lpr(hd)`-element slice `r·hd + l·(hd/lpr) ..`,
+/// all 256 lanes are active, and the row blocks put `8·16 = 128` workgroups of 256 in flight on
+/// the real shape (hd 128, lpr 16, 16 rows per workgroup).
+///
+/// The load/store structure is the point: the slice's `m0` values load STRAIGHT-LINE (no store
+/// between them — nothing can alias, so the loads pipeline), the decayed intermediate
+/// `m1 = m0·decay` lands in SHARED memory (not global), and pass 2 reads it back from shared and
+/// stores only the final `m2`. One read + one write of the state in GLOBAL memory where the old
+/// form read, wrote, re-read and re-wrote (2 MB against 4 MB on the real shape). Elementwise the
+/// arithmetic is IDENTICAL to the two-pass form.
+///
+/// **The summation order is fixed by construction, and it changed.** Each dot is the row's
+/// `lpr(hd)` lane partials (each a left-to-right sum of `hd/lpr` contiguous elements) combined by
+/// a stride-halving pairing over the shared array — stride `lpr/2` down to 1; lane `l` adds slot
+/// `l+stride` iff `l < stride`; one `wg_barrier` per stride. No atomics on floats and no
+/// scheduling-dependent order: the pairing is a function of the lane id, so a run reproduces bit
+/// for bit on the same card. The grouping differs from the old strict `i = 0..hd` walk, so the
+/// last bits of `dot_k` — hence of `delta`, the stored state and `dot_q`, hence `o` — differ from
+/// the one-lane form; `qwen4_device_tests` grade the chain against the CPU reference at worst
+/// |dev| ≤ 5% of the row scale (their hardware-calibrated floor is ≈1.7% on this card), and the
+/// `[gpuprof-acc]` walk prints the measured distance over the profile run.
 ///
 /// **`off` = `(q, k, v)` element offsets into their bindings**, which is what lets a chain bind ONE
 /// buffer three times instead of copying. The conv emits q, k and v fused in a single `[conv_dim]`
@@ -52,6 +99,11 @@ pub fn deltanet_rule_module(
     off: (u32, u32, u32),
 ) -> Vec<u32> {
     const WG: u32 = 256;
+    let lpr = deltanet_rule_lpr(hd);
+    let rows = WG / lpr;
+    debug_assert!(hd % lpr == 0, "lpr {lpr} must divide hd {hd}");
+    let slice = (hd / lpr) as usize;
+    debug_assert!(slice >= 1, "empty slice: hd {hd} lpr {lpr}");
     let mut k = Kb::new();
     let mm = k.ssbo_f(0);
     let kk = k.ssbo_f(1);
@@ -62,14 +114,25 @@ pub fn deltanet_rule_module(
     let oo = k.ssbo_f(6);
     let (shk, shkp) = k.shared_f32(hd);
     let (shq, shqp) = k.shared_f32(hd);
+    // one partial slot per lane: `row_in_wg·lpr + lane_in_row`. Both dots use it; each row's
+    // slot 0 also carries dot_k → delta between the phases. And the decayed row m1, staged per
+    // lane (`tid·slice + i`) so pass 2 never re-reads the state's global buffer.
+    let (shp, shpp) = k.shared_f32(WG);
+    let (shm, shmp) = k.shared_f32(WG * slice as u32);
 
-    let tid = k.gid_comp(0);
+    let tid = k.local_index();
     let h = k.gid_comp(1);
 
     let c0 = k.cu(0);
     let chd = k.cu(hd);
     let cwg = k.cu(WG);
+    let clpr = k.cu(lpr);
+    let crows = k.cu(rows);
+    let cslice = k.cu(slice as u32);
     let cnk = k.cu(n_k_heads);
+    // dispatch x is row blocks of 256-lane workgroups: workgroup id = global x / 256
+    let gx = k.gid_comp(0);
+    let blk = k.udiv(gx, cwg);
 
     // q/k heads are fewer than v heads and the map is MODULO, not divide.
     let kh = k.umod(h, cnk);
@@ -92,6 +155,22 @@ pub fn deltanet_rule_module(
     // `1/sqrt(hd)` is a compile-time constant — no reason to compute it per invocation
     let scale = k.cf(1.0f32 / (hd as f32).sqrt());
 
+    // this lane's row (wholly inside this workgroup) and the lane's contiguous slice of it
+    let row_wg = k.udiv(tid, clpr);
+    let l = k.umod(tid, clpr);
+    let brow = k.imul(blk, crows);
+    let row = k.iadd(brow, row_wg);
+    let rrow = k.imul(row, chd);
+    let rowbase = k.iadd(mbase, rrow);
+    let lslice = k.imul(l, cslice);
+    let sbase = k.iadd(rowbase, lslice);
+    let wbase = k.imul(row_wg, clpr);
+    let pbase = k.iadd(wbase, l);
+    let pbase0 = wbase;
+    // rows past `hd` (the overhang when rows does not divide hd) do nothing; their barriers stay
+    // uniform at top level and their shared slots only ever hold garbage nothing reads.
+    let row_ok = k.ult(row, chd);
+
     // stage this head's k and q once; every row below reads all of both
     k.loop_step(tid, chd, cwg, |k, i| {
         let ki = k.iadd(kbase, i);
@@ -103,54 +182,140 @@ pub fn deltanet_rule_module(
     });
     k.wg_barrier();
 
-    k.loop_step(tid, chd, cwg, |k, j| {
-        let jrow = k.imul(j, chd);
-        let rowbase = k.iadd(mbase, jrow);
-
-        // ── pass 1: decay the row in place, and dot it with k ──
+    // ── pass 1: the slice loads straight-line, then the decay·k dot into the lane's partial,
+    // with the decayed m1 staged to SHARED for pass 2. One guard block per phase: an SSA value
+    // defined in one selection's true-block does not dominate a later block's use, so NOTHING
+    // crosses blocks — each phase loads what it needs inside its own block.
+    k.iff(row_ok, |k| {
+        let mut m0 = Vec::with_capacity(slice);
+        let mut kvv = Vec::with_capacity(slice);
+        for i in 0..slice {
+            let si = k.cu(i as u32);
+            let aidx = k.iadd(sbase, si);
+            m0.push(k.load_f(mm, aidx));
+            let sidx = k.iadd(lslice, si);
+            kvv.push(k.shared_load(shk, shkp, sidx));
+        }
+        let mslot = k.imul(tid, cslice);
         let acc = k.fvar_f();
         let z = k.cf(0.0);
         k.store_var(acc, z);
-        k.loop_u(c0, chd, |k, i| {
-            let idx = k.iadd(rowbase, i);
-            let m0 = k.load_f(mm, idx);
-            let m1 = k.fmul(m0, decay);
-            k.store_f(mm, idx, m1);
-            let kv = k.shared_load(shk, shkp, i);
-            let p = k.fmul(m1, kv);
+        for i in 0..slice {
+            let m1 = k.fmul(m0[i], decay);
+            let si2 = k.cu(i as u32);
+            let midx = k.iadd(mslot, si2);
+            k.shared_store(shm, shmp, midx, m1);
+            let p = k.fmul(m1, kvv[i]);
             let a0 = k.load_var_f(acc);
             let a1 = k.fadd(a0, p);
             k.store_var(acc, a1);
+        }
+        let av = k.load_var_f(acc);
+        k.shared_store(shp, shpp, pbase, av);
+    });
+    k.wg_barrier();
+    // per-row tree over the lpr lane partials: stride lpr/2 down to 1, lane l adds slot
+    // l+stride iff l < stride, one barrier per stride — the pairing is fixed by the lane id.
+    let mut st = lpr / 2;
+    while st >= 1 {
+        let cs = k.cu(st);
+        let act = k.ult(l, cs);
+        k.iff(act, |k| {
+            let a = k.shared_load(shp, shpp, pbase);
+            let bidx = k.iadd(pbase, cs);
+            let b = k.shared_load(shp, shpp, bidx);
+            let r = k.fadd(a, b);
+            k.shared_store(shp, shpp, pbase, r);
         });
-        let dot_k = k.load_var_f(acc);
-        let vj_i = k.iadd(vbase, j);
-        let vj = k.load_f(vv, vj_i);
-        let diff = k.fsub(vj, dot_k);
-        let delta = k.fmul(diff, beta);
+        k.wg_barrier();
+        st /= 2;
+    }
+    // dot_k sits in the row's slot 0; the row's lane 0 folds it into delta = (v − dot_k)·beta
+    // and OVERWRITES the slot — one barrier later every lane of the row reads the same delta.
+    let lead = k.e(OP_IEQ, k.bool_t, &[l, c0]);
+    k.iff(row_ok, |k| {
+        k.iff(lead, |k| {
+            let dot_k = k.shared_load(shp, shpp, pbase0);
+            let vidx = k.iadd(vbase, row);
+            let vj = k.load_f(vv, vidx);
+            let diff = k.fsub(vj, dot_k);
+            let delta = k.fmul(diff, beta);
+            k.shared_store(shp, shpp, pbase0, delta);
+        });
+    });
+    k.wg_barrier();
+    let delta = k.shared_load(shp, shpp, pbase0);
 
-        // ── pass 2: rank-1 update, and dot the UPDATED row with q ──
+    // ── pass 2: m2 = m1 + delta·k (m1 re-read from shared), the ONLY global state write, and
+    // the updated row dotted with q. Elementwise identical to the old two-pass form — only the
+    // dot groupings changed (the doc above states the consequence).
+    k.iff(row_ok, |k| {
+        let mut m1v = Vec::with_capacity(slice);
+        let mut kvv2 = Vec::with_capacity(slice);
+        let mut qvv = Vec::with_capacity(slice);
+        let mslot = k.imul(tid, cslice);
+        for i in 0..slice {
+            let si = k.cu(i as u32);
+            let midx = k.iadd(mslot, si);
+            m1v.push(k.shared_load(shm, shmp, midx));
+            let sidx = k.iadd(lslice, si);
+            kvv2.push(k.shared_load(shk, shkp, sidx));
+            qvv.push(k.shared_load(shq, shqp, sidx));
+        }
         let acc2 = k.fvar_f();
-        k.store_var(acc2, z);
-        k.loop_u(c0, chd, |k, i| {
-            let idx = k.iadd(rowbase, i);
-            let m0 = k.load_f(mm, idx);
-            let kv = k.shared_load(shk, shkp, i);
-            let dk = k.fmul(delta, kv);
-            let m1 = k.fadd(m0, dk);
-            k.store_f(mm, idx, m1);
-            let qv = k.shared_load(shq, shqp, i);
-            let p = k.fmul(m1, qv);
+        let z2 = k.cf(0.0);
+        k.store_var(acc2, z2);
+        for i in 0..slice {
+            let dk = k.fmul(delta, kvv2[i]);
+            let m2 = k.fadd(m1v[i], dk);
+            let si2 = k.cu(i as u32);
+            let gidx = k.iadd(sbase, si2);
+            k.store_f(mm, gidx, m2);
+            let p = k.fmul(m2, qvv[i]);
             let a0 = k.load_var_f(acc2);
             let a1 = k.fadd(a0, p);
             k.store_var(acc2, a1);
+        }
+        let av2 = k.load_var_f(acc2);
+        k.shared_store(shp, shpp, pbase, av2);
+    });
+    k.wg_barrier();
+    st = lpr / 2;
+    while st >= 1 {
+        let cs = k.cu(st);
+        let act = k.ult(l, cs);
+        k.iff(act, |k| {
+            let a = k.shared_load(shp, shpp, pbase);
+            let bidx = k.iadd(pbase, cs);
+            let b = k.shared_load(shp, shpp, bidx);
+            let r = k.fadd(a, b);
+            k.shared_store(shp, shpp, pbase, r);
         });
-        let dot_q = k.load_var_f(acc2);
-        let ov = k.fmul(dot_q, scale);
-        let oi = k.iadd(obase, j);
-        k.store_f(oo, oi, ov);
+        k.wg_barrier();
+        st /= 2;
+    }
+    // the readout: one store per row, the row's lane 0
+    k.iff(row_ok, |k| {
+        k.iff(lead, |k| {
+            let dot_q = k.shared_load(shp, shpp, pbase0);
+            let oidx = k.iadd(obase, row);
+            let ov = k.fmul(dot_q, scale);
+            k.store_f(oo, oidx, ov);
+        });
     });
 
     k.finish(WG)
+}
+
+/// The dispatch-x row-block count for [`deltanet_rule_module`]: the head's `hd` rows split into
+/// blocks of `256/lpr(hd)` rows — 8 blocks × 16 v-heads = 128 workgroups of 256 lanes on the real
+/// shape (hd 128), against the old one-workgroup-per-head's 16. A row is [`deltanet_rule_lpr`]
+/// lanes of `hd/lpr` elements, so a row never crosses a workgroup boundary and both dots reduce
+/// inside their workgroup.
+#[must_use]
+pub fn deltanet_rule_row_blocks(hd: u32) -> u32 {
+    let rows = 256 / deltanet_rule_lpr(hd);
+    hd.div_ceil(rows)
 }
 
 /// [`deltanet_rule_module`] as bytes.
@@ -388,7 +553,12 @@ pub fn deltanet_gk_module(n_v_heads: u32) -> Vec<u32> {
 ///
 /// Bindings: 0 = `o` (f32, `n_v_heads·hd`, read-write), 1 = `z` (f32, `n_v_heads·hd`, the gate
 /// projection, un-activated), 2 = `norm` (f32, `hd`). Dispatch ≥ `n_v_heads`.
-pub fn deltanet_gate_norm_module(hd: u32, n_v_heads: u32, eps: f32, gate_sigmoid: bool) -> Vec<u32> {
+pub fn deltanet_gate_norm_module(
+    hd: u32,
+    n_v_heads: u32,
+    eps: f32,
+    gate_sigmoid: bool,
+) -> Vec<u32> {
     let mut k = Kb::new();
     let oo = k.ssbo_f(0);
     let zz = k.ssbo_f(1);
