@@ -1,11 +1,12 @@
 use crate::{
-    Broadcast, BroadcastType, ClientTUIState,
     state::{train::FinishedTrainers, types::DeserializeError},
+    Broadcast, BroadcastType, ClientTUIState,
 };
 
+use anyhow::Error as TchError;
 use iroh_blobs::api::Tag;
 use peregrine_coordinator::{Committee, Coordinator, RunState, Witness, WitnessProof};
-use peregrine_core::{IntegrationTestLogMarker, MerkleRoot, MerkleTree, NodeIdentity, sha256};
+use peregrine_core::{sha256, IntegrationTestLogMarker, MerkleRoot, MerkleTree, NodeIdentity};
 use peregrine_event_sourcing::event;
 use peregrine_modeling::{DistroResult, Trainer};
 use peregrine_network::{BlobTicket, Hash, P2PEndpointInfo, TransmittableDistroResult};
@@ -15,16 +16,14 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
-use anyhow::Error as TchError;
 use thiserror::Error;
 use tokio::{
     sync::mpsc::{self},
     task::JoinHandle,
 };
-use tracing::{Instrument, debug, info, trace, trace_span, warn};
+use tracing::{debug, info, trace, trace_span, warn, Instrument};
 
 use super::{
-    FinishedBroadcast, RunInitConfigAndIO,
     cooldown::{CooldownError, CooldownStep, CooldownStepMetadata},
     evals::EvalError,
     init::InitRunError,
@@ -34,6 +33,7 @@ use super::{
     types::PayloadState,
     warmup::{WarmupStep, WarmupStepMetadata},
     witness::{WitnessStep, WitnessStepMetadata, WitnessingError},
+    FinishedBroadcast, RunInitConfigAndIO,
 };
 
 pub struct StepStateMachine {
@@ -559,13 +559,15 @@ impl StepStateMachine {
         if let Some(self_result) = self_result {
             trace!(
                 "Processing our own distro result for batch {} in step {} with hash {hash}",
-                distro_result.batch_id, distro_result.step
+                distro_result.batch_id,
+                distro_result.step
             );
             round_state.self_distro_results.push(self_result);
         } else {
             trace!(
                 "Finished download of distro result for batch {} in step {} with hash {hash}",
-                distro_result.batch_id, distro_result.step
+                distro_result.batch_id,
+                distro_result.step
             );
         }
 
@@ -591,14 +593,14 @@ impl StepStateMachine {
 
         let Some(commitment) = commitments_for_batch
             .iter()
-            .find(|comm| comm.0 == from && comm.1.1.ticket.hash() == hash)
+            .find(|comm| comm.0 == from && comm.1 .1.ticket.hash() == hash)
         else {
             info!("No commitment for payload from {}", from);
             return;
         };
 
         // TODO: verify shape of distro_results
-        let commitment = commitment.1.0;
+        let commitment = commitment.1 .0;
         let batch_ids_not_yet_trained_on = round_state.batch_ids_not_yet_trained_on.clone();
         let blooms = round_state.blooms.clone();
         let downloads = round_state.downloads.clone();
@@ -647,7 +649,8 @@ impl StepStateMachine {
                     remaining_batch_ids.remove(&batch_id);
                     trace!(
                         "Remaining batches to download for step {}: {:?}",
-                        distro_result.step, remaining_batch_ids
+                        distro_result.step,
+                        remaining_batch_ids
                     );
                     remaining_batch_ids.is_empty()
                 } else {

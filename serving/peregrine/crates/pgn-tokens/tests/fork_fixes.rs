@@ -1,7 +1,8 @@
 //! Regression tests for the changes this fork makes to the upstream token-block code (see crates/UPSTREAM.md).
 
 use pgn_tokens::{
-    PositionalLineageHash, Token, TokenBlockMmInfo, TokenBlockSequence, Tokens, hash_complete_blocks,
+    PositionalLineageHash, Token, TokenBlockMmInfo, TokenBlockSequence, Tokens,
+    hash_complete_blocks,
 };
 
 #[test]
@@ -19,13 +20,23 @@ fn plh_deserialize_rejects_mode_3() {
 #[test]
 fn extend_with_mm_keeps_supplied_placeholder_tokens() {
     let tokens: Vec<Token> = (1..=11).collect();
-    let runs = [TokenBlockMmInfo { mm_hash: 99, offset: 2, length: 5 }];
-    let batch = TokenBlockSequence::new_with_mm(Tokens::from(&tokens[..]), &runs, 4, Some(1)).unwrap();
+    let runs = [TokenBlockMmInfo {
+        mm_hash: 99,
+        offset: 2,
+        length: 5,
+    }];
+    let batch =
+        TokenBlockSequence::new_with_mm(Tokens::from(&tokens[..]), &runs, 4, Some(1)).unwrap();
     let mut grown = TokenBlockSequence::new(Tokens::default(), 4, Some(1));
     grown.extend_with_mm(&tokens, &runs).unwrap();
     assert_eq!(grown.tokens_at(0..11), batch.tokens_at(0..11));
     assert_eq!(grown.tokens_at(0..11).as_ref(), &tokens[..]);
-    let hashes = |s: &TokenBlockSequence| s.blocks().iter().map(|b| b.sequence_hash()).collect::<Vec<_>>();
+    let hashes = |s: &TokenBlockSequence| {
+        s.blocks()
+            .iter()
+            .map(|b| b.sequence_hash())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(hashes(&grown), hashes(&batch));
 }
 
@@ -53,9 +64,16 @@ fn text_and_mm_blocks_collide_across_block_sizes_unless_salted() {
     let mut text = vec![0u32; 13];
     text[0] = 1;
     let t = hash_complete_blocks(&text, &[], 13, 7);
-    let mm = [TokenBlockMmInfo { mm_hash: 0, offset: 0, length: 1 }];
+    let mm = [TokenBlockMmInfo {
+        mm_hash: 0,
+        offset: 0,
+        length: 1,
+    }];
     let m = hash_complete_blocks(&[0, 0, 0, 0], &mm, 4, 7);
-    assert_eq!(t[0].block_hash, m[0].block_hash, "documents the shared-bytes case");
+    assert_eq!(
+        t[0].block_hash, m[0].block_hash,
+        "documents the shared-bytes case"
+    );
     let m_salted = hash_complete_blocks(&[0, 0, 0, 0], &mm, 4, 7 ^ (4u64 << 32));
     assert_ne!(t[0].block_hash, m_salted[0].block_hash);
 }

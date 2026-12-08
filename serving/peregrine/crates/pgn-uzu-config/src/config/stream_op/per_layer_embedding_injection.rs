@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 use pgn_uzu_macros::uzu_config;
 
-use crate::config::{activation::AnyActivation, linear::LinearConfig, normalization::NormalizationConfig};
+use crate::config::{
+    activation::AnyActivation, linear::LinearConfig, normalization::NormalizationConfig,
+};
 
 #[uzu_config(super::StreamOpConfig)]
 pub struct PerLayerEmbeddingInjectionConfig {

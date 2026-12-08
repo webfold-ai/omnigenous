@@ -94,12 +94,8 @@ pub fn cpu_step_fw_glm(m: &Model, st: &mut FwMlaState, pos: usize, tok: usize) -
 
         // Fold this token into the fast weight: feature = φ(lc, rc) concatenated
         let mut feat_vec = Vec::with_capacity(feat);
-        for j in 0..kv_lora {
-            feat_vec.push(phi(lc[j]));
-        }
-        for j in 0..qk_rope {
-            feat_vec.push(phi(rc[j]));
-        }
+        feat_vec.extend(lc.iter().map(|&v| phi(v)));
+        feat_vec.extend(rc.iter().map(|&v| phi(v)));
         let idx = l % nkv;
         let midx = &mut st.m[idx];
         let zidx = &mut st.z[idx];
@@ -115,7 +111,7 @@ pub fn cpu_step_fw_glm(m: &Model, st: &mut FwMlaState, pos: usize, tok: usize) -
         // Read attention from the fast weight: absorb Q through kvb into latent space
         let mut att = vec![0f64; nh * v_head];
         let kvb_k = kv_lora;
-        let scale = 1.0 / (qk_head as f64).sqrt();
+        let _scale = 1.0 / (qk_head as f64).sqrt();
         for hh in 0..nh {
             let q_start = hh * qk_head;
             let q_nope = &q_all[q_start..q_start + qk_nope];
@@ -129,22 +125,17 @@ pub fn cpu_step_fw_glm(m: &Model, st: &mut FwMlaState, pos: usize, tok: usize) -
             // Absorb Q_nope through kvb into the latent space: q_absorbed[j] = Σ_i q_nope[i] · kvb[hh][i][j]
             let mut q_absorbed = vec![0f64; kv_lora];
             let k_rows_start = hh * (qk_nope + v_head);
-            for i in 0..qk_nope {
-                let qi = q_nope[i];
+            for (i, &qi) in q_nope.iter().enumerate() {
                 let row_base = (k_rows_start + i) * kvb_k;
-                for j in 0..kv_lora {
-                    q_absorbed[j] += qi * lw.kvb.cpu[row_base + j] as f64;
+                for (j, qa) in q_absorbed.iter_mut().enumerate() {
+                    *qa += qi * lw.kvb.cpu[row_base + j] as f64;
                 }
             }
 
             // Feature-map the query: φ(q_absorbed, q_rope) concatenated
             let mut q_feat = Vec::with_capacity(feat);
-            for j in 0..kv_lora {
-                q_feat.push(phi(q_absorbed[j]));
-            }
-            for j in 0..qk_rope {
-                q_feat.push(phi(q_rope_owned[j]));
-            }
+            q_feat.extend(q_absorbed.iter().map(|&v| phi(v)));
+            q_feat.extend(q_rope_owned.iter().map(|&v| phi(v)));
 
             // Read: att_latent[i] = Σ_j q_feat[j] · M[j][i] / max(Σ_j q_feat[j] · z[j], 1e-9)
             let mut den = 0f64;
@@ -167,8 +158,8 @@ pub fn cpu_step_fw_glm(m: &Model, st: &mut FwMlaState, pos: usize, tok: usize) -
             for v in 0..v_head {
                 let mut s = 0f64;
                 let row_base = (kvb_v_offset + v) * kvb_k;
-                for i in 0..kv_lora {
-                    s += att_latent[i] * lw.kvb.cpu[row_base + i] as f64;
+                for (i, &ai) in att_latent.iter().enumerate() {
+                    s += ai * lw.kvb.cpu[row_base + i] as f64;
                 }
                 att[v_start + v] = s;
             }

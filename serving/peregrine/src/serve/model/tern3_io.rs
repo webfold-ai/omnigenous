@@ -266,6 +266,8 @@ fn rd_proj(r: &mut PackRd) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes,
     }
 }
@@ -638,6 +640,8 @@ pub fn load_tern3_saved(path: &str) -> Model {
             cpu: vec![],
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     };
@@ -690,6 +694,8 @@ pub fn load_tern3_saved(path: &str) -> Model {
             cpu: vec![],
             m: 0,
             k: 0,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         };
         layers.push(LayerW {
@@ -895,7 +901,7 @@ pub fn ternary_to_q4chart(
     scale: f32,
     qs: Option<(&[f32], usize)>,
 ) -> Proj {
-    assert!(k % 32 == 0, "ternary_to_q4chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "ternary_to_q4chart needs k % 32 == 0");
     let blocks = k / 32;
     let pack = 8usize;
     let width = 4u32;
@@ -981,6 +987,8 @@ pub fn ternary_to_q4chart(
         cpu: vec![],
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -1021,10 +1029,10 @@ pub fn load_model_ternary(dir: &str) -> Model {
     let nh = json_num(&cfg_s, "num_attention_heads").unwrap() as usize;
     let hidden = json_num(&cfg_s, "hidden_size").unwrap() as usize;
     let hd = if is_mla {
-        let qk_head = json_num(&cfg_s, "qk_head_dim")
+        // hd = qk_head for MLA (nope + rope combined)
+        json_num(&cfg_s, "qk_head_dim")
             .map(|v| v as usize)
-            .unwrap_or(hidden / nh);
-        qk_head // hd = qk_head for MLA (nope + rope combined)
+            .unwrap_or(hidden / nh)
     } else {
         json_num(&cfg_s, "head_dim")
             .map(|v| v as usize)
@@ -1163,7 +1171,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
             let (qlo, qhi) = (sh.cur_data0 + qs_rec.off.0, sh.cur_data0 + qs_rec.off.1);
             let qs_raw = &sh.cur_bytes[qlo..qhi];
             let qs_vals: Vec<f32> = qs_raw.iter().map(|&b| fp8e4m3_to_f32(b)).collect();
-            let rpq = if qs_vals.len() > 0 {
+            let rpq = if !qs_vals.is_empty() {
                 m / qs_vals.len()
             } else {
                 4
@@ -1237,6 +1245,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
             cpu: vec![],
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -1311,7 +1321,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
             let gateup = stack_charts_vert(&gate, &up);
 
             // Norms are ternary-coded U8 (no .qs companion) — decode via ternary_to_f32 directly.
-            let mut load_norm = |sh: &mut Shards, name: &str| -> Vec<f32> {
+            let load_norm = |sh: &mut Shards, name: &str| -> Vec<f32> {
                 let (raw, nc, sc) = sh.get_raw_ternary(name);
                 ternary_to_f32(&raw, nc, nc, 1, sc, None)
             };
@@ -1341,6 +1351,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
                     cpu: vec![],
                     m: 0,
                     k: 0,
+                    rown: vec![],
+                    rown_ty: 0,
                     planes: vec![],
                 },
                 qkv_bias: None,
@@ -1453,6 +1465,8 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 cpu: vec![],
                 m: 0,
                 k: 0,
+                rown: vec![],
+                rown_ty: 0,
                 planes: vec![],
             };
 

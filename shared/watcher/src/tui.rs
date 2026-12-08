@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use peregrine_coordinator::{Coordinator, RunState, model::Model};
+use peregrine_coordinator::{model::Model, Coordinator, RunState};
 use peregrine_tui::ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},

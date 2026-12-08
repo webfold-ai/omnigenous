@@ -227,15 +227,16 @@ pub struct GenParams {
     pub seed: u64,
     /// Stop token, if the tokenizer has one.
     pub eos: Option<usize>,
-    /// `true` = the query-dependent SPARSE spinor read — attend to the `budget` heaviest keys (+ sinks
-    /// + recent window) per query. Exact on the heavy support **under the theorem's hypothesis**:
-    /// `AttentionSpinor.sparse_exact_on_support` gives `Σ_{s∈T} sc·v = Σ_s sc·v` from `hsupp : ∀ s ∉ T,
-    /// sc s = 0`, and off-support weights here are SMALL, not zero — so exactness is
-    /// **Interpreted (bridge)**, and the honest column is the measured argmax agreement, not the
-    /// certificate (`STATE.md`: *"a sufficient condition that never fires is not a quality column"*).
-    /// It retrieves at any depth (the needle is heavy for its OWN query → NIAH ✓), where query-
-    /// independent eviction drops it. Full KV kept (retrieval needs it); the READ is bounded. `false` =
-    /// full softmax. (Flat VRAM is the KV-compression rung on top — the read here already kills NIAH.)
+    /// `true` = the query-dependent SPARSE spinor read — attend to the `budget` heaviest keys
+    /// (+ sinks + recent window) per query. Exact on the heavy support **under the theorem's
+    /// hypothesis**: `AttentionSpinor.sparse_exact_on_support` gives `Σ_{s∈T} sc·v = Σ_s sc·v`
+    /// from `hsupp : ∀ s ∉ T, sc s = 0`, and off-support weights here are SMALL, not zero — so
+    /// exactness is **Interpreted (bridge)**, and the honest column is the measured argmax
+    /// agreement, not the certificate (`STATE.md`: *"a sufficient condition that never fires is
+    /// not a quality column"*). It retrieves at any depth (the needle is heavy for its OWN
+    /// query → NIAH ✓), where query-independent eviction drops it. Full KV kept (retrieval
+    /// needs it); the READ is bounded. `false` = full softmax. (Flat VRAM is the KV-compression
+    /// rung on top — the read here already kills NIAH.)
     pub spinor: bool,
     /// Top-`budget` heaviest keys the sparse read attends to (when `spinor`); ~8–32 retrieves + stays
     /// coherent (`+0.045` bits vs full at top-8).
@@ -459,6 +460,8 @@ impl Default for GenParams {
 /// needle is a heavy key FOR ITS OWN QUERY — it retrieves at any depth (NIAH ✓), where the
 /// query-INDEPENDENT heavy-hitter eviction (`cpu_step_spine`) drops the needle. The full KV is kept
 /// (retrieval needs it); the READ is bounded. (Flat VRAM is the KV-compression rung on top.)
+#[allow(clippy::large_enum_variant)] // Kv/Spinor carry the full CpuState KV cache by design;
+                                     // boxing it would put an indirection on every decode step.
 pub(crate) enum DecodeState {
     Kv(CpuState),
     /// The gated-delta-net HYBRID decode (`cpu_step_qwen35`): 3 recurrent blocks to every 1 full

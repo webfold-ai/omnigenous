@@ -1,11 +1,11 @@
-use crate::cli_support::{FromArgs, parse_optional, parse_required};
+use crate::cli_support::{parse_optional, parse_required, FromArgs};
 use crate::commands::Command;
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use async_trait::async_trait;
 use peregrine_core::cli::Args;
 use peregrine_solana_treasurer::logic::RunUpdateParams;
 
-use crate::{SolanaBackend, instructions};
+use crate::{instructions, SolanaBackend};
 use peregrine_solana_rpc::utils::ui_amount_to_native_amount;
 
 #[derive(Debug, Clone)]

@@ -1,17 +1,17 @@
+use crate::Tokenizer;
 use futures::future::try_join_all;
 use peregrine_core::RunningAverage;
 use peregrine_eval::{EvalTaskOptions, Task};
 use peregrine_modeling::Trainer;
-use rand::{Rng, seq::SliceRandom};
+use rand::{seq::SliceRandom, Rng};
 use std::sync::Arc;
 use thiserror::Error;
-use crate::Tokenizer;
 use tokio::{
     sync::{Notify, RwLock},
     task::{JoinError, JoinHandle},
 };
 use tokio_util::sync::CancellationToken;
-use tracing::{Level, error, info, span, trace};
+use tracing::{error, info, span, trace, Level};
 
 use crate::state::{prompt::PromptTask, prompt_texts::get_prompt_texts};
 pub const PROMPT_TASK_NAME: &str = "Prompt";

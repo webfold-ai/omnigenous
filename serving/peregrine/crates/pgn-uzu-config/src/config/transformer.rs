@@ -3,7 +3,8 @@
 use pgn_uzu_macros::uzu_config;
 
 use crate::config::{
-    normalization::NormalizationConfig, residual::AnyResidualConfig, transformer_layer::TransformerLayerConfig,
+    normalization::NormalizationConfig, residual::AnyResidualConfig,
+    transformer_layer::TransformerLayerConfig,
 };
 
 #[uzu_config]

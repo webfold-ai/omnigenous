@@ -26,7 +26,9 @@ impl Tokenizer {
     pub fn from_seed(path: &Path) -> std::io::Result<Self> {
         let seed = seed_format::Seed::load(path.to_str().unwrap_or(""))?;
         let order = seed.order as usize;
-        Ok(Tokenizer { inner: NativeTokenizer::new(order) })
+        Ok(Tokenizer {
+            inner: NativeTokenizer::new(order),
+        })
     }
 
     /// Encode text → token IDs.

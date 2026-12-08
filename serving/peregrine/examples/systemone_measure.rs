@@ -14,7 +14,7 @@
 //! Reported per task: accuracy against the majority-class baseline on the same held-out rows,
 //! and microseconds per row — the three columns, on one split.
 
-use peregrine_ng::serve::decider::{DeciderExample, FoldDecider};
+use peregrine::serve::decider::{DeciderExample, FoldDecider, D_TOTAL};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -46,6 +46,7 @@ fn main() {
             text: text.clone(),
             is_large: *is_large,
             needs_search: false,
+            image: None,
         })
         .collect();
     let t0 = Instant::now();
@@ -61,7 +62,7 @@ fn main() {
         *counts.entry(m.clone()).or_default() += 1;
     }
     let mut models: Vec<(String, usize)> = counts.into_iter().collect();
-    models.sort_by(|a, b| b.1.cmp(&a.1));
+    models.sort_by_key(|x| std::cmp::Reverse(x.1));
     let model_ids: Vec<String> = models.iter().map(|(m, _)| m.clone()).collect();
 
     let mut tier_hits = 0usize;
@@ -117,7 +118,7 @@ fn main() {
 
 /// The same read `/v1/systemone` performs: anchored shard, one ridge column per criterion, argmax.
 fn ask(dec: &FoldDecider, state: &str, criteria: &[impl AsRef<str>]) -> usize {
-    let d = 64;
+    let d = D_TOTAL;
     let phi_q = unit(&dec.lift(state));
     let mut g = dec.gram_i64.clone();
     let raw = dec.lift(state);
@@ -140,7 +141,7 @@ fn ask(dec: &FoldDecider, state: &str, criteria: &[impl AsRef<str>]) -> usize {
         .iter()
         .map(|h| (0..d).map(|j| phi_q[j] * h[j]).sum())
         .collect();
-    let phis: Vec<[f64; 64]> = criteria
+    let phis: Vec<[f64; D_TOTAL]> = criteria
         .iter()
         .map(|c| unit(&dec.lift(c.as_ref())))
         .collect();
@@ -159,24 +160,24 @@ fn ask(dec: &FoldDecider, state: &str, criteria: &[impl AsRef<str>]) -> usize {
     best.1
 }
 
-fn unit(x: &[i8; 64]) -> [f64; 64] {
+fn unit(x: &[i8; D_TOTAL]) -> [f64; D_TOTAL] {
     let n = x
         .iter()
         .map(|&v| f64::from(v) * f64::from(v))
         .sum::<f64>()
         .sqrt();
-    let mut o = [0.0_f64; 64];
+    let mut o = [0.0_f64; D_TOTAL];
     if n > 0.0 {
-        for j in 0..64 {
+        for j in 0..D_TOTAL {
             o[j] = f64::from(x[j]) / n;
         }
     }
     o
 }
 
-fn solve(gram: &[i64], scale: f64, lambda: f64, cols: &[[f64; 64]]) -> Vec<[f64; 64]> {
+fn solve(gram: &[i64], scale: f64, lambda: f64, cols: &[[f64; D_TOTAL]]) -> Vec<[f64; D_TOTAL]> {
     const Q32: f64 = 4_294_967_296.0;
-    let d = 64;
+    let d = D_TOTAL;
     let k = cols.len();
     let mut a = vec![0_i64; d * d];
     for (i, v) in gram.iter().enumerate() {
@@ -195,9 +196,9 @@ fn solve(gram: &[i64], scale: f64, lambda: f64, cols: &[[f64; 64]]) -> Vec<[f64;
     let solved = apeiron::learn::solve::chol::chol_solve(&a, &b, d, k).expect("chol");
     (0..k)
         .map(|c| {
-            let mut w = [0.0_f64; 64];
-            for j in 0..d {
-                w[j] = (solved.x[j * k + c] as f64) / Q32;
+            let mut w = [0.0_f64; D_TOTAL];
+            for (j, wj) in w.iter_mut().enumerate() {
+                *wj = (solved.x[j * k + c] as f64) / Q32;
             }
             w
         })

@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use pretty_assertions::assert_eq;
 use peregrine_core::{BatchId, Shuffle};
 use peregrine_data_provider::{PreprocessedDataProvider, Split, TokenizedDataProvider};
+use pretty_assertions::assert_eq;
 use serde::Deserialize;
 use tokio::fs::read_to_string;
 

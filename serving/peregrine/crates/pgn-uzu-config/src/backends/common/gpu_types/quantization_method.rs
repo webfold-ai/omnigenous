@@ -11,10 +11,7 @@ pub enum QuantizationMethod {
 }
 
 impl fmt::Display for QuantizationMethod {
-    fn fmt(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self, f)
     }
 }

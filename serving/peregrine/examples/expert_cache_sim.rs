@@ -33,7 +33,7 @@ fn main() {
 /// The synthetic traces — the same the test runs, printed without assertions.
 fn synthetic() {
     const TOKENS: usize = 16_384;
-    const SEED: u64 = 0xCA_CAFE_01;
+    const SEED: u64 = 0x0C_AF_CA_FE_01;
     let stationary = stationary_trace(TOKENS, TRACE_N_EXPERTS, TRACE_TOPK, SEED);
     let shares = trace_shares(&stationary, TRACE_N_EXPERTS);
     println!("stationary trace shares vs published (model: w(rank) = 0.981^rank + 0.0243):");

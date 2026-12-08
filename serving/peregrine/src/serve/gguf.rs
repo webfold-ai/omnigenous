@@ -429,7 +429,7 @@ fn read_prefix(path: &str, n: usize) -> std::io::Result<(Vec<u8>, u64)> {
 
 /// Seek `path` to `at` and read exactly `n` bytes. The one disk read every block-range read goes
 /// through; a range past EOF fails here as a plain io error.
-fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
     let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
     f.seek(SeekFrom::Start(at))
         .map_err(|e| format!("{path}: {e}"))?;
@@ -751,6 +751,47 @@ impl Gguf {
         let raw = read_at(&g.path, at, n_elem / qk * bb)?;
         dequant_raw(name, t.ggml_type, &raw, n_elem as usize)
     }
+
+    /// One tensor's RAW storage bytes for an element range — whole blocks only, the file's own
+    /// bytes VERBATIM. The native-face packers (`quant::native_face_proj`, `q4k_passthrough`)
+    /// read through this: the whole point of those faces is that nothing re-quantizes or
+    /// re-decodes on the way in. Returns the ggml type beside the bytes so a caller cannot
+    /// mislabel the face it just built.
+    pub fn raw_range(
+        &self,
+        name: &str,
+        elem_off: u64,
+        n_elem: u64,
+    ) -> Result<(u32, Vec<u8>), String> {
+        let t = self
+            .tensor(name)
+            .ok_or_else(|| format!("no tensor {name}"))?;
+        let (qk, bb) = block_geom(t.ggml_type).ok_or_else(|| {
+            format!(
+                "{name}: no block geometry for ggml type {} ({})",
+                t.ggml_type,
+                ggml_type_name(t.ggml_type)
+            )
+        })?;
+        let (qk, bb) = (qk as u64, bb as u64);
+        if !elem_off.is_multiple_of(qk) || !n_elem.is_multiple_of(qk) {
+            return Err(format!(
+                "{name}: raw_range [{elem_off}, {}) is not whole {qk}-blocks",
+                elem_off + n_elem
+            ));
+        }
+        if elem_off + n_elem > t.n_elements() {
+            return Err(format!(
+                "{name}: raw_range [{elem_off}, {}) past the tensor's {} elements",
+                elem_off + n_elem,
+                t.n_elements()
+            ));
+        }
+        let g = self.owner(name).unwrap_or(self);
+        let at = g.data0 + t.offset + elem_off / qk * bb;
+        let raw = read_at(&g.path, at, n_elem / qk * bb)?;
+        Ok((t.ggml_type, raw))
+    }
 }
 
 /// The dequantizer dispatch [`Gguf::dequant_prefix`] and [`Gguf::dequant_range`] share, so a type
@@ -967,7 +1008,7 @@ pub fn dequant_q3_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// The `j`-th of the eight packed 6-bit `(scale, min)` pairs Q4_K and Q5_K share, ggml's
 /// `get_scale_min_k4`: pairs 0..4 take two nibbled 6-bit fields each, pairs 4..8 reassemble across
 /// the two leftover 2-bit crumbs of every scale byte.
-fn q4k_scale_min(scales: &[u8; K_SCALE_SIZE], j: usize) -> (u8, u8) {
+pub(crate) fn q4k_scale_min(scales: &[u8; K_SCALE_SIZE], j: usize) -> (u8, u8) {
     if j < 4 {
         (scales[j] & 63, scales[j + 4] & 63)
     } else {
@@ -1651,6 +1692,47 @@ pub fn gguf_main(args: &[String]) {
     );
 }
 
+/// **The tokenizer for a model PATH, whichever of the two shapes that path is.**
+///
+/// A HuggingFace directory keeps its tokenizer in a sibling `tokenizer.json`; a `.gguf` is
+/// self-contained and carries the same thing in metadata. Every caller used to spell the first case
+/// inline as `crate::serve::gguf::tokenizer_for(dir)` — ten copies of one
+/// assumption — so serving a `.gguf` panicked reading `<model>.gguf/tokenizer.json`, a path that
+/// cannot exist. One function, so the next reader that learns a shape teaches all of them.
+pub fn tokenizer_for(path: &str) -> crate::serve::Tokenizer {
+    use crate::serve::Tokenizer;
+    if !path.ends_with(".gguf") {
+        return Tokenizer::from_file(&format!("{path}/tokenizer.json"));
+    }
+    let g = Gguf::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let arr = |k: &str| g.meta(k).and_then(GVal::as_arr);
+    let strs = |k: &str| -> Vec<String> {
+        arr(k)
+            .map(|a| {
+                a.iter()
+                    .map(|v| v.as_str().unwrap_or_default().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let tokens = strs("tokenizer.ggml.tokens");
+    assert!(
+        !tokens.is_empty(),
+        "{path}: no tokenizer.ggml.tokens — this GGUF carries no vocabulary, so nothing can be \
+         tokenized against the model it holds"
+    );
+    let ttype: Vec<i32> = arr("tokenizer.ggml.token_type")
+        .map(|a| a.iter().map(|v| v.as_i64().unwrap_or(1) as i32).collect())
+        .unwrap_or_default();
+    Tokenizer::from_gguf_parts(
+        g.meta_str("tokenizer.ggml.model").unwrap_or("gpt2"),
+        g.meta_str("tokenizer.ggml.pre").unwrap_or(""),
+        tokens,
+        strs("tokenizer.ggml.merges"),
+        &ttype,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1691,45 +1773,4 @@ mod tests {
     fn rejects_non_gguf() {
         assert!(Gguf::parse("x", b"NOPE\x03\x00\x00\x00", 8).is_err());
     }
-}
-
-/// **The tokenizer for a model PATH, whichever of the two shapes that path is.**
-///
-/// A HuggingFace directory keeps its tokenizer in a sibling `tokenizer.json`; a `.gguf` is
-/// self-contained and carries the same thing in metadata. Every caller used to spell the first case
-/// inline as `crate::serve::gguf::tokenizer_for(dir)` — ten copies of one
-/// assumption — so serving a `.gguf` panicked reading `<model>.gguf/tokenizer.json`, a path that
-/// cannot exist. One function, so the next reader that learns a shape teaches all of them.
-pub fn tokenizer_for(path: &str) -> crate::serve::Tokenizer {
-    use crate::serve::Tokenizer;
-    if !path.ends_with(".gguf") {
-        return Tokenizer::from_file(&format!("{path}/tokenizer.json"));
-    }
-    let g = Gguf::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let arr = |k: &str| g.meta(k).and_then(GVal::as_arr);
-    let strs = |k: &str| -> Vec<String> {
-        arr(k)
-            .map(|a| {
-                a.iter()
-                    .map(|v| v.as_str().unwrap_or_default().to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let tokens = strs("tokenizer.ggml.tokens");
-    assert!(
-        !tokens.is_empty(),
-        "{path}: no tokenizer.ggml.tokens — this GGUF carries no vocabulary, so nothing can be \
-         tokenized against the model it holds"
-    );
-    let ttype: Vec<i32> = arr("tokenizer.ggml.token_type")
-        .map(|a| a.iter().map(|v| v.as_i64().unwrap_or(1) as i32).collect())
-        .unwrap_or_default();
-    Tokenizer::from_gguf_parts(
-        g.meta_str("tokenizer.ggml.model").unwrap_or("gpt2"),
-        g.meta_str("tokenizer.ggml.pre").unwrap_or(""),
-        tokens,
-        strs("tokenizer.ggml.merges"),
-        &ttype,
-    )
 }

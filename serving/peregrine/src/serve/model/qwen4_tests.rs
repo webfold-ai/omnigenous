@@ -17,6 +17,7 @@
 //!     7.6e-5 logits relative at the current fixture scale (hidden 512, hc_dim 2048; 6e-6
 //!     at the original hidden-64 fixture), bounds 2e-2 / 1e-3 — the gap is the forward's f32
 //!     activation narrowing and f32 dot accumulation, nothing else.
+//!
 //!   The fixture loads at Carrier::F32 (whose mirror is the source verbatim) with only the lm
 //!   face swapped off its Q4 chunk chart: carrier rounding (Q4 lm ≈4.5 bpw, the F16 mirror's
 //!   f16 round-trip) belongs to the carrier lane, not this comparison.
@@ -437,6 +438,7 @@ fn first_block_logits_match_an_independent_computation() {
         let lm = m.lm.as_mut().unwrap();
         lm.cpu = g0.dequant("output.weight").unwrap();
         lm.rowq.clear();
+        lm.rowh.clear();
         lm.qsub.clear();
         lm.qsup.clear();
         lm.dfr.clear();
@@ -462,7 +464,7 @@ fn first_block_logits_match_an_independent_computation() {
     // and nothing else.
     let g = Gguf::open(&path).expect("open fixture");
     let deq = |n: &str| g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}"));
-    let hidden = m.cfg.hidden as usize;
+    let hidden = m.cfg.hidden;
     let (hc, hc_lr) = (m.cfg.hc, m.cfg.hc_low_rank);
     let eps = m.cfg.eps as f64;
     let dnc = m.cfg.dn.as_ref().unwrap();
@@ -575,7 +577,6 @@ fn first_block_logits_match_an_independent_computation() {
         let qkv = mvn(&qkv_gate[..cd * hidden], &mixed, hidden);
         let z = mvn(&qkv_gate[cd * hidden..], &mixed, hidden);
         let beta_raw = mvn(&beta_alpha[..hv * hidden], &mixed, hidden);
-        let alpha = mvn(&beta_alpha[hv * hidden..], &mixed, hidden);
 
         // causal conv, zero history: only the current tap fires, then silu
         let taps = dnc.d_conv - 1;
@@ -1080,8 +1081,8 @@ fn ple_hash_matches_the_reference_walk_window_for_window() {
         let mut want = vec![0usize; p.n_heads()];
         for n in 2..=ngram {
             let mut mixed = (ctx[0] as u64).wrapping_mul(p.multipliers[0]);
-            for j in 1..n {
-                mixed ^= ctx[j].wrapping_mul(p.multipliers.get(j).copied().unwrap_or(0));
+            for (j, &cj) in ctx[1..n].iter().enumerate() {
+                mixed ^= cj.wrapping_mul(p.multipliers.get(j + 1).copied().unwrap_or(0));
             }
             let base = (n - 2) * per_gram;
             for g in 0..per_gram {
@@ -1160,7 +1161,7 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
     for c in 0..CH {
         one_hot[c * HIST + HIST - DIL] = 1.0;
     }
-    let out2 = ple_conv(&one_hot, &vec![0.0; CH], &taps, HIST, K, DIL);
+    let out2 = ple_conv(&one_hot, &[0.0; CH], &taps, HIST, K, DIL);
     for c in 0..CH {
         assert_eq!(
             out2[c],
@@ -1173,12 +1174,12 @@ fn ple_conv_of_a_constant_input_is_the_sum_of_its_taps() {
     for c in 0..CH {
         between[c * HIST + HIST - 1] = 1.0;
     }
-    let out4 = ple_conv(&between, &vec![0.0; CH], &taps, HIST, K, DIL);
-    for c in 0..CH {
-        assert_eq!(out4[c], 0.0, "channel {c}: offset-1 history is skipped");
+    let out4 = ple_conv(&between, &[0.0; CH], &taps, HIST, K, DIL);
+    for (c, &v) in out4.iter().enumerate() {
+        assert_eq!(v, 0.0, "channel {c}: offset-1 history is skipped");
     }
     // and the CURRENT token is tap K−1, offset 0
-    let out3 = ple_conv(&one_hot, &vec![1.0; CH], &taps, HIST, K, DIL);
+    let out3 = ple_conv(&one_hot, &[1.0; CH], &taps, HIST, K, DIL);
     for c in 0..CH {
         assert_eq!(
             out3[c],
@@ -1516,4 +1517,64 @@ fn ple_step_matches_a_plain_loop_on_the_block_input() {
             "channel {ch}: the appended tail is the normalized mix"
         );
     }
+}
+
+// ── the shared gate must be read from ANY serving face ────────────────────────────────────────
+// The "the file has no shared gate" test read `words.is_empty() && cpu.is_empty()` — the two
+// faces a GPU serve and an f64-mirror reference carry. A CPU-only serve packs the gate on a row
+// chart (rowq/rowh), leaving exactly those two faces empty, so every chart-only serve ran the
+// shared expert UNSCALED: gate 1.0 where the file says sigmoid (measured 0.433 on real
+// Qwen4-35B layer 0, 2026-12-08 taps, which alone flipped the decode to whitespace). The block
+// oracle above never saw it: it loads Carrier::F32 WITH the mirror — the one configuration
+// whose gate face the old check recognized.
+#[test]
+fn ffn_shared_gate_is_served_from_the_row_face_like_from_the_mirror() {
+    let path = fixture1();
+    // the SERVED configuration: Q4, no mirror — row-chart faces only
+    let mut m_row = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+    let mut m_mirror = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+    let mut m_none = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+    let k = m_row.cfg.hidden;
+    // a controlled gate row and block input: row[0] = 1, h2[0] = 1.1, so the gate logit is
+    // exactly 1.1 — sigmoid 0.750, far from both 1.0 (the bug) and the dead-gate midpoint
+    let row: Vec<f32> = std::iter::once(1.0)
+        .chain(std::iter::repeat_n(0.0f32, k - 1))
+        .collect();
+    let h2: Vec<f64> = std::iter::once(1.1)
+        .chain((1..k).map(|i| ((i % 7) as f64 - 3.0) * 0.2))
+        .collect();
+    // the SAME gate row on the two faces: the f16 row chart (what a CPU serve carries —
+    // `f16_row_proj`, the loader's own finer-than-chart constructor) vs the f32 mirror (what
+    // the old emptiness check read)
+    m_row.layers[0].shared_gate = f16_row_proj(&row, 1, k, false);
+    m_mirror.layers[0].shared_gate = pack_proj_f32(Carrier::F32, &[&row], k, true);
+    m_none.layers[0].shared_gate = Proj::empty();
+    let a = cpu_ffn(&m_row.cfg, &m_row.layers[0], 0, &h2);
+    let b = cpu_ffn(&m_mirror.cfg, &m_mirror.layers[0], 0, &h2);
+    let c = cpu_ffn(&m_none.cfg, &m_none.layers[0], 0, &h2);
+    let rel = |x: &[f64], y: &[f64]| -> f64 {
+        let num = x
+            .iter()
+            .zip(y)
+            .map(|(p, q)| (p - q) * (p - q))
+            .sum::<f64>()
+            .sqrt();
+        let den = y.iter().map(|q| q * q).sum::<f64>().sqrt();
+        num / den.max(1e-30)
+    };
+    let face = rel(&a, &b);
+    let gate = rel(&b, &c);
+    // the anchor: an actually-absent gate must move the block, else the comparison below is
+    // vacuous (a fixture whose shared term rounds to nothing would pass both ways)
+    assert!(
+        gate > 1e-3,
+        "an absent vs sigmoid gate must move the FFN block (rel {gate:.3e}) — the shared term \
+         is too small here for this test to discriminate"
+    );
+    assert!(
+        face < 1e-3,
+        "the row-chart face must serve the shared gate like the mirror (rel {face:.3e}) — the \
+         old `words.is_empty() && cpu.is_empty()` check ran the shared expert unscaled on every \
+         chart-only face"
+    );
 }

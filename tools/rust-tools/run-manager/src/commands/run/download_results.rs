@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
-use crate::cli_support::{FromArgs, parse_optional, parse_required, value_or_env_or};
+use crate::cli_support::{parse_optional, parse_required, value_or_env_or, FromArgs};
 use crate::commands::Command;
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
-use peregrine_core::cli::Args;
 use futures::TryStreamExt;
+use peregrine_core::cli::Args;
 use peregrine_solana_rpc::SolanaBackend;
 use tokio::fs::File;
 use tokio_util::io::StreamReader;

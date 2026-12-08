@@ -24,11 +24,16 @@ impl Rng {
 }
 
 fn tokens(rng: &mut Rng, n_blocks: usize, vocab: u64) -> Vec<Token> {
-    (0..n_blocks * BS as usize).map(|_| rng.below(vocab) as Token).collect()
+    (0..n_blocks * BS as usize)
+        .map(|_| rng.below(vocab) as Token)
+        .collect()
 }
 
 fn seq(t: &[Token]) -> Vec<u64> {
-    hash_complete_blocks(t, &[], BS, SALT).iter().map(|b: &BlockLineage| b.sequence_hash).collect()
+    hash_complete_blocks(t, &[], BS, SALT)
+        .iter()
+        .map(|b: &BlockLineage| b.sequence_hash)
+        .collect()
 }
 
 fn lcp<T: PartialEq>(a: &[T], b: &[T]) -> usize {
@@ -44,7 +49,11 @@ fn streaming_prefix_is_stable() {
         let t = tokens(&mut rng, n, 1000);
         let full = seq(&t);
         for k in 0..=n {
-            assert_eq!(seq(&t[..k * BS as usize]), full[..k], "prefix of {k} blocks changed when extended to {n}");
+            assert_eq!(
+                seq(&t[..k * BS as usize]),
+                full[..k],
+                "prefix of {k} blocks changed when extended to {n}"
+            );
         }
     }
 }
@@ -63,14 +72,22 @@ fn overlap_matches_true_prefix() {
         // Force a shared prefix of random block length, so partial overlaps are common.
         let share = rng.below(na.min(nb) as u64 + 1) as usize * BS as usize;
         b[..share].copy_from_slice(&a[..share]);
-        let blocks = |t: &[Token]| -> Vec<Vec<Token>> { t.chunks(BS as usize).map(<[Token]>::to_vec).collect() };
+        let blocks = |t: &[Token]| -> Vec<Vec<Token>> {
+            t.chunks(BS as usize).map(<[Token]>::to_vec).collect()
+        };
         let truth = lcp(&blocks(&a), &blocks(&b));
         let got = lcp(&seq(&a), &seq(&b));
-        assert_eq!(got, truth, "overlap over hashes differs from the true prefix: a={a:?} b={b:?}");
+        assert_eq!(
+            got, truth,
+            "overlap over hashes differs from the true prefix: a={a:?} b={b:?}"
+        );
         nonzero += usize::from(truth > 0);
         partial += usize::from(truth > 0 && truth < na.min(nb));
     }
-    assert!(nonzero > 500 && partial > 200, "generator too weak: {nonzero} nonzero, {partial} partial overlaps");
+    assert!(
+        nonzero > 500 && partial > 200,
+        "generator too weak: {nonzero} nonzero, {partial} partial overlaps"
+    );
 }
 
 /// Lean: `lcp_comm`, `lcp_self`, `lcp_append_self`.

@@ -1,4 +1,4 @@
-use peregrine_coordinator::{Coordinator, HealthChecks, model};
+use peregrine_coordinator::{model, Coordinator, HealthChecks};
 use peregrine_watcher::OpportunisticData;
 use serde::{Deserialize, Serialize};
 

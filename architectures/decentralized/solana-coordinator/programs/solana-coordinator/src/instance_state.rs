@@ -1,28 +1,28 @@
 use anchor_lang::prelude::*;
 use bytemuck::Pod;
 use bytemuck::Zeroable;
+use peregrine_coordinator::model::Checkpoint;
+use peregrine_coordinator::model::Model;
 use peregrine_coordinator::ClientState;
 use peregrine_coordinator::Coordinator;
 use peregrine_coordinator::CoordinatorConfig;
 use peregrine_coordinator::CoordinatorProgress;
 use peregrine_coordinator::HealthChecks;
 use peregrine_coordinator::RunState;
-use peregrine_coordinator::SOLANA_MAX_STRING_LEN;
 use peregrine_coordinator::TickResult;
 use peregrine_coordinator::Witness;
-use peregrine_coordinator::model::Checkpoint;
-use peregrine_coordinator::model::Model;
+use peregrine_coordinator::SOLANA_MAX_STRING_LEN;
+use peregrine_core::sha256v;
 use peregrine_core::FixedString;
 use peregrine_core::NodeIdentity;
 use peregrine_core::SmallBoolean;
-use peregrine_core::sha256v;
 use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::ProgramError;
 use crate::client::Client;
 use crate::clients_state::ClientsState;
+use crate::ProgramError;
 
 #[derive(
     Debug,

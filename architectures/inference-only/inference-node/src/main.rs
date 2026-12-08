@@ -10,10 +10,10 @@
 
 use anyhow::{Context, Result};
 use peregrine_inference::{
-    INFERENCE_ALPN, InferenceGossipMessage, InferenceNode, InferenceProtocol, ModelSource,
+    InferenceGossipMessage, InferenceNode, InferenceProtocol, ModelSource, INFERENCE_ALPN,
 };
 use peregrine_metrics::ClientMetrics;
-use peregrine_network::{DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind, allowlist};
+use peregrine_network::{allowlist, DiscoveryMode, NetworkConnection, NetworkEvent, RelayKind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::{fs, time::Duration};
@@ -72,13 +72,14 @@ fn value_or_env(args: &peregrine_core::cli::Args, flag: &str, env_var: &str) -> 
 fn parse_run_args(args: &peregrine_core::cli::Args) -> Result<RunArgs> {
     Ok(RunArgs {
         model_name: args.value("model-name").map(String::from),
-        carrier: peregrine::serve::Precision::parse(&args.value_or("carrier", "f16"))
-            .ok_or_else(|| {
+        carrier: peregrine::serve::Precision::parse(&args.value_or("carrier", "f16")).ok_or_else(
+            || {
                 anyhow::anyhow!(
                     "unknown --carrier {:?}; valid: f16, q8, q4, q2, tern3, ternary, gptq[:N]",
                     args.value_or("carrier", "f16")
                 )
-            })?,
+            },
+        )?,
         checkpoint_path: args.value("checkpoint-path").map(PathBuf::from),
         discovery_mode: value_or_env(args, "discovery-mode", "IROH_DISCOVERY")
             .unwrap_or_else(|| "n0".to_string())

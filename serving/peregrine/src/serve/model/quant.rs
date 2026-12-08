@@ -31,6 +31,8 @@ pub fn ternary_pack(w: &[f32], m: usize, k: usize, gram: &[f64], levels: u32) ->
         cpu: q.wq,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -47,8 +49,8 @@ pub fn gptq_pack(
     gram: &[f64],
     mirror: bool,
 ) -> Proj {
-    assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
-    let levels = carrier.qmask() as u32;
+    assert!(k.is_multiple_of(32), "chart carriers need k % 32 == 0");
+    let levels = carrier.qmask();
     let ch = gptq_affine(w, m, k, gram, levels, 32);
     let pack = carrier.pack() as usize;
     let width = (32 / pack) as u32;
@@ -94,6 +96,8 @@ pub fn gptq_pack(
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -172,6 +176,8 @@ fn q4_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -298,6 +304,8 @@ fn q2_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -709,7 +717,7 @@ pub fn q2sb_scales_per_row(k: usize) -> usize {
 /// (qwen2.5-0.5b: 896 and 4864; Bonsai-0.5B: 1536 and 4096 — all multiples of 128), but a width that
 /// is not is a silent-wrong-answer trap, so the packers return the per-32 chart instead of asserting.
 pub fn q2sb_fits(k: usize) -> bool {
-    k % Q2SB_UNIT == 0
+    k.is_multiple_of(Q2SB_UNIT)
 }
 
 /// Lay `{0,1,2}` ternary codes + one scale per 256 into the superblock chart. Byte `i` of a 128-weight
@@ -759,6 +767,8 @@ fn q2sb_chart(codes: &[u8], s: &[f32], m: usize, k: usize) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -911,6 +921,8 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
 }
@@ -922,7 +934,7 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
 /// carry the f32 scale EXACTLY; `dm`/`dmf` (the GPU/portable face) carry its f16 image.
 pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
     let blocks = k / 32;
     let d = vec![scale; m * blocks];
@@ -946,7 +958,7 @@ pub fn nullseed_ternary_proj(trits: &[i8], scale: f32, m: usize, k: usize) -> Pr
 /// `levels=1` chart (`scales[row·blocks + b]`), the foldlm head's exact Q4 carrier.
 pub fn ternary_block_proj(trits: &[i8], scales: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(trits.len(), m * k);
-    assert!(k % 32 == 0, "the chart needs k % 32 == 0");
+    assert!(k.is_multiple_of(32), "the chart needs k % 32 == 0");
     let blocks = k / 32;
     assert_eq!(scales.len(), m * blocks);
     let codes: Vec<u8> = trits.iter().map(|&t| (t + 1) as u8).collect();
@@ -1005,7 +1017,7 @@ pub fn q4_sub8_enabled() -> bool {
 /// against the EXACT `(d, lo)` and the sub-scale rounding then biases every weight by up to ~1/510.
 pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
     assert_eq!(w.len(), m * k);
-    assert!(k % 32 == 0, "the 3-bit chart is per-32-block");
+    assert!(k.is_multiple_of(32), "the 3-bit chart is per-32-block");
     let blocks = k / 32;
     let mut codes = vec![0u8; m * k];
     let (mut d, mut lo) = (vec![0f32; m * blocks], vec![0f32; m * blocks]);
@@ -1077,7 +1089,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
                 cpu[cbase + j] = dd * f32::from(codes[cbase + j]) + lo0;
                 // 4-bit row chart: two codes per byte, low nibble first — `rowq`'s convention
                 let idx = (cbase + j) / 2;
-                if (cbase + j) % 2 == 0 {
+                if (cbase + j).is_multiple_of(2) {
                     rowq[idx] |= codes[cbase + j];
                 } else {
                     rowq[idx] |= codes[cbase + j] << 4;
@@ -1105,8 +1117,179 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
         cpu,
         m,
         k,
+        rown: vec![],
+        rown_ty: 0,
         planes: vec![],
     }
+}
+
+/// **Q4_K passthrough chart** — the file's OWN 4-bit codes and per-32 (sc, mn) scales, repacked
+/// into the row-chart faces (`rowq` + f16 `dfr`/`lofr`) with no re-quantization: the served
+/// weight is the file weight up to the two f16 scale folds (~0.05%). File-precision serving for
+/// the experts: re-quantizing the file's Q4_K gate/up through the min/max chart added ~9% weight
+/// RMS on top of the file's own ~1.5%, and at 35B that error alone flipped the boundary
+/// prediction to whitespace (2026-12-07 taps; see load_model_qwen4exp_gguf).
+///
+/// Value identity: the file's weight is `d·sc·q − dmin·mn` with q ∈ 0..15, the chart's is
+/// `d_b·q + lo_b` — so `d_b = d·sc` and `lo_b = −dmin·mn` reproduce it exactly, and the nibbles
+/// repack 1:1 (per 64-group `j4`, chart block `2·j4` reads the group's LOW nibbles, `2·j4+1` the
+/// HIGH nibbles, both from the same 32 bytes).
+pub fn q4k_passthrough(
+    g: &crate::serve::gguf::Gguf,
+    name: &str,
+    elem_off: u64,
+    n_elem: u64,
+    k: usize,
+) -> Result<Proj, String> {
+    let (ty, raw) = g.raw_range(name, elem_off, n_elem)?;
+    if ty != crate::serve::gguf::GGML_TYPE_Q4_K {
+        return Err(format!(
+            "{name}: passthrough needs Q4_K, got {}",
+            crate::serve::gguf::ggml_type_name(ty)
+        ));
+    }
+    q4k_passthrough_raw(name, raw, k)
+}
+
+/// [`q4k_passthrough`]'s body over slab bytes already read (the tier fetch's `slab_raw` pread),
+/// so a fetched expert packs 1:1 like the resident one from ONE implementation. Same checks on
+/// the raw length: `k` a multiple of 256, `raw` exactly `n_elem/256·144` bytes.
+pub fn q4k_passthrough_raw(name: &str, raw: Vec<u8>, k: usize) -> Result<Proj, String> {
+    use crate::serve::gguf::q4k_scale_min;
+    const BB: usize = 144; // a Q4_K block: d, dmin, scales[12], qs[128]
+    if !k.is_multiple_of(256) || !raw.len().is_multiple_of(BB) {
+        return Err(format!(
+            "{name}: passthrough needs whole 256-blocks (row width {k}, {} raw bytes)",
+            raw.len()
+        ));
+    }
+    let m = raw.len() / (k / 256) / BB;
+    let sb_per_row = k / 256;
+    let blocks = k / 32;
+    let mut rowq = vec![0u8; m * k / 2];
+    let mut dfr = vec![0u16; m * blocks];
+    let mut lofr = vec![0u16; m * blocks];
+    for r in 0..m {
+        for sb in 0..sb_per_row {
+            let at = (r * sb_per_row + sb) * BB;
+            let blk = &raw[at..at + BB];
+            let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+            let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+            let scales: &[u8; 12] = blk[4..16].try_into().unwrap();
+            let qs = &blk[16..144];
+            for j4 in 0u8..4 {
+                for half in 0u8..2 {
+                    let gidx = j4 as usize * 2 + half as usize; // the 32-group within the superblock
+                    let b = sb * 8 + gidx; // the row's chart block
+                    let (sc, mn) = q4k_scale_min(scales, gidx);
+                    dfr[r * blocks + b] = f32_to_f16(d * f32::from(sc));
+                    lofr[r * blocks + b] = f32_to_f16(-(dmin * f32::from(mn)));
+                    let shift = if half == 0 { 0 } else { 4 };
+                    let base = b * 16;
+                    for jj in 0..16usize {
+                        let lo_c = (qs[j4 as usize * 32 + jj] >> shift) & 0xF;
+                        let hi_c = (qs[j4 as usize * 32 + 16 + jj] >> shift) & 0xF;
+                        rowq[r * (k / 2) + base + jj] = lo_c | (hi_c << 4);
+                    }
+                }
+            }
+        }
+    }
+    Ok(Proj {
+        cb: vec![],
+        cbc: vec![],
+        cbs: vec![],
+        cbs32: vec![],
+        words: vec![],
+        dm: vec![],
+        dmf: vec![],
+        rowq,
+        rowq2: vec![],
+        rowq2s: vec![],
+        dsb: vec![],
+        qsub: vec![],
+        qsup: vec![],
+        rowh: vec![],
+        dfr,
+        lofr,
+        cpu: vec![],
+        m,
+        k,
+        rown: vec![],
+        rown_ty: 0,
+        planes: vec![],
+    })
+}
+
+/// **The native face packer** — a Q5_K / Q6_K / Q8_0 slab served from its OWN block bytes,
+/// VERBATIM (`Proj::rown`). Where [`q4k_passthrough`] repacks Q4_K 1:1 into the row-chart faces
+/// (the file's codes are the chart's codes), the K-quants' own layouts are already exactly what
+/// apeiron's `q8act_*_row_fast` kernels stream — so the face is the file: a copy of the bytes,
+/// no decode, no repack, no scale fold, zero added weight error. Re-quantizing this slab into
+/// the min/max chart measured ~+8% weight RMS (the Q5_K `ffn_down_exps` that broke the decode);
+/// holding it f16 measured ~0.02% but at 2 B/weight (+12.6 GB resident on the real file).
+///
+/// `raw` is the slab's storage (`Gguf::raw_range`), `m·k` elements, `k` a multiple of the
+/// family's block width. `mirror` keeps the caller's f32 dequant as the reference face (tests);
+/// serving drops it.
+pub fn native_face_proj(
+    name: &str,
+    ggml_type: u32,
+    raw: Vec<u8>,
+    m: usize,
+    k: usize,
+    mirror: bool,
+    cpu: &[f32],
+) -> Result<Proj, String> {
+    use crate::serve::gguf::{block_geom, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+    if !matches!(ggml_type, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0) {
+        return Err(format!(
+            "{name}: native face needs Q5_K/Q6_K/Q8_0, got {} ({ggml_type})",
+            crate::serve::gguf::ggml_type_name(ggml_type)
+        ));
+    }
+    let (qk, bb) = block_geom(ggml_type).expect("block_geom above");
+    if !k.is_multiple_of(qk) {
+        return Err(format!("{name}: row width {k} is not whole {qk}-blocks"));
+    }
+    let want = m * (k / qk) * bb;
+    if raw.len() != want {
+        return Err(format!(
+            "{name}: native face holds {} B, want {want} for {m} rows of {k}",
+            raw.len()
+        ));
+    }
+    if mirror && cpu.len() != m * k {
+        return Err(format!(
+            "{name}: native mirror holds {} elements, want {}",
+            cpu.len(),
+            m * k
+        ));
+    }
+    Ok(Proj {
+        cb: vec![],
+        cbc: vec![],
+        cbs: vec![],
+        cbs32: vec![],
+        words: vec![],
+        dm: vec![],
+        dmf: vec![],
+        rowq: vec![],
+        rowq2: vec![],
+        rowq2s: vec![],
+        dsb: vec![],
+        qsub: vec![],
+        qsup: vec![],
+        rowh: vec![],
+        dfr: vec![],
+        lofr: vec![],
+        rown: raw,
+        rown_ty: ggml_type,
+        cpu: if mirror { cpu.to_vec() } else { vec![] },
+        m,
+        k,
+        planes: vec![],
+    })
 }
 
 #[cfg(test)]

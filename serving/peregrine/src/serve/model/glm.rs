@@ -9,7 +9,7 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
     let kv_lora = c.kv_lora;
     let qk_rope = c.qk_rope;
     let v_head = c.v_head;
-    let nH = c.nh;
+    let nh = c.nh;
     let kvb_k = kv_lora;
 
     let mut x: Vec<f64> = if m.embed.cpu.is_empty() {
@@ -26,7 +26,7 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
         // Q latent: compress then expand
         let c_q = cpu_matvec(&lw.qa, &h);
         let q_all = cpu_matvec(&lw.qb, &c_q);
-        // q_all: [nH * qk_head] — split into per-head nope + rope, rope in place
+        // q_all: [nh * qk_head] — split into per-head nope + rope, rope in place
 
         // KV latent: compress once
         let c_kv = cpu_matvec(&lw.kva, &h);
@@ -52,10 +52,10 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
 
         // Absorbed attention: for each head
         let scale = 1.0 / (c.qk_head() as f64).sqrt();
-        let mut att = vec![0f64; nH * v_head];
+        let mut att = vec![0f64; nh * v_head];
         let len = pos + 1;
 
-        for hh in 0..nH {
+        for hh in 0..nh {
             let q_start = hh * c.qk_head();
             let q_nope = &q_all[q_start..q_start + qk_nope];
             let q_rope = &q_all[q_start + qk_nope..q_start + c.qk_head()];
@@ -67,8 +67,7 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
             // Absorb Q_nope through K_proj: qk_absorbed[j] = sum_i Q_nope[i] * Kproj[hh][i][j]
             let k_rows_start = hh * (qk_nope + v_head); // +0 for K
             let mut qk_absorbed = vec![0f64; kv_lora];
-            for i in 0..qk_nope {
-                let qi = q_nope[i];
+            for (i, &qi) in q_nope.iter().enumerate() {
                 let row_base = (k_rows_start + i) * kvb_k;
                 let kvb_data = if lw.kvb.cpu.is_empty() {
                     panic!("kvb must be in cpu mode for absorbed MLA");
@@ -83,13 +82,13 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
             // Score all cached positions
             let mut scores = vec![0f64; len];
             let mut mx = f64::NEG_INFINITY;
-            for t in 0..len {
+            for (t, sc) in scores.iter_mut().enumerate() {
                 let lc_t = &st.lc_cache[l][t * kv_lora..(t + 1) * kv_lora];
                 let rc_t = &st.rc_cache[l][t * qk_rope..(t + 1) * qk_rope];
                 let dot_lc: f64 = qk_absorbed.iter().zip(lc_t).map(|(a, b)| a * b).sum();
                 let dot_rc: f64 = q_rope_owned.iter().zip(rc_t).map(|(a, b)| a * b).sum();
-                scores[t] = (dot_lc + dot_rc) * scale;
-                mx = mx.max(scores[t]);
+                *sc = (dot_lc + dot_rc) * scale;
+                mx = mx.max(*sc);
             }
 
             // Softmax
@@ -98,8 +97,7 @@ pub fn cpu_hidden_glm(m: &Model, st: &mut CpuState, pos: usize, tok: usize) -> V
 
             // Weighted Lc average over positions
             let mut weighted_lc = vec![0f64; kv_lora];
-            for t in 0..len {
-                let w = soft[t];
+            for (t, &w) in soft.iter().enumerate() {
                 let lc_t = &st.lc_cache[l][t * kv_lora..(t + 1) * kv_lora];
                 for j in 0..kv_lora {
                     weighted_lc[j] += w * lc_t[j];

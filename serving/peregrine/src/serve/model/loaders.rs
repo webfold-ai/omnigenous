@@ -1254,6 +1254,8 @@ pub fn load_model_bonsai(dir: &str) -> Model {
             cpu,
             m,
             k,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     };
@@ -1941,12 +1943,6 @@ pub fn load_model_qwen4exp_gguf(path: &str, carrier: Carrier, mirror: bool) -> M
     load_model_qwen4exp_gguf_tiers(path, carrier, mirror, tier_opts_from_env())
 }
 
-/// [`load_model_qwen4exp_gguf`] with the tier plan injected — the seam `load_model_moe_tiers`
-/// gives the safetensors loaders, so tests pin budgets instead of reading the gate from the
-/// environment. `None` (`SERVEFOLD_MOE_TIERS` unset) is exactly the pre-tiers load: every expert
-/// packed resident, byte for byte. `Some` plans per layer and leaves tier-2 experts on disk
-/// (`ExpertSlot::OnDisk`), fetched on demand through the GGUF tier source ([`GgufTierSource`]) —
-/// only the non-expert weights and the tier-0/1 experts are packed resident.
 pub fn load_model_qwen4exp_gguf_tiers(
     path: &str,
     carrier: Carrier,
@@ -2142,6 +2138,118 @@ pub fn load_model_qwen4exp_gguf_tiers(
     let deq =
         |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
     let keep = q2_keep_set();
+    // ── FILE-PRECISION SERVING ───────────────────────────────────────────────────────────────
+    // The GGUF's own quantization is finer than the 4-bit row chart on every projection except
+    // the file's own 4/5-bit experts: Q8_0/BF16/F32 carry ~0.4% and Q6_K ~0.3% weight error
+    // against the chart's measured ~9% weight RMS on this file (2026-12-07 taps, ref
+    // factory/qwen4-ref: with the exact file weights the boundary prediction after
+    // "The capital of France is" is ` known` with ` Paris` at rank 2; through the chart it is a
+    // newline — the re-quantization alone breaks the decode at 35B). Serve the finer tensors on
+    // the first-class f16 row chart (`rowh`, 2 B/weight, ~0.05% error) and leave only the file's
+    // own 4/5-bit experts on the role chart. The f16 face costs ~2 B/weight over the chart on
+    // ~13 GB of params: ~+6 GB resident, well inside RAM.
+    let pack_serve = |parts: &[(&str, u64, &[f32])], role: &str, k: usize| -> Proj {
+        use crate::serve::gguf::{GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+        // The ggml type per part (an absent tensor packs as F32, the chart path's input anyway).
+        let tys: Vec<u32> = parts
+            .iter()
+            .map(|(n, _, _)| g.tensor(n).map(|t| t.ggml_type).unwrap_or(GGML_TYPE_F32))
+            .collect();
+        let native_able = |t: u32| matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0);
+        // ── NATIVE FACE: every part Q5_K/Q6_K/Q8_0 of ONE type → the file's own blocks, verbatim.
+        // Zero added weight error at the file's own bits per weight (5.5/6.6/8.5 vs rowh's 16);
+        // the row dot runs apeiron's q8act row kernels over [`Proj::rown`]. A part that is not
+        // native-able, or a MIX of native types (a per-part-type kernel would be a second
+        // dispatch), falls through to the f16/chart paths below unchanged. SERVING only: the
+        // reference load (mirror=true) must serve the VERBATIM dequant below — the dispatch
+        // reads `rown` ahead of the mirror, so a native face here would act-quantize the
+        // oracle's weights exactly the way the f16 chart rounded them (bf7e1687's break).
+        if !mirror
+            && !tys.is_empty()
+            && tys.iter().all(|&t| native_able(t))
+            && tys.windows(2).all(|w| w[0] == w[1])
+        {
+            let ty = tys[0];
+            let mut rown = Vec::new();
+            for (name, off, slice) in parts {
+                let (ty2, raw) = g
+                    .raw_range(name, *off, slice.len() as u64)
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(ty2, ty, "{name}: native types mixed in one pack_serve call");
+                rown.extend_from_slice(&raw);
+            }
+            let total: usize = parts.iter().map(|p| p.2.len()).sum();
+            return crate::serve::model::quant::native_face_proj(
+                parts[0].0,
+                ty,
+                rown,
+                total / k,
+                k,
+                false,
+                &[],
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        }
+        let ty = tys.first().copied().unwrap_or(GGML_TYPE_F32);
+        let finer_than_chart = matches!(
+            ty,
+            crate::serve::gguf::GGML_TYPE_F32
+                | crate::serve::gguf::GGML_TYPE_F16
+                | crate::serve::gguf::GGML_TYPE_BF16
+                | GGML_TYPE_Q8_0
+                | GGML_TYPE_Q6_K
+        );
+        if finer_than_chart {
+            if mirror {
+                // THE REFERENCE LOAD (`Engine::load` with the mirror, the block oracle, the qsa
+                // pins): the mirror face IS the file's own dequant, VERBATIM, and NO row chart
+                // is built. The matvec dispatch reads a present row chart ahead of the mirror,
+                // so a chart here would round the reference's weights through f16 and break the
+                // source-verbatim contract `first_block_logits_match_an_independent_computation`
+                // pins (bf7e1687 did exactly that: the oracle read f16-served weights and the
+                // qsa recordings broke). The f16 row chart stays the SERVED (mirror=false) face
+                // for the finer types.
+                let total: usize = parts.iter().map(|p| p.2.len()).sum();
+                let mut cpu = Vec::with_capacity(total);
+                for p in parts {
+                    cpu.extend_from_slice(p.2);
+                }
+                return Proj {
+                    cb: vec![],
+                    cbc: vec![],
+                    cbs: vec![],
+                    cbs32: vec![],
+                    words: vec![],
+                    dm: vec![],
+                    dmf: vec![],
+                    rowq: vec![],
+                    rowq2: vec![],
+                    rowq2s: vec![],
+                    dsb: vec![],
+                    qsub: vec![],
+                    qsup: vec![],
+                    rowh: vec![],
+                    dfr: vec![],
+                    lofr: vec![],
+                    rown: vec![],
+                    rown_ty: 0,
+                    cpu,
+                    m: total / k,
+                    k,
+                    planes: vec![],
+                };
+            }
+            let total: usize = parts.iter().map(|p| p.2.len()).sum();
+            let mut rows = Vec::with_capacity(total);
+            for p in parts {
+                rows.extend_from_slice(p.2);
+            }
+            f16_row_proj(&rows, total / k, k, mirror)
+        } else {
+            let parts: Vec<&[f32]> = parts.iter().map(|p| p.2).collect();
+            pack_proj_f32(carrier_of(carrier, role, &keep), &parts, k, mirror)
+        }
+    };
     let mut res = LoadResidency::new("qwen4-load");
     let mut lws = Vec::with_capacity(layers);
 
@@ -2151,17 +2259,23 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let hcmod = |name: &str| -> HcMod {
             HcMod {
                 norm: deq(&g, &format!("{p}{name}_norm.weight")),
-                up: pack_proj_f32(
-                    carrier_of(carrier, "qkv", &keep),
-                    &[&deq(&g, &format!("{p}{name}_up.weight"))],
+                up: pack_serve(
+                    &[(
+                        &format!("{p}{name}_up.weight"),
+                        0,
+                        &deq(&g, &format!("{p}{name}_up.weight")),
+                    )],
+                    "qkv",
                     hc_lr, // ne = { hc_lr, hc_dim }: the bottleneck is the INPUT width
-                    mirror,
                 ),
-                down_inject: pack_proj_f32(
-                    carrier_of(carrier, "qkv", &keep),
-                    &[&deq(&g, &format!("{p}{name}_down_inject.weight"))],
+                down_inject: pack_serve(
+                    &[(
+                        &format!("{p}{name}_down_inject.weight"),
+                        0,
+                        &deq(&g, &format!("{p}{name}_down_inject.weight")),
+                    )],
+                    "qkv",
                     hc_dim,
-                    mirror,
                 ),
             }
         };
@@ -2178,25 +2292,52 @@ pub fn load_model_qwen4exp_gguf_tiers(
             let t = deq(&g, &format!("{p}attn_qkv_gate.weight"));
             let kv_dim = dncfg.conv_dim(); // 2·key_dim + value_dim
             let (qkvt, zt) = t.split_at(kv_dim * hidden);
-            let qkv_p = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[qkvt], hidden, mirror);
-            let z = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[zt], hidden, mirror);
+            let qkv_p = pack_serve(
+                &[(&format!("{p}attn_qkv_gate.weight"), 0, qkvt)],
+                "qkv",
+                hidden,
+            );
+            let z = pack_serve(
+                &[(
+                    &format!("{p}attn_qkv_gate.weight"),
+                    (kv_dim * hidden) as u64,
+                    zt,
+                )],
+                "qkv",
+                hidden,
+            );
             drop(t);
             // fused beta|alpha: beta rows first, alpha rows last
             let ba = deq(&g, &format!("{p}ssm_beta_alpha.weight"));
             let (betat, alphat) = ba.split_at(dncfg.n_v_heads * hidden);
-            let beta = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[betat], hidden, mirror);
-            let alpha = pack_proj_f32(carrier_of(carrier, "qkv", &keep), &[alphat], hidden, mirror);
+            let beta = pack_serve(
+                &[(&format!("{p}ssm_beta_alpha.weight"), 0, betat)],
+                "qkv",
+                hidden,
+            );
+            let alpha = pack_serve(
+                &[(
+                    &format!("{p}ssm_beta_alpha.weight"),
+                    (dncfg.n_v_heads * hidden) as u64,
+                    alphat,
+                )],
+                "qkv",
+                hidden,
+            );
             drop(ba);
             dn = Some(DeltaNetW {
                 qkv: qkv_p,
                 z,
                 beta,
                 alpha,
-                out: pack_proj_f32(
-                    carrier_of(carrier, "o", &keep),
-                    &[&deq(&g, &format!("{p}ssm_out.weight"))],
+                out: pack_serve(
+                    &[(
+                        &format!("{p}ssm_out.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ssm_out.weight")),
+                    )],
+                    "o",
                     dncfg.value_dim(),
-                    mirror,
                 ),
                 conv1d: deq(&g, &format!("{p}ssm_conv1d.weight")),
                 dt_bias: deq(&g, &format!("{p}ssm_dt.bias")),
@@ -2211,15 +2352,18 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 deq(&g, &format!("{p}attn_k.weight")),
                 deq(&g, &format!("{p}attn_v.weight")),
             );
-            qkv = pack_proj_f32(
-                carrier_of(carrier, "qkv", &keep),
-                &[&qw, &kw, &vw],
+            qkv = pack_serve(
+                &[
+                    (&format!("{p}attn_q.weight"), 0, &qw),
+                    (&format!("{p}attn_k.weight"), 0, &kw),
+                    (&format!("{p}attn_v.weight"), 0, &vw),
+                ],
+                "qkv",
                 hidden,
-                mirror,
             );
             drop((qw, kw, vw));
             let ow = deq(&g, &format!("{p}attn_output.weight"));
-            o = pack_proj_f32(carrier_of(carrier, "o", &keep), &[&ow], nh * hd, mirror);
+            o = pack_serve(&[(&format!("{p}attn_output.weight"), 0, &ow)], "o", nh * hd);
             drop(ow);
             // GGUF norms already carry the +1
             q_norm = Some(deq(&g, &format!("{p}attn_q_norm.weight")));
@@ -2227,17 +2371,23 @@ pub fn load_model_qwen4exp_gguf_tiers(
             // the sparse indexer
             if g.tensor(&format!("{p}indexer.q_proj.weight")).is_some() {
                 idxw = Some(IdxW {
-                    q: pack_proj_f32(
-                        carrier_of(carrier, "qkv", &keep),
-                        &[&deq(&g, &format!("{p}indexer.q_proj.weight"))],
+                    q: pack_serve(
+                        &[(
+                            &format!("{p}indexer.q_proj.weight"),
+                            0,
+                            &deq(&g, &format!("{p}indexer.q_proj.weight")),
+                        )],
+                        "qkv",
                         hidden,
-                        mirror,
                     ),
-                    k: pack_proj_f32(
-                        carrier_of(carrier, "qkv", &keep),
-                        &[&deq(&g, &format!("{p}indexer.k_proj.weight"))],
+                    k: pack_serve(
+                        &[(
+                            &format!("{p}indexer.k_proj.weight"),
+                            0,
+                            &deq(&g, &format!("{p}indexer.k_proj.weight")),
+                        )],
+                        "qkv",
                         hidden,
-                        mirror,
                     ),
                     q_norm: deq(&g, &format!("{p}indexer.q_norm.weight")),
                     k_norm: deq(&g, &format!("{p}indexer.k_norm.weight")),
@@ -2248,17 +2398,23 @@ pub fn load_model_qwen4exp_gguf_tiers(
         // the PLE module, on its one block
         let plew = if ple_cfg.is_some() && g.tensor(&format!("{p}ple_key.weight")).is_some() {
             Some(PleW {
-                key: pack_proj_f32(
-                    carrier_of(carrier, "qkv", &keep),
-                    &[&deq(&g, &format!("{p}ple_key.weight"))],
+                key: pack_serve(
+                    &[(
+                        &format!("{p}ple_key.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ple_key.weight")),
+                    )],
+                    "qkv",
                     hidden,
-                    mirror,
                 ),
-                value: pack_proj_f32(
-                    carrier_of(carrier, "qkv", &keep),
-                    &[&deq(&g, &format!("{p}ple_value.weight"))],
+                value: pack_serve(
+                    &[(
+                        &format!("{p}ple_value.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ple_value.weight")),
+                    )],
+                    "qkv",
                     hidden,
-                    mirror,
                 ),
                 norm_key: deq(&g, &format!("{p}ple_norm_key.weight")),
                 norm_query: deq(&g, &format!("{p}ple_norm_query.weight")),
@@ -2270,11 +2426,14 @@ pub fn load_model_qwen4exp_gguf_tiers(
         };
 
         // ── the MoE FFN ──────────────────────────────────────────────────────────────────────
-        let router = pack_proj_f32(
-            carrier_of(carrier, "qkv", &keep),
-            &[&deq(&g, &format!("{p}ffn_gate_inp.weight"))],
+        let router = pack_serve(
+            &[(
+                &format!("{p}ffn_gate_inp.weight"),
+                0,
+                &deq(&g, &format!("{p}ffn_gate_inp.weight")),
+            )],
+            "qkv",
             hidden,
-            mirror,
         );
         let mut experts = Vec::with_capacity(n_experts);
         let (gate_name, up_name, down_name) = (
@@ -2287,8 +2446,10 @@ pub fn load_model_qwen4exp_gguf_tiers(
         // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`), the safetensors loader's block at the GGUF's
         // fused tensors: same planner, same plan bytes, same caps; the fetch source is the GGUF
         // reader's tensor table (`tiers_gguf`), preading each expert's slab from the split file
-        // that owns the tensor. A refusal falls back to all-resident and is logged, never
-        // swallowed — unreachable here too (the disk tier is unbounded).
+        // that owns the tensor — at the file's own precision for Q4_K (`q4k_passthrough`), so a
+        // fetched expert is the resident one bitwise. A planner refusal falls back to
+        // all-resident and is logged, never swallowed — unreachable here too (the disk tier is
+        // unbounded).
         let tier_table = tier_opts.as_ref().map(|o| {
             let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
             let bytes = vec![per_expert; n_experts];
@@ -2362,25 +2523,120 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 let uw = g
                     .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
                     .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
-                let eg = pack_proj_f32(
-                    carrier_of(carrier, "gateup", &keep),
-                    &[&gw, &uw],
-                    hidden,
-                    mirror,
-                );
+                // FILE-PRECISION SERVING: a Q4_K expert slab serves on its own codes through the
+                // passthrough chart (zero added error); a Q5_K/Q6_K/Q8_0 slab serves on its OWN
+                // block bytes through the native face; anything else takes the role chart.
+                use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+                let native_able = |t: Option<u32>| {
+                    matches!(
+                        t,
+                        Some(GGML_TYPE_Q5_K) | Some(GGML_TYPE_Q6_K) | Some(GGML_TYPE_Q8_0)
+                    )
+                };
+                let gty = g.tensor(&gate_name).map(|t| t.ggml_type);
+                let uty = g.tensor(&up_name).map(|t| t.ggml_type);
+                let dty = g.tensor(&down_name).map(|t| t.ggml_type);
+                let q4k = gty == Some(crate::serve::gguf::GGML_TYPE_Q4_K)
+                    && uty == Some(crate::serve::gguf::GGML_TYPE_Q4_K);
+                let eg = if !mirror && q4k {
+                    let mut gt = crate::serve::model::quant::q4k_passthrough(
+                        &g,
+                        &gate_name,
+                        (e * per_gate) as u64,
+                        per_gate as u64,
+                        hidden,
+                    )
+                    .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
+                    let ut = crate::serve::model::quant::q4k_passthrough(
+                        &g,
+                        &up_name,
+                        (e * per_gate) as u64,
+                        per_gate as u64,
+                        hidden,
+                    )
+                    .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
+                    gt.rowq.extend_from_slice(&ut.rowq);
+                    gt.dfr.extend_from_slice(&ut.dfr);
+                    gt.lofr.extend_from_slice(&ut.lofr);
+                    gt.m += ut.m;
+                    gt
+                } else if !mirror && native_able(gty) && gty == uty {
+                    let ty = gty.expect("native_able above");
+                    let mut rown = Vec::new();
+                    for (name, off) in [
+                        (&gate_name, (e * per_gate) as u64),
+                        (&up_name, (e * per_gate) as u64),
+                    ] {
+                        let (ty2, raw) = g
+                            .raw_range(name, off, per_gate as u64)
+                            .unwrap_or_else(|er| panic!("{name}[{e}]: {er}"));
+                        assert_eq!(ty2, ty, "{name}: native types mixed in one expert slab");
+                        rown.extend_from_slice(&raw);
+                    }
+                    let mirror_rows: Vec<f32> = if mirror {
+                        [gw.as_slice(), uw.as_slice()].concat()
+                    } else {
+                        vec![]
+                    };
+                    crate::serve::model::quant::native_face_proj(
+                        &gate_name,
+                        ty,
+                        rown,
+                        2 * per_gate / hidden,
+                        hidden,
+                        mirror,
+                        &mirror_rows,
+                    )
+                    .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"))
+                } else {
+                    pack_proj_f32(
+                        carrier_of(carrier, "gateup", &keep),
+                        &[&gw, &uw],
+                        hidden,
+                        mirror,
+                    )
+                };
                 drop((gw, uw));
-                let dw = g
-                    .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
-                    .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
-                let ed = pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
-                drop(dw);
+                // the down slab: the native face is the POINT of this branch — the Q5_K
+                // `ffn_down_exps` is 8.42 GB of file at 5.5 bits/weight, which f16 holds at
+                // 31.8 GB and the old chart quantized at ~+8% weight RMS
+                let ed = if !mirror && native_able(dty) {
+                    let (ty, raw) = g
+                        .raw_range(&down_name, (e * per_down) as u64, per_down as u64)
+                        .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
+                    let dw = if mirror {
+                        g.dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
+                            .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"))
+                    } else {
+                        vec![]
+                    };
+                    crate::serve::model::quant::native_face_proj(
+                        &down_name,
+                        ty,
+                        raw,
+                        per_down / moe_dff,
+                        moe_dff,
+                        mirror,
+                        &dw,
+                    )
+                    .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"))
+                } else {
+                    let dw = g
+                        .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
+                        .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
+                    let ed =
+                        pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
+                    drop(dw);
+                    ed
+                };
                 experts.push(ExpertSlot::Resident(ExpertW {
                     gateup: eg,
                     down: ed,
                 }));
             } else {
                 // tier 2: the slab stays on disk at zero resident bytes; the slot names where a
-                // fetch re-reads and re-packs it exactly as this loop would have
+                // fetch re-reads and re-serves it exactly as this loop would have — at the
+                // file's own precision for Q4_K, so the fetch is the resident expert bitwise.
                 experts.push(ExpertSlot::OnDisk(Box::new(ExpertLoc {
                     dir: std::path::Path::new(&g.path)
                         .parent()
@@ -2405,31 +2661,35 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let shared = g.tensor(&format!("{p}ffn_gate_shexp.weight")).map(|_| {
             let gw = deq(&g, &format!("{p}ffn_gate_shexp.weight"));
             let uw = deq(&g, &format!("{p}ffn_up_shexp.weight"));
-            let sg = pack_proj_f32(
-                carrier_of(carrier, "gateup", &keep),
-                &[&gw, &uw],
+            let sg = pack_serve(
+                &[
+                    (&format!("{p}ffn_gate_shexp.weight"), 0, &gw),
+                    (&format!("{p}ffn_up_shexp.weight"), 0, &uw),
+                ],
+                "gateup",
                 hidden,
-                mirror,
             );
             let dw = deq(&g, &format!("{p}ffn_down_shexp.weight"));
             ExpertW {
                 gateup: sg,
-                down: pack_proj_f32(
-                    carrier_of(carrier, "down", &keep),
-                    &[&dw],
+                down: pack_serve(
+                    &[(&format!("{p}ffn_down_shexp.weight"), 0, &dw)],
+                    "down",
                     shared_dff,
-                    mirror,
                 ),
             }
         });
         let shared_gate = g
             .tensor(&format!("{p}ffn_gate_inp_shexp.weight"))
             .map(|_| {
-                pack_proj_f32(
-                    carrier_of(carrier, "qkv", &keep),
-                    &[&deq(&g, &format!("{p}ffn_gate_inp_shexp.weight"))],
+                pack_serve(
+                    &[(
+                        &format!("{p}ffn_gate_inp_shexp.weight"),
+                        0,
+                        &deq(&g, &format!("{p}ffn_gate_inp_shexp.weight")),
+                    )],
+                    "qkv",
                     hidden,
-                    mirror,
                 )
             })
             .unwrap_or_else(Proj::empty);
@@ -2513,8 +2773,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
         }
         res.f32s(
             "attn-norms",
-            lw.q_norm.as_ref().map_or(0, |v| v.len())
-                + lw.k_norm.as_ref().map_or(0, |v| v.len()),
+            lw.q_norm.as_ref().map_or(0, |v| v.len()) + lw.k_norm.as_ref().map_or(0, |v| v.len()),
         );
         let kind = if lw.dn.is_some() {
             "delta-net"
@@ -2530,17 +2789,19 @@ pub fn load_model_qwen4exp_gguf_tiers(
     // ── the head: hyper-connection mixer instead of a final norm ─────────────────────────────
     let head_hc = HcMod {
         norm: deq(&g, "output_hc_norm.weight"),
-        up: pack_proj_f32(
-            carrier_of(carrier, "qkv", &keep),
-            &[&deq(&g, "output_hc_up.weight")],
+        up: pack_serve(
+            &[("output_hc_up.weight", 0, &deq(&g, "output_hc_up.weight"))],
+            "qkv",
             hc_lr, // ne = { hc_lr, hc_dim }
-            mirror,
         ),
-        down_inject: pack_proj_f32(
-            carrier_of(carrier, "qkv", &keep),
-            &[&deq(&g, "output_hc_down.weight")],
+        down_inject: pack_serve(
+            &[(
+                "output_hc_down.weight",
+                0,
+                &deq(&g, "output_hc_down.weight"),
+            )],
+            "qkv",
             hc_dim,
-            mirror,
         ),
     };
     res.proj("head-hc", &head_hc.up);
@@ -2591,11 +2852,19 @@ pub fn load_model_qwen4exp_gguf_tiers(
     let lm = g.tensor("output.weight").map(|_| {
         let rows = cfg.vocab;
         let chunk = 8192usize;
+        // output.weight is Q6_K in the real file — a native-able type, so it serves on its OWN
+        // block bytes through `pack_serve` (file-precision serving at 6.6 bits/weight). A file
+        // whose head is BF16/F32 still takes the f16 row chart; an already-4/5-bit head the
+        // chart path here.
+        let mut rowh = Vec::new();
         let mut rowq = Vec::new();
         let mut dfr = Vec::new();
         let mut lofr = Vec::new();
         let mut qsub = Vec::new();
         let mut qsup = Vec::new();
+        let mut rown = Vec::new();
+        let mut rown_ty = 0u32;
+        let mut cpu = Vec::new();
         let mut start = 0usize;
         while start < rows {
             let n = chunk.min(rows - start);
@@ -2603,39 +2872,171 @@ pub fn load_model_qwen4exp_gguf_tiers(
             let w = g
                 .dequant_range("output.weight", (start * hidden) as u64, elems as u64)
                 .unwrap_or_else(|e| panic!("output.weight[{start}]: {e}"));
-            let piece = pack_proj_f32(Carrier::Q4, &[&w], hidden, false);
+            let piece = pack_serve(
+                &[("output.weight", (start * hidden) as u64, &w)],
+                "o",
+                hidden,
+            );
             assert!(
-                piece.words.is_empty() && piece.dm.is_empty() && piece.cpu.is_empty(),
+                piece.words.is_empty() && piece.dm.is_empty(),
                 "chunked lm pack built a col-major face — chunk packing is row-chart only"
             );
-            rowq.extend(piece.rowq);
-            dfr.extend(piece.dfr);
-            lofr.extend(piece.lofr);
-            qsub.extend(piece.qsub);
-            qsup.extend(piece.qsup);
+            if !piece.rown.is_empty() {
+                if rown_ty == 0 {
+                    rown_ty = piece.rown_ty;
+                } else {
+                    assert_eq!(
+                        rown_ty, piece.rown_ty,
+                        "chunked lm pack mixed native face types"
+                    );
+                }
+                rown.extend_from_slice(&piece.rown);
+            } else if !piece.cpu.is_empty() {
+                // the reference load's verbatim chunks — a row chart must NOT be built here or
+                // the dispatch would round the mirror through f16
+                assert!(
+                    piece.rowq.is_empty(),
+                    "chunked lm pack mixed a mirror and a chart"
+                );
+                cpu.extend(piece.cpu);
+            } else if !piece.rowh.is_empty() {
+                rowh.extend(piece.rowh);
+            } else {
+                rowq.extend(piece.rowq);
+                dfr.extend(piece.dfr);
+                lofr.extend(piece.lofr);
+                qsub.extend(piece.qsub);
+                qsup.extend(piece.qsup);
+            }
             start += n;
         }
-        Proj {
-            cb: vec![],
-            cbc: vec![],
-            cbs: vec![],
-            cbs32: vec![],
-            words: vec![],
-            dm: vec![],
-            dmf: vec![],
-            rowq,
-            rowq2: vec![],
-            rowq2s: vec![],
-            dsb: vec![],
-            qsub,
-            qsup,
-            rowh: vec![],
-            dfr,
-            lofr,
-            cpu: vec![],
-            m: rows,
-            k: hidden,
-            planes: vec![],
+        if !rown.is_empty() {
+            assert!(
+                rowh.is_empty()
+                    && cpu.is_empty()
+                    && rowq.is_empty()
+                    && dfr.is_empty()
+                    && lofr.is_empty()
+                    && qsub.is_empty()
+                    && qsup.is_empty(),
+                "chunked lm pack mixed a native face with another face"
+            );
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq: vec![],
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub: vec![],
+                qsup: vec![],
+                rowh: vec![],
+                dfr: vec![],
+                lofr: vec![],
+                rown,
+                rown_ty,
+                cpu: vec![],
+                m: rows,
+                k: hidden,
+                planes: vec![],
+            }
+        } else if !cpu.is_empty() {
+            assert!(
+                rowh.is_empty()
+                    && rowq.is_empty()
+                    && dfr.is_empty()
+                    && lofr.is_empty()
+                    && qsub.is_empty()
+                    && qsup.is_empty(),
+                "chunked lm pack mixed a mirror chunk with a chart chunk"
+            );
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq: vec![],
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub: vec![],
+                qsup: vec![],
+                rowh: vec![],
+                dfr: vec![],
+                lofr: vec![],
+                rown: vec![],
+                rown_ty: 0,
+                cpu,
+                m: rows,
+                k: hidden,
+                planes: vec![],
+            }
+        } else if rowh.is_empty() {
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq,
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub,
+                qsup,
+                rowh: vec![],
+                dfr,
+                lofr,
+                cpu: vec![],
+                m: rows,
+                k: hidden,
+                rown: vec![],
+                rown_ty: 0,
+                planes: vec![],
+            }
+        } else {
+            assert!(
+                rowq.is_empty()
+                    && dfr.is_empty()
+                    && lofr.is_empty()
+                    && qsub.is_empty()
+                    && qsup.is_empty(),
+                "chunked lm pack mixed an f16 face with a chart face"
+            );
+            Proj {
+                cb: vec![],
+                cbc: vec![],
+                cbs: vec![],
+                cbs32: vec![],
+                words: vec![],
+                dm: vec![],
+                dmf: vec![],
+                rowq: vec![],
+                rowq2: vec![],
+                rowq2s: vec![],
+                dsb: vec![],
+                qsub: vec![],
+                qsup: vec![],
+                rowh,
+                dfr: vec![],
+                lofr: vec![],
+                cpu: vec![],
+                m: rows,
+                k: hidden,
+                rown: vec![],
+                rown_ty: 0,
+                planes: vec![],
+            }
         }
     });
     if let Some(lmproj) = &lm {

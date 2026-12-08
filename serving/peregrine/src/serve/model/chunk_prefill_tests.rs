@@ -502,17 +502,16 @@ fn cold_chunked_versus_sequential_cold_measured() {
 
 // ── (5) head level: C step-oracle calls vs one chunk, through the serving encodings ─────────────
 
+/// One drawn head: `(q, k, v, beta, alpha, entry-state row)`.
+type HeadCase = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f32>);
+
 /// One head of the bound's input family, drawn from `rng`: ‖k‖ = 1, ‖q‖ = 0.25, |v| < 2⁻³,
 /// β ∈ [0.25, 0.75), α ∈ [0.98, 0.99), entry |s| < 2⁻² — the norms `chunk_discrepancy_bounds`
 /// derives against.
-fn head_case(
-    hd: usize,
-    clen: usize,
-    rng: &mut u64,
-) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f32>) {
+fn head_case(hd: usize, clen: usize, rng: &mut u64) -> HeadCase {
     let unit = |rng: &mut u64| -> Vec<f64> {
         let raw: Vec<f64> = (0..hd)
-            .map(|_| ((xorshift(rng) % 2001) as f64 / 1000.0 - 1.0))
+            .map(|_| (xorshift(rng) % 2001) as f64 / 1000.0 - 1.0)
             .collect();
         let n = raw.iter().map(|x| x * x).sum::<f64>().sqrt();
         raw.into_iter().map(|x| x / n).collect()

@@ -14,7 +14,7 @@ pub fn f32_to_bf16(x: f32) -> u16 {
     } else if e >= 127 + 128 {
         s | (0x7f80 - (x.is_sign_negative() as u32 & 0x80) as u16)
     } else {
-        (s | ((e - 127 + 127) as u16) << 7) as u16 | (m >> 16) as u16
+        s | (((e - 127 + 127) as u16) << 7) | (m >> 16) as u16
     }
 }
 
@@ -51,7 +51,6 @@ pub fn expand_chart_to_cpu(p: &mut Proj) {
 pub fn chart_get_row(p: &Proj, row: usize) -> Vec<f64> {
     let pack = 8usize;
     let width = 4u32;
-    let blocks = p.k / 32;
     let get_q = |kk: usize| -> u32 {
         let widx = (kk / pack) * p.m + row;
         (p.words[widx] >> ((kk % pack) as u32 * width)) & 0xf

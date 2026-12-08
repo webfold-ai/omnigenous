@@ -172,7 +172,10 @@ mod tests {
     fn subcommand_then_positionals() {
         let args = parse(&["run", "a.txt", "b.txt", "--dry-run"]);
         assert_eq!(args.subcommand(), Some("run"));
-        assert_eq!(args.positionals(), ["a.txt".to_string(), "b.txt".to_string()]);
+        assert_eq!(
+            args.positionals(),
+            ["a.txt".to_string(), "b.txt".to_string()]
+        );
         assert!(args.flag("dry-run"));
         // Mutation that turns this red: treat every non-flag token as a positional, which makes
         // `run` an argument to nothing and silently loses the subcommand.

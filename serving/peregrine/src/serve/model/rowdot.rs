@@ -14,7 +14,7 @@ use super::*;
 /// chunk the col-major reads are contiguous (cache-line-efficient), and chunks run in parallel. Decode
 /// is `w = d·q + lo` per 32-block: `dot = Σ_block d·(Σ q·x) + lo·(Σ x)`. Falls back to the f32 mirror
 /// when no packed form exists.
-
+///
 /// One row's Q4 dot via the llama.cpp byte-plane pattern — `vpmaddubsw` does 32 u8×i8 MACs per
 /// instruction on the two nibble planes (ONE and + ONE shift per 32 nibbles), accumulators stay
 /// in registers, scales applied per 2-block pair via FMA. ~0.2 instr/MAC vs the portable path's
@@ -154,6 +154,9 @@ fn odd_block_tail(
 /// sequence of FMAs `row_dot_q4_avx2` would have applied in exactly the same order, is horizontally
 /// reduced by the same tree, and is finished by the same tail and the same [`lo_sigma_x`] fold. The
 /// only thing that changed is which instructions are shared between four independent accumulators.
+#[allow(clippy::too_many_arguments)]
+// four-lane kernel: one argument plane per accumulator,
+// mirroring the single-lane row_dot_q4_avx2 signature.
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn row_dot_q4_avx2_x4(

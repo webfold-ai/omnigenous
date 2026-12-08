@@ -90,24 +90,24 @@ impl GgufTierSource {
         })
     }
 
-    /// One expert slab as f32, the [`Gguf::dequant_range`] read shape over a kept-open handle:
-    /// `n_elem` worth of whole blocks pread at `data0 + offset + elem_off/qk·bb` from the file
-    /// that owns the tensor, then [`dequant_raw`]. Whole-block checks mirror `dequant_range`'s —
-    /// a slab that would split a block is a caller bug, refused here.
-    pub fn slab(&mut self, name: &str, elem_off: u64, n_elem: u64) -> Vec<f32> {
+    /// The ggml type of one fetch record's tensor — what the fetch packs from a raw slab.
+    pub fn ty_of(&self, name: &str) -> u32 {
+        self.recs
+            .get(name)
+            .unwrap_or_else(|| panic!("tiers-gguf: no fetch record for {name}"))
+            .ggml_type
+    }
+
+    /// One expert slab's RAW block bytes, verbatim — the whole-block pread without the
+    /// [`dequant_raw`] step, what the native face (`quant::native_face_proj`,
+    /// `quant::q4k_passthrough_raw`) is built from. The same whole-block checks as [`Self::slab`].
+    pub fn slab_raw(&mut self, name: &str, elem_off: u64, n_elem: u64) -> (u32, Vec<u8>) {
         let (path, at, ggml_type, n_elem_max, qk, bb) = {
             let r = self
                 .recs
                 .get(name)
                 .unwrap_or_else(|| panic!("tiers-gguf: no fetch record for {name}"));
-            (
-                r.path.clone(),
-                r.at,
-                r.ggml_type,
-                r.n_elem,
-                r.qk,
-                r.bb,
-            )
+            (r.path.clone(), r.at, r.ggml_type, r.n_elem, r.qk, r.bb)
         };
         assert!(
             elem_off.is_multiple_of(qk) && n_elem.is_multiple_of(qk),
@@ -124,6 +124,15 @@ impl GgufTierSource {
         self.file(&path)
             .read_exact_at(&mut raw, at)
             .unwrap_or_else(|e| panic!("tiers-gguf: read {name} at {at}: {e}"));
+        (ggml_type, raw)
+    }
+
+    /// One expert slab as f32, the [`Gguf::dequant_range`] read shape over a kept-open handle:
+    /// `n_elem` worth of whole blocks pread at `data0 + offset + elem_off/qk·bb` from the file
+    /// that owns the tensor, then [`dequant_raw`]. Whole-block checks mirror `dequant_range`'s —
+    /// a slab that would split a block is a caller bug, refused here.
+    pub fn slab(&mut self, name: &str, elem_off: u64, n_elem: u64) -> Vec<f32> {
+        let (ggml_type, raw) = self.slab_raw(name, elem_off, n_elem);
         dequant_raw(name, ggml_type, &raw, n_elem as usize)
             .unwrap_or_else(|e| panic!("tiers-gguf: {name}: {e}"))
     }

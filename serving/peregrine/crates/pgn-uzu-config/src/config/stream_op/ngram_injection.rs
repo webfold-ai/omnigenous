@@ -3,7 +3,8 @@
 use pgn_uzu_macros::uzu_config;
 
 use crate::config::{
-    linear::LinearConfig, normalization::NormalizationConfig, token_mixer::convolutions::SeparableCausalConvConfig,
+    linear::LinearConfig, normalization::NormalizationConfig,
+    token_mixer::convolutions::SeparableCausalConvConfig,
 };
 
 #[uzu_config]

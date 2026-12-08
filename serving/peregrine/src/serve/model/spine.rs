@@ -113,12 +113,12 @@ pub fn cpu_step_spine(m: &Model, st: &mut SpineState, pos: usize, tok: usize) ->
             let len = st.ret[l][kvh].len();
             let mut sc = vec![0f64; len];
             let mut mx = f64::NEG_INFINITY;
-            for s in 0..len {
+            for (s, scs) in sc.iter_mut().enumerate() {
                 let dot: f64 = (0..c.hd)
                     .map(|i| qkv[hh * c.hd + i] * st.ret[l][kvh][s].k[i])
                     .sum();
-                sc[s] = dot * scale;
-                mx = mx.max(sc[s]);
+                *scs = dot * scale;
+                mx = mx.max(*scs);
             }
             let tot: f64 = sc.iter().map(|z| (z - mx).exp()).sum();
             for i in 0..c.hd {
@@ -126,8 +126,8 @@ pub fn cpu_step_spine(m: &Model, st: &mut SpineState, pos: usize, tok: usize) ->
                     .map(|s| (sc[s] - mx).exp() / tot * st.ret[l][kvh][s].v[i])
                     .sum();
             }
-            for s in 0..len {
-                st.ret[l][kvh][s].mass += (sc[s] - mx).exp() / tot; // heavy-hitter accumulation
+            for (s, slot) in st.ret[l][kvh].iter_mut().enumerate() {
+                slot.mass += (sc[s] - mx).exp() / tot; // heavy-hitter accumulation
             }
         }
         // evict per kv-head: drop lowest-mass entries that are neither sink nor in the window.
@@ -261,12 +261,12 @@ pub fn cpu_prefill_spine(
                 let len = st.ret[l][kvh].len();
                 let mut sc = vec![0f64; len];
                 let mut mx = f64::NEG_INFINITY;
-                for s in 0..len {
+                for (s, scs) in sc.iter_mut().enumerate() {
                     let dot: f64 = (0..c.hd)
                         .map(|j| qkv[hh * c.hd + j] * st.ret[l][kvh][s].k[j])
                         .sum();
-                    sc[s] = dot * scale;
-                    mx = mx.max(sc[s]);
+                    *scs = dot * scale;
+                    mx = mx.max(*scs);
                 }
                 let tot: f64 = sc.iter().map(|z| (z - mx).exp()).sum();
                 for j in 0..c.hd {
@@ -274,8 +274,8 @@ pub fn cpu_prefill_spine(
                         .map(|s| (sc[s] - mx).exp() / tot * st.ret[l][kvh][s].v[j])
                         .sum();
                 }
-                for s in 0..len {
-                    st.ret[l][kvh][s].mass += (sc[s] - mx).exp() / tot;
+                for (s, slot) in st.ret[l][kvh].iter_mut().enumerate() {
+                    slot.mass += (sc[s] - mx).exp() / tot;
                 }
             }
             for kvh in 0..c.nkv {
@@ -379,8 +379,8 @@ pub fn cpu_step_spine_nov(
             });
             let slots = &mut st.ret[l][kvh];
             let n = slots.len();
-            for e in n.saturating_sub(span + 1)..n {
-                slots[e].nov = slots[e].nov.max(nov_now); // novelty rescues its phrase
+            for slot in &mut slots[n.saturating_sub(span + 1)..n] {
+                slot.nov = slot.nov.max(nov_now); // novelty rescues its phrase
             }
         }
         let mut att = vec![0f64; qn];
@@ -389,12 +389,12 @@ pub fn cpu_step_spine_nov(
             let len = st.ret[l][kvh].len();
             let mut sc = vec![0f64; len];
             let mut mx = f64::NEG_INFINITY;
-            for s in 0..len {
+            for (s, scs) in sc.iter_mut().enumerate() {
                 let dot: f64 = (0..c.hd)
                     .map(|i| qkv[hh * c.hd + i] * st.ret[l][kvh][s].k[i])
                     .sum();
-                sc[s] = dot * scale;
-                mx = mx.max(sc[s]);
+                *scs = dot * scale;
+                mx = mx.max(*scs);
             }
             let tot: f64 = sc.iter().map(|z| (z - mx).exp()).sum();
             for i in 0..c.hd {

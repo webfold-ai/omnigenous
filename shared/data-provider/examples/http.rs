@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use peregrine_core::{BatchId, Shuffle, TokenSize};
 use peregrine_data_provider::{
-    TokenizedDataProvider, WeightedDataProvider, WeightedHttpProvidersConfig,
     http::{FileURLs, HttpDataProvider},
+    TokenizedDataProvider, WeightedDataProvider, WeightedHttpProvidersConfig,
 };
 use std::path::PathBuf;
 use tokenizers::Tokenizer;
@@ -108,9 +108,7 @@ async fn main() -> Result<()> {
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("a config path is required"))?,
         },
-        _ => anyhow::bail!(
-            "a subcommand is required: template, urls, gcp, weighted-config"
-        ),
+        _ => anyhow::bail!("a subcommand is required: template, urls, gcp, weighted-config"),
     };
 
     let cli = Cli {

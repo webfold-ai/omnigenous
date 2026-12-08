@@ -333,7 +333,7 @@ impl Engine {
     // list but became genuinely dead the moment mode 8 (its only caller) was removed — verified via
     // grep before deletion, not assumed. `generate_spinor` (mode 7's decode call) is NOT in this
     // list: `bin/servefold/rp.rs:2399` still calls it independently.
-
+    ///
     /// **THE SPINOR READ — superpose, never select.** The store is read the way
     /// `AttentionSpinor.softmax_attention_is_online_spinor` says a store IS read: an online-softmax
     /// fold whose two null coordinates are the running max `M` and running sum `S`. Every stored key
@@ -366,7 +366,7 @@ impl Engine {
         if sess.res.is_empty() {
             return Vec::new();
         }
-        let w = query.len().min(32).max(4);
+        let w = query.len().clamp(4, 32);
         let qw: Vec<u32> = query[query.len() - w..].iter().map(|&t| t as u32).collect();
         let qv = se.pool(&qw);
         let qn = qv.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
@@ -410,10 +410,8 @@ impl Engine {
         let mut carry: apeiron::map::hashtrinity::CoordMap<usize, f32> =
             apeiron::map::hashtrinity::CoordMap::coordinate();
         let mut out = Vec::new();
-        let mut pos = 0usize;
         let (mut logits, _) = self.prefill(&mut st, prompt);
-        pos = prompt.len();
-        for _ in 0..p.max_tokens {
+        for pos in prompt.len()..prompt.len() + p.max_tokens {
             // carry ← lam·carry + (1−lam)·read   (the contracting fold, not a re-derivation)
             spinor_carry(&mut carry, read, lam);
             // mixDist: (1−α)·p_base + α·p_carry, in PROBABILITY space
@@ -429,7 +427,6 @@ impl Engine {
                 break;
             }
             logits = self.advance(&mut st, pos, best.0);
-            pos += 1;
         }
         out
     }

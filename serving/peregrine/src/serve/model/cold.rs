@@ -78,20 +78,20 @@ pub fn cpu_hidden_cold(
                 let (b0, b1) = (bi * block, ((bi + 1) * block).min(len));
                 let n = (b1 - b0) as f64;
                 let mut mu = vec![0f64; c.hd];
-                for i in 0..c.hd {
+                for (i, mui) in mu.iter_mut().enumerate() {
                     let base = (kvh * c.hd + i) * kv_cap();
                     let mut acc = 0.0;
                     for s in b0..b1 {
                         acc += st.kc[l][base + s] as f64 * st.ks[l][s * c.nkv + kvh] as f64;
                     }
-                    mu[i] = acc / n;
+                    *mui = acc / n;
                 }
                 let mut r2 = 0f64;
                 for s in b0..b1 {
                     let ksc = st.ks[l][s * c.nkv + kvh] as f64;
                     let mut d2 = 0f64;
-                    for i in 0..c.hd {
-                        let e = st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64 * ksc - mu[i];
+                    for (i, &mui) in mu.iter().enumerate() {
+                        let e = st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64 * ksc - mui;
                         d2 += e * e;
                     }
                     r2 = r2.max(d2);
@@ -135,8 +135,8 @@ pub fn cpu_hidden_cold(
                 let (b0, b1) = (bi * block, ((bi + 1) * block).min(len));
                 for s in b0..b1 {
                     let mut dot = 0f64;
-                    for i in 0..c.hd {
-                        dot += q[i] * st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64;
+                    for (i, &qi) in q.iter().enumerate() {
+                        dot += qi * st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64;
                     }
                     let z = dot * st.ks[l][s * c.nkv + kvh] as f64 * scale;
                     mx = mx.max(z);
@@ -308,7 +308,7 @@ pub fn cold_seal_range(
     let block = ix.block;
     for i in 0..n {
         let pos = pos0 + i;
-        if (pos + 1) % block != 0 {
+        if !(pos + 1).is_multiple_of(block) {
             continue;
         }
         let b = pos / block;
@@ -435,13 +435,13 @@ pub fn cold_attn_head_into(
             let (b0, b1) = (bi * block, len);
             let n = (b1 - b0) as f64;
             let mut m0 = vec![0f64; c.hd];
-            for i in 0..c.hd {
+            for (i, m0i) in m0.iter_mut().enumerate() {
                 let base = (kvh * c.hd + i) * kv_cap();
                 let mut acc = 0.0;
                 for s in b0..b1 {
                     acc += kc[l][base + s] as f64 * ks[l][s * c.nkv + kvh] as f64;
                 }
-                m0[i] = acc / n;
+                *m0i = acc / n;
             }
             let mut r2 = 0f64;
             for s in b0..b1 {
@@ -509,11 +509,11 @@ pub fn cold_attn_head_into(
     let tau = lb.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let mut dropped_max_ub = f64::NEG_INFINITY;
     let mut kept = 0usize;
-    for bi in 0..nblk {
+    for (bi, &ubv) in ub.iter().enumerate() {
         if sel(bi) {
             kept += 1;
         } else {
-            dropped_max_ub = dropped_max_ub.max(ub[bi]);
+            dropped_max_ub = dropped_max_ub.max(ubv);
         }
     }
     if dropped_max_ub <= tau {
@@ -548,7 +548,7 @@ pub fn cold_attn_head_into(
     if diag_on {
         let mut truth = vec![f64::NEG_INFINITY; nblk];
         let (mut amax_bi, mut amax_z) = (0usize, f64::NEG_INFINITY);
-        for bi in 0..nblk {
+        for (bi, tmax) in truth.iter_mut().enumerate() {
             let (b0, b1) = (bi * block, ((bi + 1) * block).min(len));
             let mut sc32 = vec![0f32; b1 - b0];
             for i in 0..c.hd {
@@ -564,7 +564,7 @@ pub fn cold_attn_head_into(
                 let z = sc32[j] as f64 * ks[l][s * c.nkv + kvh] as f64 * scale;
                 bmax = bmax.max(z);
             }
-            truth[bi] = bmax;
+            *tmax = bmax;
             if bmax > amax_z {
                 amax_z = bmax;
                 amax_bi = bi;
@@ -951,8 +951,8 @@ pub fn cpu_hidden_cold_tree(
                 let (b0, b1) = (bi * block, ((bi + 1) * block).min(len));
                 for s in b0..b1 {
                     let mut dot = 0f64;
-                    for i in 0..c.hd {
-                        dot += q[i] * st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64;
+                    for (i, &qi) in q.iter().enumerate() {
+                        dot += qi * st.kc[l][(kvh * c.hd + i) * kv_cap() + s] as f64;
                     }
                     let z = dot * st.ks[l][s * c.nkv + kvh] as f64 * scale;
                     mx = mx.max(z);

@@ -9,34 +9,53 @@ use peregrine_core::cli::Args;
 /// `--flag value` (or `--flag=value`), falling back to the `env_var` environment variable if the
 /// flag wasn't passed. Matches `#[clap(long, env)]`'s exact resolution order.
 pub fn value_or_env(args: &Args, flag: &str, env_var: &str) -> Option<String> {
-    args.value(flag).map(String::from).or_else(|| std::env::var(env_var).ok())
+    args.value(flag)
+        .map(String::from)
+        .or_else(|| std::env::var(env_var).ok())
 }
 
 /// [`value_or_env`] then `FromStr`, erroring with a clear message naming both the flag and the
 /// env var if neither was set.
-pub fn parse_required<T: std::str::FromStr>(args: &Args, flag: &str, env_var: &str) -> anyhow::Result<T>
+pub fn parse_required<T: std::str::FromStr>(
+    args: &Args,
+    flag: &str,
+    env_var: &str,
+) -> anyhow::Result<T>
 where
     T::Err: std::fmt::Display,
 {
     let raw = value_or_env(args, flag, env_var)
         .ok_or_else(|| anyhow::anyhow!("missing required --{flag} (or ${env_var})"))?;
-    raw.parse::<T>().map_err(|e| anyhow::anyhow!("--{flag}: {e}"))
+    raw.parse::<T>()
+        .map_err(|e| anyhow::anyhow!("--{flag}: {e}"))
 }
 
 /// [`value_or_env`] then `FromStr`, `None` if neither the flag nor the env var was set.
-pub fn parse_optional<T: std::str::FromStr>(args: &Args, flag: &str, env_var: &str) -> anyhow::Result<Option<T>>
+pub fn parse_optional<T: std::str::FromStr>(
+    args: &Args,
+    flag: &str,
+    env_var: &str,
+) -> anyhow::Result<Option<T>>
 where
     T::Err: std::fmt::Display,
 {
     match value_or_env(args, flag, env_var) {
-        Some(raw) => raw.parse::<T>().map(Some).map_err(|e| anyhow::anyhow!("--{flag}: {e}")),
+        Some(raw) => raw
+            .parse::<T>()
+            .map(Some)
+            .map_err(|e| anyhow::anyhow!("--{flag}: {e}")),
         None => Ok(None),
     }
 }
 
 /// [`value_or_env`] with a plain string default (no `FromStr` involved) -- `ClusterArgs`'s
 /// `rpc`/`ws-rpc` shape (`#[clap(long, env, default_value_t = ...)]`).
-pub fn value_or_env_or(args: &Args, flag: &str, env_var: &str, default: impl Into<String>) -> String {
+pub fn value_or_env_or(
+    args: &Args,
+    flag: &str,
+    env_var: &str,
+    default: impl Into<String>,
+) -> String {
     value_or_env(args, flag, env_var).unwrap_or_else(|| default.into())
 }
 

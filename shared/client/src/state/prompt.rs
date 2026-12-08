@@ -1,11 +1,11 @@
 use crate::state::prompt_texts::get_prompt_texts;
+use crate::Tensor;
+use crate::Tokenizer;
 use peregrine_coordinator::MAX_TOKENS_TO_SEND;
 use peregrine_core::FixedVec;
 use peregrine_modeling::{CausalLM, EosToks};
 use peregrine_modeling::{LogitsProcessor, Sampling, Trainer};
 use std::sync::{Mutex, RwLock};
-use crate::Tensor;
-use crate::Tokenizer;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, trace};
 

@@ -3,9 +3,9 @@ use indicatif::{ProgressBar, ProgressStyle};
 use peregrine_core::RunningAverage;
 use peregrine_data_provider::{download_model_from_gcs_sync, download_model_repo_sync};
 use peregrine_eval::{
-    ALL_TASK_NAMES, EvalTaskOptions, Task, progress_bar_template_with_task, tasktype_from_name,
+    progress_bar_template_with_task, tasktype_from_name, EvalTaskOptions, Task, ALL_TASK_NAMES,
 };
-use peregrine_modeling::{CausalLM, auto_model_for_causal_lm_from_pretrained, auto_tokenizer};
+use peregrine_modeling::{auto_model_for_causal_lm_from_pretrained, auto_tokenizer, CausalLM};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -648,6 +648,7 @@ pub(crate) fn cpu_step_qwen4exp_layers(
         c.dn.as_ref()
             .expect("qwen4exp forward on a config without the delta-net shapes");
     let (hidden, hc) = (c.hidden, c.hc);
+    let tappos = st.base.pos;
 
     // the embedding: hc IDENTICAL streams of the raw row (reference lines 497-502,
     // ggml_repeat_4d of the [n_embd, 1, T] gather to [n_embd, hc, T])
@@ -664,6 +665,7 @@ pub(crate) fn cpu_step_qwen4exp_layers(
             *d = *v as f64;
         }
     }
+    tap::f32(&format!("t{tappos}_embd"), &row);
 
     for (l, lw) in m.layers.iter().enumerate().take(nl.min(m.layers.len())) {
         let hcw = lw
@@ -696,13 +698,30 @@ pub(crate) fn cpu_step_qwen4exp_layers(
             let ids = ple_row_ids(pc, tok, &prev);
             let hist = &mut st.base.ple_hist;
             ple_step(m, ple, pc, &mut res, hist, &ids);
+            tap::f64(&format!("t{tappos}_l{l}_res_ple"), &res);
         }
 
         // ── token mixer ──
         let (mixed, inject) = hc_mix(c, &hcw.attn, &res, c.eps);
+        tap::f64(&format!("t{tappos}_l{l}_mixed"), &mixed);
+        tap::f64(&format!("t{tappos}_l{l}_inj"), &inject);
         let base = &mut st.base;
         let d = match &lw.dn {
-            Some(w) => deltanet_step(dnc, w, &mixed, &mut base.dn[l]),
+            Some(w) => {
+                // TAP expansion of `deltanet_step` — the same four matvecs, core and output
+                // projection in the same order — only so the taps can expose the projections.
+                let qkv = cpu_matvec(&w.qkv, &mixed);
+                let z = cpu_matvec(&w.z, &mixed);
+                let beta_raw = cpu_matvec(&w.beta, &mixed);
+                let alpha = cpu_matvec(&w.alpha, &mixed);
+                let oo = deltanet_core(dnc, w, &qkv, &z, &beta_raw, &alpha, &mut base.dn[l]);
+                tap::f64(&format!("t{tappos}_l{l}_dn_qkv"), &qkv);
+                tap::f64(&format!("t{tappos}_l{l}_dn_z"), &z);
+                tap::f64(&format!("t{tappos}_l{l}_dn_beta"), &beta_raw);
+                tap::f64(&format!("t{tappos}_l{l}_dn_alpha"), &alpha);
+                tap::f64(&format!("t{tappos}_l{l}_dn_oo"), &oo);
+                cpu_matvec(&w.out, &oo)
+            }
             None => {
                 // the QSA layer's RAW indexer key joins the state exactly where the KV joins it
                 // (the reference writes the ubatch's keys into the indexer cache before
@@ -730,11 +749,17 @@ pub(crate) fn cpu_step_qwen4exp_layers(
             }
         };
         res = hc_combine(&res, &d, &inject);
+        tap::f64(&format!("t{tappos}_l{l}_d"), &d);
+        tap::f64(&format!("t{tappos}_l{l}_res_attn"), &res);
 
         // ── the MoE FFN ──
         let (mixed, inject) = hc_mix(c, &hcw.ffn, &res, c.eps);
+        tap::f64(&format!("t{tappos}_l{l}_fmixed"), &mixed);
+        tap::f64(&format!("t{tappos}_l{l}_finj"), &inject);
         let f = cpu_ffn(c, lw, l, &mixed);
+        tap::f64(&format!("t{tappos}_l{l}_f"), &f);
         res = hc_combine(&res, &f, &inject);
+        tap::f64(&format!("t{tappos}_l{l}_res_ffn"), &res);
     }
     st.base.pos += 1;
     // the PLE hash window advances once per token, where `pos` moves: the ring always holds
@@ -755,6 +780,7 @@ pub(crate) fn cpu_step_qwen4exp_layers(
         }
     }
     st.hc = res;
+    tap::f64(&format!("t{tappos}_res_final"), &st.hc);
 
     // ── the head: the hc mixer IS the final norm, and it has NO inject ──
     let head = m
@@ -763,7 +789,10 @@ pub(crate) fn cpu_step_qwen4exp_layers(
         .expect("qwen4exp forward without the head hc mixer");
     let (hn, inject) = hc_mix(c, head, &st.hc, c.eps);
     debug_assert!(inject.is_empty(), "the head hc mixer has no inject rows");
-    cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
+    tap::f64(&format!("t{tappos}_head"), &hn);
+    let logits = cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn);
+    tap::f64(&format!("t{tappos}_logits"), &logits);
+    logits
 }
 
 // ── THE CHUNKED PREFILL (`SERVEFOLD_CHUNKED_PREFILL`) ────────────────────────────────────────────
@@ -1001,4 +1030,43 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize]) -> Vec<f6
     let (hn, inject) = hc_mix(c, head, &st.hc, c.eps);
     debug_assert!(inject.is_empty(), "the head hc mixer has no inject rows");
     cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
+}
+
+// ── THE TAP (debug) ─────────────────────────────────────────────────────────────────────────────
+/// `PEWEE_TAP_DIR=<dir>`: the sequential decode forward writes each stage of every layer of every
+/// token as raw little-endian f32 plus a one-line `.shape` file carrying the element count. Inert
+/// unless the variable is set; the cost when unset is one `LazyLock` read per call site.
+mod tap {
+    use std::path::PathBuf;
+    use std::sync::LazyLock;
+
+    static DIR: LazyLock<Option<PathBuf>> =
+        LazyLock::new(|| std::env::var_os("PEWEE_TAP_DIR").map(PathBuf::from));
+
+    fn dir() -> Option<&'static PathBuf> {
+        DIR.as_ref()
+    }
+
+    fn write(name: &str, bytes: &[u8], n: usize) {
+        if let Some(d) = dir() {
+            let _ = std::fs::write(d.join(format!("{name}.f32")), bytes);
+            let _ = std::fs::write(d.join(format!("{name}.shape")), format!("{n}\n"));
+        }
+    }
+
+    pub fn f32(name: &str, v: &[f32]) {
+        let mut b = Vec::with_capacity(v.len() * 4);
+        for x in v {
+            b.extend_from_slice(&x.to_le_bytes());
+        }
+        write(name, &b, v.len());
+    }
+
+    pub fn f64(name: &str, v: &[f64]) {
+        let mut b = Vec::with_capacity(v.len() * 4);
+        for x in v {
+            b.extend_from_slice(&(*x as f32).to_le_bytes());
+        }
+        write(name, &b, v.len());
+    }
 }

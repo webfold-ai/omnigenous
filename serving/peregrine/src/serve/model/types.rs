@@ -181,6 +181,19 @@ pub struct Proj {
     /// Empty unless built by [`f16_row_proj`]. The f32 `cpu` mirror stays a REFERENCE face —
     /// serving never dispatches on it when `rowh` is present.
     pub rowh: Vec<u16>,
+    /// **The FILE'S OWN BLOCKS — the native face.** The tensor's GGML storage bytes kept
+    /// VERBATIM (the Q5_K / Q6_K / Q8_0 analogue of the Q4_K passthrough's 1:1 repack into
+    /// `rowq`): zero added weight error at the file's own bits per weight (5.5 / 6.6 / 8.5)
+    /// instead of `rowh`'s 16. The point is the experts' `ffn_down_exps` slab — 8.42 GB of Q5_K
+    /// that f16 holds at 31.8 GB and the old chart quantized at ~+8% weight RMS. The row dot
+    /// goes through [`crate::serve::model::matvec::native_row_dot`], which hands the row's
+    /// blocks to apeiron's exported `q8act_*_row_fast` kernels — the same int8-per-32
+    /// activation plan the Q4_K chart already feeds `row_dot_q4_avx2`, now with the file's own
+    /// super-block scales decoded inside the kernel. Rows are `k/qk` whole blocks; `rown_ty` is
+    /// the ggml type id (`Q5_K` = 13, `Q6_K` = 14, `Q8_0` = 8).
+    pub rown: Vec<u8>,
+    /// The GGML type id of [`Proj::rown`] (0 when the native face is absent).
+    pub rown_ty: u32,
     /// **Lloyd CODEBOOK carrier** — the codebook as `2^bits` Q32.32 `i64` words (apeiron
     /// `learn::code::lloyd`, laws L1–L7) and, beside it, the packed codes and the per-(row,
     /// block) scales. Filled ONLY at load by `codebook::apply_codebook_fit`, behind
@@ -261,6 +274,7 @@ impl Proj {
         let freed = self.dmf.capacity() * 4
             + self.rowq.capacity()
             + self.rowq2.capacity()
+            + self.rown.capacity()
             + self.cb.capacity() * 8
             + self.cbc.capacity()
             + self.cbs.capacity() * 2
@@ -271,6 +285,7 @@ impl Proj {
         self.dmf = Vec::new();
         self.rowq = Vec::new();
         self.rowq2 = Vec::new();
+        self.rown = Vec::new();
         self.cb = Vec::new();
         self.cbc = Vec::new();
         self.cbs = Vec::new();
@@ -303,6 +318,8 @@ impl Proj {
             cpu: vec![],
             m: 0,
             k: 0,
+            rown: vec![],
+            rown_ty: 0,
             planes: vec![],
         }
     }
@@ -332,6 +349,8 @@ impl Proj {
             "rowh"
         } else if !self.rowq2s.is_empty() {
             "rowq2s"
+        } else if !self.rown.is_empty() {
+            "native"
         } else if !self.rowq2.is_empty() {
             "rowq2"
         } else if !self.rowq.is_empty() {
@@ -341,11 +360,41 @@ impl Proj {
         }
     }
 
+    /// [`Proj::cpu_face`] **with the streams that face reads required non-empty** — the same
+    /// dispatch chain, asked whether it can actually serve. `None` means every chart the CPU
+    /// dispatch reads is empty: a GPU-only or dead-face-shed `Proj` (a reference-carrier load
+    /// without its mirror, a face the shed released). The tier fetch refuses such an expert
+    /// with this name in the error, and the matvec refuses it instead of indexing an empty
+    /// stream — the failure names the face kind at the boundary, never inside a worker.
+    pub fn served_cpu_face(&self) -> Option<&'static str> {
+        if !self.cb.is_empty() {
+            (!self.cbc.is_empty() && (!self.cbs.is_empty() || !self.cbs32.is_empty()))
+                .then_some("codebook")
+        } else if !self.rowh.is_empty() {
+            Some("rowh")
+        } else if !self.rowq2s.is_empty() {
+            (!self.dsb.is_empty()).then_some("rowq2s")
+        } else if !self.rown.is_empty() {
+            // The NATIVE face — the file's own block bytes; the dispatch serves it through
+            // apeiron's q8act row kernels, and the bytes are the whole payload, so a non-empty
+            // `rown` of a served family always serves.
+            Some("native")
+        } else if !self.rowq2.is_empty() {
+            ((!self.dfr.is_empty() && !self.lofr.is_empty()) || !self.qsub.is_empty())
+                .then_some("rowq2")
+        } else if !self.rowq.is_empty() {
+            ((!self.dfr.is_empty() && !self.lofr.is_empty()) || !self.qsub.is_empty())
+                .then_some("rowq")
+        } else {
+            (!self.cpu.is_empty()).then_some("f32-mirror")
+        }
+    }
+
     /// Resident heap bytes of this projection, per FACE — the accounting unit for the resident-memory
     /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
     /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap
     /// between this total and RSS rather than being silently uncounted.
-    pub fn face_bytes(&self) -> [(&'static str, usize); 16] {
+    pub fn face_bytes(&self) -> [(&'static str, usize); 17] {
         let sz = |n: usize, w: usize| n * w;
         [
             ("words", sz(self.words.len(), 4)),
@@ -356,6 +405,7 @@ impl Proj {
             ("rowq2s", self.rowq2s.len()),
             ("dsb", sz(self.dsb.len(), 2)),
             ("rowh", sz(self.rowh.len(), 2)),
+            ("rown", self.rown.len()),
             ("cb", sz(self.cb.len(), 8)),
             ("cbc", self.cbc.len()),
             ("cbs", sz(self.cbs.len(), 2)),
@@ -505,7 +555,13 @@ pub struct PleTable {
 }
 
 impl PleTable {
-    pub fn open(path: &str, at: u64, ggml_type: u32, dim: usize, rows: usize) -> std::io::Result<PleTable> {
+    pub fn open(
+        path: &str,
+        at: u64,
+        ggml_type: u32,
+        dim: usize,
+        rows: usize,
+    ) -> std::io::Result<PleTable> {
         Ok(PleTable {
             path: path.to_string(),
             at,
@@ -519,7 +575,7 @@ impl PleTable {
     /// Bytes of one row's storage, or `None` for a type this gather cannot stream.
     fn row_bytes(&self) -> Option<usize> {
         let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type)?;
-        (self.dim % qk == 0).then(|| self.dim / qk * bb)
+        self.dim.is_multiple_of(qk).then(|| self.dim / qk * bb)
     }
 
     /// Gather `ids` rows into `out` (row-major, `ids.len() × dim` f32), reading one row at a time
@@ -533,13 +589,16 @@ impl PleTable {
         let mut f = self.file.lock().unwrap();
         let mut raw = vec![0u8; rb];
         let mut i = 0usize;
-        for (r, &id) in ids.iter().enumerate() {
-            assert!(id < self.rows, "ple row {id} past the table's {} rows", self.rows);
+        for &id in ids.iter() {
+            assert!(
+                id < self.rows,
+                "ple row {id} past the table's {} rows",
+                self.rows
+            );
             f.seek(std::io::SeekFrom::Start(self.at + id as u64 * rb as u64))
                 .map_err(|e| e.to_string())?;
             f.read_exact(&mut raw).map_err(|e| e.to_string())?;
-            let row =
-                crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
+            let row = crate::serve::gguf::dequant_iq4_nl(&raw, self.dim);
             out[i..i + self.dim].copy_from_slice(&row);
             i += self.dim;
         }
@@ -568,7 +627,7 @@ impl RawRows {
         assert!(id < self.rows, "raw row {id} past {} rows", self.rows);
         let (qk, bb) = crate::serve::gguf::block_geom(self.ggml_type).expect("raw row type");
         assert!(
-            self.dim % qk == 0,
+            self.dim.is_multiple_of(qk),
             "raw row width {} is not whole {qk}-blocks — a gather would split a block",
             self.dim
         );
@@ -774,6 +833,10 @@ impl Proj {
                 + self.qsup.len() * 2
         } else if !self.rowh.is_empty() {
             self.rowh.len() * 2
+        } else if !self.rown.is_empty() {
+            // the native face: the file's own block bytes ARE the whole face — the kernel
+            // decodes the scales out of them, so there is no side stream
+            self.rown.len()
         } else if !self.words.is_empty() {
             self.words.len() * 4
         } else {
