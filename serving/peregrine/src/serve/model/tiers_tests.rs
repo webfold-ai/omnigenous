@@ -749,3 +749,232 @@ fn tiers_env_gate_parses_the_policy() {
         .expect("a string panic");
     assert!(msg.contains("not a tier policy"), "got: {msg}");
 }
+
+// ── (h) the profile policy (`SERVEFOLD_TIER_POLICY=profile:<file>`) ─────────────────────────────
+
+/// A temp directory for standalone tally files (removed by [`rm_fixture`]).
+fn tally_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "peregrine-tiers-{tag}-{}-{}",
+        std::process::id(),
+        FIXTURE_SEQ.fetch_add(1, Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("create tally dir");
+    dir
+}
+
+/// The message of a refusal caught with [`std::panic::catch_unwind`]: a string panic, or nothing.
+fn panic_msg<T: std::fmt::Debug>(r: std::thread::Result<T>) -> String {
+    let err = r.expect_err("the refusal must fire");
+    err.downcast_ref::<String>()
+        .cloned()
+        .or_else(|| err.downcast_ref::<&str>().map(|s| (*s).to_string()))
+        .expect("a string panic")
+}
+
+/// **THE PROFILE PARSE: THE TALLY THE ORACLE READS.** A `<layers> <experts>` header, then
+/// `<layer> <expert> <count>` lines; duplicate lines accumulate into one count.
+#[test]
+fn tiers_profile_parses_the_tally() {
+    let dir = tally_dir("profparse");
+    let p = dir.join("tally.txt");
+    std::fs::write(&p, "2 4\n0 1 7\n0 1 8\n1 3 5\n1 0 2\n0 3 1\n").expect("write tally");
+    let t = profile_traffic_from_file(p.to_str().unwrap());
+    assert_eq!(t, vec![vec![0, 15, 0, 1], vec![2, 0, 0, 5]]);
+    rm_fixture(&dir);
+}
+
+/// **THE PROFILE REFUSES LOUDLY: MISSING, UNPARSEABLE, A LAYER WITH NO USES.** Every refusal
+/// names the gate and the file; nothing plans from a half-read profile.
+#[test]
+fn tiers_profile_refuses_missing_unparseable_and_useless_layers() {
+    let dir = tally_dir("proffail");
+    let p = dir.join("tally.txt");
+    // the file does not exist yet: the read itself refuses
+    let msg = panic_msg(std::panic::catch_unwind(|| {
+        profile_traffic_from_file(p.to_str().unwrap())
+    }));
+    assert!(
+        msg.contains("profile") && msg.contains(p.to_str().unwrap()),
+        "the missing file is named: {msg}"
+    );
+    let cases: &[(&str, &str)] = &[
+        ("empty", ""),
+        ("header is one field", "2\n0 1 2\n"),
+        ("short line", "2 4\n0 1\n"),
+        ("junk count", "2 4\n0 1 seven\n"),
+        ("index outside the shape", "2 4\n1 4 2\n"),
+        ("a layer with no uses", "2 4\n0 1 9\n"),
+        ("zero layers", "0 4\n"),
+    ];
+    for &(tag, text) in cases {
+        std::fs::write(&p, text).expect("write tally");
+        let msg = panic_msg(std::panic::catch_unwind(|| {
+            profile_traffic_from_file(p.to_str().unwrap())
+        }));
+        assert!(
+            msg.contains("profile"),
+            "{tag}: the refusal names the gate: {msg}"
+        );
+    }
+    rm_fixture(&dir);
+}
+
+/// **THE PROFILED PLACEMENT: HOTTEST FIRST, WITHIN THE BYTE BUDGET, ONE HOME EACH.** Tier 0
+/// disabled (the desktop's shape) and a two-expert RAM budget: with counts naming expert 1 the
+/// hottest and expert 2 next, the RAM tier holds exactly {1, 2} — the hotter over the colder —
+/// and experts 0 and 3 go to disk. Budget (P1), one home (P2) and the resident/disk split are
+/// asserted on the loaded table.
+#[test]
+fn tiers_profile_placement_hot_first_within_the_budget() {
+    let dir = moe_dir("profplan", 2, 4);
+    let bpe = fixture_expert_bytes();
+    let opts = TierOpts {
+        device_budget: 0,
+        cpu_budget: 2 * bpe,
+        traffic: Some(vec![vec![1, 100, 50, 1]; 2]),
+    };
+    let m = load_model_moe_tiers(dir.to_str().unwrap(), Carrier::Q4, false, Some(opts));
+    let caps = tier_caps(0, 2 * bpe);
+    for (li, l) in m.layers.iter().enumerate() {
+        let t = l.tiers.as_ref().expect("gate on: the table exists");
+        assert_eq!(
+            t.tier,
+            vec![2, 1, 1, 2],
+            "layer {li}: the hotter experts take the RAM tier, the colder go to disk"
+        );
+        // P2: one home per expert, every home a tier below the count
+        assert_eq!(t.tier.len(), 4, "layer {li}");
+        assert!(t.tier.iter().all(|&h| h <= 2), "layer {li}");
+        // P1: the RAM tier's bytes fit its budget (tier 0 is off, disk is unbounded)
+        let used: u64 = t
+            .tier
+            .iter()
+            .zip(&t.bytes)
+            .filter(|&(&h, _)| h == 1)
+            .map(|(_, &b)| b)
+            .sum();
+        assert!(
+            used <= caps[1],
+            "P1: layer {li} RAM tier holds {used} > cap {}",
+            caps[1]
+        );
+        for (e, s) in l.experts.iter().enumerate() {
+            assert_eq!(
+                s.resident().is_some(),
+                t.tier[e] <= 1,
+                "layer {li} expert {e}: the tier says where it lives"
+            );
+        }
+    }
+    rm_fixture(&dir);
+}
+
+/// **ON EQUAL COUNTS THE LOWER INDEX TAKES THE LAST RAM SLOT.** Three experts share the hottest
+/// count and the budget holds two: experts 0 and 1 stay resident, expert 2 — equally hot — goes
+/// to disk with the cold one.
+#[test]
+fn tiers_profile_placement_ties_take_the_lower_index() {
+    let dir = moe_dir("proftie", 1, 4);
+    let bpe = fixture_expert_bytes();
+    let opts = TierOpts {
+        device_budget: 0,
+        cpu_budget: 2 * bpe,
+        traffic: Some(vec![vec![7, 7, 7, 1]]),
+    };
+    let m = load_model_moe_tiers(dir.to_str().unwrap(), Carrier::Q4, false, Some(opts));
+    let t = m.layers[0]
+        .tiers
+        .as_ref()
+        .expect("gate on: the table exists");
+    assert_eq!(t.tier, vec![1, 1, 2, 2], "ties go to the lower index");
+    rm_fixture(&dir);
+}
+
+/// **A PROFILE SHORTER THAN THE MODEL PLANS ITS TAIL UNIFORM.** Layer 0 gets the profiled
+/// placement; layer 1, which the tally does not name, has no profiled order and plans uniform
+/// traffic — equal counts, so the first two experts by index stay resident there.
+#[test]
+fn tiers_profile_short_tally_plans_its_tail_uniform() {
+    let dir = moe_dir("profshort", 2, 4);
+    let bpe = fixture_expert_bytes();
+    let opts = TierOpts {
+        device_budget: 0,
+        cpu_budget: 2 * bpe,
+        traffic: Some(vec![vec![1, 100, 50, 1]]),
+    };
+    let m = load_model_moe_tiers(dir.to_str().unwrap(), Carrier::Q4, false, Some(opts));
+    let t0 = m.layers[0]
+        .tiers
+        .as_ref()
+        .expect("gate on: the table exists");
+    assert_eq!(
+        t0.tier,
+        vec![2, 1, 1, 2],
+        "the profiled layer follows the counts"
+    );
+    let t1 = m.layers[1]
+        .tiers
+        .as_ref()
+        .expect("gate on: the table exists");
+    assert_eq!(t1.tier, vec![1, 1, 2, 2], "the unnamed layer plans uniform");
+    rm_fixture(&dir);
+}
+
+/// **THE PROFILE SEAM AT THE GATE: `profile:<file>` FEEDS THE PLANNER'S TRAFFIC, THE CACHE
+/// STAYS LRU, THE OLD POLICIES ARE UNCHANGED.** With the gate on, `profile:<file>` reads the
+/// file into `TierOpts.traffic`; `freq` still reads the process tally; `profile:` with no path
+/// and a missing file refuse loudly, the way a mistyped gate must.
+#[test]
+fn tiers_env_gate_profile_seam() {
+    let _g = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tally_dir("profenv");
+    let p = dir.join("tally.txt");
+    std::fs::write(&p, "1 4\n0 3 9\n0 1 4\n").expect("write tally");
+    std::env::set_var("SERVEFOLD_MOE_TIERS", "123456");
+    std::env::set_var(
+        "SERVEFOLD_TIER_POLICY",
+        format!("profile:{}", p.to_str().unwrap()),
+    );
+    let profile_traffic = tier_opts_from_env().expect("the gate is set").traffic;
+    let profile_policy = tier_policy_from_env();
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "freq");
+    let freq_traffic = tier_opts_from_env().expect("the gate is set").traffic;
+    std::env::set_var("SERVEFOLD_TIER_POLICY", "profile:");
+    let empty_path = std::panic::catch_unwind(tier_opts_from_env);
+    std::env::set_var(
+        "SERVEFOLD_TIER_POLICY",
+        format!("profile:{}", dir.join("absent.txt").to_str().unwrap()),
+    );
+    let missing_file = std::panic::catch_unwind(tier_opts_from_env);
+    std::env::remove_var("SERVEFOLD_TIER_POLICY");
+    std::env::remove_var("SERVEFOLD_MOE_TIERS");
+
+    assert_eq!(
+        profile_traffic,
+        Some(vec![vec![0, 4, 0, 9]]),
+        "the profile's counts are the planner's traffic"
+    );
+    assert_eq!(
+        profile_policy,
+        PolicyKind::Lru,
+        "the fetch cache keeps its LRU under the profile"
+    );
+    assert_ne!(
+        freq_traffic,
+        Some(vec![vec![0, 4, 0, 9]]),
+        "freq keeps the process tally — never the profile's matrix (a parallel test may be \
+         feeding that tally, so only the inequality is asserted)"
+    );
+    assert!(
+        panic_msg(empty_path).contains("needs a tally file"),
+        "`profile:` with no path refuses"
+    );
+    assert!(
+        panic_msg(missing_file).contains("profile"),
+        "the missing file's refusal names the gate"
+    );
+    rm_fixture(&dir);
+}

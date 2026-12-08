@@ -30,7 +30,10 @@
 //! cached expert the cache's policy names. The policy is selectable inside the tier path:
 //! `SERVEFOLD_TIER_POLICY=lru` (the default, least-recently-used) or `freq` — frequency classes
 //! with a half-life in tokens and LRU inside a class, the pure component in
-//! [`super::expert_cache`]. [`TIER_FETCHES`] counts every routed USE of a non-resident
+//! [`super::expert_cache`]. The same gate also carries the PLACEMENT policy `profile:<file>`:
+//! the tier PLAN's traffic then comes from the route tally the file holds
+//! ([`super::moe::route_tally_dump_if_armed`]'s format — a prior run's routing), the fetch
+//! cache keeping its LRU under it. [`TIER_FETCHES`] counts every routed USE of a non-resident
 //! expert — the quantity the planner's traffic prices (law T), and what `SERVEFOLD_MEM`
 //! reports; [`TIER_FETCH_MISSES`] counts the subset that actually re-packed from disk,
 //! [`TIER_CACHE_HITS`] the rest, and [`TIER_FETCH_BYTES`] prices every use at the expert's plan
@@ -100,8 +103,11 @@ fn tier0_budget_from_env() -> u64 {
 /// must. The tier-0 budget beside it comes from `SERVEFOLD_MOE_TIER0_BYTES=<bytes>` (default
 /// [`DEVICE_TIER0_BYTES`]).
 ///
-/// Traffic comes from the process route tally when a prior serving pass completed a window
-/// (the first-pass/stored-table seam), else the loader plans uniform traffic.
+/// Traffic: `SERVEFOLD_TIER_POLICY=profile:<file>` names the PLACEMENT's counts — the route
+/// tally file a prior run wrote ([`profile_traffic_from_file`]), the profiled static placement
+/// the desktop measures. Without it the traffic comes from the process route tally when a prior
+/// serving pass completed a window (the first-pass/stored-table seam), else the loader plans
+/// uniform traffic.
 pub fn tier_opts_from_env() -> Option<TierOpts> {
     let v = std::env::var("SERVEFOLD_MOE_TIERS").ok()?;
     if v.trim().is_empty() {
@@ -115,27 +121,184 @@ pub fn tier_opts_from_env() -> Option<TierOpts> {
         cpu_budget > 0,
         "SERVEFOLD_MOE_TIERS={v}: the tier-1 budget must be above zero"
     );
+    let traffic = match profile_path_from_env() {
+        Some(path) => Some(profile_traffic_from_file(&path)),
+        None => super::moe::stored_traffic(),
+    };
     Some(TierOpts {
         device_budget: tier0_budget_from_env(),
         cpu_budget,
-        traffic: super::moe::stored_traffic(),
+        traffic,
     })
 }
 
+/// The `profile:<file>` form of `SERVEFOLD_TIER_POLICY`: the file path when the gate names the
+/// profile form, `None` for every other value (`lru`, `freq`, unset, empty — the caller's own
+/// process-tally traffic then). `profile:` with no path refuses: a profile without a tally is
+/// a mistyped gate. The path is everything after the prefix, trimmed; a file that is missing,
+/// unparseable, or carries a layer with no uses refuses in [`profile_traffic_from_file`].
+fn profile_path_from_env() -> Option<String> {
+    let Ok(v) = std::env::var("SERVEFOLD_TIER_POLICY") else {
+        return None;
+    };
+    let t = v.trim();
+    let path = t.strip_prefix("profile:")?;
+    let path = path.trim();
+    assert!(
+        !path.is_empty(),
+        "SERVEFOLD_TIER_POLICY={v}: profile: needs a tally file path"
+    );
+    Some(path.to_string())
+}
+
+/// **THE PROFILE'S TALLY** (`SERVEFOLD_TIER_POLICY=profile:<file>`): the per-layer, per-expert
+/// selection counts one serving run wrote ([`super::moe::route_tally_dump_if_armed`]) — a
+/// `<layers> <experts>` header, then `<layer> <expert> <count>` lines. The parse is the
+/// oracle's (`examples/route_oracle.rs` reads the same shape) with one stricter rule: a layer
+/// whose counts sum to zero refuses, because a layer the run never routed has no hot order to
+/// place by and an index-order placement would silently pretend otherwise. The loader warns and
+/// plans uniform for layers the file does not name ([`tier_traffic_row`]).
+///
+/// Refuses loudly — a panic naming the file and the fault — on a missing or unreadable file, a
+/// bad header or line, an index outside the shape the header names, an empty tally, and the
+/// no-use layer. Counts accumulate across duplicate lines, as the oracle's do.
+pub(crate) fn profile_traffic_from_file(path: &str) -> Vec<Vec<u64>> {
+    let text = std::fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("SERVEFOLD_TIER_POLICY=profile:{path}: {e}"));
+    let mut lines = text.lines();
+    let header = lines
+        .next()
+        .unwrap_or_else(|| panic!("SERVEFOLD_TIER_POLICY=profile:{path}: empty"));
+    let mut h = header.split_whitespace();
+    let (n_layers, n_experts) = match (h.next(), h.next()) {
+        (Some(l), Some(e)) => (
+            l.parse::<usize>().unwrap_or_else(|_| {
+                panic!(
+                    "SERVEFOLD_TIER_POLICY=profile:{path}: header layers is not a count: \
+                     {header:?}"
+                )
+            }),
+            e.parse::<usize>().unwrap_or_else(|_| {
+                panic!(
+                    "SERVEFOLD_TIER_POLICY=profile:{path}: header experts is not a count: \
+                     {header:?}"
+                )
+            }),
+        ),
+        _ => panic!(
+            "SERVEFOLD_TIER_POLICY=profile:{path}: header is `<layers> <experts>`, got {header:?}"
+        ),
+    };
+    assert!(
+        n_layers > 0 && n_experts > 0,
+        "SERVEFOLD_TIER_POLICY=profile:{path}: the header names {n_layers} layers of \
+         {n_experts} experts — nothing to place by"
+    );
+    let mut counts = vec![vec![0u64; n_experts]; n_layers];
+    for line in lines {
+        let mut f = line.split_whitespace();
+        let (l, e, c) = match (f.next(), f.next(), f.next()) {
+            (Some(l), Some(e), Some(c)) => (l, e, c),
+            _ => panic!(
+                "SERVEFOLD_TIER_POLICY=profile:{path}: a line is `<layer> <expert> <count>`, \
+                 got {line:?}"
+            ),
+        };
+        let l: usize = l.parse().unwrap_or_else(|_| {
+            panic!("SERVEFOLD_TIER_POLICY=profile:{path}: layer {l:?}: not a number")
+        });
+        let e: usize = e.parse().unwrap_or_else(|_| {
+            panic!("SERVEFOLD_TIER_POLICY=profile:{path}: expert {e:?}: not a number")
+        });
+        let c: u64 = c.parse().unwrap_or_else(|_| {
+            panic!("SERVEFOLD_TIER_POLICY=profile:{path}: count {c:?}: not a number")
+        });
+        assert!(
+            l < n_layers && e < n_experts,
+            "SERVEFOLD_TIER_POLICY=profile:{path}: line {line:?} outside the {n_layers}x\
+             {n_experts} the header names"
+        );
+        counts[l][e] += c;
+    }
+    for (l, row) in counts.iter().enumerate() {
+        assert!(
+            row.iter().any(|&c| c > 0),
+            "SERVEFOLD_TIER_POLICY=profile:{path}: layer {l} has no uses — a profile must name \
+             every layer it places"
+        );
+    }
+    counts
+}
+
+static TRAFFIC_SHAPE_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The tally-vs-model shape warning, once per process: a profile that does not span the model.
+fn warn_traffic_shape(have: usize, want: usize) {
+    if TRAFFIC_SHAPE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if have < want {
+        eprintln!(
+            "[moe-tiers] the profile's tally names {have} layers, the model has {want}: layers \
+             {have}..{want} have no profiled order and plan uniform traffic"
+        );
+    } else {
+        eprintln!(
+            "[moe-tiers] the profile's tally names {have} layers, the model has {want}: its \
+             rows past {want} are unused"
+        );
+    }
+}
+
+/// One layer's planner traffic: the caller's table — the process tally, or a `profile:<file>`
+/// tally through [`tier_opts_from_env`] — when it names this layer, else the uniform row, which
+/// is the loader's no-data plan. A table shorter than the model is the profile case that is
+/// warned once ([`warn_traffic_shape`]) and planned uniform past its end; a table longer than
+/// the model warns once too and the extra rows go unread. A row that disagrees with the model's
+/// expert count refuses loudly, as it always has.
+pub(crate) fn tier_traffic_row(
+    traffic: Option<&Vec<Vec<u64>>>,
+    layer: usize,
+    n_layers: usize,
+    n_experts: usize,
+) -> Vec<u64> {
+    let Some(per_layer) = traffic else {
+        return vec![1u64; n_experts];
+    };
+    if per_layer.len() != n_layers {
+        warn_traffic_shape(per_layer.len(), n_layers);
+    }
+    match per_layer.get(layer) {
+        Some(row) => {
+            assert!(
+                row.len() == n_experts,
+                "tier traffic row {layer} has {} entries, want {n_experts}",
+                row.len()
+            );
+            row.clone()
+        }
+        None => vec![1u64; n_experts],
+    }
+}
+
 /// The tier caches' eviction policy: `SERVEFOLD_TIER_POLICY=lru` (today's behaviour, the
-/// default) or `freq` — the recency + frequency policy of [`super::expert_cache`]. Meaningful
-/// only inside the tier path (`SERVEFOLD_MOE_TIERS` set builds the caches; unset builds none).
-/// An empty value is the unset gate; anything unparsable refuses loudly, the way a mistyped gate
-/// must. Read when a tier cache is BUILT — [`TierCache::default`] — once per cache, no ambient
-/// state afterwards.
+/// default) or `freq` — the recency + frequency policy of [`super::expert_cache`]. The
+/// `profile:<file>` form is NOT a cache policy: it names the PLACEMENT's traffic
+/// ([`profile_path_from_env`], which [`tier_opts_from_env`] reads and refuses on) and the fetch
+/// cache keeps its LRU under it. Meaningful only inside the tier path (`SERVEFOLD_MOE_TIERS`
+/// set builds the caches; unset builds none). An empty value is the unset gate; anything
+/// unparsable refuses loudly, the way a mistyped gate must. Read when a tier cache is BUILT —
+/// [`TierCache::default`] — once per cache, no ambient state afterwards.
 pub fn tier_policy_from_env() -> PolicyKind {
     let Ok(v) = std::env::var("SERVEFOLD_TIER_POLICY") else {
         return PolicyKind::Lru;
     };
-    if v.trim().is_empty() {
+    let t = v.trim();
+    if t.is_empty() || t.starts_with("profile:") {
         return PolicyKind::Lru;
     }
-    PolicyKind::parse(v.trim()).unwrap_or_else(|e| panic!("SERVEFOLD_TIER_POLICY={v}: {e}"))
+    PolicyKind::parse(t).unwrap_or_else(|e| panic!("SERVEFOLD_TIER_POLICY={v}: {e}"))
 }
 
 /// The tier table's caps, hottest first: device, CPU, unbounded disk.
