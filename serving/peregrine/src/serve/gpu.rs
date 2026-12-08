@@ -2380,7 +2380,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                         &g,
                         &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
                         &[dw.recur, dny, dny, dny, dngv, dnb, dno],
-                        1,
+                        deltanet_rule_row_blocks(hdv),
                         hv,
                         "dn_rule",
                     )));
@@ -7027,7 +7027,7 @@ delta-net layers; charts built from the served faces at pack {})",
                         &g,
                         &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
                         &[d.recur, dny, dny, dny, dngv, dnb, dno],
-                        1,
+                        deltanet_rule_row_blocks(hdv),
                         hv,
                         "dn_rule",
                     )

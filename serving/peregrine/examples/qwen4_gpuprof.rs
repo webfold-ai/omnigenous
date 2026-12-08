@@ -12,10 +12,16 @@
 //! a position is shape-bound — score and cut bound their loops by the pool count from
 //! `params`, and nothing reads values the filler never wrote — so the jumped step does the
 //! same work a walked step does; the receipt records which rows were jumped).
+//!
+//! `SERVEFOLD_GPUPROF_CPU=1` additionally steps the CPU reference (`cpu_step_qwen4exp`, the
+//! grader `qwen4_device_tests` uses) beside the device chain and prints one `[gpuprof-acc]`
+//! line per step: the worst |dev| against the CPU row and its scale. The bound those tests
+//! enforce is worst |dev| ≤ 5% of the row scale; the summary line repeats it. (Timing runs
+//! leave it off: the CPU arm's host time would inflate the submit_wait brackets.)
 
 use modelfold::simt::Carrier;
 use peregrine::serve::gpu::{GpuDecode, Qwen4Host};
-use peregrine::serve::model::load_model_qwen4exp_gguf;
+use peregrine::serve::model::{cpu_step_qwen4exp, load_model_qwen4exp_gguf, Qwen4State};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,6 +73,11 @@ fn main() {
     let hash = std::env::var("SERVEFOLD_GPUPROF_HASH")
         .map(|v| v != "0")
         .unwrap_or(false);
+    let cpu_ref = std::env::var("SERVEFOLD_GPUPROF_CPU")
+        .map(|v| v != "0")
+        .unwrap_or(false);
+    let mut reft = Qwen4State::new(&m.cfg);
+    let (mut worst_abs, mut worst_rel, mut acc_steps) = (0f64, 0f64, 0usize);
     let mut marks: Vec<(usize, bool)> = targets;
     marks.sort_by_key(|&(p, _)| p);
     let mut mi = 0usize;
@@ -103,6 +114,23 @@ fn main() {
                 "non-finite logits at pos {}: {bad} lanes",
                 host.pos - 1
             );
+            if cpu_ref {
+                let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+                let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+                let worst = logits
+                    .iter()
+                    .zip(&cpu)
+                    .map(|(&d, &c)| (f64::from(d) - c).abs())
+                    .fold(0f64, f64::max);
+                let rel = worst / scale.max(1e-9);
+                worst_abs = worst_abs.max(worst);
+                worst_rel = worst_rel.max(rel);
+                acc_steps += 1;
+                eprintln!(
+                    "[gpuprof-acc] pos {} maxabs {worst:.3e} rel {rel:.3e} of scale {scale:.3e}",
+                    host.pos - 1
+                );
+            }
             if hash {
                 let mut h = 0xcbf29ce484222325u64;
                 for v in logits {
@@ -132,6 +160,22 @@ fn main() {
         let t = if host.pos == 0 { 7 % vocab } else { filler };
         let ts = std::time::Instant::now();
         let logits = g.step_qwen4(&m, &mut host, t).to_vec();
+        if cpu_ref {
+            let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+            let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = logits
+                .iter()
+                .zip(&cpu)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            let rel = worst / scale.max(1e-9);
+            worst_abs = worst_abs.max(worst);
+            worst_rel = worst_rel.max(rel);
+            acc_steps += 1;
+            eprintln!(
+                "[gpuprof-acc] pos {next_pos} maxabs {worst:.3e} rel {rel:.3e} of scale {scale:.3e}"
+            );
+        }
         if hash {
             let mut h = 0xcbf29ce484222325u64;
             for v in &logits {
@@ -158,6 +202,12 @@ fn main() {
         "[gpuprof-run] done at pos {}, max|logit| over run {worst:.4}",
         host.pos
     );
+    if cpu_ref {
+        eprintln!(
+            "[gpuprof-acc] done: {acc_steps} steps, worst maxabs {worst_abs:.3e}, worst rel \
+{worst_rel:.3e} — device-test bound: worst |dev| ≤ 5% of the CPU row scale"
+        );
+    }
     // the clean shutdown (examples/qwen4_first_rank.rs has the note): skip the loader teardown.
     {
         use std::io::Write as _;
