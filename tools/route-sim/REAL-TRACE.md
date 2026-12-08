@@ -103,3 +103,46 @@ is decode-heavy and starts a bit warmer).
    its window (full-trace or window as labeled); the carried/recency figures are shares of
    all picks. chatx.bin/chatx.x (the same prompt re-run with `SERVEFOLD_ROUTE_TRACE_X=1`,
    8 KiB of router hidden per record) exists on the box if a future head wants activations.
+
+## A second document: the long-context trace, out of sample
+
+`longcontext.bin` (`~/factory/vrampool-desktop/trace/` on the box): one long real document
+with a question, 4,632 prompt tokens and 1,024 generated tokens, 5,657 tokens, 1,809,920 routed
+uses. The heads are fitted on the prompt tokens only and scored on the generated tokens, so
+this is out of sample within the document: `python3 tools/route-sim/predict.py --trace
+longcontext.bin --train 4632`; the cache tables come from `sim2.py longcontext.bin
+--decode-from 4632` (an independent re-decode, same reader rule as `sim.py`).
+
+The routing's spread is wider than on chat: the best 26 experts a layer cover 42.4% of uses
+(chat: 53.9%), the best 64 cover 70.3% (81.8%), the best 120 cover 90.4% (95.7%); 9,611 of the
+10,240 (layer, expert) pairs are used. The carried selection is 2.8% of picks; 30.1% of a
+layer's picks were picked by that layer one token earlier.
+
+Cache on the 1,025 decode tokens, per layer, cold:
+
+| Experts a layer | LRU hit | Belady hit | Missed a token (LRU) |
+|---|---|---|---|
+| 26 | 59.6% | 77.1% | 254 MB |
+| 64 | 82.6% | 91.5% | 110 MB |
+| 120 | 94.3% | 96.8% | 36 MB |
+
+Predictors (fit on 4,632 prompt tokens, scored on 1,024 generated tokens):
+
+| Predictor | Recall at top 8 |
+|---|---|
+| Carried selection | 2.8% |
+| Layer-ahead, one head per layer pair | 52.3% |
+| Layer-ahead, one pooled head | 10.5% |
+| Token-ahead ridge, against its recency floor | 25.7% against 34.8% |
+
+Demand misses a token through a per-layer LRU cache over those 1,024 tokens, with each
+predictor's own reads in brackets:
+
+| Experts a layer | Plain LRU | Belady | With layer-ahead prefetch |
+|---|---|---|---|
+| 26 | 129.3 (254 MB) | 73.2 | 85.3 (168 MB) [121 reads a token] |
+| 64 | 55.8 (110 MB) | 27.3 | 39.7 (78 MB) [45 reads a token] |
+
+The layer-ahead head keeps most of its margin on a document it was not fitted on (52.3%
+against 59.8% on chat); token-ahead stays under its recency floor. The server's own counts on
+this run: prefill 2.6 tok/s over the 4,632 tokens, decode 2.7 tok/s over the 1,024.
