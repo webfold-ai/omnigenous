@@ -142,8 +142,16 @@ fn kernel_name(p: &Proj) -> String {
             peregrine::serve::gguf::GGML_TYPE_Q5_K => "q5_k",
             _ => "q6_k",
         };
-        // the avx flag is a runtime switch in apeiron, true unless SERVEFOLD_PORTABLE
-        return format!("row_dot_plan>q8act_{fam}(avx)");
+        // the dispatch serves the native face `fast` (apeiron's row_dot_fast, its AVX2 twin)
+        // unless the build has no AVX2 or the run pins SERVEFOLD_ROWS=exact — the same
+        // choice matvec.rs makes, named here so the table says what ran
+        let fast = cfg!(target_feature = "avx2")
+            && !matches!(std::env::var("SERVEFOLD_ROWS").as_deref(), Ok("exact"));
+        return if fast {
+            format!("row_dot_fast>{fam}(avx2)")
+        } else {
+            format!("row_dot_plan>q8act_{fam}(avx)")
+        };
     }
     if !p.rowq2.is_empty() {
         return if row_avx2 {
