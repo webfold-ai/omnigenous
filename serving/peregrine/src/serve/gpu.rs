@@ -2347,7 +2347,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     // 3. the causal depthwise conv + SiLU, and the conv history's shift
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32),
+                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32, 1),
                         &[dny, dw.conv, dw.cst, dny],
                         cd.div_ceil(64),
                         1,
@@ -2368,7 +2368,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     //    per v-head at local size 1 — the group count IS the head count.
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_gk_bytes(hv),
+                        &deltanet_gk_bytes(hv, 1),
                         &[dnb, dngv, dw.dtb, dw.av],
                         hv,
                         1,
@@ -2388,7 +2388,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     // (`gate_sigmoid` false; the qwen4exp chain passes its own flag)
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, false),
+                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, false, 1),
                         &[dno, dnz, dw.ng],
                         hv,
                         1,
@@ -6744,11 +6744,20 @@ delta-net layers; charts built from the served faces at pack {})",
             dnc.as_ref().map_or((0usize, 0usize, 0usize, 0usize), |x| {
                 (x.conv_dim(), x.value_dim(), x.key_dim(), x.n_v_heads)
             });
-        let dny = (n_dn > 0).then(|| unsafe { g.dev(dn_cd.max(1) * 4) });
-        let dnz = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * 4) });
+        // the four projections run fold=true (no stage-2): their scratch rows hold the gemvs'
+        // split-K partial rows — `segs()`-many per projection, the SAME expression the gemv
+        // derives its grid from, because the consumers' fold loops read exactly that many rows
+        let dn_span = hidden_u.max(32) / 32;
+        let (dn_s_qkv, dn_s_z, dn_s_ba) = (
+            segs(dn_cd.max(1) as u32, dn_span),
+            segs(dn_vd.max(1) as u32, dn_span),
+            segs(dn_nv.max(1) as u32, dn_span),
+        );
+        let dny = (n_dn > 0).then(|| unsafe { g.dev(dn_cd.max(1) * dn_s_qkv as usize * 4) });
+        let dnz = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * dn_s_z as usize * 4) });
         let dno = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * 4) });
-        let dnb = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * 4) });
-        let dngv = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * 4) });
+        let dnb = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * dn_s_ba as usize * 4) });
+        let dngv = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * dn_s_ba as usize * 4) });
         // the FFN silu scratch: the widest silu input the chain quantises (the shared expert's
         // shared_dff, and a dense-FFN layer's dff — qwen4 has no dense FFN, dff is 0 there)
         let silu_k = c.dff.max(c.shared_dff).max(1);
@@ -6953,6 +6962,13 @@ delta-net layers; charts built from the served faces at pack {})",
                     dc.value_dim() as u32,
                     dc.conv_dim() as u32,
                 );
+                // the fold segs: the SAME expression `make_gemv` derives its split-K grid from,
+                // so the consumers' fold loops read exactly the rows the gemv wrote
+                let (s_qkv, s_z, s_ba) = (
+                    segs(cd, hidden_u / 32),
+                    segs(vd, hidden_u / 32),
+                    segs(hv, hidden_u / 32),
+                );
                 let (dny, dnz, dno, dnb, dngv) = (
                     dny.expect("recurrent scratch"),
                     dnz.expect("recurrent scratch"),
@@ -6960,7 +6976,9 @@ delta-net layers; charts built from the served faces at pack {})",
                     dnb.expect("recurrent scratch"),
                     dngv.expect("recurrent scratch"),
                 );
-                // 1-4. the four projections off the host-quantised mix streams, all UNSPLIT
+                // 1-4. the four projections off the host-quantised mix streams — fold=true: the
+                // split-K partial rows land in the scratch and the consumers below (conv_silu,
+                // gk, gate_norm) finalise them; there is no stage-2 reduce dispatch any more
                 for (cr, w, dm, out, mm) in [
                     (d.qkv_cr, d.qkv_w, d.qkv_dm, dny, cd),
                     (d.z_cr, d.z_w, d.z_dm, dnz, vd),
@@ -6980,7 +6998,7 @@ delta-net layers; charts built from the served faces at pack {})",
                             ones,
                             mm,
                             hidden_u,
-                            false,
+                            true,
                             false,
                             false,
                         )
@@ -6990,7 +7008,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32),
+                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32, s_qkv),
                         &[dny, d.conv, d.cst, dny],
                         cd.div_ceil(64),
                         1,
@@ -7014,7 +7032,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_gk_bytes(hv),
+                        &deltanet_gk_bytes(hv, s_ba),
                         &[dnb, dngv, d.dtb, d.av],
                         hv,
                         1,
@@ -7038,7 +7056,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, dc.gate_sigmoid),
+                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, dc.gate_sigmoid, s_z),
                         &[dno, dnz, d.ng],
                         hv,
                         1,
