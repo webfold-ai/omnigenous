@@ -38,6 +38,12 @@ pub mod gpu;
 /// [`crate::serve::model::vram_pool`].
 #[cfg(feature = "gpu")]
 pub mod gpu_pool;
+/// The native Q6_K projection's exact device path (feature `gpu`): the per-16 chart the
+/// pool's admission converts a Q6_K face into, and the per-16 gemv that unfolds it. Kept
+/// apart from [`gpu`] so the dense decode chain's file carries none of the routed-expert
+/// chart work.
+#[cfg(feature = "gpu")]
+pub mod gpu_q6;
 pub mod merge;
 #[allow(missing_docs)]
 pub mod model;
