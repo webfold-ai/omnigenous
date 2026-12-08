@@ -273,6 +273,17 @@ impl ColdTier {
     pub fn k_at(&self, j: usize) -> usize {
         j * self.hd
     }
+
+    /// Positions of layer `l` handed to `MADV_DONTNEED` so far — the release watermark the
+    /// residency bound is stated against. After a release at horizon `H` the resident KV of a
+    /// run at position `pos` is `pos − H`, and `H` only advances in `chunk`-position steps one
+    /// seal behind the horizon (the ⚠ slack on [`Self::advise_layer`]), so
+    /// `pos − released_positions(l) ≤ chunk + 2·block` while a run is under way — bounded by
+    /// the CHUNK, never by the capacity the arrays were sized for. Zero with the tier off, in
+    /// verify mode (verify never releases), and until a whole chunk sits behind the horizon.
+    pub fn released_positions(&self, l: usize) -> usize {
+        self.mad_done[l].load(Relaxed)
+    }
     /// Within a gathered record: byte offset of position-`j`'s V row.
     #[inline]
     pub fn v_at(&self, j: usize) -> usize {

@@ -79,29 +79,37 @@ impl Engine {
         // `qwen4_prefill_tests::qwen4_dial_off_prefill_is_the_committed_sequential_path`; the
         // measured equivalence numbers live beside those tests, not in this comment.
         if crate::serve::model::chunked_prefill_chunk() > 0 {
-            let rows =
-                match st {
-                    DecodeState::Hybrid(s) => Some(
-                        crate::serve::model::cpu_prefill_qwen35_chunked(&self.model, s, toks),
-                    ),
-                    DecodeState::Qwen4(s) => {
-                        let rows =
-                            crate::serve::model::cpu_prefill_qwen4exp_chunked(&self.model, s, toks);
-                        // empty = the dial was read as 0 (the guard above should have caught it,
-                        // but the dial is read per call): fall back rather than return no rows.
-                        (!rows.is_empty()).then_some(rows)
-                    }
-                    DecodeState::HybridCold(s) => {
-                        crate::serve::model::set_pool_diag_armed(true);
-                        let _pool_disarm = PoolDisarm;
-                        Some(crate::serve::model::cpu_prefill_qwen35_cold_chunked(
-                            &self.model,
-                            s,
-                            toks,
-                        ))
-                    }
-                    _ => None,
-                };
+            let rows = match st {
+                DecodeState::Hybrid(s) => Some(crate::serve::model::cpu_prefill_qwen35_chunked(
+                    &self.model,
+                    s,
+                    toks,
+                )),
+                DecodeState::Qwen4(s) => {
+                    let rows =
+                        crate::serve::model::cpu_prefill_qwen4exp_chunked(&self.model, s, toks);
+                    // empty = the dial was read as 0 (the guard above should have caught it,
+                    // but the dial is read per call): fall back rather than return no rows.
+                    (!rows.is_empty()).then_some(rows)
+                }
+                DecodeState::HybridCold(s) => {
+                    crate::serve::model::set_pool_diag_armed(true);
+                    let _pool_disarm = PoolDisarm;
+                    Some(crate::serve::model::cpu_prefill_qwen35_cold_chunked(
+                        &self.model,
+                        s,
+                        toks,
+                    ))
+                }
+                DecodeState::Qwen4Cold(s) => {
+                    let rows =
+                        crate::serve::model::cpu_prefill_qwen4_cold_chunked(&self.model, s, toks);
+                    // empty = the dial was read as 0 (the guard above should have caught it,
+                    // but the dial is read per call): fall back rather than return no rows.
+                    (!rows.is_empty()).then_some(rows)
+                }
+                _ => None,
+            };
             if let Some(rows) = rows {
                 // the hybrid read returns LOGITS (its head ran inside the forward), like the
                 // fallback arm below — no hidden, so the ridge adapter does not apply here either.
@@ -225,8 +233,9 @@ impl Engine {
             DecodeState::Hybrid(_) | DecodeState::HybridCold(_) => None,
             // same as the hybrid arms: `cpu_step_qwen4exp` returns LOGITS (its head hc mix runs
             // inside the forward), so it short-circuits below and carries no hidden for the
-            // ridge adapter.
-            DecodeState::Qwen4(_) => None,
+            // ridge adapter. The cold form is the same forward with the attention quarter
+            // reading through the cold store — logits inside, same consequence.
+            DecodeState::Qwen4(_) | DecodeState::Qwen4Cold(_) => None,
         };
         match hidden {
             Some(h) => {
@@ -290,6 +299,21 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                         None,
                     )
                 }
+                DecodeState::Qwen4Cold(s) => {
+                    assert_eq!(
+                        s.st.base.pos, pos,
+                        "qwen4exp cold decode state is at {} but was asked for position {pos} — \
+the delta-net carry is destructive and cannot be rewound or replayed out of order",
+                        s.st.base.pos
+                    );
+                    (
+                        cpu_step_qwen4exp_cold(&self.model, s, tok)
+                            .iter()
+                            .map(|&x| x as f32)
+                            .collect(),
+                        None,
+                    )
+                }
                 DecodeState::Spine(s) => (
                     cpu_step_spine(&self.model, s, pos, tok)
                         .iter()
@@ -334,16 +358,29 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
     /// session's carried history.
     pub(crate) fn fresh_decode_state(&self, p: &GenParams) -> DecodeState {
         // ── AND QWEN4EXP IS ITS OWN STATE, AHEAD OF EVERY FLAG ─────────────────────────────────
-        // Hyper-connection streams have no dense/cold/spinor/device form: like the hybrid branch
-        // below, the branch is on the CONFIG (`cfg.hc > 1`), not on a dial. `SERVEFOLD_GPU` and
-        // `--cold` are not honoured on this stack yet — the device chain and the cold tier know
-        // the qwen3.5 carry but not the hc streams — and this says so rather than silently
-        // serving a forward that would read the wrong residual.
+        // Hyper-connection streams have no dense/spinor/device form: like the hybrid branch
+        // below, the branch is on the CONFIG (`cfg.hc > 1`), not on a dial. `SERVEFOLD_GPU` is
+        // not honoured on this stack yet — the device chain knows the qwen3.5 carry but not the
+        // hc streams — and this says so rather than silently serving a forward that would read
+        // the wrong residual. `cold` IS wired: the attention quarter's KV is the only thing on
+        // this stack that grows (the hc streams are the CURRENT token's residual, the delta-net
+        // carries and the indexer keys are flat in the way the recurrent quarter is for
+        // `HybridCold`), so the cold form runs that quarter through the same cold machinery —
+        // the layer map, the amortized seal, the `SERVEFOLD_COLD_DISK` file tier. The QSA
+        // selection is computed from the resident indexer keys, so the read scores exactly the
+        // positions the plain state walks.
         if self.model.cfg.hc > 1 {
-            if p.cold || p.spinor || p.flat_store {
+            if p.cold {
+                return DecodeState::Qwen4Cold(Box::new(crate::serve::model::Qwen4Cold::new(
+                    &self.model,
+                    p.block,
+                    p.keep_blocks(),
+                )));
+            }
+            if p.spinor || p.flat_store {
                 eprintln!(
-                    "qwen4exp: the cold/spinor/flat-store reads have no hyper-connection form — \
-                     serving the plain hc state"
+                    "qwen4exp: the spinor/flat-store reads have no hyper-connection form — \
+                     serving the plain hc state. `--cold` is the bounded one."
                 );
             }
             return DecodeState::Qwen4(Box::new(crate::serve::model::Qwen4State::new(

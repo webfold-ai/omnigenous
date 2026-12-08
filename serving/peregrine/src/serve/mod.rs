@@ -490,6 +490,18 @@ pub(crate) enum DecodeState {
     /// only growing half is the attention KV, same as `Hybrid`. No cold/spinor/GPU form yet: the
     /// state's reads all run on the CPU reference forward.
     Qwen4(Box<crate::serve::model::Qwen4State>),
+    /// The qwen4exp decode with its attention KV in the COLD TIER — the 1M-context form of
+    /// [`Qwen4State`] (`cpu_step_qwen4exp_cold`), the qwen4 answer to [`HybridCold`]. Only the
+    /// attention quarter grows on this stack, and it is exactly the quarter the cold machinery
+    /// already serves: the attention KV of the attention layers lives in a `ColdDecode` sized
+    /// for those layers alone (the `attn_ix` layer map, the amortized seal, the
+    /// `SERVEFOLD_COLD_DISK` file tier), while the hyper-connection streams (the CURRENT
+    /// token's residual), the delta-net recurrent carries and the QSA indexer's raw keys stay
+    /// resident. The QSA selection is computed from the resident indexer keys — the same
+    /// selection the plain state walks — and the read scores exactly those positions through
+    /// the cold store, so the tier changes where the KV bytes are read from, never which
+    /// positions are scored (`SERVEFOLD_COLD_DISK_VERIFY=1` checks the spilled bytes).
+    Qwen4Cold(Box<crate::serve::model::Qwen4Cold>),
     /// The SERVED GPU decode (`gpu::GpuDecode`) — the device-resident chain with its logits handed
     /// back to the host, so a session/cold tier/substrate can ride it. `[STACK-SPLIT]`'s missing half:
     /// before this, attaching any of them forced the whole run onto the CPU path, where a real 8B
@@ -529,6 +541,7 @@ impl DecodeState {
             DecodeState::Hybrid(_) => "Hybrid",
             DecodeState::HybridCold(_) => "HybridCold",
             DecodeState::Qwen4(_) => "Qwen4",
+            DecodeState::Qwen4Cold(_) => "Qwen4Cold",
             DecodeState::Spinor(_, _) => "Spinor",
             DecodeState::Spine(_) => "Spine",
             DecodeState::Cold(_) => "Cold",
@@ -570,6 +583,14 @@ impl DecodeState {
             // the hc/PLE per-row walks and the composed delta-net chunk are the same code the
             // sequential step runs.
             DecodeState::Qwen4(_) => false,
+            // ❌ QWEN4COLD IS NOT ADMITTED TO THE SESSION LOOP — the same reason as `Qwen4`:
+            // the chunk-level read (`cpu_prefill_qwen4_cold_chunked_with`, consumed by
+            // `Engine::prefill` under the dial) computes the head for the LAST row only, while
+            // this loop's batched block needs PER-POSITION logits for the beta fold, the ridge
+            // learn and the token bookkeeping. The session folds one token at a time through
+            // `cpu_step_qwen4exp_cold` — the same schedule the `Qwen4` arm runs, with the
+            // attention quarter reading through the cold store.
+            DecodeState::Qwen4Cold(_) => false,
             // ✅ SPINE BATCHES (2026-08-05, `fb8b25f`). The line below used to read that Spine's
             // eviction "is genuinely per-step, so it does not batch without a different argument."
             // The argument was found and it is narrower than the claim: **eviction binds the

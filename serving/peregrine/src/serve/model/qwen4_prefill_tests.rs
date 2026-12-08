@@ -45,6 +45,11 @@
 
 use super::*;
 use crate::serve::gguf::GGML_TYPE_F32;
+// `Engine`/`Precision`/`DecodeState` are serve-level; the two dial tests below construct them
+// directly and `use super::*` reaches only model items. Mirrors chunk_prefill_tests' own
+// import — and its gate, since under gpu those two tests are cfg'd out and the names unused.
+#[cfg(not(feature = "gpu"))]
+use crate::serve::{DecodeState, Engine, Precision};
 use modelfold::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,8 +83,8 @@ fn load_fixture() -> Model {
 }
 
 /// A deterministic prompt over the 32-token vocab, crossing every chunk size's boundaries
-/// (37 = 32 + 5, and 37 = 8·4 + 5).
-fn prompt() -> Vec<usize> {
+/// (37 = 32 + 5, and 37 = 8·4 + 5). `pub(crate)`: the cold-form tests share it.
+pub(crate) fn prompt() -> Vec<usize> {
     (0..37usize).map(|i| (i * 7 + 3) % 32).collect()
 }
 
@@ -129,8 +134,8 @@ fn hc_mod(hidden: usize, hc: usize, hc_lr: usize, rng: &mut u64, down_only: bool
 /// The fixture-scale qwen4exp stack, built in code: hidden 64, hc 4, four blocks — layers 0-2
 /// delta-net (layer 0 carries the PLE module), layer 3 attention with the QSA indexer, every
 /// block a 4-expert MoE with 2 routed. The same shape families as the two-file GGUF fixture,
-/// minus the loader.
-fn equiv_model() -> Model {
+/// minus the loader. `pub(crate)`: the cold-form tests share it.
+pub(crate) fn equiv_model() -> Model {
     let hidden = 64usize;
     let hc = 4usize;
     let hc_lr = 16usize;
@@ -339,7 +344,9 @@ fn equiv_model() -> Model {
     }
 }
 
-fn max_abs_delta(a: &[f64], b: &[f64]) -> f64 {
+/// The largest absolute difference across two equal-length slices, `pub(crate)` for the
+/// cold-form tests that measure against the same oracles.
+pub(crate) fn max_abs_delta(a: &[f64], b: &[f64]) -> f64 {
     a.iter()
         .zip(b)
         .map(|(x, y)| (x - y).abs())

@@ -1032,6 +1032,673 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize]) -> Vec<f6
     cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
 }
 
+// ── THE COLD TIER ON THE ATTENTION QUARTER ──────────────────────────────────────────────────────
+
+/// **The qwen4exp state with its attention KV in a cold tier** — the 1M-context form of
+/// [`Qwen4State`], the qwen4 answer to [`HybridCold`]. The int8 KV of Qwen4-35B-A3B is 41,600
+/// bytes a token over its ten attention layers, so a million tokens is 41.6 GB — disk, not RAM.
+/// Everything else on this stack is already flat: the `hc` residual streams are the CURRENT
+/// token's residual (`[hidden · hc]`, constant), the delta-net recurrent carries are the same
+/// fixed-size object `HybridState` holds, and the QSA indexer's raw keys ride beside them — so
+/// exactly one quarter of the state needs the tier, and it is exactly the quarter the cold
+/// machinery already serves for the qwen3.5 hybrid.
+///
+/// The `ColdDecode` is sized for the ATTENTION layers alone (`cfg_attn`, `attn_ix` —
+/// `HybridCold`'s layer map, for the same reason: the ball index is
+/// `[(l·nkv + kvh)·maxblk + b]`-shaped, and indexing it by the MODEL's layer number would
+/// allocate and leave unread the delta-net layers' worth of index). The seal, the spill and the
+/// release are [`cold_seal_range`]'s, byte for byte — the tier exists in one place, not two.
+///
+/// **What the read does instead of the ball gather.** `HybridCold` ranks blocks by their ball
+/// bound because nothing else says which positions matter. Qwen4's attention layers carry their
+/// own selection: the QSA indexer picks the positions (`qsa_select`) from the RAW indexer keys,
+/// which stay resident — the same selection, position for position, the plain state walks. So
+/// the cold read scores exactly the selected positions and never consults the ball index (the
+/// seal still builds it, the same one call the dense and hybrid cold paths use; `keep_blocks`
+/// is plumbed for the form and inert until a gather arm lands here). The tier then changes
+/// where the selected positions' bytes are read from — RAM while resident, one contiguous
+/// position-major `pread` per gathered `(layer, kv-head, block)` record once spilled — and
+/// never which positions are scored: tier ON is bit-identical to tier OFF
+/// (`SERVEFOLD_COLD_DISK_VERIFY=1` checks the spilled bytes per gathered record instead of
+/// assuming it; `tests/qwen4_cold_tier.rs` pins the logits across a seal boundary).
+pub struct Qwen4Cold {
+    /// the plain qwen4exp carry — the delta-net recurrent states, the RAW indexer keys, the
+    /// PLE conv history and hash window, the `hc` residual streams of the current token, the
+    /// position, the dense-compare flag. Its growing attention KV (`st.base.k`/`st.base.v`)
+    /// stays EMPTY for the state's life: the KV lives in [`Qwen4Cold::cold`], and every read
+    /// that would have touched those vectors goes through the cold store instead.
+    pub st: Qwen4State,
+    /// the int8 KV + ball index of the ATTENTION layers alone, with the file tier
+    /// (`SERVEFOLD_COLD_DISK`), exactly as `HybridCold` runs on the qwen3.5 stack.
+    pub cold: ColdDecode,
+    /// model layer → cold layer, `usize::MAX` for a delta-net layer (`HybridCold`'s map).
+    attn_ix: Vec<usize>,
+    /// the config the cold structures were SIZED with (`layers` = attention layers)
+    cfg_attn: Config,
+}
+
+impl Qwen4Cold {
+    pub fn new(m: &Model, block: usize, keep_blocks: usize) -> Qwen4Cold {
+        let c = &m.cfg;
+        assert!(
+            c.hc > 1,
+            "qwen4exp cold state on a config with hyper_connection.count {}",
+            c.hc
+        );
+        // Which layers attend is read off the LOADED WEIGHTS (`lw.dn.is_none()`), not recomputed
+        // from `full_attn_interval` — the loader already decided it per layer, and a second
+        // opinion on that is a second thing to keep in sync (the same rule `HybridCold` states).
+        let mut attn_ix = vec![usize::MAX; c.layers];
+        let mut n = 0usize;
+        for (l, lw) in m.layers.iter().enumerate() {
+            if lw.dn.is_none() {
+                attn_ix[l] = n;
+                n += 1;
+            }
+        }
+        assert!(n > 0, "qwen4exp model with no full-attention layer");
+        let cfg_attn = Config {
+            layers: n,
+            dn: None,
+            ..c.clone()
+        };
+        Qwen4Cold {
+            st: Qwen4State::new(c),
+            cold: ColdDecode::new(&cfg_attn, block, keep_blocks),
+            attn_ix,
+            cfg_attn,
+        }
+    }
+
+    /// How many of the model's layers hold a KV at all (`HybridCold::attn_layers`).
+    pub fn attn_layers(&self) -> usize {
+        self.cfg_attn.layers
+    }
+}
+
+/// The cold gather for ONE (position, head) of a QSA-selected read — the read side of
+/// [`attn_step_qwen4_cold`], shaped like [`cold_attn_head_into`] minus the ball ranking: the
+/// walk is GIVEN (`sel`, ascending, a subset of `0..=pos`), not derived. Per full sealed block
+/// the walk touches, one contiguous tier `pread` supplies the record when the tier is armed
+/// (`cold_attn_head_into`'s rule: a sealed block is always FULL and block-aligned, so the
+/// in-record row is `s % block`); the partial block — and this whole path with the tier off —
+/// reads RAM exactly as before. The record holds the same int8 codes and the same f32 scales
+/// the RAM store holds, and the loops below add the same values into the same accumulators in
+/// the same order whichever source served them, so tier ON is bit-identical to tier OFF.
+#[allow(clippy::too_many_arguments)]
+fn qwen4_cold_head_into(
+    c: &Config,
+    st: &CpuState,
+    ix: &ColdIx<'_>,
+    l: usize,
+    hh: usize,
+    pos: usize,
+    q: &[f64],
+    walk: &[usize],
+    att_h: &mut [f64],
+) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (hd, nkv, block) = (c.hd, c.nkv, ix.block);
+    let group = c.nh / nkv;
+    let kvh = hh / group;
+    let scale = 1.0 / (hd as f64).sqrt();
+    let n = pos + 1;
+    let tier = ix.tier;
+
+    // the tier records of the full sealed blocks this walk touches, one pread each, gathered
+    // once per head before the scoring walk (`tat` maps block → record offset, `usize::MAX`
+    // never appears here: only full blocks are gathered)
+    let mut blocks: Vec<usize> = walk.iter().map(|&s| s / block).collect();
+    blocks.sort_unstable();
+    blocks.dedup();
+    blocks.retain(|&b| (b + 1) * block <= n);
+    let (mut trec, mut tat): (Vec<u8>, Vec<(usize, usize)>) = (Vec::new(), Vec::new());
+    if let Some(t) = tier {
+        let rb = t.rec_bytes();
+        for b in &blocks {
+            let at = trec.len();
+            trec.resize(at + rb, 0);
+            t.read_block(st, l, kvh, *b, &mut trec[at..at + rb]);
+            tat.push((*b, at));
+        }
+    }
+
+    // EXACT softmax over exactly the walked positions, scored the reference cold family's way
+    // ([`cpu_hidden_cold`]: per position, the f64 dot of q with the int8 codes ascending in dim,
+    // then ·scale — the fixture's synthetic q_norm gains push q past f32's range, and the served
+    // f32 accumulation is an optimization this read does not need; whichever source served the
+    // codes, the adds land in the same accumulator in the same order)
+    let mut mx = f64::NEG_INFINITY;
+    let mut sc = vec![(0usize, 0f64, usize::MAX); 0]; // (position, score, tier record offset)
+    for &s in walk {
+        let b = s / block;
+        let file_at = tat.iter().find(|&&(bb, _)| bb == b).map(|&(_, at)| at);
+        let z = if let (Some(t), Some(at)) = (tier, file_at) {
+            let j = s % block;
+            let kr = &trec[at + t.k_at(j)..at + t.k_at(j) + hd];
+            let mut dot = 0f64;
+            for (&qv, &kb) in q.iter().zip(kr) {
+                dot += qv * (kb as i8) as f64;
+            }
+            dot * t.ks_at(&trec[at..], j) as f64 * scale
+        } else {
+            let mut dot = 0f64;
+            for (i, &qv) in q.iter().enumerate() {
+                dot += qv * st.kc[l][(kvh * hd + i) * kv_cap() + s] as f64;
+            }
+            dot * st.ks[l][s * nkv + kvh] as f64 * scale
+        };
+        mx = mx.max(z);
+        sc.push((s, z, file_at.unwrap_or(usize::MAX)));
+    }
+    ix.stats.gathered.fetch_add(sc.len() as u64, Relaxed);
+    ix.stats.total.fetch_add(n as u64, Relaxed);
+    ix.stats.headsteps.fetch_add(1, Relaxed);
+    let mut tot = 0f64;
+    for (_, z, _) in &sc {
+        tot += fast_exp((*z - mx) as f32) as f64;
+    }
+    let mut ah32 = vec![0f32; hd];
+    for (s, z, at) in &sc {
+        let p = (fast_exp((*z - mx) as f32) as f64 / tot) as f32;
+        if *at != usize::MAX {
+            let t = tier.expect("a tier record offset without the tier");
+            let j = s % block;
+            let vsc = t.vs_at(&trec[*at..], j);
+            let vrow = &trec[*at + t.v_at(j)..*at + t.v_at(j) + hd];
+            for (a, &vb) in ah32.iter_mut().zip(vrow) {
+                *a += p * vsc * (vb as i8) as f32;
+            }
+        } else {
+            let vsc = st.vs[l][s * nkv + kvh];
+            let vrow = &st.vc[l][(kvh * kv_cap() + s) * hd..(kvh * kv_cap() + s) * hd + hd];
+            for (a, &vb) in ah32.iter_mut().zip(vrow) {
+                *a += p * vsc * vb as f32;
+            }
+        }
+    }
+    for (a, &v) in att_h.iter_mut().zip(&ah32) {
+        *a = v as f64;
+    }
+}
+
+/// One gated full-attention layer of a Qwen4 through the cold store. The residual delta, as
+/// [`attn_step`] returns it — the projection half (the interleaved output gate, the per-head
+/// QK-norms, the partial rope) is [`attn_step`]'s verbatim, because those are properties of the
+/// PROJECTION, not of how the keys are stored. The KV lands in the cold store at the cold
+/// layer slot `li`, the block seals exactly as the dense and hybrid cold paths seal
+/// ([`cold_seal_range`] — amortized index write, tier spill, chunked release), and the read
+/// walks EXACTLY the positions `sel` lists (the QSA selection the caller made from the resident
+/// indexer keys; `None` is the dense causal walk). The plain state's growing KV vectors are
+/// never touched — `st.base.k`/`st.base.v` stay empty by construction.
+#[allow(clippy::too_many_arguments)]
+fn attn_step_qwen4_cold(
+    c: &Config,
+    lw: &LayerW,
+    mixed: &[f64],
+    cd: &mut ColdDecode,
+    cfg_attn: &Config,
+    li: usize,
+    pos: usize,
+    sel: Option<&[usize]>,
+) -> Vec<f64> {
+    let (nh, nkv, hd) = (c.nh, c.nkv, c.hd);
+    let qkv = cpu_matvec(&lw.qkv, mixed);
+
+    // q_proj emits [q(hd), gate(hd)] per head when attn_gate is set — attn_step's walk, verbatim
+    let qw = if c.attn_gate { 2 * hd } else { hd };
+    let qspan = nh * qw;
+
+    let mut q = vec![0f64; nh * hd];
+    let mut gate = vec![0f64; nh * hd];
+    for hh in 0..nh {
+        let base = hh * qw;
+        q[hh * hd..(hh + 1) * hd].copy_from_slice(&qkv[base..base + hd]);
+        if c.attn_gate {
+            gate[hh * hd..(hh + 1) * hd].copy_from_slice(&qkv[base + hd..base + 2 * hd]);
+        }
+        if let Some(g) = lw.q_norm.as_ref().filter(|_| !probe_off("HYBRID_NOQKNORM")) {
+            rms_head(&mut q[hh * hd..(hh + 1) * hd], g, c.eps);
+        }
+        rope_partial(
+            &mut q[hh * hd..(hh + 1) * hd],
+            probe_rope_dims(c),
+            c.theta,
+            pos,
+        );
+    }
+
+    let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
+    let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
+    for kh in 0..nkv {
+        if let Some(g) = lw.k_norm.as_ref().filter(|_| !probe_off("HYBRID_NOQKNORM")) {
+            rms_head(&mut kk[kh * hd..(kh + 1) * hd], g, c.eps);
+        }
+        rope_partial(&mut kk[kh * hd..(kh + 1) * hd], c.rope_dims, c.theta, pos);
+        cd.cpu.kv_write(
+            li,
+            pos,
+            kh,
+            hd,
+            nkv,
+            &kk[kh * hd..(kh + 1) * hd],
+            &vv[kh * hd..(kh + 1) * hd],
+        );
+    }
+
+    // the walk: the selection REPLACES the causal mask, exactly as `attn_step` walks it
+    let n = pos + 1;
+    let walk: Vec<usize> = match sel {
+        Some(s) => {
+            debug_assert!(
+                s.windows(2).all(|w| w[0] < w[1]),
+                "selection must be ascending"
+            );
+            debug_assert!(
+                s.last().is_none_or(|&t| t < n),
+                "selection reaches past the cache"
+            );
+            s.to_vec()
+        }
+        None => (0..n).collect(),
+    };
+
+    // AMORTIZED SEAL then the shared head grid — the same two-phase borrow `attn_step_cold`
+    // runs: the seal is the only writer of the ball index, so past it `cd` is read-only and
+    // every head gathers at once (the seal also spills and releases for the tier, in the ONE
+    // place the dense and hybrid cold paths spill from).
+    let mut att = vec![0f64; nh * hd];
+    let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
+    let (stx, mut ixr) = cd.split();
+    cold_seal_range(cfg_attn, stx, &mut ixr, li, pos, 1);
+    let (stx, ixr) = (&*stx, &ixr);
+    let qr = &q;
+    let wr = &walk;
+    apeiron::map::hashtrinity::par::Pool::global().dispatch(nh, |hh| {
+        // SAFETY: head hh owns att[hh*hd..(hh+1)*hd] — disjoint across tasks.
+        let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * hd), hd) };
+        qwen4_cold_head_into(
+            c,
+            stx,
+            ixr,
+            li,
+            hh,
+            pos,
+            &qr[hh * hd..hh * hd + hd],
+            wr,
+            att_h,
+        );
+    });
+
+    // the gate multiplies the attention output BEFORE o_proj — attn_step's arm, verbatim
+    if c.attn_gate && !probe_off("HYBRID_NOATTNGATE") {
+        for i in 0..nh * hd {
+            att[i] *= 1.0 / (1.0 + (-gate[i]).exp());
+        }
+    }
+    cpu_matvec(&lw.o, &att)
+}
+
+/// **One decode step of a Qwen4 model with its attention KV in the cold tier.** Token in, f64
+/// logits out, state advanced — [`cpu_step_qwen4exp_layers`] with the attention quarter reading
+/// through the cold store. The delta-net layers, the PLE module, the hyper-connection mixes and
+/// the head are the SAME calls the plain step runs, in the same order, so the carries they own
+/// are left exactly as the plain step would leave them; the position (`st.st.base.pos`) moves
+/// the same way. The attention quarter writes its KV into the cold store at the same positions
+/// the plain state extends its vectors, and reads the QSA selection through it.
+pub fn cpu_step_qwen4exp_cold(m: &Model, st: &mut Qwen4Cold, tok: usize) -> Vec<f64> {
+    let c = &m.cfg;
+    let dnc =
+        c.dn.as_ref()
+            .expect("qwen4exp forward on a config without the delta-net shapes");
+    let (hidden, hc) = (c.hidden, c.hc);
+    let tappos = st.st.base.pos;
+
+    // the embedding: hc IDENTICAL streams of the raw row (the plain step's walk, verbatim)
+    let er = m
+        .embed_raw
+        .as_ref()
+        .expect("qwen4exp forward needs the raw embedding rows");
+    let mut row = vec![0f32; hidden];
+    er.row_into(tok, &mut row);
+    let mut res = vec![0f64; hidden * hc];
+    for s in 0..hc {
+        let dst = &mut res[s * hidden..(s + 1) * hidden];
+        for (d, v) in dst.iter_mut().zip(&row) {
+            *d = *v as f64;
+        }
+    }
+    tap::f32(&format!("t{tappos}_embd"), &row);
+
+    for (l, lw) in m.layers.iter().enumerate() {
+        let hcw = lw
+            .hc
+            .as_ref()
+            .unwrap_or_else(|| panic!("qwen4exp block {l}: no hc modules"));
+
+        // ── the per-layer embedding (PLE) ── on its one block, BEFORE the attn hc-mix, exactly
+        // where the reference calls build_ple (line 515) — the plain step's walk, verbatim.
+        if let Some(ple) = &lw.ple {
+            let pc = c
+                .ple
+                .as_ref()
+                .expect("a PLE block on a config without the ple.* metadata");
+            let n_prev = pc.ngram_size - 1;
+            let ring = &st.st.base.ple_toks;
+            let mut prev: Vec<Option<usize>> = Vec::with_capacity(n_prev);
+            for s in 1..=n_prev {
+                prev.push(if s <= ring.len() {
+                    Some(ring[ring.len() - s])
+                } else {
+                    None
+                });
+            }
+            let ids = ple_row_ids(pc, tok, &prev);
+            let hist = &mut st.st.base.ple_hist;
+            ple_step(m, ple, pc, &mut res, hist, &ids);
+            tap::f64(&format!("t{tappos}_l{l}_res_ple"), &res);
+        }
+
+        // ── token mixer ──
+        let (mixed, inject) = hc_mix(c, &hcw.attn, &res, c.eps);
+        tap::f64(&format!("t{tappos}_l{l}_mixed"), &mixed);
+        tap::f64(&format!("t{tappos}_l{l}_inj"), &inject);
+        // three disjoint borrows of `st` — the plain carry, the cold store, the sizing config
+        let (base, cd, cfg_attn) = (&mut st.st.base, &mut st.cold, &st.cfg_attn);
+        let d = match &lw.dn {
+            Some(w) => {
+                // TAP expansion of `deltanet_step` — the plain step's arm, verbatim.
+                let qkv = cpu_matvec(&w.qkv, &mixed);
+                let z = cpu_matvec(&w.z, &mixed);
+                let beta_raw = cpu_matvec(&w.beta, &mixed);
+                let alpha = cpu_matvec(&w.alpha, &mixed);
+                let oo = deltanet_core(dnc, w, &qkv, &z, &beta_raw, &alpha, &mut base.dn[l]);
+                tap::f64(&format!("t{tappos}_l{l}_dn_qkv"), &qkv);
+                tap::f64(&format!("t{tappos}_l{l}_dn_z"), &z);
+                tap::f64(&format!("t{tappos}_l{l}_dn_beta"), &beta_raw);
+                tap::f64(&format!("t{tappos}_l{l}_dn_alpha"), &alpha);
+                tap::f64(&format!("t{tappos}_l{l}_dn_oo"), &oo);
+                cpu_matvec(&w.out, &oo)
+            }
+            None => {
+                // the QSA layer's RAW indexer key joins the resident state exactly where the KV
+                // joins it, and the selection is computed from those keys — the plain step's
+                // walk, verbatim (the dense-compare mode skips the SELECTION, never the state
+                // advance). The cold store then serves the attention quarter.
+                let mut sel = None;
+                if let Some(ix) = &lw.idx {
+                    let kraw = cpu_matvec(&ix.k, &mixed);
+                    base.idx_k[l].extend_from_slice(&kraw);
+                    if !st.st.dense_attn && c.compress[l] > 0 {
+                        sel = Some(qsa_select(
+                            c,
+                            ix,
+                            &mixed,
+                            &base.idx_k[l],
+                            c.compress[l],
+                            base.pos,
+                        ));
+                    }
+                }
+                let li = st.attn_ix[l];
+                debug_assert_ne!(li, usize::MAX, "layer {l} attends but has no cold slot");
+                let pos = base.pos;
+                attn_step_qwen4_cold(c, lw, &mixed, cd, cfg_attn, li, pos, sel.as_deref())
+            }
+        };
+        res = hc_combine(&res, &d, &inject);
+        tap::f64(&format!("t{tappos}_l{l}_d"), &d);
+        tap::f64(&format!("t{tappos}_l{l}_res_attn"), &res);
+
+        // ── the MoE FFN ── (the plain step's walk, verbatim)
+        let (mixed, inject) = hc_mix(c, &hcw.ffn, &res, c.eps);
+        tap::f64(&format!("t{tappos}_l{l}_fmixed"), &mixed);
+        tap::f64(&format!("t{tappos}_l{l}_finj"), &inject);
+        let f = cpu_ffn(c, lw, l, &mixed);
+        tap::f64(&format!("t{tappos}_l{l}_f"), &f);
+        res = hc_combine(&res, &f, &inject);
+        tap::f64(&format!("t{tappos}_l{l}_res_ffn"), &res);
+    }
+    st.st.base.pos += 1;
+    // the PLE hash window advances once per token, where `pos` moves — the plain step's arm,
+    // verbatim (the ring's only READER is the PLE block, which derives its windows from it).
+    if let Some(pc) = &c.ple {
+        let n_prev = pc.ngram_size - 1;
+        if n_prev > 0 {
+            let w = &mut st.st.base.ple_toks;
+            if w.len() < n_prev {
+                w.push(tok);
+            } else {
+                w.rotate_left(1);
+                w[n_prev - 1] = tok;
+            }
+        }
+    }
+    st.st.hc = res;
+    tap::f64(&format!("t{tappos}_res_final"), &st.st.hc);
+
+    // ── the head: the hc mixer IS the final norm, and it has NO inject ── (plain step, verbatim)
+    let head = m
+        .head_hc
+        .as_ref()
+        .expect("qwen4exp forward without the head hc mixer");
+    let (hn, inject) = hc_mix(c, head, &st.st.hc, c.eps);
+    debug_assert!(inject.is_empty(), "the head hc mixer has no inject rows");
+    tap::f64(&format!("t{tappos}_head"), &hn);
+    let logits = cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn);
+    tap::f64(&format!("t{tappos}_logits"), &logits);
+    logits
+}
+
+// ── THE CHUNKED PREFILL OVER THE COLD TIER (`SERVEFOLD_CHUNKED_PREFILL`) ────────────────────────
+
+/// **The chunked qwen4exp prefill over the cold tier** — [`cpu_prefill_qwen4_cold_chunked_with`]
+/// at the dial's width. Unset dial (`0`) returns the empty schedule; callers fall back to the
+/// sequential loop. ONE row, the head for the prompt's LAST token only — the same contract as
+/// the plain [`cpu_prefill_qwen4exp_chunked`].
+pub(crate) fn cpu_prefill_qwen4_cold_chunked(
+    m: &Model,
+    st: &mut Qwen4Cold,
+    toks: &[usize],
+) -> Vec<Vec<f64>> {
+    let chunk = chunked_prefill_chunk();
+    if chunk == 0 {
+        return Vec::new();
+    }
+    vec![cpu_prefill_qwen4_cold_chunked_with(m, st, toks, chunk)]
+}
+
+/// [`cpu_prefill_qwen4exp_chunked_with`] over the cold tier: identical per-row schedule (the hc
+/// mixes, the PLE module and the MoE FFN per row, the delta-net quarter composed per chunk),
+/// with the attention layers walking their rows through [`attn_step_qwen4_cold`] at the same
+/// positions the sequential cold step would write — so the tier sees exactly the KV N
+/// sequential cold steps would have left, and the seal/spill/release run in the one place.
+pub(crate) fn cpu_prefill_qwen4_cold_chunked_with(
+    m: &Model,
+    st: &mut Qwen4Cold,
+    toks: &[usize],
+    chunk: usize,
+) -> Vec<f64> {
+    assert!(
+        (1..=CHUNK_MAX).contains(&chunk),
+        "chunk {chunk} outside 1..=CHUNK_MAX ({})",
+        CHUNK_MAX
+    );
+    let mut out = Vec::new();
+    for sub in toks.chunks(chunk) {
+        out = qwen4_cold_chunk_forward(m, st, sub);
+    }
+    out
+}
+
+/// One chunk of at most [`CHUNK_MAX`] tokens through the qwen4exp stack over the cold tier —
+/// [`qwen4_chunk_forward`] with the attention arm reading through [`attn_step_qwen4_cold`].
+/// `st.st.base.pos` on entry is the first position of the chunk; on exit it is advanced by the
+/// chunk length. Returns the LAST row's logits.
+fn qwen4_cold_chunk_forward(m: &Model, st: &mut Qwen4Cold, toks: &[usize]) -> Vec<f64> {
+    let c = &m.cfg;
+    let dnc =
+        c.dn.as_ref()
+            .expect("qwen4exp forward on a config without the delta-net shapes");
+    let (hidden, hc) = (c.hidden, c.hc);
+    let n = toks.len();
+    let base_pos = st.st.base.pos;
+
+    // ── the embedding: hc IDENTICAL streams PER ROW (the plain chunk walk, verbatim) ──
+    let er = m
+        .embed_raw
+        .as_ref()
+        .expect("qwen4exp forward needs the raw embedding rows");
+    let mut x: Vec<Vec<f64>> = Vec::with_capacity(n);
+    for &t in toks {
+        let mut row = vec![0f32; hidden];
+        er.row_into(t, &mut row);
+        let mut res = vec![0f64; hidden * hc];
+        for s in 0..hc {
+            let dst = &mut res[s * hidden..(s + 1) * hidden];
+            for (d, v) in dst.iter_mut().zip(&row) {
+                *d = *v as f64;
+            }
+        }
+        x.push(res);
+    }
+
+    for (l, lw) in m.layers.iter().enumerate() {
+        let hcw = lw
+            .hc
+            .as_ref()
+            .unwrap_or_else(|| panic!("qwen4exp block {l}: no hc modules"));
+
+        // ── the per-layer embedding (PLE), PER ROW ── (the plain chunk walk, verbatim)
+        if let Some(ple) = &lw.ple {
+            let pc = c
+                .ple
+                .as_ref()
+                .expect("a PLE block on a config without the ple.* metadata");
+            let n_prev = pc.ngram_size - 1;
+            let cached = st.st.base.ple_toks.len();
+            for (t, xt) in x.iter_mut().enumerate() {
+                let hist_len = cached + t;
+                let mut prev: Vec<Option<usize>> = Vec::with_capacity(n_prev);
+                for s in 1..=n_prev {
+                    prev.push(if s <= hist_len {
+                        let idx = hist_len - s;
+                        Some(if idx < cached {
+                            st.st.base.ple_toks[idx]
+                        } else {
+                            toks[idx - cached]
+                        })
+                    } else {
+                        None
+                    });
+                }
+                let ids = ple_row_ids(pc, toks[t], &prev);
+                ple_step(m, ple, pc, xt, &mut st.st.base.ple_hist, &ids);
+            }
+        }
+
+        // ── token mixer ──
+        match &lw.dn {
+            Some(w) => {
+                // the hc-mix and the FOUR projections per row, then ONE composed kernel call per
+                // layer — the plain chunk walk's delta-net arm, verbatim
+                let mut mixes = Vec::with_capacity(n);
+                let mut injects = Vec::with_capacity(n);
+                for xt in &x {
+                    let (mx, inj) = hc_mix(c, &hcw.attn, xt, c.eps);
+                    mixes.push(mx);
+                    injects.push(inj);
+                }
+                let qkv: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.qkv, h)).collect();
+                let z: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.z, h)).collect();
+                let beta_raw: Vec<Vec<f64>> =
+                    mixes.iter().map(|h| cpu_matvec(&w.beta, h)).collect();
+                let alpha: Vec<Vec<f64>> = mixes.iter().map(|h| cpu_matvec(&w.alpha, h)).collect();
+                let oo = deltanet_chunk(dnc, w, &qkv, &z, &beta_raw, &alpha, &mut st.st.base.dn[l]);
+                for t in 0..n {
+                    let d = cpu_matvec(&w.out, &oo[t]);
+                    x[t] = hc_combine(&x[t], &d, &injects[t]);
+                }
+            }
+            None => {
+                // attention, PER ROW, through the cold store: the row walks positions
+                // base..base+n in order (the plain chunk walk's attention arm), the raw indexer
+                // key joins the resident state first, the selection runs at the row's position,
+                // and the KV lands in — and the read comes out of — the cold store at the cold
+                // layer slot. The tier sees exactly the KV N sequential cold steps would leave.
+                for (t, xt) in x.iter_mut().enumerate() {
+                    st.st.base.pos = base_pos + t;
+                    let (mixed, inject) = hc_mix(c, &hcw.attn, xt, c.eps);
+                    let mut sel = None;
+                    if let Some(ix) = &lw.idx {
+                        let kraw = cpu_matvec(&ix.k, &mixed);
+                        st.st.base.idx_k[l].extend_from_slice(&kraw);
+                        if !st.st.dense_attn && c.compress[l] > 0 {
+                            sel = Some(qsa_select(
+                                c,
+                                ix,
+                                &mixed,
+                                &st.st.base.idx_k[l],
+                                c.compress[l],
+                                st.st.base.pos,
+                            ));
+                        }
+                    }
+                    let li = st.attn_ix[l];
+                    debug_assert_ne!(li, usize::MAX, "layer {l} attends but has no cold slot");
+                    let d = attn_step_qwen4_cold(
+                        c,
+                        lw,
+                        &mixed,
+                        &mut st.cold,
+                        &st.cfg_attn,
+                        li,
+                        st.st.base.pos,
+                        sel.as_deref(),
+                    );
+                    *xt = hc_combine(xt, &d, &inject);
+                }
+            }
+        }
+
+        // ── the MoE FFN, PER ROW through the existing call ── (the plain chunk walk, verbatim)
+        for xt in x.iter_mut() {
+            let (mixed, inject) = hc_mix(c, &hcw.ffn, xt, c.eps);
+            let f = cpu_ffn(c, lw, l, &mixed);
+            *xt = hc_combine(xt, &f, &inject);
+        }
+    }
+    st.st.base.pos = base_pos + n;
+    // the PLE hash window advances once per ROW, where `pos` moves — the plain chunk walk's
+    // arm, verbatim.
+    if let Some(pc) = &c.ple {
+        let n_prev = pc.ngram_size - 1;
+        if n_prev > 0 {
+            for &t in toks {
+                let w = &mut st.st.base.ple_toks;
+                if w.len() < n_prev {
+                    w.push(t);
+                } else {
+                    w.rotate_left(1);
+                    w[n_prev - 1] = t;
+                }
+            }
+        }
+    }
+    // the hc streams of the chunk's LAST row — what the sequential path holds after its last
+    // token (the plain chunk walk's arm, verbatim)
+    st.st.hc = x.pop().expect("a chunk has at least one row");
+
+    // ── the head, for the LAST ROW only: the hc mixer IS the final norm, and it has NO inject ──
+    let head = m
+        .head_hc
+        .as_ref()
+        .expect("qwen4exp forward without the head hc mixer");
+    let (hn, inject) = hc_mix(c, head, &st.st.hc, c.eps);
+    debug_assert!(inject.is_empty(), "the head hc mixer has no inject rows");
+    cpu_matvec(m.lm.as_ref().unwrap_or(&m.embed), &hn)
+}
+
 // ── THE TAP (debug) ─────────────────────────────────────────────────────────────────────────────
 /// `PEWEE_TAP_DIR=<dir>`: the sequential decode forward writes each stage of every layer of every
 /// token as raw little-endian f32 plus a one-line `.shape` file carrying the element count. Inert

@@ -74,7 +74,9 @@ impl HybridState {
 }
 
 /// RMSNorm one head-wide slice with its own gain — `q_norm`/`k_norm` are per-head, width `hd`.
-fn rms_head(x: &mut [f64], g: &[f32], eps: f32) {
+/// `pub(crate)`: the qwen4exp cold attention (`attn_step_qwen4_cold`) is the projection half of
+/// [`attn_step`] verbatim and norms its heads with the same walk.
+pub(crate) fn rms_head(x: &mut [f64], g: &[f32], eps: f32) {
     let ss: f64 = x.iter().map(|v| v * v).sum();
     let inv = 1.0 / (ss / x.len() as f64 + eps as f64).sqrt();
     for (v, gg) in x.iter_mut().zip(g) {
@@ -100,16 +102,18 @@ pub(crate) fn rope_partial(x: &mut [f64], dims: usize, theta: f32, pos: usize) {
     }
 }
 
-/// **FLOOR PROBES on the reference arm** — the twins of `DEC_NOATTNGATE`/`DEC_FULLROPE` in
+/// FLOOR PROBES on the reference arm — the twins of `DEC_NOATTNGATE`/`DEC_FULLROPE` in
 /// `GpuDecode`. Wrong output by construction on both sides, and that is what makes them useful:
 /// turning one mechanism off in BOTH arms and seeing whether they then AGREE says whether the fault
 /// is in that mechanism's device implementation. Turning it off on one side only says nothing.
-fn probe_off(name: &str) -> bool {
+/// `pub(crate)`: the qwen4exp cold attention reuses the same probes — its projection half is
+/// [`attn_step`]'s verbatim.
+pub(crate) fn probe_off(name: &str) -> bool {
     std::env::var_os(name).is_some()
 }
 
 /// `HYBRID_FULLROPE=1` rotates the whole head, matching `DEC_FULLROPE`.
-fn probe_rope_dims(c: &Config) -> usize {
+pub(crate) fn probe_rope_dims(c: &Config) -> usize {
     if probe_off("HYBRID_FULLROPE") {
         c.hd
     } else {

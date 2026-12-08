@@ -15,6 +15,16 @@
 //! tokens by default) and must be set before the model loads: `SERVEFOLD_KV_CAP=<tokens>` raises
 //! it. The int8 KV costs 41,600 bytes a token for this model, so 65536 is 2.7 GB of RAM beside
 //! the resident tiers.
+//!
+//! The decode state is the request's own dial: `"cold": true` in the completions/chat JSON
+//! selects the cold-store read, whose attention-quarter KV is the only part that grows. With
+//! `SERVEFOLD_COLD_DISK=<dir>` the sealed blocks spill to that directory at seal time and the
+//! RAM behind them is released (`MADV_DONTNEED`, in `SERVEFOLD_COLD_DISK_CHUNK`-position
+//! chunks, default 65536) — the KV capacity above stops being resident RAM, which is what puts
+//! the model's KV at its full context on the machine's memory instead of inside it.
+//! `SERVEFOLD_COLD_DISK_VERIFY=1` checks every spilled record against the RAM reconstruction.
+//! The hyper-connection streams, the delta-net carries and the indexer keys stay resident; the
+//! spinor/flat-store reads still refuse on this stack (`"spinor"`/`"flat_store"` in the JSON).
 
 use peregrine::serve::{gguf::tokenizer_for, server, set_kv_cap, Engine, Precision};
 use std::io::Write;
