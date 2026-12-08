@@ -1,0 +1,105 @@
+# REAL-TRACE: route locality and predictors on chat.bin
+
+One real chat prompt logged by `SERVEFOLD_ROUTE_TRACE_FILE` from omnigenous peregrine on the
+desktop: `chat.bin`, 1405 tokens (1149 prefill + 256 decode), 56,200 records, 449,600 routed
+uses, k = 8 picks of 256 experts per layer, 40 layers, one record per routed use in layer
+order; one expert is 1,966,080 B (the checkpoint rows); the idle drive serves 1.6 GB/s at
+eight parallel reads. The record layout is moe.rs's table (14-byte header, 8 interleaved
+(u16 expert, f32 weight) slots from offset 14, 256 f32 logits at 62, 1086 B). The stored
+token_index is the logger's own counter (shifted by one after the first record), so both
+tools group tokens by the layer-restart rule and divide by the 1405 derived tokens; sim2.py
+divides by the 1406 stored ordinals, which moves only the misses-per-token fourth digit, not
+the hit rates.
+
+## Commands (run on the box, ~40 s and ~70 s)
+
+```
+python3 tools/route-sim/sim.py ~/factory/vrampool-desktop/trace/chat.bin
+python3 tools/route-sim/predict.py --trace ~/factory/vrampool-desktop/trace/chat.bin --train 1000
+```
+
+Outputs reproduced here were saved as `~/factory/vrampool-desktop/trace/sim-fixed-chat.txt`
+and `predict-chat.txt`. sim.py's LRU and Belady hit rates equal sim2.py's (the hand-decode-
+checked reference) at every cap: per-layer 61.3 / 83.7 / 94.2 / 98.0 (LRU) and 78.2 / 91.9 /
+97.0 / 98.1 (Belady) at 26/64/120/192 a layer; pool LRU 60.4 / 79.3 / 88.1 / 94.9 and Belady
+79.4 / 90.1 / 94.2 / 97.3 at 1000/2000/3000/4800.
+
+## The routing's spread (all 1405 tokens)
+
+| signal | value |
+|---|---|
+| static: best 26 / 64 / 120 experts a layer cover | 53.9% / 81.8% / 95.7% of uses (1.9 / 4.7 / 8.8 GiB placed at the file rows) |
+| carried selection (same token, layer L-1 -> L picks) | 3.1% of picks |
+| same expert again a token later (same layer) | 37.4% of picks |
+| distinct (layer, expert) pairs touched | 8396 of 10240 |
+
+## Per-layer caches, all tokens, cold (miss a token; MB a token at 1.966 MB/expert)
+
+| cap | LRU hit% | LRU miss/tok (MB) | Belady hit% | Belady miss/tok (MB) |
+|---|---|---|---|---|
+| 26  | 61.3% | 123.8 (243.4) | 78.2% | 69.7 (137.1) |
+| 64  | 83.7% | 52.1 (102.4) | 91.9% | 25.9 (51.0) |
+| 120 | 94.2% | 18.4 (36.2) | 97.0% | 9.7 (19.2) |
+
+One global pool across layers: LRU 79.3% at 2000 experts (66.2/tok, 130.2 MB) and 94.9% at
+4800 (16.3/tok, 32.0 MB); Belady 90.1% and 97.3%. A per-layer cache beats the same bytes in
+one pool at every size (26/layer = 51 MB is already at LRU 61.3%, while 1000 pooled, 2.0 GiB,
+is 60.4%).
+
+## Predictors (train on the first 1000 tokens, test on the last 405)
+
+Each head is one ridge (linear least squares, L2, lambda 10 picked by a 100-row holdout on
+pair 0->1) from 256 standardized router logits to 256 predicted logits, top-8 = the pick
+prediction; 65,792 parameters per head; the picks are not inputs (they are the top-8 of the
+logits, verified on the trace). Recall = share of the true 8 picks inside the predicted
+top-8; separate = one head per pair/layer, pooled = one head over all.
+
+| head | mean recall@8 (test) | recall@16 | recall@32 | vs floor |
+|---|---|---|---|---|
+| layer-ahead, separate (39 heads, pair L -> L+1, same token) | **59.8%** (range 45.9–72.7) | 77.3% | 87.9% | copying the picks (carried) finds 3.1% |
+| layer-ahead, pooled (one head, all pairs) | 20.9% | — | — | separate wins |
+| token-ahead, separate (40 heads, token t-1 -> t, same layer) | 35.4% | 49.8% | 63.3% | recency floor (prev picks, no model) 38.4% |
+| token-ahead, pooled | 34.9% | — | — | separate wins |
+
+## Demand misses with the predictor on (last 405 tokens, per-layer LRU, cold at window start;
+each predicted expert not resident is one prefetch read, issued one step ahead)
+
+| cap | policy | demand hit% | demand miss/tok (MB) | prefetch reads/tok (MB) |
+|---|---|---|---|---|
+| 26 | plain LRU | 63.1% | 118.1 (232.1) | — |
+| 26 | Belady (window) | 79.6% | 65.4 (128.5) | — |
+| 26 | LRU + layer-ahead | 78.7% | **68.0 (133.8)** | 109.0 (214.3) |
+| 26 | LRU + token-ahead | 66.1% | 108.4 (213.1) | 97.3 (191.3) |
+| 26 | LRU + recency | 63.1% | 118.1 (232.1) | 0 (no-op) |
+| 64 | plain LRU | 86.1% | 44.6 (87.6) | — |
+| 64 | Belady (window) | 92.5% | 24.0 (47.2) | — |
+| 64 | LRU + layer-ahead | 90.7% | **29.7 (58.3)** | 34.3 (67.5) |
+| 64 | LRU + token-ahead | 87.0% | 41.7 (82.1) | 30.4 (59.8) |
+| 64 | LRU + recency | 86.1% | 44.6 (87.6) | 0 (no-op) |
+
+Plain LRU over the full trace for reference: 123.8/tok at 26, 52.1/tok at 64 (the test window
+is decode-heavy and starts a bit warmer).
+
+## What this means (cache size, prefetch design)
+
+1. Size the per-layer cache at 64+ experts (5.0 GiB across 40 layers), not 26 (1.0 GiB):
+   misses fall 123.8 -> 52.1 per token (243 -> 102 MB) and per-layer caches beat the same
+   bytes pooled at every size; 120 a layer (9.4 GiB) buys little beyond (36.2 -> 19.2 MB
+   against Belady's floor).
+2. Layer-ahead is the prefetch to build: a 65,792-parameter ridge per layer pair on the
+   router logits finds 59.8% of the true next-layer picks in its top-8 although the pick
+   sets themselves repeat only 3.1% — the logits carry the routing. On demand it cuts
+   misses 118.1 -> 68.0 per token at 26 a layer, within 4% of Belady's 65.4 on the window.
+3. Its price is bytes: 109 extra reads/token (214 MB) at cap 26, 34/token (67 MB) at 64 —
+   issued one layer ahead they overlap the previous layer's compute, so the demand miss is
+   what gates, and at 1.6 GB/s the residual 68 misses/token is 84 ms/token still.
+4. Token-ahead is weak as a model and a no-op as a recency prefetch: the ridge loses its own
+   recency floor at recall@8 (35.4% vs 38.4%), and copying the previous token's picks
+   prefetches nothing — those picks are still the MRU set of that layer's cache. Its only
+   value is that its non-resident predictions trim demand misses ~8% at cap 26 for 97
+   reads/token; take it only if layer-ahead is unavailable.
+5. Conditions: predictor tables are the last 405 tokens with cold caches and heads trained
+   on the first 1000 tokens only; sim tables are all 1405 tokens, cold; Belady is exact over
+   its window (full-trace or window as labeled); the carried/recency figures are shares of
+   all picks. chatx.bin/chatx.x (the same prompt re-run with `SERVEFOLD_ROUTE_TRACE_X=1`,
+   8 KiB of router hidden per record) exists on the box if a future head wants activations.
