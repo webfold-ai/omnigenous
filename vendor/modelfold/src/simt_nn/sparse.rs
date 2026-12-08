@@ -1055,3 +1055,515 @@ pub fn flash_combine_module(nh: u32, hd: u32, nsplit: u32) -> Vec<u32> {
     });
     k.finish(hd)
 }
+
+// ── THE QSA INDEXER (qwen4exp) ─────────────────────────────────────────────────────────────────
+//
+// The sparse indexer of the Qwen4 `qwen4exp` stacks: one raw `index_k_proj` key per cached
+// position, pooled in cache order into pools of `kpool` positions, scored per token against this
+// token's `index_q_proj` queries, and the top `indexer_top_k / kpool` pools (plus the incomplete
+// tail, always) are the positions the layer attends. The reference is bedrock
+// `serve::model::qsa_select` / `qsa_pooled_key`, itself transcribed from llama.cpp qwen4exp.cpp's
+// `build_qsa_sel`. These four kernels are the device form of that selection: append the raw key,
+// build each pool's pooled key once at completion, prepare the queries, score every complete
+// pool into a scratch row, and cut the kept pools the flash pair folds — at `blk = kpool`, the
+// kept entry a POOL id acting as a block id.
+//
+// The split is not taste, it is the real file's shape: the 35B indexes at kpool 4 with top_k
+// 2048, so a 49k context holds 12 288 pools and the per-token score list is 48 KiB — a shared
+// memory tenant the selection workgroup cannot afford, and does not need: the scores live in a
+// per-layer scratch row, the queries prepare once into their own tiny buffer, and the cut is
+// sequential argmax passes over the scratch (n_top · n_pool reads, all L2-resident).
+
+const OP_FORD_EQUAL: u32 = 184; // OpFOrdEqual — `simt_nn` carries only the GREATER_THAN twin
+const OP_LOGICAL_AND: u32 = 165; // OpLogicalAnd — the OR twin lives at simt_nn.rs:3069
+
+fn idx_words_to_bytes(w: &[u32]) -> Vec<u8> {
+    w.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// **The indexer raw key's append** — one token's `index_k_proj` row into the layer's plane, at
+/// the row this step's position owns. The reference writes the ubatch's keys into the indexer
+/// cache BEFORE pooling (llama-memory-hybrid-idx.cpp step 1-3), and the pool completing on this
+/// token must include it — `qsa_select`'s caller extends `idx_k` before selecting for the same
+/// reason. The gemv cannot write at an offset, so a copy stage moves `idx_dim` f32s.
+///
+/// Bindings: 0 = `plane` (f32, `tmax·idx_dim`, read-write), 1 = `row` (f32, `idx_dim`), 2 =
+/// `params` (u32, `[0]` = pos). Dispatch ≥ `idx_dim` lanes.
+pub fn idx_key_append_module(d: u32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let plane = k.ssbo_f(0);
+    let row = k.ssbo_f(1);
+    let params = k.ssbo_u(2);
+    let i = k.gid_comp(0);
+    let cd = k.cu(d);
+    let guard = k.ult(i, cd);
+    k.iff(guard, |k| {
+        let c0 = k.cu(0);
+        let pos = k.load_u(params, c0);
+        let rowbase = k.imul(pos, cd);
+        let base = k.iadd(rowbase, i);
+        let v = k.load_f(row, i);
+        k.store_f(plane, base, v);
+    });
+    k.finish(LOCAL)
+}
+
+/// [`idx_key_append_module`] as bytes.
+pub fn idx_key_append_bytes(d: u32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_key_append_module(d))
+}
+
+/// **One pool's pooled key, built the token its pool completes.** Pool `p` builds only when
+/// `(p+1)·kpool ≤ pos+1`; its members never change after that, so the row is written ONCE and
+/// re-read by every later step's scorer — the mean (the per-token `n·idx_dim` walk) runs once per
+/// pool, not once per token. The pooled key is the mean of the RAW indexer keys over the pool's
+/// members, RMS with `index_k_norm`, then rope AT THE POOL'S FIRST MEMBER POSITION
+/// (`qsa_pooled_key` verbatim; "pooling precedes norm and rotation, so the raw key gets
+/// neither"). The rope is the attention's own walk — NeoX pairs over the first `rope_dims`, with
+/// the range-reduced trig the fused KV append carries (GPU sin/cos lose all range past ~2¹² rad;
+/// the highest-frequency dim's angle IS the position).
+///
+/// Bindings: 0 = `plane` (f32, `tmax·idx_dim`), 1 = `k_norm` (f32, `idx_dim`), 2 = `pooled` (f32,
+/// `nb·idx_dim`, `nb = ceil(tmax/kpool)`, row stride `idx_dim`), 3 = `params` (u32, `[0]` = pos).
+/// Dispatch ≥ `nb` workgroups (each guards itself), 64 lanes.
+pub fn idx_pool_build_module(d: u32, kpool: u32, eps: f32, rope_dims: u32, theta: f32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let plane = k.ssbo_f(0);
+    let kn = k.ssbo_f(1);
+    let pooled = k.ssbo_f(2);
+    let params = k.ssbo_u(3);
+    let p = k.gid_comp(0);
+    let lane = k.local_index();
+    let cl = k.cu(LOCAL);
+    let cd = k.cu(d);
+    let ckp = k.cu(kpool);
+    let (red, redp) = k.shared_f32(LOCAL);
+    let one = k.cu(1);
+    let c0 = k.cu(0);
+    let z = k.cf(0.0);
+    let pos = k.load_u(params, c0);
+    let n = k.iadd(pos, one);
+    // this pool is complete iff (p+1)·kpool ≤ pos+1
+    let pend = k.iadd(p, one);
+    let end = k.imul(pend, ckp);
+    let nend = k.iadd(n, one);
+    let guard = k.ult(end, nend);
+    k.iff(guard, |k| {
+        let pbase = k.imul(p, ckp); // the pool's FIRST member's position
+        let rowbase = k.imul(pbase, cd);
+        // pass A: per owned element, sum the pool's members and store the MEAN as a temp; the
+        // row's Σx² accumulates per lane for the RMS
+        let sumsq = k.fvar_f();
+        k.store_var(sumsq, z);
+        let kpoolf = k.cf(kpool as f32);
+        k.loop_step(lane, cd, cl, |k, i| {
+            let acc = k.fvar_f();
+            k.store_var(acc, z);
+            k.loop_u(c0, ckp, |k, m| {
+                let mbase = k.imul(m, cd);
+                let mi = k.iadd(mbase, i);
+                let idx = k.iadd(rowbase, mi);
+                let v = k.load_f(plane, idx);
+                let a0 = k.load_var_f(acc);
+                let a1 = k.fadd(a0, v);
+                k.store_var(acc, a1);
+            });
+            let s = k.load_var_f(acc);
+            let mean = k.fdiv(s, kpoolf);
+            let dst = k.iadd(rowbase, i);
+            k.store_f(pooled, dst, mean);
+            let q0 = k.load_var_f(sumsq);
+            let msq = k.fmul(mean, mean);
+            let q1 = k.fadd(q0, msq);
+                k.store_var(sumsq, q1);
+        });
+        // Σx² across the lanes, then the inv every lane reads back
+        let invd = k.cf(1.0 / d as f32);
+        let ce = k.cf(eps);
+        let ss = k.load_var_f(sumsq);
+        k.shared_store(red, redp, lane, ss);
+        k.wg_barrier();
+        let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+        k.iff(is0, |k| {
+            let tot = k.fvar_f();
+            k.store_var(tot, z);
+            k.loop_u(c0, cl, |k, l| {
+                let v = k.shared_load(red, redp, l);
+                let t0 = k.load_var_f(tot);
+                let t1 = k.fadd(t0, v);
+                k.store_var(tot, t1);
+            });
+            let t = k.load_var_f(tot);
+            let tm = k.fmul(t, invd);
+            let me = k.fadd(tm, ce);
+            let inv = k.ext1(GLSL_INVERSE_SQRT, me);
+            k.shared_store(red, redp, c0, inv);
+        });
+        k.wg_barrier();
+        let inv = k.shared_load(red, redp, c0);
+        // pass B: RMS with the gain — the row is now the POOLED KEY pre-rope
+        k.loop_step(lane, cd, cl, |k, i| {
+            let dst = k.iadd(rowbase, i);
+            let v = k.load_f(pooled, dst);
+            let g = k.load_f(kn, i);
+            let vi = k.fmul(v, inv);
+            let out = k.fmul(vi, g);
+            k.store_f(pooled, dst, out);
+        });
+        // the rope, pair-leader lanes over the first rope_dims, AT THE POOL'S FIRST position
+        if rope_dims > 0 {
+            k.wg_barrier();
+            let chalf = k.cu(rope_dims / 2);
+            let is_leader = k.ult(lane, chalf);
+            let pbasef = k.utof(pbase);
+            k.iff(is_leader, |k| {
+                let jf = k.utof(lane);
+                let two_over = k.cf(-2.0 / rope_dims as f32 * theta.ln());
+                let expo = k.fmul(jf, two_over);
+                let invf = k.ext1(GLSL_EXP, expo);
+                let ang0 = k.fmul(pbasef, invf);
+                // the range-reduced trig of `fused_rope_kv` — GPU sin/cos collapse past ~2¹² rad
+                let inv2pi = k.cf(1.0 / (2.0 * std::f32::consts::PI));
+                let nr0 = k.fmul(ang0, inv2pi);
+                let nr = k.ext1(GLSL_ROUND, nr0);
+                let c1 = k.cf(6.283203125_f32);
+                let c2 = k.cf(2.0 * std::f32::consts::PI - 6.283203125_f32);
+                let nc1 = k.fmul(nr, c1);
+                let a1 = k.fsub(ang0, nc1);
+                let nc2 = k.fmul(nr, c2);
+                let ang = k.fsub(a1, nc2);
+                let co = k.ext1(GLSL_COS, ang);
+                let sn = k.ext1(GLSL_SIN, ang);
+                let i0 = k.iadd(rowbase, lane);
+                let i1 = k.iadd(i0, chalf);
+                let x0 = k.load_f(pooled, i0);
+                let x1 = k.load_f(pooled, i1);
+                let b0 = k.fmul(x0, co);
+                let b1 = k.fmul(x1, sn);
+                let r0 = k.fsub(b0, b1);
+                let cc = k.fmul(x1, co);
+                let dd = k.fmul(x0, sn);
+                let r1 = k.fadd(cc, dd);
+                k.store_f(pooled, i0, r0);
+                k.store_f(pooled, i1, r1);
+            });
+        }
+    });
+    k.finish(LOCAL)
+}
+
+/// [`idx_pool_build_module`] as bytes.
+pub fn idx_pool_build_bytes(d: u32, kpool: u32, eps: f32, rope_dims: u32, theta: f32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_pool_build_module(d, kpool, eps, rope_dims, theta))
+}
+
+/// **The indexer queries' prepare** — `index_q_proj`'s raw rows, RMS with `index_q_norm` per
+/// head, then rope at the CURRENT token's position, in place (`qsa_select`'s query walk; the
+/// rope is the layer's ordinary partial width, NOT a special indexer rope). One workgroup, 64
+/// lanes, per-head reduce in shared — `nqh·idx_dim` numbers, a few hundred at the real file.
+///
+/// Bindings: 0 = `iq` (f32, `nqh·idx_dim`, read-write: raw in, normed+roped out), 1 = `q_norm`
+/// (f32, `idx_dim`), 2 = `params` (u32, `[0]` = pos). Dispatch (1, 1, 1).
+pub fn idx_q_prepare_module(nqh: u32, d: u32, eps: f32, rope_dims: u32, theta: f32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let iq = k.ssbo_f(0);
+    let qn = k.ssbo_f(1);
+    let params = k.ssbo_u(2);
+    let (red, redp) = k.shared_f32(LOCAL);
+    let lane = k.local_index();
+    let cl = k.cu(LOCAL);
+    let cd = k.cu(d);
+    let cnqh = k.cu(nqh);
+    let c0 = k.cu(0);
+    let z = k.cf(0.0);
+    let gid = k.gid_comp(0);
+    let c1g = k.cu(1);
+    let guard = k.ult(gid, c1g);
+    k.iff(guard, |k| {
+        let invd = k.cf(1.0 / d as f32);
+        let ce = k.cf(eps);
+        k.loop_u(c0, cnqh, |k, h| {
+            let hbase = k.imul(h, cd);
+            // Σx² across the lanes for this head
+            let ssq = k.fvar_f();
+            k.store_var(ssq, z);
+            k.loop_step(lane, cd, cl, |k, i| {
+                let idx = k.iadd(hbase, i);
+                let v = k.load_f(iq, idx);
+                let sq = k.fmul(v, v);
+                let a0 = k.load_var_f(ssq);
+                let a1 = k.fadd(a0, sq);
+                k.store_var(ssq, a1);
+            });
+            let s = k.load_var_f(ssq);
+            k.shared_store(red, redp, lane, s);
+            k.wg_barrier();
+            let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+            k.iff(is0, |k| {
+                let tot = k.fvar_f();
+                k.store_var(tot, z);
+                k.loop_u(c0, cl, |k, l| {
+                    let v = k.shared_load(red, redp, l);
+                    let t0 = k.load_var_f(tot);
+                    let t1 = k.fadd(t0, v);
+                    k.store_var(tot, t1);
+                });
+                let t = k.load_var_f(tot);
+                let tm = k.fmul(t, invd);
+            let me = k.fadd(tm, ce);
+                let inv = k.ext1(GLSL_INVERSE_SQRT, me);
+                k.shared_store(red, redp, c0, inv);
+            });
+            k.wg_barrier();
+            let inv = k.shared_load(red, redp, c0);
+            // RMS with the gain, in place
+            k.loop_step(lane, cd, cl, |k, i| {
+                let idx = k.iadd(hbase, i);
+                let v = k.load_f(iq, idx);
+                let g = k.load_f(qn, i);
+                let vi = k.fmul(v, inv);
+            let out = k.fmul(vi, g);
+                k.store_f(iq, idx, out);
+            });
+            // the rope at pos, pair-leader lanes
+            if rope_dims > 0 {
+                k.wg_barrier();
+                let chalf = k.cu(rope_dims / 2);
+                let is_leader = k.ult(lane, chalf);
+                let pos = k.load_u(params, c0);
+                let posf = k.utof(pos);
+                k.iff(is_leader, |k| {
+                    let jf = k.utof(lane);
+                    let two_over = k.cf(-2.0 / rope_dims as f32 * theta.ln());
+                    let expo = k.fmul(jf, two_over);
+                    let invf = k.ext1(GLSL_EXP, expo);
+                    let ang0 = k.fmul(posf, invf);
+                    // range-reduced trig, `fused_rope_kv`'s walk
+                    let inv2pi = k.cf(1.0 / (2.0 * std::f32::consts::PI));
+                    let nr0 = k.fmul(ang0, inv2pi);
+                    let nr = k.ext1(GLSL_ROUND, nr0);
+                    let c1 = k.cf(6.283203125_f32);
+                    let c2 = k.cf(2.0 * std::f32::consts::PI - 6.283203125_f32);
+                    let nc1 = k.fmul(nr, c1);
+                    let a1 = k.fsub(ang0, nc1);
+                    let nc2 = k.fmul(nr, c2);
+                    let ang = k.fsub(a1, nc2);
+                    let co = k.ext1(GLSL_COS, ang);
+                    let sn = k.ext1(GLSL_SIN, ang);
+                    let i0 = k.iadd(hbase, lane);
+                    let i1 = k.iadd(i0, chalf);
+                    let x0 = k.load_f(iq, i0);
+                    let x1 = k.load_f(iq, i1);
+                    let b0 = k.fmul(x0, co);
+                    let b1 = k.fmul(x1, sn);
+                    let r0 = k.fsub(b0, b1);
+                    let cc = k.fmul(x1, co);
+                    let dd = k.fmul(x0, sn);
+                    let r1 = k.fadd(cc, dd);
+                    k.store_f(iq, i0, r0);
+                    k.store_f(iq, i1, r1);
+                });
+                k.wg_barrier();
+            }
+        });
+    });
+    k.finish(LOCAL)
+}
+
+/// [`idx_q_prepare_module`] as bytes.
+pub fn idx_q_prepare_bytes(nqh: u32, d: u32, eps: f32, rope_dims: u32, theta: f32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_q_prepare_module(nqh, d, eps, rope_dims, theta))
+}
+
+/// **One score per COMPLETE pool** — `Σ_h relu(q_h · k_pool) / √idx_dim`, one lane per pool
+/// (the dot is `nqh·idx_dim` serial MACs; the real file: 4·128 = 512, a rounding error against
+/// the flash it feeds). Incomplete pools never score: the guard reads `n_pool = (pos+1)/kpool`
+/// out of `params`, the same count the CPU's `n / kpool` walk scores. Scores land in the
+/// layer's scratch row, NOT shared — at kpool 4 and tmax 49 152 the list is 12 288 f32 = 48 KiB,
+/// and the cut below walks it in L2.
+///
+/// Bindings: 0 = `iq` (f32, `nqh·idx_dim`, PREPARED), 1 = `pooled` (f32, `nb·idx_dim`), 2 =
+/// `params` (u32), 3 = `scores` (f32, `nb`, write). Dispatch ≥ `nb/64` workgroups (guards
+/// against the live `n_pool`), 64 lanes.
+pub fn idx_score_module(nqh: u32, d: u32, kpool: u32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let iq = k.ssbo_f(0);
+    let pooled = k.ssbo_f(1);
+    let params = k.ssbo_u(2);
+    let scores = k.ssbo_f(3);
+    let p = k.gid_comp(0);
+    let cd = k.cu(d);
+    let ckp = k.cu(kpool);
+    let cnqh = k.cu(nqh);
+    let c0 = k.cu(0);
+    let z = k.cf(0.0);
+    let pos = k.load_u(params, c0);
+    let cone = k.cu(1);
+    let n = k.iadd(pos, cone);
+    let n_pool = k.udiv(n, ckp);
+    let guard = k.ult(p, n_pool);
+    k.iff(guard, |k| {
+        let pbase = k.imul(p, cd);
+        let acc = k.fvar_f();
+        k.store_var(acc, z);
+        k.loop_u(c0, cnqh, |k, h| {
+            let hbase = k.imul(h, cd);
+            let dot = k.fvar_f();
+            k.store_var(dot, z);
+            k.loop_u(c0, cd, |k, i| {
+                let qi = k.iadd(hbase, i);
+                let qv = k.load_f(iq, qi);
+                let ki = k.iadd(pbase, i);
+                let kv = k.load_f(pooled, ki);
+                let prod = k.fmul(qv, kv);
+                let d0 = k.load_var_f(dot);
+                let d1 = k.fadd(d0, prod);
+                k.store_var(dot, d1);
+            });
+            // relu: a negative q·k contributes nothing (the lightning indexer's max(qk, 0))
+            let dv = k.load_var_f(dot);
+            let rel = k.ext2(GLSL_FMAX, dv, z);
+            let a0 = k.load_var_f(acc);
+            let a1 = k.fadd(a0, rel);
+            k.store_var(acc, a1);
+        });
+        let s = k.load_var_f(acc);
+        let inv_scale = k.cf(1.0 / (d as f32).sqrt());
+        let sc = k.fmul(s, inv_scale);
+        k.store_f(scores, p, sc);
+    });
+    k.finish(LOCAL)
+}
+
+/// [`idx_score_module`] as bytes.
+pub fn idx_score_bytes(nqh: u32, d: u32, kpool: u32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_score_module(nqh, d, kpool))
+}
+
+/// **The cut** — the top `top_pools` pools by score, ties to the LOWER pool index
+/// (`qsa_select`'s stable descending sort), then the tail: positions past the last complete
+/// pool are never pooled and are ALWAYS kept, so with a non-empty tail the kept list gains the
+/// pool id `n_pool` (whose block is partial and masked by `s < len` inside the flash fold), and
+/// with NO complete pool the tail IS the whole prefix (pool 0). `nkept[h]` is the list length.
+/// The kept entry is a POOL id acting as a block id at `blk = kpool`, written for EVERY head —
+/// the selection is head-shared. `nb` is the kept list's row stride: `ceil(tmax/kpool)`, the
+/// SAME count `flash_partial` derives from `(tmax, blk)`, so its addressing holds.
+///
+/// Sequential argmax passes over the scratch row: `n_top · ceil(n_pool/64)` reads per workgroup,
+/// all of it the L2-resident score list. The winner is struck with -inf before the next pass.
+///
+/// Bindings: 0 = `scores` (f32, `nb`, read-write: scratched), 1 = `params` (u32), 2 = `kept`
+/// (u32, `nh·nb`, write), 3 = `nkept` (u32, `nh`, write). Dispatch (1, 1, 1).
+#[allow(clippy::too_many_arguments)]
+pub fn idx_topk_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
+    const LOCAL: u32 = 64;
+    let mut k = Kb::new();
+    let scores = k.ssbo_f(0);
+    let params = k.ssbo_u(1);
+    let kept = k.ssbo_u(2);
+    let nkept = k.ssbo_u(3);
+    let (red, redp) = k.shared_f32(LOCAL);
+    let (redi, redip) = k.shared_u32(LOCAL);
+    let lane = k.local_index();
+    let cl = k.cu(LOCAL);
+    let cnb = k.cu(nb);
+    let cnh = k.cu(nh);
+    let ckp = k.cu(kpool);
+    let c0 = k.cu(0);
+    let c1 = k.cu(1);
+    let neg = k.cf(-1.0e30);
+    let gid = k.gid_comp(0);
+    let guard = k.ult(gid, c1);
+    k.iff(guard, |k| {
+        let pos = k.load_u(params, c0);
+        let n = k.iadd(pos, c1);
+        let n_pool = k.udiv(n, ckp);
+        // n_top = min(n_pool, top_pools)
+        let ctp = k.cu(top_pools);
+        let is_small = k.ult(n_pool, ctp);
+        let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
+        k.loop_u(c0, ntop, |k, j| {
+            // per-lane best over this lane's pools (ascending, so a lane's first max wins)
+            let best = k.fvar_f();
+            let bidx = k.fvar_u();
+            k.store_var(best, neg);
+            k.store_var(bidx, c0);
+            k.loop_step(lane, n_pool, cl, |k, p| {
+                let v = k.load_f(scores, p);
+                let b0 = k.load_var_f(best);
+                let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
+                k.iff(gt, |k| {
+                    k.store_var(best, v);
+                    k.store_var(bidx, p);
+                });
+            });
+            let bv = k.load_var_f(best);
+            let bi = k.load_var_u(bidx);
+            k.shared_store(red, redp, lane, bv);
+            k.shared_store_u(redi, redip, lane, bi);
+            k.wg_barrier();
+            // serial fold over the lanes: higher score wins, a tie goes to the LOWER pool
+            let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+            k.iff(is0, |k| {
+                let wbest = k.fvar_f();
+                let widx = k.fvar_u();
+                k.store_var(wbest, neg);
+                k.store_var(widx, c0);
+                k.loop_u(c0, cl, |k, l| {
+                    let v = k.shared_load(red, redp, l);
+                    let pi = k.shared_load_u(redi, redip, l);
+                    let wb = k.load_var_f(wbest);
+                    let wi = k.load_var_u(widx);
+                    let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, wb]);
+                    let istie = k.e(OP_FORD_EQUAL, k.bool_t, &[v, wb]);
+                    let lower = k.ult(pi, wi);
+                    let tie_lo = k.e(OP_LOGICAL_AND, k.bool_t, &[istie, lower]);
+                    let take = k.e(OP_LOGICAL_OR, k.bool_t, &[gt, tie_lo]);
+                    k.iff(take, |k| {
+                        k.store_var(wbest, v);
+                        k.store_var(widx, pi);
+                    });
+                });
+                let win = k.load_var_u(widx);
+                // the winner's list slot, for EVERY head (the selection is head-shared)...
+                k.loop_u(c0, cnh, |k, h| {
+                    let hbase = k.imul(h, cnb);
+                    let slot = k.iadd(hbase, j);
+                    k.store_u(kept, slot, win);
+                });
+                // ...and out of the running
+                k.store_f(scores, win, neg);
+            });
+            k.wg_barrier();
+        });
+        // the tail: written by lane 0, `nkept[h] = n_top + (tail nonempty)`, kept[h·nb + n_top]
+        // = n_pool whenever positions survive past the last complete pool — and with NO
+        // complete pool (n_pool 0) the tail IS the whole prefix, block 0, partial
+        let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+        k.iff(is0, |k| {
+            let npk = k.imul(n_pool, ckp);
+            let has_tail = k.ult(npk, n);
+            k.loop_u(c0, cnh, |k, h| {
+                let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
+                let nk = k.iadd(ntop, extra);
+                k.store_u(nkept, h, nk);
+                let hbase = k.imul(h, cnb);
+                let slot = k.iadd(hbase, ntop);
+                k.iff(has_tail, |k| {
+                    k.store_u(kept, slot, n_pool);
+                });
+            });
+        });
+    });
+    k.finish(1)
+}
+
+/// [`idx_topk_module`] as bytes.
+#[allow(clippy::too_many_arguments)]
+pub fn idx_topk_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u8> {
+    idx_words_to_bytes(&idx_topk_module(nh, nb, top_pools, kpool))
+}

@@ -371,15 +371,24 @@ pub fn deltanet_gk_module(n_v_heads: u32) -> Vec<u32> {
     k.finish(1)
 }
 
-/// **The gated output norm** — `o ← RMSNorm(o) · norm · silu(z)`, per v-head, in place.
+/// **The gated output norm** — `o ← RMSNorm(o) · norm · gate(z)`, per v-head, in place.
 ///
 /// This is an RMS norm (it HAS the `1/n` and it HAS a learned gain), unlike the L2 above, and the
 /// two sit four lines apart in the reference. The gain is indexed by `j` WITHIN the head — one
 /// `[head_v_dim]` vector shared by all 48 heads, not a `[value_dim]` vector.
 ///
+/// **`gate_sigmoid` is the qwen4exp fork** (bedrock `DeltaNetCfg::gate_sigmoid`, loaders.rs: "THE
+/// qwen4exp difference from qwen35's GDN"): qwen35's gated delta-net gates with **silu(z)**, the
+/// qwen4exp stacks gate with **sigmoid(z)** at the same z — `deltanet_gated_norm`'s own fork, which
+/// the qwen4 load tests pin against hand values. The module bakes the fork at build (a module
+/// constant, not a shader branch), so a chain passes ITS config's flag: qwen35 keeps `false`
+/// (byte-identical to the pre-fork module), qwen4exp passes `true`. A wrong flag is not a
+/// degradation — silu(z) = z·sigmoid(z) differs by a factor of z, which the delta rule absorbs
+/// into the state and the logits show as a divergence — so the fixture gate grades it.
+///
 /// Bindings: 0 = `o` (f32, `n_v_heads·hd`, read-write), 1 = `z` (f32, `n_v_heads·hd`, the gate
 /// projection, un-activated), 2 = `norm` (f32, `hd`). Dispatch ≥ `n_v_heads`.
-pub fn deltanet_gate_norm_module(hd: u32, n_v_heads: u32, eps: f32) -> Vec<u32> {
+pub fn deltanet_gate_norm_module(hd: u32, n_v_heads: u32, eps: f32, gate_sigmoid: bool) -> Vec<u32> {
     let mut k = Kb::new();
     let oo = k.ssbo_f(0);
     let zz = k.ssbo_f(1);
@@ -418,7 +427,13 @@ pub fn deltanet_gate_norm_module(hd: u32, n_v_heads: u32, eps: f32) -> Vec<u32> 
             let nz = k.e(OP_FNEG, f, &[zv]);
             let ez = k.ext1(GLSL_EXP, nz);
             let dz = k.fadd(one, ez);
-            let sz = k.fdiv(zv, dz);
+            // the fork: silu(z) = z/(1+e⁻ᶻ) (qwen35), sigmoid(z) = 1/(1+e⁻ᶻ) (qwen4exp)
+            let gate = if gate_sigmoid {
+                k.fdiv(one, dz)
+            } else {
+                k.fdiv(zv, dz)
+            };
+            let sz = gate;
             let t0 = k.fmul(v, inv);
             let t1 = k.fmul(t0, gain);
             let out = k.fmul(t1, sz);
@@ -444,8 +459,8 @@ pub fn deltanet_gk_bytes(n_v_heads: u32) -> Vec<u8> {
 }
 
 /// [`deltanet_gate_norm_module`] as bytes.
-pub fn deltanet_gate_norm_bytes(hd: u32, n_v_heads: u32, eps: f32) -> Vec<u8> {
-    words_to_bytes(&deltanet_gate_norm_module(hd, n_v_heads, eps))
+pub fn deltanet_gate_norm_bytes(hd: u32, n_v_heads: u32, eps: f32, gate_sigmoid: bool) -> Vec<u8> {
+    words_to_bytes(&deltanet_gate_norm_module(hd, n_v_heads, eps, gate_sigmoid))
 }
 
 fn words_to_bytes(w: &[u32]) -> Vec<u8> {

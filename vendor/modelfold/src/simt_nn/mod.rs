@@ -1798,7 +1798,10 @@ mod tests {
             ("dnl2", deltanet_l2_heads_module(16, 128, 1e-6, 0)),
             ("dnl2off", deltanet_l2_heads_module(16, 128, 1e-6, 2048)),
             ("dngk", deltanet_gk_module(48)),
-            ("dngate", deltanet_gate_norm_module(128, 48, 1e-6)),
+            ("dngate", deltanet_gate_norm_module(128, 48, 1e-6, false)),
+            // the qwen4exp fork of the gated readout walks too — a module fork only one arm of
+            // the chain passes is otherwise a path no validity test covers
+            ("dngateq4", deltanet_gate_norm_module(8, 4, 1e-6, true)),
             // The gated-attention pair, at Qwen3.5-0.8B's own shape, plus the partial-rope form of
             // the rope kernel (`rope_dims` 64 of a 256-wide head) beside its full-rotation twin.
             ("attnsplit", attn_qgate_split_module(8, 2, 256)),
@@ -1812,6 +1815,14 @@ mod tests {
                 fused_rope_kv_module(8, 2, 256, 2048, 1e7, 0, 64, true),
             ),
             ("copyvec", copy_vec_module(1024, 0)),
+            // The QSA indexer's four modules, at the REAL file's own shape (the 35B: idx 4 heads
+            // of 128, kpool 4, top_k 2048, tmax 49 152 → nb 12 288 — the score row the shared
+            // budget ruled out, which is why the cut walks a scratch row instead)
+            ("idxappend", idx_key_append_module(128)),
+            ("idxpool", idx_pool_build_module(128, 4, 1e-6, 64, 1e7)),
+            ("idxqprep", idx_q_prepare_module(4, 128, 1e-6, 64, 1e7)),
+            ("idxscore", idx_score_module(4, 128, 4)),
+            ("idxtopk", idx_topk_module(16, 12288, 512, 4)),
         ];
         for (name, m) in mods {
             assert_eq!(m[0], SPV_MAGIC, "{name}");
