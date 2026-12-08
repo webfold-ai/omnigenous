@@ -131,23 +131,23 @@ pub fn fused_rope_kv_fold_module(
     let mut k = Kb::new();
     let qkv = k.ssbo_f(0);
     let kcq = k.ssbo_u(1); // int8 K cache, word-i-major: Kq[(kvh·(hd/4)+w)·tmax + pos], 4 codes/word
-    // V cache. `v8`: int8, position-major 4 codes/word —
-    // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
+                           // V cache. `v8`: int8, position-major 4 codes/word —
+                           // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
     let vc = if v8 { k.ssbo_u(2) } else { k.ssbo_f16(2) };
     let params = k.ssbo_u(3);
     let sk = k.ssbo_f(4); // per-token K absmax scale sk[kvh·tmax + pos]
-    // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
-    // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
+                          // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
+                          // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
     let bx = (blk > 0).then(|| k.ssbo_f16(5)); // centroid c: bx[(kvh·hd+i)·nblocks+b] (dim-major-by-block)
     let bxq = (blk > 0).then(|| k.ssbo_u(6)); // int8 centroid plane: bxq[(kvh·(hd/4)+w)·nblocks+b]
     let sbb = (blk > 0).then(|| k.ssbo_f(7)); // per-block centroid scale sc[kvh·nblocks+b]
     let rho = (blk > 0).then(|| k.ssbo_f(8)); // per-block covering radius ρ[kvh·nblocks+b]
     let qkvp = prologue.then(|| k.ssbo_f(5)); // qkv stage-1 split-K partials, src[s·qkvm + i]
     let qkvb = bias.then(|| k.ssbo_f(6)); // qkv bias
-    // **The binding index is COMPUTED, because the slots below it are optional.** Descriptors are
-    // bound positionally, so a fixed number here would silently mis-address every buffer whenever
-    // the knot or the prologue was off — the class of defect that emits tokens rather than failing.
-    // Order: 0-4 always · 5-8 the knot · 5 the fold prologue · 6 its bias · then this.
+                                          // **The binding index is COMPUTED, because the slots below it are optional.** Descriptors are
+                                          // bound positionally, so a fixed number here would silently mis-address every buffer whenever
+                                          // the knot or the prologue was off — the class of defect that emits tokens rather than failing.
+                                          // Order: 0-4 always · 5-8 the knot · 5 the fold prologue · 6 its bias · then this.
     let vsc_bind = if blk > 0 {
         9
     } else if bias {
@@ -244,7 +244,7 @@ pub fn fused_rope_kv_fold_module(
             let ct = k.cu(tmax);
             let ki = k.iadd(kbase, lane);
             let kval = k.load_f(qkv, ki); // roped k at this lane (for the key box below)
-            // V[(kvh·tmax + pos)·hd + lane] = qkv[qn + kn + kvh·hd + lane]
+                                          // V[(kvh·tmax + pos)·hd + lane] = qkv[qn + kn + kvh·hd + lane]
             let ckn = k.cu(kn);
             let vsrc0 = k.iadd(cqn, ckn);
             let vsrc1 = k.iadd(vsrc0, kvbase0);
@@ -755,8 +755,8 @@ pub fn gemv_dp4a_norm_bytes(
     gemv_norm_bytes(m, k, local, segments, carrier, eps, residual)
 }
 /// `silu_mul_q_module` as bytes.
-pub fn silu_mul_q_bytes(n: u32, u_off: u32, dpw: u32) -> Vec<u8> {
-    bytes(silu_mul_q_module(n, u_off, dpw))
+pub fn silu_mul_q_bytes(n: u32, u_off: u32, dpw: u32, segs: u32) -> Vec<u8> {
+    bytes(silu_mul_q_module(n, u_off, dpw, segs))
 }
 /// `rmsnorm_module` (f16-carrier f32 out, no residual) as bytes.
 pub fn rmsnorm_fused_bytes(n: u32, eps: f32) -> Vec<u8> {

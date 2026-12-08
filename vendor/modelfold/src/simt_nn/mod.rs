@@ -1788,7 +1788,10 @@ mod tests {
             ("rmsaddqseg", rmsnorm_module(896, 1e-6, 2, Some(8), true)),
             ("rmsfused", rmsnorm_module(896, 1e-6, 0, None, false)),
             ("quantvec", quantize_vec_module(896, 2)),
-            ("siluq", silu_mul_q_module(4864, 4864, 2)),
+            ("siluq", silu_mul_q_module(4864, 4864, 2, 1)),
+            // the shared expert's gate/up FOLD — the gemv's split-K partial rows are finalised
+            // by the silu itself (no stage-2 reduce), so the folded form must parse
+            ("siluqfold", silu_mul_q_module(512, 512, 2, 16)),
             (
                 "embchart",
                 embed_chart_module(896, 151936, 256, crate::simt::Carrier::Q4),
@@ -1826,7 +1829,10 @@ mod tests {
             // finalised by these consumers (no stage-2 reduce), so the folded forms must parse
             ("dnconvfold", deltanet_conv_silu_module(6144, 4, 4)),
             ("dngkfold", deltanet_gk_module(16, 64)),
-            ("dngatefold", deltanet_gate_norm_module(128, 16, 1e-6, true, 8)),
+            (
+                "dngatefold",
+                deltanet_gate_norm_module(128, 16, 1e-6, true, 8),
+            ),
             // The gated-attention pair, at Qwen3.5-0.8B's own shape, plus the partial-rope form of
             // the rope kernel (`rope_dims` 64 of a 256-wide head) beside its full-rotation twin.
             ("attnsplit", attn_qgate_split_module(8, 2, 256)),

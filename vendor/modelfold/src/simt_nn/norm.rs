@@ -562,7 +562,11 @@ pub fn gemv_dp4a_norm_module(
 /// here one workgroup computes `g/(1+e^{−g})·u` into shared and quantizes it in place, so the
 /// f32 never lands in global. `u` at binding 1 offset `u_off` (the fused gate/up buffer). Bindings:
 /// 0 = g, 1 = u, 2 = XQ, 3 = scales, 4 = XS. Dispatch (1,1,1). n = dff.
-pub fn silu_mul_q_module(n: u32, u_off: u32, dpw: u32) -> Vec<u32> {
+/// `segs` — the gate/up gemv's split-K fold (`silu_mul_q_slot_module`'s contract): when the
+/// gate/up gemv ran `fold=true` (no stage-2 reduce), `g` and `u` hold `segs` partial rows of
+/// `n + u_off` — the gemv's `m` — and this kernel finalises the row in place, ascending `r`,
+/// the F32 reduce's own order, its exact replacement. `segs = 1` is the pre-fold read.
+pub fn silu_mul_q_module(n: u32, u_off: u32, dpw: u32, segs: u32) -> Vec<u32> {
     const WG: u32 = 256;
     let mut k = Kb::new();
     let g = k.ssbo_f(0);
@@ -576,10 +580,44 @@ pub fn silu_mul_q_module(n: u32, u_off: u32, dpw: u32) -> Vec<u32> {
     let cwg = k.cu(WG);
     let cn = k.cu(n);
     let cuo = k.cu(u_off);
+    let crow = k.cu(n + u_off);
+    let c0 = k.cu(0);
+    let csegs = k.cu(segs);
+    let zf = k.cf(0.0);
+    // the two fold accumulators: declared here, outside the element loop (this builder's
+    // variables live where they are declared), rewritten before every read
+    let gacc = k.fvar_f();
+    let uacc = k.fvar_f();
     k.loop_step(tid, cn, cwg, |k, i| {
-        let gv = k.load_f(g, i);
+        let gv = if segs == 1 {
+            k.load_f(g, i)
+        } else {
+            k.store_var(gacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, i);
+                let t = k.load_f(g, vi);
+                let a0 = k.load_var_f(gacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(gacc, a1);
+            });
+            k.load_var_f(gacc)
+        };
         let ui = k.iadd(i, cuo);
-        let uv = k.load_f(u, ui);
+        let uv = if segs == 1 {
+            k.load_f(u, ui)
+        } else {
+            k.store_var(uacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, ui);
+                let t = k.load_f(u, vi);
+                let a0 = k.load_var_f(uacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(uacc, a1);
+            });
+            k.load_var_f(uacc)
+        };
         let f = k.float;
         let ng = k.e(OP_FNEG, f, &[gv]);
         let eg = k.ext1(GLSL_EXP, ng);

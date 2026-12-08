@@ -3112,7 +3112,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 } else {
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_bytes(dff, dff, dpw),
+                        &silu_mul_q_bytes(dff, dff, dpw, 1),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
@@ -6761,7 +6761,11 @@ delta-net layers; charts built from the served faces at pack {})",
         // the FFN silu scratch: the widest silu input the chain quantises (the shared expert's
         // shared_dff, and a dense-FFN layer's dff — qwen4 has no dense FFN, dff is 0 there)
         let silu_k = c.dff.max(c.shared_dff).max(1);
-        let gu = unsafe { g.dev(2 * silu_k * 4) };
+        // the shared gate/up gemv runs fold=true (no stage-2): `gu` holds its split-K partial
+        // rows and `silu_mul_q` finalises them — the same `segs` expression `make_gemv` derives
+        // its grid from; segs shrinks as m grows, so the widest shape sizes the buffer
+        let s_gu_max = segs((2 * silu_k) as u32, hidden_u.max(32) / 32);
+        let gu = unsafe { g.dev(2 * silu_k * s_gu_max as usize * 4) };
         let xq = unsafe { g.dev((silu_k / 4).max(1) * 4) };
         let xs = unsafe { g.dev((silu_k / 32).max(1) * 4) };
         let sxb = unsafe { g.dev((silu_k / 32).max(1) * 4) };
@@ -7455,6 +7459,13 @@ delta-net layers; charts built from the served faces at pack {})",
             // ── the FFN segment: the shared expert pair (the routed top-k is the host's seam) ──
             let seg = shs[li].as_ref().map(|sh| {
                 let mut ffn_nodes: Vec<Node> = Vec::new();
+                // the shared gate/up gemv runs fold=true — its ONE consumer is the silu below,
+                // so the stage-2 reduce goes away and `silu_mul_q` finalises the partial rows
+                // in the F32 reduce's own ascending order (the dn projections' fold, the pool's
+                // gateup fold). The down gemv stays split+stage2: its consumer is the HOST f64
+                // seam (the dsh readback), and folding would move that sum off the exactness
+                // design — the receipt's named stop for the pool's down, the same shape here.
+                let s_gu = segs(2 * sh.sdff, hidden_u.max(32) / 32);
                 ffn_nodes.push(Node::Gemv(unsafe {
                     make_gemv(
                         &g,
@@ -7468,7 +7479,7 @@ delta-net layers; charts built from the served faces at pack {})",
                         ones,
                         2 * sh.sdff,
                         hidden_u,
-                        false,
+                        true,
                         false,
                         false,
                     )
@@ -7476,7 +7487,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 ffn_nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw),
+                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw, s_gu),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
