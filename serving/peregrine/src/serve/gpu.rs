@@ -7250,7 +7250,7 @@ delta-net layers; charts built from the served faces at pack {})",
                                 a.kpool,
                             ),
                             &[a.iq, a.ipooled, params, a.iscores],
-                            a.nb.max(1),
+                            modelfold::simt_nn::idx_score_groups(a.nb.max(1)),
                             1,
                             "idx_score",
                         )

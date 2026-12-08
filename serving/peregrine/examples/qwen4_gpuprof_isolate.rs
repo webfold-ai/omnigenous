@@ -13,8 +13,11 @@
 //! `rule <row_blocks> [reps]`: `row_blocks` dispatch-x workgroups per v-head (gy = hv 16),
 //! hd 128, hk 16, three DISTINCT q/k/v buffers with off (0, 0, 0) — the standalone form the
 //! module doc names. One row block = 16 rows of the head's 128; the parallel form is 8.
-//! `score <groups> [reps]`: `groups` dispatch-x workgroups of 64 lanes; the serial form is
-//! nb/64 = 193 (one pool per lane), the parallel form nb = 12289 (one pool per workgroup).
+//! `score <groups> [reps]`: `groups` dispatch-x workgroups; the 64-lane one-pool-per-lane
+//! form was nb/64 = 193, the 64-lane one-pool-per-workgroup form nb = 12289, and the STAGED
+//! form (LOCAL 256, four pools per workgroup, the query copied once into shared) is
+//! idx_score_groups(12289) = 3073 — its groups count comes from `idx_score_groups`, never
+//! from the caller's arithmetic, or the tail pools never score.
 //! pos 49153 → 12288 live pools of nb 12289 = ceil(tmax 49154 / kpool 4) — the profile
 //! walk's shape. Values are a fixed pattern (timing is value-insensitive here); the finite /
 //! max-magnitude print is a smoke signal that the kernel wrote, not an accuracy claim — the
@@ -186,7 +189,7 @@ fn score_bench(vk: &Vk, g: &GpuCtx, groups: u32, reps: usize, nqh: u32, d: u32, 
     };
     let pooled_b = (NB * d * 4) as f64;
     eprintln!(
-        "[gpuprof-isolate] score shape: nqh {nqh} idxd {d} kpool {kpool} groups {groups} of 64 lanes, pos {POS} → 12288 live pools | pooled read + scores write {:.3e} B = {:.1} µs @300 GB/s",
+        "[gpuprof-isolate] score shape: nqh {nqh} idxd {d} kpool {kpool} groups {groups} workgroups, pos {POS} → 12288 live pools | pooled read + scores write {:.3e} B = {:.1} µs @300 GB/s",
         pooled_b + (NB * 4) as f64,
         (pooled_b + (NB * 4) as f64) / 300e9 * 1e6
     );
