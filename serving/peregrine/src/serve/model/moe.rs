@@ -523,18 +523,23 @@ static ROUTE_TRACE_SINK: std::sync::LazyLock<Option<std::sync::Mutex<std::fs::Fi
 /// of `f32` a record in the trace's order, in the file `<trace>.x` beside the trace. A predictor
 /// that takes the activation and the logits trains from the two files together.
 static ROUTE_TRACE_X: std::sync::LazyLock<Option<std::sync::Mutex<std::fs::File>>> =
-    std::sync::LazyLock::new(|| match (ROUTE_TRACE_FILE.as_ref(), std::env::var("SERVEFOLD_ROUTE_TRACE_X")) {
-        (Some(path), Ok(v)) if v.trim() == "1" => {
-            let xpath = format!("{path}.x");
-            match std::fs::File::create(&xpath) {
-                Ok(file) => Some(std::sync::Mutex::new(file)),
-                Err(err) => {
-                    eprintln!("[moe-trace] {xpath}: open refused, no hidden logged: {err}");
-                    None
+    std::sync::LazyLock::new(|| {
+        match (
+            ROUTE_TRACE_FILE.as_ref(),
+            std::env::var("SERVEFOLD_ROUTE_TRACE_X"),
+        ) {
+            (Some(path), Ok(v)) if v.trim() == "1" => {
+                let xpath = format!("{path}.x");
+                match std::fs::File::create(&xpath) {
+                    Ok(file) => Some(std::sync::Mutex::new(file)),
+                    Err(err) => {
+                        eprintln!("[moe-trace] {xpath}: open refused, no hidden logged: {err}");
+                        None
+                    }
                 }
             }
+            _ => None,
         }
-        _ => None,
     });
 
 /// The ordinal state: the previous record's layer index, the token count so far, and whether a
@@ -592,9 +597,7 @@ fn route_trace_record(layer: usize, sel: &[(usize, f64)], logits: &[f64], x: &[f
         for v in x {
             buf.extend_from_slice(&(*v as f32).to_le_bytes());
         }
-        let mut xfile = xs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut xfile = xs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Err(err) = xfile.write_all(&buf) {
             if !ROUTE_TRACE_WARNED.swap(true, Relaxed) {
                 eprintln!("[moe-trace] hidden write refused, tracing off: {err}");
