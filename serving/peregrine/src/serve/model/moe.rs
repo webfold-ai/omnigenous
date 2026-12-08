@@ -19,6 +19,26 @@
 //! Detecting by tensor presence rather than by `architectures[0]` is the load-bearing choice: a
 //! per-layer dense/MoE mix is then free, and a checkpoint whose config lies about its own layout
 //! still loads correctly.
+//!
+//! **The route trace** (`SERVEFOLD_ROUTE_TRACE_FILE=<path>`): every routed use — decode and
+//! prefill alike, resident hit or disk miss — appends one fixed-width binary record, in token
+//! order and layer order, to the named file. This is the predictor's input and the locality
+//! simulator's (`tools/route-sim/sim.py`). Record layout, little-endian, 1086 bytes:
+//!
+//! | offset | bytes | field |
+//! |---|---|---|
+//! | 0  | 4    | `u32` token_index — the token's ordinal in the run's token order. A routing site sees no token identity, so the logger derives the ordinal itself: a run is one sequence routed layer by layer, so a record whose layer index does not strictly ascend past the previous record's begins a new token (the super-chunk's same-layer row repeats and the 39→0 wrap are both new tokens). |
+//! | 4  | 4    | `u32` position — equals token_index in the single-sequence runs the trace serves; a rope position is not visible at a routing site, and the field is the seam where a caller that knows it can thread it. |
+//! | 8  | 4    | `u32` token_id — 0: the vocabulary id is not observable behind the normed hidden state a routing site receives. |
+//! | 12 | 2    | `u16` layer |
+//! | 14 | 48   | the top-k as 8 × (`u16` expert id, `f32` router weight) in router-score order, zero-padded past k |
+//! | 62 | 1024 | the layer's 256 router logits for the token, `f32`, before the top-k |
+//!
+//! 1086 bytes a record; this model routes every token through 40 MoE layers, so one token is
+//! 43,440 bytes and a few thousand tokens of trace is 130–260 MB. Off — the variable unset or
+//! empty — nothing is written and nothing is timed: one lazy-static read per routed call, no
+//! buffer, no clock; the file is created only when the first armed record is due, and each
+//! record is one unbuffered `write_all`, so the server's `_exit` shutdown cannot lose a tail.
 
 use super::*;
 use apeiron::engine::{choose_format, tally_routes, PlannerError};
@@ -459,6 +479,95 @@ pub fn route_tally_dump_if_armed() {
     }
 }
 
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// THE ROUTE TRACE (`SERVEFOLD_ROUTE_TRACE_FILE=<path>`) — the predictor's input. The record
+// layout is the module doc's table; the two routing sites call [`route_trace_record`] exactly
+// where `route_topk` returned, prefill and decode alike. Off, nothing below runs.
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+/// The record's fixed width: a 14-byte header, 8 selected (id, weight) pairs, 256 logits.
+const ROUTE_TRACE_RECORD_BYTES: usize = 4 + 4 + 4 + 2 + 8 * (2 + 4) + 256 * 4;
+/// Selection slots a record carries; every supported checkpoint routes k ≤ 8 experts.
+const ROUTE_TRACE_K: usize = 8;
+/// Logits a record carries — the predictor's fixed input width.
+const ROUTE_TRACE_EXPERTS: usize = 256;
+
+/// Whether the trace is armed. One lazy read per routed call is the whole off-path cost.
+static ROUTE_TRACE_FILE: std::sync::LazyLock<Option<String>> =
+    std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_ROUTE_TRACE_FILE") {
+        Err(_) => None,
+        Ok(v) if v.trim().is_empty() => None,
+        Ok(v) => Some(v),
+    });
+
+/// The record sink, created on the first armed record — the LazyLock only initializes when the
+/// first record dereferences it, so an armed run that never routes creates no file, and an
+/// unopenable path disables the trace with one stderr line (a diagnostic must not take the
+/// token down with it).
+static ROUTE_TRACE_SINK: std::sync::LazyLock<Option<std::sync::Mutex<std::fs::File>>> =
+    std::sync::LazyLock::new(|| match ROUTE_TRACE_FILE.as_ref() {
+        None => None,
+        Some(path) => match std::fs::File::create(path) {
+            Ok(file) => Some(std::sync::Mutex::new(file)),
+            Err(err) => {
+                eprintln!("[moe-trace] {path}: open refused, tracing off: {err}");
+                None
+            }
+        },
+    });
+
+/// The ordinal state: the previous record's layer index, the token count so far, and whether a
+/// write error was already reported (one line, not one per record).
+static ROUTE_TRACE_LAST_LAYER: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(u32::MAX);
+static ROUTE_TRACE_TOKEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static ROUTE_TRACE_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Appends one record for a routed use: `layer`'s top-k `sel` of `logits`, called from
+/// [`cpu_ffn`] and [`cpu_ffn_rows`] exactly where `sel` is known. Unbuffered on purpose —
+/// one `write_all` per record, so the server's `_exit` shutdown cannot lose a tail.
+fn route_trace_record(layer: usize, sel: &[(usize, f64)], logits: &[f64]) {
+    if ROUTE_TRACE_FILE.is_none() {
+        return;
+    }
+    let Some(sink) = ROUTE_TRACE_SINK.as_ref() else {
+        return;
+    };
+    use std::io::Write as _;
+    use std::sync::atomic::Ordering::Relaxed;
+    // THE TOKEN ORDINAL, derived (the module doc's table): a layer index that does not strictly
+    // ascend past the previous record's begins a new token.
+    let layer = layer as u32;
+    let token_index = if ROUTE_TRACE_LAST_LAYER.swap(layer, Relaxed) >= layer {
+        ROUTE_TRACE_TOKEN.fetch_add(1, Relaxed)
+    } else {
+        ROUTE_TRACE_TOKEN.load(Relaxed)
+    };
+    let mut rec = [0u8; ROUTE_TRACE_RECORD_BYTES];
+    rec[0..4].copy_from_slice(&token_index.to_le_bytes());
+    rec[4..8].copy_from_slice(&token_index.to_le_bytes()); // position: the module doc's table
+    rec[12..14].copy_from_slice(&(layer as u16).to_le_bytes());
+    for (slot, &(e, w)) in sel.iter().take(ROUTE_TRACE_K).enumerate() {
+        let at = 14 + slot * 6;
+        rec[at..at + 2].copy_from_slice(&(e as u16).to_le_bytes());
+        rec[at + 2..at + 6].copy_from_slice(&(w as f32).to_le_bytes());
+    }
+    let base = 14 + ROUTE_TRACE_K * 6;
+    for (i, &v) in logits.iter().take(ROUTE_TRACE_EXPERTS).enumerate() {
+        let at = base + i * 4;
+        rec[at..at + 4].copy_from_slice(&(v as f32).to_le_bytes());
+    }
+    let mut file = sink
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Err(err) = file.write_all(&rec) {
+        if !ROUTE_TRACE_WARNED.swap(true, Relaxed) {
+            eprintln!("[moe-trace] record write refused, tracing off: {err}");
+        }
+    }
+}
+
 /// The candidate carriers the format choice prices, widest first — the order is the caller's to
 /// name, and `choose_format` returns an index into it, with law C2's tie rule going to the lower
 /// index. The four faces the `Precision` dial serves.
@@ -681,6 +790,7 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     let logits = cpu_matvec(&lw.router, h2);
     let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
     route_stability(cfg, lw, h2, &sel);
+    route_trace_record(layer, &sel, &logits);
     if planner_on() || route_tally_armed() {
         moe_tally_feed(cfg, layer, &sel);
     }
@@ -770,6 +880,7 @@ pub(crate) fn cpu_ffn_rows(
         let logits = cpu_matvec(&lw.router, h2);
         let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
         route_stability(cfg, lw, h2, &sel);
+        route_trace_record(layer, &sel, &logits);
         if planner_on() || route_tally_armed() {
             moe_tally_feed(cfg, layer, &sel);
         }

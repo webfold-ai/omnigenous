@@ -1,0 +1,822 @@
+<|im_start|>system
+You are a careful code reader. Answer from the sources given.<|im_end|>
+<|im_start|>user
+Below are two source files from this repository, then a question.
+
+===== File 1: serving/peregrine/src/serve/model/attn.rs =====
+//! One (layer, q-head) attention read (`attn_head_into`) and the single-token forward that calls
+//! it (`cpu_hidden`) — the sequential path the batched prefill re-uses verbatim.
+
+use super::*;
+
+/// `DEC_MEASURE_PR` read ONCE. It was a `std::env::var` **inside [`attn_head_into`]**, i.e. per
+/// (layer, q-head, position): at 0.5B (24 layers × 14 heads) that is **336 env-lock acquisitions
+/// per decoded token and 215 040 per 640-token [`cpu_prefill_batched`] window** — and the heads run
+/// on the pool, so every one of them contends for the same global lock inside the parallel section.
+/// [`portable_forced`] names this exact class one file over (*"a getenv per matvec takes the env
+/// lock ~97×/token"*); this is the same defect at 3.5× the rate. `OnceLock` ⇒ the value cannot be
+/// flipped mid-process, which is what the matvec face already accepts and what every consumer of
+/// this flag does (set it in the environment before the run).
+pub(crate) fn dec_measure_pr() -> bool {
+    static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var_os("DEC_MEASURE_PR").is_some())
+}
+
+/// `SERVEFOLD_TOPK` read ONCE — the same hoist, at 1 getenv/token on the decode path and
+/// 1/window on the batched one. Shared by [`cpu_hidden`] and [`cpu_prefill_batched_core`] so the
+/// two paths cannot read different values and the sparse read stays the same read in both.
+pub(crate) fn env_topk() -> usize {
+    static T: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *T.get_or_init(|| {
+        std::env::var("SERVEFOLD_TOPK")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// **One (layer, q-head) attention read at `pos`** — the sequential decode's inner loop, lifted out of
+/// [`cpu_hidden`] so the BATCHED prefill ([`cpu_prefill_batched`]) runs the SAME code rather than a
+/// second copy of it. That is the bit-exactness argument for the attention stage: not "the two
+/// reductions agree numerically" (they would not have to — f32 addition is not associative, and a
+/// reordered softmax accumulation differs in the last ULP) but "there is only one reduction".
+///
+/// `qh` is this head's roped query (`hd` values); `st` is read-only here — every key/value this read
+/// touches was written by `kv_write` before the call, which is what lets a whole batch of positions
+/// write their KV first and then attend in parallel: position `i` reads `0..=i`, and positions past
+/// `i` in the same batch are invisible to it, so batching cannot break causality.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn attn_head_into(
+    c: &Config,
+    st: &CpuState,
+    l: usize,
+    hh: usize,
+    pos: usize,
+    qh: &[f64],
+    topk: usize,
+    att_h: &mut [f64],
+) {
+    let scale = 1.0 / (c.hd as f64).sqrt();
+    let group = c.nh / c.nkv;
+    let kvh = hh / group;
+    let len = pos + 1;
+    // scores: i-outer, s-inner — kc is i-major with s contiguous, so the walk is
+    // sequential bytes (the old s-outer form strode kv_cap() bytes per element and was
+    // the depth-1024 slowdown). f32 accumulation: i8→f32 widens 8-wide where f64 was
+    // half the SIMD width; the score is an int8 dot, f32 holds it exactly enough.
+    let mut sc32 = vec![0f32; len];
+    for (i, &qi8) in qh.iter().enumerate() {
+        let qv = qi8 as f32;
+        let krow = &st.kc[l][(kvh * c.hd + i) * kv_cap()..(kvh * c.hd + i) * kv_cap() + len];
+        for (scs, &kb) in sc32.iter_mut().zip(krow) {
+            *scs += qv * kb as f32;
+        }
+    }
+    let mut sc = vec![0f64; len];
+    let mut mx = f64::NEG_INFINITY;
+    for (s, scs) in sc.iter_mut().enumerate() {
+        *scs = sc32[s] as f64 * st.ks[l][s * c.nkv + kvh] as f64 * scale;
+        mx = mx.max(*scs);
+    }
+    // top-A threshold (the A-th largest score); keys below it are dropped from the read unless
+    // they are a sink (first 4) or in the recent window (last 64) — coherence anchors.
+    let thresh = if topk > 0 && len > topk {
+        let mut v: Vec<f64> = sc.clone();
+        v.sort_unstable_by(|a, b| b.total_cmp(a));
+        v[topk - 1]
+    } else {
+        f64::NEG_INFINITY
+    };
+    // QUALITY cut (`READ_DROP` = δ): the threshold is the score of the last position needed to
+    // cover `1 − δ` of the mass. Same anchor exemptions as the top-A cut — sinks and the recent
+    // window are coherence structure, not mass, and `[FIDELITY]` measured that dropping them is
+    // not a mass-sized error. δ and A compose by taking the STRICTER (higher) threshold.
+    let dthresh = {
+        let d = f64::from_bits(READ_DROP.load(std::sync::atomic::Ordering::Relaxed));
+        if (d == -2.0 || d == -3.0) && len > 8 {
+            let pr_rung = d == -3.0;
+            // **THE DERIVED BUDGET — no δ, no tuning.** `SparseAttentionBudget`:
+            // `heavy_count_le_PR` bounds the heavy-key count by `PR = 1/Σp²`, `PR_le_perplexity`
+            // gives `PR ≤ exp H(p)` (Rényi R₂ ≤ R₁), and `budget_ceil_ppl_valid` chains them:
+            // **`A = ⌈PPL⌉` is a valid budget**, read off THIS head's own attention shape at THIS
+            // step. The sound cut is the `PR = exp H₂` end of that inequality — the SMALLEST
+            // valid budget, which is why `[QCUT]` measured it starved. `PPL = exp H₁` is the
+            // other end, and the ratio `PPL/PR` is a pure shape quantity: it differs per model
+            // WITHOUT anyone choosing it, which is the whole point.
+            let mut v: Vec<f64> = sc.iter().map(|z| (z - mx).exp()).collect();
+            let tf: f64 = v.iter().sum();
+            let mut h = 0.0f64;
+            let mut s2 = 0.0f64;
+            for &e in &v {
+                let p = e / tf;
+                if p > 0.0 {
+                    h -= p * p.ln();
+                }
+                s2 += p * p;
+            }
+            // `-2` ⇒ the R₁ rung `A = ⌈PPL⌉`; `-3` ⇒ the tighter R₂ rung `A = ⌈PR⌉`. Both are
+            // derived from this head's own shape — `PR_le_perplexity` is the inequality that
+            // orders them, and which rung a model NEEDS is the scale question.
+            let a = if pr_rung {
+                (1.0 / s2).ceil()
+            } else {
+                h.exp().ceil()
+            }
+            .max(1.0)
+            .min(len as f64) as usize;
+            READ_KEPT.fetch_add(a as u64, std::sync::atomic::Ordering::Relaxed);
+            READ_SEEN.fetch_add(len as u64, std::sync::atomic::Ordering::Relaxed);
+            READ_PR.fetch_add(
+                (1.0 / s2 * 1000.0) as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            READ_PPL.fetch_add(
+                (h.exp() * 1000.0) as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            READ_N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            v.sort_unstable_by(|x, y| y.total_cmp(x));
+            v[a - 1].ln() + mx
+        } else if d < 0.0 && len > 8 {
+            // SENTINEL δ<0 ⇒ the SOUND cut `{s : p ≥ Σp²}` on the READ. This is the criterion
+            // `[TLB]` prices against, so grading it in bits/token is what says whether that
+            // pricing was measuring a sufficient support or a starved one.
+            let mut v: Vec<f64> = sc.iter().map(|z| (z - mx).exp()).collect();
+            let tf: f64 = v.iter().sum();
+            let s2: f64 = v
+                .iter()
+                .map(|&e| {
+                    let p = e / tf;
+                    p * p
+                })
+                .sum();
+            v.retain(|&e| e / tf >= s2);
+            READ_KEPT.fetch_add(v.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            READ_SEEN.fetch_add(len as u64, std::sync::atomic::Ordering::Relaxed);
+            (s2 * tf).ln() + mx
+        } else if d > 0.0 && len > 8 {
+            let mut v: Vec<f64> = sc.iter().map(|z| (z - mx).exp()).collect();
+            let tf: f64 = v.iter().sum();
+            v.sort_unstable_by(|a, b| b.total_cmp(a));
+            let (mut acc, mut cut, need) = (0.0, f64::NEG_INFINITY, (1.0 - d) * tf);
+            let mut n = 0u64;
+            for e in v {
+                acc += e;
+                n += 1;
+                if acc >= need {
+                    cut = e;
+                    break;
+                }
+            }
+            READ_KEPT.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+            READ_SEEN.fetch_add(len as u64, std::sync::atomic::Ordering::Relaxed);
+            if cut.is_finite() {
+                cut.ln() + mx
+            } else {
+                f64::NEG_INFINITY
+            }
+        } else {
+            f64::NEG_INFINITY
+        }
+    };
+    let lim = thresh.max(dthresh);
+    let bounded = topk > 0 && len > topk || dthresh.is_finite();
+    let keep = |s: usize| !bounded || s < 4 || s + 64 >= len || sc[s] >= lim;
+    if dec_measure_pr() && len > 8 {
+        let tf: f64 = sc.iter().map(|z| (z - mx).exp()).sum();
+        let s2: f64 = sc
+            .iter()
+            .map(|z| {
+                let p = (z - mx).exp() / tf;
+                p * p
+            })
+            .sum();
+        eprintln!(
+            "PR layer {l} head {hh} len {len}: PR={:.1} ({:.1}% of ctx)",
+            1.0 / s2,
+            100.0 / s2 / len as f64
+        );
+    }
+    // softmax weights ONCE per position (the old value loop recomputed exp per (i, s) —
+    // hd× the exps; and exp once, not once for the total and again for the weight),
+    // then values s-outer: vc rows are contiguous in i, f32 lanes.
+    let mut wts = vec![0f64; len];
+    let mut tot = 0f64;
+    for s in 0..len {
+        if keep(s) {
+            let e = fast_exp((sc[s] - mx) as f32) as f64;
+            wts[s] = e;
+            tot += e;
+        }
+    }
+    if WCAP_ON.load(std::sync::atomic::Ordering::Relaxed) && tot > 0.0 {
+        let p: Vec<f32> = wts.iter().map(|&e| (e / tot) as f32).collect();
+        if let Ok(mut g) = WCAP.lock() {
+            g.push((l, kvh, p));
+        }
+    }
+    if UNION_ON.load(std::sync::atomic::Ordering::Relaxed) && tot > 0.0 {
+        let blk = UNION_DIMS.get().map(|&(_, _, b)| b).unwrap_or(64);
+        let drop = f64::from_bits(UNION_DROP.load(std::sync::atomic::Ordering::Relaxed));
+        // Precedence is TOPK > DROP > SOUND, and it MUST match the cut `servefold union` prints.
+        // It did not: the test was `drop <= 0.0` first, so `UNION_TOPK` alone was unreachable —
+        // the harness announced `cut: BUDGET, top-k blocks/head` and silently ran SOUND. A cut
+        // that reports one rule and applies another makes every number wrong-by-label, so the
+        // decision lives in one order here and is read off the same order there.
+        if UNION_TOPK.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            // BUDGET cut: the top-`keep_blocks` blocks by mass — the read `[ATTN-PARITY]`
+            // measured as matching full softmax in bits/token at 4x compression. This is the
+            // DECISION-RELEVANT support: not what is provably sufficient, what is measured to be.
+            let k = UNION_TOPK.load(std::sync::atomic::Ordering::Relaxed);
+            let mut per_blk = vec![0f64; nblk_for(len, blk)];
+            for (s, &e) in wts.iter().enumerate() {
+                per_blk[s / blk] += e / tot;
+            }
+            let mut idx: Vec<usize> = (0..per_blk.len()).collect();
+            idx.sort_unstable_by(|&a, &b| per_blk[b].total_cmp(&per_blk[a]));
+            for &b in idx.iter().take(k) {
+                union_mark(l, kvh, b);
+            }
+        } else if drop <= 0.0 {
+            // SOUND cut, DERIVED: `heavy_count_le_PR` says {s : p_s ≥ S}, S = Σp², has
+            // cardinality ≤ PR. Conservative — it provably contains every heavy key, and
+            // `cpu_hidden_cold`'s own note records that a sound gather keeps ~everything.
+            let s2: f64 = wts
+                .iter()
+                .map(|&e| {
+                    let p = e / tot;
+                    p * p
+                })
+                .sum();
+            for (s, &e) in wts.iter().enumerate() {
+                if e / tot >= s2 {
+                    union_mark(l, kvh, s / blk);
+                }
+            }
+        } else {
+            // MASS cut: the minimal block set covering `1 − drop` of the attention mass.
+            // `bounded_support_gap` is exactly this parameterization — dropping mass `δ` costs
+            // a bounded read error — so `drop` IS the corpus's own dial, named, not hidden.
+            let mut per_blk = vec![0f64; nblk_for(len, blk)];
+            for (s, &e) in wts.iter().enumerate() {
+                per_blk[s / blk] += e / tot;
+            }
+            let mut idx: Vec<usize> = (0..per_blk.len()).collect();
+            idx.sort_unstable_by(|&a, &b| per_blk[b].total_cmp(&per_blk[a]));
+            let mut acc = 0f64;
+            for &b in &idx {
+                if acc >= 1.0 - drop {
+                    break;
+                }
+                acc += per_blk[b];
+                union_mark(l, kvh, b);
+            }
+        }
+    }
+    let mut ah32 = vec![0f32; c.hd];
+    for (s, &wt) in wts.iter().enumerate() {
+        if wt == 0.0 {
+            continue;
+        }
+        let p = (wt / tot * st.vs[l][s * c.nkv + kvh] as f64) as f32;
+        let vrow = &st.vc[l][(kvh * kv_cap() + s) * c.hd..(kvh * kv_cap() + s) * c.hd + c.hd];
+        for (a, &vb) in ah32.iter_mut().zip(vrow) {
+            *a += p * vb as f32;
+        }
+    }
+    for (a, &v) in att_h.iter_mut().zip(&ah32) {
+        *a = v as f64;
+    }
+}
+
+/// The single-token forward, unchanged: [`cpu_hidden_with`] against the no-op sink.
+///
+/// `impl GramSink for ()` files nothing, so this is the same arithmetic in the same order: the tap
+/// adds five `&mut dyn` calls with empty bodies per layer against four matvecs over the whole weight
+/// stream. **Bit-identical by construction, not by tolerance** — this function has no body of its
+/// own, so there is nothing that can drift, which is the same warrant `attn_head_into` gives the
+/// batched prefill one screen up. (`Proved (riding)` in `THE_ONTOLOGY.md`'s vocabulary: it rides on
+/// the single call site, and a numeric assertion would be weaker, not stronger.)
+pub fn cpu_hidden(
+    m: &Model,
+    st: &mut CpuState,
+    pos: usize,
+    tok: usize,
+    topk_arg: usize,
+) -> Vec<f64> {
+    cpu_hidden_with(m, st, pos, tok, topk_arg, &mut ())
+}
+
+/// **The served forward with a CALIBRATION TAP** — [`cpu_hidden`] plus a [`GramSink`] visiting
+/// every matmul input on the way past.
+///
+/// This exists so that GPTQ's calibration walk is not a SECOND forward. It was: `calib_step` carried
+/// its own hand-rolled attention reduction, and the two had already drifted three ways — f64
+/// `s`-outer scores against this file's f32 `i`-outer, libm `exp` against [`fast_exp`], f64 values
+/// against `ah32` — while [`calibrate`]'s own doc requires the Gram to reflect *"the activation
+/// statistics inference actually sees"* and files the `O` Gram from `att`. So every packed weight
+/// was fitted to an attention the product does not run. The fix is the one this file's own
+/// [`attn_head_into`] docstring already states for the batched prefill: **not "the two reductions
+/// agree numerically" but "there is only one reduction"** — a `Proved (riding)` argument in
+/// `THE_ONTOLOGY.md`'s vocabulary, riding on there being a single call site rather than on a
+/// tolerance nobody re-checks.
+///
+/// The sink is `&mut dyn` because the two ledgers differ in COST, not in arithmetic: [`Grams`] keeps
+/// the full `XᵀX` GPTQ's error feedback needs (O(k²)/token, 5.01 GB at 0.5B), [`DiagGrams`] keeps
+/// its diagonal for the merge (O(k)/token, 1.46 MB), and `()` keeps nothing — one walk, three
+/// ledgers, the same `+` monoid.
+pub fn cpu_hidden_with(
+    m: &Model,
+    st: &mut CpuState,
+    pos: usize,
+    tok: usize,
+    topk_arg: usize,
+    g: &mut dyn GramSink,
+) -> Vec<f64> {
+    let c = &m.cfg;
+    let rope = rope_table(c.hd, c.theta, pos);
+    let mut x: Vec<f64> = (0..c.hidden)
+        .map(|k| m.embed.cpu[tok * c.hidden + k] as f64)
+        .collect();
+    if LAYER_TRACE_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        // index 0 = the EMBEDDING, before any attention. `RecomputeThesis.
+        // embedding_layer_exact_under_truncation` says this entry must have discrepancy exactly zero
+        // between the two arms — it reads the token id alone. It is the instrument's own control: a
+        // non-zero e(0) means the probe is wrong, not the model.
+        LAYER_TRACE.with(|t| t.borrow_mut().push(x.clone()));
+    }
+    for (l, lw) in m.layers.iter().enumerate() {
+        let h = cpu_rms(&x, &lw.ln1, c.eps);
+        g.add(Which::Qkv, l, &h);
+        let mut qkv = cpu_matvec(&lw.qkv, &h);
+        if let Some(b) = &lw.qkv_bias {
+            for (v, &bb) in qkv.iter_mut().zip(b) {
+                *v += bb as f64;
+            }
+        }
+        let (qn, kn) = (c.nh * c.hd, c.nkv * c.hd);
+        if let (Some(qg), Some(kg)) = (&lw.q_norm, &lw.k_norm) {
+            cpu_qk_norm(&mut qkv, qg, kg, c.nh, c.nkv, c.hd, c.eps);
+        }
+        cpu_rope_cached(&mut qkv[0..qn], c.nh, c.hd, &rope);
+        cpu_rope_cached(&mut qkv[qn..qn + kn], c.nkv, c.hd, &rope);
+        for hh in 0..c.nkv {
+            {
+                let kh: Vec<f64> = (0..c.hd).map(|i| qkv[qn + hh * c.hd + i]).collect();
+                let vh: Vec<f64> = (0..c.hd).map(|i| qkv[qn + kn + hh * c.hd + i]).collect();
+                st.kv_write(l, pos, hh, c.hd, c.nkv, &kh, &vh);
+            }
+        }
+        // SERVEFOLD_TOPK=A → the query-dependent SPARSE read: attend only to the A heaviest keys
+        // (+ sinks + recent window). Exact on the heavy support (`AttentionSpinor.sparse_exact_on_support`),
+        // and — unlike query-INDEPENDENT eviction — the needle is a heavy key FOR ITS OWN QUERY, so it is
+        // retrieved at ANY depth (kills NIAH). The full KV is kept; only the READ is bounded.
+        let topk = if topk_arg > 0 { topk_arg } else { env_topk() };
+        let mut att = vec![0f64; qn];
+        // heads in parallel on the persistent pool (disjoint att slices; the KV was written
+        // above) — the attention was the sequential section otherwise, starved at depth.
+        let aptr = apeiron::map::hashtrinity::par::SendPtr(att.as_mut_ptr());
+        let stx: &CpuState = st;
+        let qkvr: &[f64] = &qkv;
+        apeiron::map::hashtrinity::par::Pool::global().dispatch(c.nh, |hh| {
+            // SAFETY: head hh writes only att[hh*hd..(hh+1)*hd] — disjoint; barrier orders reads.
+            let att_h = unsafe { std::slice::from_raw_parts_mut(aptr.add(hh * c.hd), c.hd) };
+            attn_head_into(
+                c,
+                stx,
+                l,
+                hh,
+                pos,
+                &qkvr[hh * c.hd..(hh + 1) * c.hd],
+                topk,
+                att_h,
+            );
+        });
+        g.add(Which::O, l, &att);
+        let o = cpu_matvec(&lw.o, &att);
+        for i in 0..c.hidden {
+            x[i] += o[i];
+        }
+        let h2 = cpu_rms(&x, &lw.ln2, c.eps);
+        g.add(Which::GateUp, l, &h2);
+        // The dense body is kept inline HERE, and only here, because of `g.add(Which::Down, ..)`:
+        // the calibrator needs the SwiGLU activation, which is an intermediate `cpu_ffn` does not
+        // return. On a MoE layer there is no single such activation — there are k of them, one per
+        // routed expert — so the hook is simply not fed, and the routed FFN runs through the one
+        // implementation. Reading `lw.gateup` unconditionally here is what panicked on the first
+        // real MoE checkpoint: this is the decode path, and its dense faces are empty.
+        if lw.experts.is_empty() {
+            let gu = cpu_matvec(&lw.gateup, &h2);
+            let a: Vec<f64> = (0..c.dff)
+                .map(|i| gu[i] / (1.0 + (-gu[i]).exp()) * gu[c.dff + i])
+                .collect();
+            g.add(Which::Down, l, &a);
+            let d = cpu_matvec(&lw.down, &a);
+            for i in 0..c.hidden {
+                x[i] += d[i];
+            }
+        } else {
+            let d = cpu_ffn(c, lw, l, &h2);
+            for i in 0..c.hidden {
+                x[i] += d[i];
+            }
+        }
+        if LAYER_TRACE_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            LAYER_TRACE.with(|t| t.borrow_mut().push(x.clone()));
+        }
+    }
+    let xf = cpu_rms(&x, &m.final_norm, c.eps); // the final hidden feature
+    g.add(Which::Lm, 0, &xf);
+    xf
+}
+
+/// [`cpu_rms`] writing a caller-owned buffer — same two passes, same order, no per-call Vec. The
+/// batched prefill runs this `b · 2 · layers` times per window and the allocations showed.
+pub(crate) fn cpu_rms_into(x: &[f64], g: &[f32], eps: f32, out: &mut [f64]) {
+    let ss: f64 = x.iter().map(|v| v * v).sum();
+    let r = (ss / x.len() as f64 + eps as f64).sqrt();
+    for (o, (v, &gg)) in out.iter_mut().zip(x.iter().zip(g)) {
+        *o = v / r * gg as f64;
+    }
+}
+
+===== File 2: serving/peregrine/src/serve/model/kvpool.rs =====
+//! **The delta-gather pool** — the caller-side half of `DEC_KNOT_COMPACT`, which the shader has
+//! and nothing fills.
+//!
+//! `flash_partial`'s compact addressing (`modelfold/src/simt_nn/sparse.rs`, the `COMPACT` comment)
+//! says it plainly: "With a scattered upload writing kept block `j` into staging slot `j`, key `v`
+//! lives at `j·blk + off`, so the resident K/V is O(budget)". The decode driver never wrote that
+//! upload — `gpu.rs` gates the flag off with "the hot-window half is not built yet … turning this
+//! on without the scattered upload would read uninitialised staging."
+//!
+//! The naive filler re-uploads every kept block every step. That is what `DEC_KNOT_HOSTKV`
+//! measures today. It is also unnecessary: **a stored key is not a function of the step that reads
+//! it**, so a block already resident needs no second fetch, however the selection moved.
+//! Sanguine `ColdTierDecode.delta_serve_is_exact` states exactly that, and its quantifier order is
+//! the point — the faithfulness hypothesis constrains the pool, and the selection is universally
+//! quantified after it, so the guarantee holds for *every* kept set, including one sharing nothing
+//! with the step that filled the pool. Re-address in full, re-fetch only the misses.
+//!
+//! MEASURED (coldkv, Qwen2.5-14B, 32768-token store, gitlab.tas.twn.network/lucas/coldkv):
+//! carryover from the previous step's shortlist is **89.93%**, and against every past step
+//! **94.90%** — so the bytes are there to keep. Delta gather took host traffic 1168.6 → 150.7
+//! MiB/step; least-recently-used eviction took it to **60.0 MiB/step, 19.5× under the baseline**.
+//!
+//! Two results decide the shape and neither is a dial:
+//!
+//! * **Capacity.** `ColdTierDecode.victims_suffice_iff_pool_covers_shortlist` is an **iff**: the
+//!   free slots plus the resident-but-unwanted ones absorb the misses exactly when `P ≥ |kept|`.
+//!   Sufficiency says the policy never faces a bad choice; necessity says no cleverer policy buys
+//!   a smaller pool. [`KvPool::plan`] asserts it rather than guessing a margin — coldkv carried
+//!   `pool_rows = 20480` for a 16384-row shortlist until the theorem said 4096 of those rows were
+//!   guesswork, and that slack was what pushed the delta gather off its best operating point.
+//! * **Policy.** Capacity above the floor pays *only* under recency. Measured: taking the
+//!   lowest-index free slot gave 150.7 MiB/step at `P = 12288` **and 150.7 at `P = 16384`** — 4096
+//!   extra slots bought exactly nothing, because arbitrary eviction discards the rows about to
+//!   return. LRU at that same `P`: 60.0 MiB/step.
+
+/// A miss to be filled: copy the KV of `block` into pool slot `slot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fill {
+    pub block: u32,
+    pub slot: u32,
+}
+
+/// The plan for one decode step: where each kept block now lives, and what must be fetched.
+#[derive(Debug, Default)]
+pub struct Plan {
+    /// `slots[j]` is the pool slot holding `kept[j]` — what compact addressing must read instead
+    /// of the list position `j`.
+    pub slots: Vec<u32>,
+    /// The misses, in slot order. Only these cross the link.
+    pub fills: Vec<Fill>,
+}
+
+/// Residency over a fixed set of `capacity` block slots, evicting least-recently-used.
+///
+/// One pool per (layer, kv-head) tier in the caller; this type is the bookkeeping only — it moves
+/// no bytes and knows nothing about K, V or their quantisation.
+pub struct KvPool {
+    capacity: u32,
+    /// block id → slot, or `-1` when absent. DENSE, not a map: block ids are bounded by
+    /// `tmax/blk` (1024 blocks for a 32k store at blk=32, 65536 at 2M), so the whole index is a
+    /// few hundred KB and the lookup is a load. It is also the same shape the device side needs —
+    /// a buffer indexed by block — so the port does not change data structure when it crosses.
+    slot_of: Vec<i32>,
+    /// slot → the block it holds (`None` = never filled).
+    block_at: Vec<Option<u32>>,
+    /// slot → the step that last *selected* it. Selection, not fill: a block that keeps being
+    /// chosen must keep its slot however long ago it arrived.
+    last_used: Vec<u64>,
+    /// Monotone step counter; `plan` stamps hits and fills with it.
+    clock: u64,
+    /// Lifetime counters, for the same accounting coldkv reports (`gathered` bytes per step).
+    pub hits: u64,
+    pub misses: u64,
+}
+
+impl KvPool {
+    /// `capacity` is in BLOCKS, and must be at least the largest kept-set the selector can
+    /// produce — see `victims_suffice_iff_pool_covers_shortlist`. `nblocks` is the store's block
+    /// count, `tmax.div_ceil(blk)`, and bounds every id the selector can name.
+    pub fn new(capacity: u32, nblocks: u32) -> KvPool {
+        KvPool {
+            capacity,
+            slot_of: vec![-1; nblocks as usize],
+            block_at: vec![None; capacity as usize],
+            last_used: vec![0; capacity as usize],
+            clock: 0,
+            hits: 0,
+            misses: 0,
+        }
+    }
+
+    pub fn capacity(&self) -> u32 {
+        self.capacity
+    }
+
+    /// Blocks currently resident. Never exceeds `capacity`.
+    pub fn resident(&self) -> usize {
+        self.block_at.iter().filter(|b| b.is_some()).count()
+    }
+
+    fn lookup(&self, b: u32) -> Option<u32> {
+        match self.slot_of.get(b as usize) {
+            None | Some(-1) => None,
+            Some(&s) => Some(s as u32),
+        }
+    }
+
+    /// The block-id table must cover every id the selector can name. `nblocks` grows with the
+    /// context (`len.div_ceil(block)`), so a table sized from one step's count is a panic waiting
+    /// for a longer one — size from the index's `maxblk`, and grow here rather than trust it.
+    fn widen(&mut self, b: u32) {
+        if b as usize >= self.slot_of.len() {
+            self.slot_of.resize(b as usize + 1, -1);
+        }
+    }
+
+    /// Plan one step against `kept` — the selector's compacted block list for this (layer, head).
+    ///
+    /// Re-addressing is the caller's; this only decides where the bytes are. Hits keep their slot
+    /// and are re-stamped, so they cannot be evicted by a miss later in the same step (that is the
+    /// "never evict a row THIS step wants" half of the theorem, and it is what makes the `P ≥
+    /// |kept|` bound sufficient). Misses take the least-recently-selected slots that remain.
+    ///
+    /// `kept` may repeat a block; the plan is still correct (the repeat is a hit) and no block is
+    /// fetched twice.
+    pub fn plan(&mut self, kept: &[u32]) -> Plan {
+        assert!(
+            kept.len() <= self.capacity as usize,
+            "pool of {} blocks cannot hold a {}-block kept set — \
+             ColdTierDecode.victims_suffice_iff_pool_covers_shortlist requires P >= |kept|",
+            self.capacity,
+            kept.len()
+        );
+        self.clock += 1;
+        let now = self.clock;
+        let mut plan = Plan {
+            slots: Vec::with_capacity(kept.len()),
+            fills: Vec::new(),
+        };
+
+        // Pass 1 — stamp the hits, so pass 2 cannot evict them. Misses are marked and resolved
+        // after, which is what keeps the bound tight: at this point every slot still holding a
+        // block this step wants carries `now`, and nothing else does.
+        let mut want: Vec<Option<u32>> = Vec::with_capacity(kept.len());
+        for &b in kept {
+            match self.lookup(b) {
+                Some(s) => {
+                    self.last_used[s as usize] = now;
+                    self.hits += 1;
+                    want.push(Some(s));
+                }
+                None => want.push(None),
+            }
+        }
+
+        // Pass 2 — place the misses. A block appearing twice in `kept` is filled once: the second
+        // occurrence finds it resident because pass 2 updates `slot_of` as it goes.
+        for (j, &b) in kept.iter().enumerate() {
+            if want[j].is_some() {
+                plan.slots.push(want[j].unwrap());
+                continue;
+            }
+            if let Some(s) = self.lookup(b) {
+                self.last_used[s as usize] = now;
+                self.hits += 1;
+                plan.slots.push(s);
+                continue;
+            }
+            self.widen(b);
+            let s = self.victim(now);
+            if let Some(old) = self.block_at[s as usize] {
+                self.slot_of[old as usize] = -1;
+            }
+            self.block_at[s as usize] = Some(b);
+            self.last_used[s as usize] = now;
+            self.slot_of[b as usize] = s as i32;
+            self.misses += 1;
+            plan.fills.push(Fill { block: b, slot: s });
+            plan.slots.push(s);
+        }
+        plan
+    }
+
+    /// The least-recently-selected slot that this step does not already want.
+    ///
+    /// Empty slots come first (they carry `last_used = 0` and no block), then the oldest. A slot
+    /// stamped `now` is in use by this step's kept set and is never returned — with `P >= |kept|`
+    /// asserted in `plan`, such a slot always exists.
+    fn victim(&self, now: u64) -> u32 {
+        let mut best = u32::MAX;
+        let mut best_age = u64::MAX;
+        for s in 0..self.capacity {
+            let u = self.last_used[s as usize];
+            if u == now {
+                continue; // wanted by this step — the one slot class eviction may not touch
+            }
+            if self.block_at[s as usize].is_none() {
+                return s; // never filled: free, and cheaper than any eviction
+            }
+            if u < best_age {
+                best_age = u;
+                best = s;
+            }
+        }
+        debug_assert!(best != u32::MAX, "P >= |kept| is asserted in plan()");
+        best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Block-id space for the tests — every id below stays inside it.
+    const NB: u32 = 4096;
+
+    fn plan_blocks(p: &mut KvPool, kept: &[u32]) -> (Vec<u32>, Vec<u32>) {
+        let pl = p.plan(kept);
+        (pl.slots, pl.fills.iter().map(|f| f.block).collect())
+    }
+
+    /// The pool is transparent to the addressing: whatever the kept set, every entry ends up at a
+    /// slot holding exactly that block. `delta_serve_is_exact` in the coordinate the caller sees.
+    #[test]
+    fn every_kept_block_lands_in_a_slot_holding_it() {
+        let mut p = KvPool::new(8, 64);
+        for kept in [
+            vec![3, 1, 4, 1, 5],
+            vec![9, 2, 6],
+            vec![5, 3, 5, 8, 9, 7, 9],
+            vec![0],
+            vec![],
+        ] {
+            let pl = p.plan(&kept);
+            assert_eq!(pl.slots.len(), kept.len());
+            for (j, &b) in kept.iter().enumerate() {
+                assert_eq!(
+                    p.block_at[pl.slots[j] as usize],
+                    Some(b),
+                    "slot for kept[{j}] does not hold block {b}"
+                );
+            }
+            // A block wanted twice is fetched once.
+            let mut f: Vec<u32> = pl.fills.iter().map(|x| x.block).collect();
+            f.sort_unstable();
+            let n = f.len();
+            f.dedup();
+            assert_eq!(f.len(), n, "a block was filled twice in one step");
+        }
+    }
+
+    /// Eviction never takes a slot this step wants — the half of the theorem that makes `P >=
+    /// |kept|` sufficient. Run at the tight bound, where every slot is in play.
+    #[test]
+    fn eviction_never_takes_an_in_use_slot() {
+        let cap = 6u32;
+        let mut p = KvPool::new(cap, NB);
+        let mut prev: Vec<u32> = (0..cap).collect();
+        p.plan(&prev);
+        // Rotate the kept set so each step half-overlaps the last, at exactly |kept| == capacity.
+        for step in 1..40u32 {
+            let kept: Vec<u32> = (0..cap).map(|i| step * 3 + i).collect();
+            let pl = p.plan(&kept);
+            let mut seen = vec![false; cap as usize];
+            for (j, &b) in kept.iter().enumerate() {
+                let s = pl.slots[j];
+                assert!(!seen[s as usize], "two distinct kept blocks share slot {s}");
+                seen[s as usize] = true;
+                assert_eq!(p.block_at[s as usize], Some(b));
+            }
+            prev = kept;
+        }
+        assert_eq!(prev.len(), cap as usize);
+    }
+
+    /// `P >= |kept|` is what the assert says, and one under it is refused rather than silently
+    /// corrupting a slot.
+    #[test]
+    #[should_panic(expected = "P >= |kept|")]
+    fn a_pool_below_the_bound_is_refused() {
+        let mut p = KvPool::new(4, 64);
+        p.plan(&[1, 2, 3, 4, 5]);
+    }
+
+    /// The measured claim, reproduced as a property: on a trace with high carryover the fetches
+    /// track the CHURN, not the kept-set size. coldkv measured 89.93% one-step carryover and a
+    /// 7.8x byte cut; here a 90%-overlap trace must fetch ~10% of the set per step.
+    #[test]
+    fn fetches_track_churn_not_kept_size() {
+        let cap = 128u32;
+        let keep = 100usize;
+        let mut p = KvPool::new(cap, NB);
+        let mut kept: Vec<u32> = (0..keep as u32).collect();
+        p.plan(&kept);
+        let (mut fetched, mut wanted) = (0usize, 0usize);
+        for step in 1..60u32 {
+            // Slide by 10 of 100 — 90% carryover, the measured regime.
+            kept = kept[10..].to_vec();
+            kept.extend((0..10).map(|i| keep as u32 + step * 10 + i));
+            let pl = p.plan(&kept);
+            fetched += pl.fills.len();
+            wanted += kept.len();
+        }
+        let rate = fetched as f64 / wanted as f64;
+        assert!(
+            (0.08..=0.12).contains(&rate),
+            "fetch rate {rate:.3} should track the 10% churn, not the kept-set size"
+        );
+    }
+
+    /// Capacity above the floor pays only under recency. LRU must beat an arbitrary-but-legal
+    /// policy on the same trace — coldkv measured 150.7 MiB/step for lowest-index eviction at BOTH
+    /// P=12288 and P=16384, against 60.0 for LRU at the larger P.
+    ///
+    /// The trace returns to recently-used blocks, which is what the 94.90%-against-every-past-step
+    /// carryover says the real one does.
+    #[test]
+    fn recency_beats_arbitrary_when_capacity_exceeds_the_floor() {
+        // An arbitrary-but-legal policy: the lowest-indexed slot this step does not want.
+        fn arbitrary_run(cap: u32, trace: &[Vec<u32>]) -> usize {
+            let mut block_at: Vec<Option<u32>> = vec![None; cap as usize];
+            let mut fetched = 0usize;
+            for kept in trace {
+                let mut held = vec![false; NB as usize];
+                for b in block_at.iter().flatten() {
+                    held[*b as usize] = true;
+                }
+                let mut wanted = vec![false; NB as usize];
+                for &b in kept {
+                    wanted[b as usize] = true;
+                }
+                for &b in kept {
+                    if held[b as usize] {
+                        continue;
+                    }
+                    let s = (0..cap as usize)
+                        .find(|&s| !block_at[s].is_some_and(|x| wanted[x as usize]))
+                        .expect("P >= |kept|");
+                    block_at[s] = Some(b);
+                    fetched += 1;
+                }
+            }
+            fetched
+        }
+
+        // 64 blocks kept per step out of a 96-block working set that drifts slowly: blocks leave
+        // and come back, so history is worth holding. Capacity is 2x the floor.
+        let keep = 64usize;
+        let cap = 128u32;
+        let trace: Vec<Vec<u32>> = (0..80u32)
+            .map(|t| {
+                (0..keep as u32)
+                    .map(|i| (i * 7 + t * 5) % 96 + (t / 20) * 96)
+                    .collect()
+            })
+            .collect();
+
+        let mut lru = KvPool::new(cap, NB);
+        for kept in &trace {
+            lru.plan(kept);
+        }
+        let arb = arbitrary_run(cap, &trace);
+        eprintln!(
+            "  LRU fetched {} blocks, arbitrary fetched {arb} ({:.2}x)",
+            lru.misses,
+            arb as f64 / lru.misses as f64
+        );
+        assert!(
+            (lru.misses as usize) < arb,
+            "LRU fetched {} where arbitrary fetched {arb} — recency must pay above the floor",
+            lru.misses
+        );
+    }
+}
+
+Question: across the two files, what does each keep or cache per layer versus per token, and which single structure would a thread that prefetches expert weights from the drive contend with most?
+<|im_end|>
+<|im_start|>assistant
+
