@@ -1058,6 +1058,144 @@ fn gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// **THE FAST NATIVE ROW STAYS INSIDE THE FETCH BOUND, AND `exact` IS TODAY'S PATH BIT FOR
+/// BIT.** A Q5_K and a Q6_K slab (the file's own down families) pack through the fetch's own
+/// `native_face_proj` and serve through the dispatch twice: `SERVEFOLD_ROWS=fast` (apeiron's
+/// `row_dot_fast`, the AVX2 twin a build with AVX2 compiles) and `SERVEFOLD_ROWS=exact`
+/// (today's `row_dot_plan`). The two agree within the SAME activation half-step bound the
+/// fetch test above pins — each side is within it of the dequantized f64 reference, so the
+/// fast twin buys speed without widening the fetch contract — and the exact run reproduces
+/// the old arm's own call (`row_dot_plan` → `native_dot_to_f32`, times the pre-shift scale)
+/// bit for bit.
+#[test]
+fn servefold_rows_fast_stays_inside_the_fetch_bound_and_exact_is_todays() {
+    use crate::serve::gguf::{dequant_raw, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K};
+    use apeiron::engine::chart_native::{
+        act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
+    };
+
+    let (m, k) = (8usize, 256usize);
+    // Q5_K: `f16 d` = 0.25, `f16 dmin`, 12 `qh` bytes at 0x88, then 160 `ql` bytes of
+    // xorshift noise — the fetch test's slab shape. Q6_K (the tree's layout, `gguf.rs`):
+    // 128 `ql`, 64 `qh`, 16 `i8` group scales — every noise byte legal — and the `f16 d`
+    // LAST. `dequant_raw` of these same bytes is the f64 reference.
+    let slab = |seed: u64, ty: u32| -> Vec<u8> {
+        let bb = crate::serve::gguf::block_geom(ty).expect("known family").1;
+        let mut st = seed;
+        let mut raw = vec![0u8; m * bb];
+        for row in 0..m {
+            let at = row * bb;
+            if ty == GGML_TYPE_Q5_K {
+                raw[at] = 0x00; // d = 0x3400 = 0.25
+                raw[at + 1] = 0x34;
+                raw[at + 2] = 0x00; // dmin
+                raw[at + 3] = 0x08;
+                for b in &mut raw[at + 4..at + 16] {
+                    st ^= st << 13;
+                    st ^= st >> 7;
+                    st ^= st << 17;
+                    *b = 0x88;
+                }
+                for b in &mut raw[at + 16..at + bb] {
+                    st ^= st << 13;
+                    st ^= st >> 7;
+                    st ^= st << 17;
+                    *b = (st >> 24) as u8;
+                }
+            } else {
+                for b in &mut raw[at..at + bb - 2] {
+                    st ^= st << 13;
+                    st ^= st >> 7;
+                    st ^= st << 17;
+                    *b = (st >> 24) as u8;
+                }
+                raw[at + bb - 2] = 0x00; // d = 0x3400 = 0.25, where the reader reads it
+                raw[at + bb - 1] = 0x34;
+            }
+        }
+        raw
+    };
+
+    let x: Vec<f64> = (0..k).map(|j| ((j * 11 % 16) as f64 - 7.5) / 2.0).collect();
+    let rows: Vec<usize> = (0..m).collect();
+    for (name, ty) in [("q5_k", GGML_TYPE_Q5_K), ("q6_k", GGML_TYPE_Q6_K)] {
+        let raw = slab(0x9E37_79B9_7F4A_7C15u64.rotate_left(ty), ty);
+        let p =
+            crate::serve::model::quant::native_face_proj(name, ty, raw.clone(), m, k, false, &[])
+                .expect("the fetch-shaped native face");
+        let ref_row = dequant_raw(name, ty, &raw, m * k).expect("dequant");
+        // the two runs flip SERVEFOLD_ROWS around each call under the env lock, and the var
+        // comes off so the next test under the lock sees the default (the SERVEFOLD_MEM
+        // tests above do the same dance)
+        let _g = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::env::set_var("SERVEFOLD_ROWS", "fast");
+        let got_fast = cpu_matvec_f32_rows_with(&p, &x, &rows, false);
+        std::env::set_var("SERVEFOLD_ROWS", "exact");
+        let got_exact = cpu_matvec_f32_rows_with(&p, &x, &rows, false);
+        std::env::remove_var("SERVEFOLD_ROWS");
+        drop(_g);
+        // the plan and pre-shift scale the dispatch's own admission search lands on (these
+        // activations sit far below every bound, so it is t = 0)
+        let (plan, scale) = {
+            let mut t = 0i32;
+            loop {
+                let scaled: Vec<f64> = if t == 0 {
+                    x.clone()
+                } else {
+                    x.iter().map(|&v| v * 2f64.powi(-t)).collect()
+                };
+                if let Some(pl) = build_act_plan(&scaled) {
+                    if act_plan_admitted(ty, k, &pl) {
+                        break (pl, 2f32.powi(t));
+                    }
+                }
+                t += 4;
+                assert!(t <= 96, "{name}: the activations never admit");
+            }
+        };
+        let (qk, bb) = crate::serve::gguf::block_geom(ty).expect("known family");
+        let blocks = k / qk;
+        for r in 0..m {
+            // today's path, the identical call the exact arm makes (avx on, pre-shift scale)
+            let row = &raw[r * blocks * bb..(r + 1) * blocks * bb];
+            let todays = match row_dot_plan(ty, row, blocks, &plan, true) {
+                Ok(acc) => native_dot_to_f32(acc) * scale,
+                Err(_) => f32::NAN,
+            };
+            assert_eq!(
+                got_exact[r].to_bits(),
+                todays.to_bits(),
+                "{name} row {r}: exact served {} but today's path serves {todays}",
+                f32::from_bits(got_exact[r].to_bits())
+            );
+            let ref_dot: f64 = ref_row[r * k..(r + 1) * k]
+                .iter()
+                .zip(&x)
+                .map(|(&d, &v)| d as f64 * v)
+                .sum();
+            let mut bound = 0f64;
+            for (j, &d) in ref_row[r * k..(r + 1) * k].iter().enumerate() {
+                let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
+                bound += f64::from(d.abs()) * s / 2.0;
+            }
+            bound += (bound + 1.0) * 2f64.powi(-32) + 1e-6;
+            assert!(
+                (f64::from(got_fast[r]) - ref_dot).abs() <= bound,
+                "{name} row {r}: fast {} vs the f64 reference {ref_dot} (bound {bound})",
+                got_fast[r]
+            );
+            assert!(
+                (f64::from(got_fast[r]) - f64::from(got_exact[r])).abs() <= bound,
+                "{name} row {r}: fast {} vs exact {} (bound {bound})",
+                got_fast[r],
+                got_exact[r]
+            );
+        }
+    }
+}
+
 /// **THE PARALLEL FETCH IS THE SERIAL FETCH** — the same routed picks fetched twice on two
 /// independent fixture loads (the serial [`fetch_expert`] vs
 /// [`fetch_experts_parallel`]: the misses pread together, then packed and committed in the
