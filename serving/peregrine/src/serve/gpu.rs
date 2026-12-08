@@ -6270,22 +6270,16 @@ impl GpuDecode {
             "new_qwen4 on a config with hyper_connection.count {}",
             c.hc
         );
-        // The host seams read the CPU faces (hc mixers, router, resident experts' row charts) on
-        // every token, so the mirrors the dense chain can give back under `SERVEFOLD_GPU_ONLY`
-        // must stay: `rowh` survives that release, `rowq` does not.
-        if std::env::var_os("SERVEFOLD_GPU_ONLY").is_some()
-            && model
-                .layers
-                .iter()
-                .any(|l| l.experts.iter().any(|s| s.resident().is_some()))
-        {
-            eprintln!(
-                "gpu(qwen4): SERVEFOLD_GPU_ONLY releases the row charts the host seams read \
-(hc mixers, router, resident experts) — refusing rather than serving an FFN that reads \
-freed weights."
-            );
-            return None;
-        }
+        // The host seams read CPU faces on EVERY token — the hc mixers' native faces (`hc_mix`
+        // over `up`/`down_inject`), the router's and shared gate's `cpu_matvec`, the PLE
+        // projections' `ple_step` matvecs, the resident experts' row charts
+        // (`routed_expert_weights` → `cpu_expert_swiglu`), and the raw embedding rows and the
+        // head mixer the face probe below refuses without — so the dense chain's blanket
+        // `SERVEFOLD_GPU_ONLY` release would serve an FFN that reads freed weights (`rowh`
+        // survives that release; `rown` and the experts' role charts do not). The chain therefore
+        // does NOT refuse the flag: after this upload, `engine.rs` runs the qwen4 chain's own
+        // release (`release_qwen4_device_only_faces`), which sheds ONLY the device-only roles'
+        // CPU faces and keeps every face a seam reads, each named there.
         let vk = unsafe { Vk::load() }.ok()?;
         let (stage_buf, stage_mem) = unsafe {
             vk.buffer(
@@ -8089,5 +8083,229 @@ from pos 7): worst |dev| {worst:.3e} over row scale {scale:.3e}"
         eprintln!(
             "[qwen4-gpu bite] 12 tokens (7 past the bite), worst relative deviation {worst_rel:.3e}"
         );
+    }
+
+    /// **THE GPU-ONLY RELEASE'S CONTRACT, ON THE FIXTURE.** `SERVEFOLD_GPU_ONLY=1` used to refuse
+    /// this chain outright whenever an expert was resident; the chain now releases the
+    /// device-only roles' CPU faces after the upload (`release_qwen4_device_only_faces`,
+    /// engine.rs) and keeps every face a host seam reads. This test loads the way the serving
+    /// dispatch loads it, builds the device context under the flag (which `new_qwen4` no longer
+    /// refuses), takes the CPU reference for one token BEFORE the release, and asserts the
+    /// contract per role: every seam-read projection keeps exactly the CPU face it loaded with
+    /// (the hc mixers' and head mixer's faces through `hc_mix`, the router, the shared gate, the
+    /// PLE projections, every resident expert's row charts through `routed_expert_weights`) and
+    /// every device-only projection — attention q/k/v/o, the QSA indexer, the delta-net
+    /// projections and its conv, the shared pair, the lm head — has none (`rowh`/`rown` empty,
+    /// `served_cpu_face()` None). Prints the bytes released per role, the rows the desktop run
+    /// reads beside its `SERVEFOLD_MEM=1` report. Then one token through `step_qwen4` against
+    /// the pre-release reference at the module's 5% bar: the released model is the served model.
+    /// The accounting and the asserts run without a device; the context build and the step skip
+    /// without Vulkan, as the module's other tests do. Env is process-global: the lock matches
+    /// the tiers tests' serialization rule.
+    #[test]
+    fn qwen4_gpu_only_release_keeps_seam_faces_and_sheds_device_only_faces() {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = LOCK.lock().unwrap();
+        std::env::set_var("SERVEFOLD_GPU_ONLY", "1");
+        let mut m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        assert!(m.cfg.hc > 1, "fixture is not a qwen4exp hc model");
+        let has_vk = unsafe { Vk::load() }.is_ok();
+        let mut g = if has_vk {
+            Some(
+                GpuDecode::new(&m, 64)
+                    .expect("the qwen4 device context builds under SERVEFOLD_GPU_ONLY"),
+            )
+        } else {
+            eprintln!("qwen4 device test: no Vulkan device — the release asserts, the step skips");
+            None
+        };
+        // the CPU reference is taken BEFORE the release: under the flag the CPU paths are
+        // refused exactly because the faces this release sheds are the ones they stream
+        let vocab = m.cfg.vocab.max(1);
+        let ref_tok = (3 * 7 + 3) % vocab;
+        let mut reft = Qwen4State::new(&m.cfg);
+        let ref_logits = cpu_step_qwen4exp(&m, &mut reft, ref_tok);
+        let ref_scale = ref_logits.iter().fold(0f64, |a, &v| a.max(v.abs()));
+        std::env::remove_var("SERVEFOLD_GPU_ONLY");
+
+        // One probe entry per projection role: (path, seam-read?, served face, rowh B, rown B,
+        // conv B). The seam set is `step_qwen4`'s reads, role by role — the walk runs BEFORE the
+        // release and again after it, and the two lists are compared entry by entry.
+        fn probe_faces(
+            m: &Model,
+        ) -> Vec<(String, bool, Option<&'static str>, usize, usize, usize)> {
+            let mut v: Vec<(String, bool, Option<&'static str>, usize, usize, usize)> = Vec::new();
+            let push = |v: &mut Vec<_>, n: &str, seam: bool, p: &Proj, conv: usize| {
+                v.push((
+                    n.to_string(),
+                    seam,
+                    p.served_cpu_face(),
+                    p.rowh.len() * 2,
+                    p.rown.len(),
+                    conv,
+                ));
+            };
+            for (li, l) in m.layers.iter().enumerate() {
+                let hcw = l.hc.as_ref().expect("qwen4 block without hc modules");
+                for (n, p) in [
+                    ("hc.attn.up", &hcw.attn.up),
+                    ("hc.attn.down_inject", &hcw.attn.down_inject),
+                    ("hc.ffn.up", &hcw.ffn.up),
+                    ("hc.ffn.down_inject", &hcw.ffn.down_inject),
+                    ("router", &l.router),
+                    ("shared_gate", &l.shared_gate),
+                ] {
+                    push(&mut v, &format!("L{li}:{n}"), true, p, 0);
+                }
+                if let Some(pl) = &l.ple {
+                    for (n, p) in [("ple.key", &pl.key), ("ple.value", &pl.value)] {
+                        push(&mut v, &format!("L{li}:{n}"), true, p, 0);
+                    }
+                }
+                for (ei, s) in l.experts.iter().enumerate() {
+                    if let Some(w) = s.resident() {
+                        for (n, p) in [("gateup", &w.gateup), ("down", &w.down)] {
+                            push(&mut v, &format!("L{li}:expert{ei}:{n}"), true, p, 0);
+                        }
+                    }
+                }
+                for (n, p) in [
+                    ("qkv", &l.qkv),
+                    ("o", &l.o),
+                    ("gateup", &l.gateup),
+                    ("down", &l.down),
+                ] {
+                    push(&mut v, &format!("L{li}:{n}"), false, p, 0);
+                }
+                if let Some(ix) = &l.idx {
+                    for (n, p) in [("idx.q", &ix.q), ("idx.k", &ix.k)] {
+                        push(&mut v, &format!("L{li}:{n}"), false, p, 0);
+                    }
+                }
+                if let Some(d) = &l.dn {
+                    for (n, p) in [
+                        ("dn.qkv", &d.qkv),
+                        ("dn.z", &d.z),
+                        ("dn.beta", &d.beta),
+                        ("dn.alpha", &d.alpha),
+                        ("dn.out", &d.out),
+                    ] {
+                        push(&mut v, &format!("L{li}:{n}"), false, p, 0);
+                    }
+                    v.push((
+                        format!("L{li}:dn.conv1d"),
+                        false,
+                        None,
+                        0,
+                        0,
+                        d.conv1d.len() * 4,
+                    ));
+                }
+                if let Some(sh) = &l.shared {
+                    for (n, p) in [("shared.gateup", &sh.gateup), ("shared.down", &sh.down)] {
+                        push(&mut v, &format!("L{li}:{n}"), false, p, 0);
+                    }
+                }
+            }
+            if let Some(lm) = &m.lm {
+                push(&mut v, "lm-head", false, lm, 0);
+            }
+            let head = m.head_hc.as_ref().expect("qwen4 without the head hc mixer");
+            for (n, p) in [
+                ("head_hc.up", &head.up),
+                ("head_hc.down_inject", &head.down_inject),
+            ] {
+                push(&mut v, n, true, p, 0);
+            }
+            v
+        }
+        let before = probe_faces(&m);
+
+        // ── THE RELEASE ────────────────────────────────────────────────────────────────────────
+        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m);
+        let total: usize = shed.iter().map(|(_, b)| b).sum();
+        for (role, b) in &shed {
+            eprintln!("[gpu-only-fixture] {role:<16} {b:>10} B released");
+        }
+        eprintln!(
+            "[gpu-only-fixture] total released {} B ({:.3} GiB)",
+            total,
+            total as f64 / (1 << 30) as f64
+        );
+
+        // the contract, entry by entry: a seam-read projection serves the SAME face it loaded
+        // with; a device-only projection has none — rowh/rown emptied, the conv released
+        let after = probe_faces(&m);
+        assert_eq!(
+            before.len(),
+            after.len(),
+            "the probe walked a different role set after the release"
+        );
+        let (mut seam_held, mut seam_checked, mut shed_checked) = (0usize, 0usize, 0usize);
+        for ((path, seam, face, rowh, rown, conv), (path2, seam2, face2, rowh2, rown2, conv2)) in
+            before.iter().zip(after.iter())
+        {
+            assert_eq!(path, path2, "probe order drifted");
+            assert_eq!(seam, seam2, "{path}: seam flag drifted");
+            if *seam {
+                assert_eq!(
+                    face, face2,
+                    "{path}: the seam-read projection's CPU face changed"
+                );
+                assert_eq!(
+                    (rowh, rown),
+                    (rowh2, rown2),
+                    "{path}: its face bytes changed"
+                );
+                if face.is_some() {
+                    seam_held += 1;
+                }
+                seam_checked += 1;
+            } else {
+                assert!(
+                    face2.is_none() && *rowh2 == 0 && *rown2 == 0 && *conv2 == 0,
+                    "{path}: a device-only projection kept a CPU face (face {:?}, rowh {rowh2} B, \
+rown {rown2} B, conv {conv2} B; before: face {face:?}, rowh {rowh} B, rown {rown} B, conv {conv} B)",
+                    face2
+                );
+                shed_checked += 1;
+            }
+        }
+        // non-vacuity: the keep list held real faces on this fixture, something was released,
+        // and the fixture actually carries device-only projections to shed
+        assert!(
+            seam_checked > 0 && seam_held > 0,
+            "the fixture carried no seam-read faces"
+        );
+        assert!(
+            shed_checked > 0,
+            "the fixture carried no device-only projections"
+        );
+        assert!(total > 0, "the release freed nothing on the fixture");
+        eprintln!(
+            "[gpu-only-fixture] {seam_held}/{seam_checked} seam-read projections hold their \
+faces; {shed_checked} device-only roles are faceless"
+        );
+
+        // the released model is the served model: one token through the device chain against the
+        // pre-release CPU reference, the module's 5% quantisation bar
+        if let (Some(g), true) = (g.as_mut(), has_vk) {
+            let mut host = Qwen4Host::new(&m.cfg);
+            let dev = g.step_qwen4(&m, &mut host, ref_tok).to_vec();
+            let worst = dev
+                .iter()
+                .zip(&ref_logits)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            eprintln!(
+                "[qwen4-gpu gpu-only] released model, 1 token: worst |dev| {worst:.3e} of scale \
+{ref_scale:.3e}"
+            );
+            assert!(
+                worst <= 0.05 * ref_scale,
+                "the released model's device logits diverge from the pre-release CPU reference: \
+worst |dev| {worst:.3e} over row scale {ref_scale:.3e}"
+            );
+        }
     }
 }
