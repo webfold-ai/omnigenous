@@ -27,36 +27,32 @@ a document names the machine it measured.
 
 ### On `main`
 
-The crate builds from a clean clone: on the build box `cargo test -p peregrine --lib` compiles it
-and gives 113 passed, 4 failed, 1 ignored (receipt: [`clean-clone-main-88a1484e.log`](../bench/results/clean-clone-main-88a1484e.log)).
-The failures are `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
-`serve::model::tests::shedding_a_dead_face_cannot_move_a_value`,
-`serve::model::tests::spine_prefill_is_the_sequential_spine` and
-`serve::model::tests::web_prefill_output_is_pinned_across_the_projection_batching`. Which models
-`main` serves is not recorded in this repository.
+`main` at `b689499d` holds the Qwen4-35B-A3B line, #33 and #34, merged on 8 December 2026. From a
+clean clone on the build box (receipt: [`clean-clone-main-b689499d.log`](../bench/results/clean-clone-main-b689499d.log);
+the earlier one at `88a1484e` beside it): `cargo check -p peregrine`, `-p peregrine --features gpu`
+and `-p webtrainer-core` exit 0; `cargo test -p peregrine --lib` gives 210 passed, 1 failed, 3
+ignored, the failure being `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`
+on the modelfold side. The three prefill exactness tests that failed at `88a1484e` pass.
 
-The whole workspace does not check from a clean clone at `88a1484e`. `cargo check --workspace
---locked` exits 101: the committed `Cargo.lock` is out of date. `cargo check --workspace` exits
-101: three members (`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`) pull
-in `torch-sys`, which needs a libtorch install; with them excluded, `yeslogic-fontconfig-sys`
-needs fontconfig's pkg-config and `shared/eval` does not compile without its `legacy-hf` feature.
-What does check from the clean clone: `cargo check -p webtrainer-core`, `-p webtrainer-curate`,
-`-p peregrine` and `-p peregrine --features gpu`, each exit 0. Same receipt.
+The whole workspace does not check from a clean clone: `cargo check --workspace --locked` exits
+101 at the build script of `torch-sys`, which needs a libtorch install; three members pull it in
+(`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`). At `88a1484e`, with
+them excluded, `yeslogic-fontconfig-sys` needed fontconfig's pkg-config and `shared/eval` did not
+compile without its `legacy-hf` feature. Neither was retried with those present.
 
 ### On branches: Qwen4-35B-A3B from the file's own bytes
 
-None of this is on `main`. The rows are in two draft pull requests, [#33](https://github.com/webfold-ai/omniguous/pull/33)
-and [#34](https://github.com/webfold-ai/omnigenous/pull/34), and in two branches without a pull
-request yet.
+#33 and #34 were merged into `main` on 8 December 2026 (the first four rows are on `main`); the
+GPU pool and the server example are in #37 and #38.
 
 | piece | branch, head | pull request | evidence |
 |---|---|---|---|
-| apeiron's wave-1 kernels wired in: the tier planner, the codebook carrier, chunked prefill, tiered expert residency with a GGUF tier source and an expert cache (128-token half-life) | `peewee/wire-planner`, `ccd2a22f` | #33 (draft) | the kernel tests are in apeiron #46; the wiring is exercised by the rows below |
+| apeiron's wave-1 kernels wired in: the tier planner, the codebook carrier, chunked prefill, tiered expert residency with a GGUF tier source and an expert cache (128-token half-life) | `peewee/wire-planner`, `ccd2a22f` | #33, merged | the kernel tests are in apeiron #46; the wiring is exercised by the rows below |
 | the Qwen4-35B-A3B loader and forward: 30 gated DeltaNet blocks and 10 attention blocks, hyper-connections, the indexer, per-layer embeddings, the head; the pre-tokenizer | `peewee/qwen4-real`, `6bff6eb4` | in #34 | four prompts through `generate`, dequantised experts: [`box-fourprompts-dequant.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-dequant.log) |
 | the serving path repaired (the shared expert's gate was read as absent on row-chart weights) and face dispatch (an unservable weight is refused by name instead of indexed) | `peewee/face-dispatch`, `b5c1e904` | in #34 | a regression test that fails before and passes after |
-| native rows: Q8_0, Q4_K, Q5_K and Q6_K tensors computed from their own block bytes through apeiron's row kernels (`apeiron::engine::chart_native`, apeiron `peewee/q5k-export` `c4632984`, pinned in `serving/peregrine/Cargo.toml`) | `peewee/native-faces`, `d71a9fba` | #34 (draft) | four prompts through `generate`, native rows: [`box-fourprompts-native.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-native.log); the native-rows exactness test |
-| the GPU hot-expert pool (Vulkan), parallel fetch of a layer's disk misses, the per-run route tally and its oracle coverage (`examples/route_oracle.rs`) | `peewee/vram-pool`, `45fdffbc` | none yet | the desktop rows below |
-| an OpenAI-shaped HTTP server example, `qwen4_serve` (from `twn-lloyd/qwen4-serve-real` `7fa79c6b`), the speed slice above merged in, a clean exit | `peewee/serve-desktop`, `d0d10339` | none yet | on the build box with the 36 GB model: `cargo fmt --all -- --check`, `cargo clippy -p peregrine --all-targets --features gpu -- -D warnings` and the release build of the example exit 0. On the desktop, 30 minutes of requests: [`server/SUMMARY.md`](../bench/results/qwen4-35b-a3b/server/SUMMARY.md), with the start recipe |
+| native rows: Q8_0, Q4_K, Q5_K and Q6_K tensors computed from their own block bytes through apeiron's row kernels (`apeiron::engine::chart_native`, apeiron `peewee/q5k-export` `c4632984`, pinned in `serving/peregrine/Cargo.toml`) | `peewee/native-faces`, `d71a9fba` | #34, merged | four prompts through `generate`, native rows: [`box-fourprompts-native.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-native.log); the native-rows exactness test |
+| the GPU hot-expert pool (Vulkan), parallel fetch of a layer's disk misses, the per-run route tally and its oracle coverage (`examples/route_oracle.rs`) | `peewee/vram-pool`, `45fdffbc` | [#37](https://github.com/webfold-ai/omnigenous/pull/37) | the desktop rows below |
+| an OpenAI-shaped HTTP server example, `qwen4_serve` (from `twn-lloyd/qwen4-serve-real` `7fa79c6b`), the speed slice above merged in, a clean exit | `peewee/serve-desktop`, `d0d10339` | [#38](https://github.com/webfold-ai/omnigenous/pull/38), stacked on #37 | on the build box with the 36 GB model: `cargo fmt --all -- --check`, `cargo clippy -p peregrine --all-targets --features gpu -- -D warnings` and the release build of the example exit 0. On the desktop, 30 minutes of requests: [`server/SUMMARY.md`](../bench/results/qwen4-35b-a3b/server/SUMMARY.md), with the start recipe |
 
 ### Measurements (our runs, no llama.cpp)
 
@@ -94,7 +90,7 @@ none in the files of the pool slice. The run's log is on the build box and not i
 
 ### Limits, stated plainly
 
-- None of the Qwen4 work is on `main`.
+- The GPU hot-expert pool, the parallel disk fetch and the HTTP server example are on #37 and #38, not on `main`.
 - With the experts on NVMe, decode is bound by the drive: about 290 of the 320 experts each token
   routes to are not cached, about 540 MB a token.
 - The GPU pool on `peewee/vram-pool` loses as it stands: 1.5 to 1.6 tok/s with it on, 2.6 to
@@ -121,8 +117,8 @@ The row kernels, the planner and the codebook are in
 [webfold-ai/apeiron](https://github.com/webfold-ai/apeiron); their state is the first section of
 its README and its `docs/STATE.md`. In short: planner, codebook and chunked DeltaNet laws are
 proved in Lean 4 from the extracted Rust (five modules, 137 theorems, on `apeiron
-peewee/lean-proofs`); the MoE planner is on apeiron #46 and the SSD cold tier on apeiron #49; both
-are open, and apeiron's `main` does not pass its own gate until #46 merges.
+peewee/lean-proofs`); the MoE planner is on apeiron #46 (merged on 8 December 2026) and the SSD cold tier on apeiron #49 (merged into
+`peewee/main-primitives`, not into apeiron's `main`).
 
 ## 4. Reproduce a receipt
 

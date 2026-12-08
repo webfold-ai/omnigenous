@@ -20,21 +20,20 @@ workspace version is `0.2.0`. What each part does, what was run and what was not
 | `webtrainer-core`: exact-integer gradients and curvature, mergeable `GramShard` | checks from a clean clone; no end-to-end training run is claimed | |
 | cost and energy accounting (`cost-estimate`, `energy-meter`, `energy-sched`, `placement`, `llm-perf-model`) | separate workspaces, not checked for this README; its figures are model outputs unless a document names the machine it measured | |
 | inference node and gateway (`architectures/inference-only/`) | not checked from a clean clone | |
-| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature; lib tests 113 passed, 4 failed, 1 ignored | Qwen4-35B-A3B (36 GB of weights) runs from the file's own bytes: [#33](https://github.com/webfold-ai/omnigenous/pull/33), [#34](https://github.com/webfold-ai/omnigenous/pull/34) |
+| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature; lib tests 210 passed, 1 failed, 3 ignored; Qwen4-35B-A3B (36 GB of weights) loads and runs from the file's own bytes since #33 and #34 were merged on 8 December 2026 | the GPU hot-expert pool, the parallel disk fetch and the route tally: [#37](https://github.com/webfold-ai/omnigenous/pull/37); the HTTP server example: [#38](https://github.com/webfold-ai/omnigenous/pull/38) |
 | kernels and their proofs | consumed from apeiron | planner, Lloyd codebook and chunked DeltaNet laws proved in Lean: [apeiron #46](https://github.com/webfold-ai/apeiron/pull/46) |
 
-**Build, from a clean clone at `88a1484e` on the build box** (receipt: [`clean-clone-main-88a1484e.log`](bench/results/clean-clone-main-88a1484e.log)):
+**Build, from a clean clone at `b689499d` on the build box** (receipt: [`clean-clone-main-b689499d.log`](bench/results/clean-clone-main-b689499d.log); the earlier receipt at `88a1484e` beside it has the detail of the workspace's other failures):
 
-- `cargo check -p webtrainer-core`, `-p webtrainer-curate`, `-p peregrine` and `-p peregrine --features gpu`: exit 0.
-- `cargo check --workspace --locked`: exit 101, the committed `Cargo.lock` is out of date with the manifests.
-- `cargo check --workspace`: exit 101. Three members (`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`) pull in `torch-sys`, which needs a libtorch install; with them excluded, `yeslogic-fontconfig-sys` needs fontconfig's pkg-config and `shared/eval` does not compile without its `legacy-hf` feature. Neither was retried with those present.
-- `cargo test -p peregrine --lib`: 113 passed, 4 failed, 1 ignored. The failures are `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` and three prefill exactness tests of `serve::model`.
+- `cargo check -p webtrainer-core`, `-p peregrine` and `-p peregrine --features gpu`: exit 0.
+- `cargo check --workspace --locked`: exit 101 at the build script of `torch-sys`, which needs a libtorch install. Three members pull it in (`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`); at `88a1484e`, with them excluded, `yeslogic-fontconfig-sys` needed fontconfig's pkg-config and `shared/eval` did not compile without its `legacy-hf` feature. Neither was retried with those present.
+- `cargo test -p peregrine --lib`: 210 passed, 1 failed, 3 ignored. The failure is `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`, on the modelfold side.
 
 ## What Qwen4-35B-A3B does on our stack (our runs, no llama.cpp)
 
 The model is the 36 GB UD-Q4_K_XL pair. Every number is from a receipt under
-[`bench/results/qwen4-35b-a3b/`](bench/results/qwen4-35b-a3b/), on a branch of pull request #33 or
-#34, not on `main`.
+[`bench/results/qwen4-35b-a3b/`](bench/results/qwen4-35b-a3b/). The code of #33 and #34 is on `main`
+since 8 December 2026; the GPU pool and the server example are on #37 and #38.
 
 | machine | where the experts are | generation | resident | receipt |
 |---|---|---:|---:|---|
@@ -90,7 +89,7 @@ Layout and design notes: [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md), [docs/COST-STAC
 ## Quick start
 
 ```sh
-git clone https://github.com/webfold-ai/omniguous.git
+git clone https://github.com/webfold-ai/omnigenous.git
 cd omnigenous
 cargo check -p peregrine
 cargo test -p peregrine --lib

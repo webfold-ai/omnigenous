@@ -1,0 +1,80 @@
+start 2026-12-08T01:10:36Z host nervous-system-twn offline=true toolchain rustc 1.96.0 (ac68faa20 2026-05-25)
+omnigenous head b689499d Merge pull request #35 from webfold-ai/peewee/readme-state
+--- omnigenous: locked workspace check: cargo check --workspace --locked
+  cargo:rerun-if-env-changed=LIBTORCH_USE_PYTORCH
+  cargo:rerun-if-env-changed=LIBTORCH
+
+  --- stderr
+  Error: 
+  Cannot find a libtorch install, you can either:
+  - Install libtorch manually and set the LIBTORCH environment variable to appropriate path.
+  - Use a system wide install in /usr/lib/libtorch.so.
+  - Use a Python environment with PyTorch installed by setting LIBTORCH_USE_PYTORCH=1
+
+  See the readme for more details:
+  https://github.com/LaurentMazare/tch-rs/blob/main/README.md
+
+warning: build failed, waiting for other jobs to finish...
+--- exit 101 at 2026-12-08T01:12:41Z for: cargo check --workspace --locked
+--- omnigenous: peregrine check: cargo check -p peregrine
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling cast-cli-macro v0.1.0 (/home/ctown-admin/factory/peewee-notes/readme-main-merged/vendor/modelfold/cast-cli-macro)
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e#c4632984)
+    Checking modelfold v0.1.0 (/home/ctown-admin/factory/peewee-notes/readme-main-merged/vendor/modelfold)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/peewee-notes/readme-main-merged/serving/peregrine)
+    Finished `dev` profile [optimized] target(s) in 14.19s
+--- exit 0 at 2026-12-08T01:12:55Z for: cargo check -p peregrine
+--- omnigenous: peregrine check with gpu: cargo check -p peregrine --features gpu
+...
+1445 |                 ex_sb: bool,
+     |                 ^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `cat_u32` is never used
+    --> serving/peregrine/src/serve/gpu.rs:1648:16
+     |
+1648 |             fn cat_u32<'a>(it: impl Iterator<Item = &'a Vec<u32>>) -> Vec<u32> {
+     |                ^^^^^^^
+
+warning: `peregrine` (lib) generated 3 warnings (run `cargo fix --lib -p peregrine` to apply 1 suggestion)
+    Finished `dev` profile [optimized] target(s) in 13.97s
+--- exit 0 at 2026-12-08T01:13:09Z for: cargo check -p peregrine --features gpu
+--- omnigenous: peregrine lib tests: cargo test -p peregrine --lib
+failures:
+
+---- serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically stdout ----
+
+thread 'serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically' (3888775) panicked at serving/peregrine/src/serve/countlm_serve.rs:1241:48:
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "/tmp/pgn-countlm-mf-3888739-7/countlm.seed: bad magic (not a HTCLM01 .seed)" }
+
+
+failures:
+    serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically
+
+test result: FAILED. 210 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 19.82s
+
+error: test failed, to rerun pass `-p peregrine --lib`
+--- exit 101 at 2026-12-08T01:14:51Z for: cargo test -p peregrine --lib
+--- omnigenous: webtrainer-core check: cargo check -p webtrainer-core
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac#676eb23c)
+    Checking webtrainer-core v0.1.0 (/home/ctown-admin/factory/peewee-notes/readme-main-merged/webtrainer-core)
+    Finished `dev` profile [optimized] target(s) in 22.07s
+--- exit 0 at 2026-12-08T01:15:13Z for: cargo check -p webtrainer-core
