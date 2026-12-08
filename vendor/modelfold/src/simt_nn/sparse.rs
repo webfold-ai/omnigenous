@@ -1113,10 +1113,14 @@ pub fn idx_key_append_bytes(d: u32) -> Vec<u8> {
     idx_words_to_bytes(&idx_key_append_module(d))
 }
 
-/// **One pool's pooled key, built the token its pool completes.** Pool `p` builds only when
-/// `(p+1)·kpool ≤ pos+1`; its members never change after that, so the row is written ONCE and
-/// re-read by every later step's scorer — the mean (the per-token `n·idx_dim` walk) runs once per
-/// pool, not once per token. The pooled key is the mean of the RAW indexer keys over the pool's
+/// **One pool's pooled key, built the token its pool completes.** Pool `p` builds ONLY ON THE
+/// TOKEN IT COMPLETES (`(p+1)·kpool == pos+1`); its members never change after that, so the row
+/// is written ONCE and re-read by every later step's scorer — the mean (the per-token
+/// `n·idx_dim` walk) runs once per pool, not once per token. (The guard read `≤` until
+/// 2026-12-09: every COMPLETE pool re-built every token — at 49k positions 12288 workgroups of
+/// idempotent rewrite per token, the `box-gpu-profile` receipt's score class. The build is
+/// forward-only exact: the hc chain's state machine cannot rewind, so a completed pool's row is
+/// never re-derived.) The pooled key is the mean of the RAW indexer keys over the pool's
 /// members, RMS with `index_k_norm`, then rope AT THE POOL'S FIRST MEMBER POSITION
 /// (`qsa_pooled_key` verbatim; "pooling precedes norm and rotation, so the raw key gets
 /// neither"). The rope is the attention's own walk — NeoX pairs over the first `rope_dims`, with
@@ -1144,11 +1148,11 @@ pub fn idx_pool_build_module(d: u32, kpool: u32, eps: f32, rope_dims: u32, theta
     let z = k.cf(0.0);
     let pos = k.load_u(params, c0);
     let n = k.iadd(pos, one);
-    // this pool is complete iff (p+1)·kpool ≤ pos+1
+    // this pool builds ONLY on the token it completes: (p+1)·kpool == pos+1 exactly (the
+    // already-complete pools keep the row their completing token wrote)
     let pend = k.iadd(p, one);
     let end = k.imul(pend, ckp);
-    let nend = k.iadd(n, one);
-    let guard = k.ult(end, nend);
+    let guard = k.e(OP_IEQ, k.bool_t, &[end, n]);
     k.iff(guard, |k| {
         let pbase = k.imul(p, ckp); // the pool's FIRST member's position
         let rowbase = k.imul(pbase, cd);
