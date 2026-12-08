@@ -1,0 +1,150 @@
+# Clean-clone checks of webfold-ai/omnigenous main at 88a1484e, 7 and 8 December 2026 (UTC)
+# Build box nervous-system-twn: 8 cores, 71 GB RAM, Linux x86-64, rustc 1.96.0, CARGO_BUILD_JOBS=4, CARGO_NET_OFFLINE=true, a fresh target directory, a fresh clone of a local mirror of the repository per pass.
+
+=============== pass: /home/ctown-admin/factory/peewee-notes/readme-main-check.log
+start 2026-12-07T23:16:49Z rev 88a1484e host nervous-system-twn
+Please make sure you have the correct access rights
+and the repository exists.
+fatal: FETCH_HEAD: not a valid SHA1
+cloned head 88a1484e Merge pull request #31 from webfold-ai/yokoszn/attribution-dynamo-uzu
+--- workspace members: 597
+--- cargo check --workspace
+    Checking mockall v0.11.4
+    Checking modelfold v0.1.0 (https://github.com/webfold-ai/modelfold?rev=729d4368088d9dab57c6bed709e2d7b81e1d266d#729d4368)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking tarpc v0.29.0
+   Compiling aquamarine v0.3.3
+    Checking strum v0.24.1
+error: failed to run custom build command for `torch-sys v0.22.0 (https://github.com/NousResearch/tch-rs.git?rev=dda507e05a776547a112b6854d1e611684f8c729#dda507e0)`
+
+Caused by:
+  process didn't exit successfully: `/home/ctown-admin/factory/.target/readme-main-check/debug/build/torch-sys-b395167bde33787c/build-script-build` (exit status: 1)
+  --- stdout
+  cargo:rerun-if-env-changed=LIBTORCH_USE_PYTORCH
+  cargo:rerun-if-env-changed=LIBTORCH
+
+  --- stderr
+  Error: 
+  Cannot find a libtorch install, you can either:
+  - Install libtorch manually and set the LIBTORCH environment variable to appropriate path.
+  - Use a system wide install in /usr/lib/libtorch.so.
+  - Use a Python environment with PyTorch installed by setting LIBTORCH_USE_PYTORCH=1
+
+  See the readme for more details:
+  https://github.com/LaurentMazare/tch-rs/blob/main/README.md
+
+warning: build failed, waiting for other jobs to finish...
+--- exit 101 for: cargo check --workspace at 2026-12-07T23:26:56Z
+--- peregrine lib tests at this head
+assertion `left == right` failed: cpu_prefill_web output moved: 0x535a009d4fdbe8b9
+  left: 6006113728701655225
+ right: 16095999852684982436
+
+
+failures:
+    serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically
+    serve::model::tests::shedding_a_dead_face_cannot_move_a_value
+    serve::model::tests::spine_prefill_is_the_sequential_spine
+    serve::model::tests::web_prefill_output_is_pinned_across_the_projection_batching
+
+test result: FAILED. 113 passed; 4 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+error: test failed, to rerun pass `-p peregrine --lib`
+--- exit 101 for: cargo test -p peregrine --lib
+end 2026-12-07T23:30:04Z
+README-CHECK-DONE
+
+=============== pass 2: /home/ctown-admin/factory/peewee-notes/readme-main-check2.log
+start 2026-12-07T23:32:23Z head 88a1484e host nervous-system-twn
+--- toolchain: rustc 1.96.0 (ac68faa20 2026-05-25) ; cargo 1.96.0 (30a34c682 2026-05-25)
+--- who pulls torch-sys (inverse tree, workspace):
+          	https://github.com/webfold-ai/iotadb
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+torch-sys v0.22.0 (https://github.com/NousResearch/tch-rs.git?rev=dda507e05a776547a112b6854d1e611684f8c729#dda507e0)
+└── tch v0.22.0 (https://github.com/NousResearch/tch-rs.git?rev=dda507e05a776547a112b6854d1e611684f8c729#dda507e0)
+    ├── expand-distro v0.2.0 (/home/ctown-admin/factory/peewee-notes/readme-main/tools/rust-tools/expand-distro)
+    ├── peregrine-decentralized-testing v0.2.0 (/home/ctown-admin/factory/peewee-notes/readme-main/architectures/decentralized/testing)
+    └── peregrine-sidecar v0.2.0 (/home/ctown-admin/factory/peewee-notes/readme-main/tools/rust-tools/peregrine-sidecar)
+--- cargo check -p webtrainer-core
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=af6c7ef9e76844feff5aed1911eeb4df6fe25eaa#af6c7ef9)
+    Checking webtrainer-core v0.1.0 (/home/ctown-admin/factory/peewee-notes/readme-main/webtrainer-core)
+    Finished `dev` profile [optimized] target(s) in 10.02s
+--- exit 0 for: cargo check -p webtrainer-core
+--- cargo check -p webtrainer-curate
+    Checking autofold v0.1.0 (https://github.com/webfold-ai/autofold?rev=f651f9daef3b1e74c8a470f77548969835757fc5#f651f9da)
+    Checking webtrainer-curate v0.1.0 (/home/ctown-admin/factory/peewee-notes/readme-main/webtrainer-curate)
+    Finished `dev` profile [optimized] target(s) in 19.72s
+--- exit 0 for: cargo check -p webtrainer-curate
+--- cargo check -p peregrine
+
+warning: `peregrine` (lib) generated 12 warnings (run `cargo fix --lib -p peregrine` to apply 5 suggestions)
+    Finished `dev` profile [optimized] target(s) in 21.97s
+--- exit 0 for: cargo check -p peregrine
+--- cargo check -p peregrine --features gpu
+
+warning: `peregrine` (lib) generated 15 warnings (run `cargo fix --lib -p peregrine` to apply 6 suggestions)
+    Finished `dev` profile [optimized] target(s) in 11.59s
+--- exit 0 for: cargo check -p peregrine --features gpu
+end 2026-12-07T23:33:29Z
+README-CHECK2-DONE
+
+=============== pass 3: /home/ctown-admin/factory/peewee-notes/readme-main-check3.log
+start 2026-12-07T23:33:41Z head 88a1484e
+--- cargo check --workspace --exclude expand-distro --exclude peregrine-decentralized-testing --exclude peregrine-sidecar
+  --> shared/data-provider/src/remote/shared.rs:19:10
+   |
+19 | pub enum RejectionReason {
+   |          ^^^^^^^^^^^^^^^
+
+warning: enum `ClientToServerMessage` is never used
+  --> shared/data-provider/src/remote/shared.rs:25:10
+   |
+25 | pub enum ClientToServerMessage {
+   |          ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `peregrine-data-provider` (lib) generated 5 warnings (run `cargo fix --lib -p peregrine-data-provider` to apply 2 suggestions)
+--- exit 101 at 2026-12-07T23:34:07Z
+README-CHECK3-DONE
+
+=============== pass 4: /home/ctown-admin/factory/peewee-notes/readme-main-check4.log
+start 2026-12-07T23:37:12Z host nervous-system-twn ; the README quick start, in order
++ git clone -q --branch readme-main /home/ctown-admin/factory/peewee-omniguous.git /home/ctown-admin/factory/peewee-notes/readme-main-quickstart
++ cd /home/ctown-admin/factory/peewee-notes/readme-main-quickstart
++ git rev-parse --short HEAD
+88a1484e
++ cargo check -p peregrine
++ tail -n 3
+
+warning: `peregrine` (lib) generated 12 warnings (run `cargo fix --lib -p peregrine` to apply 5 suggestions)
+    Finished `dev` profile [optimized] target(s) in 3.34s
++ echo 'exit 0 cargo check -p peregrine'
+exit 0 cargo check -p peregrine
++ cargo test -p peregrine --lib
++ grep -E '^test result|FAILED|failed'
+test serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically ... FAILED
+test serve::model::tests::shedding_a_dead_face_cannot_move_a_value ... FAILED
+test serve::model::tests::web_prefill_output_is_pinned_across_the_projection_batching ... FAILED
+test serve::model::tests::spine_prefill_is_the_sequential_spine ... FAILED
+assertion `left == right` failed: cpu_prefill_web output moved: 0x535a009d4fdbe8b9
+assertion `left == right` failed: pos 0: batched spine logit 29.49250602722168 vs sequential 29.492507934570313
+test result: FAILED. 113 passed; 4 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.53s
+error: test failed, to rerun pass `-p peregrine --lib`
++ echo 'exit 101 cargo test -p peregrine --lib'
+exit 101 cargo test -p peregrine --lib
++ set +x
+end 2026-12-07T23:37:25Z
+README-CHECK4-DONE
+
+=============== pass 5: /home/ctown-admin/factory/peewee-notes/readme-main-check5.log
+### Pass 5: the workspace without the three libtorch members: the errors
+error: failed to run custom build command for `yeslogic-fontconfig-sys v6.0.1`
+
+Caused by:
+  process didn't exit successfully: `/home/ctown-admin/factory/.target/readme-main-check/debug/build/yeslogic-fontconfig-sys-0e8ec089a2b0763c/build-script-build` (exit status: 101)
+  --- stdout
+  cargo:rerun-if-env-changed=RUST_FONTCONFIG_DLOPEN
+  cargo:rerun-if-env-changed=FONTCONFIG_NO_PKG_CONFIG
+--- exit 101
+

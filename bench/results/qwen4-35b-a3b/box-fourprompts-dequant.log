@@ -1,0 +1,66 @@
+=== RANK (boundary probe)
+[qwen4-load] block 0/40 (delta-net) · 964236032 B resident
+[qwen4-load] block 4/40 (delta-net) · 4853000192 B resident
+[qwen4-load] block 8/40 (delta-net) · 8699591936 B resident
+[qwen4-load] block 12/40 (delta-net) · 12546183680 B resident
+[qwen4-load] block 16/40 (delta-net) · 16392775424 B resident
+[qwen4-load] block 20/40 (delta-net) · 20239367168 B resident
+[qwen4-load] block 24/40 (delta-net) · 24085958912 B resident
+[qwen4-load] block 28/40 (delta-net) · 27932550656 B resident
+[qwen4-load] block 32/40 (delta-net) · 31779142400 B resident
+[qwen4-load] block 36/40 (delta-net) · 35625734144 B resident
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          34896609280 B
+[qwen4-load] delta-net        2025085440 B
+[qwen4-load] lm-head          1017118720 B
+[qwen4-load] hc-mixers         678952960 B
+[qwen4-load] qkv               377487360 B
+[qwen4-load] embed-raw-rows    286064640 B
+[qwen4-load] shared-expert     251658240 B
+[qwen4-load] o                 167772160 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             8421376 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 39819694592 B (37.08 GiB)
+[qwen4-load] process peak RSS 40712253440 B (37.92 GiB)
+[load] /home/ctown-admin/factory/peewee-models/qwen4/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf in 184.8 s
+[prompt] [760, 6511, 314, 9338, 369] pieces ["The", " capital", " of", " France", " is"]
+[rank] argmax: id 11751 logit 16.8955 piece " Paris"
+[rank] probe " Paris": id 11751 logit 16.8955 RANK 1 of 248320 (greedy rank 1 == the run's first token)
+[rank] top 10:
+  11751            16.8955 " Paris"
+  3750            16.0318 " known"
+  1259            15.7412 " __"
+  7201            15.3894 " ___"
+  31586            15.3410 " ______"
+   264            14.8056 " a"
+  7172            14.7032 " located"
+  12812            14.5179 " _."
+  10919            14.4099 " famous"
+   279            14.2104 " the"
+[gen]  Paris. The capital of Spain is Madrid. The capital of Germany is Berlin. The capital of Italy is Rome. The
+[rank] spread: min -10.2649 p25 -2.5092 p50 -1.2382 p75 0.1190 max 16.8955
+=== PROMPT: What is the capital of France?
+[text] "\n\nThe capital of France is Paris. It serves as the country's primary political, economic, and cultural center, located in the north-central region along the Seine"
+[speed] prompt: 7 tok in 6.34 s = 1.1 tok/s · generation: 32 tok in 28.59 s = 1.1 tok/s
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:33.42
+	Maximum resident set size (kbytes): 39757752
+=== PROMPT: def add(a, b):
+[text] "\n    return a + b\n\ndef subtract(a, b):\n    return a - b\n\ndef multiply(a, b):\n    return a * b"
+[speed] prompt: 6 tok in 5.61 s = 1.1 tok/s · generation: 32 tok in 24.28 s = 1.3 tok/s
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:29.61
+	Maximum resident set size (kbytes): 39758484
+=== PROMPT: Johann Sebastian Bach was born in
+[text] " 1685 in Eisenach, Germany, into a family of musicians. What was the musical background of his family, and how did this environment influence"
+[speed] prompt: 8 tok in 6.07 s = 1.3 tok/s · generation: 32 tok in 24.08 s = 1.3 tok/s
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:40.35
+	Maximum resident set size (kbytes): 39757484
+=== PROMPT: The capital of France is
+[text] " Paris. The capital of Spain is Madrid. The capital of Germany is Berlin. The capital of Italy is Rome. The capital of the United Kingdom is London."
+[speed] prompt: 5 tok in 2.78 s = 1.8 tok/s · generation: 32 tok in 20.22 s = 1.6 tok/s
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:18.68
+	Maximum resident set size (kbytes): 39758724
+=== ALL DONE

@@ -1,0 +1,17 @@
+long.err.0.log lines=379125 refusals=197952
+t2-off.err.0.log lines=76931 refusals=0
+t2-off.err.1.log lines=75469 refusals=0
+t2-off.err.2.log lines=76540 refusals=0
+t2-off.err.3.log lines=74853 refusals=0
+t2-on.err.0.log lines=98266 refusals=50496
+t2-on.err.1.log lines=97819 refusals=50304
+t2-on.err.2.log lines=98968 refusals=50688
+t2-on.err.3.log lines=97558 refusals=50112
+t4-off.err.0.log lines=67481 refusals=0
+t4-off.err.1.log lines=66619 refusals=0
+t4-off.err.2.log lines=66882 refusals=0
+t4-off.err.3.log lines=65720 refusals=0
+t4-on.err.0.log lines=92456 refusals=50496
+t4-on.err.1.log lines=91689 refusals=50304
+t4-on.err.2.log lines=93220 refusals=50688
+t4-on.err.3.log lines=91243 refusals=50112

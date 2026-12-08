@@ -1,0 +1,102 @@
+[measure] model: /srv/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf · tokens per run: 256 · MemoryMax=9G · GPU: NVIDIA GeForce RTX 3060
+[measure] arm t2-off prompt 0 (pool=0 tier0=52428800/layer tokens=256) start 22:56:49 avail=13767MiB
+[measure] arm t2-off prompt 0 rc=0 peak_rss=5229MiB gpu_max=1MiB swap_used=373MiB avail_after=13672MiB
+[measure] arm t2-off prompt 1 (pool=0 tier0=52428800/layer tokens=256) start 22:58:36 avail=13671MiB
+[measure] arm t2-off prompt 1 rc=0 peak_rss=5226MiB gpu_max=1MiB swap_used=373MiB avail_after=13641MiB
+[measure] arm t2-off prompt 2 (pool=0 tier0=52428800/layer tokens=256) start 23:00:23 avail=13641MiB
+[measure] arm t2-off prompt 2 rc=0 peak_rss=5229MiB gpu_max=1MiB swap_used=373MiB avail_after=13776MiB
+[measure] arm t2-off prompt 3 (pool=0 tier0=52428800/layer tokens=256) start 23:02:05 avail=13776MiB
+[measure] arm t2-off prompt 3 rc=0 peak_rss=5234MiB gpu_max=1MiB swap_used=373MiB avail_after=13775MiB
+[measure] arm t2-on prompt 0 (pool=1 tier0=52428800/layer tokens=256) start 23:03:57 avail=13775MiB
+[measure] arm t2-on prompt 0 rc=0 peak_rss=8191MiB gpu_max=7673MiB swap_used=375MiB avail_after=13706MiB
+[measure] arm t2-on prompt 1 (pool=1 tier0=52428800/layer tokens=256) start 23:06:55 avail=13706MiB
+[measure] arm t2-on prompt 1 rc=0 peak_rss=8003MiB gpu_max=7216MiB swap_used=375MiB avail_after=13764MiB
+[measure] arm t2-on prompt 2 (pool=1 tier0=52428800/layer tokens=256) start 23:09:57 avail=13764MiB
+[measure] arm t2-on prompt 2 rc=0 peak_rss=8274MiB gpu_max=7929MiB swap_used=378MiB avail_after=13704MiB
+[measure] arm t2-on prompt 3 (pool=1 tier0=52428800/layer tokens=256) start 23:12:59 avail=13704MiB
+[measure] arm t2-on prompt 3 rc=0 peak_rss=8041MiB gpu_max=7275MiB swap_used=381MiB avail_after=13632MiB
+[measure] arm t4-off prompt 0 (pool=0 tier0=104857600/layer tokens=256) start 23:16:01 avail=13632MiB
+[measure] arm t4-off prompt 0 rc=0 peak_rss=7530MiB gpu_max=1MiB swap_used=381MiB avail_after=13717MiB
+[measure] arm t4-off prompt 1 (pool=0 tier0=104857600/layer tokens=256) start 23:17:53 avail=13717MiB
+[measure] arm t4-off prompt 1 rc=0 peak_rss=7514MiB gpu_max=1MiB swap_used=381MiB avail_after=13671MiB
+[measure] arm t4-off prompt 2 (pool=0 tier0=104857600/layer tokens=256) start 23:20:25 avail=13669MiB
+[measure] arm t4-off prompt 2 rc=0 peak_rss=7525MiB gpu_max=1MiB swap_used=381MiB avail_after=13692MiB
+[measure] arm t4-off prompt 3 (pool=0 tier0=104857600/layer tokens=256) start 23:22:32 avail=13692MiB
+[measure] arm t4-off prompt 3 rc=0 peak_rss=7527MiB gpu_max=1MiB swap_used=381MiB avail_after=13674MiB
+[measure] arm t4-on prompt 0 (pool=1 tier0=104857600/layer tokens=256) start 23:24:24 avail=13674MiB
+[measure] arm t4-on prompt 0 rc=0 peak_rss=10436MiB gpu_max=7694MiB swap_used=381MiB avail_after=13600MiB
+[measure] arm t4-on prompt 1 (pool=1 tier0=104857600/layer tokens=256) start 23:27:36 avail=13600MiB
+[measure] arm t4-on prompt 1 rc=0 peak_rss=10279MiB gpu_max=7195MiB swap_used=382MiB avail_after=13741MiB
+[measure] arm t4-on prompt 2 (pool=1 tier0=104857600/layer tokens=256) start 23:30:48 avail=13745MiB
+[measure] arm t4-on prompt 2 rc=0 peak_rss=10526MiB gpu_max=7964MiB swap_used=382MiB avail_after=13655MiB
+[measure] arm t4-on prompt 3 (pool=1 tier0=104857600/layer tokens=256) start 23:33:55 avail=13654MiB
+[measure] arm t4-on prompt 3 rc=0 peak_rss=10286MiB gpu_max=7256MiB swap_used=382MiB avail_after=13694MiB
+[measure] arm long prompt 0 (pool=1 tier0=52428800/layer tokens=1024) start 23:36:57 avail=13694MiB
+[measure] arm long prompt 0 rc=0 peak_rss=8841MiB gpu_max=9342MiB swap_used=382MiB avail_after=13670MiB
+==================== SUMMARY ====================
+---- t2-off
+  t2-off.out.0.log: [speed] prompt: 7 tok in 3.71 s = 1.9 tok/s · generation: 256 tok in 92.16 s = 2.8 tok/s
+  t2-off.out.1.log: [speed] prompt: 6 tok in 2.82 s = 2.1 tok/s · generation: 256 tok in 93.31 s = 2.7 tok/s
+  t2-off.out.2.log: [speed] prompt: 8 tok in 3.16 s = 2.5 tok/s · generation: 256 tok in 88.83 s = 2.9 tok/s
+  t2-off.out.3.log: [speed] prompt: 5 tok in 1.85 s = 2.7 tok/s · generation: 256 tok in 99.04 s = 2.6 tok/s
+  [tiers] fetches 76851 (disk misses 73927, cache hits 2924), 151095214080 B moved, 73887 evictions
+  [tiers] fetches 75389 (disk misses 73236, cache hits 2153), 148220805120 B moved, 73196 evictions
+  [tiers] fetches 76460 (disk misses 73561, cache hits 2899), 150326476800 B moved, 73521 evictions
+  [tiers] fetches 74773 (disk misses 72118, cache hits 2655), 147009699840 B moved, 72078 evictions
+---- t2-on
+  t2-on.out.0.log: [speed] prompt: 7 tok in 7.07 s = 1.0 tok/s · generation: 256 tok in 158.85 s = 1.6 tok/s
+  t2-on.out.1.log: [speed] prompt: 6 tok in 6.46 s = 0.9 tok/s · generation: 256 tok in 162.35 s = 1.6 tok/s
+  t2-on.out.2.log: [speed] prompt: 8 tok in 7.82 s = 1.0 tok/s · generation: 256 tok in 160.78 s = 1.6 tok/s
+  t2-on.out.3.log: [speed] prompt: 5 tok in 5.78 s = 0.9 tok/s · generation: 256 tok in 165.59 s = 1.5 tok/s
+  [vram-pool] layer 39 expert 51: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [vram-pool] layer 39 expert 77: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [vram-pool] layer 39 expert 103: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [vram-pool] layer 39 expert 252: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [tiers] fetches 47679 (disk misses 45923, cache hits 1756), 93740728320 B moved, 45883 evictions
+  [tiers] fetches 47424 (disk misses 46149, cache hits 1275), 93239377920 B moved, 46109 evictions
+  [tiers] fetches 48189 (disk misses 46335, cache hits 1854), 94743429120 B moved, 46295 evictions
+  [tiers] fetches 47355 (disk misses 45702, cache hits 1653), 93103718400 B moved, 45662 evictions
+---- t4-off
+  t4-off.out.0.log: [speed] prompt: 7 tok in 2.98 s = 2.3 tok/s · generation: 256 tok in 95.04 s = 2.7 tok/s
+  t4-off.out.1.log: [speed] prompt: 6 tok in 3.26 s = 1.8 tok/s · generation: 256 tok in 138.48 s = 1.8 tok/s
+  t4-off.out.2.log: [speed] prompt: 8 tok in 3.62 s = 2.2 tok/s · generation: 256 tok in 111.57 s = 2.3 tok/s
+  t4-off.out.3.log: [speed] prompt: 5 tok in 1.96 s = 2.5 tok/s · generation: 256 tok in 97.35 s = 2.6 tok/s
+  [tiers] fetches 67401 (disk misses 64409, cache hits 2992), 132515758080 B moved, 64369 evictions
+  [tiers] fetches 66539 (disk misses 64323, cache hits 2216), 130820997120 B moved, 64283 evictions
+  [tiers] fetches 66802 (disk misses 63828, cache hits 2974), 131338076160 B moved, 63788 evictions
+  [tiers] fetches 65640 (disk misses 62929, cache hits 2711), 129053491200 B moved, 62889 evictions
+---- t4-on
+  t4-on.out.0.log: [speed] prompt: 7 tok in 6.98 s = 1.0 tok/s · generation: 256 tok in 169.58 s = 1.5 tok/s
+  t4-on.out.1.log: [speed] prompt: 6 tok in 6.15 s = 1.0 tok/s · generation: 256 tok in 170.71 s = 1.5 tok/s
+  t4-on.out.2.log: [speed] prompt: 8 tok in 7.61 s = 1.1 tok/s · generation: 256 tok in 165.47 s = 1.5 tok/s
+  t4-on.out.3.log: [speed] prompt: 5 tok in 5.49 s = 0.9 tok/s · generation: 256 tok in 161.90 s = 1.6 tok/s
+  [vram-pool] layer 39 expert 51: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [vram-pool] layer 39 expert 77: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [vram-pool] layer 39 expert 103: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [vram-pool] layer 39 expert 252: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [tiers] fetches 41869 (disk misses 40046, cache hits 1823), 82317803520 B moved, 40006 evictions
+  [tiers] fetches 41294 (disk misses 39992, cache hits 1302), 81187307520 B moved, 39952 evictions
+  [tiers] fetches 42441 (disk misses 40571, cache hits 1870), 83442401280 B moved, 40531 evictions
+  [tiers] fetches 41040 (disk misses 39367, cache hits 1673), 80687923200 B moved, 39327 evictions
+---- long
+  long.out.0.log: [speed] prompt: 7 tok in 7.47 s = 0.9 tok/s · generation: 1024 tok in 606.07 s = 1.7 tok/s
+  [vram-pool] layer 39 expert 22: 2048x512: native type 14 has no exact per-32 GPU chart (Q6_K's scales run per 16) — the expert stays CPU — stays CPU
+  [tiers] fetches 180972 (disk misses 174400, cache hits 6572), 355805429760 B moved, 174360 evictions
+---- token equality (off vs on):
+  t2 prompt 0: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t2-{off,on}.out.0.log
+  t4 prompt 0: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t4-{off,on}.out.0.log
+  t2 prompt 1: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t2-{off,on}.out.1.log
+  t4 prompt 1: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t4-{off,on}.out.1.log
+  t2 prompt 2: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t2-{off,on}.out.2.log
+  t4 prompt 2: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t4-{off,on}.out.2.log
+  t2 prompt 3: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t2-{off,on}.out.3.log
+  t4 prompt 3: tokens DIFFER — see /home/liam/peewee/factory/vrampool-results/t4-{off,on}.out.3.log
+---- oracle coverage (the long run's tally, examples/route_oracle):
+  /home/liam/peewee/factory/vrampool-results/tally-long-0.txt: 40 layers x 256 experts, 329920 routed uses
+     top-N     uses hit   coverage
+        26       181436     54.99%
+        64       272161     82.49%
+       128       321014     97.30%
+       256       329920    100.00%
+  (oracle = with hindsight; the adaptive pool's measured hits run below it while the hot set still shifts)
+[measure] done 23:47:25 — logs in /home/liam/peewee/factory/vrampool-results
