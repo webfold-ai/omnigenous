@@ -697,7 +697,7 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     // share of them admit. With the feature or the flag off this answers false and the loop
     // below is today's path, unchanged.
     #[cfg(feature = "gpu")]
-    let routed = crate::serve::gpu_pool::vram_routed(cfg, lw, layer, &sel, h2, &mut out);
+    let routed = crate::serve::gpu_pool::vram_routed(cfg, lw, layer, &sel, h2, &mut out, None);
     #[cfg(not(feature = "gpu"))]
     let routed = false;
     if !routed {

@@ -6113,7 +6113,7 @@ fn chart_rows(p: &Proj, cr: Carrier) -> Vec<f32> {
 /// scales run per 16 and have no exact per-32 pair — dequantized to f32 and charted at Q8, the
 /// finer of the two lossy answers. A projection with none of these faces is a refusal, not a
 /// placeholder (`[AC4-LOADER]`).
-fn device_face(p: &Proj) -> (Vec<u32>, Vec<u32>, Carrier) {
+pub(crate) fn device_face(p: &Proj) -> (Vec<u32>, Vec<u32>, Carrier) {
     if !p.words.is_empty() && !p.dm.is_empty() {
         let cr = carrier_of(p).unwrap_or_else(|| {
             panic!(
@@ -7841,37 +7841,51 @@ dispatches",
                     st.pos
                 );
             }
-            // ── the FFN: mix, the shared pair on device, the routed top-k at the seam ──────────
+            // ── the FFN: mix, the shared pair on device — or in the pool's chain — the routed
+            // top-k at the seam ──────────
             let (mixed2, inj_f) = lap!(h_mix_f = hc_mix(c, &hcw.ffn, &st.hc, c.eps));
-            lap!(h_qa = unsafe { quant_act(ch, &mixed2) });
             let mut f = vec![0f64; hidden];
-            if let Some(seg) = ch.ffn[li].as_ref() {
-                let t_gpu1 = std::time::Instant::now();
-                unsafe { self.vk.submit_wait(seg.cb) };
-                let last = t_gpu1.elapsed().as_secs_f64() * 1e6;
-                self.t_gpu += last;
-                d_ffn += last;
-                n_submit += 1;
-                let shared: Vec<f64> = lap!(
-                    h_read_d = unsafe {
-                        let base = ch.rb.add(ch.off_d);
-                        (0..hidden).map(|i| *base.add(i) as f64).collect()
-                    }
-                );
-                // the shared expert's own sigmoid gate, on the host, exactly as `cpu_ffn` reads
-                // it (the FACE-AGNOSTIC emptiness rule: an absent gate is gate 1.0)
-                let g = if lw.shared_gate.served_bytes() == 0 {
-                    1.0
-                } else {
-                    lap!(
-                        h_gate = {
-                            let s = cpu_matvec(&lw.shared_gate, &mixed2);
-                            1.0 / (1.0 + (-s[0]).exp())
+            // THE SHARED RIDE: with the pool armed, its policy built and this layer's shared
+            // pair buffered, the pair's two products are recorded into the pool's own chain
+            // (below) and this segment's submit + dsh readback are skipped — the pool builds
+            // its gemvs from the chain's `device_face`, quantises `mixed2` with the same
+            // convention and folds the silu with the segment's own shader, so the f64 sums the
+            // host performs are unchanged; only the submit that produced the row moved. Before
+            // the first routed call — and whenever the pair cannot ride — this answers false
+            // and today's path runs, the warmup token included.
+            let ride = !lw.experts.is_empty()
+                && lw.shared.is_some()
+                && crate::serve::gpu_pool::shared_rides(lw, li);
+            if !ride {
+                lap!(h_qa = unsafe { quant_act(ch, &mixed2) });
+                if let Some(seg) = ch.ffn[li].as_ref() {
+                    let t_gpu1 = std::time::Instant::now();
+                    unsafe { self.vk.submit_wait(seg.cb) };
+                    let last = t_gpu1.elapsed().as_secs_f64() * 1e6;
+                    self.t_gpu += last;
+                    d_ffn += last;
+                    n_submit += 1;
+                    let shared: Vec<f64> = lap!(
+                        h_read_d = unsafe {
+                            let base = ch.rb.add(ch.off_d);
+                            (0..hidden).map(|i| *base.add(i) as f64).collect()
                         }
-                    )
-                };
-                for (fv, sv) in f.iter_mut().zip(&shared) {
-                    *fv = sv * g;
+                    );
+                    // the shared expert's own sigmoid gate, on the host, exactly as `cpu_ffn` reads
+                    // it (the FACE-AGNOSTIC emptiness rule: an absent gate is gate 1.0)
+                    let g = if lw.shared_gate.served_bytes() == 0 {
+                        1.0
+                    } else {
+                        lap!(
+                            h_gate = {
+                                let s = cpu_matvec(&lw.shared_gate, &mixed2);
+                                1.0 / (1.0 + (-s[0]).exp())
+                            }
+                        )
+                    };
+                    for (fv, sv) in f.iter_mut().zip(&shared) {
+                        *fv = sv * g;
+                    }
                 }
             }
             if !lw.experts.is_empty() {
@@ -7888,10 +7902,18 @@ dispatches",
                     table.advance_token();
                 }
                 let mut out = vec![0f64; hidden];
-                lap!(
+                let mut sh_row = if ride { Some(vec![0f64; hidden]) } else { None };
+                let routed = lap!(
                     h_exp = {
-                        let routed =
-                            crate::serve::gpu_pool::vram_routed(c, lw, li, &sel, &mixed2, &mut out);
+                        let routed = crate::serve::gpu_pool::vram_routed(
+                            c,
+                            lw,
+                            li,
+                            &sel,
+                            &mixed2,
+                            &mut out,
+                            sh_row.as_deref_mut(),
+                        );
                         if !routed {
                             for &(e, w) in &sel {
                                 let ex = routed_expert_weights(lw, li, e);
@@ -7904,6 +7926,28 @@ dispatches",
                         routed
                     }
                 );
+                if let Some(shared) = sh_row {
+                    // the ride's row replaces the segment's dsh readback — the same f32 row,
+                    // the same sigmoid gate on the host, the same order into `f`
+                    // (shared·g, then the routed sum)
+                    assert!(
+                        routed,
+                        "gpu(qwen4): the pool armed the shared ride but refused the chain"
+                    );
+                    let g = if lw.shared_gate.served_bytes() == 0 {
+                        1.0
+                    } else {
+                        lap!(
+                            h_gate = {
+                                let s = cpu_matvec(&lw.shared_gate, &mixed2);
+                                1.0 / (1.0 + (-s[0]).exp())
+                            }
+                        )
+                    };
+                    for (fv, sv) in f.iter_mut().zip(&shared) {
+                        *fv = sv * g;
+                    }
+                }
                 for (fv, ov) in f.iter_mut().zip(&out) {
                     *fv += *ov;
                 }
