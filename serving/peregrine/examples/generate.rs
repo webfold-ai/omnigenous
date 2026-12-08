@@ -82,6 +82,10 @@ fn main() {
     let t_pre = Instant::now();
     engine.session_generate_stream(&mut sess, &prompt, &prefill_p, |_| true);
     let prefill = t_pre.elapsed();
+    // THE DECODE WINDOW'S OWN BILL (route_trace.rs's): zero the counters between the two
+    // passes so the bill states what the decode window moved — the caches keep their
+    // prefill-warmed contents.
+    peregrine::serve::model::tier_counters_reset();
 
     println!("[generate] up to {max_tokens} tokens greedy (temperature 0):",);
     let t_dec = Instant::now();

@@ -1392,3 +1392,19 @@ pub fn tier_bill_suffix() -> String {
         " · demand {demand} · prefetch {reads} · prefetch-hit {hits} · prefetch-wasted {wasted} · demand-cache-hit {rate:.1}%"
     )
 }
+
+/// Zeros the tier counters — the decode examples' seam between the prefill pass and the
+/// decode pass, so the `[speed]` bill states what the DECODE window moved (the simulator's
+/// quantities), not the run's prefill history. The caches' contents are untouched: the
+/// prefill warmed them, and the decode window runs on that state. Any prefetch record still
+/// outstanding from the prefill stays in its cache and settles as it would have.
+pub fn tier_counters_reset() {
+    TIER_FETCHES.store(0, Relaxed);
+    TIER_FETCH_MISSES.store(0, Relaxed);
+    TIER_CACHE_HITS.store(0, Relaxed);
+    TIER_FETCH_BYTES.store(0, Relaxed);
+    TIER_EVICTIONS.store(0, Relaxed);
+    TIER_PREFETCH_READS.store(0, Relaxed);
+    TIER_PREFETCH_HITS.store(0, Relaxed);
+    TIER_PREFETCH_WASTED.store(0, Relaxed);
+}

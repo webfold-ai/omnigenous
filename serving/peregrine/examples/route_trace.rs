@@ -89,6 +89,11 @@ fn main() {
     let t_pre = Instant::now();
     engine.session_generate_stream(&mut sess, &prompt, &prefill_p, |_| true);
     let prefill = t_pre.elapsed();
+    // THE DECODE WINDOW'S OWN BILL: the Qwen4 prefill routes per token through the same
+    // forward, so its fetches and prefetches are in the counters too — zero them here so the
+    // `[speed]` bill states what the DECODE window moved (the simulator's quantities). The
+    // caches keep their contents: the prefill warmed them.
+    peregrine::serve::model::tier_counters_reset();
     let t_dec = Instant::now();
     let out = engine.session_generate_stream(&mut sess, &prompt, &p, |_| true);
     let decode = t_dec.elapsed();
