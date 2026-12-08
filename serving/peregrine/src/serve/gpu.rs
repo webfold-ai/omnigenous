@@ -6771,7 +6771,16 @@ delta-net layers; charts built from the served faces at pack {})",
             .expect("gpu(qwen4): dsh buffer refused")
             .0
         };
-        let mixer_rows: Vec<u32> = model
+        // The mixer o-projection's split-K PARTIAL rows per layer (what the `o` buffer holds),
+        // kept separate from the readback's rows since the seam-floor change: the partials
+        // reduce ON DEVICE (`o_seg_reduce` below, the chain's own F32 stage-2 reduce in
+        // ascending segment order), so the mixer's readback carries ONE reduced row (8 KiB),
+        // not the 8 partial rows (64 KiB) the host used to sum in f64 — the assignment's
+        // seam-menu case "a read-back whose bytes are only mixed back in by a host linear
+        // combination the device could do". The arithmetic moves from the host's f64 row sum
+        // to the device's f32 sum (~1e-7 relative apart, under the int8 quantisation's ~0.8%
+        // step); the accuracy line carries it, the hash is re-proven on the fixture walk.
+        let o_parts: Vec<u32> = model
             .layers
             .iter()
             .enumerate()
@@ -6783,7 +6792,8 @@ delta-net layers; charts built from the served faces at pack {})",
                 }
             })
             .collect();
-        let o_rows_max = mixer_rows.iter().copied().max().unwrap_or(1).max(1);
+        let o_rows_max = o_parts.iter().copied().max().unwrap_or(1).max(1);
+        let mixer_rows: Vec<u32> = vec![1u32; model.layers.len()];
         let o = unsafe {
             vk.buffer(
                 (o_rows_max as u64) * (hidden_u as u64) * 4,
@@ -6791,6 +6801,16 @@ delta-net layers; charts built from the served faces at pack {})",
                 MEMORY_DEVICE_LOCAL,
             )
             .expect("gpu(qwen4): o buffer refused")
+            .0
+        };
+        // the ONE reduced mixer row the readback carries (the partials never leave the device)
+        let o_sum = unsafe {
+            vk.buffer(
+                hidden_u as u64 * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): o_sum buffer refused")
             .0
         };
         let logits_buf = unsafe {
@@ -7058,7 +7078,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     )
                 }));
                 // 10. the output projection, quantising the gated readout on the way in; its
-                //     split-K partials land in `o` for the HOST to sum
+                //     split-K partials land in `o`
                 nodes.push(Node::Gemv(unsafe {
                     make_actq_gemv(
                         &g,
@@ -7072,6 +7092,22 @@ delta-net layers; charts built from the served faces at pack {})",
                         ActQ::Copy,
                         None,
                         false,
+                    )
+                }));
+                // 11. the partials reduce ON DEVICE — [`make_gemv`]'s own stage-2 form
+                //     (`gemv_bytes(m, s, Carrier::F32)` over [partials, ones, y], ascending
+                //     segment order), so the mixer's readback is one reduced row and the
+                //     host's f64 row sum is gone (the seam-floor change; the accuracy line
+                //     carries the f32-sum arithmetic)
+                let s_o = segs(hidden_u, vd / 32);
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &gemv_bytes(hidden_u, s_o, local_wg(), 1, Carrier::F32),
+                        &[o, ones, o_sum],
+                        hidden_u.div_ceil(local_wg()),
+                        1,
+                        "o_seg_reduce",
                     )
                 }));
             } else {
@@ -7351,10 +7387,25 @@ delta-net layers; charts built from the served faces at pack {})",
                         false,
                     )
                 }));
+                // the same on-device reduce of the o-projection partials as the delta-net arm
+                // above (the seam-floor change): one reduced row crosses the seam, not the 8
+                // partial rows the host used to sum in f64
+                let s_o = segs(hidden_u, qn / 32);
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &gemv_bytes(hidden_u, s_o, local_wg(), 1, Carrier::F32),
+                        &[o, ones, o_sum],
+                        hidden_u.div_ceil(local_wg()),
+                        1,
+                        "o_seg_reduce",
+                    )
+                }));
             }
-            // the mixer's readback: its `o` rows into the readback window
+            // the mixer's readback: the ONE reduced o row into the readback window (the
+            // partials stay on the device — the seam-floor change)
             let reads = vec![(
-                o,
+                o_sum,
                 (off_o as u64) * 4,
                 mixer_rows[li] as u64 * hidden as u64 * 4,
             )];

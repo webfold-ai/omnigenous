@@ -341,3 +341,111 @@ segment's real saving is the 12 barriers/token the fold removed).
 Heads on `peewee/gpu-seams` (off `peewee/delta-parallel` d2185185): `1e7ba1a3` (the
 chart-gemv bench arms) → `2a71b9c0` (dn folds) → `852d48fd` (staged scorer) → `0537526f`
 (pool fold + `[gpuprof-pool]`). Not pushed. Receipt after-section appended by the gpuseams run.
+
+## Seams — the count, the floor, and the one-row readback (branch `peewee/seam-floor`, commits `0b5d3115` + `d18a8a5b`)
+
+This section is the BOX's RTX 3060 (GA106, 28 SMs, 8 GB, driver 580.196.07; the foreign
+1764 MiB VRAM holder resident throughout; box load 13-17 during the walk rows) on the SAME
+repaired forwarding fixture every section above used
+(`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`, 4 trunk layers at the real shapes,
+pool on) — NOT the 35B model and not the desktop; the host times below are the box's and say
+nothing about the desktop's wall. Runs 2026-12-08 21:4x-22:0x UTC. The question answered: does
+the hc chain's seam structure — a read-back wherever device output is consumed on the host, a
+submit wherever the host hands work back — fit a 40-layer real-model token, or must seams go.
+
+### The count (from `GpuDecode::step_qwen4` + `new_qwen4` + `run_hits`; serving path, `SERVEFOLD_GPU_DEBUG` off, `SERVEFOLD_VRAM_POOL=1`, real shapes hidden 2048 / qn 2048 / vd 2048 / hv 16 / top_k 8 / vocab 248320)
+
+The primitive: `Vk::submit_wait` (vulkan.rs:2473) = `vkQueueSubmit` (fence 0, **no semaphores**)
++ `vkQueueWaitIdle` — a **WAIT-IDLE**. `quant_act`/`quantize_h2`/`params` uploads are mapped
+writes that ride the next submit. `mixer_rows = segs(2048, k/32) = 8` (the o-projection's
+split-K partial rows, k = vd or qn); DEC_SPLITK 16384.
+
+| segment (per layer of 40: 30 dn + 10 attn) | submits | read-backs | uploads | dispatches |
+|---|---|---|---|---|
+| dn mixer (4 folded gemv, conv_silu, 2×l2, gk, rule, gate_norm, o-actq, o_seg_reduce) | 1 | 1× 8 KiB reduced row (was 8× 8 KiB = 64 KiB before `d18a8a5b`) | 2.5 KiB quant_act | 12 |
+| attn mixer (qkv gemv+stage2, q/k norms, rope, idx ik+iq gemvs, key_append, pool_build, q_prepare, score, scan, fold, flash, combine, o-actq, o_seg_reduce) | 1 | 1× 8 KiB (was 64 KiB) | 2.5 KiB | 18-19 |
+| shared ffn (gu gemv+stage2, silu_mul_q, dn gemv+stage2) | 1 | 8 KiB (dsh row) | 2.5 KiB | 5 |
+| routed pool (`run_hits`: 8 hits × [gu, silu, dn] in ONE cb) | 1 | 8 hit rows × 8 KiB = 64 KiB (f64 weighted sum on host — the NEXT menu case, named not built) | 2.5 KiB quantize_h2 | 32 |
+| head (lm gemv s1, argmax ×2) | 1 | 993,284 B (vocab f32 + argmax) | 2.5 KiB | 3 |
+| **token total (40 layers)** | **121** | **4.02 MiB after / 6.26 MiB before the reduction** | ≈ 200 KiB + 8 B params | ≈ 2033 |
+
+The 5-cb indexer split (`pre/iproj/score/cut`) exists ONLY under `SERVEFOLD_GPU_DEBUG`
+(`dbgrec`, gpu.rs:6907) — debug-on adds 40 submits (161); the serving path is 121. Fixture
+cross-check: the `[gpuprof]` line's `submits 13` (9 recorded segments + the 4 pool submits
+inside `vram_routed`) matches 3 dn + 1 attn + 4 ffn + 4 pool + 1 head. Every submit is
+separated from its neighbours by REAL host work (the f64 `hc_mix`/`hc_combine`/`ple_step`/
+router exactness design) — no serving-path submit pair is separated by "nothing but a copy",
+so no seam can be merged without moving the f64 host work onto the device.
+
+### The floor (`examples/qwen4_seamfloor.rs`, `0b5d3115`; 2000 reps, min/median µs per submit, taskset -c 2, card idle, rb destination HOST_CACHED like the chain's readback window)
+
+| case | k=1 (the chain's shape) | k=2 | k=4 |
+|---|---|---|---|
+| empty submit + wait, no read-back | 11.2 / 33.1 | 14.9 / 18.4 | 7.5 / 11.0 |
+| one trivial dispatch, no read-back | 49.0 / 55.5 | 36.2 / 37.2 | 29.1 / 30.1 |
+| + 32 B read-back | 53.5 / 56.6 | 38.0 / 39.8 | 31.4 / 33.8 |
+| + 8 KiB read-back (2048 f32, the residual) | 53.7 / 56.7 | 37.5 / 40.9 | 32.1 / 34.1 |
+| + 8 KiB upload | 52.6 / 54.6 | 38.5 / 39.8 | 31.1 / 33.2 |
+| empty submit via a reused FENCE | 8.1 / 31.8 | — | — |
+
+The receipt's 47.9 µs floor figure reproduces (49.0 min / 55.5 median). **Read-back and upload
+BYTES are free beyond the submit** (32 B ≡ 8 KiB within noise — the first bench run's rb8k
+256 µs was an uncached BAR1 artifact, the receipt's own bench lesson). The queue buys 56.7 →
+34.1 µs at k=4 (rb8k median) but is NOT purchasable in this chain: every seam is a
+host-dependence (the f64 sums feed the next segment's quant_act). The vendor layer's fence face
+(one reused `vkFence` + `vkWaitForFences` + `vkResetFences`) is NO better than the wait-idle
+(31.8 vs 33.1 median) — this driver's seam cost is the submit+completion path, not the drain
+primitive; it loads no timeline-semaphore entry points, so there is no third arm.
+
+### The arithmetic (f = 56.7 µs, the rb8k k=1 median; host times the box's, load 13-17 — minima reported)
+
+- device work = 30×(0.333−f) + 10×(0.5−f) + 40×(0.075−f) + 40×0.205 ms = 26.19 − 80f = **21.65 ms**
+  (per-bracket device times scaled from this receipt's pool-on table: dn 1.0/3, attn
+  0.1+pre+iproj+score+cut = 0.5, ffn 0.3/4 ms per layer at load ~4; the pool's 0.205 ms/layer
+  from the `[gpuprof-pool]` timestamps, which carry no submit floor);
+- seam term = 121 × f = **6.86 ms** (queued-4 equivalent 121 × 34.1 µs = 4.13 ms — what a queue
+  would buy, not purchasable while the seams are host-dependences);
+- head = **2.63 ms** (the isolated 2625.8 µs bar, re-measured every isolate run).
+
+**Token = 31.14 ms = 32.1 tok/s; the seams take 6.86/31.14 = 22.0% (21.0% at the minima) —
+OVER the 20% line.** The structure fits a 33 ms token, but barely. Cross-check: the same sum
+with the gpuseams-section pool-on brackets (load 4-8, noisier) lands 29-35 ms.
+
+### The reduction (`d18a8a5b`)
+
+The seam menu's first case: a read-back whose bytes are only mixed back in by a host linear
+combination the device could do. The mixer o-projection left 8 split-K partial rows (64 KiB)
+whose ONLY consumer was the host's f64 row sum (`h_read_o`); `o_seg_reduce` — `make_gemv`'s own
+stage-2 form (`gemv_bytes(m, s, local_wg(), 1, Carrier::F32)` over [partials, ones, y],
+ascending segment order), recorded inside the mixer cb — reduces them on device and the
+mixer's readback carries ONE reduced row (8 KiB). `mixer_rows` = 1/layer; `o_parts` keeps `o`
+sized for the partials; `o_sum` is the new 8 KiB row. Counts: **submits 121 → 121** (the floor
+multiplier is unchanged — bytes were free, the bench predicted this), **read-backs 6.26 →
+4.02 MiB/token** (−2.24 MiB of PCIe DMA + the host row sums), +1 dispatch/layer. Named, not
+built (the next menu case): the pool's 8 hit rows × 8 KiB, whose consumer is the host's f64
+weighted sum — same shape, its weights are the router's f64 values.
+
+- Hash: the 49-step raw-f32 logits walk is **BIT-IDENTICAL to `hash0.txt`, 49/49 positions**
+  (`~/factory/peewee-notes/gpuprofbox/seamfloor-hashA.log`; pos 0 `d61d111fbee5f725`, pos 48
+  `2318fad007163b25`) — the f64-row-sum → f32-device-sum change (~1e-7 relative) never crossed
+  an int8 quantisation boundary, the delta-parallel precedent again.
+- Accuracy: `[gpuprof-acc]` over the same walk, pool on: worst maxabs **3.658e-4**, worst rel
+  **9.053e-3** — identical to the receipt's before figures, bound worst |dev| ≤ 5% of row scale.
+- Tests: `cargo test --release --features gpu qwen4_device_tests` **6 passed, 0 failed**;
+  `vram_pool` **10 passed, 0 failed**. Gates: `cargo check -p peregrine --features gpu`,
+  `cargo fmt -p peregrine`, `cargo clippy -p peregrine --lib --features gpu -- -D warnings` —
+  clean.
+- After `[gpuprof]` rows (pool on, walked 550/2154, jump:49152; box load 13-17 — the dev
+  brackets are idle-clock inflated ~5×, recorded for completeness; the honest instruments are
+  the floor bench and the structural counts):
+
+    [gpuprof] pos 550 wall 129.7ms submits 13 | dev ms: attn 0.4 dn 14.6 ffn 15.8 head 29.8 pre 8.3 iproj 0.7 score 0.2 cut 0.1 | host ms: embed 0.0 ple 13.5 mix_a 13.9 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 4.0 read_d 0.0 gate 0.0 router 6.1 experts 20.1 comb_f 0.1 head 1.0
+    [gpuprof] pos 2154 wall 73.9ms submits 13 | dev ms: attn 0.1 dn 10.6 ffn 11.3 head 6.8 pre 4.6 iproj 3.3 score 0.4 cut 0.1 | host ms: embed 0.0 ple 7.5 mix_a 7.0 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 4.5 read_d 0.0 gate 0.0 router 2.4 experts 13.5 comb_f 0.1 head 1.0
+    [gpuprof] pos 49152 wall 79.0ms submits 13 | dev ms: attn 0.2 dn 17.8 ffn 10.7 head 4.4 pre 4.6 iproj 0.4 score 0.9 cut 1.8 | host ms: embed 0.0 ple 7.7 mix_a 4.0 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 3.9 read_d 0.0 gate 0.0 router 2.5 experts 18.3 comb_f 0.0 head 1.0
+
+  (the before rows are this receipt's gpuseams-section pool-on tables, recorded at load 4-8 on
+  the SAME tree minus `d18a8a5b`; `submits 13` is unchanged, as the count predicts).
+
+Heads on `peewee/seam-floor` (off `peewee/gpu-seams` f904a948): `0b5d3115` (the seam-floor
+bench) → `d18a8a5b` (the one-row readback). Not pushed. Receipt seams-section appended by the
+seamfloor run.
