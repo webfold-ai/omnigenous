@@ -1396,21 +1396,7 @@ mod gpu_pool_tests {
         let mut out = vec![0f64; hidden];
         let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
         assert!(ok[0], "the Q6_K chain did not run");
-        // TMP-DEBUG: report the per-phase deviation, do not assert yet
-        let dev = out
-            .iter()
-            .zip(&want)
-            .map(|(&o, &w)| (o - w).abs())
-            .fold(0f64, f64::max);
-        eprintln!(
-            "[vram-pool] TMP phase1 Q6down: worst |dev| {dev:.3e}, row scale {:.3e}, out[0..3] {:?}, want[0..3] {:?}",
-            want.iter().fold(0f64, |m, &v| m.max(v.abs())),
-            &out[..3.min(out.len())],
-            &want[..3.min(want.len())]
-        );
-        if dev <= 0.05 * want.iter().fold(0f64, |m, &v| m.max(v.abs())) {
-            eprintln!("[vram-pool] TMP phase1 PASSES");
-        }
+        assert_chain_close(&out, &want, "the Qwen4 shape: Q8 gate/up, native Q6_K down");
 
         // ── phase 2: a Q6_K GATEUP expert — the contiguous activation window ────────────
         let dn8: Vec<f32> = {
@@ -1434,15 +1420,7 @@ mod gpu_pool_tests {
         let mut out2 = vec![0f64; hidden];
         let ok = pg.run_hits(&[(1, 1.0, h2h)], &h2, &mut out2);
         assert!(ok[0], "the Q6_K gateup chain did not run");
-        let dev2 = out2
-            .iter()
-            .zip(&want2)
-            .map(|(&o, &w)| (o - w).abs())
-            .fold(0f64, f64::max);
-        eprintln!(
-            "[vram-pool] TMP phase2 Q6gateup: worst |dev| {dev2:.3e}, row scale {:.3e}",
-            want2.iter().fold(0f64, |m, &v| m.max(v.abs()))
-        );
+        assert_chain_close(&out2, &want2, "the Q6_K gateup chain");
 
         // ── phase 3: the batched readback returns the per-hit values EXACTLY ────────────
         let (exa, ga, ua, da) = expert(0x1111_0008, hidden, dff);

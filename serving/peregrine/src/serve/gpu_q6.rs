@@ -666,13 +666,7 @@ pub unsafe fn make_gemv_q6(
     k: u32,
 ) -> Gemv {
     let span = k / 32;
-    // Q6DBG: SERVEFOLD_Q6_NOSPLIT=1 forces one segment — stage-1 writes y directly and the
-    // shared F32 stage-2 reduce never runs (splits stage-1 from stage-2 when grading)
-    let s = if std::env::var("SERVEFOLD_Q6_NOSPLIT").is_ok_and(|v| v == "1") {
-        1
-    } else {
-        segs(m, span)
-    };
+    let s = segs(m, span);
     let out1 = if s > 1 { partials } else { y };
     let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, sx]);
     let pipe = g.vk.pipeline(&q6k_gemv_bytes(m, k, local_wg(), s), l1);
