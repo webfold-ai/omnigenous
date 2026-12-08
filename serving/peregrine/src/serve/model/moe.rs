@@ -39,6 +39,9 @@
 //! empty — nothing is written and nothing is timed: one lazy-static read per routed call, no
 //! buffer, no clock; the file is created only when the first armed record is due, and each
 //! record is one unbuffered `write_all`, so the server's `_exit` shutdown cannot lose a tail.
+//! With `SERVEFOLD_ROUTE_TRACE_X=1` a second file, `<trace>.x`, takes the mixed hidden the
+//! router read for the same record: one block of `f32` (the model's hidden width, 2048 here) in
+//! the trace's order, 8 KB a record beside the 1,086.
 
 use super::*;
 use apeiron::engine::{choose_format, tally_routes, PlannerError};
@@ -516,6 +519,24 @@ static ROUTE_TRACE_SINK: std::sync::LazyLock<Option<std::sync::Mutex<std::fs::Fi
         },
     });
 
+/// The second sink (`SERVEFOLD_ROUTE_TRACE_X=1`): the mixed hidden the router read, one block
+/// of `f32` a record in the trace's order, in the file `<trace>.x` beside the trace. A predictor
+/// that takes the activation and the logits trains from the two files together.
+static ROUTE_TRACE_X: std::sync::LazyLock<Option<std::sync::Mutex<std::fs::File>>> =
+    std::sync::LazyLock::new(|| match (ROUTE_TRACE_FILE.as_ref(), std::env::var("SERVEFOLD_ROUTE_TRACE_X")) {
+        (Some(path), Ok(v)) if v.trim() == "1" => {
+            let xpath = format!("{path}.x");
+            match std::fs::File::create(&xpath) {
+                Ok(file) => Some(std::sync::Mutex::new(file)),
+                Err(err) => {
+                    eprintln!("[moe-trace] {xpath}: open refused, no hidden logged: {err}");
+                    None
+                }
+            }
+        }
+        _ => None,
+    });
+
 /// The ordinal state: the previous record's layer index, the token count so far, and whether a
 /// write error was already reported (one line, not one per record).
 static ROUTE_TRACE_LAST_LAYER: std::sync::atomic::AtomicU32 =
@@ -527,7 +548,7 @@ static ROUTE_TRACE_WARNED: std::sync::atomic::AtomicBool =
 /// Appends one record for a routed use: `layer`'s top-k `sel` of `logits`, called from
 /// [`cpu_ffn`] and [`cpu_ffn_rows`] exactly where `sel` is known. Unbuffered on purpose —
 /// one `write_all` per record, so the server's `_exit` shutdown cannot lose a tail.
-fn route_trace_record(layer: usize, sel: &[(usize, f64)], logits: &[f64]) {
+fn route_trace_record(layer: usize, sel: &[(usize, f64)], logits: &[f64], x: &[f64]) {
     if ROUTE_TRACE_FILE.is_none() {
         return;
     }
@@ -564,6 +585,20 @@ fn route_trace_record(layer: usize, sel: &[(usize, f64)], logits: &[f64]) {
     if let Err(err) = file.write_all(&rec) {
         if !ROUTE_TRACE_WARNED.swap(true, Relaxed) {
             eprintln!("[moe-trace] record write refused, tracing off: {err}");
+        }
+    }
+    if let Some(xs) = ROUTE_TRACE_X.as_ref() {
+        let mut buf = Vec::with_capacity(x.len() * 4);
+        for v in x {
+            buf.extend_from_slice(&(*v as f32).to_le_bytes());
+        }
+        let mut xfile = xs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Err(err) = xfile.write_all(&buf) {
+            if !ROUTE_TRACE_WARNED.swap(true, Relaxed) {
+                eprintln!("[moe-trace] hidden write refused, tracing off: {err}");
+            }
         }
     }
 }
@@ -790,7 +825,7 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     let logits = cpu_matvec(&lw.router, h2);
     let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
     route_stability(cfg, lw, h2, &sel);
-    route_trace_record(layer, &sel, &logits);
+    route_trace_record(layer, &sel, &logits, h2);
     if planner_on() || route_tally_armed() {
         moe_tally_feed(cfg, layer, &sel);
     }
@@ -880,7 +915,7 @@ pub(crate) fn cpu_ffn_rows(
         let logits = cpu_matvec(&lw.router, h2);
         let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
         route_stability(cfg, lw, h2, &sel);
-        route_trace_record(layer, &sel, &logits);
+        route_trace_record(layer, &sel, &logits, h2);
         if planner_on() || route_tally_armed() {
             moe_tally_feed(cfg, layer, &sel);
         }
