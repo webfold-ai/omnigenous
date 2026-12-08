@@ -1835,7 +1835,10 @@ mod tests {
             ),
             // The gated-attention pair, at Qwen3.5-0.8B's own shape, plus the partial-rope form of
             // the rope kernel (`rope_dims` 64 of a 256-wide head) beside its full-rotation twin.
-            ("attnsplit", attn_qgate_split_module(8, 2, 256)),
+            ("attnsplit", attn_qgate_split_module(8, 2, 256, 1)),
+            // the served qwen4 chain runs the qkv gemv FOLDED under the output gate — the
+            // split is the projection's one consumer, so the folded form must parse
+            ("attnsplitfold", attn_qgate_split_module(8, 2, 256, 4)),
             ("attngate", attn_gate_apply_module(2048)),
             (
                 "ropepartial",

@@ -891,7 +891,12 @@ pub fn qk_norm_bytes(heads: u32, hd: u32, eps: f32, off: u32) -> Vec<u8> {
 ///
 /// Bindings: 0 = `qkv_in` (f32, `nh·2·hd + 2·nkv·hd`), 1 = `qkv_out` (f32, `nh·hd + 2·nkv·hd`),
 /// 2 = `gate` (f32, `nh·hd`). Dispatch ≥ `nh·hd + 2·nkv·hd`.
-pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32) -> Vec<u32> {
+/// `segs` — the qkv gemv's split-K fold (`make_gemv`'s `fold=true` contract): when the gemv
+/// ran folded (no stage-2 reduce), `src` holds `segs` partial rows of the gemv's `m` and each
+/// element sums them ascending, the F32 reduce's own order, its exact replacement. Under the
+/// output gate this split is the projection's ONE consumer, so the fold is free; `segs = 1`
+/// is the pre-fold read.
+pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32, segs: u32) -> Vec<u32> {
     const LOCAL: u32 = 256;
     let qn = nh * hd;
     let kvn = 2 * nkv * hd;
@@ -935,11 +940,60 @@ pub fn attn_qgate_split_module(nh: u32, nkv: u32, hd: u32) -> Vec<u32> {
         let koff = k.e(OP_SELECT, k.uint, &[is_q, c0u, offv]);
         let csrc0 = k.cu(2 * qn);
         let si = k.iadd(csrc0, koff);
-        let s_q = k.load_f(src, qi);
-        let s_k = k.load_f(src, si);
+        // the three fold accumulators: declared here, inside the guard (this builder's
+        // variables live where they are declared), rewritten before every read — the sum is
+        // ascending `r`, the F32 reduce's own order
+        let crow = k.cu(2 * qn + kvn);
+        let c0 = k.cu(0);
+        let csegs = k.cu(segs);
+        let zf = k.cf(0.0);
+        let qacc = k.fvar_f();
+        let kacc = k.fvar_f();
+        let gacc = k.fvar_f();
+        let s_q = if segs == 1 {
+            k.load_f(src, qi)
+        } else {
+            k.store_var(qacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, qi);
+                let t = k.load_f(src, vi);
+                let a0 = k.load_var_f(qacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(qacc, a1);
+            });
+            k.load_var_f(qacc)
+        };
+        let s_k = if segs == 1 {
+            k.load_f(src, si)
+        } else {
+            k.store_var(kacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, si);
+                let t = k.load_f(src, vi);
+                let a0 = k.load_var_f(kacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(kacc, a1);
+            });
+            k.load_var_f(kacc)
+        };
         let qv = k.e(OP_SELECT, k.float, &[is_q, s_q, s_k]);
         k.store_f(dst, i, qv);
-        let s_g = k.load_f(src, gi);
+        let s_g = if segs == 1 {
+            k.load_f(src, gi)
+        } else {
+            k.store_var(gacc, zf);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let vi = k.iadd(ro, gi);
+                let t = k.load_f(src, vi);
+                let a0 = k.load_var_f(gacc);
+                let a1 = k.fadd(a0, t);
+                k.store_var(gacc, a1);
+            });
+            k.load_var_f(gacc)
+        };
         let zero = k.cf(0.0);
         let gv = k.e(OP_SELECT, k.float, &[is_q, s_g, zero]);
         k.store_f(gate, i, gv);
@@ -978,8 +1032,8 @@ pub fn attn_gate_apply_module(n: u32) -> Vec<u32> {
 }
 
 /// [`attn_qgate_split_module`] as bytes.
-pub fn attn_qgate_split_bytes(nh: u32, nkv: u32, hd: u32) -> Vec<u8> {
-    bytes(attn_qgate_split_module(nh, nkv, hd))
+pub fn attn_qgate_split_bytes(nh: u32, nkv: u32, hd: u32, segs: u32) -> Vec<u8> {
+    bytes(attn_qgate_split_module(nh, nkv, hd, segs))
 }
 
 /// [`attn_gate_apply_module`] as bytes.
