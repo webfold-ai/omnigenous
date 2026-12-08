@@ -1814,14 +1814,19 @@ mod tests {
                 "dnrulefused",
                 deltanet_rule_module(128, 48, 16, (0, 2048, 4096)),
             ),
-            ("dnconv", deltanet_conv_silu_module(10240, 4)),
+            ("dnconv", deltanet_conv_silu_module(10240, 4, 1)),
             ("dnl2", deltanet_l2_heads_module(16, 128, 1e-6, 0)),
             ("dnl2off", deltanet_l2_heads_module(16, 128, 1e-6, 2048)),
-            ("dngk", deltanet_gk_module(48)),
-            ("dngate", deltanet_gate_norm_module(128, 48, 1e-6, false)),
+            ("dngk", deltanet_gk_module(48, 1)),
+            ("dngate", deltanet_gate_norm_module(128, 48, 1e-6, false, 1)),
             // the qwen4exp fork of the gated readout walks too — a module fork only one arm of
             // the chain passes is otherwise a path no validity test covers
-            ("dngateq4", deltanet_gate_norm_module(8, 4, 1e-6, true)),
+            ("dngateq4", deltanet_gate_norm_module(8, 4, 1e-6, true, 1)),
+            // the split-K FOLDS the served qwen4 chain runs: the projection's partial rows are
+            // finalised by these consumers (no stage-2 reduce), so the folded forms must parse
+            ("dnconvfold", deltanet_conv_silu_module(6144, 4, 4)),
+            ("dngkfold", deltanet_gk_module(16, 64)),
+            ("dngatefold", deltanet_gate_norm_module(128, 16, 1e-6, true, 8)),
             // The gated-attention pair, at Qwen3.5-0.8B's own shape, plus the partial-rope form of
             // the rope kernel (`rope_dims` 64 of a 256-wide head) beside its full-rotation twin.
             ("attnsplit", attn_qgate_split_module(8, 2, 256)),

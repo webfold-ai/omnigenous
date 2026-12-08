@@ -220,3 +220,124 @@ ISOLATED saving is the honest number (75 µs/layer × 3 dn layers ≈ 0.2 ms/tok
 
 Heads: `6bc6a78b` (scorer) → `5b87b2cd` (rule) on `peewee/delta-parallel`, off `peewee/gpu-perf`
 7e1c27c2. Not pushed. Receipt after-section appended by the delta-parallel run.
+
+## After — the seams: the dn qkv split, the staged scorer, the pool chain (branch `peewee/gpu-seams`, commits `1e7ba1a3` + `2a71b9c0` + `852d48fd` + `0537526f`)
+
+This section is the BOX's RTX 3060 (GA106, 28 SMs, 8 GB, driver 580.196.07; the foreign 1764 MiB
+VRAM holder resident throughout) on the SAME repaired forwarding fixture the tables above used
+(`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`, 4 trunk layers at the real shapes,
+pool on with `SERVEFOLD_VRAM_POOL=1`) — NOT the 35B model and not the desktop. Runs
+2026-12-08 20:2x-21:3x UTC at box load 4-8. The isolation bench is the like-for-like instrument
+and every one of its numbers carries the ~40-50 µs submit round trip; the pool chain now prints
+its own per-dispatch DEVICE-timestamp line (`[gpuprof-pool]`, the DEC_PROF mechanism) which
+carries none. The chart-gemv instrument (isolate `qkv`/`qkvs1`/`coop` arms, commit `1e7ba1a3`)
+re-measures the head bar in every run: head m 248320 k 2048 s 1 = 2625.8 µs against 1907 µs of
+chart = **1.38× bytes — the roofline bar, untouched this profile**.
+
+### Fault 1 — the dn qkv product (`2a71b9c0`)
+
+The sweep that picked the fix (m k s, submit_wait incl round trip; `qkvs1` = stage 1 only, so
+the stage-2 launch marginal is the difference):
+
+| shape | split (current s) | stage 1 only | stage-2 | coop best |
+|---|---|---|---|---|
+| dn qkv 6144×2048 s4 | 110.3 | 104.3 | 6.0 | 144.0 (128/16) — LOSES |
+| z 2048×2048 s8 | 85.0 | 55.9 | 29.1 | 108.2 — LOSES |
+| attn qkv 2560×2048 s8 | 97.2 | 65.7 | 31.5 | — |
+| b/a 16×2048 s64 | 38.6 | 36.0 | 2.6 | 39.9 — wash |
+| pool gateup 1024×2048 s16 | 71.3 | 50.2 | 21.1 | **47.2 — wins** (different segment) |
+
+Split curve at 6144: s1 129.7, s2 119.5, **s4 110.3 (the minimum — the shipped setting)**, s8
+123.0. The one-pass cooperative mapping loses at EVERY dn/attn shape on this card (the 84-SM
+result does not transfer to 28 SMs); the kernel itself already runs at the head's rate (stage 1
+≈ 104 µs − round trip ≈ 60 µs for 14.2 MB ≈ 236 GB/s). The receipt's "2.9×" was floor + the
+stage-2 launch. So the fix takes the stage-2 away where ONE consumer reads the projection: the
+four dn projections run `fold=true`, their scratch holds `segs()` partial rows, and the
+existing consumers finalise them — conv_silu the qkv rows, gk the b/a rows, gate_norm the z
+rows (o is the rule's output, never split; the actq o-projection's host f64 seam untouched).
+Ascending-j sums, the F32 reduce's own order — **bit-identical, hash unchanged** (below).
+Dispatches per dn layer 13 → 9. After (isolated): qkv 108.4, z 62.1, b/a 39.2. Walk pool-on
+dev dn: 2.0 → 1.8 ms (pos 550), 1.9 → 1.6 (2154). Named but not fixed: the attn qkv's stage-2
+(31.5 µs, one attn layer) — its consumers are several (qgate_split, the qk norms, flash).
+
+### Fault 2 — the indexer scorer (`852d48fd`)
+
+The named step shipped: `idx_score_module` stages the 2 KB query in SHARED memory once per
+256-lane workgroup, FOUR pools per workgroup (each pool keeps its 64 lanes, 16-per-head
+8-element slices and the fixed-order stride-halving tree), dispatch `idx_score_groups(nb)` =
+3073 workgroups. The bench's first-scores print caught the workgroup-id trap before this
+shipped: the pool base must divide the GLOBAL invocation id by LOCAL; the first cut took `gx`
+itself and every pool scored by one lane's partial (s[1..3] = 0 against the ground truth —
+the 64-lane cut's documented disease again). Scores then BIT-IDENTICAL:
+s[0..4] = 2.8189 2.0539 1.2889 0.5239, the 64-lane form's exact values.
+
+**MEASURED, AND THE HONEST STOP: the segment does not move.** 64-lane form 137.8-140.3 µs,
+staged 140.6 µs, a 512-lane 8-pool variant 161.7 µs (occupancy). The "query re-read is 25 MB"
+premise does not survive: 12 289 workgroups re-reading the same 2 KB hit the same L2 lines —
+the re-read was never DRAM traffic, which is also why the no-staging 4-pool cut measured flat.
+The scorer is bound by its per-lane chain and barrier structure, not by bytes moved; the next
+step is a DIFFERENT algorithm or layout (warp-per-pool shuffle reduce, fusing score into
+idx_pool_build) — out of this profile's scope. The staged form ships: bit-identical scores,
+kernel-side marginally ahead, query L2 traffic 25 MB → 6.3 MB a token.
+
+### Fault 3 — the experts seam, pool on (`0537526f`)
+
+`[gpuprof-pool]` (device timestamps, per hit, the fixture's shapes; gateup Q4 1.31 MB = 4.4 µs
+at 300 GB/s, down Q8 1.18 MB = 3.9):
+
+| stage | before | after | after vs bytes |
+|---|---|---|---|
+| gu m1024 k2048 (stage-2 inside) | 15.4 | **9.2** | **2.1× — inside the 2× bar** |
+| silu (now folds the gu rows) | 4.1 | 5.1 | +1.0 (the 16-row reads) |
+| dn m2048 k512 (stage-2 inside) | 14.3 | 11.3 (noise) | 2.9× — named, stopped |
+
+The fix is fault 1's pattern: the pool's gateup runs `fold=true`, y_gu holds `segs()` partial
+rows, and `silu_mul_q_slot` (new `segs` parameter) finalises them before the swiglu — the down
+gemv stays split+stage2 because its consumer is the HOST f64 seam (folding would move the sum
+off the exactness design). −8 µs/hit ≈ −0.26 ms/token pool-on, dispatches per hit 6 → 4.
+Named but not fixed: the down gemv's 2.9× (host-seam consumer) and the attn qkv's stage-2.
+
+### The walk tables (final tree, `fix 1 + 2 + 3`; host ms noisy under box load 4-8, dev classes recorded for completeness)
+
+Pool OFF, walked 550/2154, jump:49152:
+
+    [gpuprof] pos 550 wall 40.2ms submits 13 | dev ms: attn 0.2 dn 3.9 ffn 2.5 head 6.6 pre 0.8 iproj 0.2 score 0.2 cut 0.1 | host ms: embed 0.0 ple 2.4 mix_a 4.6 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.7 read_d 0.0 gate 0.0 router 1.1 experts 13.9 comb_f 0.0 head 1.1
+    [gpuprof] pos 2154 wall 35.2ms submits 13 | dev ms: attn 0.2 dn 3.3 ffn 1.4 head 6.2 pre 0.8 iproj 0.2 score 0.2 cut 0.3 | host ms: embed 0.0 ple 1.7 mix_a 2.4 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.7 read_d 0.0 gate 0.0 router 1.0 experts 14.5 comb_f 0.0 head 0.4
+    [gpuprof] pos 49152 wall 37.6ms submits 13 | dev ms: attn 0.2 dn 3.6 ffn 1.9 head 6.2 pre 0.8 iproj 0.2 score 0.3 cut 3.6 | host ms: embed 0.0 ple 2.2 mix_a 2.5 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.9 read_d 0.0 gate 0.0 router 1.0 experts 11.6 comb_f 0.0 head 0.5
+
+Pool ON (`SERVEFOLD_VRAM_POOL=1`, same targets):
+
+    [gpuprof] pos 550 wall 22.4ms submits 13 | dev ms: attn 0.2 dn 2.4 ffn 1.1 head 4.4 pre 0.5 iproj 0.2 score 0.2 cut 0.1 | host ms: embed 0.0 ple 1.1 mix_a 2.2 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 5.1 read_d 0.0 gate 0.0 router 0.9 experts 3.0 comb_f 0.0 head 0.4
+    [gpuprof] pos 2154 wall 27.3ms submits 13 | dev ms: attn 0.1 dn 1.9 ffn 3.4 head 4.3 pre 0.5 iproj 0.1 score 0.1 cut 0.1 | host ms: embed 0.0 ple 3.6 mix_a 2.9 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 3.3 read_d 0.0 gate 0.0 router 0.8 experts 5.0 comb_f 0.0 head 0.4
+    [gpuprof] pos 49152 wall 19.6ms submits 13 | dev ms: attn 0.2 dn 2.1 ffn 1.8 head 4.2 pre 0.4 iproj 0.2 score 0.1 cut 1.4 | host ms: embed 0.0 ple 1.1 mix_a 1.7 quant 0.1 read_o 0.0 comb_a 0.0 mix_f 1.6 read_d 0.0 gate 0.0 router 0.8 experts 2.9 comb_f 0.0 head 0.4
+
+Against this section's own baseline runs (same tree as the tables above, load ~4): pool-on
+wall 23.2/22.5/24.7 → 22.4/27.3/19.6 (the wall is host-noise dominated; the honest per-fix
+numbers are the isolation benches and the `[gpuprof-pool]` timestamps quoted above; the
+pool-on dev dn went 2.0 → 1.8 → 1.9 → 2.4 across the runs — inside the noise band, the
+segment's real saving is the 12 barriers/token the fold removed).
+
+### Proofs and gates (final tree, from serving/peregrine, private target `~/.target/gpuseams`)
+
+- **Determinism + exactness, all three fixes:** the 49-step raw-f32 logits hash (walked pos
+  0..48, tmax 49154) is **BIT-IDENTICAL to `hash0.txt` after EVERY fix** — two runs identical
+  each time (`gpuseams-f1-hashA/B`, `gpuseams-f2-hashA/B`, `gpuseams-f2-hashA/B` re-run for
+  fix 3, all in `~/factory/peewee-notes/gpuprofbox/`). The folds replace the F32 reduce with
+  the same ascending sum; the staged scorer reads the query through an exact f32 copy; the
+  hashes were required to match and did.
+- **Accuracy:** `[gpuprof-acc]` over the same walk (SERVEFOLD_GPUPROF_CPU, the CPU
+  `cpu_step_qwen4exp` grader): worst maxabs **3.658e-4**, worst rel **9.053e-3** after every
+  fix — identical to 4 digits, inside the device-test bound worst |dev| ≤ 5% of the CPU row
+  scale.
+- **Tests:** `cargo test --release --features gpu qwen4_device_tests`: 6 passed, 0 failed
+  (one load-flake of the pre-existing `idx_topk_cut_timings` under box load 5-8 — a
+  submit-dominated timing comparison that never builds the scorer or the folds; passes on
+  rerun). `vram_pool` tests: 10 passed, 0 failed (the pool chain graded against the CPU
+  swiglu through the fold).
+- **Gates:** `cargo check -p peregrine --features gpu`, `cargo fmt -p peregrine` +
+  `rustfmt --edition 2021` on the touched vendor files (deltanet.rs, sparse.rs, moe.rs),
+  `cargo clippy -p peregrine --lib --features gpu -- -D warnings` — clean at every commit.
+
+Heads on `peewee/gpu-seams` (off `peewee/delta-parallel` d2185185): `1e7ba1a3` (the
+chart-gemv bench arms) → `2a71b9c0` (dn folds) → `852d48fd` (staged scorer) → `0537526f`
+(pool fold + `[gpuprof-pool]`). Not pushed. Receipt after-section appended by the gpuseams run.

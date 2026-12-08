@@ -346,7 +346,14 @@ pub fn deltanet_rule_bytes(
 /// Bindings: 0 = `qkv` (f32, `conv_dim`, the projection's output), 1 = `w` (f32,
 /// `conv_dim·d_conv`), 2 = `state` (f32, `conv_dim·(d_conv−1)`, read-write), 3 = `y` (f32,
 /// `conv_dim`, written). Dispatch ≥ `conv_dim`.
-pub fn deltanet_conv_silu_module(conv_dim: u32, d_conv: u32) -> Vec<u32> {
+///
+/// **`segs` — the projection's split-K fold.** When the fused qkv gemv ran `fold=true` (its
+/// stage-1 partials land in the buffer, no F32 stage-2 reduce), `qkv` holds `segs` partial
+/// rows of `conv_dim` and this kernel finalises row 0 in place: the token value is
+/// `Σ_j qkv[j·conv_dim + ch]`, summed ascending — the SAME order `gemv_bytes(m, s)`'s F32
+/// reduce used, so the fold is that second launch's exact replacement, not an approximation.
+/// `segs = 1` reads row 0 only, byte-identical to the pre-fold module.
+pub fn deltanet_conv_silu_module(conv_dim: u32, d_conv: u32, segs: u32) -> Vec<u32> {
     const LOCAL: u32 = 64;
     let taps = d_conv - 1;
     let mut k = Kb::new();
@@ -381,8 +388,26 @@ pub fn deltanet_conv_silu_module(conv_dim: u32, d_conv: u32) -> Vec<u32> {
             let a1 = k.fadd(a0, p);
             k.store_var(acc, a1);
         });
-        // and this token, which is the LAST tap
-        let xv = k.load_f(qkv, ch);
+        // and this token, which is the LAST tap — itself the FOLD of the projection's
+        // split-K partial rows when the gemv ran fold=true: `segs` rows, ascending, the F32
+        // reduce's own order (`segs = 1` is the pre-fold single-row read)
+        let xv = if segs == 1 {
+            k.load_f(qkv, ch)
+        } else {
+            let crow = k.cu(conv_dim);
+            let csegs = k.cu(segs);
+            let xacc = k.fvar_f();
+            k.store_var(xacc, z);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, crow);
+                let xi = k.iadd(ro, ch);
+                let v = k.load_f(qkv, xi);
+                let a0 = k.load_var_f(xacc);
+                let a1 = k.fadd(a0, v);
+                k.store_var(xacc, a1);
+            });
+            k.load_var_f(xacc)
+        };
         let wl = {
             let i = k.iadd(kb, ctaps);
             k.load_f(ww, i)
@@ -496,7 +521,13 @@ pub fn deltanet_l2_heads_module(heads: u32, hd: u32, eps: f32, off: u32) -> Vec<
 /// Bindings: 0 = `beta` (f32, `n_v_heads`, read-write: raw in, sigmoid out), 1 = `g` (f32,
 /// `n_v_heads`, read-write: `alpha` in, log-decay out), 2 = `dt_bias`, 3 = `a`. Dispatch ≥
 /// `n_v_heads`.
-pub fn deltanet_gk_module(n_v_heads: u32) -> Vec<u32> {
+///
+/// **`segs` — the projections' split-K fold**, the same contract as
+/// [`deltanet_conv_silu_module`]'s: when the `b` and `a` gemvs ran `fold=true`, `beta` and
+/// `g` hold `segs` partial rows of `n_v_heads` and this kernel finalises row 0 in place,
+/// ascending `j` — the F32 reduce's own order, its exact replacement. `segs = 1` reads row 0
+/// only, byte-identical to the pre-fold module.
+pub fn deltanet_gk_module(n_v_heads: u32, segs: u32) -> Vec<u32> {
     let mut k = Kb::new();
     let bb = k.ssbo_f(0);
     let gg = k.ssbo_f(1);
@@ -504,22 +535,52 @@ pub fn deltanet_gk_module(n_v_heads: u32) -> Vec<u32> {
     let aa = k.ssbo_f(3);
     let h = k.gid_comp(0);
     let cnv = k.cu(n_v_heads);
+    let c0 = k.cu(0);
+    let csegs = k.cu(segs);
     let guard = k.ult(h, cnv);
     k.iff(guard, |k| {
         let f = k.float;
         let one = k.cf(1.0);
         let zero = k.cf(0.0);
 
-        // beta = sigmoid(beta_raw)
-        let braw = k.load_f(bb, h);
+        // beta = sigmoid(beta_raw), the fold of the b projection's partial rows (segs > 1)
+        let braw = if segs == 1 {
+            k.load_f(bb, h)
+        } else {
+            let bacc = k.fvar_f();
+            k.store_var(bacc, zero);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, cnv);
+                let bi = k.iadd(ro, h);
+                let v = k.load_f(bb, bi);
+                let a0 = k.load_var_f(bacc);
+                let a1 = k.fadd(a0, v);
+                k.store_var(bacc, a1);
+            });
+            k.load_var_f(bacc)
+        };
         let nb = k.e(OP_FNEG, f, &[braw]);
         let eb = k.ext1(GLSL_EXP, nb);
         let db = k.fadd(one, eb);
         let beta = k.fdiv(one, db);
         k.store_f(bb, h, beta);
 
-        // g = softplus(alpha + dt_bias) · a
-        let al = k.load_f(gg, h);
+        // g = softplus(alpha + dt_bias) · a, alpha the fold of the a projection's partials
+        let al = if segs == 1 {
+            k.load_f(gg, h)
+        } else {
+            let aacc = k.fvar_f();
+            k.store_var(aacc, zero);
+            k.loop_u(c0, csegs, |k, r| {
+                let ro = k.imul(r, cnv);
+                let gi = k.iadd(ro, h);
+                let v = k.load_f(gg, gi);
+                let a0 = k.load_var_f(aacc);
+                let a1 = k.fadd(a0, v);
+                k.store_var(aacc, a1);
+            });
+            k.load_var_f(aacc)
+        };
         let bias = k.load_f(dt, h);
         let t = k.fadd(al, bias);
         let at = k.ext1(GLSL_FABS, t);
@@ -553,11 +614,18 @@ pub fn deltanet_gk_module(n_v_heads: u32) -> Vec<u32> {
 ///
 /// Bindings: 0 = `o` (f32, `n_v_heads·hd`, read-write), 1 = `z` (f32, `n_v_heads·hd`, the gate
 /// projection, un-activated), 2 = `norm` (f32, `hd`). Dispatch ≥ `n_v_heads`.
+///
+/// **`segs` — the z projection's split-K fold** (`deltanet_conv_silu_module`'s contract): when
+/// the z gemv ran `fold=true`, `z` holds `segs` partial rows of `n_v_heads·hd` and the gate
+/// value finalises row 0 in place, ascending `j` — the F32 reduce's own order. `o` is the
+/// delta rule's own output, never split, and reads row 0 only whatever `segs` is. `segs = 1`
+/// reads row 0 only, byte-identical to the pre-fold module.
 pub fn deltanet_gate_norm_module(
     hd: u32,
     n_v_heads: u32,
     eps: f32,
     gate_sigmoid: bool,
+    segs: u32,
 ) -> Vec<u32> {
     let mut k = Kb::new();
     let oo = k.ssbo_f(0);
@@ -573,6 +641,12 @@ pub fn deltanet_gate_norm_module(
         let c0 = k.cu(0);
         let acc = k.fvar_f();
         let z0 = k.cf(0.0);
+        // the z fold's scratch: declared here (not in the hd loop below — this builder's
+        // variables live where they are declared, and the loop body runs many times), and
+        // rewritten by the fold before it is ever read
+        let crow = k.cu(n_v_heads * hd);
+        let csegs = k.cu(segs);
+        let vacc = k.fvar_f();
         k.store_var(acc, z0);
         k.loop_u(c0, chd, |k, j| {
             let idx = k.iadd(base, j);
@@ -593,7 +667,22 @@ pub fn deltanet_gate_norm_module(
             let idx = k.iadd(base, j);
             let v = k.load_f(oo, idx);
             let gain = k.load_f(nn, j);
-            let zv = k.load_f(zz, idx);
+            // z's value: the z projection's split-K fold (segs rows, ascending, the F32
+            // reduce's own order); segs = 1 is the pre-fold read of row 0
+            let zv = if segs == 1 {
+                k.load_f(zz, idx)
+            } else {
+                k.store_var(vacc, z0);
+                k.loop_u(c0, csegs, |k, r| {
+                    let ro = k.imul(r, crow);
+                    let zi = k.iadd(ro, idx);
+                    let t = k.load_f(zz, zi);
+                    let a0 = k.load_var_f(vacc);
+                    let a1 = k.fadd(a0, t);
+                    k.store_var(vacc, a1);
+                });
+                k.load_var_f(vacc)
+            };
             let nz = k.e(OP_FNEG, f, &[zv]);
             let ez = k.ext1(GLSL_EXP, nz);
             let dz = k.fadd(one, ez);
@@ -614,8 +703,8 @@ pub fn deltanet_gate_norm_module(
 }
 
 /// [`deltanet_conv_silu_module`] as bytes.
-pub fn deltanet_conv_silu_bytes(conv_dim: u32, d_conv: u32) -> Vec<u8> {
-    words_to_bytes(&deltanet_conv_silu_module(conv_dim, d_conv))
+pub fn deltanet_conv_silu_bytes(conv_dim: u32, d_conv: u32, segs: u32) -> Vec<u8> {
+    words_to_bytes(&deltanet_conv_silu_module(conv_dim, d_conv, segs))
 }
 
 /// [`deltanet_l2_heads_module`] as bytes.
@@ -624,13 +713,25 @@ pub fn deltanet_l2_heads_bytes(heads: u32, hd: u32, eps: f32, off: u32) -> Vec<u
 }
 
 /// [`deltanet_gk_module`] as bytes.
-pub fn deltanet_gk_bytes(n_v_heads: u32) -> Vec<u8> {
-    words_to_bytes(&deltanet_gk_module(n_v_heads))
+pub fn deltanet_gk_bytes(n_v_heads: u32, segs: u32) -> Vec<u8> {
+    words_to_bytes(&deltanet_gk_module(n_v_heads, segs))
 }
 
 /// [`deltanet_gate_norm_module`] as bytes.
-pub fn deltanet_gate_norm_bytes(hd: u32, n_v_heads: u32, eps: f32, gate_sigmoid: bool) -> Vec<u8> {
-    words_to_bytes(&deltanet_gate_norm_module(hd, n_v_heads, eps, gate_sigmoid))
+pub fn deltanet_gate_norm_bytes(
+    hd: u32,
+    n_v_heads: u32,
+    eps: f32,
+    gate_sigmoid: bool,
+    segs: u32,
+) -> Vec<u8> {
+    words_to_bytes(&deltanet_gate_norm_module(
+        hd,
+        n_v_heads,
+        eps,
+        gate_sigmoid,
+        segs,
+    ))
 }
 
 fn words_to_bytes(w: &[u32]) -> Vec<u8> {
