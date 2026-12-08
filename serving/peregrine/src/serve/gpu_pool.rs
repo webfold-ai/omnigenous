@@ -1475,7 +1475,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 0))
             .expect("the Qwen4-shaped expert admitted");
         let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out);
         assert!(ok[0], "the Q6_K chain did not run");
         assert_chain_close(&out, &want, "the Qwen4 shape: Q8 gate/up, native Q6_K down");
 
@@ -1499,7 +1499,7 @@ mod gpu_pool_tests {
             .and_then(|p| p.lookup(0, 1))
             .expect("the Q6_K gateup expert admitted");
         let mut out2 = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(1, 1.0, h2h)], &h2, &mut out2);
+        let ok = pg.run_hits(0, &[(1, 1.0, h2h)], &h2, &mut out2);
         assert!(ok[0], "the Q6_K gateup chain did not run");
         assert_chain_close(&out2, &want2, "the Q6_K gateup chain");
 
@@ -1520,8 +1520,8 @@ mod gpu_pool_tests {
             .expect("e3 resident");
         let mut solo_a = vec![0f64; hidden];
         let mut solo_b = vec![0f64; hidden];
-        assert!(pg.run_hits(&[(2, 0.3, ha)], &h2, &mut solo_a)[0]);
-        assert!(pg.run_hits(&[(3, 0.7, hb)], &h2, &mut solo_b)[0]);
+        assert!(pg.run_hits(0, &[(2, 0.3, ha)], &h2, &mut solo_a)[0]);
+        assert!(pg.run_hits(0, &[(3, 0.7, hb)], &h2, &mut solo_b)[0]);
         let mut per_hit = vec![0f64; hidden];
         for (p, s) in per_hit.iter_mut().zip(&solo_a) {
             *p += s;
@@ -1530,7 +1530,7 @@ mod gpu_pool_tests {
             *p += s;
         }
         let mut batched = vec![0f64; hidden];
-        let oks = pg.run_hits(&[(2, 0.3, ha), (3, 0.7, hb)], &h2, &mut batched);
+        let oks = pg.run_hits(0, &[(2, 0.3, ha), (3, 0.7, hb)], &h2, &mut batched);
         assert!(oks[0] && oks[1], "the two-hit chain did not run");
         assert_eq!(
             batched, per_hit,
@@ -1540,9 +1540,9 @@ mod gpu_pool_tests {
 
         // ── phase 4: the MIXED layer — Q6_K gateup beside a Q8 gateup ───────────────────
         let mut full_a = vec![0f64; hidden];
-        assert!(pg.run_hits(&[(2, 1.0, ha)], &h2, &mut full_a)[0]);
+        assert!(pg.run_hits(0, &[(2, 1.0, ha)], &h2, &mut full_a)[0]);
         let mut mixed = vec![0f64; hidden];
-        let oks = pg.run_hits(&[(1, 0.4, h2h), (2, 0.6, ha)], &h2, &mut mixed);
+        let oks = pg.run_hits(0, &[(1, 0.4, h2h), (2, 0.6, ha)], &h2, &mut mixed);
         assert!(oks[0] && oks[1], "the mixed chain did not run");
         let want_mixed: Vec<f64> = want2
             .iter()
@@ -1613,21 +1613,21 @@ mod gpu_pool_tests {
         let chain_len = |ok: &[bool]| assert!(ok.iter().all(|&o| o), "a hit missed the chain");
         // warmup: the pipelines compile, the free list settles
         for (k, h) in hs.iter().enumerate() {
-            chain_len(&pg.run_hits(&[(k, 0.125, *h)], &h2, &mut out));
+            chain_len(&pg.run_hits(0, &[(k, 0.125, *h)], &h2, &mut out));
         }
-        chain_len(&pg.run_hits(&hits, &h2, &mut out));
+        chain_len(&pg.run_hits(0, &hits, &h2, &mut out));
         const REPS: usize = 20;
         let t0 = std::time::Instant::now();
         for _ in 0..REPS {
             for (k, h) in hs.iter().enumerate() {
-                let ok = pg.run_hits(&[(k, 0.125, *h)], &h2, &mut out);
+                let ok = pg.run_hits(0, &[(k, 0.125, *h)], &h2, &mut out);
                 chain_len(&ok);
             }
         }
         let per_hit = t0.elapsed().as_secs_f64() * 1e6 / REPS as f64;
         let t0 = std::time::Instant::now();
         for _ in 0..REPS {
-            let ok = pg.run_hits(&hits, &h2, &mut out);
+            let ok = pg.run_hits(0, &hits, &h2, &mut out);
             chain_len(&ok);
         }
         let batched = t0.elapsed().as_secs_f64() * 1e6 / REPS as f64;
