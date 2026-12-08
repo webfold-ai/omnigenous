@@ -7698,12 +7698,15 @@ mod qwen4_device_tests {
     }
 
     /// **THE SAME CHAIN ON A TIERED MODEL** — the refusal this chain does not carry. The fixture
-    /// loads under `SERVEFOLD_MOE_TIERS=1` (a 1-byte per-layer CPU budget puts EVERY expert on
-    /// disk), the context must BUILD (the dense chain refuses a tiered model outright; this one
-    /// simply uploads no expert weights and serves the routed top-k at the host seam, where the
-    /// tier fetch lives), and the same six-token grader runs against the SAME tiered model's CPU
-    /// reference — so the fetch is on both sides and cancels. The env is process-global: the
-    /// lock matches the tiers tests' own serialization rule.
+    /// loads under `SERVEFOLD_MOE_TIERS=1` with the device tier disabled
+    /// (`SERVEFOLD_MOE_TIER0_BYTES=0`: the tiers' device budget defaults to the thesis' 8 GB,
+    /// so without this the experts sit in tier 0 and nothing reaches disk), and the 1-byte
+    /// per-layer CPU budget puts EVERY expert on disk. The context must BUILD (the dense chain
+    /// refuses a tiered model outright; this one simply uploads no expert weights and serves
+    /// the routed top-k at the host seam, where the tier fetch lives), and the same six-token
+    /// grader runs against the SAME tiered model's CPU reference — so the fetch is on both
+    /// sides and cancels. The env is process-global: the lock matches the tiers tests' own
+    /// serialization rule.
     #[test]
     fn qwen4_device_chain_serves_a_tiered_model() {
         static TIERS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -7713,9 +7716,11 @@ mod qwen4_device_tests {
             return;
         }
         std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+        std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
         std::env::remove_var("SERVEFOLD_VRAM_POOL");
         let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
         std::env::remove_var("SERVEFOLD_MOE_TIERS");
+        std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
         assert!(
             m.layers.iter().all(|l| l.has_on_disk_experts()),
             "the 1-byte tier budget must put every expert on disk for this test to mean anything"

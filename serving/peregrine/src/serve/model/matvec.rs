@@ -835,6 +835,24 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
     // the GPU/portable carriers (`words`/`dm`/`dmf`) without tripping this fallback.
     if w.rowq.is_empty() && w.rowq2.is_empty() {
         if w.cpu.is_empty() {
+            if !w.rown.is_empty() {
+                // THE NATIVE FACE'S ACTIVATION REFUSAL: the face is here and servable —
+                // `native_plan` refused it on the ACTIVATION: a non-finite lane (scaling never
+                // repairs NaN/inf) or a finite magnitude past the 96-step pre-shift cap. The
+                // old fall-through blamed empty streams this dispatch never read; name the
+                // activation instead.
+                let (nf, mx) = x.iter().fold((0usize, 0f64), |(n, a), &v| {
+                    if v.is_finite() {
+                        (n, a.max(v.abs()))
+                    } else {
+                        (n + 1, a)
+                    }
+                });
+                panic!(
+                    "projection {m}×{k}: native face present but the activation is not \
+servable — {nf} non-finite lanes, max finite |x| {mx:.3e} (every pre-shift up to 2^96 refused)",
+                );
+            }
             // THE DISPATCH'S REFUSAL: every face the CPU can serve is empty — a GPU-only or
             // dead-face-shed Proj reached the CPU matvec. There is no weight stream here to
             // serve; indexing the empty face panicked a worker with no carrier named (the Q8
