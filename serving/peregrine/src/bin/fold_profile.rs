@@ -1278,10 +1278,13 @@ fn ranked_experts_by_traffic(traffic: &[u64]) -> Vec<usize> {
 
 fn score_ridge_pair(head: &RouteHeadsPair, logits: &[f32], top_k: usize) -> Vec<usize> {
     let n = head.mean.len();
-    let mut x = Vec::with_capacity(n);
-    for i in 0..n {
-        x.push((logits[i] - head.mean[i]) / head.scale[i]);
-    }
+    let x: Vec<f32> = logits
+        .iter()
+        .zip(&head.mean)
+        .zip(&head.scale)
+        .take(n)
+        .map(|((&lv, &m), &s)| (lv - m) / s)
+        .collect();
     let mut scores = Vec::with_capacity(n);
     for o in 0..n {
         let row = &head.w[o * n..(o + 1) * n];
