@@ -6,16 +6,17 @@
 # ruled out (2026-12-09): never substitute or test Qwen3.6-35B-A3B for Qwen4.
 #
 #   BOXRUN_WORK=/home/ctown-admin/factory/omnigenous-algebra-lane-test \
-#     MODEL_DIR=/mnt/rammodel ./bench/results/algebra-lane/box-run-qwen4.sh
+#     MODEL_DIR=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m ./bench/results/algebra-lane/box-run-qwen4.sh
 #
-# /mnt/rammodel is the 40 GiB tmpfs on the build box (10.0.63.10) holding
-# Qwen4-35B-A3B UD-Q4_K_M (23.66 GB) + the PLE/Engram table (11.52 GB).
+# /mnt/rammodel is the 40 GiB tmpfs on the build box (10.0.63.10); the model lives in its
+# qwen4-35b-a3b-ud-q4_k_m/ subdirectory: Qwen4-35B-A3B UD-Q4_K_M (23.66 GB) + the
+# PLE/Engram table (11.52 GB).
 set -eu
 export CARGO_TARGET_DIR=/home/ctown-admin/factory/.target/omnigenous-algebra-297-qwen4
 mkdir -p "$CARGO_TARGET_DIR"
 
 : "${BOXRUN_WORK:?set BOXRUN_WORK to the worktree directory on the box}"
-MODEL_DIR="${MODEL_DIR:-/mnt/rammodel}"
+MODEL_DIR="${MODEL_DIR:-/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m}"
 
 # ── resolve the main split, then refuse anything that is not Qwen4 ──────────────
 MODEL_MAIN="${MODEL_MAIN:-}"
