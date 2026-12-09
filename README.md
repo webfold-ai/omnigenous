@@ -9,32 +9,39 @@ come from [apeiron](https://github.com/webfold-ai/apeiron), where their word-lev
 extracted to Lean 4 and proved. The repository was named `webtrainer` until December 2026; some
 crate names and documents still carry that name.
 
-## Status (8 December 2026)
+## Status (9 December 2026)
 
 Research preview, public repository, not published on crates.io (`publish = false`). The
-workspace version is `0.2.0`. What each part does, what was run and what was not is in
-[docs/STATE.md](docs/STATE.md); every number below links to its receipt there.
+workspace version is `0.2.0`. `main` is at `543f4a76`. What each part does, what was run and
+what was not is in [docs/STATE.md](docs/STATE.md); every number below links to its receipt there.
 
 | part | on `main` | in open pull requests |
 |---|---|---|
 | `webtrainer-core`: exact-integer gradients and curvature, mergeable `GramShard` | checks from a clean clone; no end-to-end training run is claimed | |
 | cost and energy accounting (`cost-estimate`, `energy-meter`, `energy-sched`, `placement`, `llm-perf-model`) | separate workspaces, not checked for this README; its figures are model outputs unless a document names the machine it measured | |
 | inference node and gateway (`architectures/inference-only/`) | not checked from a clean clone | |
-| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature; lib tests 113 passed, 4 failed, 1 ignored | Qwen4-35B-A3B (36 GB of weights) runs from the file's own bytes: [#33](https://github.com/webfold-ai/omnigenous/pull/33), [#34](https://github.com/webfold-ai/omnigenous/pull/34) |
-| kernels and their proofs | consumed from apeiron | planner, Lloyd codebook and chunked DeltaNet laws proved in Lean: [apeiron #46](https://github.com/webfold-ai/apeiron/pull/46) |
+| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature; lib tests 228 passed, 1 failed, 3 ignored; Qwen4-35B-A3B (36 GB of weights) served from the file's own bytes, with the tiered expert residency, the GPU hot-expert pool and device chain, the route trace, the layer-ahead prefetch and the native rows through apeiron's bounded-error family | [#56](https://github.com/webfold-ai/omnigenous/pull/56) adds the algebra-lane receipt on Qwen4; [#58](https://github.com/webfold-ai/omnigenous/pull/58) is a dependabot bump |
+| kernels and their proofs | consumed from apeiron, pinned at `23b133b` (apeiron [#58](https://github.com/webfold-ai/apeiron/pull/58), the bounded-error AVX2 row family beside the exact plan); the pin is not on apeiron's `main` | apeiron's own state: [its docs/STATE.md](https://github.com/webfold-ai/apeiron/blob/main/docs/STATE.md) |
+| two-layer QGAT/GATv2 correction models (item 120, `experiments/spinor-qgat`) | a separate Cargo workspace on `main`; evaluation pending: no corrected PubMed fit executed | [#27](https://github.com/webfold-ai/omnigenous/pull/27) |
 
-**Build, from a clean clone at `88a1484e` on the build box** (receipt: [`clean-clone-main-88a1484e.log`](bench/results/clean-clone-main-88a1484e.log)):
+**Build, from a clean clone at `543f4a76` on the build box** (rustc 1.96.0, offline; receipt:
+[`clean-clone-main-543f4a76.log`](bench/results/clean-clone-main-543f4a76.log), 9 December 2026):
 
-- `cargo check -p webtrainer-core`, `-p webtrainer-curate`, `-p peregrine` and `-p peregrine --features gpu`: exit 0.
+- `cargo check -p peregrine`, `-p peregrine --features gpu`, `-p webtrainer-core`, `-p webtrainer-curate`: exit 0.
+- `cargo test -p peregrine --lib`: 228 passed, 1 failed, 3 ignored. The failure is
+  `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`, on the
+  modelfold side; it failed at `88a1484e` too.
 - `cargo check --workspace --locked`: exit 101, the committed `Cargo.lock` is out of date with the manifests.
-- `cargo check --workspace`: exit 101. Three members (`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`) pull in `torch-sys`, which needs a libtorch install; with them excluded, `yeslogic-fontconfig-sys` needs fontconfig's pkg-config and `shared/eval` does not compile without its `legacy-hf` feature. Neither was retried with those present.
-- `cargo test -p peregrine --lib`: 113 passed, 4 failed, 1 ignored. The failures are `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` and three prefill exactness tests of `serve::model`.
+- `cargo check --workspace`: exit 101; the recorded failure is `torch-sys`'s custom build command,
+  which needs a libtorch install the box does not have.
 
 ## What Qwen4-35B-A3B does on our stack (our runs, no llama.cpp)
 
-The model is the 36 GB UD-Q4_K_XL pair. Every number is from a receipt under
-[`bench/results/qwen4-35b-a3b/`](bench/results/qwen4-35b-a3b/), on a branch of pull request #33 or
-#34, not on `main`.
+The serving path for the model is on `main` as of 9 December 2026. The model is the 36 GB
+UD-Q4_K_XL pair. Every number is from a receipt under
+[`bench/results/qwen4-35b-a3b/`](bench/results/qwen4-35b-a3b/), taken on 7-8 December builds of
+the branches that merged into `main`; no model was run at `543f4a76` itself, and the desktop that
+produced the NVMe rows has been unreachable since about 00:00 +1100 on 9 December.
 
 | machine | where the experts are | generation | resident | receipt |
 |---|---|---:|---:|---|
@@ -52,10 +59,23 @@ The model is the 36 GB UD-Q4_K_XL pair. Every number is from a receipt under
 - With the experts on NVMe, decode is bound by the drive: about 290 of the 320 experts each token
   needs are not cached, about 540 MB a token. Eight parallel reads hold about 1.6 GB/s and took
   this machine from 1.9 to 2.4 tok/s to 2.6 to 2.9.
-- The GPU pool for hot experts loses as it stands: 1.5 to 1.6 tok/s with it on. About 63 % of
-  the experts it tries to place are refused for the device, because the Q6_K down projection has
-  no exact device chart yet, and each hit pays a longer chain than a warm read from NVMe. The
-  grid, the reasons and what a profiled placement could reach are in `docs/STATE.md`.
+- The route trace says what a cache buys (desktop, 8 December,
+  [#42](https://github.com/webfold-ai/omnigenous/pull/42)): at 26 experts a layer a per-layer LRU
+  misses 243 MB a token against a drive that reads at 1.6 GB/s; the layer-ahead predictor takes
+  demand misses to within a few percent of Belady's optimum, and in the decode path
+  ([#43](https://github.com/webfold-ai/omnigenous/pull/43)) it cut demand misses by a third on the
+  same desktop while decode moved 3.2 to 3.3 tok/s.
+- The device chain on the build box is measured on a 4-trunk-layer fixture at the real shapes,
+  not the model ([its receipt](serving/peregrine/bench/results/qwen4-35b-a3b/box-gpu-profile/README.md)):
+  the shared expert rides the pool's batches
+  ([#57](https://github.com/webfold-ai/omnigenous/pull/57)) and a token goes from 121 submits to
+  81 on the 40-layer path; #57's 35.0 tok/s is a projection from that fixture, not a measurement
+  of the model.
+- The GPU pool on the desktop lost as it stood there on 8 December: 1.5 to 1.6 tok/s with it on.
+  About 63 % of the experts it tries to place are refused for the device, because the Q6_K down
+  projection has no exact device chart on `main`, and each hit pays a longer chain than a warm
+  read from NVMe. The grid, the reasons and what a profiled placement could reach are in
+  `docs/STATE.md`.
 - Against llama.cpp on the same machine there is no receipt yet. llama.cpp is the baseline this
   stack is measured against, never its inference path.
 
@@ -75,7 +95,7 @@ Layout and design notes: [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md), [docs/COST-STAC
 ## Quick start
 
 ```sh
-git clone https://github.com/webfold-ai/omniguous.git
+git clone https://github.com/webfold-ai/omnigenous.git
 cd omnigenous
 cargo check -p peregrine
 cargo test -p peregrine --lib
