@@ -397,6 +397,68 @@ pub(crate) fn stored_traffic() -> Option<Vec<Vec<u64>>> {
     (tally.windows.iter().any(|&w| w > 0)).then(|| tally.traffic.clone())
 }
 
+/// **THE ROUTE-TALLY DUMP** (`SERVEFOLD_ROUTE_TALLY_FILE=<path>`) — one opt-in file of the
+/// per-layer, per-expert selection counts of a run: `<layer> <expert> <count>` lines under a
+/// `<layers> <experts>` header, written by [`route_tally_dump_if_armed`] at the run's end
+/// hook. NOTHING is written without the variable. The file is the oracle's input: the share
+/// of expert uses the best N experts of each layer would have hit, counted with hindsight.
+/// Feeding is armed by the variable alone (`planner_on()` OR this) so a dump run needs no
+/// planner; the counts combine the folded windows and the in-flight buffers, so a run
+/// shorter than a window still dumps complete counts.
+static ROUTE_TALLY_FILE: std::sync::LazyLock<Option<String>> =
+    std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_ROUTE_TALLY_FILE") {
+        Err(_) => None,
+        Ok(v) if v.trim().is_empty() => None,
+        Ok(v) => Some(v),
+    });
+
+/// Whether the route tally is being kept for a dump ([`ROUTE_TALLY_FILE`]).
+fn route_tally_armed() -> bool {
+    ROUTE_TALLY_FILE.is_some()
+}
+
+/// The end-of-run hook: write the tally file when (and only when)
+/// `SERVEFOLD_ROUTE_TALLY_FILE` names one. Idempotent, cheap when unarmed.
+pub fn route_tally_dump_if_armed() {
+    let Some(path) = ROUTE_TALLY_FILE.as_ref() else {
+        return;
+    };
+    let Some(held) = ROUTE_TALLY.get() else {
+        eprintln!("[moe-tally] {path}: no routed call ever ran — nothing to dump");
+        return;
+    };
+    let counts = {
+        let tally = held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut counts = tally.traffic.clone();
+        // the in-flight selections count like the folded ones: one use per id in the buffer
+        for (l, buf) in tally.sel.iter().enumerate() {
+            for &e in buf {
+                counts[l][e as usize] += 1;
+            }
+        }
+        counts
+    };
+    let n_layers = counts.len();
+    let n_experts = counts.first().map(|c| c.len()).unwrap_or(0);
+    let mut text = format!("{n_layers} {n_experts}\n");
+    for (l, row) in counts.iter().enumerate() {
+        for (e, &c) in row.iter().enumerate() {
+            if c > 0 {
+                text.push_str(&format!("{l} {e} {c}\n"));
+            }
+        }
+    }
+    let total: u64 = counts.iter().map(|r| r.iter().sum::<u64>()).sum();
+    match std::fs::write(path, &text) {
+        Ok(()) => {
+            eprintln!("[moe-tally] dumped {total} uses of {n_layers}x{n_experts} experts to {path}")
+        }
+        Err(e) => eprintln!("[moe-tally] dump to {path} failed: {e}"),
+    }
+}
+
 /// The candidate carriers the format choice prices, widest first — the order is the caller's to
 /// name, and `choose_format` returns an index into it, with law C2's tie rule going to the lower
 /// index. The four faces the `Precision` dial serves.
@@ -483,6 +545,77 @@ pub(crate) fn cpu_expert_swiglu(gateup: &Proj, down: &Proj, h2: &[f64], dff: usi
     swiglu(gateup, down, h2, dff)
 }
 
+/// **THE ROUTED EXPERTS OF ONE LAYER, FETCHED TOGETHER** — residents borrow their slot;
+/// OnDisk experts go through the tier table's PARALLEL fetch ([`fetch_experts_parallel`]:
+/// the layer's misses pread together through their own file handles, then pack and commit
+/// in this routed order — the faces, the summed output and the cache's eviction state are
+/// the serial path's, token for token, pinned by the fixture test
+/// `parallel_fetch_matches_the_serial_fetch`). The per-expert panic on a refused fetch is
+/// this path's, unchanged from [`routed_expert_weights`].
+pub(crate) fn routed_experts_weights_parallel<'a>(
+    lw: &'a LayerW,
+    layer: usize,
+    sel: &[usize],
+) -> Vec<CpuWeights<'a>> {
+    let mut kinds: Vec<Option<usize>> = Vec::with_capacity(sel.len());
+    let mut on_disk: Vec<(usize, &ExpertLoc)> = Vec::new();
+    for &e in sel {
+        match &lw.experts[e] {
+            ExpertSlot::Resident(_) => kinds.push(None),
+            ExpertSlot::OnDisk(loc) => {
+                if lw.tiers.is_none() {
+                    panic!(
+                        "layer {layer} expert {e} is a file location with no tier table — \
+                         OnDisk slots are only built behind SERVEFOLD_MOE_TIERS"
+                    )
+                }
+                on_disk.push((e, loc));
+                kinds.push(Some(on_disk.len() - 1));
+            }
+        }
+    }
+    let fetched = if on_disk.is_empty() {
+        Vec::new()
+    } else {
+        let table = lw.tiers.as_ref().expect("tier table above");
+        let t0 = std::time::Instant::now();
+        let mut fetched = fetch_experts_parallel(table, layer, &on_disk);
+        for f in fetched.iter_mut().flatten() {
+            f.t0 = t0;
+        }
+        fetched
+    };
+    sel.iter()
+        .enumerate()
+        .map(|(k, &e)| match kinds[k] {
+            None => CpuWeights::Resident(lw.experts[e].resident().expect("resident above")),
+            Some(ix) => match &fetched[ix] {
+                Ok(f) => {
+                    // THE USE-TIME COMMIT, in the routed order: the LRU touch (hit) or
+                    // insert (miss, possibly evicting) + the counters — the cache ops sit
+                    // exactly where the serial path's per-use fetch sat
+                    let table = lw.tiers.as_ref().expect("tier table above");
+                    if !f.hit {
+                        fetch_expert_refuse(table, layer, e, &f.weights)
+                            .unwrap_or_else(|err| panic!("{err}"));
+                    }
+                    let w = fetch_expert_use(
+                        table,
+                        layer,
+                        e,
+                        f.weights.clone(),
+                        f.hit,
+                        table.bytes[e],
+                        f.t0,
+                    );
+                    CpuWeights::Fetched(w)
+                }
+                Err(err) => panic!("{err}"),
+            },
+        })
+        .collect()
+}
+
 /// The planner's per-expert format print, for the pool path: a pooled miss prices what the
 /// reference loop prices — resident OR fetched (a superset; the priced set dedupes anyway).
 pub(crate) fn price_expert_for_pool(layer: usize, e: usize, ex: &ExpertW) {
@@ -548,7 +681,7 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     let logits = cpu_matvec(&lw.router, h2);
     let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
     route_stability(cfg, lw, h2, &sel);
-    if planner_on() {
+    if planner_on() || route_tally_armed() {
         moe_tally_feed(cfg, layer, &sel);
     }
     // THE TIER CLOCK (`SERVEFOLD_MOE_TIERS`): one step per routed token per layer, so the fetch
@@ -564,17 +697,24 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     // share of them admit. With the feature or the flag off this answers false and the loop
     // below is today's path, unchanged.
     #[cfg(feature = "gpu")]
-    let routed = crate::serve::gpu_pool::vram_routed(cfg, lw, layer, &sel, h2, &mut out);
+    let routed = crate::serve::gpu_pool::vram_routed(cfg, lw, layer, &sel, h2, &mut out, None);
     #[cfg(not(feature = "gpu"))]
     let routed = false;
     if !routed {
-        for &(e, w) in &sel {
+        // THE PARALLEL FETCH: all of this layer's non-resident routed experts pread
+        // together ([`routed_experts_weights_parallel`] — the misses through
+        // [`fetch_experts_parallel`], the pack and the cache commit in the routed order),
+        // then serve in that same order: the summed output is the serial path's, token for
+        // token (pinned by `parallel_fetch_matches_the_serial_fetch` on the fixture).
+        let ids: Vec<usize> = sel.iter().map(|&(e, _)| e).collect();
+        let weights = routed_experts_weights_parallel(lw, layer, &ids);
+        for (k, &(e, w)) in sel.iter().enumerate() {
             if planner_on() {
                 if let Some(ex) = lw.experts[e].resident() {
                     price_expert_format(layer, e, &ex.gateup);
                 }
             }
-            let ex = routed_expert_weights(lw, layer, e);
+            let ex = &weights[k];
             let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
             for i in 0..cfg.hidden {
                 out[i] += w * d[i];
@@ -602,4 +742,83 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
         }
     }
     out
+}
+
+/// **THE MoE FFN OF SEVERAL ROWS OF ONE LAYER, EACH EXPERT OBTAINED ONCE** — the chunked Qwen4
+/// prefill's MoE quarter. Per row the same arithmetic as [`cpu_ffn`] in the same order: the
+/// router, the top-k choice, the stability step, the tally feed and the tier clock run per row;
+/// then every distinct expert the rows of this layer route to is obtained in one call
+/// ([`routed_experts_weights_parallel`]: residents borrow their slot, the disk-tier experts
+/// pread together), and each row sums its own experts in its routed order. A row's summed
+/// output is [`cpu_ffn`]'s for that row, bit for bit; what changes is how often the drive is
+/// read: once per expert per batch of rows instead of once per expert per row. With the VRAM
+/// pool on (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`) every row keeps [`cpu_ffn`], because the
+/// pool's device chain is per row. A dense layer, or one row, is [`cpu_ffn`].
+pub(crate) fn cpu_ffn_rows(
+    cfg: &Config,
+    lw: &LayerW,
+    layer: usize,
+    rows: &[Vec<f64>],
+) -> Vec<Vec<f64>> {
+    let pool_on =
+        cfg!(feature = "gpu") && std::env::var("SERVEFOLD_VRAM_POOL").as_deref() == Ok("1");
+    if rows.len() == 1 || lw.experts.is_empty() || pool_on {
+        return rows.iter().map(|h2| cpu_ffn(cfg, lw, layer, h2)).collect();
+    }
+    let mut sels: Vec<Vec<(usize, f64)>> = Vec::with_capacity(rows.len());
+    for h2 in rows {
+        let logits = cpu_matvec(&lw.router, h2);
+        let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
+        route_stability(cfg, lw, h2, &sel);
+        if planner_on() || route_tally_armed() {
+            moe_tally_feed(cfg, layer, &sel);
+        }
+        if let Some(table) = &lw.tiers {
+            table.advance_token();
+        }
+        sels.push(sel);
+    }
+    let mut ids: Vec<usize> = Vec::new();
+    for sel in &sels {
+        for &(e, _) in sel {
+            if !ids.contains(&e) {
+                ids.push(e);
+            }
+        }
+    }
+    let weights = routed_experts_weights_parallel(lw, layer, &ids);
+    let mut outs = Vec::with_capacity(rows.len());
+    for (h2, sel) in rows.iter().zip(&sels) {
+        let mut out = vec![0f64; cfg.hidden];
+        for &(e, w) in sel.iter() {
+            let k = ids
+                .iter()
+                .position(|&i| i == e)
+                .expect("a routed expert is in the batch");
+            if planner_on() {
+                if let Some(ex) = lw.experts[e].resident() {
+                    price_expert_format(layer, e, &ex.gateup);
+                }
+            }
+            let ex = &weights[k];
+            let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
+            for i in 0..cfg.hidden {
+                out[i] += w * d[i];
+            }
+        }
+        if let Some(sh) = &lw.shared {
+            let d = swiglu(&sh.gateup, &sh.down, h2, cfg.shared_dff);
+            let g = if lw.shared_gate.served_bytes() == 0 {
+                1.0
+            } else {
+                let s = cpu_matvec(&lw.shared_gate, h2);
+                1.0 / (1.0 + (-s[0]).exp())
+            };
+            for i in 0..cfg.hidden {
+                out[i] += g * d[i];
+            }
+        }
+        outs.push(out);
+    }
+    outs
 }

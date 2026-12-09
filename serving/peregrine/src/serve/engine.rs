@@ -60,9 +60,7 @@ impl Engine {
     ) -> Option<&std::sync::Mutex<crate::serve::gpu::GpuPrefill>> {
         self.prefill_gpu
             .get_or_init(|| {
-                if std::env::var_os("SERVEFOLD_PREFILL_GPU").is_none() {
-                    return None;
-                }
+                std::env::var_os("SERVEFOLD_PREFILL_GPU")?;
                 let t0 = std::time::Instant::now();
                 let g = crate::serve::gpu::GpuPrefill::new(&self.model, maxb.max(32));
                 if let Some(g) = &g {
@@ -94,9 +92,7 @@ impl Engine {
         &self,
         maxb: usize,
     ) -> Option<&std::sync::Mutex<crate::serve::gpu::GpuPrefillStack>> {
-        if std::env::var_os("SERVEFOLD_PREFILL_STACK").is_none() {
-            return None;
-        }
+        std::env::var_os("SERVEFOLD_PREFILL_STACK")?;
         self.prefill_stack_ctx(maxb)
     }
 
@@ -438,12 +434,23 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                 // and the f64 reference stream exactly what this drops, so they can no longer run.
                 // `fresh_decode_state` refuses them by name rather than reading empty slices.
                 if std::env::var_os("SERVEFOLD_GPU_ONLY").is_some() {
-                    let freed = model.release_cpu_mirrors();
-                    eprintln!(
-                        "gpu: SERVEFOLD_GPU_ONLY — released {:.2} GiB of CPU-side weight mirrors \
+                    // THE QWEN4 HC CHAIN KEEPS ITS MIRRORS: the host seams read the hc mixers, the
+                    // router and the resident experts' row charts on every token (`rowh` survives
+                    // the release, but the experts' `rowq` does not), so the release would serve
+                    // an FFN that reads freed weights. Stated where the dense chain frees.
+                    if model.cfg.hc > 1 {
+                        eprintln!(
+                            "gpu: SERVEFOLD_GPU_ONLY is not available on the qwen4 (hc) chain — \
+the host seams read the CPU row charts; mirrors stay resident"
+                        );
+                    } else {
+                        let freed = model.release_cpu_mirrors();
+                        eprintln!(
+                            "gpu: SERVEFOLD_GPU_ONLY — released {:.2} GiB of CPU-side weight mirrors \
 (cold/spinor and the f64 reference are refused from here)",
-                        freed as f64 / (1u64 << 30) as f64
-                    );
+                            freed as f64 / (1u64 << 30) as f64
+                        );
+                    }
                 }
             }
             g.map(std::sync::Mutex::new)

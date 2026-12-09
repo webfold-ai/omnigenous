@@ -506,6 +506,17 @@ pub(crate) enum DecodeState {
     /// code (D3 null: the seed can only fire when the watermark covers the position).
     #[cfg(feature = "gpu")]
     Gpu(Box<CpuState>, usize),
+    /// **The qwen4 hc DEVICE decode** (`gpu::GpuDecode::step_qwen4`) — the dense parts (attention
+    /// qkv/o, the DeltaNet projections, the shared expert pair, the lm head) on the device; the
+    /// hyper-connection mixes, the per-layer embedding and the routed experts (tier fetch, VRAM
+    /// pool) as host seams between per-stage device segments. The host state — the `hc` streams,
+    /// the PLE conv history and hash window, the position — lives in
+    /// [`crate::serve::gpu::Qwen4Host`]; the delta-net carries and the attention KV live in the
+    /// device's per-layer buffers, so the carry is advanced by the call and cannot rewind (the
+    /// same destructiveness the `Hybrid` family states). No KV mirror and no batched-prefill
+    /// bridge: prefill walks this state per token, exactly as `Gpu` does with the bridge off.
+    #[cfg(feature = "gpu")]
+    Gpu4(Box<crate::serve::gpu::Qwen4Host>),
 }
 
 impl DecodeState {
@@ -534,6 +545,8 @@ impl DecodeState {
             DecodeState::Cold(_) => "Cold",
             #[cfg(feature = "gpu")]
             DecodeState::Gpu(_, _) => "Gpu",
+            #[cfg(feature = "gpu")]
+            DecodeState::Gpu4(_) => "Gpu4",
         }
     }
 
@@ -595,6 +608,14 @@ impl DecodeState {
             // byte-for-byte, which is this lane's D3 null control.
             #[cfg(feature = "gpu")]
             DecodeState::Gpu(_, _) => crate::serve::gpu::gpu_prefill_on(),
+            // ❌ THE QWEN4 HC CHAIN DOES NOT BATCH — and has no mirror to bridge through: the hc
+            // streams and the PLE conv history are host state the stack's batched kernels have no
+            // form for, so prefill walks this state per token through `advance_h`, exactly as the
+            // `Gpu` state does with the bridge off. The device chain's own per-token cost is the
+            // segment submits; a hc form of the batched stack is future work, stated here rather
+            // than silently narrowed.
+            #[cfg(feature = "gpu")]
+            DecodeState::Gpu4(_) => false,
         }
     }
 }

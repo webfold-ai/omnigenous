@@ -212,9 +212,12 @@ impl Engine {
             // circuits below rather than flowing through `apply_lm_f32`. Consequence, stated not
             // hidden: the ridge adapter (`RidgeAdapter::apply`, which needs the hidden) does NOT
             // apply on this path yet — `[SETTLE]`/`[AC3-RIDGE]` stay CPU-only until the final hidden
-            // is also read back.
+            // is also read back. The qwen4 hc chain is the same shape, and the CPU qwen4 state
+            // returns no hidden either, so the consequence carries over unchanged.
             #[cfg(feature = "gpu")]
             DecodeState::Gpu(_, _) => None,
+            #[cfg(feature = "gpu")]
+            DecodeState::Gpu4(_) => None,
             // the spine state's read does not expose a hidden (its eviction happens inside the
             // step), so it runs unadapted — stated, not silently ignored.
             DecodeState::Spine(_) => None,
@@ -322,6 +325,31 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                     // per-session weight carry is silently dead (measured: ledger count 0).
                     (l, Some(g.last_hidden().to_vec()))
                 }
+                // THE QWEN4 HC CHAIN — the dense parts on the device, the hc mixes, the PLE module
+                // and the routed experts as host seams inside `step_qwen4`. The carry is ADVANCED BY
+                // THE CALL (the delta-net states live in the device's recurrent buffers), so the same
+                // destructiveness assert the other carry arms make applies here: a caller-supplied
+                // `pos` that disagrees is a rewind this state cannot represent. The logits return
+                // with NO hidden — the CPU qwen4 arm below has the same shape (its head hc mix is
+                // the final norm, and no ridge hidden is defined for it), so the per-session weight
+                // carry is off on this path exactly as it is there.
+                #[cfg(feature = "gpu")]
+                DecodeState::Gpu4(host) => {
+                    assert_eq!(
+                        host.pos, pos,
+                        "qwen4 gpu decode state is at {} but was asked for position {pos} — the \
+delta-net carry is destructive and cannot be rewound or replayed out of order",
+                        host.pos
+                    );
+                    let mut g = self
+                        .gpu
+                        .as_ref()
+                        .expect("gpu state without a context")
+                        .lock()
+                        .unwrap();
+                    let l = g.step_qwen4(&self.model, host, tok).to_vec();
+                    (l, None)
+                }
                 _ => unreachable!(),
             },
         }
@@ -334,17 +362,38 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
     /// session's carried history.
     pub(crate) fn fresh_decode_state(&self, p: &GenParams) -> DecodeState {
         // ── AND QWEN4EXP IS ITS OWN STATE, AHEAD OF EVERY FLAG ─────────────────────────────────
-        // Hyper-connection streams have no dense/cold/spinor/device form: like the hybrid branch
-        // below, the branch is on the CONFIG (`cfg.hc > 1`), not on a dial. `SERVEFOLD_GPU` and
-        // `--cold` are not honoured on this stack yet — the device chain and the cold tier know
-        // the qwen3.5 carry but not the hc streams — and this says so rather than silently
-        // serving a forward that would read the wrong residual.
+        // Hyper-connection streams have no dense/cold/spinor form: like the hybrid branch below,
+        // the branch is on the CONFIG (`cfg.hc > 1`), not on a dial. `--cold` is not honoured on
+        // this stack — the cold tier knows the qwen3.5 carry but not the hc streams — and this
+        // says so rather than silently serving a forward that would read the wrong residual.
+        //
+        // THE DEVICE PATH IS NO LONGER FORCED OFF HERE: `SERVEFOLD_GPU` with a built context now
+        // selects the qwen4 hc chain (`GpuDecode::new_qwen4` — the hc mixes, the per-layer
+        // embeddings and the routed experts run as host seams around per-stage device segments,
+        // `GpuDecode::step_qwen4`), which is what `DecodeState::Gpu4` carries. The hc streams and
+        // the PLE conv history are HOST state, per session, in the variant. Without the flag, or
+        // without a device context, the CPU reference state is served exactly as before.
         if self.model.cfg.hc > 1 {
             if p.cold || p.spinor || p.flat_store {
                 eprintln!(
                     "qwen4exp: the cold/spinor/flat-store reads have no hyper-connection form — \
                      serving the plain hc state"
                 );
+            }
+            #[cfg(feature = "gpu")]
+            if std::env::var_os("SERVEFOLD_GPU").is_some() && !p.cold && !p.spinor && !p.flat_store
+            {
+                if let Some(g) = self.gpu.as_ref() {
+                    // a FRESH state must be fresh on the device too: the delta-net carries and the
+                    // attention KV live in the device buffers (`reset_recurrent` zeroes the
+                    // recurrent half; a fresh session's KV reads are all at positions this sequence
+                    // writes first — the same argument the hybrid arm below makes).
+                    g.lock().unwrap().reset_recurrent();
+                    return DecodeState::Gpu4(Box::new(crate::serve::gpu::Qwen4Host::new(
+                        &self.model.cfg,
+                    )));
+                }
+                eprintln!("SERVEFOLD_GPU: context unavailable — falling back to the CPU hc path");
             }
             return DecodeState::Qwen4(Box::new(crate::serve::model::Qwen4State::new(
                 &self.model.cfg,

@@ -211,7 +211,7 @@ fn nn_modules_validate() {
                 Some(8),
             ),
         ),
-        ("siluq", silu_mul_q_bytes(4864, 4864, 2)),
+        ("siluq", silu_mul_q_bytes(4864, 4864, 2, 1)),
         (
             "embchart",
             embed_chart_bytes(896, 151936, 256, modelfold::simt::Carrier::Q4),

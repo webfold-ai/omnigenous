@@ -101,8 +101,8 @@ const OP_UMOD: u32 = 137;
 const OP_SELECT: u32 = 169;
 const OP_ULESS_THAN: u32 = 176;
 const OP_FORD_GREATER_THAN: u32 = 186;
-const OP_FORD_EQUAL: u32 = 180;
 const OP_FORD_LESS_THAN: u32 = 184;
+const OP_FORD_EQUAL: u32 = 180;
 const OP_LOGICAL_AND: u32 = 167;
 const OP_SHIFT_LEFT_LOGICAL: u32 = 196;
 const OP_BITWISE_XOR: u32 = 198;
@@ -530,6 +530,22 @@ impl Kb {
         self.ins(OP_BRANCH, &[end_l]);
         self.ins(OP_LABEL, &[end_l]);
     }
+    /// `if cond { then(self) } else { els(self) }` — the two-target selection construct, same
+    /// proven instructions as [`Kb::iff`] (OpSelectionMerge / OpBranchConditional with both
+    /// targets / OpBranch). Only the idx_pair_fold's Phase B uses it (skip-not-equal, else
+    /// consider-the-tie).
+    fn iff_else(&mut self, cond: u32, then: impl FnOnce(&mut Kb), els: impl FnOnce(&mut Kb)) {
+        let (then_l, else_l, end_l) = (self.id(), self.id(), self.id());
+        self.ins(OP_SELECTION_MERGE, &[end_l, 0]);
+        self.ins(OP_BRANCH_CONDITIONAL, &[cond, then_l, else_l]);
+        self.ins(OP_LABEL, &[then_l]);
+        then(self);
+        self.ins(OP_BRANCH, &[end_l]);
+        self.ins(OP_LABEL, &[else_l]);
+        els(self);
+        self.ins(OP_BRANCH, &[end_l]);
+        self.ins(OP_LABEL, &[end_l]);
+    }
     /// `for c in start..bound { body(self, c) }` — a structured loop; `c` is the loaded counter.
     fn loop_u(&mut self, start: u32, bound: u32, body: impl FnOnce(&mut Kb, u32)) {
         let ctr = self.fvar_u();
@@ -719,7 +735,11 @@ const OP_TYPE_ARRAY: u32 = 28;
 const OP_CONTROL_BARRIER: u32 = 224;
 const SC_WORKGROUP: u32 = 4;
 const SCOPE_WORKGROUP: u32 = 2;
-// MemorySemantics: AcquireRelease (0x8) | WorkgroupMemory (0x100)
+// MemorySemantics: AcquireRelease (0x8) | WorkgroupMemory (0x100): the shared-array handoffs
+// (flash's tree_reduce, rmsnorm_wg). Buffer accesses need no intra-dispatch ordering anywhere:
+// every cross-dispatch handoff rides the queue barrier — which is why the QSA cut's fold is a
+// separate dispatch after the pair-scan's (a one-kernel fold lost this driver's store→load
+// ordering past the barrier; see idx_pair_scan_module's doc).
 const SEM_WG_ACQREL: u32 = 0x108;
 
 /// Where `Kb::rmsnorm_wg` writes its normalized·gain output: a shared array (`buf, bufp`, the
@@ -1768,7 +1788,10 @@ mod tests {
             ("rmsaddqseg", rmsnorm_module(896, 1e-6, 2, Some(8), true)),
             ("rmsfused", rmsnorm_module(896, 1e-6, 0, None, false)),
             ("quantvec", quantize_vec_module(896, 2)),
-            ("siluq", silu_mul_q_module(4864, 4864, 2)),
+            ("siluq", silu_mul_q_module(4864, 4864, 2, 1)),
+            // the shared expert's gate/up FOLD — the gemv's split-K partial rows are finalised
+            // by the silu itself (no stage-2 reduce), so the folded form must parse
+            ("siluqfold", silu_mul_q_module(512, 512, 2, 16)),
             (
                 "embchart",
                 embed_chart_module(896, 151936, 256, crate::simt::Carrier::Q4),
@@ -1794,14 +1817,28 @@ mod tests {
                 "dnrulefused",
                 deltanet_rule_module(128, 48, 16, (0, 2048, 4096)),
             ),
-            ("dnconv", deltanet_conv_silu_module(10240, 4)),
+            ("dnconv", deltanet_conv_silu_module(10240, 4, 1)),
             ("dnl2", deltanet_l2_heads_module(16, 128, 1e-6, 0)),
             ("dnl2off", deltanet_l2_heads_module(16, 128, 1e-6, 2048)),
-            ("dngk", deltanet_gk_module(48)),
-            ("dngate", deltanet_gate_norm_module(128, 48, 1e-6)),
+            ("dngk", deltanet_gk_module(48, 1)),
+            ("dngate", deltanet_gate_norm_module(128, 48, 1e-6, false, 1)),
+            // the qwen4exp fork of the gated readout walks too — a module fork only one arm of
+            // the chain passes is otherwise a path no validity test covers
+            ("dngateq4", deltanet_gate_norm_module(8, 4, 1e-6, true, 1)),
+            // the split-K FOLDS the served qwen4 chain runs: the projection's partial rows are
+            // finalised by these consumers (no stage-2 reduce), so the folded forms must parse
+            ("dnconvfold", deltanet_conv_silu_module(6144, 4, 4)),
+            ("dngkfold", deltanet_gk_module(16, 64)),
+            (
+                "dngatefold",
+                deltanet_gate_norm_module(128, 16, 1e-6, true, 8),
+            ),
             // The gated-attention pair, at Qwen3.5-0.8B's own shape, plus the partial-rope form of
             // the rope kernel (`rope_dims` 64 of a 256-wide head) beside its full-rotation twin.
-            ("attnsplit", attn_qgate_split_module(8, 2, 256)),
+            ("attnsplit", attn_qgate_split_module(8, 2, 256, 1)),
+            // the served qwen4 chain runs the qkv gemv FOLDED under the output gate — the
+            // split is the projection's one consumer, so the folded form must parse
+            ("attnsplitfold", attn_qgate_split_module(8, 2, 256, 4)),
             ("attngate", attn_gate_apply_module(2048)),
             (
                 "ropepartial",
@@ -1812,6 +1849,15 @@ mod tests {
                 fused_rope_kv_module(8, 2, 256, 2048, 1e7, 0, 64, true),
             ),
             ("copyvec", copy_vec_module(1024, 0)),
+            // The QSA indexer's four modules, at the REAL file's own shape (the 35B: idx 4 heads
+            // of 128, kpool 4, top_k 2048, tmax 49 152 → nb 12 288 — the score row the shared
+            // budget ruled out, which is why the cut walks a scratch row instead)
+            ("idxappend", idx_key_append_module(128)),
+            ("idxpool", idx_pool_build_module(128, 4, 1e-6, 64, 1e7)),
+            ("idxqprep", idx_q_prepare_module(4, 128, 1e-6, 64, 1e7)),
+            ("idxscore", idx_score_module(4, 128, 4)),
+            ("idxscan", idx_pair_scan_module(16, 12288, 512, 4)),
+            ("idxfold", idx_pair_fold_module(16, 12288, 512, 4)),
         ];
         for (name, m) in mods {
             assert_eq!(m[0], SPV_MAGIC, "{name}");

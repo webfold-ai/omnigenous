@@ -38,7 +38,7 @@ fn main() {
         );
     }
     for (n, uo, dpw) in [(4864u32, 4864u32, 2u32), (1024, 1024, 1), (768, 768, 4)] {
-        let b = modelfold::simt_nn::silu_mul_q_bytes(n, uo, dpw);
+        let b = modelfold::simt_nn::silu_mul_q_bytes(n, uo, dpw, 1);
         println!(
             "silu_mul_q n{n} dpw{dpw}: {} bytes, fnv {:#018x}",
             b.len(),

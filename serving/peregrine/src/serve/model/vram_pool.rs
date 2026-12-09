@@ -37,8 +37,9 @@ use std::collections::HashMap;
 use super::expert_cache::{ExpertCache, DEFAULT_HALF_LIFE_TOKENS};
 
 /// The default VRAM budget (`SERVEFOLD_VRAM_POOL_BYTES` unset): sized for the desktop GPU's
-/// 12 GB (RTX 3060) — a quarter of the card, leaving the bulk of it to the decode surfaces.
-pub const DEFAULT_VRAM_POOL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// 12 GB (RTX 3060) — two thirds of the card for the hot experts; the dense projections, the
+/// activations and about 1.5 GB of headroom share the rest.
+pub const DEFAULT_VRAM_POOL_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
 /// The gate: `SERVEFOLD_VRAM_POOL=1` arms the pool, `0`/`false` (or unset/empty) keeps today's
 /// byte-identical path. Anything else refuses loudly — a mistyped gate is a typo, not a request

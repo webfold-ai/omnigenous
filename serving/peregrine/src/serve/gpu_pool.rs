@@ -6,7 +6,11 @@
 //! experts are resident, the byte budget, whom to evict, the counters. THIS side holds — one
 //! set of device buffers per resident expert (its gateup and down charts, uploaded exactly the
 //! way [`GpuDecode`][crate::serve::gpu::GpuDecode] uploads a dense projection, superblock and
-//! two-level faces included), the two [`Gemv`]s and the per-expert SwiGLU quantise step built
+//! two-level faces included — and where the CPU face is one of THE FILE'S OWN, the chart is
+//! built at insert from those bytes: `model::quant`'s `q4k_gpu_chart` / `native_gpu_chart`
+//! convert the Q4_K passthrough face to the Q4 carrier and the native Q5_K/Q8_0 face to the
+//! Q8 carrier, exact codes, no re-quantization; the CPU face stays native and the CPU path
+//! never repacks for a miss), the two [`Gemv`]s and the per-expert SwiGLU quantise step built
 //! ONCE at admission against those buffers, and the mapped readback the down projection
 //! writes. An eviction releases the accounting on the policy side and moves the buffers to a
 //! free list here; the next admission of the same byte shape reuses them. Device buffers are
@@ -31,30 +35,65 @@
 //! the reference loop in `cpu_ffn` runs byte-identically, which the existing `cpu_ffn` tests
 //! pin.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
 
 use modelfold::gpu::*;
 use modelfold::simt::Carrier;
-use modelfold::simt_nn::{silu_mul_q_slot_bytes, two_level_chart_buffer};
+use modelfold::simt_nn::{silu_mul_q_bytes, silu_mul_q_slot_bytes, two_level_chart_buffer};
 
 use crate::serve::gpu::{
-    carrier_of, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs, tl_face, Gemv,
-    GpuCtx, Step, STAGE_CAP,
+    carrier_of, device_face, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs,
+    tl_face, Gemv, GpuCtx, Step, STAGE_CAP,
 };
 use crate::serve::model::{
-    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights, AdmitOutcome, Config, ExpertW,
-    LayerW, PoolHandle, Proj, VramPool,
+    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights,
+    routed_experts_weights_parallel, AdmitOutcome, Config, ExpertW, LayerW, PoolHandle, Proj,
+    VramPool,
 };
 
-/// The gate. `OnceLock` and not `LazyLock` because the initializer needs the model's shapes —
-/// runtime input, not a constant.
-static GATE: OnceLock<Mutex<Option<PoolGpu>>> = OnceLock::new();
+/// The gate. `LazyLock` holds the cell and its initializer; the POOL itself is runtime input —
+/// the model's shapes arm it on the first [`vram_routed`] call (the env read happens once,
+/// inside [`open_gate`]) — and [`shared_rides`] only ever PEEKS, so the device chain's step
+/// loop can ask before any routed call has armed the pool.
+enum Gate {
+    Unopened,
+    Closed,
+    Open(Box<PoolGpu>),
+}
+
+static GATE: LazyLock<Mutex<Gate>> = LazyLock::new(|| Mutex::new(Gate::Unopened));
+
+/// **The shared expert's ride-along check, for the device chain's step loop.** `true` = the
+/// pool is armed, its policy is built, and this layer's shared pair has device buffers — the
+/// caller may skip its own shared-FFN segment and take the row from [`vram_routed`]'s
+/// `shared_out`. Builds the layer's buffers on the first ask that can answer true; a pair that
+/// cannot ride (no `shared`, or a build failure) answers `false` and is remembered, so the
+/// caller's own segment keeps serving it. NEVER arms the gate: before the first routed call the
+/// answer is `false` and the chain runs today's path, the warmup token included.
+pub fn shared_rides(lw: &LayerW, layer: usize) -> bool {
+    let mut g = GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Gate::Open(pg) = &mut *g else {
+        return false;
+    };
+    if pg.pool.is_none() {
+        return false;
+    }
+    let Some(sh) = lw.shared.as_ref() else {
+        return false;
+    };
+    pg.ensure_shared(layer, &sh.gateup, &sh.down)
+}
 
 /// **The `cpu_ffn` seam.** Arms the gate on the first routed MoE call (the env read happens
 /// once, inside [`open_gate`]), then answers for every call after: `true` = `out` holds the
 /// routed mixture (hits on the device, misses through today's CPU path), `false` = the gate is
-/// closed and the caller must run the reference loop unchanged.
+/// closed and the caller must run the reference loop unchanged. `shared_out` — `Some` asks the
+/// pool to ALSO record the layer's shared pair into the hits' chain and write the reduced row
+/// there (the device chain's step loop, which consulted [`shared_rides`] before skipping its
+/// own segment); `None` = the routed mixture only, the reference callers' shape.
 pub fn vram_routed(
     cfg: &Config,
     lw: &LayerW,
@@ -62,15 +101,21 @@ pub fn vram_routed(
     sel: &[(usize, f64)],
     h2: &[f64],
     out: &mut [f64],
+    shared_out: Option<&mut [f64]>,
 ) -> bool {
-    let gate = GATE.get_or_init(|| Mutex::new(open_gate(cfg)));
-    let mut g = gate
+    let mut g = GATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(pg) = g.as_mut() else {
+    if matches!(*g, Gate::Unopened) {
+        *g = match open_gate(cfg) {
+            Some(pg) => Gate::Open(Box::new(pg)),
+            None => Gate::Closed,
+        };
+    }
+    let Gate::Open(pg) = &mut *g else {
         return false;
     };
-    pg.routed_ffn(lw, layer, sel, h2, out)
+    pg.routed_ffn(lw, layer, sel, h2, out, shared_out)
 }
 
 /// Opens the gate: `None` (forever) when the flag does not arm the pool or the device does not
@@ -127,6 +172,23 @@ struct FreeBuf {
     y_dn_ptr: *mut u8,
 }
 
+/// One layer's shared-expert device set — the same three dispatches the device chain's FFN
+/// segment runs, recorded into the pool's hits chain when the layer rides. Charts converted by
+/// the CHAIN's [`device_face`] (which re-charts below-Q8 faces at Q8 exactly as the segment's
+/// gemvs were built), the silu the segment's exact shader (`silu_mul_q_bytes`), the down still
+/// split+stage-2 into a mapped readback row: the row's arithmetic is the segment's, bit for
+/// bit; only the submit that produced it moved. The gemvs hold their own bindings; the mapped
+/// windows and device buffers stay alive under the pool's never-destroyed convention, so only
+/// the readback pointer is kept here.
+struct SharedBuf {
+    gu: Gemv,
+    silu: Step,
+    dn: Gemv,
+    /// the down output, written by the down gemv straight into a HOST-CACHED mapped row the
+    /// host reads after `submit_wait` — the same mapped-readback shape the segment's `dsh` is
+    y_dn_ptr: *mut u8,
+}
+
 /// One expert's charts, converted on the HOST before the policy decides — the byte count the
 /// admission prices is the count actually uploaded, not an estimate.
 struct ExpertCharts {
@@ -159,6 +221,15 @@ pub struct PoolGpu {
     /// live buffer sets by packed `(layer, expert)`
     bufs: HashMap<u64, ExpertBuf>,
     free: Vec<FreeBuf>,
+    /// per-layer shared-expert sets (the rides), and the layers whose pair can never ride —
+    /// each remembered so the ask costs one hash lookup after the first
+    shared: HashMap<usize, SharedBuf>,
+    shared_dead: HashSet<usize>,
+    /// the shared gu's own activation words (its carrier's deinterleave, dpw `sh_dpw`) —
+    /// allocated with the first shared set, written by [`Self::quantize_h2`] alongside the
+    /// hits' window: same codes, same per-32 Σx and scales, the u32 word order the carrier's
+    xs_words_sh: Option<(Handle, *mut u8)>,
+    sh_dpw: Option<usize>,
     // ── the shared per-layer scratch ── the quantised activation the gateup gemvs fold, and
     // the slot-0 SwiGLU output the down gemvs fold. The input is written by the HOST per
     // layer, the slot by the silu step per expert; both are HOST-VISIBLE+COHERENT mapped
@@ -228,61 +299,126 @@ unsafe fn mapped_readback(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), St
     ))
 }
 
-/// One projection's chart as the device reads it — the same three faces `GpuDecode`'s `chart`
-/// closure serves, converted on the host so the admission prices the bytes actually uploaded.
-fn proj_chart_host(p: &Proj) -> Result<(Vec<u32>, Vec<u32>, bool, bool), String> {
+/// One projection's device face, as [`proj_chart_host`] converts it: the col-major chart the
+/// gemv binds, the carrier it is READ at, and which alternate face (superblock, two-level)
+/// selects the dispatch.
+struct DevChart {
+    words: Vec<u32>,
+    dm: Vec<u32>,
+    carrier: Carrier,
+    sb: bool,
+    tl: bool,
+}
+
+/// One projection's chart as the device reads it — converted on the host so the admission
+/// prices the bytes actually uploaded. The faces in priority order, matching the CPU dispatch:
+/// superblock, two-level, the per-32 `(words, dm)` chart — and where the CPU face is one of
+/// THE FILE'S OWN (native `rown` or the Q4_K passthrough `rowq`), the chart is BUILT at insert
+/// from those bytes by `model::quant`'s `q4k_gpu_chart` / `native_gpu_chart`: exact codes, the
+/// f16 scale folds the passthrough itself makes, nothing re-quantized. Q4_K gate/up rides the
+/// Q4 carrier, native Q5_K/Q8_0 the Q8 carrier (the file's codes re-based unsigned — the DP4A
+/// dot reads them unsigned and the `(d, lo)` pair carries the affine); Q6_K refuses (per-16
+/// scales have no exact per-32 chart) and the expert stays CPU, loudly.
+fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
     if sb_face(p) {
         // the superblock transpose is a permutation of storage; the dispatch that reads it
         // must be the superblock kernel, which `sb` selects in `make_gemv`
-        let (w, d) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
-        return Ok((w, d, true, false));
+        let carrier = carrier_of(p).ok_or_else(|| {
+            format!(
+                "a {}x{} superblock projection declares no carrier",
+                p.m, p.k
+            )
+        })?;
+        let (words, dm) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+        return Ok(DevChart {
+            words,
+            dm,
+            carrier,
+            sb: true,
+            tl: false,
+        });
     }
     if tl_face(p) {
         // the two-level face: `sup` appended to `sub` in ONE buffer at the dm binding
+        let carrier = carrier_of(p)
+            .ok_or_else(|| format!("a {}x{} two-level projection declares no carrier", p.m, p.k))?;
         let (sub, sup) = modelfold::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
-        let buf = two_level_chart_buffer(&sub, &sup);
-        return Ok((p.words.clone(), buf, false, true));
+        let dm = two_level_chart_buffer(&sub, &sup);
+        return Ok(DevChart {
+            words: p.words.clone(),
+            dm,
+            carrier,
+            sb: false,
+            tl: true,
+        });
     }
-    if p.words.is_empty() || p.dm.is_empty() {
-        return Err(format!(
-            "a {}x{} expert projection carries neither the per-32 (words, dm) chart nor the \
-             superblock face — the pool refuses rather than uploading a placeholder",
-            p.m, p.k
-        ));
+    if !p.words.is_empty() && !p.dm.is_empty() {
+        let carrier = carrier_of(p).ok_or_else(|| {
+            format!(
+                "a {}x{} expert projection carries a {}-word chart that declares no carrier — \
+                 the pool refuses rather than guessing a pack width",
+                p.m,
+                p.k,
+                p.words.len()
+            )
+        })?;
+        return Ok(DevChart {
+            words: p.words.clone(),
+            dm: p.dm.clone(),
+            carrier,
+            sb: false,
+            tl: false,
+        });
     }
-    Ok((p.words.clone(), p.dm.clone(), false, false))
+    if !p.rown.is_empty() {
+        let (words, dm) = crate::serve::model::native_gpu_chart(p)?;
+        return Ok(DevChart {
+            words,
+            dm,
+            carrier: Carrier::Q8,
+            sb: false,
+            tl: false,
+        });
+    }
+    if !p.rowq.is_empty() && !p.dfr.is_empty() {
+        let (words, dm) = crate::serve::model::q4k_gpu_chart(p)?;
+        return Ok(DevChart {
+            words,
+            dm,
+            carrier: Carrier::Q4,
+            sb: false,
+            tl: false,
+        });
+    }
+    Err(format!(
+        "a {}x{} expert projection carries neither the per-32 (words, dm) chart nor the \
+         superblock, two-level, native (rown) or Q4_K passthrough (rowq) face — the pool \
+         refuses rather than uploading a placeholder",
+        p.m, p.k
+    ))
 }
 
-/// Converts one expert's two projections and prices the whole set's device bytes.
+/// Converts one expert's two projections and prices the whole set's device bytes. The carrier
+/// comes back from the CONVERSION itself — a native-face expert carries no chart for
+/// [`carrier_of`] to read, and the Q4/Q8 packing the conversion picked is the packing every
+/// stride below must use.
 fn host_expert_charts(ex: &ExpertW) -> Result<ExpertCharts, String> {
-    let (gu_w, gu_dm, gu_sb, gu_tl) = proj_chart_host(&ex.gateup)?;
-    let (dn_w, dn_dm, dn_sb, dn_tl) = proj_chart_host(&ex.down)?;
-    let gu_cr = carrier_of(&ex.gateup).ok_or_else(|| {
-        format!(
-            "expert gateup {}x{} declares no carrier",
-            ex.gateup.m, ex.gateup.k
-        )
-    })?;
-    let dn_cr = carrier_of(&ex.down).ok_or_else(|| {
-        format!(
-            "expert down {}x{} declares no carrier",
-            ex.down.m, ex.down.k
-        )
-    })?;
-    let bytes = ((gu_w.len() + gu_dm.len() + dn_w.len() + dn_dm.len()) * 4) as u64;
+    let gu = proj_chart_host(&ex.gateup)?;
+    let dn = proj_chart_host(&ex.down)?;
+    let bytes = ((gu.words.len() + gu.dm.len() + dn.words.len() + dn.dm.len()) * 4) as u64;
     Ok(ExpertCharts {
-        gu_dpw: gu_cr.pack() as usize / 4,
-        dn_dpw: dn_cr.pack() as usize / 4,
-        gu_w,
-        gu_dm,
-        gu_cr,
-        gu_sb,
-        gu_tl,
-        dn_w,
-        dn_dm,
-        dn_cr,
-        dn_sb,
-        dn_tl,
+        gu_dpw: gu.carrier.pack() as usize / 4,
+        dn_dpw: dn.carrier.pack() as usize / 4,
+        gu_w: gu.words,
+        gu_dm: gu.dm,
+        gu_cr: gu.carrier,
+        gu_sb: gu.sb,
+        gu_tl: gu.tl,
+        dn_w: dn.words,
+        dn_dm: dn.dm,
+        dn_cr: dn.carrier,
+        dn_sb: dn.sb,
+        dn_tl: dn.tl,
         bytes,
     })
 }
@@ -291,13 +427,10 @@ fn host_expert_charts(ex: &ExpertW) -> Result<ExpertCharts, String> {
 /// projection and the all-ones reduce operand for the widest segment count. The cooperative
 /// mapping (`DEC_COOP`) produces no stage-1 at all; sizing for the split-K shape is generous
 /// there, never short.
-fn reduce_scratch_for(gu: &Proj, dn: &Proj) -> (u64, usize) {
-    let span = |p: &Proj, cr: Option<Carrier>| match cr {
-        Some(c) if c.is_chart() => p.k / 32,
-        _ => p.k,
-    };
-    let s_gu = segs(gu.m as u32, span(gu, carrier_of(gu)) as u32) as u64;
-    let s_dn = segs(dn.m as u32, span(dn, carrier_of(dn)) as u32) as u64;
+fn reduce_scratch_for(gu: &Proj, gu_cr: Carrier, dn: &Proj, dn_cr: Carrier) -> (u64, usize) {
+    let span = |p: &Proj, cr: Carrier| if cr.is_chart() { p.k / 32 } else { p.k };
+    let s_gu = segs(gu.m as u32, span(gu, gu_cr) as u32) as u64;
+    let s_dn = segs(dn.m as u32, span(dn, dn_cr) as u32) as u64;
     (
         s_gu.max(s_dn) * gu.m.max(dn.m) as u64 * 4,
         s_gu.max(s_dn) as usize,
@@ -321,7 +454,7 @@ impl PoolGpu {
         n_experts: usize,
     ) -> Result<PoolGpu, String> {
         assert!(
-            hidden % 32 == 0 && mdff % 32 == 0,
+            hidden.is_multiple_of(32) && mdff.is_multiple_of(32),
             "vram-pool: expert shapes need hidden % 32 == 0 and moe_dff % 32 == 0, got \
              {hidden}/{mdff}"
         );
@@ -350,6 +483,10 @@ impl PoolGpu {
             pool: None,
             bufs: HashMap::new(),
             free: Vec::new(),
+            shared: HashMap::new(),
+            shared_dead: HashSet::new(),
+            xs_words_sh: None,
+            sh_dpw: None,
             xs_words,
             xs_sum,
             xs_scale,
@@ -398,6 +535,7 @@ impl PoolGpu {
         sel: &[(usize, f64)],
         h2: &[f64],
         out: &mut [f64],
+        shared_out: Option<&mut [f64]>,
     ) -> bool {
         self.ensure_pool(lw, sel);
         if self.pool.is_none() {
@@ -421,29 +559,40 @@ impl PoolGpu {
                 }
             }
         }
-        // THE MISSES: today's CPU path verbatim — resident slot or tier fetch — then the
-        // shift-following trickle: the policy samples a small share of misses to carry an
-        // upload (`SERVEFOLD_VRAM_POOL_UPLOAD_SHARE`), the rest stay CPU-only while their use
-        // still feeds the stream
-        for &(e, w) in &misses {
-            let ex = routed_expert_weights(lw, layer, e);
-            price_expert_for_pool(layer, e, &ex);
+        // THE MISSES: today's CPU path, with the layer's misses FETCHED TOGETHER
+        // ([`routed_experts_weights_parallel`] — the reads concurrent, the pack and the cache
+        // commit in the routed order, so the faces and the cache state are the serial path's),
+        // served in that same order; then the admission rule: FILL first — every miss carries
+        // an upload while the pool has room (`SERVEFOLD_VRAM_POOL_UPLOAD_SHARE` still governs
+        // the post-fill trickle), the rest stay CPU-only while their use feeds the stream
+        let ids: Vec<usize> = misses.iter().map(|&(e, _)| e).collect();
+        let weights = routed_experts_weights_parallel(lw, layer, &ids);
+        for (k, &(e, w)) in misses.iter().enumerate() {
+            let ex = &weights[k];
+            price_expert_for_pool(layer, e, ex);
             let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
             for (o, di) in out.iter_mut().zip(&d) {
                 *o += w * di;
             }
-            if self
+            let fill = self
+                .pool
+                .as_ref()
+                .map(|p| p.resident_bytes() < p.budget())
+                .unwrap_or(false);
+            let sampled = self
                 .pool
                 .as_mut()
                 .map(|p| p.miss_upload_sampled(layer, e))
-                .unwrap_or(false)
-            {
-                self.admit_expert(layer, e, &ex);
+                .unwrap_or(false);
+            if fill || sampled {
+                self.admit_expert(layer, e, ex);
             }
         }
-        // THE HITS: one command buffer for the whole layer's pooled experts
-        if !hits.is_empty() {
-            let ok = self.run_hits(&hits, h2, out);
+        // THE HITS: one command buffer for the whole layer's pooled experts — plus the shared
+        // pair when the caller asked for its row here (the device chain skipped its own FFN
+        // segment on `shared_rides`' answer, so this call owes it the row)
+        if !hits.is_empty() || shared_out.is_some() {
+            let ok = self.run_hits(layer, &hits, h2, out, shared_out);
             for ((e, w, _h), good) in hits.iter().zip(&ok) {
                 if !good {
                     // a generation the buffer no longer carries: today's CPU path
@@ -542,7 +691,7 @@ impl PoolGpu {
         conv: &ExpertCharts,
         gen: u64,
     ) -> Result<ExpertBuf, String> {
-        let (pneed, oneed) = reduce_scratch_for(&ex.gateup, &ex.down);
+        let (pneed, oneed) = reduce_scratch_for(&ex.gateup, conv.gu_cr, &ex.down, conv.dn_cr);
         let mut scratch_new: Option<(Handle, Handle, usize, u64)> = None;
         if self.partials_bytes < pneed || self.ones_len < oneed {
             {
@@ -564,6 +713,11 @@ impl PoolGpu {
             .iter()
             .position(|f| f.bytes == conv.bytes)
             .map(|at| self.free.remove(at));
+        // the gateup gemv runs fold=true (no stage-2): its split-K partial rows land in
+        // y_gu and the silu step finalises them, the SAME segs() expression the gemv
+        // derives its grid from. The down gemv stays split+stage2: its consumer is the
+        // HOST's f64 seam, and folding there would move the sum off the exact design.
+        let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32);
         let buf;
         {
             let ctx = self.ctx();
@@ -575,7 +729,7 @@ impl PoolGpu {
                 let (y_gu, y_dn, y_dn_ptr) = match reused {
                     Some(f) => (f.y_gu, f.y_dn, f.y_dn_ptr),
                     None => {
-                        let y_gu = ctx.dev((ex.gateup.m * 4).max(4));
+                        let y_gu = ctx.dev(ex.gateup.m * gu_s as usize * 4);
                         let (y_dn, y_dn_ptr) = mapped_readback(&self.vk, ex.down.m * 4)?;
                         (y_gu, y_dn, y_dn_ptr)
                     }
@@ -592,13 +746,13 @@ impl PoolGpu {
                     ones,
                     ex.gateup.m as u32,
                     ex.gateup.k as u32,
-                    false,
+                    true,
                     conv.gu_sb,
                     conv.gu_tl,
                 );
                 let silu = make_step_named(
                     &ctx,
-                    &silu_mul_q_slot_bytes(self.mdff as u32, conv.dn_dpw as u32),
+                    &silu_mul_q_slot_bytes(self.mdff as u32, conv.dn_dpw as u32, gu_s),
                     &[
                         y_gu,
                         y_gu,
@@ -662,17 +816,174 @@ impl PoolGpu {
         }
     }
 
+    /// Builds (once) the layer's shared-expert device set. `true` = [`Self::run_hits`] may be
+    /// asked to serve the row. A pair that cannot ride — a shape the asserts refuse, an
+    /// allocation the device refuses — is remembered in `shared_dead` and answers `false`
+    /// forever, so the chain's own FFN segment keeps serving it (it never stopped:
+    /// [`shared_rides`] is consulted BEFORE the segment is skipped).
+    fn ensure_shared(&mut self, layer: usize, gu_p: &Proj, dn_p: &Proj) -> bool {
+        if self.shared.contains_key(&layer) {
+            return true;
+        }
+        if self.shared_dead.contains(&layer) {
+            return false;
+        }
+        match self.build_shared(gu_p, dn_p) {
+            Ok(buf) => {
+                self.shared.insert(layer, buf);
+                true
+            }
+            Err(m) => {
+                eprintln!("[vram-pool] layer {layer} shared pair: {m} — the chain's FFN segment keeps serving it");
+                self.shared_dead.insert(layer);
+                false
+            }
+        }
+    }
+
+    /// One layer's shared set. The conversion is the CHAIN's [`device_face`] — not
+    /// [`proj_chart_host`] — so a below-Q8 chart is re-charted at Q8 exactly as the FFN
+    /// segment's gemvs were built and the row's arithmetic is the segment's, bit for bit; the
+    /// fixture's pair is native Q8_0, where both converters agree (`native_gpu_chart`). The
+    /// activation words get their own window: the shared gu's deinterleave (Q8, dpw 1) differs
+    /// from the hits' when the expert pool rides Q4 charts (dpw 2) — the codes, the per-32 Σx
+    /// and the scales are identical values, only the u32 word order is the carrier's, so the
+    /// host packs BOTH layouts from one quantise.
+    fn build_shared(&mut self, gu_p: &Proj, dn_p: &Proj) -> Result<SharedBuf, String> {
+        let sdff = dn_p.k;
+        assert!(
+            sdff.is_multiple_of(32),
+            "vram-pool: shared_dff {sdff} is not whole 32-blocks"
+        );
+        assert_eq!(
+            gu_p.m,
+            2 * sdff,
+            "vram-pool: shared gateup m {} is not 2·sdff {sdff}",
+            gu_p.m
+        );
+        assert_eq!(
+            gu_p.k, self.hidden,
+            "vram-pool: shared gateup k {} != hidden {}",
+            gu_p.k, self.hidden
+        );
+        assert_eq!(
+            dn_p.m, self.hidden,
+            "vram-pool: shared down m {} != hidden {}",
+            dn_p.m, self.hidden
+        );
+        let (gu_wv, gu_dmv, gu_cr) = device_face(gu_p);
+        let (dn_wv, dn_dmv, dn_cr) = device_face(dn_p);
+        let s_gu = segs(gu_p.m as u32, gu_p.k as u32 / 32);
+        let s_dn = segs(dn_p.m as u32, dn_p.k as u32 / 32);
+        // the reduce scratch, grown for the shared shapes first (the gemvs bind it) — the same
+        // expression `upload_and_build` sizes the experts' scratch with
+        let pneed = s_gu.max(s_dn) as u64 * gu_p.m.max(dn_p.m) as u64 * 4;
+        let oneed = (s_gu.max(s_dn) as usize).max(4);
+        if self.partials_bytes < pneed || self.ones_len < oneed {
+            {
+                let ctx = self.ctx();
+                unsafe {
+                    let p = ctx.dev(pneed.max(4) as usize);
+                    let ones_v: Vec<f32> = vec![1.0; oneed];
+                    let o = ctx.up_f32(&ones_v);
+                    self.partials = p;
+                    self.ones = o;
+                    self.ones_len = oneed;
+                    self.partials_bytes = pneed.max(4);
+                }
+            }
+        }
+        if self.xs_words_sh.is_none() {
+            self.xs_words_sh = Some(unsafe { mapped_coherent(&self.vk, self.hidden) }?);
+            self.sh_dpw = Some(gu_cr.pack() as usize / 4);
+        }
+        let xs_sh = self.xs_words_sh.expect("allocated above");
+        let buf;
+        {
+            let ctx = self.ctx();
+            unsafe {
+                let gu_w = ctx.up_u32(&gu_wv);
+                let gu_dm = ctx.up_u32(&gu_dmv);
+                let dn_w = ctx.up_u32(&dn_wv);
+                let dn_dm = ctx.up_u32(&dn_dmv);
+                let y_gu = ctx.dev(gu_p.m * s_gu as usize * 4);
+                let (y_dn, y_dn_ptr) = mapped_readback(&self.vk, self.hidden * 4)?;
+                let slot_words = mapped_coherent(&self.vk, sdff)?;
+                let slot_sx = mapped_coherent(&self.vk, sdff / 8)?;
+                let slot_xs = mapped_coherent(&self.vk, sdff / 8)?;
+                // the shared gu runs fold=true (its ONE consumer is the silu below, the FFN
+                // segment's exact shader — `silu_mul_q_bytes(sdff, sdff, dpw, s_gu)`, the
+                // ascending-r fold the segment's fold-finalise runs); the down stays
+                // split+stage2 into the mapped row: its consumer is the HOST's f64 seam, and
+                // folding there would move the sum off the exactness design — the receipt's
+                // named stop, the same one the segment and the experts' down carry
+                let gu = make_gemv(
+                    &ctx,
+                    gu_cr,
+                    gu_w,
+                    gu_dm,
+                    xs_sh.0,
+                    (self.xs_sum.0, self.xs_scale.0),
+                    y_gu,
+                    self.partials,
+                    self.ones,
+                    gu_p.m as u32,
+                    gu_p.k as u32,
+                    true,
+                    false,
+                    false,
+                );
+                let silu = make_step_named(
+                    &ctx,
+                    &silu_mul_q_bytes(sdff as u32, sdff as u32, dn_cr.pack() / 4, s_gu),
+                    &[y_gu, y_gu, slot_words.0, slot_sx.0, slot_xs.0],
+                    1,
+                    1,
+                    "vram_silu_q_sh",
+                );
+                let dn = make_gemv(
+                    &ctx,
+                    dn_cr,
+                    dn_w,
+                    dn_dm,
+                    slot_words.0,
+                    (slot_xs.0, slot_sx.0),
+                    y_dn,
+                    self.partials,
+                    self.ones,
+                    dn_p.m as u32,
+                    dn_p.k as u32,
+                    false,
+                    false,
+                    false,
+                );
+                buf = SharedBuf {
+                    gu,
+                    silu,
+                    dn,
+                    y_dn_ptr,
+                };
+            }
+        }
+        Ok(buf)
+    }
+
     /// **The layer's pooled hits, in one recorded chain.** Validates every handle against the
     /// live buffers first (a same-token admission may have evicted a hit — its generation no
     /// longer matches, and that expert degrades to the CPU path), quantises `h2` once, then
-    /// per expert: gateup gemv, slot-0 silu quantise, weighted-read down gemv. One submit,
-    /// one drain, then the mapped rows fold into the f64 accumulator. Returns per-hit success;
-    /// `false` entries were NOT accumulated.
+    /// per expert: gateup gemv, slot-0 silu quantise, weighted-read down gemv; finally the
+    /// layer's SHARED pair when `shared_out` asks for its row (the same three dispatches the
+    /// chain's FFN segment ran, now recorded here — the caller skipped that segment on
+    /// [`shared_rides`]' answer). One submit, one drain, then the mapped rows fold into the f64
+    /// accumulator and the shared row lands in `shared_out`. Returns per-hit success; `false`
+    /// entries were NOT accumulated.
     fn run_hits(
         &mut self,
+        layer: usize,
         hits: &[(usize, f64, PoolHandle)],
         h2: &[f64],
         out: &mut [f64],
+        shared_out: Option<&mut [f64]>,
     ) -> Vec<bool> {
         let mut ok = vec![false; hits.len()];
         let mut valid: Vec<usize> = Vec::new();
@@ -687,17 +998,51 @@ impl PoolGpu {
                 }
             }
         }
-        if valid.is_empty() {
+        // the shared ride: its buffers exist iff the caller got `true` from `shared_rides` —
+        // consulted BEFORE the chain skipped its own FFN segment — so a `Some` here with no
+        // built set is a bug, not a degrade path
+        let sh = if shared_out.is_some() {
+            Some(self.shared.get(&layer).unwrap_or_else(|| {
+                panic!("vram-pool: layer {layer} asked for the shared row with no shared set built")
+            }))
+        } else {
+            None
+        };
+        if valid.is_empty() && sh.is_none() {
             return ok;
         }
-        self.quantize_h2(h2, dpw);
+        // with no valid hits the hits' words window goes unread — only Σx and scales matter,
+        // and they are dpw-independent
+        self.quantize_h2(
+            h2,
+            if dpw == 0 { 1 } else { dpw },
+            sh.map(|_| self.sh_dpw.expect("a shared set was built")),
+        );
         {
+            // THE PER-DISPATCH LINE (`SERVEFOLD_GPU_DEBUG=1`): device timestamps around every
+            // dispatch of the pool's chain — the mechanism `GpuDecode::new`'s DEC_PROF uses — so
+            // the pool's segment can be held against the bytes rule per dispatch, not only per
+            // submit_wait bracket. The pool is sized EXACTLY for the ticks written (one before
+            // the chain, one after each dispatch): `read_timestamps` waits on every query the
+            // pool carries, so an over-allocated pool would wait forever.
+            let prof = std::env::var("SERVEFOLD_GPU_DEBUG")
+                .map(|v| v != "0")
+                .unwrap_or(false)
+                && self.vk.timestamp_valid_bits > 0;
+            let mut plabels: Vec<String> = Vec::new();
+            let nticks = 1 + valid.len() * 3 + if sh.is_some() { 3 } else { 0 };
+            let qpool = prof.then(|| unsafe { self.vk.timestamp_pool(nticks as u32) });
             // SAFETY: every buffer below was allocated by this pool and its descriptors were
             // bound at admission; the command buffer is reset, recorded, ended and drained
             // synchronously, so the mapped readback rows are complete when they are read.
             unsafe {
                 self.vk.reset_cb(self.cb);
                 self.vk.begin(self.cb);
+                if let Some(q) = &qpool {
+                    self.vk.cmd_reset_timestamps(self.cb, q);
+                    self.vk
+                        .cmd_write_timestamp(self.cb, q, STAGE_ALL_COMMANDS, 0);
+                }
                 for &i in &valid {
                     let (_e, _w, h) = &hits[i];
                     let buf = self
@@ -705,11 +1050,103 @@ impl PoolGpu {
                         .get(&self.key_of(h.layer, h.expert))
                         .expect("validated above");
                     rec_gemv(&self.vk, self.cb, &buf.gu);
+                    if let Some(q) = &qpool {
+                        plabels.push(format!(
+                            "gu m{} k{} {:.2}MB",
+                            buf.gu.m,
+                            buf.gu.k,
+                            buf.gu.bytes as f64 / 1e6
+                        ));
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
                     rec_step(&self.vk, self.cb, &buf.silu);
+                    if let Some(q) = &qpool {
+                        plabels.push("silu".to_string());
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
                     rec_gemv(&self.vk, self.cb, &buf.dn);
+                    if let Some(q) = &qpool {
+                        plabels.push(format!(
+                            "dn m{} k{} {:.2}MB",
+                            buf.dn.m,
+                            buf.dn.k,
+                            buf.dn.bytes as f64 / 1e6
+                        ));
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
+                }
+                // THE SHARED RIDE, recorded last so the line reads hits-then-shared: the same
+                // gu(fold) → silu → dn(split+stage2) triple the chain's FFN segment ran
+                if let Some(buf) = sh {
+                    rec_gemv(&self.vk, self.cb, &buf.gu);
+                    if let Some(q) = &qpool {
+                        plabels.push(format!(
+                            "sh-gu m{} k{} {:.2}MB",
+                            buf.gu.m,
+                            buf.gu.k,
+                            buf.gu.bytes as f64 / 1e6
+                        ));
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
+                    rec_step(&self.vk, self.cb, &buf.silu);
+                    if let Some(q) = &qpool {
+                        plabels.push("sh-silu".to_string());
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
+                    rec_gemv(&self.vk, self.cb, &buf.dn);
+                    if let Some(q) = &qpool {
+                        plabels.push(format!(
+                            "sh-dn m{} k{} {:.2}MB",
+                            buf.dn.m,
+                            buf.dn.k,
+                            buf.dn.bytes as f64 / 1e6
+                        ));
+                        self.vk.cmd_write_timestamp(
+                            self.cb,
+                            q,
+                            STAGE_ALL_COMMANDS,
+                            plabels.len() as u32,
+                        );
+                    }
                 }
                 check((self.vk.end_cb)(self.cb), "vkEndCommandBuffer");
                 self.vk.submit_wait(self.cb);
+                if let Some(q) = &qpool {
+                    let ts = self.vk.read_timestamps(q);
+                    let mut line = String::new();
+                    for (w, l) in plabels.iter().enumerate() {
+                        let us = (ts[w + 1].wrapping_sub(ts[w])) as f64
+                            * self.vk.timestamp_period as f64
+                            / 1000.0;
+                        line.push_str(&format!(" {l} {us:.1} |"));
+                    }
+                    eprintln!("[gpuprof-pool] layer {layer} hits {} {}", valid.len(), line);
+                }
                 for &i in &valid {
                     let (_e, w, h) = &hits[i];
                     let buf = self
@@ -723,6 +1160,21 @@ impl PoolGpu {
                     }
                     ok[i] = true;
                 }
+                if let (Some(buf), Some(dst)) = (sh, shared_out) {
+                    // the shared row the chain's FFN segment used to hand the host — one
+                    // reduced f32 row, read as f64, the segment's `h_read_d` conversion
+                    assert_eq!(
+                        dst.len(),
+                        self.hidden,
+                        "vram-pool: shared_out width {} != hidden {}",
+                        dst.len(),
+                        self.hidden
+                    );
+                    let row = std::slice::from_raw_parts(buf.y_dn_ptr.cast::<f32>(), self.hidden);
+                    for (d, &v) in dst.iter_mut().zip(row) {
+                        *d = v as f64;
+                    }
+                }
             }
         }
         ok
@@ -731,8 +1183,11 @@ impl PoolGpu {
     /// Host quantisation of the one activation every gateup slot folds — the convention
     /// `GpuPrefill::matmat` established, term for term: per-32-block absmax/127 (scale 1.0 on
     /// an all-zero block), round-half-away int8, the `dpw`-deinterleaved word order the DP4A
-    /// kernel reads, one true-f32 `Σx` stream and one scale stream per block.
-    fn quantize_h2(&self, h2: &[f64], dpw: usize) {
+    /// kernel reads, one true-f32 `Σx` stream and one scale stream per block. When the shared
+    /// row rides (`sh_dpw`), the same codes are ALSO packed at the shared gu's deinterleave
+    /// into `xs_words_sh` — the per-32 Σx and scale streams are dpw-independent, so both
+    /// windows read identical values.
+    fn quantize_h2(&self, h2: &[f64], dpw: usize, sh_dpw: Option<usize>) {
         let hidden = self.hidden;
         assert!(
             h2.len() == hidden,
@@ -766,6 +1221,18 @@ impl PoolGpu {
                     word |= ((q8[base0 + ll + j * dpw] as u8) as u32) << (j * 8);
                 }
                 *words.add(c) = word;
+            }
+            if let (Some((_, sh_ptr)), Some(d2)) = (self.xs_words_sh, sh_dpw) {
+                let sh_words = sh_ptr.cast::<u32>();
+                for c in 0..hidden / 4 {
+                    let (cc, ll) = (c / d2, c % d2);
+                    let base0 = cc * 4 * d2;
+                    let mut word = 0u32;
+                    for j in 0..4 {
+                        word |= ((q8[base0 + ll + j * d2] as u8) as u32) << (j * 8);
+                    }
+                    *sh_words.add(c) = word;
+                }
             }
         }
     }
@@ -871,13 +1338,6 @@ mod gpu_pool_tests {
         out
     }
 
-    fn max_rel_dev(a: &[f64], b: &[f64]) -> f64 {
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs() / (y.abs() + 1e-9))
-            .fold(0f64, f64::max)
-    }
-
     fn expert(seed: u64, hidden: usize, dff: usize) -> (ExpertW, Vec<f32>, Vec<f32>, Vec<f32>) {
         let mut rng = Xs(seed);
         let gate: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
@@ -888,75 +1348,28 @@ mod gpu_pool_tests {
         (ExpertW { gateup, down }, gate, up, dn)
     }
 
-    /// **THE GPU PATH EQUALS THE CPU SWIGLU PATH** — one expert admitted into the pool, its
-    /// chain run, the down output graded against the raw-weight reference within the
-    /// deviation the int8-per-32 activation quantisation costs (the same scale the decode
-    /// chain's own device-vs-host gates grade at, an order under the 1.3e-1 a full uniform-Q2
-    /// model shows).
+    /// **THE DEVICE TESTS, ONE CONTEXT** — the chain matches the CPU swiglu; the weighted
+    /// sum over two slots is the reference sum; eviction releases and re-admission reuses.
+    /// ONE test on ONE PoolGpu on purpose: the never-destroyed Vulkan contexts (the pinned
+    /// modelfold has no Drop) pile up per test, and two or more live contexts segfault the
+    /// loader's atexit teardown after the last assertion — one context per process exits
+    /// clean. That asymmetry cost the first hardware run three spurious 139s.
     #[test]
-    fn vram_pool_gpu_expert_matches_the_cpu_swiglu() {
-        let (hidden, dff) = (64usize, 32usize);
-        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 1).ok() else {
-            eprintln!("vram-pool test: no Vulkan device — skipping");
-            return;
-        };
-        let (ex, gate, up, dn) = expert(0x5EED_0001, hidden, dff);
-        let bytes = host_expert_charts(&ex).expect("charts convert").bytes;
-        let h2: Vec<f64> = {
-            let mut rng = Xs(0xABCD_0002);
-            (0..hidden).map(|_| rng.f32() as f64).collect()
-        };
-        let want = ref_swiglu(&gate, &up, &dn, &h2, dff, hidden);
-
-        pg.pool = Some(Pool::new(
-            1,
-            1,
-            bytes,
-            VramPoolOpts {
-                budget: 1 << 30,
-                floor_slots: 0,
-                upload_share: 1.0,
-            },
-        ));
-        pg.admit_expert(0, 0, &ex);
-        let h = pg
-            .pool
-            .as_ref()
-            .and_then(|p| p.lookup(0, 0))
-            .expect("admitted");
-        let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
-        assert!(ok[0], "the chain did not run");
-        let dev = max_rel_dev(&out, &want);
-        eprintln!("[vram-pool] test: single expert max rel dev {dev:.3e}");
-        assert!(
-            dev < 0.1,
-            "GPU expert path diverges from the CPU swiglu: max rel dev {dev:.3e}"
-        );
-    }
-
-    /// **THE WEIGHTED SUM OVER SLOTS IS THE REFERENCE SUM** — two pooled experts, mixture
-    /// weights 0.3/0.7, one chain: the shared slot scratch is strictly ordered (each expert's
-    /// silu writes it after its gateup, before its down), so the sum is each expert's own
-    /// contribution, weighted, not slot 0 twice.
-    #[test]
-    fn vram_pool_gpu_chain_sums_weighted_slots() {
+    fn vram_pool_device_chain_weighted_sum_and_eviction() {
         let (hidden, dff) = (64usize, 32usize);
         let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 2).ok() else {
             eprintln!("vram-pool test: no Vulkan device — skipping");
             return;
         };
-        let (ex0, g0, u0, d0) = expert(0x1111_0003, hidden, dff);
-        let (ex1, g1, u1, d1) = expert(0x2222_0004, hidden, dff);
-        let bytes = host_expert_charts(&ex0).expect("charts").bytes;
         let h2: Vec<f64> = {
-            let mut rng = Xs(0x3333_0005);
+            let mut rng = Xs(0xABCD_0002);
             (0..hidden).map(|_| rng.f32() as f64).collect()
         };
-        let w0 = ref_swiglu(&g0, &u0, &d0, &h2, dff, hidden);
-        let w1 = ref_swiglu(&g1, &u1, &d1, &h2, dff, hidden);
-        let want: Vec<f64> = w0.iter().zip(&w1).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
 
+        // ── phase 1: the single-expert chain equals the CPU swiglu ──────────────────────
+        let (ex0, gate, up, dn) = expert(0x5EED_0001, hidden, dff);
+        let bytes = host_expert_charts(&ex0).expect("charts convert").bytes;
+        let want = ref_swiglu(&gate, &up, &dn, &h2, dff, hidden);
         pg.pool = Some(Pool::new(
             1,
             2,
@@ -968,43 +1381,63 @@ mod gpu_pool_tests {
             },
         ));
         pg.admit_expert(0, 0, &ex0);
-        pg.admit_expert(0, 1, &ex1);
-        let h0 = pg
+        let h = pg
+            .pool
+            .as_ref()
+            .and_then(|p| p.lookup(0, 0))
+            .expect("admitted");
+        let mut out = vec![0f64; hidden];
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out, None);
+        assert!(ok[0], "the chain did not run");
+        assert_chain_close(&out, &want, "single expert");
+
+        // ── phase 2: the weighted sum over two slots is the reference sum ────────────────
+        // the shared slot scratch is strictly ordered (each expert's silu writes it after
+        // its gateup, before its down), so the sum is each expert's own contribution,
+        // weighted, not slot 0 twice.
+        let (exa, ga, ua, da) = expert(0x1111_0003, hidden, dff);
+        let (exb, gb, ub, db) = expert(0x2222_0004, hidden, dff);
+        let wa = ref_swiglu(&ga, &ua, &da, &h2, dff, hidden);
+        let wb = ref_swiglu(&gb, &ub, &db, &h2, dff, hidden);
+        let want2: Vec<f64> = wa.iter().zip(&wb).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            bytes,
+            VramPoolOpts {
+                budget: 1 << 30,
+                floor_slots: 0,
+                upload_share: 1.0,
+            },
+        ));
+        pg.admit_expert(0, 0, &exa);
+        pg.admit_expert(0, 1, &exb);
+        let ha = pg
             .pool
             .as_ref()
             .and_then(|p| p.lookup(0, 0))
             .expect("e0 resident");
-        let h1 = pg
+        let hb = pg
             .pool
             .as_ref()
             .and_then(|p| p.lookup(0, 1))
             .expect("e1 resident");
-        let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 0.3, h0), (1, 0.7, h1)], &h2, &mut out);
+        let mut out2 = vec![0f64; hidden];
+        let ok = pg.run_hits(0, &[(0, 0.3, ha), (1, 0.7, hb)], &h2, &mut out2, None);
         assert!(ok[0] && ok[1], "the chain did not run for both slots");
-        let dev = max_rel_dev(&out, &want);
-        eprintln!("[vram-pool] test: two-slot weighted chain max rel dev {dev:.3e}");
-        assert!(dev < 0.1, "weighted chain diverges: max rel dev {dev:.3e}");
-    }
+        assert_chain_close(&out2, &want2, "two-slot weighted chain");
 
-    /// **EVICTION RELEASES, RE-ADMISSION REUSES** — a one-slot budget: the second admission
-    /// evicts the first (whose buffer set moves to the free list), and the first expert's
-    /// re-admission donates that set back instead of allocating a new one. The stale handle
-    /// from before the eviction is dead: the buffer it named now carries the other expert's
-    /// generation.
-    #[test]
-    fn vram_pool_eviction_releases_and_reuses_buffers() {
-        let (hidden, dff) = (64usize, 32usize);
-        let Some(mut pg) = PoolGpu::open_shaped(hidden, dff, 1, 2).ok() else {
-            eprintln!("vram-pool test: no Vulkan device — skipping");
-            return;
-        };
-        let (ex0, _, _, _) = expert(0x4444_0006, hidden, dff);
-        let (ex1, _, _, _) = expert(0x5555_0007, hidden, dff);
-        let bytes = host_expert_charts(&ex0).expect("charts").bytes;
-        let h2: Vec<f64> = {
-            let mut rng = Xs(0x6666_0008);
-            (0..hidden).map(|_| rng.f32() as f64).collect()
+        // ── phase 3: eviction releases, re-admission reuses ─────────────────────────────
+        // e1 rides a DIFFERENT byte shape (Q4 charts against e0's Q8): a donated set only
+        // serves an admission of the same shape, so e0's eviction stays observable in the
+        // free list instead of being donated straight to e1's upload.
+        let mut rng = Xs(0x5555_0007);
+        let g1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
+        let u1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
+        let d1: Vec<f32> = (0..hidden * dff).map(|_| rng.f32()).collect();
+        let ex_q4 = ExpertW {
+            gateup: pack_proj_f32(Carrier::Q4, &[&g1, &u1], hidden, false),
+            down: pack_proj_f32(Carrier::Q4, &[&d1], dff, false),
         };
         pg.pool = Some(Pool::new(
             1,
@@ -1024,15 +1457,12 @@ mod gpu_pool_tests {
             .expect("e0 resident");
         assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
         assert!(pg.free.is_empty());
-        // the second admission evicts the first and takes its free-listed set on re-admission
-        pg.admit_expert(0, 1, &ex1);
+        pg.admit_expert(0, 1, &ex_q4);
         assert!(pg.bufs.contains_key(&pg.key_of(0, 1)));
         assert!(!pg.bufs.contains_key(&pg.key_of(0, 0)), "e0 still buffered");
         assert_eq!(pg.free.len(), 1, "e0's set did not reach the free list");
-        // the STALE handle answers nothing on the device: the chain must skip it
-        let ok = pg.run_hits(&[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden]);
+        let ok = pg.run_hits(0, &[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden], None);
         assert!(!ok[0], "a stale handle ran a chain");
-        // re-admission of e0 evicts e1 and reuses e1's freed set
         pg.pool.as_mut().unwrap().route(0, 0);
         pg.admit_expert(0, 0, &ex0);
         assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
@@ -1046,8 +1476,45 @@ mod gpu_pool_tests {
             .as_ref()
             .and_then(|p| p.lookup(0, 0))
             .expect("e0 re-admitted");
-        let mut out = vec![0f64; hidden];
-        let ok = pg.run_hits(&[(0, 1.0, h)], &h2, &mut out);
+        let mut out3 = vec![0f64; hidden];
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out3, None);
         assert!(ok[0], "the re-admitted expert's chain did not run");
+        assert_chain_close(&out3, &want, "re-admitted expert");
+
+        // ── phase 4: the shared ride — the pool's chain serves a shared pair's row ───────
+        // the shared set is the chain's FFN segment transplanted (device_face charts, the
+        // segment's silu shader, split+stage-2 down into a mapped row); its row grades
+        // against the same CPU swiglu, and the chain's own hit keeps accumulating beside it
+        let (shx, sg, su, sd) = expert(0x7777_0009, hidden, dff);
+        let want_sh = ref_swiglu(&sg, &su, &sd, &h2, dff, hidden);
+        assert!(
+            pg.ensure_shared(0, &shx.gateup, &shx.down),
+            "the shared set was refused"
+        );
+        let mut out4 = vec![0f64; hidden];
+        let mut sh_row = vec![0f64; hidden];
+        let ok = pg.run_hits(0, &[(0, 1.0, h)], &h2, &mut out4, Some(&mut sh_row));
+        assert!(ok[0], "the chain did not run beside the shared row");
+        assert_chain_close(&out4, &want, "hit beside the shared row");
+        assert_chain_close(&sh_row, &want_sh, "shared ride row");
+    }
+
+    /// The device chain's grader: absolute deviation against the row scale — the chain's
+    /// own noise floor is two int8 quantisations moving slot codes ±1 at rounding
+    /// boundaries, and a pure relative metric explodes exactly where a random fixture's
+    /// reference nearly cancels. Measured on the desktop 3060: worst |dev| ≈ 0.6 against a
+    /// row scale ≈ 35; a genuinely broken chain reads orders above it.
+    fn assert_chain_close(out: &[f64], want: &[f64], what: &str) {
+        let scale = want.iter().fold(0f64, |m, &v| m.max(v.abs()));
+        let worst = out
+            .iter()
+            .zip(want)
+            .map(|(&o, &w)| (o - w).abs())
+            .fold(0f64, f64::max);
+        eprintln!("[vram-pool] test: {what} worst |dev| {worst:.3e} (row scale {scale:.3e})");
+        assert!(
+            worst <= 0.05 * scale,
+            "{what}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+        );
     }
 }

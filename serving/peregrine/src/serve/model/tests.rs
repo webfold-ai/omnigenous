@@ -1604,6 +1604,30 @@ fn cpu_ffn_routes_the_moe_fixture() {
     assert!(out.iter().all(|v| v.is_finite()));
 }
 
+/// **THE ROWS PATH IS `cpu_ffn` PER ROW**: several rows of one layer through `cpu_ffn_rows` give
+/// exactly what `cpu_ffn` gives row by row (the layer's experts obtained once for all rows),
+/// and one row is `cpu_ffn` itself.
+#[test]
+fn cpu_ffn_rows_equals_cpu_ffn_per_row() {
+    let (cfg, lw) = moe_fixture(4, 2, 96);
+    let rows: Vec<Vec<f64>> = (0..7)
+        .map(|r| {
+            (0..cfg.hidden)
+                .map(|i| ((r * 7 + i * 3) % 11) as f64 / 11.0 - 0.5)
+                .collect()
+        })
+        .collect();
+    let together = cpu_ffn_rows(&cfg, &lw, 0, &rows);
+    assert_eq!(together.len(), rows.len());
+    for (r, h2) in rows.iter().enumerate() {
+        assert_eq!(together[r], cpu_ffn(&cfg, &lw, 0, h2), "row {r} moved");
+    }
+    assert_eq!(
+        cpu_ffn_rows(&cfg, &lw, 0, &rows[..1])[0],
+        cpu_ffn(&cfg, &lw, 0, &rows[0])
+    );
+}
+
 /// A dense LAYER inside a MoE stack routes through the dense arithmetic — the branch is on the
 /// layer's own experts, not on the model, which is what makes DeepSeek's leading dense layers and
 /// Qwen2-MoE's `decoder_sparse_step` gaps work without a config key.

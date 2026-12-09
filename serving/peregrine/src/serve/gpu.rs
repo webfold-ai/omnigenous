@@ -702,6 +702,13 @@ pub unsafe fn make_step(g: &GpuCtx, spv: &[u8], bufs: &[Handle], gx: u32, gy: u3
 }
 
 /// [`make_step`] with the label `DEC_PROF` reports it under.
+///
+/// # Safety
+///
+/// `spv` must be a complete SPIR-V module this device can pipeline from, every `bufs` handle a
+/// live buffer of `g` ordered to match the shader's bindings, and `gx`/`gy` exactly the
+/// workgroup counts the kernel's dispatch math expects — wrong sizes read or write past the
+/// buffers.
 pub unsafe fn make_step_named(
     g: &GpuCtx,
     spv: &[u8],
@@ -901,6 +908,10 @@ pub struct GpuDecode {
     /// three times in the examples (chunked scoring, generation-after-scoring, multi-window
     /// perplexity) and asserted against rather than fixed; `gpu_bits`' `GB_GEN` assert names it.
     recur_bufs: Vec<(Handle, u64)>,
+    /// **The qwen4 (hc) chain** — per-stage segments and their host seam windows. `None` on the
+    /// dense/hybrid chain, whose one command buffer `step` replays; `Some` when `new` dispatched
+    /// to [`GpuDecode::new_qwen4`], and then `step_qwen4` is the only valid step entry.
+    q4: Option<Qwen4Chain>,
     /// max positions the K/V caches were sized for
     pub tmax: u32,
     /// **Dispatches recorded into the one replayed command buffer** — the per-token dispatch count,
@@ -972,6 +983,14 @@ impl GpuDecode {
     /// is empty on every loader, so building on it would panic. Recorded because a first cut of this
     /// function did exactly that and the gate caught it.
     pub fn new(model: &Model, tmax: u32) -> Option<GpuDecode> {
+        // ── THE QWEN4 (hc) CHAIN IS A DIFFERENT GRAPH ─────────────────────────────────────────
+        // `cfg.hc > 1` cannot ride the single-recorded-cb chain below: its residual is `hc`
+        // streams mixed per layer boundary, its norms are the hc modules, and its routed experts
+        // may live on disk. `new_qwen4` builds the split-segment chain with the host seams; this
+        // body stays byte-identical for the dense/hybrid models it serves.
+        if model.cfg.hc > 1 {
+            return Self::new_qwen4(model, tmax);
+        }
         let c = &model.cfg;
         // The GPU face is `words`/`dm`; `pack_lean` DROPS it unless SERVEFOLD_GPU_FACE is set, and the
         // resulting empty upload is the `[AC4-LOADER]` trap — every logit 0.0000 at a record tok/s.
@@ -986,7 +1005,9 @@ impl GpuDecode {
             None => l.qkv.words.is_empty(),
         };
         if model.layers.first().map(no_face).unwrap_or(true) {
-            eprintln!("gpu: model has no GPU face (words/dm empty) — set SERVEFOLD_GPU_FACE=1 with the lean loader");
+            eprintln!(
+                "gpu: model has no GPU face (words/dm empty) — set SERVEFOLD_GPU_FACE=1 with the lean loader"
+            );
             return None;
         }
         // **And the face must be the carrier this decode READS.** The emptiness check above is not
@@ -1036,9 +1057,13 @@ impl GpuDecode {
         // expert set silently. Refuse the way the superblock path refuses: `Engine` falls back to
         // the CPU path with the reason on stderr, and the fetch runs there.
         if model.layers.iter().any(|l| l.has_on_disk_experts()) {
+            // Unreachable for a qwen4 (hc > 1) checkpoint — `new` dispatched those to
+            // `new_qwen4`, whose host seams fetch and pool — before this line. What remains
+            // here is the dense/hybrid chain, which still does not fetch.
             eprintln!(
                 "gpu: a tiered model (SERVEFOLD_MOE_TIERS) keeps some experts as file locations; \
-the device path does not fetch them in this slice. Serving on the CPU path, where the fetch runs."
+the dense/hybrid device chain does not fetch them (the qwen4/hc chain does — its routed layers \
+are host seams). Serving on the CPU path, where the fetch runs."
             );
             return None;
         }
@@ -1385,7 +1410,9 @@ and has no scale region. Run one or the other until seed_kv carries the int8 pla
                 return None;
             }
             if v8 {
-                eprintln!("gpu: KV V plane at int8 (DEC_KV_V8=1) — 2x less V, and NOT bit-identical to the f16 path");
+                eprintln!(
+                    "gpu: KV V plane at int8 (DEC_KV_V8=1) — 2x less V, and NOT bit-identical to the f16 path"
+                );
             }
             // The KV footprint, PRINTED on every device build rather than only under `hostkv` —
             // it is the number the long-context claim rests on and it was only ever visible on one
@@ -1424,7 +1451,9 @@ resident, evictable to SSD under pressure",
                         d as f64 / (1u64 << 30) as f64
                     );
                 } else if std::env::var_os("DEC_KNOT_DISKKV").is_some() {
-                    println!("gpu: ⛔ DEC_KNOT_DISKKV set but 0 bytes were file-backed — the tier is NOT on");
+                    println!(
+                        "gpu: ⛔ DEC_KNOT_DISKKV set but 0 bytes were file-backed — the tier is NOT on"
+                    );
                 }
                 println!(
                     "  ⛔ PREFILL IS ~3.4 tok/s HERE (measured, vs ~505 device-resident): prefill is
@@ -1442,7 +1471,6 @@ resident, evictable to SSD under pressure",
                 o_sb: bool,
                 gu_sb: bool,
                 dn_sb: bool,
-                ex_sb: bool,
                 /// the TWO-LEVEL (`qsub`/`qsup`) scale face, per projection — see `tl_face`
                 qkv_tl: bool,
                 o_tl: bool,
@@ -1645,13 +1673,6 @@ tok/s while emitting one token forever. Refusing.",
             // Experts are packed per-expert on the host (contiguous, which is what a cache moves);
             // the device wants one buffer per stream, so they are laid end to end IN EXPERT ORDER.
             // The routed gemv's `words_per_expert` stride depends on that order being exact.
-            fn cat_u32<'a>(it: impl Iterator<Item = &'a Vec<u32>>) -> Vec<u32> {
-                let mut out = Vec::new();
-                for v in it {
-                    out.extend_from_slice(v);
-                }
-                out
-            }
             let lg: Vec<LayerG> = model
                 .layers
                 .iter()
@@ -1736,12 +1757,6 @@ tok/s while emitting one token forever. Refusing.",
                         o_sb: sb_face(&lw.o),
                         gu_sb: lw.experts.is_empty() && sb_face(&lw.gateup),
                         dn_sb: lw.experts.is_empty() && sb_face(&lw.down),
-                        ex_sb: lw
-                            .experts
-                            .iter()
-                            .find_map(|s| s.resident())
-                            .map(|e| sb_face(&e.gateup))
-                            .unwrap_or(false),
                         qkv_tl: tl_face(&lw.qkv),
                         o_tl: tl_face(&lw.o),
                         gu_tl: lw.experts.is_empty() && tl_face(&lw.gateup),
@@ -2332,7 +2347,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     // 3. the causal depthwise conv + SiLU, and the conv history's shift
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32),
+                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32, 1),
                         &[dny, dw.conv, dw.cst, dny],
                         cd.div_ceil(64),
                         1,
@@ -2353,7 +2368,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     //    per v-head at local size 1 — the group count IS the head count.
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_gk_bytes(hv),
+                        &deltanet_gk_bytes(hv, 1),
                         &[dnb, dngv, dw.dtb, dw.av],
                         hv,
                         1,
@@ -2365,14 +2380,15 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                         &g,
                         &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
                         &[dw.recur, dny, dny, dny, dngv, dnb, dno],
-                        1,
+                        deltanet_rule_row_blocks(hdv),
                         hv,
                         "dn_rule",
                     )));
-                    // 7. RMSNorm(o) * gain * silu(z), per v-head
+                    // 7. RMSNorm(o) * gain * silu(z), per v-head — qwen35's GDN fork
+                    // (`gate_sigmoid` false; the qwen4exp chain passes its own flag)
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_gate_norm_bytes(hdv, hv, c.eps),
+                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, false, 1),
                         &[dno, dnz, dw.ng],
                         hv,
                         1,
@@ -2527,7 +2543,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                         if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
                             nodes.push(Node::Step(make_step_named(
                                 &g,
-                                &attn_qgate_split_bytes(nh, nkv, hd),
+                                &attn_qgate_split_bytes(nh, nkv, hd, 1),
                                 &[qkv, split, gbuf],
                                 qkv_m.div_ceil(256),
                                 1,
@@ -3006,7 +3022,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                     // 5. SwiGLU + quantise per slot, one workgroup each (gid.y = slot).
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_slot_bytes(mdff, dpw),
+                        &silu_mul_q_slot_bytes(mdff, dpw, 1),
                         &[megu, megu, mxq, msx, mxs],
                         1,
                         nx,
@@ -3096,7 +3112,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 } else {
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_bytes(dff, dff, dpw),
+                        &silu_mul_q_bytes(dff, dff, dpw, 1),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
@@ -3261,7 +3277,9 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 }
             };
             if !rb_cached {
-                eprintln!("gpu decode: no HOST_CACHED memory type — the logit readback stays write-combined");
+                eprintln!(
+                    "gpu decode: no HOST_CACHED memory type — the logit readback stays write-combined"
+                );
             }
             let logits_map = vk.map(rb_mem).cast::<f32>();
             let hidden_map = logits_map.add(c.vocab);
@@ -3402,14 +3420,10 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
             // copied out of `g` here: `g` borrows `&vk`, and the constructor below moves `vk`
             let (stage_buf, stage_ptr) = (g.stage_buf, g.stage_ptr);
 
-            // the graph must outlive every submit; dropping it would invalidate the recorded cb.
+            // the graph must outlive every submit; dropping it would invalidate the recorded cb
+            // (the forgets kept below are the types with a real Drop; the rest drop the same).
             std::mem::forget(ls);
             std::mem::forget(lm_head);
-            std::mem::forget(embed_step);
-            std::mem::forget(final_rms);
-            std::mem::forget(final_rms_f32);
-            std::mem::forget(amax1);
-            std::mem::forget(amax2);
             std::mem::forget(lg);
 
             Some(GpuDecode {
@@ -3447,6 +3461,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 t_seed: 0.0,
                 n_seed: 0,
                 recur_bufs,
+                q4: None,
             })
         }
     }
@@ -3885,7 +3900,7 @@ pub const PREFILL_BT_MAX: usize = 32;
 /// 25 060 / 21 536 / 23 787 / 6 572 tok/s. Monotone the wrong way past bt 4. The chart is re-read
 /// per tile out of L2, one layer at a time, and the tile is not what limits it.
 /// `SERVEFOLD_SB_TILE=bt:rt:uu` pins all three.
-pub fn prefill_tile_sb(m: u32, k: u32, local: u32) -> (u32, u32, u32) {
+pub fn prefill_tile_sb(m: u32, _k: u32, local: u32) -> (u32, u32, u32) {
     if let Ok(v) = std::env::var("SERVEFOLD_SB_TILE") {
         let p: Vec<u32> = v.split(':').filter_map(|s| s.parse().ok()).collect();
         return (
@@ -4092,7 +4107,7 @@ pub fn tl_face(p: &Proj) -> bool {
     !p.qsub.is_empty()
         && !p.qsup.is_empty()
         && !p.words.is_empty()
-        && p.k % 32 == 0
+        && p.k.is_multiple_of(32)
         // the shapes `q4_sub8_gpu_chart` asserts, checked HERE so a mismatched pack declines the
         // face instead of panicking mid-upload with no projection named
         && p.qsub.len() == p.m * (p.k / 32) * 2
@@ -4103,7 +4118,7 @@ pub fn tl_face(p: &Proj) -> bool {
 /// not. `pub(crate)`: the VRAM pool's GPU half reuses it for its per-expert uploads instead of
 /// a second copy of the ratio test.
 pub(crate) fn carrier_of(p: &Proj) -> Option<Carrier> {
-    if p.words.is_empty() || p.dm.is_empty() || p.k % 32 != 0 {
+    if p.words.is_empty() || p.dm.is_empty() || !p.k.is_multiple_of(32) {
         return None;
     }
     // **Q3 first, and by EQUALITY rather than by ratio.** The two-plane chart is `3·m·k/32` words,
@@ -4393,6 +4408,11 @@ impl ProjOffload for GpuPrefill {
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 
 use crate::serve::model::{kv_cap, CpuState};
+
+/// One staged mirror block: the compacted f32 data and its regions.
+type MirrorHold = (Vec<f32>, Vec<(u64, u64, u64)>);
+/// One `(buffer, bytes, regions)` staging triple of a mirror upload.
+type MirrorGroups<'a> = (&'a modelfold::gpu::Buffer, &'a [u8], &'a [(u64, u64, u64)]);
 use modelfold::simt_nn::{
     attn_prefill_bytes, attn_prefill_tiled_bytes, attn_tile_shape, last_row_gather_sb_bytes,
     qkv_rope_batch_bytes, quantize_batch_bytes, quantize_batch_sb_bytes, rmsnorm_batch_q_bytes,
@@ -4667,7 +4687,9 @@ impl GpuPrefillStack {
                 .map(|l| l.qkv.words.is_empty())
                 .unwrap_or(true)
         {
-            eprintln!("gpu prefill-stack: model has no GPU face (words/dm empty) — set SERVEFOLD_GPU_FACE=1");
+            eprintln!(
+                "gpu prefill-stack: model has no GPU face (words/dm empty) — set SERVEFOLD_GPU_FACE=1"
+            );
             return None;
         }
         let c = &model.cfg;
@@ -4700,7 +4722,9 @@ impl GpuPrefillStack {
             .flat_map(|l| [&l.qkv, &l.o, &l.gateup, &l.down])
             .collect();
         if sb && !bodyp.iter().all(|p| sb_face(p)) {
-            eprintln!("gpu prefill-stack: the superblock face is not on every body projection (k % 128 ≠ 0?)");
+            eprintln!(
+                "gpu prefill-stack: the superblock face is not on every body projection (k % 128 ≠ 0?)"
+            );
             return None;
         }
         // **The head may be on the OTHER face, and on a tied-embedding model it always is.** `pack_lean`
@@ -4915,12 +4939,12 @@ impl GpuPrefillStack {
             let (tsz, shared) = attn_tile_shape(hd as u32, rows, rts, ct);
             let ok = rows as usize <= PREFILL_BT_MAX
                 && rows % rts == 0
-                && (hd as u32) % ct == 0
+                && (hd as u32).is_multiple_of(ct)
                 && rows.is_power_of_two()
                 && tsz % (hd as u32) == 0
                 && rows % (tsz / hd as u32) == 0
                 && (tsz / hd as u32) > 0
-                && (hd as u32) % (tsz / hd as u32) == 0
+                && (hd as u32).is_multiple_of(tsz / hd as u32)
                 && tsz <= 1024
                 && shared <= WG_SHARED_MAX;
             if !ok {
@@ -5367,6 +5391,7 @@ impl GpuPrefillStack {
     ///
     /// `None` = this chunk is not for the device (sparse read armed, chunk past the window or the
     /// scratch, KV capacity changed under us); the caller runs `cpu_prefill_batched_with`.
+    #[allow(clippy::too_many_arguments)] // the chunk's own tuple: every argument is one knob of it
     pub fn run(
         &mut self,
         model: &Model,
@@ -5375,7 +5400,7 @@ impl GpuPrefillStack {
         toks: &[usize],
         topk: usize,
         want: LogitRows,
-        mut logits: Option<&mut [f32]>,
+        logits: Option<&mut [f32]>,
     ) -> Option<Vec<Vec<f64>>> {
         let n = toks.len();
         // `SERVEFOLD_STACK_DIAG=1` names every chunk the device took and every one it REFUSED, with
@@ -5534,7 +5559,7 @@ impl GpuPrefillStack {
             } else {
                 self.bt * self.vocab * 4
             };
-        if let Some(l) = logits.as_deref_mut() {
+        if let Some(l) = logits {
             let vocab = self.vocab;
             let src = self.logits_ptr as usize;
             let lp = apeiron::map::hashtrinity::par::SendPtr(l.as_mut_ptr());
@@ -5592,7 +5617,7 @@ impl GpuPrefillStack {
         // (A `debug_assert` is not a gate: release builds are the only place this has ever fired.)
         {
             let cap_now = cap;
-            let want = pos0.checked_add(n).unwrap_or(usize::MAX);
+            let want = pos0.saturating_add(n);
             let (kl, vl, sl) = (
                 st.kc.first().map_or(0, Vec::len),
                 st.vc.first().map_or(0, Vec::len),
@@ -5687,7 +5712,7 @@ impl GpuPrefillStack {
                 // embarrassingly layer-disjoint, the same shape as the fold-back below)
                 let pool = apeiron::map::hashtrinity::par::Pool::global();
                 let nl = l1 - l0;
-                let mut hold: Vec<(Vec<f32>, Vec<(u64, u64, u64)>)> =
+                let mut hold: Vec<MirrorHold> =
                     (0..nl * 4).map(|_| (Vec::new(), Vec::new())).collect();
                 let hp = apeiron::map::hashtrinity::par::SendPtr(hold.as_mut_ptr());
                 pool.dispatch(nl, |li| {
@@ -5742,7 +5767,7 @@ impl GpuPrefillStack {
                 let bufs: Vec<&modelfold::gpu::Buffer> = (l0..l1)
                     .flat_map(|l| [&self.kc[l], &self.vc[l], &self.ks[l], &self.vs[l]])
                     .collect();
-                let groups: Vec<(&modelfold::gpu::Buffer, &[u8], &[(u64, u64, u64)])> = hold
+                let groups: Vec<MirrorGroups> = hold
                     .iter()
                     .zip(&bufs)
                     .map(|((data, regs), &buf)| {
@@ -5929,5 +5954,2826 @@ mod seed_tests {
                 );
             }
         }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+// THE QWEN4 DEVICE CHAIN (`cfg.hc > 1`) — the hc form of the served decode. The hyper-connection
+// streams, the per-layer embeddings (PLE) and the routed experts run on the HOST, as seams between
+// per-stage device segments; the dense parts (attention qkv/o, the DeltaNet projections, the shared
+// expert pair, the lm head) run on the DEVICE.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+//
+// Why the seams, and why they are host-side. The dense chain above records ONE command buffer for
+// the whole token and can only serve a model whose residual is a single vector: every hc mix is a
+// grouped norm over `hc` streams plus two tiny matvecs, and the block graph reads and writes the
+// whole stream set at every layer boundary. Rather than grow hc-stream kernels into every norm
+// dispatch, the chain is SPLIT at the seams the CPU reference already walks — [`hc_mix`],
+// [`hc_combine`], [`ple_step`] — and each layer submits a MIXER segment (the token mixer) and an
+// FFN segment (the shared expert pair; the routed top-k is the host's seam work, running the same
+// functions `cpu_ffn` runs: the router matvec, the tier fetch, the VRAM pool's device chain). The
+// host mixes, combines and quantises between submits. Stage inputs cross as host-written mapped
+// activation streams (the VRAM pool's convention: per-32 absmax/127 int8, one Σx and one scale
+// stream per block); stage outputs cross back as mapped readback rows the host sums.
+// [`hc_mix`] itself is THE CPU path's own function, so the mixing arithmetic cannot drift; the
+// chart face and the int8 activations are the only distance to the f64 reference, and the fixture
+// test below grades exactly that distance at the same 5%-of-row-scale bar the pool's device tests
+// use.
+//
+// What this deliberately does NOT do: the QSA indexer's pool selection has no device form, so the
+// device chain attends DENSELY on every attention layer. The batched-prefill bridge has no hc
+// form: the `Gpu4` state carries no KV mirror, walks prefill per token, and never seeds.
+
+use crate::serve::model::{
+    cpu_expert_swiglu, cpu_matvec, hc_combine, hc_mix, ple_row_ids, ple_step, route_topk,
+    routed_expert_weights,
+};
+
+/// **The Qwen4 hc decode's HOST half** — what the device cannot hold. One per session
+/// (`DecodeState::Gpu4`).
+pub struct Qwen4Host {
+    /// the position the NEXT step decodes; advanced at the end of [`GpuDecode::step_qwen4`], the
+    /// same walk the CPU state's `base.pos` makes.
+    pub pos: usize,
+    /// `[hidden · hc]` — the residual streams, exactly [`Qwen4State::hc`](crate::serve::model::Qwen4State)'s contract.
+    pub hc: Vec<f64>,
+    /// the PLE block's conv history (`(K−1)·ngram·hc_dim` f32 taps, oldest first).
+    pub ple_hist: Vec<f32>,
+    /// the PLE hash window (`ngram − 1` tokens before the NEXT position, oldest first).
+    pub ple_toks: Vec<usize>,
+}
+
+impl Qwen4Host {
+    pub fn new(c: &crate::serve::model::Config) -> Qwen4Host {
+        assert!(
+            c.hc > 1,
+            "qwen4 host state on a config with hyper_connection.count {}",
+            c.hc
+        );
+        Qwen4Host {
+            pos: 0,
+            hc: vec![0.0; c.hidden * c.hc],
+            ple_hist: c.ple.as_ref().map_or_else(Vec::new, |pc| {
+                vec![0f32; (pc.conv_kernel - 1) * pc.ngram_size * c.hidden * c.hc]
+            }),
+            ple_toks: Vec::new(),
+        }
+    }
+}
+
+/// One recorded device segment: a command buffer replayed every step. What it leaves in the
+/// readback window is the step loop's own bookkeeping (`mix_rows`, the fixed `off_o`/`off_d`).
+struct QSeg {
+    cb: CommandBuffer,
+    /// **Profiling only** (`SERVEFOLD_GPU_DEBUG`): an attention mixer split at the QSA indexer
+    /// into `[pre | indexer projections | score gemv | top-k cut]` — the same dispatches in the
+    /// same order, recorded into four command buffers the step brackets with their own submits
+    /// ahead of `cb` (the flash .. the o projection plus the readback), so the profile can time
+    /// the indexer's score gemv and its top-k cut each in their own submit. Every dispatch
+    /// already carries its [`step_barrier`] and `submit_wait` serialises, so the replayed
+    /// sequence is identical; only the timing windows differ. `None` records the mixer whole —
+    /// the default, and the served shape when the flag is off.
+    idx_split: Option<(CommandBuffer, CommandBuffer, CommandBuffer, CommandBuffer)>,
+}
+
+/// **The qwen4 chain's device half** — the dense chain's recorded nodes, split per segment, plus
+/// the mapped windows the host seams write and read. Lives in [`GpuDecode::q4`]; `None` on the
+/// dense chain, whose one command buffer `step` replays.
+struct Qwen4Chain {
+    /// the token-mixer segment per layer (attention or delta-net).
+    mixer: Vec<QSeg>,
+    /// the FFN segment per layer: the shared expert pair, on layers that carry one. `None` where
+    /// the layer has neither a shared expert nor a dense FFN — the routed top-k is then entirely
+    /// the host's seam work and the segment would record nothing.
+    ffn: Vec<Option<QSeg>>,
+    head: QSeg,
+    /// host-written activation streams the segments' gemvs fold: the packed words, the per-32 Σx
+    /// and the per-32 scale. Written by [`quant_act`] before each submit.
+    mix_w: (Handle, *mut u8),
+    mix_sum: (Handle, *mut u8),
+    mix_scale: (Handle, *mut u8),
+    /// the HOST_CACHED readback mapping: `[vocab logits | argmax | mixer rows | one FFN row]`.
+    rb: *mut f32,
+    /// element offset of the mixer-output window inside `rb`.
+    off_o: usize,
+    /// element offset of the FFN-output row inside `rb`.
+    off_d: usize,
+    /// rows the mixer left in `o`, per layer — the split-K partial count the host must sum.
+    mix_rows: Vec<u32>,
+    /// the activation deinterleave the built charts read (`pack()/4`), uniform across the chain's
+    /// projections (asserted at build; a mixed pack would need per-projection host quantisers and
+    /// this refuses instead of serving a stride bug).
+    dpw: u32,
+    hidden: usize,
+}
+
+/// **The chart's own codes back as f32 rows** — the packer's mirror walk inverted
+/// (`w = d16·q + lo16` per 32-block, `words[(kk/pack)·m + r]` nibble/byte order), exactly what
+/// [`pack_src`]'s mirror fills and what [`device_face`] re-charts at Q8 for a sub-Q8 chart.
+fn chart_rows(p: &Proj, cr: Carrier) -> Vec<f32> {
+    let (m, k) = (p.m, p.k);
+    let pack = cr.pack() as usize;
+    let width = 32 / pack;
+    let mask = if width == 8 {
+        0xffu32
+    } else if width == 4 {
+        0xf
+    } else {
+        0x3
+    };
+    let blocks = k / 32;
+    assert_eq!(
+        p.dm.len(),
+        m * blocks,
+        "chart_rows: dm is one (d, lo) per (row, block)"
+    );
+    let mut rows = vec![0f32; m * k];
+    for r in 0..m {
+        for b in 0..blocks {
+            let dmw = p.dm[b * m + r];
+            let d = crate::serve::model::f16_to_f32((dmw & 0xffff) as u16);
+            let lo = crate::serve::model::f16_to_f32((dmw >> 16) as u16);
+            for j in 0..32 {
+                let kk = b * 32 + j;
+                let word = p.words[(kk / pack) * m + r];
+                let q = (word >> ((kk % pack) * width)) & mask;
+                rows[r * k + kk] = d * q as f32 + lo;
+            }
+        }
+    }
+    rows
+}
+
+/// **The col-major `(words, dm)` chart a projection serves on the device, at the carrier the chart
+/// reads.** The qwen4 served loader packs every dense projection on the FILE-PRECISION faces —
+/// f16 rows for the BF16/F32/Q8_0 tensors, the file's own block bytes for the K-quant experts —
+/// and builds NO col-major chart, so the chart is BUILT here from the served face: f16 rows
+/// chart at Q8 through the regular packer (one added quantisation, the same class every chart
+/// carrier costs), native Q8_0/Q5_K faces exactly through [`native_gpu_chart`], and Q6_K — whose
+/// scales run per 16 and have no exact per-32 pair — dequantized to f32 and charted at Q8, the
+/// finer of the two lossy answers. A projection with none of these faces is a refusal, not a
+/// placeholder (`[AC4-LOADER]`).
+pub(crate) fn device_face(p: &Proj) -> (Vec<u32>, Vec<u32>, Carrier) {
+    if !p.words.is_empty() && !p.dm.is_empty() {
+        let cr = carrier_of(p).unwrap_or_else(|| {
+            panic!(
+                "gpu(qwen4): a {}x{} projection carries a chart that declares NO carrier — the \
+pack width is unreadable and this decode refuses rather than guess",
+                p.m, p.k
+            )
+        });
+        if cr != Carrier::Q8 {
+            // A chart BELOW Q8 — the file's own 4-bit role chart on a Q4_K tensor — is walked
+            // back through the chart's own `w = d·q + lo` convention and RE-CHARTED at Q8: the
+            // chain quantises activations for ONE pack (the `dpw` deinterleave below), and a
+            // mixed-pack chain would need a second host quantiser per pack width. The added
+            // weight error is finer than the chart's own grid — Q4's 16 levels re-coded at 127
+            // steps of the block's own absmax — not coarser, so it is the same class the f16→Q8
+            // build costs, and it keeps the whole chain at one pack. Q3 is a two-plane chart no
+            // `(d, lo)` walk reads back — refused, not guessed.
+            assert!(
+                !matches!(cr, Carrier::Q3),
+                "gpu(qwen4): a {}x{} projection carries a Q3 two-plane chart — no (d, lo) walk \
+reads it back, and this decode refuses rather than serve a misread plane",
+                p.m,
+                p.k
+            );
+            let rows = chart_rows(p, cr);
+            let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
+            assert_eq!(q.words.len(), p.m * (p.k / 4), "chart → re-chart at Q8");
+            return (q.words, q.dm, Carrier::Q8);
+        }
+        return (p.words.clone(), p.dm.clone(), cr);
+    }
+    if !p.rowh.is_empty() {
+        let rows: Vec<f32> = p
+            .rowh
+            .iter()
+            .map(|&h| crate::serve::model::f16_to_f32(h))
+            .collect();
+        let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
+        // the packer's Q8 chart is `pack()` 4 — four 8-bit codes per word — `m·k/4` words
+        assert_eq!(q.words.len(), p.m * (p.k / 4), "rowh → chart at Q8");
+        return (q.words, q.dm, Carrier::Q8);
+    }
+    if !p.rown.is_empty() {
+        if let Ok((w, d)) = crate::serve::model::native_gpu_chart(p) {
+            return (w, d, Carrier::Q8);
+        }
+        use crate::serve::gguf::{block_geom, dequant_q6_k_block, GGML_TYPE_Q6_K, QK_K};
+        // the dequant fallback reads Q6_K block bytes — the ONLY face that lands here (Q8_0 and
+        // Q5_K native faces convert above; anything else Err-ing its way here would be read as
+        // Q6_K blocks, which is a misread, not a degradation)
+        assert_eq!(
+            p.rown_ty, GGML_TYPE_Q6_K,
+            "gpu(qwen4): a {}x{} native face that neither converts nor is Q6_K — refusing",
+            p.m, p.k
+        );
+        let (qk, bb) = block_geom(GGML_TYPE_Q6_K).expect("Q6_K block geometry");
+        assert!(
+            p.k.is_multiple_of(qk),
+            "rown width {} is not whole Q6_K blocks",
+            p.k
+        );
+        let mut rows = vec![0f32; p.m * p.k];
+        let mut blk = [0f32; QK_K];
+        for (bi, src) in p.rown.chunks_exact(bb).enumerate() {
+            dequant_q6_k_block(src, &mut blk);
+            rows[bi * QK_K..(bi + 1) * QK_K].copy_from_slice(&blk);
+        }
+        let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
+        return (q.words, q.dm, Carrier::Q8);
+    }
+    panic!(
+        "gpu(qwen4): a {}x{} projection carries no servable device face (words/dm, rowh or rown) \
+— refusing rather than uploading a placeholder",
+        p.m, p.k
+    );
+}
+
+/// **The host activation quantise, the VRAM pool's convention term for term**
+/// (`PoolGpu::quantize_h2`): per-32-block absmax/127 (scale 1.0 on an all-zero block),
+/// round-half-away int8, the `dpw`-deinterleaved word order the DP4A kernel reads, one true-f32
+/// Σx stream and one scale stream per block. Written into the mapped mix windows the segments'
+/// gemvs bind.
+///
+/// # Safety
+/// The chain's mapped windows were sized for exactly this shape at build (words `hidden/4` u32 —
+/// the Q4-pack worst case — Σx and scale `hidden/32` f32 each), and the device reads them only in
+/// the submit that follows.
+unsafe fn quant_act(ch: &Qwen4Chain, v: &[f64]) {
+    let hidden = ch.hidden;
+    assert_eq!(v.len(), hidden, "quant_act: width");
+    let blocks = hidden / 32;
+    let dpw = ch.dpw as usize;
+    let mut q8 = vec![0i8; hidden];
+    let words = ch.mix_w.1.cast::<u32>();
+    let sums = ch.mix_sum.1.cast::<f32>();
+    let scales = ch.mix_scale.1.cast::<f32>();
+    for bl in 0..blocks {
+        let seg = &v[bl * 32..bl * 32 + 32];
+        let mx = seg.iter().fold(0f64, |a, &x| a.max(x.abs()));
+        let s = if mx > 0.0 { mx as f32 / 127.0 } else { 1.0 };
+        *sums.add(bl) = seg.iter().sum::<f64>() as f32;
+        *scales.add(bl) = s;
+        for (q, &x) in q8[bl * 32..bl * 32 + 32].iter_mut().zip(seg) {
+            *q = ((x as f32) / s).round() as i8;
+        }
+    }
+    for c in 0..hidden / 4 {
+        let (cc, ll) = (c / dpw, c % dpw);
+        let base0 = cc * 4 * dpw;
+        let mut word = 0u32;
+        for j in 0..4 {
+            word |= ((q8[base0 + ll + j * dpw] as u8) as u32) << (j * 8);
+        }
+        words.add(c).write(word);
+    }
+}
+
+/// Host-visible storage the host writes and the device reads (the mix windows' class).
+///
+/// # Safety
+/// Vulkan buffer and memory creation; the pointer is valid for the memory's lifetime.
+unsafe fn mapped_input(vk: &Vk, bytes: usize) -> (Handle, *mut u8) {
+    let (buf, mem) = vk
+        .buffer(
+            bytes.max(4) as u64,
+            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+            MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+        )
+        .expect("gpu(qwen4): host-visible input window refused");
+    (buf, vk.map(mem).cast::<u8>())
+}
+
+/// The QK-norm span, shape-detected exactly as the dense chain detects it (per-head vs whole).
+fn span_of(gain_n: usize, heads: u32, hd: u32, what: &str) -> (u32, u32) {
+    match gain_n {
+        n if n == hd as usize => (heads, hd),
+        n if n == (heads * hd) as usize => (1, heads * hd),
+        n => panic!(
+            "{what} width {n} is neither the head dim {hd} nor the projection {} — unknown \
+QK-norm convention",
+            heads * hd
+        ),
+    }
+}
+
+impl GpuDecode {
+    /// **The qwen4 (hc) device chain** — [`Self::new`]'s arm for `cfg.hc > 1`. Returns `None`
+    /// when Vulkan is unavailable or the model lacks a face the chain reads (the raw embedding
+    /// rows, the head mixer, the lm head); every other refusal panics by name, the way this file
+    /// records its refusals.
+    ///
+    /// The dense chain's tier refusal does not exist here: a layer whose experts are on disk
+    /// simply gets NO expert upload — the context is built from the dense, DeltaNet, shared and
+    /// head uploads alone — and the routed top-k runs at the host seam, where the fetch
+    /// ([`crate::serve::model::fetch_expert`]) and the VRAM pool's device chain already live.
+    /// The router never uploads: routing is a host seam step (the same f64 matvec `cpu_ffn`
+    /// runs), so its row chart stays CPU-resident and the routing decisions are bit-identical
+    /// to the CPU path's.
+    pub fn new_qwen4(model: &Model, tmax: u32) -> Option<GpuDecode> {
+        let c = &model.cfg;
+        assert!(
+            c.hc > 1,
+            "new_qwen4 on a config with hyper_connection.count {}",
+            c.hc
+        );
+        // The host seams read the CPU faces (hc mixers, router, resident experts' row charts) on
+        // every token, so the mirrors the dense chain can give back under `SERVEFOLD_GPU_ONLY`
+        // must stay: `rowh` survives that release, `rowq` does not.
+        if std::env::var_os("SERVEFOLD_GPU_ONLY").is_some()
+            && model
+                .layers
+                .iter()
+                .any(|l| l.experts.iter().any(|s| s.resident().is_some()))
+        {
+            eprintln!(
+                "gpu(qwen4): SERVEFOLD_GPU_ONLY releases the row charts the host seams read \
+(hc mixers, router, resident experts) — refusing rather than serving an FFN that reads \
+freed weights."
+            );
+            return None;
+        }
+        let vk = unsafe { Vk::load() }.ok()?;
+        let (stage_buf, stage_mem) = unsafe {
+            vk.buffer(
+                STAGE_CAP as u64,
+                BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }?;
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf,
+            stage_ptr: unsafe { vk.map(stage_mem) }.cast::<u8>(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        // The faces the seams read on the host every token. A loader without them cannot serve
+        // this chain — the same refusal class as the dense chain's no-face probe.
+        if model.embed_raw.is_none() || model.head_hc.is_none() {
+            eprintln!(
+                "gpu(qwen4): model lacks the raw embedding rows / the head hc mixer the host \
+seams read (embed_raw {}, head_hc {}) — refusing.",
+                model.embed_raw.is_some(),
+                model.head_hc.is_some()
+            );
+            return None;
+        }
+
+        let (hidden, vocab) = (c.hidden, c.vocab);
+        let hidden_u = hidden as u32;
+        let (nh, nkv, hd) = (c.nh as u32, c.nkv as u32, c.hd as u32);
+        let (qn, kn) = (nh * hd, nkv * hd);
+        let qkv_m = qn + 2 * kn;
+        let qkv_m_proj = if c.attn_gate { 2 * qn + 2 * kn } else { qkv_m };
+        let scale = 1.0f32 / (hd as f32).sqrt();
+        let rope_dims = if c.rope_dims == 0 {
+            hd
+        } else {
+            c.rope_dims as u32
+        };
+        let no_attn_gate = envu("DEC_NOATTNGATE", 0) == 1;
+        let norope = envu("DEC_NOROPE", 0) == 1;
+        let noqk = envu("DEC_NOQKNORM", 0) == 1;
+
+        // ── per-projection device faces, and the one activation pack the chain quantises for ──
+        // Every chart built from a rowh/rown face is Q8; a projection that ALREADY carries a
+        // chart at another pack would read activations deinterleaved for a different width, so
+        // every projection's pack is asserted uniform below (the host quantiser is one dpw).
+        let mut mix_pack: Option<u32> = None;
+        let mut pack_check = |cr: Carrier, what: &str| {
+            match mix_pack {
+                Some(p) => assert_eq!(
+                    p,
+                    cr.pack(),
+                    "gpu(qwen4): {what} reads the {:?} pack where the chain quantises for pack \
+{p} — the host quantiser deinterleaves for ONE pack; refusing",
+                    cr
+                ),
+                None => mix_pack = Some(cr.pack()),
+            }
+            cr
+        };
+        struct AttnDev {
+            qkv_w: Handle,
+            qkv_dm: Handle,
+            qkv_cr: Carrier,
+            o_w: Handle,
+            o_dm: Handle,
+            o_cr: Carrier,
+            qg: Option<Handle>,
+            kg: Option<Handle>,
+            qg_n: usize,
+            kg_n: usize,
+            kcq: Handle,
+            sk: Handle,
+            vc: Handle,
+            // THE QSA INDEXER on the device (`simt_nn::idx_*` + the knot flash): the raw-key
+            // plane, the two projections' device charts and scratches, the pooled-key rows, and
+            // the kept list the sparse flash folds. `has_idx` false (no indexer on the layer, or
+            // `compress` 0 — the CPU's own selection gate) leaves every handle default and the
+            // mixer segment records the dense flash exactly as before.
+            iq_w: Handle,
+            iq_dm: Handle,
+            iq_cr: Carrier,
+            ik_w: Handle,
+            ik_dm: Handle,
+            ik_cr: Carrier,
+            iqn: Handle,
+            ikn: Handle,
+            iplane: Handle,
+            ikraw: Handle,
+            iq: Handle,
+            ipooled: Handle,
+            iscores: Handle,
+            ikept: Handle,
+            inkept: Handle,
+            idxd: u32,
+            kpool: u32,
+            nq: u32,
+            nb: u32,
+            has_idx: bool,
+        }
+        struct DnDev {
+            qkv_w: Handle,
+            qkv_dm: Handle,
+            z_w: Handle,
+            z_dm: Handle,
+            b_w: Handle,
+            b_dm: Handle,
+            a_w: Handle,
+            a_dm: Handle,
+            out_w: Handle,
+            out_dm: Handle,
+            conv: Handle,
+            dtb: Handle,
+            av: Handle,
+            ng: Handle,
+            recur: Handle,
+            cst: Handle,
+            qkv_cr: Carrier,
+            z_cr: Carrier,
+            b_cr: Carrier,
+            a_cr: Carrier,
+            out_cr: Carrier,
+        }
+        struct ShDev {
+            gu_w: Handle,
+            gu_dm: Handle,
+            dn_w: Handle,
+            dn_dm: Handle,
+            sdff: u32,
+            gu_cr: Carrier,
+            dn_cr: Carrier,
+        }
+        let face_of = |p: &Proj| -> (Handle, Handle, Carrier) {
+            let (w, d, cr) = device_face(p);
+            (unsafe { g.up_u32(&w) }, unsafe { g.up_u32(&d) }, cr)
+        };
+        let mut n_att = 0usize;
+        let mut n_dn = 0usize;
+        let mut attns: Vec<Option<AttnDev>> = Vec::with_capacity(model.layers.len());
+        let mut dns: Vec<Option<DnDev>> = Vec::with_capacity(model.layers.len());
+        let mut shs: Vec<Option<ShDev>> = Vec::with_capacity(model.layers.len());
+        let mut recur_bufs: Vec<(Handle, u64)> = Vec::new();
+        let mut kv_handles: Vec<(Handle, Handle, Handle)> = Vec::with_capacity(model.layers.len());
+        for (li, lw) in model.layers.iter().enumerate() {
+            assert!(
+                lw.hc.is_some(),
+                "gpu(qwen4): block without hc modules — the chain's host seams read them"
+            );
+            // ── the FFN's device face ──────────────────────────────────────────────────────────
+            // The shared expert pair where the layer carries one (the routed top-k itself is the
+            // host's seam work, so nothing else of a routed FFN uploads), or the dense pair on a
+            // dense-FFN block — qwen4exp has no dense FFN, but an hc model that does must not
+            // silently zero its FFN. EVERY mixer arm needs this: the delta-net blocks carry the
+            // same MoE FFN the attention blocks do (`cpu_ffn` runs the shared expert on every
+            // block for every token), and building the face only on the attention arm dropped the
+            // shared expert of every delta-net block — the fixture's layers 0-2, so every token's
+            // FFN read low by one expert. Built before the match, both arms push the same face.
+            let sh_dev = if let Some(sh) = &lw.shared {
+                let sdff = c.shared_dff.max(1) as u32;
+                let (gu_w, gu_dm, gu_cr) = face_of(&sh.gateup);
+                pack_check(gu_cr, "shared gateup");
+                let (dn_w, dn_dm, dn_cr) = face_of(&sh.down);
+                pack_check(dn_cr, "shared down");
+                Some(ShDev {
+                    gu_w,
+                    gu_dm,
+                    dn_w,
+                    dn_dm,
+                    sdff,
+                    gu_cr,
+                    dn_cr,
+                })
+            } else if lw.experts.is_empty() {
+                assert!(
+                    c.dff > 0,
+                    "gpu(qwen4): layer {li} is neither routed nor shared nor dense-FFN — the chain would serve a zero FFN; refusing"
+                );
+                let sdff = c.dff as u32;
+                let (gu_w, gu_dm, gu_cr) = face_of(&lw.gateup);
+                pack_check(gu_cr, "dense ffn gateup");
+                let (dn_w, dn_dm, dn_cr) = face_of(&lw.down);
+                pack_check(dn_cr, "dense ffn down");
+                Some(ShDev {
+                    gu_w,
+                    gu_dm,
+                    dn_w,
+                    dn_dm,
+                    sdff,
+                    gu_cr,
+                    dn_cr,
+                })
+            } else {
+                None
+            };
+            match &lw.dn {
+                Some(d) => {
+                    n_dn += 1;
+                    let dc = c.dn.as_ref().expect(
+                        "a layer carries delta-net weights but Config::dn is None — the \
+checkpoint disagrees with itself",
+                    );
+                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&d.qkv);
+                    pack_check(qkv_cr, "delta-net qkv");
+                    let (z_w, z_dm, z_cr) = face_of(&d.z);
+                    pack_check(z_cr, "delta-net z");
+                    let (b_w, b_dm, b_cr) = face_of(&d.beta);
+                    pack_check(b_cr, "delta-net beta");
+                    let (a_w, a_dm, a_cr) = face_of(&d.alpha);
+                    pack_check(a_cr, "delta-net alpha");
+                    let (out_w, out_dm, out_cr) = face_of(&d.out);
+                    // the delta-net output projection is `gemv_actq` — the per-32 chart only,
+                    // no superblock face (the same refusal the dense chain asserts)
+                    assert!(
+                        out_cr.is_chart(),
+                        "gpu(qwen4): delta-net out projection on a face gemv_actq cannot read"
+                    );
+                    dns.push(Some(DnDev {
+                        qkv_w,
+                        qkv_dm,
+                        z_w,
+                        z_dm,
+                        b_w,
+                        b_dm,
+                        a_w,
+                        a_dm,
+                        out_w,
+                        out_dm,
+                        conv: unsafe { g.up_f32(&d.conv1d) },
+                        dtb: unsafe { g.up_f32(&d.dt_bias) },
+                        av: unsafe { g.up_f32(&d.a) },
+                        ng: unsafe { g.up_f32(&d.norm) },
+                        recur: {
+                            let h = unsafe { g.up_f32(&vec![0f32; dc.state_len()]) };
+                            recur_bufs.push((h, (dc.state_len() * 4) as u64));
+                            h
+                        },
+                        cst: {
+                            let h = unsafe { g.up_f32(&vec![0f32; dc.conv_len().max(1)]) };
+                            recur_bufs.push((h, (dc.conv_len().max(1) * 4) as u64));
+                            h
+                        },
+                        qkv_cr,
+                        z_cr,
+                        b_cr,
+                        a_cr,
+                        out_cr,
+                    }));
+                    attns.push(None);
+                    shs.push(sh_dev);
+                    kv_handles.push((Handle::default(), Handle::default(), Handle::default()));
+                }
+                None => {
+                    n_att += 1;
+                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&lw.qkv);
+                    pack_check(qkv_cr, "attention qkv");
+                    let (o_w, o_dm, o_cr) = face_of(&lw.o);
+                    pack_check(o_cr, "attention o");
+                    let kcq = unsafe { g.dev((kn * tmax) as usize) };
+                    let sk = unsafe { g.dev((nkv * tmax) as usize * 4) };
+                    let vc = unsafe { g.dev((kn * tmax) as usize * 2) };
+                    kv_handles.push((kcq, sk, vc));
+                    // ── THE QSA INDEXER's device faces ── the selection the CPU runs as
+                    // `qsa_select` runs HERE, on the device: the raw-key plane appends one
+                    // `index_k_proj` row per position, each pool's pooled key builds once at its
+                    // completion (`idx_pool_build`), and the per-token scorer cuts the kept
+                    // pools the sparse flash folds (`idx_score_topk`, then flash at
+                    // `blk = kpool`). The indexer projections read the SAME quantised mix
+                    // streams the qkv gemv does, so their charts join the uniform-pack assert.
+                    let kpool = c.compress[li] as u32;
+                    let has_idx = lw.idx.is_some() && kpool > 0;
+                    if std::env::var("SERVEFOLD_GPU_DEBUG")
+                        .map(|v| v != "0")
+                        .unwrap_or(false)
+                    {
+                        eprintln!(
+                            "[gpudbg] L{li}: qkv face {}x{} attn_gate {} proj_m {qkv_m_proj} (post-split {qkv_m}) | qkv: {} | o: {}",
+                            lw.qkv.m,
+                            lw.qkv.k,
+                            c.attn_gate,
+                            dbg_face(&lw.qkv),
+                            dbg_face(&lw.o)
+                        );
+                    }
+                    let (
+                        iq_w,
+                        iq_dm,
+                        iq_cr,
+                        ik_w,
+                        ik_dm,
+                        ik_cr,
+                        iqn,
+                        ikn,
+                        iplane,
+                        ikraw,
+                        iq,
+                        ipooled,
+                        iscores,
+                        ikept,
+                        inkept,
+                        idxd,
+                        nq,
+                        nb,
+                    ) = if let Some(ixw) = lw.idx.as_ref().filter(|_| has_idx) {
+                        assert!(
+                            kpool > 1
+                                && c.idx_top_k > 0
+                                && c.idx_top_k.is_multiple_of(kpool as usize),
+                            "gpu(qwen4): QSA needs a compress ratio above 1 that divides \
+indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
+                            c.idx_top_k
+                        );
+                        let idxd = ixw.k_norm.len() as u32;
+                        let nq = c.idx_heads as u32 * idxd;
+                        let nb = tmax.div_ceil(kpool);
+                        let (iq_w, iq_dm, iq_cr) = face_of(&ixw.q);
+                        pack_check(iq_cr, "indexer q");
+                        let (ik_w, ik_dm, ik_cr) = face_of(&ixw.k);
+                        pack_check(ik_cr, "indexer k");
+                        (
+                            iq_w,
+                            iq_dm,
+                            iq_cr,
+                            ik_w,
+                            ik_dm,
+                            ik_cr,
+                            unsafe { g.up_f32(&ixw.q_norm) },
+                            unsafe { g.up_f32(&ixw.k_norm) },
+                            unsafe { g.dev(tmax as usize * idxd as usize * 4) },
+                            unsafe { g.dev(idxd as usize * 4) },
+                            unsafe { g.dev(nq as usize * 4) },
+                            unsafe { g.dev(nb as usize * idxd as usize * 4) },
+                            unsafe { g.dev(nb as usize * 4) },
+                            unsafe { g.dev(nh as usize * nb as usize * 4) },
+                            unsafe { g.dev(nh as usize * 4) },
+                            idxd,
+                            nq,
+                            nb,
+                        )
+                    } else {
+                        (
+                            Handle::default(),
+                            Handle::default(),
+                            Carrier::Q8,
+                            Handle::default(),
+                            Handle::default(),
+                            Carrier::Q8,
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            Handle::default(),
+                            0,
+                            0,
+                            0,
+                        )
+                    };
+                    attns.push(Some(AttnDev {
+                        qkv_w,
+                        qkv_dm,
+                        qkv_cr,
+                        o_w,
+                        o_dm,
+                        o_cr,
+                        qg: lw.q_norm.as_ref().map(|v| unsafe { g.up_f32(v) }),
+                        kg: lw.k_norm.as_ref().map(|v| unsafe { g.up_f32(v) }),
+                        qg_n: lw.q_norm.as_ref().map_or(0, |v| v.len()),
+                        kg_n: lw.k_norm.as_ref().map_or(0, |v| v.len()),
+                        kcq,
+                        sk,
+                        vc,
+                        iq_w,
+                        iq_dm,
+                        iq_cr,
+                        ik_w,
+                        ik_dm,
+                        ik_cr,
+                        iqn,
+                        ikn,
+                        iplane,
+                        ikraw,
+                        iq,
+                        ipooled,
+                        iscores,
+                        ikept,
+                        inkept,
+                        idxd,
+                        kpool,
+                        nq,
+                        nb,
+                        has_idx,
+                    }));
+                    dns.push(None);
+                    shs.push(sh_dev);
+                }
+            }
+        }
+        let dpw = mix_pack.unwrap_or_else(|| Carrier::Q8.pack()) / 4;
+
+        // ── the lm head ────────────────────────────────────────────────────────────────────────
+        let lm_p = model
+            .lm
+            .as_ref()
+            .filter(|lm| !lm.words.is_empty() || !lm.rowh.is_empty() || !lm.rown.is_empty());
+        let Some((lm_w, lm_dm)) = lm_p.map(|lm| {
+            let (w, d, _cr) = face_of(lm);
+            (w, d)
+        }) else {
+            eprintln!(
+                "gpu(qwen4): no lm_head face — a tied-embedding checkpoint has no device head \
+here (the head mixer output has no row-gather form), refusing."
+            );
+            return None;
+        };
+        eprintln!(
+            "gpu(qwen4): weights uploaded — {:.2} GB on the device face ({} attention, {} \
+delta-net layers; charts built from the served faces at pack {})",
+            g.alloc.get() as f64 / 1e9,
+            n_att,
+            n_dn,
+            mix_pack.unwrap_or_else(|| Carrier::Q8.pack()),
+        );
+
+        // ── scratch ────────────────────────────────────────────────────────────────────────────
+        // the attn qkv gemv runs fold=true under the output gate (no stage-2): `qkv` holds its
+        // split-K partial rows and `attn_qgate_split` — the projection's ONE consumer —
+        // finalises them, ascending row order; without the gate the consumers are several
+        // (the norms, the rope, flash) and the gemv keeps its stage-2 reduce
+        let s_qkv = segs(qkv_m_proj, hidden_u.max(32) / 32);
+        let qkv = unsafe { g.dev(qkv_m_proj as usize * s_qkv as usize * 4) };
+        let qkv_split = c.attn_gate.then(|| unsafe { g.dev(qkv_m as usize * 4) });
+        let attn_gatebuf = c.attn_gate.then(|| unsafe { g.dev(qn as usize * 4) });
+        let qkv_live = qkv_split.unwrap_or(qkv);
+        let att = unsafe { g.dev(qn as usize * 4) };
+        let psh_cap = envu("DEC_FLASH_SHARED_CAP", 48 * 1024);
+        let nblocks = tmax.div_ceil(64);
+        let need = (tmax * 4).div_ceil(psh_cap);
+        let nsplit = envu("DEC_FLASHSPLIT", (tmax / 64).clamp(8, 32).max(need))
+            .min(nblocks.saturating_sub(1))
+            .max(1);
+        let part_o = unsafe { g.dev(nh as usize * nsplit as usize * hd as usize * 4) };
+        let part_m = unsafe { g.dev(nh as usize * nsplit as usize * 4) };
+        let part_l = unsafe { g.dev(nh as usize * nsplit as usize * 4) };
+        let dnc = c.dn;
+        let (dn_cd, dn_vd, _dn_kd, dn_nv) =
+            dnc.as_ref().map_or((0usize, 0usize, 0usize, 0usize), |x| {
+                (x.conv_dim(), x.value_dim(), x.key_dim(), x.n_v_heads)
+            });
+        // the four projections run fold=true (no stage-2): their scratch rows hold the gemvs'
+        // split-K partial rows — `segs()`-many per projection, the SAME expression the gemv
+        // derives its grid from, because the consumers' fold loops read exactly that many rows
+        let dn_span = hidden_u.max(32) / 32;
+        let (dn_s_qkv, dn_s_z, dn_s_ba) = (
+            segs(dn_cd.max(1) as u32, dn_span),
+            segs(dn_vd.max(1) as u32, dn_span),
+            segs(dn_nv.max(1) as u32, dn_span),
+        );
+        let dny = (n_dn > 0).then(|| unsafe { g.dev(dn_cd.max(1) * dn_s_qkv as usize * 4) });
+        let dnz = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * dn_s_z as usize * 4) });
+        let dno = (n_dn > 0).then(|| unsafe { g.dev(dn_vd.max(1) * 4) });
+        let dnb = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * dn_s_ba as usize * 4) });
+        let dngv = (n_dn > 0).then(|| unsafe { g.dev(dn_nv.max(1) * dn_s_ba as usize * 4) });
+        // the FFN silu scratch: the widest silu input the chain quantises (the shared expert's
+        // shared_dff, and a dense-FFN layer's dff — qwen4 has no dense FFN, dff is 0 there)
+        let silu_k = c.dff.max(c.shared_dff).max(1);
+        // the shared gate/up gemv runs fold=true (no stage-2): `gu` holds its split-K partial
+        // rows and `silu_mul_q` finalises them — the same `segs` expression `make_gemv` derives
+        // its grid from; segs shrinks as m grows, so the widest shape sizes the buffer
+        let s_gu_max = segs((2 * silu_k) as u32, hidden_u.max(32) / 32);
+        let gu = unsafe { g.dev(2 * silu_k * s_gu_max as usize * 4) };
+        let xq = unsafe { g.dev((silu_k / 4).max(1) * 4) };
+        let xs = unsafe { g.dev((silu_k / 32).max(1) * 4) };
+        let sxb = unsafe { g.dev((silu_k / 32).max(1) * 4) };
+        // the FFN segment's output row (the shared down, fold=false → the stage-2 reduce leaves
+        // ONE row) and the mixer's `o` — both copied to the readback window, so both carry
+        // TRANSFER_SRC.
+        let dsh = unsafe {
+            vk.buffer(
+                (hidden_u as u64) * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC | BUFFER_USAGE_TRANSFER_DST,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): dsh buffer refused")
+            .0
+        };
+        // The mixer o-projection's split-K PARTIAL rows per layer (what the `o` buffer holds),
+        // kept separate from the readback's rows since the seam-floor change: the partials
+        // reduce ON DEVICE (`o_seg_reduce` below, the chain's own F32 stage-2 reduce in
+        // ascending segment order), so the mixer's readback carries ONE reduced row (8 KiB),
+        // not the 8 partial rows (64 KiB) the host used to sum in f64 — the assignment's
+        // seam-menu case "a read-back whose bytes are only mixed back in by a host linear
+        // combination the device could do". The arithmetic moves from the host's f64 row sum
+        // to the device's f32 sum (~1e-7 relative apart, under the int8 quantisation's ~0.8%
+        // step); the accuracy line carries it, the hash is re-proven on the fixture walk.
+        let o_parts: Vec<u32> = model
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(li, _)| {
+                if dns[li].is_some() {
+                    segs(hidden_u, dn_vd as u32 / 32)
+                } else {
+                    segs(hidden_u, qn / 32)
+                }
+            })
+            .collect();
+        let o_rows_max = o_parts.iter().copied().max().unwrap_or(1).max(1);
+        let mixer_rows: Vec<u32> = vec![1u32; model.layers.len()];
+        let o = unsafe {
+            vk.buffer(
+                (o_rows_max as u64) * (hidden_u as u64) * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC | BUFFER_USAGE_TRANSFER_DST,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): o buffer refused")
+            .0
+        };
+        // the ONE reduced mixer row the readback carries (the partials never leave the device)
+        let o_sum = unsafe {
+            vk.buffer(
+                hidden_u as u64 * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): o_sum buffer refused")
+            .0
+        };
+        let logits_buf = unsafe {
+            vk.buffer(
+                vocab as u64 * 4,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_DEVICE_LOCAL,
+            )
+            .expect("gpu(qwen4): logits buffer refused")
+            .0
+        };
+        let (params, params_map) = unsafe {
+            let (params, params_mem) = vk
+                .buffer(
+                    8,
+                    BUFFER_USAGE_STORAGE,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+                .expect("gpu(qwen4): params buffer refused");
+            let map = vk.map(params_mem).cast::<u32>();
+            (params, map)
+        };
+        // the mix windows: host-written, device-read. Sized for the WORST pack (Q4 → hidden/4
+        // words) so the allocation does not depend on the carrier read above.
+        let mix_w = unsafe { mapped_input(&vk, hidden) };
+        let mix_sum = unsafe { mapped_input(&vk, hidden) };
+        let mix_scale = unsafe { mapped_input(&vk, hidden) };
+        // the split-K stage-2 scratch: partials and the ones operand, sized from every fold=false
+        // gemv the chain records
+        let mut max_part = 4usize;
+        let mut max_ones = 4usize;
+        {
+            let mut part_for = |m: u32, k: u32| {
+                let s = segs(m, k / 32) as usize;
+                max_part = max_part.max(s * m as usize);
+                max_ones = max_ones.max(s);
+            };
+            for li in 0..model.layers.len() {
+                if let Some(_d) = &dns[li] {
+                    part_for(dn_cd.max(1) as u32, hidden_u.max(32));
+                    part_for(dn_vd.max(1) as u32, hidden_u.max(32));
+                    part_for(dn_nv.max(1) as u32, hidden_u.max(32));
+                } else {
+                    part_for(qkv_m_proj, hidden_u.max(32));
+                    // the indexer's two projections split-K off the same streams on an
+                    // indexer layer
+                    if let Some(a) = attns[li].as_ref() {
+                        if a.has_idx {
+                            part_for(a.idxd.max(1), hidden_u.max(32));
+                            part_for(a.nq.max(1), hidden_u.max(32));
+                        }
+                    }
+                }
+                if let Some(sh) = &shs[li] {
+                    part_for(2 * sh.sdff, hidden_u.max(32));
+                    part_for(hidden_u.max(1), sh.sdff.max(32));
+                }
+            }
+            part_for(vocab as u32, hidden_u.max(32));
+        }
+        let partials = unsafe { g.dev(max_part * 4) };
+        let ones = unsafe { g.up_f32(&vec![1f32; max_ones]) };
+        // the QSA cut's fold handoff: the per-lane (best, index) pairs cross from the scan to
+        // lane 0's fold through GLOBAL scratch, not a shared array — this driver loses shared
+        // loads that cross lanes after a barrier inside nested control flow (MEASURED
+        // 2026-12-09, the pos-7 isolation run), while the same-shaped global loads are proven
+        // by the strike's visibility to the next pass's scan. One chain-level pair of
+        // 64-word buffers: the cut dispatches sequentially (queue barrier between segments),
+        // so the layers never race for it.
+        let idx_pairf = unsafe { g.dev(64 * 4) };
+        let idx_pairu = unsafe { g.dev(65 * 4) };
+        // the device argmax pair, unchanged from the dense chain
+        let amaxp = unsafe { g.dev(2 * AMAX_P as usize * 4) };
+        let amax_out = unsafe { g.dev(8) };
+
+        // ── the readback window ────────────────────────────────────────────────────────────────
+        // `[vocab logits | argmax | mixer rows (o_rows_max · hidden) | one FFN row]`, HOST_CACHED
+        // first (the dense chain's two-step preference), plain coherent as the fallback.
+        let off_o = vocab + 1;
+        let off_d = off_o + o_rows_max as usize * hidden;
+        let rbytes = ((off_d + hidden) as u64) * 4;
+        let (rb_buf, rb_mem) = {
+            let cached = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT | MEMORY_HOST_CACHED;
+            let plain = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT;
+            match unsafe { vk.buffer(rbytes, BUFFER_USAGE_TRANSFER_DST, cached) } {
+                Some((b, mm)) => (b, mm),
+                None => unsafe {
+                    vk.buffer(rbytes, BUFFER_USAGE_TRANSFER_DST, plain)
+                        .expect("gpu(qwen4): readback window refused")
+                },
+            }
+        };
+        let rb = unsafe { vk.map(rb_mem).cast::<f32>() };
+        let logits_map = rb;
+        // never read on this chain (`step` is the dense chain's entry; advance_h hands no hidden
+        // back for `Gpu4`, exactly as it does for the CPU qwen4 state)
+        let (hidden_map, argmax_map) = unsafe { (rb.add(vocab), rb.add(vocab).cast::<u32>()) };
+
+        // ── the segments ───────────────────────────────────────────────────────────────────────
+        // Every node list records into its OWN command buffer, replayed per step; the host seam
+        // runs between submits. The nodes are kept alive by `forget` — the recorded cbs hold
+        // their descriptor sets (the dense chain's convention).
+        let mut n_disp = 0u32;
+        let mut all_nodes: Vec<Node> = Vec::new();
+        // The indexer split is recorded only behind the debug flag; the served chain records
+        // each segment whole. Read once per build — the per-step read in `step_qwen4` governs
+        // which brackets fire, this one which command buffers exist.
+        let dbgrec = std::env::var("SERVEFOLD_GPU_DEBUG")
+            .map(|v| v != "0")
+            .unwrap_or(false);
+        let record_seg = |nodes: &[Node], reads: &[(Handle, u64, u64)]| -> (CommandBuffer, u32) {
+            let cb = unsafe { vk.command_buffer() };
+            unsafe {
+                vk.begin(cb);
+                let mut n = 0u32;
+                for node in nodes {
+                    n += match node {
+                        Node::Step(s) => rec_step(&vk, cb, s),
+                        Node::Gemv(gm) => rec_gemv(&vk, cb, gm),
+                    };
+                }
+                if !reads.is_empty() {
+                    vk.barrier(
+                        cb,
+                        STAGE_COMPUTE,
+                        STAGE_TRANSFER,
+                        ACCESS_SHADER_WRITE,
+                        ACCESS_TRANSFER_READ,
+                    );
+                    for (src, dst_off, bytes) in reads {
+                        let r = BufferCopy {
+                            src_offset: 0,
+                            dst_offset: *dst_off,
+                            size: *bytes,
+                        };
+                        (vk.copy_buffer)(cb, *src, rb_buf, 1, &r);
+                    }
+                    vk.barrier(
+                        cb,
+                        STAGE_TRANSFER,
+                        STAGE_HOST,
+                        ACCESS_TRANSFER_WRITE,
+                        ACCESS_HOST_READ,
+                    );
+                }
+                check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                (cb, n)
+            }
+        };
+
+        let mut mixer_segs: Vec<QSeg> = Vec::with_capacity(model.layers.len());
+        let mut ffn_segs: Vec<Option<QSeg>> = Vec::with_capacity(model.layers.len());
+        for li in 0..model.layers.len() {
+            // ── the MIXER segment ──────────────────────────────────────────────────────────────
+            let mut nodes: Vec<Node> = Vec::new();
+            // the indexer's node-range marks, set by the attention arm when it records one
+            let mut marks = None::<(usize, usize, usize, usize)>;
+            if let Some(d) = dns[li].as_ref() {
+                let dc = dnc.as_ref().expect("recurrent layer without Config::dn");
+                let (hdv, hk, hv) = (dc.head_dim as u32, dc.n_k_heads as u32, dc.n_v_heads as u32);
+                let (kd, vd, cd) = (
+                    dc.key_dim() as u32,
+                    dc.value_dim() as u32,
+                    dc.conv_dim() as u32,
+                );
+                // the fold segs: the SAME expression `make_gemv` derives its split-K grid from,
+                // so the consumers' fold loops read exactly the rows the gemv wrote
+                let (s_qkv, s_z, s_ba) = (
+                    segs(cd, hidden_u / 32),
+                    segs(vd, hidden_u / 32),
+                    segs(hv, hidden_u / 32),
+                );
+                let (dny, dnz, dno, dnb, dngv) = (
+                    dny.expect("recurrent scratch"),
+                    dnz.expect("recurrent scratch"),
+                    dno.expect("recurrent scratch"),
+                    dnb.expect("recurrent scratch"),
+                    dngv.expect("recurrent scratch"),
+                );
+                // 1-4. the four projections off the host-quantised mix streams — fold=true: the
+                // split-K partial rows land in the scratch and the consumers below (conv_silu,
+                // gk, gate_norm) finalise them; there is no stage-2 reduce dispatch any more
+                for (cr, w, dm, out, mm) in [
+                    (d.qkv_cr, d.qkv_w, d.qkv_dm, dny, cd),
+                    (d.z_cr, d.z_w, d.z_dm, dnz, vd),
+                    (d.b_cr, d.b_w, d.b_dm, dnb, hv),
+                    (d.a_cr, d.a_w, d.a_dm, dngv, hv),
+                ] {
+                    nodes.push(Node::Gemv(unsafe {
+                        make_gemv(
+                            &g,
+                            cr,
+                            w,
+                            dm,
+                            mix_w.0,
+                            (mix_sum.0, mix_scale.0),
+                            out,
+                            partials,
+                            ones,
+                            mm,
+                            hidden_u,
+                            true,
+                            false,
+                            false,
+                        )
+                    }));
+                }
+                // 5. the causal depthwise conv + SiLU, and the conv history's shift
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32, s_qkv),
+                        &[dny, d.conv, d.cst, dny],
+                        cd.div_ceil(64),
+                        1,
+                        "dn_conv_silu",
+                    )
+                }));
+                // 6. L2 per q head and per k head, in place inside the fused `dny`
+                for off in [0u32, kd] {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &deltanet_l2_heads_bytes(hk, hdv, c.eps, off),
+                            &[dny],
+                            hk,
+                            1,
+                            "dn_l2_heads",
+                        )
+                    }));
+                }
+                // 7. sigmoid(beta) and softplus(alpha + dt_bias)*a, in place
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_gk_bytes(hv, s_ba),
+                        &[dnb, dngv, d.dtb, d.av],
+                        hv,
+                        1,
+                        "dn_gk",
+                    )
+                }));
+                // 8. the delta rule
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
+                        &[d.recur, dny, dny, dny, dngv, dnb, dno],
+                        deltanet_rule_row_blocks(hdv),
+                        hv,
+                        "dn_rule",
+                    )
+                }));
+                // 9. RMSNorm(o) * gain * gate(z), per v-head — the config's `gate_sigmoid` fork
+                //    (qwen4exp: sigmoid; qwen35's GDN: silu), the CPU `deltanet_gated_norm`'s own
+                //    fork, so the readout cannot drift from the reference at this point
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, dc.gate_sigmoid, s_z),
+                        &[dno, dnz, d.ng],
+                        hv,
+                        1,
+                        "dn_gate_norm",
+                    )
+                }));
+                // 10. the output projection, quantising the gated readout on the way in; its
+                //     split-K partials land in `o`
+                nodes.push(Node::Gemv(unsafe {
+                    make_actq_gemv(
+                        &g,
+                        d.out_cr,
+                        d.out_w,
+                        d.out_dm,
+                        dno,
+                        o,
+                        hidden_u,
+                        vd,
+                        ActQ::Copy,
+                        None,
+                        false,
+                    )
+                }));
+                // 11. the partials reduce ON DEVICE — [`make_gemv`]'s own stage-2 form
+                //     (`gemv_bytes(m, s, Carrier::F32)` over [partials, ones, y], ascending
+                //     segment order), so the mixer's readback is one reduced row and the
+                //     host's f64 row sum is gone (the seam-floor change; the accuracy line
+                //     carries the f32-sum arithmetic)
+                let s_o = segs(hidden_u, vd / 32);
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &gemv_bytes(hidden_u, s_o, local_wg(), 1, Carrier::F32),
+                        &[o, ones, o_sum],
+                        hidden_u.div_ceil(local_wg()),
+                        1,
+                        "o_seg_reduce",
+                    )
+                }));
+            } else {
+                let a = attns[li]
+                    .as_ref()
+                    .expect("layer is neither attention nor delta-net");
+                // 1. the fused qkv off the host-quantised mix streams — fold=true under the
+                //    output gate: the qgate split below is the ONE kernel that reads the
+                //    projection, so its split-K partial rows are finalised there in the F32
+                //    reduce's own ascending order (the dense chain's own `fused_rope_kv_fold`
+                //    precedent, the dn projections' fold). Without the gate the consumers are
+                //    several and the stage-2 reduce stays
+                let gated = qkv_split.is_some() && attn_gatebuf.is_some();
+                nodes.push(Node::Gemv(unsafe {
+                    make_gemv(
+                        &g,
+                        a.qkv_cr,
+                        a.qkv_w,
+                        a.qkv_dm,
+                        mix_w.0,
+                        (mix_sum.0, mix_scale.0),
+                        qkv,
+                        partials,
+                        ones,
+                        qkv_m_proj,
+                        hidden_u,
+                        gated,
+                        false,
+                        false,
+                    )
+                }));
+                // 2. de-interleave the gated q projection — everything below addresses
+                //    `qkv_live`, the plain [q | k | v]
+                if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &attn_qgate_split_bytes(nh, nkv, hd, if gated { s_qkv } else { 1 }),
+                            &[qkv, split, gbuf],
+                            qkv_m.div_ceil(256),
+                            1,
+                            "attn_qgate_split",
+                        )
+                    }));
+                }
+                // 3. the QK norms, shape-detected exactly as the dense chain detects them
+                if let Some(qg) = a.qg.filter(|_| !noqk) {
+                    let (heads, width) = span_of(a.qg_n, nh, hd, "q_norm");
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &qk_norm_bytes(heads, width, c.eps, 0),
+                            &[qkv_live, qg],
+                            heads,
+                            1,
+                            "qk_norm",
+                        )
+                    }));
+                }
+                if let Some(kg) = a.kg.filter(|_| !noqk) {
+                    let (heads, width) = span_of(a.kg_n, nkv, hd, "k_norm");
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &qk_norm_bytes(heads, width, c.eps, qn),
+                            &[qkv_live, kg],
+                            heads,
+                            1,
+                            "qk_norm",
+                        )
+                    }));
+                }
+                // 4. rope + the KV append at the step's position (read out of `params`)
+                if !norope {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &fused_rope_kv_bytes(nh, nkv, hd, tmax, c.theta, 0, rope_dims, false),
+                            &[qkv_live, a.kcq, a.vc, params, a.sk],
+                            nh + nkv,
+                            1,
+                            "fused_rope_kv",
+                        )
+                    }));
+                }
+                // 4b. THE QSA INDEXER — the selection on the device. The raw key lands in the
+                // plane at pos FIRST (the pool completing on this token must include it — the
+                // reference writes the ubatch's keys into the indexer cache before pooling),
+                // then the q projection, the completed pools' pooled keys, and the cut. The
+                // pooled-key rows and the kept list persist across steps; only their writers
+                // run per token. A layer without the indexer (or compress 0) records none of
+                // this and flashes dense — the CPU's own selection gate.
+                if a.has_idx {
+                    let b_proj = nodes.len();
+                    nodes.push(Node::Gemv(unsafe {
+                        make_gemv(
+                            &g,
+                            a.ik_cr,
+                            a.ik_w,
+                            a.ik_dm,
+                            mix_w.0,
+                            (mix_sum.0, mix_scale.0),
+                            a.ikraw,
+                            partials,
+                            ones,
+                            a.idxd,
+                            hidden_u,
+                            false,
+                            false,
+                            false,
+                        )
+                    }));
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_key_append_bytes(a.idxd),
+                            &[a.iplane, a.ikraw, params],
+                            a.idxd.div_ceil(64).max(1),
+                            1,
+                            "idx_key_append",
+                        )
+                    }));
+                    nodes.push(Node::Gemv(unsafe {
+                        make_gemv(
+                            &g,
+                            a.iq_cr,
+                            a.iq_w,
+                            a.iq_dm,
+                            mix_w.0,
+                            (mix_sum.0, mix_scale.0),
+                            a.iq,
+                            partials,
+                            ones,
+                            a.nq,
+                            hidden_u,
+                            false,
+                            false,
+                            false,
+                        )
+                    }));
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_pool_build_bytes(
+                                a.idxd, a.kpool, c.eps, rope_dims, c.theta,
+                            ),
+                            &[a.iplane, a.ikn, a.ipooled, params],
+                            a.nb,
+                            1,
+                            "idx_pool_build",
+                        )
+                    }));
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_q_prepare_bytes(
+                                c.idx_heads as u32,
+                                a.idxd,
+                                c.eps,
+                                rope_dims,
+                                c.theta,
+                            ),
+                            &[a.iq, a.iqn, params],
+                            1,
+                            1,
+                            "idx_q_prepare",
+                        )
+                    }));
+                    let b_score = nodes.len();
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_score_bytes(
+                                c.idx_heads as u32,
+                                a.idxd,
+                                a.kpool,
+                            ),
+                            &[a.iq, a.ipooled, params, a.iscores],
+                            modelfold::simt_nn::idx_score_groups(a.nb.max(1)),
+                            1,
+                            "idx_score",
+                        )
+                    }));
+                    let b_cut = nodes.len();
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_pair_scan_bytes(
+                                nh,
+                                a.nb,
+                                c.idx_top_k as u32 / a.kpool,
+                                a.kpool,
+                            ),
+                            &[a.iscores, params, idx_pairf, idx_pairu],
+                            1,
+                            1,
+                            "idx_pair_scan",
+                        )
+                    }));
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &modelfold::simt_nn::idx_pair_fold_bytes(
+                                nh,
+                                a.nb,
+                                c.idx_top_k as u32 / a.kpool,
+                                a.kpool,
+                            ),
+                            &[a.iscores, params, a.ikept, a.inkept, idx_pairf, idx_pairu],
+                            1,
+                            1,
+                            "idx_pair_fold",
+                        )
+                    }));
+                    marks = Some((b_proj, b_score, b_cut, nodes.len()));
+                }
+                // 5. flash over the window — DENSE, or over the kept POOLS the indexer cut
+                //    (the knot form at blk = kpool: `kept` entries are pool ids, the tail block
+                //    is partial and masked by `s < len` inside the kernel). The selection
+                //    REPLACES the causal mask, exactly the CPU `attn_step`'s walk of `sel`.
+                let (flash_blk, knot, nb_list) = if a.has_idx {
+                    (a.kpool, true, a.nb)
+                } else {
+                    (64, false, 0)
+                };
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &flash_partial_bytes(
+                            nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
+                            nb_list,
+                        ),
+                        &if knot {
+                            // knot adds 8=kept 9=nkept to the dense 0..7 (sparse.rs)
+                            vec![
+                                qkv_live, a.kcq, a.vc, part_o, part_m, part_l, params, a.sk,
+                                a.ikept, a.inkept,
+                            ]
+                        } else {
+                            vec![qkv_live, a.kcq, a.vc, part_o, part_m, part_l, params, a.sk]
+                        },
+                        nh * nsplit,
+                        1,
+                        "flash_partial",
+                    )
+                }));
+                // 6. the split-K merge, the output gate, then the o projection — `gemv_actq`
+                //    quantises `att` on the way in and leaves its split-K partials in `o`
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &flash_combine_bytes(nh, hd, nsplit),
+                        &[part_o, part_m, part_l, att],
+                        nh * hd,
+                        1,
+                        "flash_combine",
+                    )
+                }));
+                if let Some(gbuf) = attn_gatebuf.filter(|_| !no_attn_gate) {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &attn_gate_apply_bytes(qn),
+                            &[att, gbuf],
+                            qn.div_ceil(256),
+                            1,
+                            "attn_gate_apply",
+                        )
+                    }));
+                }
+                nodes.push(Node::Gemv(unsafe {
+                    make_actq_gemv(
+                        &g,
+                        a.o_cr,
+                        a.o_w,
+                        a.o_dm,
+                        att,
+                        o,
+                        hidden_u,
+                        qn,
+                        ActQ::Copy,
+                        None,
+                        false,
+                    )
+                }));
+                // the same on-device reduce of the o-projection partials as the delta-net arm
+                // above (the seam-floor change): one reduced row crosses the seam, not the 8
+                // partial rows the host used to sum in f64
+                let s_o = segs(hidden_u, qn / 32);
+                nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &gemv_bytes(hidden_u, s_o, local_wg(), 1, Carrier::F32),
+                        &[o, ones, o_sum],
+                        hidden_u.div_ceil(local_wg()),
+                        1,
+                        "o_seg_reduce",
+                    )
+                }));
+            }
+            // the mixer's readback: the ONE reduced o row into the readback window (the
+            // partials stay on the device — the seam-floor change)
+            let reads = vec![(
+                o_sum,
+                (off_o as u64) * 4,
+                mixer_rows[li] as u64 * hidden as u64 * 4,
+            )];
+            // Behind the flag the mixer is recorded into FIVE command buffers at the indexer
+            // boundaries — `[pre | indexer projections | score gemv | top-k cut]` with the
+            // post-indexer half (the flash .. the o projection) plus the readback in `cb` — so
+            // `step_qwen4` can time the indexer's score gemv and its top-k cut each in their
+            // own submit. Same dispatches, same order, same barriers: only the timing windows
+            // differ.
+            let (seg, n) = match (dbgrec, marks) {
+                (true, Some((bp, bs, bc, be))) => {
+                    let (cb_pre, n0) = record_seg(&nodes[..bp], &[]);
+                    let (cb_iproj, n1) = record_seg(&nodes[bp..bs], &[]);
+                    let (cb_score, n2) = record_seg(&nodes[bs..bc], &[]);
+                    let (cb_cut, n3) = record_seg(&nodes[bc..be], &[]);
+                    let (cb_main, n4) = record_seg(&nodes[be..], &reads);
+                    (
+                        QSeg {
+                            cb: cb_main,
+                            idx_split: Some((cb_pre, cb_iproj, cb_score, cb_cut)),
+                        },
+                        n0 + n1 + n2 + n3 + n4,
+                    )
+                }
+                _ => {
+                    let (cb, n) = record_seg(&nodes, &reads);
+                    (
+                        QSeg {
+                            cb,
+                            idx_split: None,
+                        },
+                        n,
+                    )
+                }
+            };
+            n_disp += n;
+            all_nodes.append(&mut nodes);
+            // the mixer's readback lands at the chain's `off_o` window offset, recorded below
+            mixer_segs.push(seg);
+
+            // ── the FFN segment: the shared expert pair (the routed top-k is the host's seam) ──
+            let seg = shs[li].as_ref().map(|sh| {
+                let mut ffn_nodes: Vec<Node> = Vec::new();
+                // the shared gate/up gemv runs fold=true — its ONE consumer is the silu below,
+                // so the stage-2 reduce goes away and `silu_mul_q` finalises the partial rows
+                // in the F32 reduce's own ascending order (the dn projections' fold, the pool's
+                // gateup fold). The down gemv stays split+stage2: its consumer is the HOST f64
+                // seam (the dsh readback), and folding would move that sum off the exactness
+                // design — the receipt's named stop for the pool's down, the same shape here.
+                let s_gu = segs(2 * sh.sdff, hidden_u.max(32) / 32);
+                ffn_nodes.push(Node::Gemv(unsafe {
+                    make_gemv(
+                        &g,
+                        sh.gu_cr,
+                        sh.gu_w,
+                        sh.gu_dm,
+                        mix_w.0,
+                        (mix_sum.0, mix_scale.0),
+                        gu,
+                        partials,
+                        ones,
+                        2 * sh.sdff,
+                        hidden_u,
+                        true,
+                        false,
+                        false,
+                    )
+                }));
+                ffn_nodes.push(Node::Step(unsafe {
+                    make_step_named(
+                        &g,
+                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw, s_gu),
+                        &[gu, gu, xq, sxb, xs],
+                        1,
+                        1,
+                        "silu_mul_q",
+                    )
+                }));
+                ffn_nodes.push(Node::Gemv(unsafe {
+                    make_gemv(
+                        &g,
+                        sh.dn_cr,
+                        sh.dn_w,
+                        sh.dn_dm,
+                        xq,
+                        (xs, sxb),
+                        dsh,
+                        partials,
+                        ones,
+                        hidden_u,
+                        sh.sdff,
+                        false,
+                        false,
+                        false,
+                    )
+                }));
+                let ffn_reads = vec![(dsh, (off_d as u64) * 4, hidden as u64 * 4)];
+                let (cb, n) = record_seg(&ffn_nodes, &ffn_reads);
+                n_disp += n;
+                all_nodes.append(&mut ffn_nodes);
+                QSeg {
+                    cb,
+                    idx_split: None,
+                }
+            });
+            ffn_segs.push(seg);
+        }
+
+        // ── the head segment: the lm gemv off the mixed head vector, then the device argmax ───
+        let amax1 = unsafe {
+            make_step_named(
+                &g,
+                &argmax_partial_bytes(vocab as u32, AMAX_P, 256),
+                &[logits_buf, amaxp],
+                1,
+                1,
+                "argmax_partial",
+            )
+        };
+        let amax2 = unsafe {
+            make_step_named(
+                &g,
+                &argmax_finish_bytes(AMAX_P),
+                &[amaxp, amax_out],
+                1,
+                1,
+                "argmax_finish",
+            )
+        };
+        let mut head_nodes: Vec<Node> = vec![
+            Node::Gemv(unsafe {
+                make_gemv(
+                    &g,
+                    Carrier::Q8,
+                    lm_w,
+                    lm_dm,
+                    mix_w.0,
+                    (mix_sum.0, mix_scale.0),
+                    logits_buf,
+                    partials,
+                    ones,
+                    vocab as u32,
+                    hidden_u,
+                    false,
+                    false,
+                    false,
+                )
+            }),
+            Node::Step(amax1),
+            Node::Step(amax2),
+        ];
+        let head_reads = vec![
+            (logits_buf, 0u64, vocab as u64 * 4),
+            (amax_out, vocab as u64 * 4, 4),
+        ];
+        let (head_cb, n) = record_seg(&head_nodes, &head_reads);
+        n_disp += n;
+        all_nodes.append(&mut head_nodes);
+        eprintln!(
+            "gpu(qwen4): {} segments per token (mixer + ffn per layer + head), {n_disp} \
+dispatches",
+            model.layers.len() * 2 + 1,
+        );
+
+        // the recorded graphs must outlive every submit
+        std::mem::forget(all_nodes);
+
+        let seed_cb = unsafe { vk.command_buffer() };
+        let stage_ptr_out = unsafe { vk.map(stage_mem) }.cast::<u8>();
+        let chain = Qwen4Chain {
+            mixer: mixer_segs,
+            ffn: ffn_segs,
+            head: QSeg {
+                cb: head_cb,
+                idx_split: None,
+            },
+            mix_w,
+            mix_sum,
+            mix_scale,
+            rb,
+            off_o,
+            off_d,
+            mix_rows: mixer_rows,
+            dpw,
+            hidden,
+        };
+
+        Some(GpuDecode {
+            vk,
+            // never replayed on this chain — `step` is the dense chain's entry and `step_qwen4`
+            // submits the segments
+            cb: head_cb,
+            logits_map,
+            params_map,
+            hidden_map,
+            argmax_map,
+            vocab: c.vocab,
+            hidden: c.hidden,
+            hout: vec![0f64; c.hidden],
+            tmax,
+            n_disp,
+            n_bar: n_disp,
+            qpool: None,
+            pool_nfill_map: std::ptr::null_mut(),
+            pfills: 0.0,
+            plabels: Vec::new(),
+            pbytes: Vec::new(),
+            ptotals: Vec::new(),
+            pticks: 0,
+            t_gpu: 0.0,
+            t_read: 0.0,
+            n_step: 0,
+            owner: 0,
+            dev_len: 0,
+            kv_handles,
+            stage_buf,
+            stage_ptr: stage_ptr_out,
+            seed_cb,
+            layers: c.layers,
+            nkv: c.nkv,
+            hd: c.hd,
+            t_seed: 0.0,
+            n_seed: 0,
+            recur_bufs,
+            q4: Some(chain),
+        })
+    }
+
+    /// **One decode step of the qwen4 hc chain** — the host seam loop around the recorded
+    /// segments. Every seam runs the CPU path's own function ([`hc_mix`], [`hc_combine`],
+    /// [`ple_step`], [`route_topk`]); the dense parts run on the device; the routed experts run
+    /// through the same loop [`cpu_ffn`] runs (the VRAM pool's device chain via
+    /// [`crate::serve::gpu_pool::vram_routed`], misses through the tier fetch and the reference
+    /// swiglu). Returns the full logit row (mapped; valid until the next step). Advances `st.pos`
+    /// and the PLE state exactly where the CPU state advances them.
+    pub fn step_qwen4(&mut self, m: &Model, st: &mut Qwen4Host, tok: usize) -> &[f32] {
+        let ch = self
+            .q4
+            .as_mut()
+            .expect("step_qwen4 on a dense (non-hc) device context");
+        assert!(
+            st.pos < self.tmax as usize,
+            "gpu(qwen4): pos {} exceeds tmax {}",
+            st.pos,
+            self.tmax
+        );
+        let c = &m.cfg;
+        let (hidden, hcn) = (c.hidden, c.hc);
+        let dbg = std::env::var("SERVEFOLD_GPU_DEBUG")
+            .map(|v| v != "0")
+            .unwrap_or(false);
+        // ── the profile's accumulators (µs), behind the debug flag ─────────────────────────────
+        // Device class = the wall time of one submit_wait bracket (the segment it replays);
+        // host seam = a lap! around the seam's own call. One `[gpuprof]` line per step, at the
+        // end of the step. `d_*` sum into `t_gpu` exactly as before. With the flag off the
+        // laps do not run: the default path pays no timing call the served chain didn't
+        // already pay.
+        let t_wall = dbg.then(std::time::Instant::now);
+        let (mut d_attn, mut d_dn, mut d_ffn, mut d_head) = (0f64, 0f64, 0f64, 0f64);
+        let (mut d_pre, mut d_iproj, mut d_score, mut d_cut) = (0f64, 0f64, 0f64, 0f64);
+        let mut n_submit = 0u32;
+        let (mut h_embed, mut h_ple, mut h_mix_a, mut h_qa, mut h_read_o, mut h_comb_a) =
+            (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+        let (mut h_mix_f, mut h_read_d, mut h_gate, mut h_router, mut h_exp, mut h_comb_f) =
+            (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+        let mut h_head = 0f64;
+        macro_rules! lap {
+            ($acc:ident = $body:expr) => {{
+                if dbg {
+                    let t0 = std::time::Instant::now();
+                    let out = $body;
+                    $acc += t0.elapsed().as_secs_f64() * 1e6;
+                    out
+                } else {
+                    $body
+                }
+            }};
+        }
+        unsafe {
+            self.params_map.write_volatile(st.pos as u32);
+            self.params_map.add(1).write_volatile(tok as u32);
+        }
+        // ── the embedding: hc IDENTICAL streams of the raw row (the CPU path's gather) ─────────
+        let er = m
+            .embed_raw
+            .as_ref()
+            .expect("qwen4 device chain without the raw embedding rows");
+        lap!(
+            h_embed = {
+                let mut row = vec![0f32; hidden];
+                er.row_into(tok, &mut row);
+                st.hc.clear();
+                st.hc.resize(hidden * hcn, 0.0);
+                for s in 0..hcn {
+                    for (i, &v) in row.iter().enumerate() {
+                        st.hc[s * hidden + i] = v as f64;
+                    }
+                }
+            }
+        );
+        for li in 0..c.layers {
+            let lw = &m.layers[li];
+            let hcw = lw.hc.as_ref().expect("qwen4 block without hc modules");
+            // ── the per-layer embedding, on ITS block, BEFORE the attn hc-mix — the exact
+            //    [`ple_step`] the CPU path runs, host-side ──
+            if let Some(ple) = &lw.ple {
+                let pc = c
+                    .ple
+                    .as_ref()
+                    .expect("a PLE block on a config without the ple.* metadata");
+                let n_prev = pc.ngram_size - 1;
+                let ring = &st.ple_toks;
+                let mut prev: Vec<Option<usize>> = Vec::with_capacity(n_prev);
+                for s in 1..=n_prev {
+                    prev.push(if s <= ring.len() {
+                        Some(ring[ring.len() - s])
+                    } else {
+                        None
+                    });
+                }
+                let ids = ple_row_ids(pc, tok, &prev);
+                lap!(h_ple = ple_step(m, ple, pc, &mut st.hc, &mut st.ple_hist, &ids));
+            }
+            // ── the attn hc-mix, quantise, the mixer segment, the readback sum, the combine ────
+            if dbg {
+                let (mx, nf) = dbg_stats(&st.hc);
+                eprintln!(
+                    "[gpudbg] tok {} L{li} hc into mixer: max {mx:.6e} nonfinite {nf}",
+                    st.pos
+                );
+            }
+            let (mixed, inj_a) = lap!(h_mix_a = hc_mix(c, &hcw.attn, &st.hc, c.eps));
+            if dbg {
+                let (mx, nf) = dbg_stats(&mixed);
+                let wv: Vec<f64> = inj_a
+                    .iter()
+                    .map(|s| 2.0 * (1.0 / (1.0 + (-s).exp())))
+                    .collect();
+                eprintln!(
+                    "[gpudbg] tok {} L{li} mixer mix: max |v| {mx:.6e} nonfinite {nf} combine_w {wv:?}",
+                    st.pos
+                );
+            }
+            lap!(h_qa = unsafe { quant_act(ch, &mixed) });
+            let t_gpu0 = std::time::Instant::now();
+            match ch.mixer[li].idx_split.as_ref() {
+                Some((cb_pre, cb_iproj, cb_score, cb_cut)) => {
+                    unsafe { self.vk.submit_wait(*cb_pre) };
+                    let t0 = t_gpu0.elapsed().as_secs_f64() * 1e6;
+                    d_pre += t0;
+                    let t1 = std::time::Instant::now();
+                    unsafe { self.vk.submit_wait(*cb_iproj) };
+                    let t2 = t1.elapsed().as_secs_f64() * 1e6;
+                    d_iproj += t2;
+                    let t3 = std::time::Instant::now();
+                    unsafe { self.vk.submit_wait(*cb_score) };
+                    let t4 = t3.elapsed().as_secs_f64() * 1e6;
+                    d_score += t4;
+                    let t5 = std::time::Instant::now();
+                    unsafe { self.vk.submit_wait(*cb_cut) };
+                    let t6 = t5.elapsed().as_secs_f64() * 1e6;
+                    d_cut += t6;
+                    let t7 = std::time::Instant::now();
+                    unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
+                    let last = t7.elapsed().as_secs_f64() * 1e6;
+                    self.t_gpu += t0 + t2 + t4 + t6 + last;
+                    n_submit += 5;
+                    if lw.dn.is_some() {
+                        d_dn += last;
+                    } else {
+                        d_attn += last;
+                    }
+                }
+                None => {
+                    unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
+                    let last = t_gpu0.elapsed().as_secs_f64() * 1e6;
+                    self.t_gpu += last;
+                    n_submit += 1;
+                    if lw.dn.is_some() {
+                        d_dn += last;
+                    } else {
+                        d_attn += last;
+                    }
+                }
+            }
+            let delta: Vec<f64> = lap!(
+                h_read_o = unsafe {
+                    let rows = ch.mix_rows[li] as usize;
+                    let base = ch.rb.add(ch.off_o);
+                    let mut d = vec![0f64; hidden];
+                    for r in 0..rows {
+                        for (i, dv) in d.iter_mut().enumerate() {
+                            *dv += *base.add(r * hidden + i) as f64;
+                        }
+                    }
+                    d
+                }
+            );
+            if dbg {
+                let (mx, nf) = dbg_stats(&delta);
+                eprintln!(
+                    "[gpudbg] tok {} L{li} {} mixer delta: max |v| {mx:.6e} nonfinite {nf}",
+                    st.pos,
+                    if lw.dn.is_some() { "dn" } else { "attn" }
+                );
+            }
+            st.hc = lap!(h_comb_a = hc_combine(&st.hc, &delta, &inj_a));
+            if dbg {
+                let (mx, nf) = dbg_stats(&st.hc);
+                eprintln!(
+                    "[gpudbg] tok {} L{li} hc after mixer combine: max {mx:.6e} nonfinite {nf}",
+                    st.pos
+                );
+            }
+            // ── the FFN: mix, the shared pair on device — or in the pool's chain — the routed
+            // top-k at the seam ──────────
+            let (mixed2, inj_f) = lap!(h_mix_f = hc_mix(c, &hcw.ffn, &st.hc, c.eps));
+            let mut f = vec![0f64; hidden];
+            // THE SHARED RIDE: with the pool armed, its policy built and this layer's shared
+            // pair buffered, the pair's two products are recorded into the pool's own chain
+            // (below) and this segment's submit + dsh readback are skipped — the pool builds
+            // its gemvs from the chain's `device_face`, quantises `mixed2` with the same
+            // convention and folds the silu with the segment's own shader, so the f64 sums the
+            // host performs are unchanged; only the submit that produced the row moved. Before
+            // the first routed call — and whenever the pair cannot ride — this answers false
+            // and today's path runs, the warmup token included.
+            let ride = !lw.experts.is_empty()
+                && lw.shared.is_some()
+                && crate::serve::gpu_pool::shared_rides(lw, li);
+            if !ride {
+                lap!(h_qa = unsafe { quant_act(ch, &mixed2) });
+                if let Some(seg) = ch.ffn[li].as_ref() {
+                    let t_gpu1 = std::time::Instant::now();
+                    unsafe { self.vk.submit_wait(seg.cb) };
+                    let last = t_gpu1.elapsed().as_secs_f64() * 1e6;
+                    self.t_gpu += last;
+                    d_ffn += last;
+                    n_submit += 1;
+                    let shared: Vec<f64> = lap!(
+                        h_read_d = unsafe {
+                            let base = ch.rb.add(ch.off_d);
+                            (0..hidden).map(|i| *base.add(i) as f64).collect()
+                        }
+                    );
+                    // the shared expert's own sigmoid gate, on the host, exactly as `cpu_ffn` reads
+                    // it (the FACE-AGNOSTIC emptiness rule: an absent gate is gate 1.0)
+                    let g = if lw.shared_gate.served_bytes() == 0 {
+                        1.0
+                    } else {
+                        lap!(
+                            h_gate = {
+                                let s = cpu_matvec(&lw.shared_gate, &mixed2);
+                                1.0 / (1.0 + (-s[0]).exp())
+                            }
+                        )
+                    };
+                    for (fv, sv) in f.iter_mut().zip(&shared) {
+                        *fv = sv * g;
+                    }
+                }
+            }
+            if !lw.experts.is_empty() {
+                // THE ROUTED SEAM — the router on the host (the same f64 matvec `cpu_ffn` runs),
+                // the pool's hits on the device through `vram_routed`, the misses through the
+                // tier fetch and the reference swiglu, the tier clock stepped once per call.
+                let sel = lap!(
+                    h_router = {
+                        let rl = cpu_matvec(&lw.router, &mixed2);
+                        route_topk(c, &rl, lw.router_bias.as_deref())
+                    }
+                );
+                if let Some(table) = &lw.tiers {
+                    table.advance_token();
+                }
+                let mut out = vec![0f64; hidden];
+                let mut sh_row = if ride { Some(vec![0f64; hidden]) } else { None };
+                let routed = lap!(
+                    h_exp = {
+                        let routed = crate::serve::gpu_pool::vram_routed(
+                            c,
+                            lw,
+                            li,
+                            &sel,
+                            &mixed2,
+                            &mut out,
+                            sh_row.as_deref_mut(),
+                        );
+                        if !routed {
+                            for &(e, w) in &sel {
+                                let ex = routed_expert_weights(lw, li, e);
+                                let d = cpu_expert_swiglu(&ex.gateup, &ex.down, &mixed2, c.moe_dff);
+                                for (o, di) in out.iter_mut().zip(&d) {
+                                    *o += w * di;
+                                }
+                            }
+                        }
+                        routed
+                    }
+                );
+                if let Some(shared) = sh_row {
+                    // the ride's row replaces the segment's dsh readback — the same f32 row,
+                    // the same sigmoid gate on the host, the same order into `f`
+                    // (shared·g, then the routed sum)
+                    assert!(
+                        routed,
+                        "gpu(qwen4): the pool armed the shared ride but refused the chain"
+                    );
+                    let g = if lw.shared_gate.served_bytes() == 0 {
+                        1.0
+                    } else {
+                        lap!(
+                            h_gate = {
+                                let s = cpu_matvec(&lw.shared_gate, &mixed2);
+                                1.0 / (1.0 + (-s[0]).exp())
+                            }
+                        )
+                    };
+                    for (fv, sv) in f.iter_mut().zip(&shared) {
+                        *fv = sv * g;
+                    }
+                }
+                for (fv, ov) in f.iter_mut().zip(&out) {
+                    *fv += *ov;
+                }
+            }
+            if dbg {
+                let (mx, nf) = dbg_stats(&f);
+                eprintln!(
+                    "[gpudbg] tok {} L{li} ffn out: max |v| {mx:.6e} nonfinite {nf}",
+                    st.pos
+                );
+            }
+            st.hc = lap!(h_comb_f = hc_combine(&st.hc, &f, &inj_f));
+            if dbg {
+                let (mx, nf) = dbg_stats(&st.hc);
+                eprintln!(
+                    "[gpudbg] tok {} L{li} hc after ffn combine: max {mx:.6e} nonfinite {nf}",
+                    st.pos
+                );
+            }
+        }
+        // ── the head: the hc mixer IS the final norm (no inject), then the lm gemv ─────────────
+        let head = m
+            .head_hc
+            .as_ref()
+            .expect("qwen4 device chain without the head hc mixer");
+        let (hn, _) = lap!(h_head = hc_mix(c, head, &st.hc, c.eps));
+        lap!(h_qa = unsafe { quant_act(ch, &hn) });
+        let t_gpu2 = std::time::Instant::now();
+        unsafe { self.vk.submit_wait(ch.head.cb) };
+        let last = t_gpu2.elapsed().as_secs_f64() * 1e6;
+        self.t_gpu += last;
+        d_head += last;
+        n_submit += 1;
+        if dbg {
+            eprintln!(
+                "[gpuprof] pos {} wall {:.1}ms submits {} | dev ms: attn {:.1} dn {:.1} ffn {:.1} head {:.1} pre {:.1} iproj {:.1} score {:.1} cut {:.1} | host ms: embed {:.1} ple {:.1} mix_a {:.1} quant {:.1} read_o {:.1} comb_a {:.1} mix_f {:.1} read_d {:.1} gate {:.1} router {:.1} experts {:.1} comb_f {:.1} head {:.1}",
+                st.pos,
+                t_wall.unwrap().elapsed().as_secs_f64() * 1e3,
+                n_submit,
+                d_attn / 1e3,
+                d_dn / 1e3,
+                d_ffn / 1e3,
+                d_head / 1e3,
+                d_pre / 1e3,
+                d_iproj / 1e3,
+                d_score / 1e3,
+                d_cut / 1e3,
+                h_embed / 1e3,
+                h_ple / 1e3,
+                h_mix_a / 1e3,
+                h_qa / 1e3,
+                h_read_o / 1e3,
+                h_comb_a / 1e3,
+                h_mix_f / 1e3,
+                h_read_d / 1e3,
+                h_gate / 1e3,
+                h_router / 1e3,
+                h_exp / 1e3,
+                h_comb_f / 1e3,
+                h_head / 1e3,
+            );
+        }
+        // ── the state advance, exactly where the CPU path advances it ─────────────────────────
+        st.pos += 1;
+        if let Some(pc) = &c.ple {
+            let n_prev = pc.ngram_size - 1;
+            if n_prev > 0 {
+                let w = &mut st.ple_toks;
+                if w.len() < n_prev {
+                    w.push(tok);
+                } else {
+                    w.rotate_left(1);
+                    w[n_prev - 1] = tok;
+                }
+            }
+        }
+        self.n_step += 1;
+        unsafe { std::slice::from_raw_parts(self.logits_map, self.vocab) }
+    }
+}
+
+/// Max |v| and the non-finite lane count of one debug vector — the `SERVEFOLD_GPU_DEBUG`
+/// bracket's one-line summary. Generic over the state's f32 and the seam's f64 vectors.
+fn dbg_stats<F: Copy + Into<f64>>(v: &[F]) -> (f64, usize) {
+    v.iter().fold((0f64, 0usize), |(a, n), &x| {
+        let x: f64 = x.into();
+        if x.is_finite() {
+            (a.max(x.abs()), n)
+        } else {
+            (a, n + 1)
+        }
+    })
+}
+
+/// The served f16 face's health: max |v|, non-finite count, rows touched. The device chart is
+/// built FROM this face while the CPU reads the file's own native blocks, so a poisoned mirror
+/// poisons the device alone — exactly the device-only non-finite this hunt chases.
+fn dbg_face(v: &Proj) -> String {
+    // f16 bits → f32 (`model::tensors` is private to `model`); the sign/exp/mantissa walk keeps
+    // inf and NaN distinguishable, which is the whole point here.
+    let f16 = |h: u16| -> f32 {
+        let sign = ((h & 0x8000) as u32) << 16;
+        let exp = ((h >> 10) & 0x1f) as u32;
+        let mant = (h & 0x3ff) as u32;
+        match exp {
+            0 => f32::from_bits(sign) * (mant as f32) * 2f32.powi(-24),
+            31 => f32::from_bits(sign | 0x7f800000 | (mant << 13)),
+            e => f32::from_bits(sign | ((e + 112) << 23) | (mant << 13)),
+        }
+    };
+    if v.rowh.is_empty() {
+        format!(
+            "no rowh (rown {} B ty {}, rowq {} B, cpu {} B)",
+            v.rown.len(),
+            v.rown_ty,
+            v.rowq.len(),
+            v.cpu.len()
+        )
+    } else {
+        let (k, m) = (v.k, v.m);
+        let mut badv = 0usize;
+        let mut badrows = 0usize;
+        let mut mx = 0f32;
+        for r in 0..m {
+            let mut b = 0usize;
+            for &h in &v.rowh[r * k..(r + 1) * k] {
+                let f = f16(h);
+                if f.is_finite() {
+                    mx = mx.max(f.abs());
+                } else {
+                    b += 1;
+                }
+            }
+            badv += b;
+            if b > 0 {
+                badrows += 1;
+            }
+        }
+        format!("rowh {m}x{k}: max |v| {mx:.3e} nonfinite {badv} in {badrows} rows")
+    }
+}
+
+// ── THE QWEN4 DEVICE TESTS ───────────────────────────────────────────────────────────────────────
+
+#[cfg(all(test, feature = "gpu"))]
+mod qwen4_device_tests {
+    use super::*;
+    use crate::serve::model::{cpu_step_qwen4exp, load_model_qwen4exp_gguf, Qwen4State};
+    use std::path::PathBuf;
+
+    fn fixtures() -> PathBuf {
+        let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+            .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+        PathBuf::from(dir)
+    }
+
+    fn fixture1() -> String {
+        fixtures()
+            .join("tiny-qwen4-00001-of-00002.gguf")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// **THE QSA CUT IN ISOLATION AT THE REAL MODEL'S DIMS** — `idx_topk` alone against
+    /// synthetic planes (nh 64, nb 12288, kpool 4, one complete pool at pos 3): the served
+    /// walk's first non-finite traces to this cut, so the cut must stand on its own. kept is
+    /// marker-filled; the winner must be pool 0 (`kept[0] = 0` for every head), the winner
+    /// struck (`scores[0] = −1e30`), and `nkept = 1`. Env knobs (SERVEFOLD_TOPK_NH/NB/POOLS/
+    /// POS/SCORE0/NOFILL/NSCORES) shrink the shape for the bisect. Skips without a Vulkan
+    /// device.
+    #[test]
+    fn idx_topk_isolation_at_real_dims() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let envu32 = |k: &str, d: u32| -> u32 {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (nh, nb) = (
+            envu32("SERVEFOLD_TOPK_NH", 64),
+            envu32("SERVEFOLD_TOPK_NB", 12288),
+        );
+        let kpool = 4u32;
+        let top_pools = envu32("SERVEFOLD_TOPK_POOLS", 2);
+        let pos = envu32("SERVEFOLD_TOPK_POS", 3);
+        let score0: f32 = std::env::var("SERVEFOLD_TOPK_SCORE0")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.5);
+        let nscores = envu32("SERVEFOLD_TOPK_NSCORES", 1) as usize;
+        let nofill = std::env::var("SERVEFOLD_TOPK_NOFILL").is_ok();
+        let n_pool = (pos + 1) / kpool;
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let (scores_h, scores_p) = hostbuf(nb as usize * 4);
+        let (params_h, params_p) = hostbuf(8);
+        let (kept_h, kept_p) = hostbuf(nh as usize * nb as usize * 4);
+        let (nk_h, nk_p) = hostbuf(nh as usize * 4);
+        let (pairf_h, _pairf_p) = hostbuf(64 * 4);
+        let (pairu_h, _pairu_p) = hostbuf(65 * 4);
+        let sp = scores_p.cast::<f32>();
+        for (i, v) in (0..nscores)
+            .map(|i| (i, score0 * (1.0 - i as f32 * 0.1)))
+            .collect::<Vec<_>>()
+        {
+            unsafe { *sp.add(i) = v };
+        }
+        let pp = params_p.cast::<u32>();
+        unsafe {
+            *pp.add(0) = pos;
+            *pp.add(1) = 7;
+        }
+        let kp = kept_p.cast::<u32>();
+        if !nofill {
+            for i in 0..nh as usize * nb as usize {
+                unsafe { *kp.add(i) = 0xABAB_ABAB };
+            }
+        }
+        let np = nk_p.cast::<u32>();
+        for i in 0..nh as usize {
+            unsafe { *np.add(i) = 0x7777_7777 };
+        }
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        let scan = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_scan_isolation",
+            )
+        };
+        let fold = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_fold_isolation",
+            )
+        };
+        let cb = unsafe { vk.reusable_command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &scan);
+            rec_step(&vk, cb, &fold);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        // the cut: ntop = min(n_pool, top_pools) winners at kept[h·nb + j], the tail entry at
+        // ntop when positions survive past the last complete pool, nkept = ntop + tail.
+        let ntop = n_pool.min(top_pools) as usize;
+        let has_tail = (n_pool * kpool) < (pos + 1);
+        let nk_exp = ntop as u32 + u32::from(has_tail);
+        let mut bad = 0usize;
+        for h in 0..nh as usize {
+            for j in 0..ntop {
+                let want = j as u32; // ascending scores: pool j wins slot j
+                let got = unsafe { *kp.add(h * nb as usize + j) };
+                if got != want {
+                    if bad < 4 {
+                        eprintln!("kept[{h}][{j}] = {got} (0x{got:08X}), want {want}");
+                    }
+                    bad += 1;
+                }
+            }
+            if has_tail && unsafe { *kp.add(h * nb as usize + ntop) } != n_pool {
+                bad += 1;
+            }
+            let got_nk = unsafe { *np.add(h) };
+            if got_nk != nk_exp {
+                if bad < 8 {
+                    eprintln!("nkept[{h}] = {got_nk}, want {nk_exp}");
+                }
+                bad += 1;
+            }
+        }
+        let struck = unsafe { *sp.add(0) };
+        assert_eq!(bad, 0, "{bad} wrong kept/nkept entries at pos {pos}");
+        assert_eq!(struck, -1.0e30, "scores[0] must be struck, got {struck}");
+        eprintln!("idx_topk isolation clean: nh {nh} nb {nb} pos {pos} score0 {score0} nscores {nscores} nofill {nofill}");
+    }
+
+    /// **THE CUT'S FOLD SCRATCH IS NEVER READ UNDEFINED OR STALE** — the sentinel kernel
+    /// ([`modelfold::simt_nn::idx_pair_sentinel_bytes`], the cut's own scratch shape, 64
+    /// lanes) fills the fold-handoff buffers with (f32::MAX, 0xFFFF_FFFF) IMMEDIATELY BEFORE
+    /// the cut in the same command buffer, so any pair the cut's fold reads without the cut's
+    /// scan having written it holds a value that beats every real score and a dead index: the
+    /// kept list would carry the poison and the test fails. This is the pin for the 07cb7433
+    /// class of bug — undefined handoff scratch read as winners — and for this driver's
+    /// lost shared-array form of the same handoff (MEASURED 2026-12-09: the pos-7 isolation
+    /// run picked pool 1 over pool 0, the slot-rotated form failed identically, and the
+    /// global-scratch handoff is correct). Runs at the real dims (nh 64, nb 12288, pos 7 →
+    /// two complete pools, two winners, no tail). Skips without a Vulkan device.
+    #[test]
+    fn idx_topk_fold_sentinel_before_dispatch() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let (nh, nb, kpool, top_pools, pos) = (64u32, 12288u32, 4u32, 2u32, 7u32);
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let (scores_h, scores_p) = hostbuf(nb as usize * 4);
+        let (params_h, params_p) = hostbuf(8);
+        let (kept_h, kept_p) = hostbuf(nh as usize * nb as usize * 4);
+        let (nk_h, nk_p) = hostbuf(nh as usize * 4);
+        let (pairf_h, _pairf_p) = hostbuf(64 * 4);
+        let (pairu_h, _pairu_p) = hostbuf(64 * 4);
+        let (scratch_h, _scratch_p) = hostbuf(16);
+        // pool 0 the winner, pool 1 the runner-up, everything else a clear also-ran: two
+        // passes, both winners real, a poisoned slot beats both
+        let sp = scores_p.cast::<f32>();
+        for i in 0..nb as usize {
+            let v = match i {
+                0 => 0.5f32,
+                1 => 0.4,
+                _ => 0.25,
+            };
+            unsafe { *sp.add(i) = v };
+        }
+        let pp = params_p.cast::<u32>();
+        unsafe {
+            *pp.add(0) = pos;
+            *pp.add(1) = 7;
+        }
+        let kp = kept_p.cast::<u32>();
+        for i in 0..nh as usize * nb as usize {
+            unsafe { *kp.add(i) = 0xABAB_ABAB };
+        }
+        let np = nk_p.cast::<u32>();
+        for i in 0..nh as usize {
+            unsafe { *np.add(i) = 0x7777_7777 };
+        }
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        let sentinel = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_sentinel_bytes(64),
+                &[pairf_h, pairu_h, scratch_h],
+                1,
+                1,
+                "idx_pair_sentinel",
+            )
+        };
+        let scan = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_scan_sentinel",
+            )
+        };
+        let fold = unsafe {
+            make_step_named(
+                &g,
+                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
+                1,
+                1,
+                "idx_pair_fold_sentinel",
+            )
+        };
+        let cb = unsafe { vk.reusable_command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            rec_step(&vk, cb, &sentinel);
+            rec_step(&vk, cb, &scan);
+            rec_step(&vk, cb, &fold);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        let n_pool = (pos + 1) / kpool; // 2
+        let ntop = n_pool.min(top_pools) as usize; // 2
+        let has_tail = (n_pool * kpool) < (pos + 1); // false
+        let mut bad = 0usize;
+        for h in 0..nh as usize {
+            for j in 0..ntop {
+                let want = j as u32;
+                let got = unsafe { *kp.add(h * nb as usize + j) };
+                if got != want {
+                    if bad < 4 {
+                        eprintln!("kept[{h}][{j}] = {got} (0x{got:08X}), want {want}");
+                    }
+                    bad += 1;
+                }
+            }
+            let got_nk = unsafe { *np.add(h) };
+            let want_nk = ntop as u32 + u32::from(has_tail);
+            if got_nk != want_nk {
+                if bad < 8 {
+                    eprintln!("nkept[{h}] = {got_nk}, want {want_nk}");
+                }
+                bad += 1;
+            }
+        }
+        assert_eq!(
+            bad, 0,
+            "{bad} wrong kept/nkept entries with the sentinel seeded"
+        );
+        let (s0, s1) = unsafe { (*sp.add(0), *sp.add(1)) };
+        assert_eq!(s0, -1.0e30, "scores[0] must be struck, got {s0}");
+        assert_eq!(s1, -1.0e30, "scores[1] must be struck, got {s1}");
+        eprintln!(
+            "idx_topk fold-sentinel clean: the fold read only scan-written pairs (nh {nh} nb {nb} pos {pos})"
+        );
+    }
+
+    /// **THE DISPATCHED CUT AGAINST THE ONE-LANE CUT, TIMED AND THRESHOLD-CHECKED** — at the
+    /// real indexer's shape (nh 16, kpool 4, top_pools 512) at the six positions bracketing
+    /// the measured crossover (512, 1024, 1536, 2048, 2154, 4096 prompt tokens): the
+    /// dispatched scan+fold pair (which itself picks the serial in-kernel cut below
+    /// [`modelfold::simt_nn::IDX_SPLIT_MIN_POOLS`] and the pair split above it) runs on
+    /// freshly filled strictly-descending scores against the kept one-lane form; BOTH paths
+    /// must produce exactly the CPU reference's kept lists (strictly descending scores → pool
+    /// j wins slot j, `nkept = n_top + tail`), and the threshold must pick the faster path at
+    /// every printed size — the crossover is read off this printed table, threshold at the
+    /// last serial-winning size. Wall time per variant (submit + wait + kernel) averages over
+    /// repeated replays and lands on stderr as `idx_topk cut timing:` lines. Skips without a
+    /// Vulkan device.
+    #[test]
+    fn idx_topk_cut_timings() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let (nh, kpool, top_pools) = (16u32, 4u32, 512u32);
+        let vk = unsafe { Vk::load() }.unwrap();
+        let hostbuf = |bytes: usize| -> (Handle, *mut u8) {
+            let (b, m) = unsafe {
+                vk.buffer(
+                    bytes.max(4) as u64,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                )
+            }
+            .expect("host-visible alloc");
+            let p = unsafe { vk.map(m) }.cast::<u8>();
+            (b, p)
+        };
+        let g = GpuCtx {
+            vk: &vk,
+            stage_buf: Handle::default(),
+            stage_ptr: std::ptr::null_mut(),
+            alloc: std::cell::Cell::new(0),
+            charts: std::cell::Cell::new(0),
+            tl_taken: std::cell::Cell::new(0),
+            disk_bytes: std::cell::Cell::new(0),
+        };
+        for pos in [512u32, 1024, 1536, 2048, 2154, 4096] {
+            // +1: the tail slot kept[h·nb + ntop] must fit the row, as the chain's
+            // tmax-derived stride always does
+            let nb = pos.div_ceil(kpool) + 1;
+            let n_pool = ((pos + 1) / kpool) as usize;
+            let ntop = (n_pool as u32).min(top_pools) as usize;
+            let has_tail = (n_pool as u32 * kpool) < (pos + 1);
+            let (s_h, s_p) = hostbuf(nb as usize * 4);
+            let (p_h, p_p) = hostbuf(8);
+            let (k_h, k_p) = hostbuf(nh as usize * nb as usize * 4);
+            let (n_h, n_p) = hostbuf(nh as usize * 4);
+            let (pf_h, _pf_p) = hostbuf(64 * 4);
+            let (pu_h, _pu_p) = hostbuf(65 * 4);
+            unsafe { *p_p.cast::<u32>().add(0) = pos };
+            unsafe { *p_p.cast::<u32>().add(1) = 7 };
+            let fill = |ptr: *mut u8| {
+                let q = ptr.cast::<f32>();
+                for i in 0..nb as usize {
+                    unsafe { *q.add(i) = 1.0 - i as f32 * 1.0e-6 };
+                }
+            };
+            let serial = unsafe {
+                make_step_named(
+                    &g,
+                    &modelfold::simt_nn::idx_topk_serial_bytes(nh, nb, top_pools, kpool),
+                    &[s_h, p_h, k_h, n_h],
+                    1,
+                    1,
+                    "idx_topk_serial",
+                )
+            };
+            let scan = unsafe {
+                make_step_named(
+                    &g,
+                    &modelfold::simt_nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
+                    &[s_h, p_h, k_h, n_h, pf_h, pu_h],
+                    1,
+                    1,
+                    "idx_pair_scan_bench",
+                )
+            };
+            let fold = unsafe {
+                make_step_named(
+                    &g,
+                    &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                    &[s_h, p_h, k_h, n_h, pf_h, pu_h],
+                    1,
+                    1,
+                    "idx_pair_fold_bench",
+                )
+            };
+            let run = |steps: &[&Step],
+                       kptr: *mut u32,
+                       nptr: *mut u32,
+                       sptr: *mut f32,
+                       cb: CommandBuffer|
+             -> (Vec<u32>, Vec<u32>, Vec<f32>) {
+                fill(sptr.cast());
+                unsafe {
+                    vk.begin(cb);
+                    for s in steps {
+                        rec_step(&vk, cb, s);
+                    }
+                    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                    vk.submit_wait(cb);
+                }
+                (
+                    unsafe { std::slice::from_raw_parts(kptr, nh as usize * nb as usize) }.to_vec(),
+                    unsafe { std::slice::from_raw_parts(nptr, nh as usize) }.to_vec(),
+                    unsafe { std::slice::from_raw_parts(sptr, ntop) }.to_vec(),
+                )
+            };
+            let cb = unsafe { vk.reusable_command_buffer() };
+            let (kept_s, nk_s, sc_s) = run(&[&serial], k_p.cast(), n_p.cast(), s_p.cast(), cb);
+            let (kept_p, nk_p2, sc_p2) =
+                run(&[&scan, &fold], k_p.cast(), n_p.cast(), s_p.cast(), cb);
+            assert_eq!(kept_s, kept_p, "pos {pos}: the two cuts disagree on kept");
+            assert_eq!(nk_s, nk_p2, "pos {pos}: the two cuts disagree on nkept");
+            assert_eq!(
+                sc_s, sc_p2,
+                "pos {pos}: the two cuts disagree on the strikes"
+            );
+            for h in 0..nh as usize {
+                for j in 0..ntop {
+                    assert_eq!(
+                        kept_s[h * nb as usize + j],
+                        j as u32,
+                        "pos {pos}: kept[{h}][{j}]"
+                    );
+                }
+                let want = ntop as u32 + u32::from(has_tail);
+                assert_eq!(nk_s[h], want, "pos {pos}: nkept[{h}]");
+            }
+            // the timing loop: fresh scores each rep, both dispatches bracketed separately;
+            // three rounds, the MINIMUM round-mean per variant (min kills the scheduler noise
+            // that swings these dispatches +-50% run to run)
+            let reps = if pos >= 4096 { 10usize } else { 20 };
+            let rounds = 3usize;
+            let (mut best_s, mut best_p) = (f64::INFINITY, f64::INFINITY);
+            for _ in 0..rounds {
+                let (mut acc_s, mut acc_p) = (0f64, 0f64);
+                for _ in 0..reps {
+                    fill(s_p.cast());
+                    unsafe {
+                        vk.begin(cb);
+                        rec_step(&vk, cb, &serial);
+                        check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                    }
+                    let t0 = std::time::Instant::now();
+                    unsafe { vk.submit_wait(cb) };
+                    acc_s += t0.elapsed().as_secs_f64();
+                    unsafe {
+                        vk.begin(cb);
+                        rec_step(&vk, cb, &scan);
+                        rec_step(&vk, cb, &fold);
+                        check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                    }
+                    let t1 = std::time::Instant::now();
+                    unsafe { vk.submit_wait(cb) };
+                    acc_p += t1.elapsed().as_secs_f64();
+                }
+                best_s = best_s.min(acc_s / reps as f64);
+                best_p = best_p.min(acc_p / reps as f64);
+            }
+            let serial_us = best_s * 1e6;
+            let split_us = best_p * 1e6;
+            eprintln!(
+                "idx_topk cut timing: pos {pos} n_pool {n_pool} ntop {ntop} serial {serial_us:.0}µs split {split_us:.0}µs ({rounds}x{reps} reps, min round-mean, submit+wait+kernel)"
+            );
+            // the dispatched threshold (crossover x 0.75, the owner's margin toward the
+            // serial side) must pick the faster path at every printed size: the chosen
+            // variant is the faster one, within the same 25% where the two forms tie
+            let faster = serial_us.min(split_us);
+            let chosen = if (n_pool as u32) <= modelfold::simt_nn::IDX_SPLIT_MIN_POOLS {
+                serial_us
+            } else {
+                split_us
+            };
+            assert!(
+                chosen <= faster * 1.25,
+                "pos {pos}: the dispatched threshold must pick the faster path (serial \
+                 {serial_us:.0}µs vs split {split_us:.0}µs at {n_pool} pools, chosen \
+                 {chosen:.0}µs, threshold {})",
+                modelfold::simt_nn::IDX_SPLIT_MIN_POOLS,
+            );
+        }
+    }
+
+    /// **THE QWEN4 HC DEVICE CHAIN AGAINST THE CPU REFERENCE.** The fixture loads the way the
+    /// serving dispatch loads it (mirror off; the carrier only names the experts' role chart),
+    /// and six decode tokens run through [`GpuDecode::step_qwen4`] beside
+    /// [`cpu_step_qwen4exp`] on a fresh state. The grader is the pool's device tests' bar —
+    /// worst |dev| <= 5% of the row scale — because the distance between the paths is exactly
+    /// the two quantisations the pool chain's noise-floor note names: the device chart BUILT
+    /// from the served f16 face (one added Q8 quantisation per dense projection) and the int8
+    /// activation streams. Six tokens keeps the walk under the QSA indexer's bite point (the
+    /// selection first drops a pool at the 8th position), so the device's dense attention is
+    /// the same walk the CPU selection covers — like for like, stated rather than assumed.
+    /// Skips without a Vulkan device, as the pool's device tests do.
+    #[test]
+    fn qwen4_device_chain_matches_the_cpu_hc_path() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        assert!(m.cfg.hc > 1, "fixture is not a qwen4exp hc model");
+        let mut g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut reft = Qwen4State::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
+        let mut worst_rel = 0f64;
+        for (pos, &t) in toks.iter().enumerate() {
+            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+            let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(&cpu)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            let (da, dv) = dev
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            let (ca, cv) = cpu
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            eprintln!(
+                "[qwen4-gpu] pos {pos} tok {t}: worst |dev| {worst:.3e} of scale {:.3e} · device argmax {da} ({dv:.4}){} · cpu argmax {ca} ({cv:.4})",
+                scale,
+                if da == ca { " ==" } else { " !=" }
+            );
+            worst_rel = worst_rel.max(worst / scale.max(1e-9));
+            assert!(
+                worst <= 0.05 * scale,
+                "device logits diverge from the CPU hc path at pos {pos}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+        }
+        eprintln!("[qwen4-gpu] 6 tokens, worst relative deviation {worst_rel:.3e}");
+    }
+
+    /// **THE SAME CHAIN ON A TIERED MODEL** — the refusal this chain does not carry. The fixture
+    /// loads under `SERVEFOLD_MOE_TIERS=1` with the device tier disabled
+    /// (`SERVEFOLD_MOE_TIER0_BYTES=0`: the tiers' device budget defaults to the thesis' 8 GB,
+    /// so without this the experts sit in tier 0 and nothing reaches disk), and the 1-byte
+    /// per-layer CPU budget puts EVERY expert on disk. The context must BUILD (the dense chain
+    /// refuses a tiered model outright; this one simply uploads no expert weights and serves
+    /// the routed top-k at the host seam, where the tier fetch lives), and the same six-token
+    /// grader runs against the SAME tiered model's CPU reference — so the fetch is on both
+    /// sides and cancels. The env is process-global: the lock matches the tiers tests' own
+    /// serialization rule.
+    #[test]
+    fn qwen4_device_chain_serves_a_tiered_model() {
+        static TIERS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = TIERS_LOCK.lock().unwrap();
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+        std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        std::env::remove_var("SERVEFOLD_MOE_TIERS");
+        std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+        assert!(
+            m.layers.iter().all(|l| l.has_on_disk_experts()),
+            "the 1-byte tier budget must put every expert on disk for this test to mean anything"
+        );
+        let mut g = GpuDecode::new(&m, 64).expect(
+            "the tiered qwen4 context builds — on-disk experts must not refuse the hc chain",
+        );
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut reft = Qwen4State::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
+        for (pos, &t) in toks.iter().enumerate() {
+            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+            let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(&cpu)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            eprintln!(
+                "[qwen4-gpu tiers] pos {pos} tok {t}: worst |dev| {worst:.3e} of scale {:.3e}",
+                scale
+            );
+            assert!(
+                worst <= 0.05 * scale,
+                "tiered device logits diverge from the CPU hc path at pos {pos}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+        }
+    }
+
+    /// **THE SAME CHAIN PAST THE QSA INDEXER'S BITE.** Twelve tokens on the SAME fixture — the
+    /// attention layer's selection first DROPS a pool at position 7 (n = 8 = two pools of four,
+    /// top_k 4 → one pool kept, tail empty), so from there the device chain's attention covers
+    /// only the POOLS the device indexer scored best, exactly the set the CPU `qsa_select`
+    /// returns. Below the bite the selection covers every position and this test is the first
+    /// one's twin; the point is the seven positions after it, where the indexer kernels
+    /// (append, pooled-key build, score, cut) and the knot flash at `blk = kpool` are what is
+    /// under test — the selection REPLACES the causal mask on both sides, and a pool the
+    /// device's int8-chart scores ranked differently than the CPU's f64 scores is a REAL
+    /// divergence this grader refuses, not a noise-floor event. Same bar as the two tests
+    /// above: worst |dev| ≤ 5% of the row scale, the pool graders' hardware-calibrated floor
+    /// for two int8 quantisations (measured ≈ 1.7% on the 3060; 5% is the bar with headroom —
+    /// the old "max relative deviation under 0.1" explodes on a near-zero reference row).
+    /// Skips without a Vulkan device.
+    #[test]
+    fn qwen4_device_chain_matches_the_cpu_past_the_qsa_bite() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        assert_eq!(
+            m.cfg.compress,
+            vec![0, 0, 0, 4],
+            "the fixture's indexer is layer 3"
+        );
+        let mut g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut reft = Qwen4State::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        // twelve tokens: positions 0..12, the bite at pos 7 (two complete pools)
+        let toks: Vec<usize> = (0..12).map(|i| (i * 7 + 3) % vocab).collect();
+        let mut worst_rel = 0f64;
+        for (pos, &t) in toks.iter().enumerate() {
+            let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
+            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(&cpu)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            let (da, dv) = dev
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            let (ca, cv) = cpu
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            eprintln!(
+                "[qwen4-gpu bite] pos {pos} tok {t}: worst |dev| {worst:.3e} of scale {:.3e} · device argmax {da} ({dv:.4}){} · cpu argmax {ca} ({cv:.4})",
+                scale,
+                if da == ca { " ==" } else { " !=" }
+            );
+            worst_rel = worst_rel.max(worst / scale.max(1e-9));
+            assert!(
+                worst <= 0.05 * scale,
+                "device logits diverge from the CPU hc path at pos {pos} (past the QSA bite \
+from pos 7): worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+        }
+        eprintln!(
+            "[qwen4-gpu bite] 12 tokens (7 past the bite), worst relative deviation {worst_rel:.3e}"
+        );
     }
 }
