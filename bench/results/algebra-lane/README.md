@@ -23,6 +23,24 @@ Our runs. No llama.cpp. Code: `serving/peregrine/examples/algebra_lane_test.rs` 
    activation-slack bound against sampled Gaussian activation draws (the draws are not
    normalised; the bound's tightness ratios are scale-invariant).
 
+## Positioning
+
+A baseline search of the arXiv API on 2026-12-09 (nine queries, run from the build box) returned
+**zero** results for "lane energy" and for "hyperbolic lane": as of that date the term is
+unoccupied, and this is a record of the search, not a novelty claim against a literature that was
+not searched. The present measurement is an energy split after the `(a, b) ↦ (a+b, a−b)` map on
+MoE expert weights. It is not the erase/write decoupling of Gated DeltaNet-2
+([arXiv:2605.22791](https://arxiv.org/abs/2605.22791)), which separates channel-wise erase and
+write gates inside a linear-attention recurrent state rather than measuring the lane energy of a
+static expert weight matrix. It is not the spectral reparameterisation of SpectralShift
+([arXiv:2609.14320](https://arxiv.org/abs/2609.14320)), which reshapes Gated DeltaNet's decay
+spectrum for long-context extension. The closest MoE neighbour, Routing Manifold Alignment
+([arXiv:2511.07419](https://arxiv.org/abs/2511.07419)), aligns router weights with task
+embeddings during post-training, whereas this test pairs columns of each expert matrix and
+measures their upper/lower lane energy with no router and no training. None of these papers is
+claimed to be wrong or contradicted here; each abstract was fetched by id and the
+characterisations above are theirs.
+
 ## Machine, inputs, gates
 
 - Machine: `nervous-system-twn`, AMD Ryzen 7 5700X (8 cores), Linux 6.8.0-136, rustc/cargo 1.96.0.
