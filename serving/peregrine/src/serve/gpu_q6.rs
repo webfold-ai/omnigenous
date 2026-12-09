@@ -669,7 +669,8 @@ pub unsafe fn make_gemv_q6(
     let s = segs(m, span);
     let out1 = if s > 1 { partials } else { y };
     let spv = q6k_gemv_bytes(m, k, local_wg(), s);
-    let (l1, d1) = g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, sx], "gemv_q6");
+    let (l1, d1) =
+        g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, sx], "gemv_q6");
     let pipe = g.vk.pipeline(&spv, l1);
     let stage2 = (s > 1).then(|| {
         let spv2 = gemv_bytes(m, s, local_wg(), 1, Carrier::F32);

@@ -94,6 +94,15 @@ pub struct Step {
     /// card's roofline from one at a third of it. 0 prints as `—` rather than as a fast kernel,
     /// because an unmeasured denominator must not read as a measured one.
     pub bytes: u64,
+    /// **The device tests' binding audit** — the handle count this step was recorded with,
+    /// and the storage-binding count its module declares. `idx_pair_scan` once recorded four
+    /// handles against six declared bindings; [`Vk::ssbo_set_checked`] refuses that at
+    /// record time, and the qwen4 chain test walks these two counts to prove every recorded
+    /// step binds exactly its module.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub bufs: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub decls: u32,
 }
 
 /// A recorded layer is a flat list of task nodes — a Step (glue dispatch) or a Gemv (the B/U fold,
@@ -137,7 +146,7 @@ impl GpuCtx<'_> {
         self.vk
             .buffer(
                 bytes_len.max(4) as u64,
-                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST | BUFFER_USAGE_TRANSFER_SRC,
                 MEMORY_DEVICE_LOCAL,
             )
             .unwrap()
@@ -707,6 +716,8 @@ pub unsafe fn make_step_named(
         groups: (gx, gy),
         name,
         bytes: 0,
+        bufs: bufs.len() as u32,
+        decls: Vk::storage_binding_count(spv),
     }
 }
 
@@ -6047,6 +6058,54 @@ struct Qwen4Chain {
     /// this refuses instead of serving a stride bug).
     dpw: u32,
     hidden: usize,
+    /// the device tests' binding audit of every recorded step
+    /// (`chain_steps_bind_their_modules`) — the Gemv nodes are audited where they are built
+    /// ([`Vk::ssbo_set_checked`]); this walk covers the named glue dispatches
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) walk: Vec<StepRec>,
+    /// the QSA indexer's retained scratch (`chain_kept_matches_cpu_topk_at_550_and_2154`,
+    /// `chain_outputs_identical_across_a_scramble`) — the last indexer layer's view
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) idx: Option<IdxDevView>,
+}
+
+/// **One recorded step's binding audit** — retained beside the recorded chain so the device
+/// tests can walk every step's handle count against its module's binding count without
+/// reaching into the forgotten node lists.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct StepRec {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub name: &'static str,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub bufs: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub decls: u32,
+}
+
+/// **The QSA indexer's device scratch, retained for the device tests** — the last indexer
+/// layer's score/kept/nkept buffers plus the chain-level pair scratch, with the shapes the
+/// kept-list expectations need. The serving path never reads them; the retained handles are
+/// the smallest window the tests can copy the cut's results out through.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct IdxDevView {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub iscores: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub ikept: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub inkept: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub pairf: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub pairu: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub nh: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub nb: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub kpool: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub top_pools: u32,
 }
 
 /// **The chart's own codes back as f32 rows** — the packer's mirror walk inverted
@@ -6413,6 +6472,8 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let mut n_att = 0usize;
         let mut n_dn = 0usize;
         let mut attns: Vec<Option<AttnDev>> = Vec::with_capacity(model.layers.len());
+        // the indexer layer's device view for the device tests (the last QSA layer wins)
+        let mut idx_view: Option<IdxDevView> = None;
         let mut dns: Vec<Option<DnDev>> = Vec::with_capacity(model.layers.len());
         let mut shs: Vec<Option<ShDev>> = Vec::with_capacity(model.layers.len());
         let mut recur_bufs: Vec<(Handle, u64)> = Vec::new();
@@ -6669,6 +6730,19 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
                         nb,
                         has_idx,
                     }));
+                    if has_idx {
+                        idx_view = Some(IdxDevView {
+                            iscores,
+                            ikept,
+                            inkept,
+                            pairf: Handle::default(),
+                            pairu: Handle::default(),
+                            nh,
+                            nb,
+                            kpool,
+                            top_pools: c.idx_top_k as u32 / kpool,
+                        });
+                    }
                     dns.push(None);
                     shs.push(sh_dev);
                 }
@@ -6873,6 +6947,10 @@ delta-net layers; charts built from the served faces at pack {})",
         // so the layers never race for it.
         let idx_pairf = unsafe { g.dev(64 * 4) };
         let idx_pairu = unsafe { g.dev(65 * 4) };
+        if let Some(v) = idx_view.as_mut() {
+            v.pairf = idx_pairf;
+            v.pairu = idx_pairu;
+        }
         // the device argmax pair, unchanged from the dense chain
         let amaxp = unsafe { g.dev(2 * AMAX_P as usize * 4) };
         let amax_out = unsafe { g.dev(8) };
@@ -7567,6 +7645,21 @@ dispatches",
             model.layers.len() * 2 + 1,
         );
 
+        // the device tests' binding audit: every recorded step's handle count against its
+        // module's binding count, retained before the node lists are forgotten
+        let walk = all_nodes
+            .iter()
+            .filter_map(|n| match n {
+                Node::Step(s) => Some(StepRec {
+                    name: s.name,
+                    bufs: s.bufs,
+                    decls: s.decls,
+                }),
+                // the Gemv nodes are audited where they are built (ssbo_set_checked); the
+                // walk covers the named glue dispatches
+                Node::Gemv(_) => None,
+            })
+            .collect();
         // the recorded graphs must outlive every submit
         std::mem::forget(all_nodes);
 
@@ -7588,6 +7681,8 @@ dispatches",
             mix_rows: mixer_rows,
             dpw,
             hidden,
+            walk,
+            idx: idx_view,
         };
 
         Some(GpuDecode {
@@ -9013,5 +9108,341 @@ faces; {shed_checked} device-only roles are faceless"
 worst |dev| {worst:.3e} over row scale {ref_scale:.3e}"
             );
         }
+    }
+
+    /// Copy `bytes` out of a device buffer (the chain's `dev` buffers carry TRANSFER_SRC)
+    /// through one copy into a fresh host-visible buffer.
+    fn copy_out(g: &GpuDecode, src: Handle, bytes: usize) -> Vec<u8> {
+        let vk = &g.vk;
+        let (dst, mem) = unsafe {
+            vk.buffer(
+                bytes as u64,
+                BUFFER_USAGE_TRANSFER_DST,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }
+        .expect("host-visible copy-out buffer");
+        let p = unsafe { vk.map(mem) }.cast::<u8>();
+        let cb = unsafe { vk.command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            let r = BufferCopy {
+                src_offset: 0,
+                dst_offset: 0,
+                size: bytes as u64,
+            };
+            (vk.copy_buffer)(cb, src, dst, 1, &r);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        unsafe { std::slice::from_raw_parts(p, bytes) }.to_vec()
+    }
+
+    /// Fill a device buffer (TRANSFER_DST) with one repeated byte through a mapped staging
+    /// buffer.
+    fn fill_dev(vk: &Vk, dst: Handle, byte: u8, bytes: usize) {
+        let (src, mem) = unsafe {
+            vk.buffer(
+                bytes as u64,
+                BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }
+        .expect("staging buffer");
+        unsafe { std::ptr::write_bytes(vk.map(mem).cast::<u8>(), byte, bytes) };
+        let cb = unsafe { vk.command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            let r = BufferCopy {
+                src_offset: 0,
+                dst_offset: 0,
+                size: bytes as u64,
+            };
+            (vk.copy_buffer)(cb, src, dst, 1, &r);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+    }
+
+    fn bytes_u32(b: &[u8]) -> &[u32] {
+        assert_eq!(b.len() % 4, 0);
+        unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<u32>(), b.len() / 4) }
+    }
+
+    fn bytes_f32(b: &[u8]) -> &[f32] {
+        assert_eq!(b.len() % 4, 0);
+        unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<f32>(), b.len() / 4) }
+    }
+
+    fn medium_fixture() -> Option<String> {
+        let path = std::env::var("PEREGRINE_MEDIUM_GGUF").unwrap_or_else(|_| {
+            "/home/ctown-admin/factory/peewee-notes/gpuprofbox/\
+medium-qwen4-00001-of-00002.gguf"
+                .into()
+        });
+        std::path::Path::new(&path).exists().then_some(path)
+    }
+
+    /// **EVERY STEP THE CHAIN RECORDS BINDS EXACTLY ITS MODULE** — the walk of recorded
+    /// steps (`Qwen4Chain.walk`, retained before the node lists are forgotten) against each
+    /// step's module binding count. A step recorded with FEWER handles than its SPIR-V
+    /// declares renumbered every later binding — `idx_pair_scan` once bound kept/nkept to
+    /// the pair scratch and left pairf/pairu undeclared — so every recorded step must carry
+    /// handle count == binding count. [`Vk::ssbo_set_checked`] refuses an under-bind at
+    /// record time; this walk is the proof the recorded chain came out clean. Skips without
+    /// a Vulkan device.
+    #[test]
+    fn chain_steps_bind_their_modules() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        let g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        let q4 = g.q4.as_ref().expect("the qwen4 chain");
+        assert!(!q4.walk.is_empty(), "the chain recorded no steps to walk");
+        let first_bad = q4.walk.iter().find(|s| s.bufs != s.decls);
+        assert!(
+            first_bad.is_none(),
+            "step '{}' records {} handles for a module declaring {} storage bindings",
+            first_bad.as_ref().map(|s| s.name).unwrap_or(""),
+            first_bad.as_ref().map(|s| s.bufs).unwrap_or(0),
+            first_bad.as_ref().map(|s| s.decls).unwrap_or(0),
+        );
+        // the audit is only meaningful if the cut itself was among the walked steps
+        assert!(
+            q4.walk.iter().any(|s| s.name == "idx_pair_scan"),
+            "the chain never recorded idx_pair_scan — the audit walked nothing"
+        );
+        eprintln!(
+            "chain binding audit clean: {} recorded steps, every handle count == its module \
+binding count",
+            q4.walk.len()
+        );
+    }
+
+    /// **THE CHAIN'S KEPT INDICES ARE THE CPU TOP-K, EXACTLY, AT BOTH SIDES OF THE
+    /// CROSSOVER** — the served chain's own recording path ([`GpuDecode::step_qwen4`], not
+    /// a hand-made six-handle command buffer) stepped a token to 550 positions (137
+    /// complete pools, at or below `IDX_SPLIT_MIN_POOLS` — the one-lane cut) and to 2,154
+    /// (538 pools, above it — the pair scan), then the retained indexer view is copied out
+    /// and the kept lists compared against the CPU selection rules (`qsa_select`): the top
+    /// `idx_top_k / kpool` pools by score, ties to the LOWER pool id, the incomplete tail
+    /// unconditionally kept, `nkept = n_top + tail`. The graded scores are the CHAIN's own
+    /// (`iscores`) — where the serial cut has struck its winners in place (-1e30, exactly
+    /// `n_top` of them) the strike set IS the pick set and the kept lists grade against it
+    /// (the strikes and the kept writes are different code paths of the same kernel);
+    /// where the scores carry no strikes (the pair cut leaves them) the copied ranks are
+    /// the true ones and the CPU top-k grades directly. This pins the CUT, not the scorer.
+    /// Runs on the box's medium
+    /// real-shape fixture (the profile receipt's). Skips without a Vulkan device or the
+    /// fixture.
+    #[test]
+    fn chain_kept_matches_cpu_topk_at_550_and_2154() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let Some(path) = medium_fixture() else {
+            eprintln!("medium fixture missing — skipping");
+            return;
+        };
+        let m = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+        let mut g = GpuDecode::new(&m, 2200).expect("the qwen4 device context builds");
+        let mut host = Qwen4Host::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let filler = 42 % vocab;
+        for &pos in &[550usize, 2154] {
+            while host.pos < pos {
+                let t = if host.pos == 0 { 7 % vocab } else { filler };
+                g.step_qwen4(&m, &mut host, t);
+            }
+            // the step AT the position: its cut is what gets graded
+            g.step_qwen4(&m, &mut host, filler);
+            let q4 = g.q4.as_ref().expect("the qwen4 chain");
+            let ix = q4
+                .idx
+                .as_ref()
+                .expect("the fixture carries a QSA indexer layer");
+            let n_pool = (pos as u32 + 1) / ix.kpool;
+            let n_top = n_pool.min(ix.top_pools) as usize;
+            let has_tail = (n_pool * ix.kpool) < (pos as u32 + 1);
+            if pos == 550 {
+                assert!(
+                    n_pool <= IDX_SPLIT_MIN_POOLS,
+                    "pos 550 must sit at or below the split crossover, got {n_pool} pools"
+                );
+            } else {
+                assert!(
+                    n_pool > IDX_SPLIT_MIN_POOLS,
+                    "pos 2154 must sit above the split crossover, got {n_pool} pools"
+                );
+            }
+            let scores = copy_out(&g, ix.iscores, ix.nb as usize * 4);
+            let kept = copy_out(&g, ix.ikept, ix.nh as usize * ix.nb as usize * 4);
+            let nkept = copy_out(&g, ix.inkept, ix.nh as usize * 4);
+            let sc = bytes_f32(&scores);
+            let kp = bytes_u32(&kept);
+            let np = bytes_u32(&nkept);
+            let mut bad = 0usize;
+            // strike-aware grading: the serial cut strikes its winners IN the scores buffer,
+            // the pair cut leaves them untouched
+            let n_strikes = sc[..n_pool as usize]
+                .iter()
+                .filter(|&&v| v <= -1.0e29)
+                .count();
+            let mut want_sorted: Vec<u32> = if n_strikes == n_top {
+                let mut struck: Vec<u32> =
+                    (0..n_pool).filter(|&p| sc[p as usize] <= -1.0e29).collect();
+                struck.sort_unstable();
+                struck
+            } else {
+                assert_eq!(
+                    n_strikes, 0,
+                    "pos {pos}: {n_strikes} struck scores, expected 0 or {n_top}"
+                );
+                // the CPU rules: stable descending by score, ties keep the lower pool id
+                let mut order: Vec<u32> = (0..n_pool).collect();
+                order.sort_by(|&a, &b| sc[b as usize].total_cmp(&sc[a as usize]));
+                order.truncate(n_top);
+                order.sort_unstable();
+                order
+            };
+            for h in 0..ix.nh as usize {
+                let mut got_sorted: Vec<u32> =
+                    kp[h * ix.nb as usize..h * ix.nb as usize + n_top].to_vec();
+                got_sorted.sort_unstable();
+                if got_sorted != want_sorted {
+                    if bad < 8 {
+                        eprintln!("pos {pos} kept[{h}] = {got_sorted:?}, want {want_sorted:?}");
+                    }
+                    bad += 1;
+                }
+                if has_tail {
+                    let got = kp[h * ix.nb as usize + n_top];
+                    if got != n_pool && bad < 8 {
+                        eprintln!("pos {pos} kept[{h}][tail] = {got}, want {n_pool}");
+                    }
+                    bad += u32::from(got != n_pool) as usize;
+                }
+                let want_nk = n_top as u32 + u32::from(has_tail);
+                if np[h] != want_nk && bad < 8 {
+                    eprintln!("pos {pos} nkept[{h}] = {}, want {want_nk}", np[h]);
+                }
+                bad += u32::from(np[h] != want_nk) as usize;
+            }
+            assert_eq!(bad, 0, "{bad} wrong kept/nkept entries at pos {pos}");
+            eprintln!(
+                "chain kept == cpu top-k at pos {pos}: {n_pool} pools (kpool {}, top_pools \
+{}, n_top {n_top}, tail {has_tail}) — exact",
+                ix.kpool, ix.top_pools
+            );
+        }
+    }
+
+    /// **THE CHAIN IS BYTE-IDENTICAL ACROSS A SCRAMBLE, BOTH SIDES OF THE CROSSOVER** — the
+    /// same chain walked twice in one process (two sequential constructions: a `Vk` holds
+    /// no teardown, so run 1's context stays allocated and run 2 builds beside it, hence
+    /// pool-on — the experts stay on disk): run 1 walks to 550 and 2,154 snapshotting the
+    /// readback window's written regions (logits | argmax | the last layer's mixer row |
+    /// the FFN row); run 2 — after an UNRELATED device buffer (a 1 MiB decoy) is filled
+    /// with different bytes and the cut's pair scratch itself is scrambled — must reproduce
+    /// all three regions BYTE FOR BYTE. Any read of scratch the current token's scan did
+    /// not write, or any spill past a buffer's end (the misbound cut used to write nh·nb
+    /// kept words into the 64-word pair buffer), shows up as a difference. Skips without a
+    /// Vulkan device or the fixture.
+    #[test]
+    fn chain_outputs_identical_across_a_scramble() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        static SCRAMBLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = SCRAMBLE_LOCK.lock().unwrap();
+        std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+        let Some(path) = medium_fixture() else {
+            std::env::remove_var("SERVEFOLD_VRAM_POOL");
+            eprintln!("medium fixture missing — skipping");
+            return;
+        };
+        let m = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+        // one walk of the chain to both positions; `scramble` fills the cut's pair scratch
+        // with junk first (the scan must rewrite everything its fold reads)
+        let walk = |decoy_byte: u8, scramble: bool| -> Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+            let mut g = GpuDecode::new(&m, 2200).expect("the qwen4 device context builds");
+            let mut host = Qwen4Host::new(&m.cfg);
+            let vocab = m.cfg.vocab.max(1);
+            let filler = 42 % vocab;
+            // an unrelated device buffer, filled with THIS run's byte
+            let (decoy, _decoy_mem) = unsafe {
+                g.vk.buffer(
+                    1 << 20,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_DEVICE_LOCAL,
+                )
+            }
+            .expect("decoy buffer");
+            fill_dev(&g.vk, decoy, decoy_byte, 1 << 20);
+            if scramble {
+                let q4 = g.q4.as_ref().unwrap();
+                let ix = q4
+                    .idx
+                    .as_ref()
+                    .expect("the fixture carries a QSA indexer layer");
+                fill_dev(&g.vk, ix.pairf, !decoy_byte, 64 * 4);
+                fill_dev(&g.vk, ix.pairu, !decoy_byte, 65 * 4);
+            }
+            let mut snaps = Vec::new();
+            for &pos in &[550usize, 2154] {
+                while host.pos < pos {
+                    let t = if host.pos == 0 { 7 % vocab } else { filler };
+                    g.step_qwen4(&m, &mut host, t);
+                }
+                g.step_qwen4(&m, &mut host, filler);
+                let q4 = g.q4.as_ref().unwrap();
+                // the readback window's three WRITTEN regions (an unwritten gap between
+                // the mixer rows and the FFN row holds fresh allocation garbage)
+                let rows = *q4.mix_rows.last().unwrap_or(&0) as usize * g.hidden;
+                let snap = |off: usize, elems: usize| -> Vec<u8> {
+                    let words = unsafe { std::slice::from_raw_parts(q4.rb.add(off), elems) };
+                    unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), elems * 4) }
+                        .to_vec()
+                };
+                snaps.push((
+                    snap(0, q4.off_o),
+                    snap(q4.off_o, rows),
+                    snap(q4.off_d, g.hidden),
+                ));
+            }
+            snaps
+        };
+        let run1 = walk(0x11, false);
+        let run2 = walk(0xE7, true);
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
+        assert_eq!(run1.len(), 2, "both positions snapshotted");
+        for (i, (a, b)) in run1.iter().zip(&run2).enumerate() {
+            let pos = if i == 0 { 550 } else { 2154 };
+            let (ah, am, af) = a;
+            let (bh, bm, bf) = b;
+            assert_eq!(
+                ah, bh,
+                "logits|argmax differ across the scramble at pos {pos}"
+            );
+            assert_eq!(
+                am, bm,
+                "the mixer row differs across the scramble at pos {pos}"
+            );
+            assert_eq!(
+                af, bf,
+                "the FFN row differs across the scramble at pos {pos}"
+            );
+        }
+        eprintln!(
+            "chain scramble determinism clean: logits/mixer/FFN windows byte-identical at \
+550 and 2154 ({}+{}+{} bytes each), decoy 0x11 vs 0xE7, pair scratch scrambled in run 2",
+            run1[0].0.len(),
+            run1[0].1.len(),
+            run1[0].2.len()
+        );
     }
 }
