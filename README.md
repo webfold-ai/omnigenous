@@ -20,7 +20,7 @@ what was not is in [docs/STATE.md](docs/STATE.md); every number below links to i
 | `webtrainer-core`: exact-integer gradients and curvature, mergeable `GramShard` | checks from a clean clone; no end-to-end training run is claimed | |
 | cost and energy accounting (`cost-estimate`, `energy-meter`, `energy-sched`, `placement`, `llm-perf-model`) | separate workspaces, not checked for this README; its figures are model outputs unless a document names the machine it measured | |
 | inference node and gateway (`architectures/inference-only/`) | not checked from a clean clone | |
-| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature; lib tests 228 passed, 1 failed, 3 ignored; Qwen4-35B-A3B (36 GB of weights) served from the file's own bytes, with the tiered expert residency, the GPU hot-expert pool and device chain, the route trace, the layer-ahead prefetch and the native rows through apeiron's bounded-error family | [#56](https://github.com/webfold-ai/omnigenous/pull/56) adds the algebra-lane receipt on Qwen4; [#58](https://github.com/webfold-ai/omnigenous/pull/58) is a dependabot bump |
+| `serving/peregrine`: one machine, models larger than its RAM | checks from a clean clone, with and without the `gpu` feature (lib tests 228 passed, 1 failed, 3 ignored at `543f4a76`, [receipt](bench/results/clean-clone-main-543f4a76.log)); at this head, 231 passed, 1 failed, 3 ignored with the flags of [#60](https://github.com/webfold-ai/omnigenous/pull/60)'s evidence; Qwen4-35B-A3B (36 GB of weights) served from the file's own bytes, with the tiered expert residency (the load releasing its page-cache copies), the GPU hot-expert pool and device chain (with the native Q6_K device face and the device-only-face release), the route trace, the layer-ahead prefetch and the native rows through apeiron's bounded-error family | [#56](https://github.com/webfold-ai/omnigenous/pull/56) adds the algebra-lane receipt on Qwen4; [#58](https://github.com/webfold-ai/omnigenous/pull/58) is a dependabot bump; [#60](https://github.com/webfold-ai/omnigenous/pull/60) is this head |
 | kernels and their proofs | consumed from apeiron, pinned at `23b133b` (apeiron [#58](https://github.com/webfold-ai/apeiron/pull/58), the bounded-error AVX2 row family beside the exact plan); the pin is not on apeiron's `main` | apeiron's own state: [its docs/STATE.md](https://github.com/webfold-ai/apeiron/blob/main/docs/STATE.md) |
 | two-layer QGAT/GATv2 correction models (item 120, `experiments/spinor-qgat`) | a separate Cargo workspace on `main`; evaluation pending: no corrected PubMed fit executed | [#27](https://github.com/webfold-ai/omnigenous/pull/27) |
 
@@ -34,6 +34,13 @@ what was not is in [docs/STATE.md](docs/STATE.md); every number below links to i
 - `cargo check --workspace --locked`: exit 101, the committed `Cargo.lock` is out of date with the manifests.
 - `cargo check --workspace`: exit 101; the recorded failure is `torch-sys`'s custom build command,
   which needs a libtorch install the box does not have.
+
+At this head (`bea91553`, [#60](https://github.com/webfold-ai/omnigenous/pull/60)), with its
+evidence's flags (`RUSTFLAGS=-C target-cpu=x86-64-v3`, offline): `cargo fmt --all -- --check` and
+`cargo clippy -p peregrine --all-targets -D warnings` exit 0 with and without the `gpu` feature;
+`cargo test -p peregrine --lib` gives 231 passed, 1 failed, 3 ignored — 232 passed, 1 failed,
+6 ignored with `--features gpu`, run serially; the failure is the same countlm test (evidence:
+[#60](https://github.com/webfold-ai/omnigenous/pull/60)'s description).
 
 ## What Qwen4-35B-A3B does on our stack (our runs, no llama.cpp)
 
@@ -69,12 +76,14 @@ produced the NVMe rows has been unreachable since about 00:00 +1100 on 9 Decembe
   not the model ([its receipt](serving/peregrine/bench/results/qwen4-35b-a3b/box-gpu-profile/README.md)):
   the shared expert rides the pool's batches
   ([#57](https://github.com/webfold-ai/omnigenous/pull/57)) and a token goes from 121 submits to
-  81 on the 40-layer path; #57's 35.0 tok/s is a projection from that fixture, not a measurement
-  of the model.
+  81 on the 40-layer path; the native Q6_K device face is on this head
+  ([#60](https://github.com/webfold-ai/omnigenous/pull/60)); #57's 35.0 tok/s is a projection from
+  that fixture, not a measurement of the model.
 - The GPU pool on the desktop lost as it stood there on 8 December: 1.5 to 1.6 tok/s with it on.
-  About 63 % of the experts it tries to place are refused for the device, because the Q6_K down
-  projection has no exact device chart on `main`, and each hit pays a longer chain than a warm
-  read from NVMe. The grid, the reasons and what a profiled placement could reach are in
+  About 63 % of the experts it tried to place were refused for the device — those rows were
+  measured without the native Q6_K device face, which this head holds through
+  [#60](https://github.com/webfold-ai/omnigenous/pull/60) — and each hit paid a longer chain than
+  a warm read from NVMe. The grid, the reasons and what a profiled placement could reach are in
   `docs/STATE.md`.
 - Against llama.cpp on the same machine there is no receipt yet. llama.cpp is the baseline this
   stack is measured against, never its inference path.
