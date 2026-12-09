@@ -543,15 +543,13 @@ pub fn cpu_matvec_f32_rows_with(
                 .expect("native face of a known ggml type");
             let (qk, bb) = (qk, bb);
             let blocks = k / qk;
+            // the same one-read-per-call `SERVEFOLD_ROWS` choice the sequential route makes
+            let fast = !force_portable && rows_mode() == RowsMode::Fast;
             return rows
                 .iter()
                 .map(|&r| {
                     let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];
-                    match row_dot_plan(w.rown_ty, row, blocks, &plan, !force_portable) {
-                        Ok(acc) => native_dot_to_f32(acc) * scale,
-                        // as in the sequential route: only a non-finite file scale gets here
-                        Err(_) => f32::NAN,
-                    }
+                    native_row_dot(w.rown_ty, row, blocks, &plan, scale, fast, force_portable)
                 })
                 .collect();
         }
@@ -658,6 +656,70 @@ fn native_plan(w: &Proj, x: &[f64]) -> Option<(apeiron::engine::chart_native::Ac
         if t > 96 {
             return None;
         }
+    }
+}
+
+/// `SERVEFOLD_ROWS` — the native face's row-dot format, read once per dispatch call: the
+/// whole call serves one format (a per-row getenv would be both wrong and slow, and a
+/// process-wide latch would make the fast-vs-exact comparison this variable exists for
+/// impossible in one process). `fast` — the default where the tree is compiled with AVX2 —
+/// serves apeiron's exported `row_dot_fast` (its AVX2 twin, `avx = true`) and that f32
+/// directly; `exact` is today's exact-`i128` path; any other value reads as the build's own
+/// default. Without AVX2 compiled in the fast twin does not exist, the exact path serves
+/// whatever the variable says, and [`rows_format_name`] says so.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowsMode {
+    /// apeiron `row_dot_fast`'s AVX2 twin, exact-path fallback on any refusal.
+    Fast,
+    /// today's exact-`i128` row dot (`row_dot_plan`).
+    Exact,
+}
+
+/// The request: `SERVEFOLD_ROWS` where it says `fast`/`exact`, else the build's own default.
+fn rows_mode() -> RowsMode {
+    match std::env::var("SERVEFOLD_ROWS").as_deref() {
+        Ok("fast") => RowsMode::Fast,
+        Ok("exact") => RowsMode::Exact,
+        _ if cfg!(target_feature = "avx2") => RowsMode::Fast,
+        _ => RowsMode::Exact,
+    }
+}
+
+/// The one `SERVEFOLD_MEM` line's format token — what ACTUALLY runs: a `fast` request on a
+/// build without AVX2 compiled in serves the exact path, and the report names that instead
+/// of letting a receipt mistake the two.
+pub(crate) fn rows_format_name() -> &'static str {
+    match (rows_mode(), cfg!(target_feature = "avx2")) {
+        (RowsMode::Fast, true) => "fast (apeiron row_dot_fast, avx2)",
+        (RowsMode::Fast, false) => "exact (SERVEFOLD_ROWS=fast, no AVX2 compiled in)",
+        (RowsMode::Exact, _) => "exact (row_dot_plan, exact-i128)",
+    }
+}
+
+/// The native face's per-row dot, shared by BOTH dispatch routes (the sequential matvec and
+/// the rows subset) so the two cannot drift. `fast` serves `row_dot_fast`'s f32 — the same
+/// Q32.32 finisher the exact twins share (`fastrows.rs` widens the scales in one place for
+/// both), times the pre-shift scale the plan was built under — and ANY refusal (a family
+/// beyond Q5_K/Q6_K/Q8_0/Q2_K, a length the geometry rejects, a non-finite file scale) falls
+/// back to today's exact path, whose own refusal stays the NaN the old dequant path produced
+/// for one, never a silent wrong number.
+fn native_row_dot(
+    ty: u32,
+    row: &[u8],
+    blocks: usize,
+    plan: &apeiron::engine::chart_native::ActPlan,
+    scale: f32,
+    fast: bool,
+    force_portable: bool,
+) -> f32 {
+    if fast {
+        if let Ok(acc) = apeiron::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true) {
+            return acc * scale;
+        }
+    }
+    match row_dot_plan(ty, row, blocks, plan, !force_portable) {
+        Ok(acc) => native_dot_to_f32(acc) * scale,
+        Err(_) => f32::NAN,
     }
 }
 
@@ -785,10 +847,12 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
     }
     // ── NATIVE FACE (`rown`, the file's own block bytes) ── Q5_K/Q6_K/Q8_0 slabs packed by
     // `native_face_proj` serve straight from the file: the row dot runs apeiron's exported
-    // `row_dot_plan` (the q8act row kernels) over the row's blocks, on the same int8-per-32
-    // activation plan the packed charts feed their kernels. The plan is built once per call;
-    // `act_plan_admitted` is the face-level gate — a plan outside the exact-`i128` bound falls
-    // through to the same refusal the empty-face walk makes, which names `native`.
+    // row kernel over the row's blocks — `row_dot_fast` (its AVX2 twin) under
+    // `SERVEFOLD_ROWS=fast`, the default on an AVX2 build, today's exact `row_dot_plan`
+    // otherwise (`native_row_dot`) — on the same int8-per-32 activation plan the packed
+    // charts feed their kernels. The plan is built once per call; `act_plan_admitted` is the
+    // face-level gate — a plan outside the exact-`i128` bound falls through to the same
+    // refusal the empty-face walk makes, which names `native`.
     if !w.rown.is_empty() {
         if let Some((plan, scale)) = native_plan(w, x) {
             let (qk, bb) = crate::serve::gguf::block_geom(w.rown_ty).unwrap_or_else(|| {
@@ -799,16 +863,12 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
             });
             let (qk, bb) = (qk, bb);
             let blocks = k / qk;
+            // one read per call: the whole call serves one `SERVEFOLD_ROWS` format, and a
+            // `force_portable` caller (the kernel-vs-portable gates) stays on the exact path
+            let fast = !force_portable && rows_mode() == RowsMode::Fast;
             let row_dot = |r: usize| -> f32 {
                 let row = &w.rown[r * blocks * bb..(r + 1) * blocks * bb];
-                match row_dot_plan(w.rown_ty, row, blocks, &plan, !force_portable) {
-                    Ok(acc) => native_dot_to_f32(acc) * scale,
-                    // The pack-level checks make the length/type refusals unreachable and the
-                    // admission gate passed above; what remains is a non-finite file scale —
-                    // NaN, exactly what the old dequant path produced for one, never a silent
-                    // wrong number.
-                    Err(_) => f32::NAN,
-                }
+                native_row_dot(w.rown_ty, row, blocks, &plan, scale, fast, force_portable)
             };
             let mut out = vec![0f32; m];
             let pool = apeiron::map::hashtrinity::par::Pool::global();

@@ -207,6 +207,37 @@ pub fn mem_report(m: &Model, label: &str) {
         kv_per_tok,
         kv_cap()
     );
+    // THE NATIVE ROWS (`SERVEFOLD_ROWS`): one line naming the row family the fetch packed
+    // into the native face and the row-dot format the dispatch serves it with, so a receipt
+    // can show both. No native face → no line, and the report stays byte-identical to the
+    // pre-rows one.
+    let mut families: Vec<&'static str> = Vec::new();
+    let mut note_native = |p: &Proj| {
+        if !p.rown.is_empty() {
+            let name = crate::serve::gguf::ggml_type_name(p.rown_ty);
+            if !families.contains(&name) {
+                families.push(name);
+            }
+        }
+    };
+    for l in &m.layers {
+        note_native(&l.gateup);
+        note_native(&l.down);
+        for slot in &l.experts {
+            if let Some(w) = slot.resident() {
+                note_native(&w.gateup);
+                note_native(&w.down);
+            }
+        }
+    }
+    if !families.is_empty() {
+        eprintln!(
+            "  {:<16} {} rows served {}",
+            "native rows",
+            families.join(", "),
+            super::matvec::rows_format_name()
+        );
+    }
     // THE MOE TIER FACE (`SERVEFOLD_MOE_TIERS`): resident bytes and expert counts per storage
     // tier, then the fetch cost the tier moved. Gate off → no lines, so the report is
     // byte-identical to the pre-tiers one. Resident bytes here are FACE bytes (what is actually
