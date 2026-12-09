@@ -434,15 +434,26 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                 // and the f64 reference stream exactly what this drops, so they can no longer run.
                 // `fresh_decode_state` refuses them by name rather than reading empty slices.
                 if std::env::var_os("SERVEFOLD_GPU_ONLY").is_some() {
-                    // THE QWEN4 HC CHAIN KEEPS ITS MIRRORS: the host seams read the hc mixers, the
-                    // router and the resident experts' row charts on every token (`rowh` survives
-                    // the release, but the experts' `rowq` does not), so the release would serve
-                    // an FFN that reads freed weights. Stated where the dense chain frees.
                     if model.cfg.hc > 1 {
+                        // THE QWEN4 HC CHAIN'S OWN RELEASE — the dense one cannot run here (the
+                        // host seams read the hc mixers' native faces, the router, the shared
+                        // gate, the PLE projections and the resident experts' row charts on every
+                        // token, and it would serve an FFN that reads freed weights). This sheds
+                        // the device-only roles' CPU faces only — the keep list, each entry named
+                        // by its seam, is `release_qwen4_device_only_faces`'s doc.
+                        let shed =
+                            crate::serve::model::release_qwen4_device_only_faces(&mut model);
+                        let total: usize = shed.iter().map(|(_, b)| b).sum();
                         eprintln!(
-                            "gpu: SERVEFOLD_GPU_ONLY is not available on the qwen4 (hc) chain — \
-the host seams read the CPU row charts; mirrors stay resident"
+                            "gpu: SERVEFOLD_GPU_ONLY (qwen4 hc chain) — released {:.2} GiB of \
+device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused from here)",
+                            total as f64 / (1u64 << 30) as f64
                         );
+                        if std::env::var_os("SERVEFOLD_MEM").is_some() {
+                            for (role, b) in &shed {
+                                eprintln!("[gpu-only] {role:<16} {b:>10} B released");
+                            }
+                        }
                     } else {
                         let freed = model.release_cpu_mirrors();
                         eprintln!(

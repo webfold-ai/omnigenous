@@ -673,6 +673,119 @@ pub fn gpu_face_wanted() -> bool {
     .any(|k| std::env::var_os(k).is_some())
 }
 
+/// **One device-only qwen4 projection: the dense release's face group
+/// ([`Proj::release_cpu_mirrors`]) plus the two faces the qwen4exp loader actually serves off.**
+/// That release deliberately keeps `rowh` (the f16 row chart, the file-precision serving face)
+/// and drops `rown` with the rest — right for the dense chain, wrong here twice over: on the
+/// qwen4 device path BOTH are dead the moment `device_face` has built the device chart, and
+/// `rown` is the face the hc mixers' seams read (which is why they are never handed here).
+/// Returns the bytes freed.
+fn release_qwen4_cpu_faces(p: &mut Proj) -> usize {
+    let rowh = p.rowh.capacity() * 2;
+    p.rowh = Vec::new();
+    // The residual CPU streams a role chart can carry that `release_cpu_mirrors` leaves alone
+    // (`rowq2s`/`dsb`, `dfr`/`lofr` — the two-level and dequant-scale faces): dead with `rowq`
+    // gone, and not counted by it.
+    let scales =
+        p.rowq2s.capacity() + p.dsb.capacity() * 2 + p.dfr.capacity() * 2 + p.lofr.capacity() * 2;
+    p.rowq2s = Vec::new();
+    p.dsb = Vec::new();
+    p.dfr = Vec::new();
+    p.lofr = Vec::new();
+    p.release_cpu_mirrors() + rowh + scales
+}
+
+/// **`SERVEFOLD_GPU_ONLY` on the qwen4 (hc) chain — release the CPU faces ONLY the device
+/// reads.** The dense chain's [`Model::release_cpu_mirrors`] cannot run here: the host seams of
+/// `GpuDecode::step_qwen4` read CPU faces on every token, so a blanket release would serve an
+/// FFN that reads freed weights (`rowh` survives that release, `rown` and the experts' role
+/// charts do not). This sheds the device-only roles through [`release_qwen4_cpu_faces`] and
+/// keeps every seam-read role whole.
+///
+/// THE KEEP LIST, each entry named by the seam that reads it (`step_qwen4` is the truth; this
+/// list restates it):
+///
+/// * `embed_raw` (the raw token rows — a `RawRows`, not a `Proj`) — the embedding gather
+///   (`row_into`); `ple_table` likewise, `ple_step`'s streamed-from-disk gather.
+/// * every `hc.attn.up` / `hc.attn.down_inject` / `hc.ffn.up` / `hc.ffn.down_inject` — the
+///   `hc_mix` seams (the block's two mixes); the file-precision loader serves these off NATIVE
+///   faces, which the dense release would drop.
+/// * `lw.router` (+ `router_bias`, not a `Proj`) — the routed seam's `cpu_matvec`, the same f64
+///   matvec `cpu_ffn` runs.
+/// * `lw.shared_gate` — the shared expert's own sigmoid gate, read host-side per token.
+/// * every RESIDENT expert's `gateup`/`down` row charts — the `routed_expert_weights` seam
+///   (`cpu_expert_swiglu` on pool misses, and on every token when the VRAM pool is not armed).
+///   Fetched on-disk experts live in the tier cache and are not touched.
+/// * `lw.ple.key` / `lw.ple.value` — the `ple_step` seam's two matvecs.
+/// * `head_hc` (`up` / `down_inject`) — the head seam: the mixer IS the final norm.
+///
+/// Everything else is device-only — the attention q/k/v/o, the QSA indexer's projections, the
+/// delta-net projections and its depthwise conv, the shared expert's gateup/down pair (the host
+/// reads only its device output), the dense-FFN pair on a block that has one, and the head's lm
+/// rows — and its CPU faces die the moment `new_qwen4` has built the device chart. `words`/`dm`
+/// stay, the dense release's rule (`carrier_of` decides a projection's carrier off their
+/// lengths); `planes` stays (tern3-only, never filled here). The small f32 gains and biases
+/// (`q_norm`/`k_norm`, `dt_bias`, the norms) stay too: bytes that do not move the number, named
+/// nowhere in the seam list, and cheap to be wrong about in the safe direction.
+///
+/// Returns the bytes freed, per device-only role. Called from `engine.rs` after
+/// `GpuDecode::new` has succeeded, under the flag; `fresh_decode_state` refuses the CPU reads
+/// the release strands (cold/spinor/flat-store), the same statement the dense arm makes.
+pub(crate) fn release_qwen4_device_only_faces(m: &mut Model) -> Vec<(&'static str, usize)> {
+    let mut roles: Vec<(&'static str, usize)> = Vec::new();
+    let mut attn = 0usize;
+    let mut idx = 0usize;
+    let mut dn = 0usize;
+    let mut shared = 0usize;
+    let mut dense_ffn = 0usize;
+    for l in &mut m.layers {
+        attn += release_qwen4_cpu_faces(&mut l.qkv);
+        attn += release_qwen4_cpu_faces(&mut l.o);
+        if let Some(ix) = l.idx.as_mut() {
+            idx += release_qwen4_cpu_faces(&mut ix.q);
+            idx += release_qwen4_cpu_faces(&mut ix.k);
+        }
+        if let Some(d) = l.dn.as_mut() {
+            for p in [&mut d.qkv, &mut d.z, &mut d.beta, &mut d.alpha, &mut d.out] {
+                dn += release_qwen4_cpu_faces(p);
+            }
+            // the depthwise conv runs on the device (`up_f32` at build time); the CPU forward
+            // that streams it is refused under the flag
+            dn += d.conv1d.capacity() * 4;
+            d.conv1d = Vec::new();
+        }
+        if let Some(s) = l.shared.as_mut() {
+            shared += release_qwen4_cpu_faces(&mut s.gateup);
+            shared += release_qwen4_cpu_faces(&mut s.down);
+        }
+        // empty on every qwen4exp block (`dff = 0` — no dense FFN); the release covers an hc
+        // model that does carry one, whose pair uploads with the shared expert's
+        dense_ffn += release_qwen4_cpu_faces(&mut l.gateup);
+        dense_ffn += release_qwen4_cpu_faces(&mut l.down);
+    }
+    let mut head_lm = 0usize;
+    if let Some(lm) = m.lm.as_mut() {
+        head_lm += release_qwen4_cpu_faces(lm);
+    }
+    // the packed token mirror: empty on every qwen4exp load (the gather reads `embed_raw`),
+    // released so a loader that fills both cannot strand a mirror the chain never reads
+    let embed_mirror = release_qwen4_cpu_faces(&mut m.embed);
+    for (role, b) in [
+        ("attention", attn),
+        ("qsa-indexer", idx),
+        ("delta-net", dn),
+        ("shared-expert", shared),
+        ("dense-ffn", dense_ffn),
+        ("lm-head", head_lm),
+        ("embed-mirror", embed_mirror),
+    ] {
+        if b > 0 {
+            roles.push((role, b));
+        }
+    }
+    roles
+}
+
 /// **`SERVEFOLD_FAT_LOAD=1` — the null control for [`shed_dead_faces`].** With it set the loaders keep
 /// every face they built (the f32 mirror AND the GPU chart), i.e. the pre-2026-08-05 allocation, so
 /// "did shedding move a number" is answerable on one binary (D3's standing requirement).
