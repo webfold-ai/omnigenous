@@ -1,6 +1,6 @@
-# State of the repository, 8 December 2026
+# State of the repository, 9 December 2026
 
-What exists, where it is, what was run and where, and what was not run. `main` is at `88a1484e`.
+What exists, where it is, what was run and where, and what was not run. `main` is at `543f4a76`.
 Every number links to a receipt in this repository or to the description of the pull request that
 holds it.
 
@@ -8,70 +8,83 @@ holds it.
 
 - "Our run" means measured by us, on the named machine, at the named commit.
 - Hosted CI has not run on the branches named here: the account has no CI minutes. The gates run
-  on the build box (Linux, x86-64, 8 cores, 71 GB RAM) and their output is in the pull requests.
+  on the build box (Linux, x86-64, 8 cores, 71 GB RAM) and their output is in the pull requests
+  and in [`bench/results/clean-clone-main-543f4a76.log`](../bench/results/clean-clone-main-543f4a76.log).
 - A branch named without an owner is in this repository. `apeiron <branch>` is in
   [webfold-ai/apeiron](https://github.com/webfold-ai/apeiron).
 
-## 1. Training half, on `main`
+## 1. What landed on `main` on 9 December 2026
+
+Between 00:17:52 and 00:20:57 UTC on 9 December 2026 the account yokoszn merged into `main`
+(`main`'s commit list and the pull requests, read 9 December 2026):
+
+| merge | what it brought | where the description is |
+|---|---|---|
+| `b5b4e036` | [#57](https://github.com/webfold-ai/omnigenous/pull/57), the Qwen4 serving mainline: 47 commits, `peewee/vram-pool` through `peewee/shared-batch`, merged into `peewee/gpu-fold-2` at 00:17:52 | [#57](https://github.com/webfold-ai/omnigenous/pull/57) |
+| `039bdac2` | `peewee/gpu-fold-2` merged into `main` directly, no pull request, at 00:18:19 | the merge commit |
+| `1d99e7fe` | [#42](https://github.com/webfold-ai/omnigenous/pull/42): the route trace logger, the cache simulator, the layer-ahead predictor and the queue probe, at 00:19:03 | [#42](https://github.com/webfold-ai/omnigenous/pull/42) |
+| `75b068e7` | [#43](https://github.com/webfold-ai/omnigenous/pull/43): the layer-ahead expert predictor in the decode path (`SERVEFOLD_ROUTE_HEADS`), at 00:19:09 | [#43](https://github.com/webfold-ai/omnigenous/pull/43) |
+| `d03603ad` | [#52](https://github.com/webfold-ai/omnigenous/pull/52): the native rows served through apeiron's bounded-error row family; the apeiron pin moves from `c4632984` to `23b133b`, at 00:19:14 | [#52](https://github.com/webfold-ai/omnigenous/pull/52) |
+| `543f4a76` | [#27](https://github.com/webfold-ai/omnigenous/pull/27): the native two-layer QGAT/GATv2 correction models of item 120, in `experiments/spinor-qgat`, at 00:20:57 | [#27](https://github.com/webfold-ai/omnigenous/pull/27) |
+
+## 2. Training half, on `main`
 
 | crate | what it is | evidence |
 |---|---|---|
 | `webtrainer-core` | exact-integer accumulation of gradients and curvature, quantisation, mergeable `GramShard` shards of a syrk accumulator, a client for an iotaDB ledger | unit tests in the crate; no end-to-end training run has been made |
 | `webtrainer-curate`, `webtrainer-estimator`, `webtrainer-harness` | curation, the training-time estimator, the harness that prices a run | [#26](https://github.com/webfold-ai/omnigenous/pull/26) records `cargo check` exit 0 and 12 tests for `webtrainer-curate` |
+| `experiments/spinor-qgat` | an independent Cargo workspace holding the item-120 models: the corrective native two-layer full-graph QGAT/GATv2 (hidden per-head channels, complete second-hop VJPs, replayable dropout, AdamW/cosine) beside the superseded one-layer pilot | [#27](https://github.com/webfold-ai/omnigenous/pull/27): whole-model logits, loss, all-parameter and input gradients and one AdamW update match an independent PennyLane/PyG reference in f64 (largest QGAT gradient error `4.44e-16`), 14 native Rust tests pass; **the PubMed study is paused: no corrected PubMed fit has been executed** |
 
 Cost and energy accounting: `cost-estimate`, `energy-meter`, `energy-sched`, `placement`,
 `compute-catalog`, `llm-perf-model`, `zeus-opt`. Their figures in `docs/` are model outputs unless
 a document names the machine it measured.
 
-## 2. Serving, `serving/peregrine`
+## 3. Serving, `serving/peregrine`
 
 ### On `main`
 
-The crate builds from a clean clone: on the build box `cargo test -p peregrine --lib` compiles it
-and gives 113 passed, 4 failed, 1 ignored (receipt: [`clean-clone-main-88a1484e.log`](../bench/results/clean-clone-main-88a1484e.log)).
-The failures are `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
-`serve::model::tests::shedding_a_dead_face_cannot_move_a_value`,
-`serve::model::tests::spine_prefill_is_the_sequential_spine` and
-`serve::model::tests::web_prefill_output_is_pinned_across_the_projection_batching`. Which models
-`main` serves is not recorded in this repository.
+The crate builds from a clean clone: on the build box (rustc 1.96.0, offline, 9 December 2026)
+`cargo test -p peregrine --lib` compiles it and gives **228 passed, 1 failed, 3 ignored**
+(receipt: [`clean-clone-main-543f4a76.log`](../bench/results/clean-clone-main-543f4a76.log)). The
+failure is `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`, on the
+modelfold side; it failed at `88a1484e` and on the serving branches since.
+`cargo check -p peregrine`, `-p peregrine --features gpu`, `-p webtrainer-core` and
+`-p webtrainer-curate` each exit 0. Same receipt.
 
-The whole workspace does not check from a clean clone at `88a1484e`. `cargo check --workspace
---locked` exits 101: the committed `Cargo.lock` is out of date. `cargo check --workspace` exits
-101: three members (`expand-distro`, `peregrine-decentralized-testing`, `peregrine-sidecar`) pull
-in `torch-sys`, which needs a libtorch install; with them excluded, `yeslogic-fontconfig-sys`
-needs fontconfig's pkg-config and `shared/eval` does not compile without its `legacy-hf` feature.
-What does check from the clean clone: `cargo check -p webtrainer-core`, `-p webtrainer-curate`,
-`-p peregrine` and `-p peregrine --features gpu`, each exit 0. Same receipt.
+The whole workspace still does not check from a clean clone. `cargo check --workspace --locked`
+exits 101: the committed `Cargo.lock` is out of date with the manifests. `cargo check --workspace`
+exits 101: the recorded failure is `torch-sys`'s custom build command, which needs a libtorch
+install the box does not have. Same receipt.
 
-### On branches: Qwen4-35B-A3B from the file's own bytes
-
-None of this is on `main`. The rows are in two draft pull requests, [#33](https://github.com/webfold-ai/omniguous/pull/33)
-and [#34](https://github.com/webfold-ai/omnigenous/pull/34), and in two branches without a pull
-request yet.
-
-| piece | branch, head | pull request | evidence |
-|---|---|---|---|
-| apeiron's wave-1 kernels wired in: the tier planner, the codebook carrier, chunked prefill, tiered expert residency with a GGUF tier source and an expert cache (128-token half-life) | `peewee/wire-planner`, `ccd2a22f` | #33 (draft) | the kernel tests are in apeiron #46; the wiring is exercised by the rows below |
-| the Qwen4-35B-A3B loader and forward: 30 gated DeltaNet blocks and 10 attention blocks, hyper-connections, the indexer, per-layer embeddings, the head; the pre-tokenizer | `peewee/qwen4-real`, `6bff6eb4` | in #34 | four prompts through `generate`, dequantised experts: [`box-fourprompts-dequant.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-dequant.log) |
-| the serving path repaired (the shared expert's gate was read as absent on row-chart weights) and face dispatch (an unservable weight is refused by name instead of indexed) | `peewee/face-dispatch`, `b5c1e904` | in #34 | a regression test that fails before and passes after |
-| native rows: Q8_0, Q4_K, Q5_K and Q6_K tensors computed from their own block bytes through apeiron's row kernels (`apeiron::engine::chart_native`, apeiron `peewee/q5k-export` `c4632984`, pinned in `serving/peregrine/Cargo.toml`) | `peewee/native-faces`, `d71a9fba` | #34 (draft) | four prompts through `generate`, native rows: [`box-fourprompts-native.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-native.log); the native-rows exactness test |
-| the GPU hot-expert pool (Vulkan), parallel fetch of a layer's disk misses, the per-run route tally and its oracle coverage (`examples/route_oracle.rs`) | `peewee/vram-pool`, `45fdffbc` | none yet | the desktop rows below |
-| an OpenAI-shaped HTTP server example, `qwen4_serve` (from `twn-lloyd/qwen4-serve-real` `7fa79c6b`), the speed slice above merged in, a clean exit | `peewee/serve-desktop`, `d0d10339` | none yet | on the build box with the 36 GB model: `cargo fmt --all -- --check`, `cargo clippy -p peregrine --all-targets --features gpu -- -D warnings` and the release build of the example exit 0; one RAM tier of 50 MiB per layer: load 14.0 s, 4.60 GiB resident; the first request peaks at 9.2 to 9.75 GiB. The logs are on the build box and not in this repository |
+What `main` serves: the Qwen4-35B-A3B loader and forward (arch `qwen4exp`; 30 gated DeltaNet
+blocks and 10 attention blocks, hyper-connections, the indexer, per-layer embeddings, the head;
+the MTP draft block skipped), tiered expert residency with a GGUF tier source
+(`SERVEFOLD_MOE_TIERS`), the GPU hot-expert pool and its device chain (`SERVEFOLD_VRAM_POOL`,
+feature `gpu`), the route trace (`SERVEFOLD_ROUTE_TRACE_FILE`, one 1,086-byte binary record per
+routed use) and the layer-ahead expert prefetch (`SERVEFOLD_ROUTE_HEADS`), and the native rows:
+Q5_K, Q6_K, Q8_0 and Q2_K tensors computed from their own block bytes and served through apeiron's
+bounded-error `row_dot_fast`, with `SERVEFOLD_ROWS` choosing `fast` (the default where AVX2 is
+compiled in) or `exact` (the older exact path). Each piece's evidence is below or in its merged
+pull request.
 
 ### Measurements (our runs, no llama.cpp)
 
 The model is Qwen4-35B-A3B, the 36 GB UD-Q4_K_XL pair (two GGUF files; the second holds the
-11.5 GB per-layer embedding table). Receipts are in [`bench/results/qwen4-35b-a3b/`](../bench/results/qwen4-35b-a3b/).
+11.5 GB per-layer embedding table). Receipts are in
+[`bench/results/qwen4-35b-a3b/`](../bench/results/qwen4-35b-a3b/). Every run below is of a
+7-8 December build of a branch that merged into `main`; no model was run at `543f4a76` itself,
+and the desktop that produced the NVMe rows has been unreachable since about 00:00 +1100 on
+9 December.
 
 | machine | experts | generation | resident | load | receipt |
 |---|---|---:|---:|---:|---|
 | build box: 8 cores, 71 GB RAM, CPU only | all in RAM, computed from their own Q4_K bytes | 5.7 to 6.4 tok/s, 32 tokens each, four prompts | 23.17 GiB | 29.7 s | [`box-fourprompts-native.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-native.log) |
 | build box | all in RAM, dequantised to f16 | 1.1 to 1.6 tok/s | 37.08 GiB | 150 to 196 s | [`box-fourprompts-dequant.log`](../bench/results/qwen4-35b-a3b/box-fourprompts-dequant.log) |
-| desktop: Ryzen 9 9950X3D, 14.9 GB RAM, RTX 3060 12 GB, NVMe | on NVMe; 2 GiB cached in RAM; GPU pool off | 2.8 / 2.7 / 2.9 / 2.6 tok/s, 256 tokens, four prompts; about 795 expert reads a second from NVMe | 5.2 GiB | [`desktop/SUMMARY.md`](../bench/results/qwen4-35b-a3b/desktop/SUMMARY.md), arm `t2-off` |
-| desktop | on NVMe; 2 GiB cached in RAM; GPU pool on | 1.6 / 1.6 / 1.6 / 1.5 tok/s; 36.9 % of routed uses served from the pool; 7.2 to 7.9 GiB of device memory | | same receipt, arm `t2-on` |
-| desktop | on NVMe; 4 GiB cached in RAM; GPU pool off | 2.7 / 1.8 / 2.3 / 2.6 tok/s; about 660 reads a second | | same receipt, arm `t4-off` |
-| desktop | on NVMe; 4 GiB cached in RAM; GPU pool on | 1.5 / 1.5 / 1.5 / 1.6 tok/s; about 37 % served from the pool | up to 10.5 GiB | same receipt, arm `t4-on` |
-| desktop | on NVMe; 2 GiB cached in RAM; GPU pool on; 1024 tokens, one prompt | 1.7 tok/s; 39.1 % served from the pool at the end; 9.3 GiB of device memory | | same receipt, arm `long` |
+| desktop: Ryzen 9 9950X3D, 14.9 GB RAM, RTX 3060 12 GB, NVMe | on NVMe; 2 GiB cached in RAM; GPU pool off | 2.8 / 2.7 / 2.9 / 2.6 tok/s, 256 tokens, four prompts; about 795 expert reads a second from NVMe | 5.2 GiB | | [`desktop/SUMMARY.md`](../bench/results/qwen4-35b-a3b/desktop/SUMMARY.md), arm `t2-off` |
+| desktop | on NVMe; 2 GiB cached in RAM; GPU pool on | 1.6 / 1.6 / 1.6 / 1.5 tok/s; 36.9 % of routed uses served from the pool; 7.2 to 7.9 GiB of device memory | | | same receipt, arm `t2-on` |
+| desktop | on NVMe; 4 GiB cached in RAM; GPU pool off | 2.7 / 1.8 / 2.3 / 2.6 tok/s; about 660 reads a second | | | same receipt, arm `t4-off` |
+| desktop | on NVMe; 4 GiB cached in RAM; GPU pool on | 1.5 / 1.5 / 1.5 / 1.6 tok/s; about 37 % served from the pool | up to 10.5 GiB | | same receipt, arm `t4-on` |
+| desktop | on NVMe; 2 GiB cached in RAM; GPU pool on; 1024 tokens, one prompt | 1.7 tok/s; 39.1 % served from the pool at the end; 9.3 GiB of device memory | | | same receipt, arm `long` |
 
 What the four prompts gave, native rows, on the build box:
 
@@ -82,51 +95,154 @@ What the four prompts gave, native rows, on the build box:
 | Johann Sebastian Bach was born in | 1685 in Eisenach, Germany, into a large musical family. What was the significance of this family background for his musical development, and how |
 | The capital of France is | Paris. The capital of France is not Lyon. Therefore, Paris is not Lyon. (a non-sequitur after the answer) |
 
-### Tests on the serving branches
+### The device chain on the build box (a 4-trunk-layer fixture, not the model)
 
-On the build box, at `peewee/vram-pool` `45fdffbc`: `cargo test --release -p peregrine --lib`
-gives 216 passed, 1 failed, 3 ignored; the failure is
-`countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`, on the modelfold
-side and older than this work. `cargo fmt --all --check` exits 0. `cargo clippy -p peregrine
---all-targets -- -D warnings` exits 0 without the `gpu` feature; with it there are 26 warnings,
-none in the files of the pool slice. The run's log is on the build box and not in this repository.
+The GPU work that merged is measured against a fixture at the real shapes (hidden 2048, dff 512,
+256 experts, vocab 248320) on the box's RTX 3060 — **not the 35B model and not the desktop**; the
+receipt states this in its first lines
+([`box-gpu-profile/README.md`](../serving/peregrine/bench/results/qwen4-35b-a3b/box-gpu-profile/README.md)).
+Its sections carry, one fix at a time: the per-segment profile, the seam count and floor (121
+submits and about 6.26 MiB of read-back a token at 40 layers; the submit-and-drain floor 56.7
+microseconds), the mixer read-back reduced to one row, fold 2 (the shared expert's gate/up and the
+attention qkv folded into their consumers), and the shared expert riding the pool's batches
+([#57](https://github.com/webfold-ai/omnigenous/pull/57)): on the 40-layer path a token goes from
+121 submits to 81, and the fixture's FFN segment goes 3.9 to 0.0 ms at position 550. The accuracy
+line holds throughout (worst maxabs 3.658e-4, worst relative 9.053e-3, inside the 5 percent
+bound; [#57](https://github.com/webfold-ai/omnigenous/pull/57)). The 35.0 tok/s of
+[#57](https://github.com/webfold-ai/omnigenous/pull/57) is a **projection** from that fixture, not
+a measurement of the model.
+
+### The route trace and the layer-ahead prefetch (desktop, 8 December 2026)
+
+One chat prompt, 1,405 tokens, 449,600 routed uses traced on the real model
+([#42](https://github.com/webfold-ai/omnigenous/pull/42); tables and commands in
+[`tools/route-sim/REAL-TRACE.md`](../tools/route-sim/REAL-TRACE.md)): a per-layer LRU of 26
+experts a layer misses 243 MB a token against a drive that reads at 1.6 GB/s (a 6.6 tok/s
+ceiling), 64 experts miss 102 MB, 120 miss 36 MB; Belady's optimum hits 78.2 / 91.9 / 97.0
+percent at those sizes. A ridge head on a layer's 256 router logits recalls 59.8 percent of the
+next layer's eight picks at top 8. In the server ([#43](https://github.com/webfold-ai/omnigenous/pull/43),
+same desktop): decode 3.2 to 3.3 tok/s, demand misses 91.9 to 59.5 a token for 108.5 reads issued
+ahead, the exported heads recalling 71.8 percent at top 8 on 474 held-out tokens. The heads are
+fitted on chat traces only
+([#43](https://github.com/webfold-ai/omnigenous/pull/43)). The simulator's tests: 23 passed
+([#42](https://github.com/webfold-ai/omnigenous/pull/42)).
+
+### The native rows (build box, 8 December 2026)
+
+Through the real dispatch, one Q5_K down row per 1024 weights: 246.76 ns exact against 85.74 ns
+through `row_dot_fast` — 2.7 times
+([#52](https://github.com/webfold-ai/omnigenous/pull/52), receipt
+[`cpu-expert-matvec/README.md`](../serving/peregrine/bench/results/cpu-expert-matvec/README.md)).
+A layer's 8 experts: 2.859 ms exact, 1.539 ms fast. The checksum sits at 2.550e-3 against a bound
+of 4.050e-2, and with `SERVEFOLD_ROWS=exact` the result is bit-identical to the old path
+([#52](https://github.com/webfold-ai/omnigenous/pull/52)).
 
 ### Limits, stated plainly
 
-- None of the Qwen4 work is on `main`.
+- No model was run, no benchmark and no device run at `543f4a76` itself: the fresh receipt of this
+  page is the clean-clone check and test; every serving number above is from a 7-8 December receipt.
+- The GPU fixture numbers are the 4-trunk-layer fixture's; the 35.0 tok/s is a projection. No
+  tok/s figure for the model on the GPU device chain exists.
+- The desktop receipts stop on 8 December (the grid, the route-trace runs, the prefetch A/B); the
+  desktop has been unreachable since about 00:00 +1100 on 9 December, so those rows are the latest
+  of their kind.
 - With the experts on NVMe, decode is bound by the drive: about 290 of the 320 experts each token
-  routes to are not cached, about 540 MB a token.
-- The GPU pool on `peewee/vram-pool` loses as it stands: 1.5 to 1.6 tok/s with it on, 2.6 to
-  2.9 with it off, on the same prompts. About 63 % of the experts it tries to place are refused
-  for the device, because the Q6_K down projection has no exact device chart, and each hit pays
-  a submit-and-readback chain of about 2 to 3 ms against about 1 ms for a warm read from NVMe.
-  From the long run's route tally, a profiled placement of the best 64 experts a layer (about
-  5.5 GiB) would cover 82.49 % of routed uses, against the pool's 39 %
-  ([`desktop/SUMMARY.md`](../bench/results/qwen4-35b-a3b/desktop/SUMMARY.md)).
+  routes to are not cached, about 540 MB a token (desktop, 8 December).
+- The GPU pool on the desktop still lost as it stood there: 1.5 to 1.6 tok/s with it on against
+  2.6 to 2.9 off, and about 63 percent of placement attempts were refused for the device, because
+  the Q6_K down projection has no exact device chart on `main` — the pool refuses it there
+  ("native type ... has no exact per-32 GPU chart", `quant.rs`), and the native Q6_K face of
+  `peewee/gpu-q6` is closed unmerged (section 5). On the desktop each hit also paid a submit-and-
+  readback chain of about 2 to 3 ms against about 1 ms for a warm read from NVMe.
+- The pool's eight 8 KiB read-backs a layer are still summed on the host on `main`; the one-row
+  reduce is on `peewee/pool-reduce` (section 5).
 - The integer kernels quantise activations to 8 bits. On the bare France prompt the Paris logit
-  is 17.16 on native rows against 16.90 on the dequantised path, and the continuation differs.
+  is 17.16 on native rows against 16.90 on the dequantised path, and the continuation differs
+  (the two build-box receipts).
+- The Qwen4 decode has no cold, disk-backed or GPU form of its state: `fresh_decode_state` serves
+  the plain `Qwen4` state, or `Gpu4` behind `SERVEFOLD_GPU`; the cold forms reach the dense and
+  qwen3.5 stacks only. Its KV is the dense int8 KV, 41,600 bytes a token.
 - There is no receipt of a run against llama.cpp on the same machine. llama.cpp is the baseline,
   never the inference path.
-- The Qwen4 decode has no cold, disk-backed or GPU form of its state yet: the dials refuse on that
-  stack (`fresh_decode_state`, the `hc > 1` branch) and serve the plain state. Its KV is the dense
-  int8 KV, 41,600 bytes a token, 0.17 GB at the default cap of 4096 tokens. The cold decode state
-  peregrine has (`DecodeState::HybridCold`, `ColdDecode`) and the KV tier of apeiron #49
-  (`SsdKvTier`) reach the dense and the qwen3.5 stacks only. Wiring the hyper-connection state
-  into them is the next piece of work.
+- The queue-depth probe of [#42](https://github.com/webfold-ai/omnigenous/pull/42)
+  (`examples/nvme_queue.rs`, on `main`) has not been run, by that description.
 
-## 3. Kernels and proofs, in apeiron
+## 4. Kernels and proofs, in apeiron
 
 The row kernels, the planner and the codebook are in
 [webfold-ai/apeiron](https://github.com/webfold-ai/apeiron); their state is the first section of
-its README and its `docs/STATE.md`. In short: planner, codebook and chunked DeltaNet laws are
-proved in Lean 4 from the extracted Rust (five modules, 137 theorems, on `apeiron
-peewee/lean-proofs`); the MoE planner is on apeiron #46 and the SSD cold tier on apeiron #49; both
-are open, and apeiron's `main` does not pass its own gate until #46 merges.
+its [`docs/STATE.md`](https://github.com/webfold-ai/apeiron/blob/main/docs/STATE.md). This
+repository pins apeiron at `23b133b5` (`serving/peregrine/Cargo.toml`) — apeiron
+[#58](https://github.com/webfold-ai/apeiron/pull/58), the bounded-error AVX2 row family beside the
+exact plan, which apeiron merged into its `peewee/q5k-export` branch on 9 December 2026 at
+00:02 UTC. The pin is **not** on apeiron's `main`, which is at `3cf1ee4` and does not contain it
+(compared 9 December 2026). At the time of writing, 9 December 2026, about 13:50 +1100,
+apeiron's own state page on its `main` still describes 8 December at `762ef9a0`; its page for
+`3cf1ee4` is open as apeiron
+[#62](https://github.com/webfold-ai/apeiron/pull/62), and apeiron's `main` fails
+`cargo fmt --all -- --check` at `src/engine/loader/nq.rs:218` per apeiron
+[#61](https://github.com/webfold-ai/apeiron/pull/61).
 
-## 4. Reproduce a receipt
+## 5. On branches, not merged into `main`
 
-The box runs: on the build box, in a worktree at the head named in the description of #34, with
-the model's first file as the path:
+| branch, head | what it holds | evidence |
+|---|---|---|
+| `peewee/pool-reduce`, `a8a98649` | the expert pool's eight 8 KiB read-backs a layer become one 8 KiB row: the misses' CPU rows and the hits' device rows meet in one buffer, one reduce dispatch, one read-back; the 49-step hash stays bit-identical and the accuracy line carries | the "pool reduce" section of the receipt on that branch ([`box-gpu-profile/README.md` at `a8a98649`](https://github.com/webfold-ai/omnigenous/blob/a8a98649/serving/peregrine/bench/results/qwen4-35b-a3b/box-gpu-profile/README.md)). No pull request exists from the branch, and it is not merged into `main` (diverged: ahead 2, behind 40; checked 9 December 2026) |
+| `peewee/serve-all`, `eabbd715` | the GPU lines merged onto one head on the build box, including the gpu-only and gpu-q6 work of the four rows below | the head is on this repository's hosting; no pull request exists from the branch (checked 9 December 2026) |
+| `peewee/gpu-q6`, `2c1d8afc` | the native Q6_K device face: the per-16 Q6_K chart and its gemv, the pool admitting native Q6_K experts, a layer's hits gathered | [#44](https://github.com/webfold-ai/omnigenous/pull/44), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: `gpu_q6.rs` does not exist there and the pool still refuses Q6_K (`quant.rs`) |
+| `peewee/gpu-all`, `6d50ac69` | `peewee/gpu-q6` merged into the device chain so the two GPU pieces run together (`SERVEFOLD_GPU=1 SERVEFOLD_VRAM_POOL=1`) | [#47](https://github.com/webfold-ai/omnigenous/pull/47), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: its q6k chain tests do not exist there |
+| `peewee/lazy-tier`, `75e1a125` | the tier load releases each GGUF byte's page-cache copy (`posix_fadvise` `DONTNEED` at `gguf::read_at`), the fetch path's cache kept on purpose | [#48](https://github.com/webfold-ai/omnigenous/pull/48), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: the load path holds no fadvise release (only the cold tier's older `MADV_DONTNEED`) |
+| `peewee/gpu-only`, `c4f95ffd` | on the qwen4 device chain, `SERVEFOLD_GPU_ONLY=1` releases the CPU-side copies of the projections only the device reads, the host seams' faces kept | [#46](https://github.com/webfold-ai/omnigenous/pull/46), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: the `SERVEFOLD_GPU_ONLY` there is the dense chain's mirror release, refused on the qwen4 chain, and #46's release test is absent |
+
+## 6. What is not done
+
+- No model run, no benchmark, no GPU-device run at `543f4a76`: the fresh receipt is the
+  clean-clone check and test only (section 3).
+- The whole workspace does not check from a clean clone: `--locked` exits 101 on the stale
+  `Cargo.lock`, unlocked exits 101 on `torch-sys` (the fresh receipt).
+- The desktop's receipts stop on 8 December; the desktop is unreachable since about 00:00 +1100
+  on 9 December (no route to host, probed 9 December 2026).
+- The 35.0 tok/s of the device chain is a projection from the 4-layer fixture
+  ([#57](https://github.com/webfold-ai/omnigenous/pull/57)), not a measurement of the model.
+- `peewee/pool-reduce` (`a8a98649`) has no pull request and is not merged (checked 9 December
+  2026): the pool's read-back is still eight rows a layer on `main`.
+- Four serving branches are closed without a merge and are not on `main`, each checked by content
+  on `543f4a76` on 9 December 2026: `peewee/gpu-q6` `2c1d8afc` (the native Q6_K device face),
+  `peewee/gpu-all` `6d50ac69` (the two GPU pieces together), `peewee/lazy-tier` `75e1a125` (the
+  load's page-cache release), `peewee/gpu-only` `c4f95ffd` (the qwen4 chain's device-only-face
+  release; the `SERVEFOLD_GPU_ONLY` on `main` is the dense chain's and refuses on qwen4). Section
+  5 has the rows.
+- The apeiron pin `23b133b5` is not on apeiron's `main` (`3cf1ee4`); at the time of writing,
+  9 December 2026, about 13:50 +1100, apeiron's own state page still describes 8 December, its
+  9-December page is open as apeiron [#62](https://github.com/webfold-ai/apeiron/pull/62), and
+  apeiron `main`'s fmt is red (apeiron [#61](https://github.com/webfold-ai/apeiron/pull/61)).
+- The Qwen4 decode's cold, disk-backed and GPU state forms do not exist (section 3).
+- No receipt of a run against llama.cpp exists; llama.cpp is the baseline, never the inference path.
+- The queue-depth probe (`examples/nvme_queue.rs`) has not been run; the route heads are fitted on
+  chat traces only and the 64-experts-a-layer desktop rows were never obtained
+  ([#42](https://github.com/webfold-ai/omnigenous/pull/42),
+  [#43](https://github.com/webfold-ai/omnigenous/pull/43)).
+- No corrected PubMed fit of the item-120 models has been executed
+  ([#27](https://github.com/webfold-ai/omnigenous/pull/27)).
+- Open pull requests: [#56](https://github.com/webfold-ai/omnigenous/pull/56) (the algebra lane on
+  Qwen4-35B-A3B beside the Qwen3.6 receipt) and [#58](https://github.com/webfold-ai/omnigenous/pull/58)
+  (dependabot: torch 2.7.1+cpu to 2.12.1+cpu in `experiments/spinor-qgat/controls`).
+
+## 7. Reproduce a receipt
+
+The checks: on the build box, from a clean clone at the head named above:
+
+```sh
+cargo check -p peregrine
+cargo test -p peregrine --lib
+```
+
+Those commands ran in that order on the box on 9 December 2026
+([`clean-clone-main-543f4a76.log`](../bench/results/clean-clone-main-543f4a76.log)); the machine
+has no libtorch and no fontconfig's pkg-config, and the rest of the workspace does not check
+there, as the log shows.
+
+A model run, CPU tier, as the merged mainline serves it:
 
 ```sh
 /usr/bin/time -v cargo run --release -p peregrine --example generate -- \
@@ -135,4 +251,5 @@ the model's first file as the path:
 
 The example decodes 32 tokens (`SERVEFOLD_GEN_TOKENS` overrides that) and prints the text, the
 prompt and generation speed, and what is resident. The desktop rows come from the scripts beside
-the receipts in `bench/results/qwen4-35b-a3b/`.
+the receipts in `bench/results/qwen4-35b-a3b/`; the device-chain rows come from the fixture and
+example named in [`box-gpu-profile/README.md`](../serving/peregrine/bench/results/qwen4-35b-a3b/box-gpu-profile/README.md).

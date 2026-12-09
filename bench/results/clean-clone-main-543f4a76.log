@@ -1,0 +1,1344 @@
+# Clean clone of main at 543f4a76e2fae05c53913fede66575a11029333a - build box receipts
+
+Run 2026-12-09 02:33-02:38 UTC on the build box (10.0.63.10): a fresh clone,
+~/factory/peewee-omniguous-wt/state-main-543f4a76, checked out detached at 543f4a76,
+private target ~/.target/state-main-543f4a76,
+CARGO_HOME=/home/ctown-admin/factory/.cargo-home, CARGO_BUILD_JOBS=4, nice -n 10,
+--offline. Every command below is its log, verbatim.
+
+## environment
+
+```
+rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo 1.96.0 (30a34c682 2026-05-25)
+543f4a76e2fae05c53913fede66575a11029333a
+2026-12-09T02:33:01Z
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv  706G  663G   13G  99% /
+```
+
+## check-peregrine
+
+```
+=== check-peregrine start 2026-12-09T02:33:01Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.44
+   Compiling unicode-ident v1.0.23
+   Compiling crossbeam-utils v0.8.21
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling zmij v1.0.21
+    Checking crossbeam-epoch v0.9.18
+   Compiling rayon-core v1.13.0
+    Checking crossbeam-deque v0.8.6
+   Compiling syn v2.0.115
+   Compiling serde v1.0.228
+   Compiling serde_json v1.0.149
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+    Checking either v1.15.0
+    Checking itoa v1.0.17
+    Checking memchr v2.8.0
+    Checking rayon v1.12.0
+   Compiling serde_derive v1.0.228
+   Compiling cast-cli-macro v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold/cast-cli-macro)
+    Checking transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+    Checking guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=23b133b5e19c0744d3e95f31c567f2d87e9d0ccd#23b133b5)
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+    Checking modelfold v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/serving/peregrine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 18.43s
+=== check-peregrine rc=0 end 2026-12-09T02:33:19Z ===
+```
+
+## test-peregrine-lib
+
+```
+=== test-peregrine-lib start 2026-12-09T02:33:19Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling crossbeam-utils v0.8.21
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling zmij v1.0.21
+   Compiling itoa v1.0.17
+   Compiling crossbeam-epoch v0.9.18
+   Compiling either v1.15.0
+   Compiling memchr v2.8.0
+   Compiling crossbeam-deque v0.8.6
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+   Compiling rayon-core v1.13.0
+   Compiling rayon v1.12.0
+   Compiling serde v1.0.228
+   Compiling serde_json v1.0.149
+   Compiling transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+   Compiling guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=23b133b5e19c0744d3e95f31c567f2d87e9d0ccd#23b133b5)
+   Compiling wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling modelfold v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold)
+   Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/serving/peregrine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 13s
+     Running unittests src/lib.rs (/home/ctown-admin/.target/state-main-543f4a76/debug/deps/peregrine-7ff2a6871df5c777)
+
+running 232 tests
+test countlm::tests::bump_saturates_at_i32_max ... ok
+test countlm::tests::a_nan_read_reports_nan_bits_per_byte_rather_than_99_66 ... ok
+test countlm::tests::merge_unfold_exact ... ok
+test countlm::tests::merge_rejects_mismatched_canon - should panic ... ok
+test countlm::tests::merge_unfold_exact_with_matching_canon ... ok
+test countlm::tests::reader_saturates_counts_past_i32 ... ok
+test countlm::tests::read_is_sane ... ok
+test countlm::tests::negative_counts_do_not_poison_the_read ... ok
+test countlm::tests::the_old_max_idiom_launders_an_all_nan_surface_to_zero ... ok
+test countlm::tests::sum_is_the_merge_monoid ... ok
+test countlm::tests::unfold_read_is_exact_disjoint_keys ... ok
+test countlm::tests::signature_matching_does_not_certify_the_read ... ok
+test countlm::tests::unfold_read_is_exact_overlapping_and_repeated ... ok
+test serve::beta::tests::beta_settles_on_the_closed_form_root ... ok
+test countlm::tests::unfold_rejects_mismatched_canon - should panic ... ok
+test serve::beta::tests::beta_moments_are_the_tempered_moments ... ok
+test serve::beta::tests::derived_temperature_is_off_unless_asked ... ok
+test countlm::tests::unlearning_equals_never_having_seen_it ... ok
+test countlm::tests::seed_rejects_non_canonical_keys ... ok
+test serve::countlm_serve::tests::engine_load_refuses_a_count_model_dir_by_name - should panic ... ok
+test serve::countlm_serve::tests::model_id_is_escaped ... ok
+test serve::countlm_serve::tests::a_dropped_client_stops_generation ... ok
+test countlm::tests::merge_reproduces_the_direct_fold_read_exhaustively ... ok
+test serve::countlm_serve::tests::completions_are_deterministic_per_seed ... ok
+test serve::countlm_serve::tests::sampler_follows_the_distribution_and_the_nucleus ... ok
+test countlm::tests::the_merged_read_is_order_free_and_shard_count_free ... ok
+test serve::countlm_serve::tests::utf8_chunker_matches_lossy_decoding_for_any_chunking ... ok
+test countlm::tests::seed_roundtrip ... ok
+test serve::countlm_serve::tests::loader_detects_and_roundtrips_the_artifact ... ok
+test serve::decider::tests::fold_decider_separates_small_lookup_from_code_and_math ... ok
+test serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically ... FAILED
+test serve::decider::tests::http_surface_serves_decide_search_and_rejects_empty ... ok
+test serve::decider::tests::systemone_answers_typed_questions_from_the_gram_basis ... ok
+test serve::countlm_serve::tests::routes_models_health_and_the_error_paths ... ok
+test serve::decider::tests::systemone_noul_measures_criteria_coverage ... ok
+test serve::countlm_serve::tests::score_equals_reader_bits_per_byte_exactly ... ok
+test serve::decider::tests::systemone_reads_the_state_and_not_the_option_order ... ok
+test serve::decider_image_tests::a_text_only_decider_refuses_an_image ... ok
+test serve::decider_image_tests::empty_image_fields_do_not_imply_image_support ... ok
+test serve::countlm_serve::tests::streaming_concatenates_to_the_nonstreaming_text ... ok
+test serve::decider_image_tests::health_declares_the_actual_input_and_score_semantics ... ok
+test serve::generate::tests::greedy_is_argmax ... ok
+test serve::generate::tests::nucleus_keeps_a_valid_index ... ok
+test serve::generate::tests::temp_sampling_is_deterministic_and_in_range ... ok
+test serve::generate::tests::the_penalty_must_see_the_carried_utterance_not_only_this_turn ... ok
+test serve::gguf::tests::pq2_0_bits_per_weight ... ok
+test serve::gguf::tests::pq2_0_block_is_ternary ... ok
+test serve::gguf::tests::rejects_non_gguf ... ok
+test serve::look::tests::the_address_lane_has_an_env_var_null_control ... ok
+test serve::model::chunk_prefill_tests::chunk1_versus_sequential_measured ... ok
+test serve::model::chunk_prefill_tests::chunk64_versus_sequential_measured ... ok
+test serve::countlm_serve::tests::loader_refuses_bad_artifacts_without_panicking ... ok
+test serve::model::chunk_prefill_tests::gate_off_prefill_is_the_committed_sequential_path ... ok
+test serve::model::chunk_prefill_tests::gate_on_prefill_matches_the_chunk_level_read_bit_for_bit ... ok
+test serve::model::chunk_prefill_tests::head_chunk_equals_c_step_ref_calls_within_the_kernel_bound ... ok
+test serve::model::expert_cache_tests::expert_cache_frequency_class_outranks_recency ... ok
+test serve::model::expert_cache_tests::expert_cache_ghost_use_stream_rewards_a_refetched_expert ... ok
+test serve::model::expert_cache_tests::expert_cache_half_life_sinks_an_idle_hot_expert ... ok
+test serve::model::chunk_prefill_tests::cold_chunked_versus_sequential_cold_measured ... ok
+test serve::model::expert_cache_tests::expert_cache_lifecycle_hits_misses_and_eviction_order ... ok
+test serve::model::expert_cache_tests::expert_cache_policy_kind_parses_exactly ... ok
+test serve::model::expert_cache_tests::expert_cache_reset_keeps_the_configuration ... ok
+test serve::model::expert_cache_tests::expert_cache_zero_slot_cache_refuses_inserts ... ok
+test serve::model::kvpool::tests::a_pool_below_the_bound_is_refused - should panic ... ok
+test serve::model::kvpool::tests::every_kept_block_lands_in_a_slot_holding_it ... ok
+test serve::model::kvpool::tests::eviction_never_takes_an_in_use_slot ... ok
+test serve::model::kvpool::tests::fetches_track_churn_not_kept_size ... ok
+test serve::model::kvpool::tests::recency_beats_arbitrary_when_capacity_exceeds_the_floor ... ok
+test serve::decider_image_tests::a_malformed_image_is_refused ... ok
+test serve::model::prefetch_tests::prefetch_env_gate_refuses_without_panicking ... ok
+test serve::model::prefetch_tests::prefetch_heads_parse_refuses_bad_files ... ok
+test serve::model::prefetch_tests::prefetch_pending_accounting_on_a_bare_table ... ok
+test serve::model::quant::gpu_face_tests::q4k_gpu_chart_matches_the_passthrough_face ... ok
+test serve::model::quant::gpu_face_tests::q5k_gpu_chart_matches_the_file_blocks ... ok
+test serve::model::quant::gpu_face_tests::q6k_native_gpu_chart_is_refused ... ok
+test serve::model::quant::gpu_face_tests::q8_0_gpu_chart_is_exact ... ok
+test serve::model::quant::tests::the_lsq_fit_beats_the_minmax_span_it_seeds_from ... ok
+test serve::decider_image_tests::image_evidence_is_never_silently_dropped ... ok
+test serve::model::qwen4_load_tests::fixture_opens_and_prints_tensor_table ... ok
+test serve::model::qwen4_load_tests::gate_sigmoid_flips_the_gated_readout_direction ... ok
+test serve::decider_image_tests::image_named_state_metadata_remains_valid_text_evidence ... ok
+test serve::decider_image_tests::the_image_lift_reports_its_own_cone ... ok
+test serve::decider_image_tests::an_image_conditioned_decider_reads_what_only_the_image_says ... ok
+test serve::model::qwen4_load_tests::ple_table_rows_match_the_fixture_bytes ... ok
+test serve::decider_image_tests::the_wire_carries_the_image_into_the_answer ... ok
+test serve::model::qwen4_load_tests::qwen4_q4k_expert_passthrough_matches_the_file ... ok
+test serve::model::qwen4_load_tests::qwen4_real_pair_probe_and_residency ... ok
+test serve::model::qwen4_load_tests::qwen4_real_tokenizer_loads_and_splits ... ok
+test serve::model::qwen4_prefill_tests::qwen4_chunked_prefill_fixture_state_and_generation_match_sequential ... ignored, apeiron delta_head_chunk returns Overflow on real-weight magnitudes (Q32.32 state bound); see the report
+test serve::model::qwen4_prefill_tests::qwen4_chunked_prefill_prompt_tok_s_per_c ... ignored
+test serve::model::qwen4_load_tests::qwen4_fixture_loads_by_architecture ... ok
+test serve::model::qwen4_load_tests::qwen4_fixture_resident_bytes_are_the_packed_faces ... ok
+test serve::model::qwen4_load_tests::engine_load_routes_qwen4exp_by_architecture ... ok
+test serve::model::qwen4_load_tests::qwen4_fixture_residency_projection_matches_the_measured_walk ... ok
+test serve::model::qwen4_prefill_tests::qwen4_dial_off_prefill_is_the_committed_sequential_path ... ok
+test serve::model::qwen4_prefill_tests::qwen4_dial_on_prefill_routes_through_the_chunked_read ... ok
+test serve::model::qwen4_prefill_tests::qwen4_chunked_prefill_state_matches_sequential_per_c ... ok
+test serve::model::qwen4_tests::hc1_degenerates_to_the_plain_per_layer_step ... ok
+test serve::model::qwen4_tests::ple_conv_of_a_constant_input_is_the_sum_of_its_taps ... ok
+test serve::model::qwen4_tests::first_block_logits_match_an_independent_computation ... ok
+test serve::model::qwen4_tests::ple_gate_is_the_signed_sqrt_sigmoid_against_a_loop ... ok
+test serve::model::qwen4_prefill_tests::qwen4_generation_after_chunked_prefill_equals_pure_decode_per_c ... ok
+test serve::model::qwen4_prefill_tests::qwen4_prefill_rows_above_the_dial_equal_the_dial_width ... ok
+test serve::model::qwen4_tests::ple_hash_matches_the_reference_walk_window_for_window ... ok
+test serve::model::qwen4_tests::ffn_shared_gate_is_served_from_the_row_face_like_from_the_mirror ... ok
+test serve::model::qwen4_tests::ple_fixture_generates_16_tokens_with_the_module_recorded ... ok
+test serve::model::qwen4_tests::qsa_pooled_key_matches_a_plain_loop ... ok
+test serve::model::qwen4_tests::qsa_select_picks_the_provable_pool ... ok
+test serve::model::qwen4_tests::qsa_tail_is_kept_even_when_it_scores_lowest ... ok
+test serve::model::qwen4_tests::two_mix_combine_passes_round_trip_identity ... ok
+test serve::model::tests::a_pack_never_emits_a_non_finite_float ... ok
+test serve::model::tests::an_unservable_projection_is_refused_by_name_not_indexed - should panic ... ok
+test serve::model::tests::apply_lm_rows_is_the_full_head_restricted ... ok
+test serve::model::tests::carrier_faces_are_declared ... ok
+test serve::model::tests::codebook_block_dial_accepts_exactly_the_documented_set ... ok
+test serve::model::tests::codebook_face_off_by_default_is_pack_proj ... ok
+test serve::model::tests::codebook_faces_are_accounted_exactly ... ok
+test serve::model::tests::codebook_pack_round_trip_all_widths ... ok
+test serve::model::tests::codebook_row_dot_matches_f32_dequant_reference ... ok
+test serve::model::tests::codebook_scale_arms_f16_tracks_f32_within_f16_rounding ... ok
+test serve::model::tests::codebook_served_bpw_reads_bits_plus_scale_overhead ... ok
+test serve::model::tests::cold_anchor_matches_rope_table ... ok
+test serve::model::tests::cold_anchor_query_rotation_is_the_key_rotation ... ok
+test serve::model::tests::cold_anchor_requantising_the_keys_costs_precision ... ok
+test serve::model::qwen4_tests::ple_step_matches_a_plain_loop_on_the_block_input ... ok
+test serve::model::tests::cold_l_is_monotone_and_zero_is_the_tight_end ... ok
+test serve::model::tests::cpu_ffn_branches_on_the_layer_not_the_model ... ok
+test serve::model::tests::cpu_ffn_routes_the_moe_fixture ... ok
+test serve::model::tests::cpu_ffn_rows_equals_cpu_ffn_per_row ... ok
+test serve::model::tests::cpu_matvec_codebook_face_matches_reference_matvec ... ok
+test serve::model::tests::decode_scales_exhaustive ... ok
+test serve::model::tests::cold_cut_theta_keeps_the_argmax_block_where_the_rank_cut_does_not ... ok
+test serve::model::tests::expert_format_choice_is_admissible_and_least_bytes ... ok
+test serve::model::tests::every_face_kind_is_served_by_its_own_kernel_in_both_routes ... ok
+test serve::model::tests::native_faces_serve_within_the_activation_bound_per_family ... ok
+test serve::model::tests::native_rows_on_the_real_file_are_exact_for_the_activations_they_are_given ... ok
+test serve::model::tests::precision_q2_serves_the_q2_kernel ... ok
+test serve::model::tests::lloyd_fit_deterministic_and_nearest_tie_is_lowest_index ... ok
+test serve::model::tests::q2_naive_scale_is_the_nonzero_mean ... ok
+test serve::model::qwen4_tests::qsa_covering_budget_is_bit_identical_to_dense_and_then_bites ... ok
+test serve::model::tests::q2sb_native_ternary_zero_residual ... ok
+test serve::model::tests::q4_direct_matches_the_two_pass_chart ... ok
+test serve::model::tests::q2sb_stream_is_the_mirror ... ok
+test serve::model::tests::route_tally_counts_tokens_times_experts_used ... ok
+test serve::model::tests::route_tally_passes_the_planners_refusal_through ... ok
+test serve::model::tests::shedding_a_dead_face_cannot_move_a_value ... ok
+test serve::model::tests::sigmoid_router_bias_moves_selection_but_not_the_weight ... ok
+test serve::model::tests::q2sb_kernel_matches_portable ... ok
+test serve::model::tests::sigmoid_routing_always_renormalises ... ok
+test serve::model::tests::softmax_routing_selects_top_k_and_renormalises ... ok
+test serve::model::tests::softmax_routing_without_renorm_keeps_the_dropped_mass ... ok
+test serve::model::tests::the_f32_gpu_face_is_column_major ... ok
+test serve::model::tests::to_q32_32_rounds_half_away_from_zero ... ok
+test serve::model::tests::row_subset_projection_is_the_full_projection_restricted ... ok
+test serve::model::tests::web_prefill_output_is_pinned_across_the_projection_batching ... ok
+test serve::model::tiers_gguf_tests::gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound ... ok
+test serve::model::tests::spine_prefill_is_the_sequential_spine ... ok
+test serve::model::tiers_gguf_tests::gguf_tier_source_fetches_from_the_second_split ... ok
+test serve::model::tiers_gguf_tests::gguf_tier_source_records_where_the_fixture_expert_tensors_live ... ok
+test serve::model::qwen4_tests::qsa_fixture_generates_16_tokens_with_the_selection_recorded ... ok
+test serve::model::qwen4_tests::ple_zeroed_weights_step_exactly_like_no_module ... ok
+test serve::model::tiers_gguf_tests::gguf_tiers_resident_bytes_shrink_by_the_disk_experts_share ... ok
+test serve::model::prefetch_tests::prefetch_decode_logits_bit_identical_and_counters_add_up ... ok
+test serve::model::tiers_gguf_tests::gguf_tiers_fetch_refuses_a_face_the_dispatcher_cannot_serve ... ok
+test serve::model::tiers_gguf_tests::gguf_tiers_tier0_budget_env_defaults_and_parses ... ok
+test serve::model::tiers_gguf_tests::gguf_tiers_tier0_budget_env_refuses_junk_loudly ... ok
+test serve::model::tiers_gguf_tests::gguf_tier_fetch_timing_reports_the_per_expert_cost ... ok
+test serve::model::tiers_gguf_tests::servefold_rows_fast_stays_inside_the_fetch_bound_and_exact_is_todays ... ok
+test serve::model::tiers_tests::tiers_env_gate_parses_the_budget ... ok
+test serve::model::tiers_tests::tiers_env_gate_parses_the_policy ... ok
+test serve::model::tiers_tests::tiers_env_gate_profile_seam ... ok
+test serve::model::tiers_tests::tiers_env_gate_refuses_junk_loudly ... ok
+test serve::model::tiers_tests::tiers_fixture_plan_satisfies_p1_to_p3 ... ok
+test serve::model::tiers_tests::tiers_fixture_residency_numbers ... ok
+test serve::model::tiers_tests::tiers_gate_off_is_the_committed_model ... ok
+test serve::model::tiers_gguf_tests::gguf_tiers_fetched_expert_row_dot_runs_every_face_kind_in_both_routes ... ok
+test serve::model::tiers_tests::tiers_plan_prices_traffic_and_refuses_like_the_planner ... ok
+test serve::model::tiers_tests::tiers_profile_parses_the_tally ... ok
+test serve::model::tiers_tests::tiers_profile_placement_hot_first_within_the_budget ... ok
+test serve::model::tiers_tests::tiers_profile_placement_ties_take_the_lower_index ... ok
+test serve::model::tiers_tests::tiers_profile_refuses_missing_unparseable_and_useless_layers ... ok
+test serve::model::tiers_tests::tiers_profile_short_tally_plans_its_tail_uniform ... ok
+test serve::model::tiers_gguf_tests::gguf_tiers_serving_with_fetches_is_bit_identical ... ok
+test serve::model::tiers_gguf_tests::parallel_fetch_matches_the_serial_fetch ... ok
+test serve::model::tiers_tests::tiers_takes_traffic_from_the_process_tally ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_budget_is_never_passed ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_counters_are_per_layer ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_eviction_order_is_the_policy_order ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_floor_guards_a_layer_from_other_layers ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_from_env_follows_the_gate ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_readmission_bumps_the_generation ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_refuses_what_can_never_fit ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_token_clock_advances_once_per_call ... ok
+test serve::model::vram_pool::vram_pool_tests::vram_pool_upload_share_samples_misses ... ok
+test serve::poskey::tests::key_is_whitened_and_projected ... ok
+test serve::poskey::tests::runs_merge_touching_and_split_gaps ... ok
+test serve::probe::tests::beta_one_is_the_untempered_read ... ok
+test serve::probe::tests::tempering_below_one_raises_the_entropy_and_scales_the_margin ... ok
+test serve::probe::tests_auroc::auroc_pins_separation_reversal_and_chance ... ok
+test serve::probe::tests_control::a_zero_context_control_is_not_comparable_to_anything ... ok
+test serve::probe::tests_control::comparability_is_symmetric_and_relative ... ok
+test serve::probe::tests_control::the_three_incomparable_controls_are_all_caught ... ok
+test serve::server::tests::a_character_split_across_tokens_is_held_back_not_mangled ... ok
+test serve::server::tests::an_image_content_part_is_refused_by_name ... ok
+test serve::server::tests::chunk_json_is_the_openai_shape ... ok
+test serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other ... ok
+test serve::server::tests::non_ascii_request_strings_survive_parse_surface_unchanged ... ok
+test serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity ... ok
+test serve::server::tests::served_sampler_defaults_are_pinned ... ok
+test serve::server::tests::stream_delta_never_slices_out_of_range ... ok
+test serve::server::tests::the_capability_block_says_what_this_endpoint_takes_in ... ok
+test serve::session::tests::a_prefill_refolded_reply_is_neither_gathered_nor_voted ... ok
+test serve::session::tests::provenance_marks_only_what_the_generator_wrote ... ok
+test serve::session::tests_reuse::split_partitions_the_prompt ... ok
+test serve::session::tests_reuse::walker_rebind_does_not_wrap ... ok
+test serve::spinor::tests::the_boost_lane_is_off_by_default ... ok
+test serve::spinor::tests::the_boost_never_lands_on_the_null_cone ... ok
+test serve::spinor::tests::the_spinor_carry_ramps_to_the_read_and_never_past_it ... ok
+test serve::stats::tests::the_walk_profile_is_off_by_default_and_unarmed_it_writes_nothing ... ok
+test serve::tests::defaults_are_greedy ... ok
+test serve::tests::vote_lane_is_off_by_default_and_its_gate_is_not_the_bare_threshold ... ok
+test serve::tokclass::tests::a_frame_only_window_has_no_question ... ok
+test serve::tokclass::tests::the_address_classes_are_the_decoded_surface_form ... ok
+test serve::tokclass::tests::the_question_is_the_last_content_run_not_the_last_word ... ok
+test serve::walker::winkey_tests::carried_window_key_is_the_fresh_one_at_every_consult ... ignored
+test serve::model::tiers_gguf_tests::gguf_tiers_tier0_at_zero_splits_experts_between_ram_and_disk_bit_identically ... ok
+test serve::model::tiers_gguf_tests::gguf_fetched_expert_equals_the_resident_one ... ok
+test serve::model::tiers_tests::tiers_serving_with_fetches_is_bit_identical ... ok
+test serve::model::tiers_tests::tiers_lru_never_exceeds_the_budget ... ok
+test serve::model::tiers_tests::tiers_serving_with_fetches_is_bit_identical_under_freq ... ok
+test serve::model::expert_cache_tests::expert_cache_simulation_prints_the_hit_rate_table ... ok
+test serve::model::qwen4_load_tests::qwen35_dir_first_token_unchanged ... ok
+
+failures:
+
+---- serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically stdout ----
+
+thread 'serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically' (924392) panicked at serving/peregrine/src/serve/countlm_serve.rs:1241:48:
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "/tmp/pgn-countlm-mf-924356-7/countlm.seed: bad magic (not a HTCLM01 .seed)" }
+
+
+failures:
+    serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically
+
+test result: FAILED. 228 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 9.74s
+
+error: test failed, to rerun pass `-p peregrine --lib`
+=== test-peregrine-lib rc=101 end 2026-12-09T02:34:43Z ===
+```
+
+## check-peregrine-gpu
+
+```
+=== check-peregrine-gpu start 2026-12-09T02:34:43Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Checking modelfold v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/serving/peregrine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 10.23s
+=== check-peregrine-gpu rc=0 end 2026-12-09T02:34:53Z ===
+```
+
+## check-webtrainer-core
+
+```
+=== check-webtrainer-core start 2026-12-09T02:34:53Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=676eb23cc8886a108be6ff9570a2b67a4a58d8ac#676eb23c)
+    Checking webtrainer-core v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/webtrainer-core)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 7.04s
+=== check-webtrainer-core rc=0 end 2026-12-09T02:35:00Z ===
+```
+
+## check-webtrainer-curate
+
+```
+=== check-webtrainer-curate start 2026-12-09T02:35:00Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling shlex v1.3.0
+   Compiling find-msvc-tools v0.1.9
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f#fdbad94b)
+    Checking aho-corasick v1.1.4
+    Checking regex-syntax v0.8.9
+   Compiling cc v1.2.55
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=b101b156b0924af19a8fd40dfcd5ab1ab7343ca6#b101b156)
+   Compiling blake3 v1.8.3
+    Checking regex-automata v0.4.14
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=e8dab3e1db6aa171c1981f75c59e46cfbc0e513a#e8dab3e1)
+    Checking arrayref v0.3.9
+    Checking cfg-if v1.0.4
+    Checking constant_time_eq v0.4.2
+    Checking arrayvec v0.7.6
+    Checking cpufeatures v0.2.17
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+    Checking regex v1.12.3
+    Checking modelfold v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold)
+    Checking boostfold v0.1.0 (https://github.com/webfold-ai/autofold?rev=f651f9daef3b1e74c8a470f77548969835757fc5#f651f9da)
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f#fdbad94b)
+    Checking autofold v0.1.0 (https://github.com/webfold-ai/autofold?rev=f651f9daef3b1e74c8a470f77548969835757fc5#f651f9da)
+    Checking webtrainer-curate v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/webtrainer-curate)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 9.90s
+=== check-webtrainer-curate rc=0 end 2026-12-09T02:35:10Z ===
+```
+
+## check-workspace-locked
+
+```
+=== check-workspace-locked start 2026-12-09T02:35:10Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+error: cannot update the lock file /home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/Cargo.lock because --locked was passed to prevent this
+help: to generate the lock file without accessing the network, remove the --locked flag and use --offline instead.
+=== check-workspace-locked rc=101 end 2026-12-09T02:35:11Z ===
+```
+
+## check-workspace
+
+```
+=== check-workspace start 2026-12-09T02:35:11Z ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.106
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling serde v1.0.228
+   Compiling version_check v0.9.5
+   Compiling portable-atomic v1.13.1
+    Checking critical-section v1.2.0
+    Checking subtle v2.6.1
+   Compiling quote v1.0.44
+   Compiling autocfg v1.5.0
+   Compiling syn v2.0.115
+    Checking getrandom v0.2.17
+    Checking typenum v1.20.1
+    Checking log v0.4.29
+   Compiling jobserver v0.1.34
+   Compiling libm v0.2.16
+   Compiling cc v1.2.55
+   Compiling num-traits v0.2.19
+    Checking memchr v2.8.0
+    Checking rand_core v0.6.4
+   Compiling generic-array v0.14.7
+   Compiling zerocopy v0.8.54
+   Compiling syn v1.0.109
+   Compiling pkg-config v0.3.32
+   Compiling cfg_aliases v0.2.2
+   Compiling semver v1.0.27
+   Compiling getrandom v0.3.4
+   Compiling rustc_version v0.4.1
+    Checking bitflags v2.13.0
+    Checking pin-project-lite v0.2.16
+   Compiling winnow v0.7.14
+   Compiling serde_derive v1.0.228
+   Compiling zeroize_derive v1.5.0
+    Checking zeroize v1.9.0
+   Compiling zerocopy-derive v0.8.54
+   Compiling equivalent v1.0.2
+   Compiling hashbrown v0.16.1
+    Checking once_cell v1.21.3
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+   Compiling toml_parser v1.0.8+spec-1.1.0
+    Checking digest v0.10.7
+   Compiling indexmap v2.13.0
+   Compiling thiserror v1.0.69
+   Compiling toml_datetime v0.7.5+spec-1.1.0
+    Checking smallvec v1.16.6
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling thiserror-impl v1.0.69
+   Compiling toml_edit v0.23.10+spec-1.0.0
+   Compiling ahash v0.8.12
+    Checking base64 v0.22.1
+   Compiling proc-macro-crate v3.4.0
+    Checking bytes v1.11.1
+    Checking scopeguard v1.2.0
+    Checking lock_api v0.4.14
+    Checking sha2 v0.10.9
+   Compiling serde_json v1.0.149
+   Compiling bytemuck_derive v1.10.2
+    Checking num-integer v0.1.46
+   Compiling borsh v1.6.0
+    Checking bytemuck v1.25.0
+   Compiling borsh-derive v1.6.0
+    Checking ppv-lite86 v0.2.21
+   Compiling toml v0.5.11
+    Checking hashbrown v0.13.2
+    Checking rand_chacha v0.3.1
+    Checking rand v0.8.6
+   Compiling borsh-derive-internal v0.10.4
+    Checking fnv v1.0.7
+    Checking bs58 v0.5.1
+    Checking percent-encoding v2.3.2
+   Compiling proc-macro-crate v0.1.5
+   Compiling borsh-schema-derive-internal v0.10.4
+   Compiling curve25519-dalek v4.1.3
+    Checking solana-sanitize v2.1.4
+    Checking solana-atomic-u64 v2.1.4
+   Compiling borsh-derive v0.10.4
+    Checking solana-decode-error v2.1.4
+    Checking solana-hash v2.1.4
+    Checking five8_core v0.1.2
+    Checking lazy_static v1.5.0
+    Checking borsh v0.10.4
+    Checking five8_const v0.1.4
+    Checking solana-sha256-hasher v2.1.4
+    Checking futures-core v0.3.31
+    Checking either v1.15.0
+   Compiling parking_lot_core v0.9.12
+    Checking errno v0.3.14
+    Checking byteorder v1.5.0
+    Checking opaque-debug v0.3.1
+    Checking signal-hook-registry v1.4.8
+    Checking tracing-core v0.1.36
+    Checking solana-pubkey v2.1.4
+    Checking parking_lot v0.12.5
+    Checking bincode v1.3.3
+    Checking mio v1.1.1
+    Checking num-bigint v0.4.6
+    Checking base64ct v1.8.3
+   Compiling tracing-attributes v0.1.31
+    Checking socket2 v0.6.2
+    Checking solana-instruction v2.1.4
+   Compiling tokio-macros v2.6.0
+   Compiling blake3 v1.8.3
+    Checking tracing v0.1.44
+   Compiling crunchy v0.2.4
+    Checking tokio v1.49.0
+    Checking arrayvec v0.7.6
+    Checking futures-sink v0.3.31
+    Checking constant_time_eq v0.4.2
+   Compiling getrandom v0.1.16
+    Checking digest v0.9.0
+    Checking solana-sysvar-id v2.1.4
+    Checking futures-io v0.3.31
+    Checking rand_core v0.5.1
+    Checking slab v0.4.12
+   Compiling solana-sdk-macro v2.1.4
+    Checking solana-msg v2.1.4
+    Checking solana-program-error v2.1.4
+   Compiling libsecp256k1-core v0.2.2
+    Checking rand_chacha v0.2.2
+    Checking block-buffer v0.9.0
+    Checking serde_bytes v0.11.19
+    Checking sha2 v0.9.9
+    Checking rand v0.7.3
+    Checking pin-utils v0.1.0
+   Compiling rustversion v1.0.22
+   Compiling libsecp256k1-gen-genmult v0.2.1
+   Compiling libsecp256k1-gen-ecmult v0.2.1
+    Checking futures-channel v0.3.31
+    Checking crypto-mac v0.8.0
+   Compiling futures-macro v0.3.31
+    Checking solana-program-memory v2.1.4
+   Compiling feature-probe v0.1.1
+    Checking futures-task v0.3.31
+   Compiling bv v0.11.1
+    Checking solana-account-info v2.1.4
+    Checking hmac v0.8.1
+   Compiling libsecp256k1 v0.6.0
+    Checking futures-util v0.3.31
+    Checking solana-clock v2.1.4
+    Checking solana-epoch-schedule v2.1.4
+   Compiling memoffset v0.9.1
+    Checking hmac-drbg v0.3.0
+    Checking base64 v0.12.3
+    Checking keccak v0.1.6
+    Checking solana-program-entrypoint v2.1.4
+    Checking solana-serde-varint v2.1.4
+   Compiling paste v1.0.15
+    Checking sha3 v0.10.8
+    Checking solana-slot-history v2.1.4
+    Checking solana-cpi v2.1.4
+    Checking solana-program-pack v2.1.4
+    Checking solana-rent v2.1.4
+    Checking solana-last-restart-slot v2.1.4
+    Checking solana-slot-hashes v2.1.4
+    Checking solana-bincode v2.1.4
+    Checking solana-serialize-utils v2.1.4
+    Checking solana-transaction-error v2.1.4
+    Checking solana-stable-layout v2.1.4
+    Checking solana-borsh v2.1.4
+    Checking solana-short-vec v2.1.4
+    Checking solana-fee-calculator v2.1.4
+   Compiling num-derive v0.4.2
+    Checking solana-program-option v2.1.4
+    Checking solana-native-token v2.1.4
+   Compiling openssl-src v300.5.5+3.5.5
+   Compiling vcpkg v0.2.15
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+    Checking stable_deref_trait v1.2.1
+    Checking foreign-types-shared v0.1.1
+   Compiling openssl v0.10.80
+    Checking foreign-types v0.3.2
+   Compiling openssl-sys v0.9.118
+   Compiling openssl-macros v0.1.1
+    Checking iana-time-zone v0.1.65
+    Checking chrono v0.4.43
+   Compiling darling_core v0.23.0
+    Checking solana-secp256k1-recover v2.1.4
+    Checking solana-program v2.1.4
+   Compiling num_enum_derive v0.7.5
+   Compiling ring v0.17.14
+   Compiling darling_macro v0.23.0
+   Compiling darling v0.23.0
+    Checking num_enum v0.7.5
+   Compiling synstructure v0.13.2
+    Checking untrusted v0.9.0
+   Compiling zerofrom-derive v0.1.7
+   Compiling serde_with_macros v3.21.0
+   Compiling displaydoc v0.2.5
+    Checking zerofrom v0.1.8
+    Checking serde_with v3.21.0
+   Compiling yoke-derive v0.8.2
+    Checking yoke v0.8.3
+    Checking tokio-util v0.7.18
+   Compiling zerovec-derive v0.11.3
+   Compiling cfg_eval v0.1.2
+   Compiling anyhow v1.0.101
+    Checking zerovec v0.11.6
+    Checking litemap v0.8.1
+    Checking tinystr v0.8.2
+    Checking writeable v0.6.3
+    Checking icu_locale_core v2.1.1
+    Checking potential_utf v0.1.4
+    Checking zerotrie v0.2.4
+   Compiling icu_normalizer_data v2.1.1
+   Compiling icu_properties_data v2.1.2
+    Checking icu_provider v2.1.1
+    Checking icu_collections v2.1.1
+    Checking icu_normalizer v2.1.1
+    Checking icu_properties v2.1.2
+    Checking form_urlencoded v1.2.2
+    Checking tower-service v0.3.3
+   Compiling httparse v1.10.1
+    Checking idna_adapter v1.2.1
+    Checking utf8_iter v1.0.4
+    Checking idna v1.1.0
+    Checking ipnet v2.12.0
+   Compiling cfg-if v1.0.4
+    Checking url v2.5.8
+    Checking itertools v0.10.5
+    Checking try-lock v0.2.5
+    Checking want v0.3.1
+    Checking ark-std v0.4.0
+   Compiling ark-serialize-derive v0.4.2
+    Checking httpdate v1.0.3
+   Compiling cpufeatures v0.2.17
+   Compiling thiserror v2.0.18
+    Checking ark-serialize v0.4.2
+   Compiling ark-ff-macros v0.4.2
+   Compiling ark-ff-asm v0.4.2
+   Compiling derivative v2.2.0
+   Compiling thiserror-impl v2.0.18
+    Checking hmac v0.12.1
+    Checking ark-ff v0.4.2
+    Checking password-hash v0.4.2
+    Checking ryu v1.0.23
+    Checking pbkdf2 v0.11.0
+    Checking signature v1.6.4
+    Checking ed25519 v1.5.3
+    Checking curve25519-dalek v3.2.0
+   Compiling crc32fast v1.5.0
+    Checking solana-feature-set v2.1.4
+    Checking ed25519-dalek v1.0.1
+    Checking derivation-path v0.2.0
+    Checking solana-account v2.1.4
+    Checking uriparse v0.6.4
+    Checking solana-precompile-error v2.1.4
+    Checking qstring v0.7.2
+    Checking ed25519-dalek-bip32 v0.2.0
+    Checking solana-signature v2.1.4
+    Checking solana-derivation-path v2.1.4
+    Checking solana-packet v2.1.4
+    Checking itertools v0.12.1
+    Checking solana-inflation v2.1.4
+    Checking memmap2 v0.5.10
+    Checking siphasher v0.3.11
+    Checking inout v0.1.4
+    Checking base64 v0.21.7
+    Checking cipher v0.4.4
+    Checking hash32 v0.2.1
+    Checking rand_core v0.10.1
+    Checking aes v0.8.4
+    Checking simd-adler32 v0.3.8
+    Checking universal-hash v0.5.1
+    Checking adler2 v2.0.1
+    Checking polyval v0.6.2
+    Checking miniz_oxide v0.8.9
+    Checking ark-poly v0.4.2
+    Checking zlib-rs v0.6.9
+    Checking ctr v0.9.2
+    Checking crossbeam-channel v0.5.15
+    Checking ark-ec v0.4.2
+    Checking aead v0.5.2
+   Compiling getrandom v0.4.1
+   Compiling unicase v2.9.0
+    Checking flate2 v1.1.9
+    Checking mime v0.3.17
+   Compiling mime_guess v2.0.5
+    Checking serde_urlencoded v0.7.1
+   Compiling cmake v0.1.58
+   Compiling dunce v1.0.5
+   Compiling fs_extra v1.3.0
+    Checking ark-bn254 v0.4.0
+   Compiling aws-lc-sys v0.47.0
+    Checking solana-bn254 v2.1.4
+    Checking rustls-pki-types v1.14.0
+   Compiling async-trait v0.1.89
+    Checking encoding_rs v0.8.35
+    Checking aho-corasick v1.1.4
+   Compiling aws-lc-rs v1.19.0
+    Checking regex-automata v0.4.14
+   Compiling unicode-segmentation v1.12.0
+    Checking untrusted v0.7.1
+   Compiling rustls v0.23.46
+    Checking crossbeam-epoch v0.9.18
+   Compiling num-conv v0.2.0
+   Compiling time-core v0.1.8
+    Checking futures-executor v0.3.31
+    Checking allocator-api2 v0.2.21
+    Checking http v1.4.0
+    Checking openssl-probe v0.2.1
+    Checking rustls-native-certs v0.8.3
+    Checking regex v1.12.3
+    Checking data-encoding v2.11.0
+    Checking powerfmt v0.2.0
+    Checking deranged v0.5.6
+   Compiling time-macros v0.2.27
+    Checking crossbeam-deque v0.8.6
+    Checking time v0.3.47
+    Checking rayon-core v1.13.0
+   Compiling zstd-sys v2.2.0+zstd.1.6.0
+   Compiling unicode-xid v0.2.6
+    Checking rayon v1.12.0
+    Checking hybrid-array v0.4.15
+   Compiling zmij v1.0.21
+    Checking http-body v1.0.1
+    Checking futures v0.3.31
+   Compiling itoa v1.0.17
+    Checking cmov v0.5.4
+    Checking ctutils v0.4.8
+    Checking const-oid v0.10.2
+    Checking atomic-waker v1.1.2
+   Compiling pin-project-internal v1.1.10
+    Checking pin-project v1.1.10
+    Checking h2 v0.4.13
+    Checking cpufeatures v0.3.0
+    Checking crypto-common v0.2.2
+    Checking rustls-webpki v0.101.7
+    Checking http v0.2.12
+    Checking fastrand v2.3.0
+   Compiling rustls v0.21.12
+    Checking http-body-util v0.1.3
+   Compiling heck v0.3.3
+    Checking sct v0.7.1
+    Checking rand_core v0.9.5
+    Checking alloc-no-stdlib v2.0.4
+    Checking parking v2.2.1
+    Checking alloc-stdlib v0.2.2
+    Checking rand_chacha v0.9.0
+    Checking block-buffer v0.12.1
+    Checking foldhash v0.1.5
+    Checking tower-layer v0.3.3
+    Checking tinyvec_macros v0.1.1
+    Checking tinyvec v1.10.0
+    Checking hashbrown v0.15.2
+    Checking digest v0.11.3
+    Checking hyper v1.8.1
+    Checking rand v0.9.3
+    Checking brotli-decompressor v5.0.0
+   Compiling anchor-syn v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+    Checking pem-rfc7468 v1.0.0
+    Checking socket2 v0.5.10
+    Checking der v0.8.3
+    Checking brotli v8.0.2
+    Checking hyper-util v0.1.20
+    Checking tokio-rustls v0.24.1
+    Checking h2 v0.3.27
+    Checking http-body v0.4.6
+    Checking compression-core v0.4.31
+    Checking compression-codecs v0.4.36
+    Checking hyper v0.14.32
+    Checking aes-gcm-siv v0.11.1
+    Checking merlin v3.0.0
+    Checking siphasher v1.0.2
+    Checking webpki-roots v0.25.4
+    Checking hyper-rustls v0.24.2
+    Checking async-compression v0.4.39
+    Checking spki v0.8.1
+    Checking rustls-pemfile v1.0.4
+    Checking spin v0.9.8
+   Compiling heapless v0.7.17
+    Checking sync_wrapper v0.1.2
+    Checking reqwest v0.11.27
+    Checking tokio-stream v0.1.18
+    Checking sync_wrapper v1.0.2
+   Compiling num-bigint v0.2.6
+   Compiling heck v0.5.0
+    Checking rustc-hash v2.1.1
+    Checking lru-slab v0.1.2
+    Checking base16ct v1.0.0
+    Checking pkcs8 v0.11.0
+    Checking cobs v0.3.0
+    Checking solana-curve25519 v2.1.4
+   Compiling postcard-derive v0.2.2
+   Compiling num-complex v0.2.4
+   Compiling num-rational v0.2.4
+    Checking postcard v1.1.3
+    Checking tower v0.5.3
+    Checking chacha20 v0.10.1
+   Compiling anchor-lang-idl-spec v0.1.0 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+    Checking gethostname v0.2.3
+    Checking solana-measure v2.1.4
+    Checking void v1.0.2
+    Checking unreachable v1.0.0
+   Compiling anchor-lang-idl v0.1.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+    Checking rand v0.10.2
+    Checking signature v3.0.0
+   Compiling convert_case v0.10.0
+    Checking num-iter v0.1.45
+   Compiling enum-iterator-derive v1.5.0
+    Checking ascii v0.9.3
+    Checking iri-string v0.7.10
+    Checking tower-http v0.6.8
+    Checking combine v3.8.1
+    Checking enum-iterator v1.5.0
+    Checking num v0.2.1
+   Compiling derive_more-impl v2.1.1
+   Compiling anchor-attribute-program v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-attribute-error v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-attribute-account v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-attribute-event v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-attribute-access-control v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-derive-serde v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-attribute-constant v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-derive-accounts v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling anchor-derive-space v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+   Compiling rustix v1.1.3
+    Checking scroll v0.11.0
+    Checking eager v0.1.0
+    Checking foldhash v0.2.0
+    Checking static_assertions v1.1.0
+    Checking rustc-demangle v0.1.27
+    Checking solana_rbpf v0.8.5
+    Checking anchor-lang v0.30.1 (https://github.com/coral-xyz/anchor.git?rev=a7a23eea308440a9fa9cb79cee7bddd30ab163d5#a7a23eea)
+    Checking derive_more v2.1.1
+    Checking percentage v0.1.0
+    Checking sha2 v0.11.0
+    Checking matchers v0.2.0
+   Compiling spl-discriminator-syn v0.2.1
+    Checking tracing-serde v0.2.0
+    Checking tracing-log v0.2.0
+    Checking solana-type-overrides v2.1.4
+    Checking sharded-slab v0.1.7
+    Checking solana-log-collector v2.1.4
+    Checking thread_local v1.1.9
+    Checking linux-raw-sys v0.11.0
+    Checking nu-ansi-term v0.50.3
+    Checking tracing-subscriber v0.3.22
+   Compiling spl-discriminator-derive v0.2.0
+    Checking futures-lite v2.6.1
+   Compiling n0-error-macros v1.0.0
+   Compiling spez v0.1.2
+   Compiling curve25519-dalek v5.0.0
+    Checking n0-error v1.0.0
+    Checking serdect v0.4.3
+    Checking ed25519 v3.0.0
+   Compiling spl-program-error-derive v0.4.1
+   Compiling n0-future v0.3.2
+   Compiling radium v0.7.0
+    Checking cordyceps v0.3.4
+    Checking spin v0.10.0
+   Compiling native-tls v0.2.15
+    Checking diatomic-waker v0.2.3
+    Checking ed25519-dalek v3.0.0
+    Checking futures-buffered v0.2.12
+    Checking hashbrown v0.17.1
+   Compiling noq-udp v1.5.0
+    Checking openssl-probe v0.1.6
+   Compiling termcolor v1.4.1
+    Checking tap v1.0.1
+   Compiling ts-rs-macros v10.1.0 (https://github.com/arilotter/ts-rs.git?rev=20c5bef07f3aa8ca3aa1b5cdad11ecdd60c64d34#20c5bef0)
+    Checking wyz v0.5.1
+    Checking uuid v1.20.0
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+    Checking ieee754 v0.2.6
+   Compiling array-const-fn-init v0.1.1
+    Checking funty v2.0.0
+    Checking bitvec v1.1.0 (https://github.com/arilotter/bitvec?rev=d33a2437f810ee4229457dfd1137d807914671f8#d33a2437)
+   Compiling data-encoding-macro-internal v0.1.18
+    Checking prefix-trie v0.10.2
+    Checking fast-math v0.1.1
+    Checking ts-rs v10.1.0 (https://github.com/arilotter/ts-rs.git?rev=20c5bef07f3aa8ca3aa1b5cdad11ecdd60c64d34#20c5bef0)
+    Checking ghash v0.5.1
+    Checking serde_arrays v0.1.0
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=af6c7ef9e76844feff5aed1911eeb4df6fe25eaa#af6c7ef9)
+    Checking aes-gcm v0.10.3
+    Checking hickory-proto v0.26.4
+    Checking data-encoding-macro v0.1.20
+    Checking fastbloom v0.17.0
+    Checking webpki-roots v1.0.6
+    Checking rand_pcg v0.10.2
+    Checking netlink-packet-core v0.8.1
+   Compiling enum-assoc v1.3.0
+   Compiling noq v1.5.0
+    Checking identity-hash v0.1.0
+    Checking tagptr v0.2.0
+   Compiling netdev v0.46.3
+    Checking netlink-packet-core v0.9.0
+    Checking sorted-index-buffer v0.2.1
+    Checking netlink-packet-route v0.33.0
+    Checking peregrine-core v0.2.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/shared/core)
+    Checking moka v0.12.13
+    Checking iroh-base v1.5.0
+   Compiling iroh-metrics-derive v1.0.1
+   Compiling strum_macros v0.28.0
+    Checking opentelemetry v0.28.0
+    Checking netlink-sys v0.8.8
+    Checking netlink-sys v0.9.0
+   Compiling iroh-dns v1.1.0
+   Compiling netwatch v0.19.3
+    Checking libloading v0.8.9
+    Checking xml-rs v0.8.28
+    Checking simdutf8 v0.1.5
+    Checking hex v0.4.3
+    Checking resolv-conf v0.7.6
+    Checking mac-addr v0.3.0
+    Checking xmltree v0.10.3
+    Checking netlink-proto v0.12.0
+    Checking strum v0.28.0
+    Checking iroh-metrics v1.0.1
+    Checking netlink-packet-route v0.31.0
+    Checking n0-watcher v1.0.0
+    Checking attohttpc v0.30.1
+    Checking arc-swap v1.9.2
+    Checking pem v3.0.6
+    Checking simple-dns v0.12.0
+   Compiling iroh-relay v1.1.0
+   Compiling proc-macro-error-attr v0.4.12
+    Checking sha1_smol v1.0.1
+    Checking igd-next v0.17.1
+    Checking lru v0.18.0
+   Compiling syn-mid v0.5.4
+   Compiling iroh v1.1.0
+    Checking seize v0.5.1
+   Compiling proc-macro-error v0.4.12
+   Compiling proc-macro-hack v0.5.20+deprecated
+   Compiling darling_core v0.20.11
+    Checking portmapper v0.19.3
+    Checking papaya v0.2.3
+   Compiling itertools v0.14.0
+    Checking backon v1.6.0
+   Compiling signal-hook v0.3.18
+   Compiling ref-cast v1.0.25
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling prost-derive v0.13.5
+   Compiling darling_macro v0.20.11
+    Checking peregrine-coordinator v0.2.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/shared/coordinator)
+    Checking yasna v0.5.2
+   Compiling ref-cast-impl v1.0.25
+   Compiling rustix v0.38.44
+    Checking glob v0.3.3
+    Checking opentelemetry_sdk v0.28.0
+    Checking rcgen v0.14.7
+   Compiling darling v0.20.11
+   Compiling genawaiter-proc-macro v0.99.1
+    Checking prost v0.13.5
+   Compiling snafu-derive v0.8.9
+    Checking solana-security-txt v1.1.2
+    Checking inplace-vec-builder v0.1.1
+   Compiling irpc-derive v0.17.0
+    Checking binary-merge v0.1.2
+    Checking genawaiter-macro v0.99.1
+   Compiling redb v4.1.0
+   Compiling instability v0.3.11
+    Checking unicode-width v0.2.2
+    Checking linux-raw-sys v0.4.15
+   Compiling zstd-safe v7.2.4
+    Checking console v0.15.11
+    Checking genawaiter v0.99.1
+    Checking range-collections v0.4.6
+    Checking snafu v0.8.9
+    Checking signal-hook-mio v0.2.5
+    Checking tonic v0.12.3
+   Compiling wrapcenum-derive v0.4.1
+    Checking nvml-wrapper-sys v0.9.0
+    Checking iroh-io v0.6.2
+    Checking tempfile v3.25.0
+   Compiling iroh-metrics-derive v0.2.0
+   Compiling strum_macros v0.26.4
+    Checking castaway v0.2.4
+    Checking itertools v0.13.0
+   Compiling iroh-blobs v0.103.0
+    Checking positioned-io v0.3.5
+   Compiling indoc v2.0.7
+    Checking self_cell v1.2.2
+    Checking unicode-width v0.1.14
+    Checking number_prefix v0.4.0
+    Checking indicatif v0.17.11
+    Checking unicode-truncate v1.1.0
+    Checking bao-tree v0.16.0
+    Checking strum v0.26.3
+    Checking compact_str v0.8.1
+    Checking iroh-metrics v0.35.0
+    Checking nvml-wrapper v0.11.0
+    Checking opentelemetry-proto v0.28.0
+    Checking crossterm v0.28.1
+    Checking iroh-tickets v1.0.0
+    Checking spl-program-error v0.5.0
+    Checking reflink-copy v0.1.28
+    Checking lru v0.12.5
+    Checking sysinfo v0.32.1
+   Compiling nested_enum_utils v0.2.3
+    Checking cpubits v0.1.1
+    Checking cassowary v0.3.0
+    Checking crypto-bigint v0.7.11
+    Checking ratatui v0.28.1
+    Checking peregrine-metrics v0.2.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/shared/metrics)
+    Checking zstd v0.13.3
+    Checking tracing-opentelemetry v0.29.0
+    Checking spl-discriminator v0.3.0
+    Checking env_filter v0.1.4
+    Checking fxhash v0.2.1
+    Checking sha1 v0.10.6
+   Compiling first-class-variants v1.1.0
+    Checking num_cpus v1.17.0
+    Checking tui-logger v0.12.1
+    Checking solana-account-decoder-client-types v2.1.4
+    Checking opentelemetry-appender-tracing v0.28.1
+   Compiling cast-cli-macro v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold/cast-cli-macro)
+   Compiling bzip2-sys v0.1.13+1.0.8
+    Checking modelfold v0.1.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/vendor/modelfold)
+    Checking ff v0.14.0
+    Checking solana-inline-spl v2.1.4
+   Compiling nix v0.29.0
+    Checking minimal-lexical v0.2.1
+   Compiling heck v0.4.1
+    Checking nom v7.1.3
+    Checking solana-version v2.1.4
+    Checking group v0.14.0
+    Checking spl-discriminator v0.4.1
+   Compiling synstructure v0.12.6
+    Checking task-local-extensions v0.1.4
+    Checking half v2.7.1
+    Checking reqwest-middleware v0.2.5
+   Compiling asn1-rs-derive v0.4.0
+    Checking rusticata-macros v4.1.0
+    Checking solana-rayon-threadlimit v2.1.4
+    Checking sec1 v0.8.1
+    Checking hmac v0.13.0
+    Checking jsonrpc-core v18.0.0
+    Checking concurrent-queue v2.5.0
+    Checking spl-token v6.0.0
+    Checking spl-memo v5.0.0
+   Compiling asn1-rs-impl v0.1.0
+   Compiling dlopen2_derive v0.3.0
+    Checking num-complex v0.4.6
+   Compiling solana-perf v2.1.4
+    Checking hashbrown v0.14.5
+    Checking dashmap v5.5.3
+    Checking dlopen2 v0.5.0
+    Checking asn1-rs v0.5.2
+    Checking elliptic-curve v0.14.3
+    Checking primefield v0.14.0
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=19f59c44bfe81fa80b6a976813dd0bf54c280bbb#19f59c44)
+    Checking num-bigint v0.5.1
+   Compiling quinn-udp v0.5.14
+    Checking nanorand v0.7.0
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=09aa02b05825899556988cc29a3ce291b38798d6#09aa02b0)
+    Checking caps v0.5.6
+   Compiling oid-registry v0.6.1
+    Checking flume v0.11.1
+    Checking seed-format v0.1.0 (https://github.com/webfold-ai/seed-format?rev=bac79ef9a65a1e9e77af88cb9d0138bb8dc8a683#bac79ef9)
+    Checking arrow-buffer v60.2.0
+    Checking wnaf v0.14.1
+    Checking rfc6979 v0.6.0
+    Checking rustls-webpki v0.103.17
+    Checking spl-program-error v0.6.0
+    Checking fastbloom v0.14.1
+    Checking simple_asn1 v0.6.4
+    Checking Inflector v0.11.4
+    Checking raw-cpuid v11.6.0
+   Compiling quinn v0.11.9
+    Checking arrow-schema v60.2.0
+    Checking c_linked_list v1.1.1
+    Checking base64 v0.13.1
+    Checking get_if_addrs v0.5.3
+    Checking arrow-data v60.2.0
+    Checking tokio-rustls v0.26.4
+    Checking hyper-rustls v0.27.7
+    Checking rustls-platform-verifier v0.7.0
+    Checking hickory-net v0.26.4
+    Checking noq-proto v1.5.0
+    Checking hickory-resolver v0.26.4
+    Checking reqwest v0.13.4
+    Checking tokio-websockets v0.13.3
+    Checking tokenizer v0.1.0 (https://github.com/webfold-ai/tokenizer?rev=0871c54f831bdbbb69fcf717052dbcb8f4fbcf1c#0871c54f)
+    Checking rustls-platform-verifier v0.6.2
+    Checking peregrine-modeling v0.2.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/shared/modeling)
+    Checking quinn-proto v0.11.15
+    Checking transport v0.4.0 (https://github.com/webfold-ai/transport?rev=52d413a66305ca17d81061c67e8acb85e87df059#52d413a6)
+    Checking irpc v0.17.0
+    Checking quanta v0.12.6
+    Checking ecdsa v0.17.0
+    Checking primeorder v0.14.0
+    Checking der-parser v8.2.0
+    Checking webpki-roots v0.24.0
+    Checking spinning_top v0.3.0
+    Checking utf-8 v0.7.6
+    Checking no-std-compat v0.4.1
+    Checking futures-timer v3.0.3
+    Checking base64 v0.23.1
+    Checking nonzero_ext v0.3.0
+   Compiling zstd-safe v5.0.2+zstd.1.5.2
+    Checking event-listener v2.5.3
+    Checking urlencoding v2.1.3
+    Checking async-channel v1.9.0
+    Checking governor v0.6.3
+    Checking x509-parser v0.14.0
+    Checking tungstenite v0.20.1
+    Checking arrow-array v60.2.0
+    Checking pem v1.1.1
+    Checking event-listener v5.4.1
+    Checking iroh-util v0.6.0
+    Checking crypto-primes v0.7.2
+    Checking servelet-core v0.1.0 (https://github.com/Ptyktos/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089)
+    Checking pkcs1 v0.8.0
+    Checking spl-token v7.0.0
+    Checking spl-memo v6.0.0
+    Checking pem-rfc7468 v0.7.0
+   Compiling flatbuffers v25.12.19
+   Compiling zstd-safe v8.4.0
+    Checking histogram v0.6.9
+    Checking alloc-no-stdlib v3.0.0
+    Checking const-oid v0.9.6
+    Checking der v0.7.10
+   Compiling combine v4.6.7
+    Checking alloc-stdlib v0.3.0
+    Checking rsa v0.10.0
+    Checking arrow-cmp v60.2.0
+    Checking event-listener-strategy v0.5.4
+    Checking tokio-tungstenite v0.20.1
+    Checking pem v4.0.0
+    Checking p256 v0.14.0
+    Checking p384 v0.14.0
+    Checking spl-associated-token-account-client v2.0.0
+    Checking peregrine-event-sourcing v0.2.0 (/home/ctown-admin/factory/peewee-omniguous-wt/state-main-543f4a76/shared/event-sourcing)
+   Compiling verdict-derive v0.1.0 (https://github.com/Ptyktos/verdict#e37dee48)
+   Compiling cast-cli-macro v0.1.0 (https://github.com/Ptyktos/modelfold#6f07ff83)
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=d0eda3226193542949306f767d7280404921546f#d0eda322)
+   Compiling snap v1.1.1
+   Compiling pii-core v0.1.0 (https://github.com/webfold-ai/terredactal?rev=b9ec6403f0b2a8a18a170f82af8bee12bfb35b55#b9ec6403)
+    Checking modelfold v0.1.0 (https://github.com/Ptyktos/modelfold#6f07ff83)
+    Checking verdict v0.1.0 (https://github.com/Ptyktos/verdict#e37dee48)
+    Checking jsonwebtoken v12.0.0
+   Compiling graphql-parser v0.4.1
+    Checking async-lock v3.4.2
+    Checking arrow-select v60.2.0
+    Checking brotli-decompressor v6.4.2
+    Checking spki v0.7.3
+    Checking servelet-router v0.1.0 (https://github.com/Ptyktos/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089)
+    Checking jsonwebtoken v9.3.1
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=ba9a71284844cd1a7f14ae3b7105ad972aaa9e07#ba9a7128)
+    Checking google-cloud-token v0.1.2
+    Checking light-poseidon v0.2.0
+   Compiling graphql-introspection-query v0.2.0
+   Compiling async-stream-impl v0.3.6
+   Compiling tikv-jemalloc-sys v0.6.1+5.3.0-1-ge13ca993e8ccb9ba9847cc330696e02839f328f7
+    Checking utf8parse v0.2.2
+    Checking ferroplan-sat v0.30.0
+    Checking twox-hash v2.1.2
+    Checking same-file v1.0.6
+    Checking home v0.5.12
+    Checking ferroplan v0.30.0
+   Compiling graphql_client_codegen v0.14.0
+    Checking walkdir v2.5.0
+    Checking lz4_flex v0.14.2
+    Checking anstyle-parse v0.2.7
+    Checking solana-poseidon v2.1.4
+    Checking async-stream v0.3.6
+    Checking sangsec v0.1.0 (https://github.com/webfold-ai/sangsec?rev=05fec3b239f228ff450f2a6ab43afd66511dbe5c#05fec3b2)
+    Checking servelet-h1 v0.1.0 (https://github.com/Ptyktos/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089)
+    Checking pkcs8 v0.10.2
+    Checking brotli v9.1.5
+    Checking zstd v0.14.5
+    Checking arrow-ipc v60.2.0
+    Checking aim-core v0.1.0 (https://github.com/webfold-ai/aim?rev=db1826fc0986f0f6f7dac582674ce631dcc3934b#db1826fc)
+    Checking bzip2 v0.4.4
+    Checking servelet-client v0.1.0 (https://github.com/Ptyktos/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089)
+    Checking transport v0.4.0 (https://github.com/Ptyktos/transport?rev=52d413a66305ca17d81061c67e8acb85e87df059#52d413a6)
+   Compiling seq-macro v0.3.6
+    Checking anstyle v1.0.13
+    Checking is_terminal_polyfill v1.70.2
+    Checking anstyle-query v1.1.5
+    Checking iotadb-log v0.1.0 (https://github.com/webfold-ai/iotadb?rev=b1177d601eec0c9254163b131e058b04d9b27ea7#b1177d60)
+    Checking colorchoice v1.0.4
+    Checking iotadb-bm25 v0.1.0 (https://github.com/webfold-ai/iotadb?rev=b1177d601eec0c9254163b131e058b04d9b27ea7#b1177d60)
+    Checking kleis v0.1.0 (https://github.com/webfold-ai/iotadb?rev=b1177d601eec0c9254163b131e058b04d9b27ea7#b1177d60)
+    Checking anstream v0.6.21
+    Checking parquet v60.2.0
+    Checking iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=b1177d601eec0c9254163b131e058b04d9b27ea7#b1177d60)
+   Compiling graphql_query_derive v0.14.0
+    Checking env_filter v1.0.0
+    Checking memmap2 v0.9.9
+    Checking jiff v0.2.20
+    Checking option-ext v0.2.0
+    Checking env_logger v0.11.9
+    Checking graphql_client v0.14.0
+   Compiling impl_from_tuple v0.1.0 (https://github.com/NousResearch/wandb-rs.git?rev=db6118e3bf3526718c1097baecf36f564233a735#db6118e3)
+    Checking serde_spanned v0.6.9
+    Checking toml_datetime v0.6.11
+   Compiling lz4-sys v1.11.1+lz4-1.10.0
+   Compiling proc-macro-error-attr v1.0.4
+    Checking toml_write v0.1.2
+    Checking toml_edit v0.22.27
+   Compiling zstd v0.11.2+zstd.1.5.2
+   Compiling enum-ordinalize v3.1.15
+   Compiling modular-bitfield-impl v0.11.2
+   Compiling proc-macro-error v1.0.4
+    Checking predicates-core v1.0.10
+    Checking humantime v2.3.0
+   Compiling constant_time_eq v0.1.5
+   Compiling zip v0.6.6
+    Checking modular-bitfield v0.11.2
+   Compiling educe v0.4.23
+    Checking toml v0.8.23
+    Checking xattr v1.6.1
+    Checking opentelemetry v0.17.0
+    Checking float-cmp v0.9.0
+    Checking bitmaps v2.1.0
+    Checking filetime v0.2.27
+   Compiling include_dir_macros v0.7.4
+   Compiling im v15.1.0
+    Checking normalize-line-endings v0.3.0
+    Checking termtree v0.5.1
+    Checking assert_matches v1.5.0
+    Checking difflib v0.4.0
+    Checking predicates v2.1.5
+    Checking predicates-tree v1.0.13
+   Compiling include_dir v0.7.4
+    Checking tar v0.4.46
+    Checking lz4 v1.28.1
+    Checking sized-chunks v0.6.5
+    Checking tracing-opentelemetry v0.17.4
+    Checking tokio-serde v0.8.0
+   Compiling torch-sys v0.22.0 (https://github.com/NousResearch/tch-rs.git?rev=dda507e05a776547a112b6854d1e611684f8c729#dda507e0)
+   Compiling strum_macros v0.24.3
+   Compiling mockall_derive v0.11.4
+    Checking tokio-util v0.6.10
+    Checking solana-lattice-hash v2.1.4
+    Checking seqlock v0.2.0
+   Compiling tarpc-plugins v0.12.0
+    Checking rand_xoshiro v0.6.0
+   Compiling matrixmultiply v0.3.10
+    Checking fragile v2.0.1
+    Checking solana-nohash-hasher v0.2.1
+    Checking downcast v0.11.0
+    Checking index_list v0.2.17
+    Checking mockall v0.11.4
+    Checking tarpc v0.29.0
+   Compiling aquamarine v0.3.3
+    Checking strum v0.24.1
+error: failed to run custom build command for `torch-sys v0.22.0 (https://github.com/NousResearch/tch-rs.git?rev=dda507e05a776547a112b6854d1e611684f8c729#dda507e0)`
+
+Caused by:
+  process didn't exit successfully: `/home/ctown-admin/.target/state-main-543f4a76/debug/build/torch-sys-92ceab59c3a8c3ae/build-script-build` (exit status: 1)
+  --- stdout
+  cargo:rerun-if-env-changed=LIBTORCH_USE_PYTORCH
+  cargo:rerun-if-env-changed=LIBTORCH
+
+  --- stderr
+  Error: 
+  Cannot find a libtorch install, you can either:
+  - Install libtorch manually and set the LIBTORCH environment variable to appropriate path.
+  - Use a system wide install in /usr/lib/libtorch.so.
+  - Use a Python environment with PyTorch installed by setting LIBTORCH_USE_PYTORCH=1
+
+  See the readme for more details:
+  https://github.com/LaurentMazare/tch-rs/blob/main/README.md
+
+warning: build failed, waiting for other jobs to finish...
+=== check-workspace rc=101 end 2026-12-09T02:38:21Z ===
+```
+
+## summary
+
+```
+check-peregrine rc=0
+test-peregrine-lib rc=101
+check-peregrine-gpu rc=0
+check-webtrainer-core rc=0
+check-webtrainer-curate rc=0
+check-workspace-locked rc=101
+check-workspace rc=101
+DONE
+```
+
+## disk at the end
+
+```
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv  706G  669G  6.8G 100% /
+```
