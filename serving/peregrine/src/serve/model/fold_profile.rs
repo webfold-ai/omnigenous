@@ -1214,6 +1214,24 @@ impl FoldShard {
                             .ok_or("reap count overflow")?,
                     )
                     .ok_or("reap count sum overflow")?;
+                self.reap[l][e].norm_q32 = self.reap[l][e]
+                    .norm_q32
+                    .checked_add(
+                        other.reap[l][e]
+                            .norm_q32
+                            .checked_mul(w128)
+                            .ok_or("reap norm overflow")?,
+                    )
+                    .ok_or("reap norm sum overflow")?;
+                self.reap[l][e].y2_q64 = self.reap[l][e]
+                    .y2_q64
+                    .checked_add(
+                        other.reap[l][e]
+                            .y2_q64
+                            .checked_mul(w128)
+                            .ok_or("reap y2 overflow")?,
+                    )
+                    .ok_or("reap y2 sum overflow")?;
                 self.act2.expert_n[l][e] = self.act2.expert_n[l][e]
                     .checked_add(
                         other.act2.expert_n[l][e]
@@ -2072,7 +2090,9 @@ impl FoldShard {
         min_max: bool,
         scaled: bool,
     ) -> BlockSummaryBytes {
-        let per_block = (self.kv_heads as u64) * (self.kv_head_dim as u64) * u64::from(min_max)
+        let per_block = (self.kv_heads as u64)
+            * (self.kv_head_dim as u64)
+            * u64::from(if min_max { 2 } else { 1 })
             + u64::from(scaled) * 2;
         let n_blocks = n_cells.div_ceil(u64::from(blk));
         let kv_bytes = n_cells.saturating_mul(
