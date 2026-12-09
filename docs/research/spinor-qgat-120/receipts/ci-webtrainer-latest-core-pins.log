@@ -1,0 +1,32 @@
+core-pins	Set up job	﻿2026-12-01T04:16:42.7590334Z Current runner version: '2.338.2'
+core-pins	Set up job	2026-12-01T04:16:42.7609293Z ##[group]Runner Image Provisioner
+core-pins	Set up job	2026-12-01T04:16:42.7610276Z Hosted Compute Agent
+core-pins	Set up job	2026-12-01T04:16:42.7610761Z Version: 20261111.635
+core-pins	Set up job	2026-12-01T04:16:42.7611303Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+core-pins	Set up job	2026-12-01T04:16:42.7611834Z Build Date: 2026-11-11T01:49:01Z
+core-pins	Set up job	2026-12-01T04:16:42.7612330Z Worker ID: {f662aa11-6ccc-433f-b18d-482416a9d516}
+core-pins	Set up job	2026-12-01T04:16:42.7612873Z Region: us-east-1
+core-pins	Set up job	2026-12-01T04:16:42.7613271Z Cloud: AWS
+core-pins	Set up job	2026-12-01T04:16:42.7613654Z ##[endgroup]
+core-pins	Set up job	2026-12-01T04:16:42.7614640Z ##[group]Operating System
+core-pins	Set up job	2026-12-01T04:16:42.7615105Z Ubuntu
+core-pins	Set up job	2026-12-01T04:16:42.7615483Z 26.04.1
+core-pins	Set up job	2026-12-01T04:16:42.7615889Z LTS
+core-pins	Set up job	2026-12-01T04:16:42.7616252Z ##[endgroup]
+core-pins	Set up job	2026-12-01T04:16:42.7616652Z ##[group]Runner Image
+core-pins	Set up job	2026-12-01T04:16:42.7617093Z Image: ubuntu-26.04
+core-pins	Set up job	2026-12-01T04:16:42.7617506Z Version: 20261122.9.1
+core-pins	Set up job	2026-12-01T04:16:42.7618247Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+core-pins	Set up job	2026-12-01T04:16:42.7619551Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+core-pins	Set up job	2026-12-01T04:16:42.7620407Z ##[endgroup]
+core-pins	Set up job	2026-12-01T04:16:42.7621298Z ##[group]GITHUB_TOKEN Permissions
+core-pins	Set up job	2026-12-01T04:16:42.7623058Z Contents: read
+core-pins	Set up job	2026-12-01T04:16:42.7623485Z Metadata: read
+core-pins	Set up job	2026-12-01T04:16:42.7623897Z Packages: read
+core-pins	Set up job	2026-12-01T04:16:42.7624270Z ##[endgroup]
+core-pins	Set up job	2026-12-01T04:16:42.7625976Z Secret source: Actions
+core-pins	Set up job	2026-12-01T04:16:42.7626616Z Cache mode: write
+core-pins	Set up job	2026-12-01T04:16:42.7627207Z Prepare workflow directory
+core-pins	Set up job	2026-12-01T04:16:42.7856736Z Prepare all required actions
+core-pins	Set up job	2026-12-01T04:16:42.7908779Z Getting action download info
+core-pins	Set up job	2026-12-01T04:16:43.0616098Z ##[error]Unable to resolve action `actions/checkout@11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d`, unable to find version `11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d`

@@ -1,0 +1,886 @@
+﻿2026-12-01T04:16:46.1591237Z Current runner version: '2.338.2'
+2026-12-01T04:16:46.1616309Z ##[group]Runner Image Provisioner
+2026-12-01T04:16:46.1617564Z Hosted Compute Agent
+2026-12-01T04:16:46.1618195Z Version: 20261111.635
+2026-12-01T04:16:46.1618937Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T04:16:46.1619665Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T04:16:46.1620383Z Worker ID: {846ef9d3-40f1-4711-8b88-5ac71d092e00}
+2026-12-01T04:16:46.1621155Z Region: centralus
+2026-12-01T04:16:46.1621706Z Cloud: Azure
+2026-12-01T04:16:46.1622283Z ##[endgroup]
+2026-12-01T04:16:46.1623785Z ##[group]Operating System
+2026-12-01T04:16:46.1624434Z Ubuntu
+2026-12-01T04:16:46.1625087Z 26.04.1
+2026-12-01T04:16:46.1625598Z LTS
+2026-12-01T04:16:46.1626140Z ##[endgroup]
+2026-12-01T04:16:46.1627177Z ##[group]Runner Image
+2026-12-01T04:16:46.1627856Z Image: ubuntu-26.04
+2026-12-01T04:16:46.1628543Z Version: 20261122.9.1
+2026-12-01T04:16:46.1629758Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-01T04:16:46.1631374Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-01T04:16:46.1632318Z ##[endgroup]
+2026-12-01T04:16:46.1633483Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T04:16:46.1635631Z Contents: read
+2026-12-01T04:16:46.1636332Z Metadata: read
+2026-12-01T04:16:46.1637146Z ##[endgroup]
+2026-12-01T04:16:46.1639345Z Secret source: Actions
+2026-12-01T04:16:46.1640349Z Cache mode: write
+2026-12-01T04:16:46.1641464Z Prepare workflow directory
+2026-12-01T04:16:46.1982310Z Prepare all required actions
+2026-12-01T04:16:46.2053208Z Getting action download info
+2026-12-01T04:16:46.5586565Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-01T04:16:46.6643473Z Download action repository 'dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f' (SHA:e2a55d2ffb04f378e9626c28d38b36d230d1e12f)
+2026-12-01T04:16:46.8673255Z Download action repository 'actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-01T04:16:47.0781652Z Complete job name: Clippy Linter
+2026-12-01T04:16:47.1700794Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+2026-12-01T04:16:47.1701893Z with:
+2026-12-01T04:16:47.1702350Z   repository: webfold-ai/apeiron
+2026-12-01T04:16:47.1706475Z   token: ***
+2026-12-01T04:16:47.1707241Z   ssh-strict: true
+2026-12-01T04:16:47.1707697Z   ssh-user: git
+2026-12-01T04:16:47.1708152Z   persist-credentials: true
+2026-12-01T04:16:47.1708646Z   clean: true
+2026-12-01T04:16:47.1709098Z   sparse-checkout-cone-mode: true
+2026-12-01T04:16:47.1709634Z   fetch-depth: 1
+2026-12-01T04:16:47.1710074Z   fetch-tags: false
+2026-12-01T04:16:47.1710529Z   show-progress: true
+2026-12-01T04:16:47.1710989Z   lfs: false
+2026-12-01T04:16:47.1711398Z   submodules: false
+2026-12-01T04:16:47.1711848Z   set-safe-directory: true
+2026-12-01T04:16:47.1712368Z   allow-unsafe-pr-checkout: false
+2026-12-01T04:16:47.1713235Z ##[endgroup]
+2026-12-01T04:16:47.5046052Z Syncing repository: webfold-ai/apeiron
+2026-12-01T04:16:47.5049496Z ##[group]Getting Git version info
+2026-12-01T04:16:47.5051092Z Working directory is '/home/runner/work/apeiron/apeiron'
+2026-12-01T04:16:47.5053382Z [command]/usr/bin/git version
+2026-12-01T04:16:47.5054244Z git version 2.56.1
+2026-12-01T04:16:47.5075088Z ##[endgroup]
+2026-12-01T04:16:47.5092716Z Temporarily overriding HOME='/home/runner/work/_temp/36f248b3-0e54-42e6-8a2f-e2d6cc5441f9' before making global git config changes
+2026-12-01T04:16:47.5096943Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T04:16:47.5100177Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/apeiron/apeiron
+2026-12-01T04:16:47.5177967Z Deleting the contents of '/home/runner/work/apeiron/apeiron'
+2026-12-01T04:16:47.5182448Z ##[group]Initializing the repository
+2026-12-01T04:16:47.5188628Z [command]/usr/bin/git init /home/runner/work/apeiron/apeiron
+2026-12-01T04:16:47.5324658Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T04:16:47.5327672Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T04:16:47.5329521Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T04:16:47.5330953Z hint: call:
+2026-12-01T04:16:47.5331578Z hint:
+2026-12-01T04:16:47.5332382Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T04:16:47.5333485Z hint:
+2026-12-01T04:16:47.5334537Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T04:16:47.5336508Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T04:16:47.5338342Z hint:
+2026-12-01T04:16:47.5339142Z hint: 	git branch -m <name>
+2026-12-01T04:16:47.5340356Z hint:
+2026-12-01T04:16:47.5342137Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T04:16:47.5345359Z Initialized empty Git repository in /home/runner/work/apeiron/apeiron/.git/
+2026-12-01T04:16:47.5351488Z [command]/usr/bin/git remote add origin https://github.com/webfold-ai/apeiron
+2026-12-01T04:16:47.5413055Z ##[endgroup]
+2026-12-01T04:16:47.5414807Z ##[group]Disabling automatic garbage collection
+2026-12-01T04:16:47.5416931Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T04:16:47.5456270Z ##[endgroup]
+2026-12-01T04:16:47.5458502Z ##[group]Setting up auth
+2026-12-01T04:16:47.5463833Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T04:16:47.5503459Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T04:16:47.6069701Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T04:16:47.6114665Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T04:16:47.6394802Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T04:16:47.6430943Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T04:16:47.6703054Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T04:16:47.6743739Z ##[endgroup]
+2026-12-01T04:16:47.6745549Z ##[group]Fetching the repository
+2026-12-01T04:16:47.6754858Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7cacec80d8b2b2a76eb44270e045f8035c534f8b:refs/remotes/pull/43/merge
+2026-12-01T04:16:49.1917624Z From https://github.com/webfold-ai/apeiron
+2026-12-01T04:16:49.1922807Z  * [new ref]         7cacec80d8b2b2a76eb44270e045f8035c534f8b -> pull/43/merge
+2026-12-01T04:16:49.1925423Z ##[endgroup]
+2026-12-01T04:16:49.1926305Z ##[group]Determining the checkout info
+2026-12-01T04:16:49.1927535Z ##[endgroup]
+2026-12-01T04:16:49.1933164Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T04:16:49.1993884Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T04:16:49.2027092Z ##[group]Checking out the ref
+2026-12-01T04:16:49.2030813Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/43/merge
+2026-12-01T04:16:49.4236520Z Note: switching to 'refs/remotes/pull/43/merge'.
+2026-12-01T04:16:49.4237349Z 
+2026-12-01T04:16:49.4237714Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-01T04:16:49.4238511Z changes and commit them, and you can discard any commits you make in this
+2026-12-01T04:16:49.4239295Z state without impacting any branches by switching back to a branch.
+2026-12-01T04:16:49.4239752Z 
+2026-12-01T04:16:49.4240101Z If you want to create a new branch to retain commits you create, you may
+2026-12-01T04:16:49.4241196Z do so (now or later) by using -c with the switch command. Example:
+2026-12-01T04:16:49.4241596Z 
+2026-12-01T04:16:49.4241830Z   git switch -c <new-branch-name>
+2026-12-01T04:16:49.4242128Z 
+2026-12-01T04:16:49.4242321Z Or undo this operation with:
+2026-12-01T04:16:49.4242591Z 
+2026-12-01T04:16:49.4242769Z   git switch -
+2026-12-01T04:16:49.4243025Z 
+2026-12-01T04:16:49.4243365Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-01T04:16:49.4243804Z 
+2026-12-01T04:16:49.4244264Z HEAD is now at 7cacec8 Merge d178274aaddc18323090d392750f3a28778f75d1 into 1bca457ba300048df8638a6307d3d486d5bff93b
+2026-12-01T04:16:49.4255489Z ##[endgroup]
+2026-12-01T04:16:49.4308382Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T04:16:49.4335111Z 7cacec80d8b2b2a76eb44270e045f8035c534f8b
+2026-12-01T04:16:49.4741246Z ##[group]Run dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+2026-12-01T04:16:49.4741806Z with:
+2026-12-01T04:16:49.4742122Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:49.4742484Z   components: clippy
+2026-12-01T04:16:49.4742794Z ##[endgroup]
+2026-12-01T04:16:49.4814211Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-01T04:16:49.4880119Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-01T04:16:49.4880656Z [36;1mif [[ -z $toolchain ]]; then[0m
+2026-12-01T04:16:49.4881346Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2026-12-01T04:16:49.4882045Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2026-12-01T04:16:49.4882449Z [36;1m  exit 1[0m
+2026-12-01T04:16:49.4882892Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2026-12-01T04:16:49.4883426Z [36;1m  if [[ Linux == macOS ]]; then[0m
+2026-12-01T04:16:49.4884147Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-01T04:16:49.4884794Z [36;1m  else[0m
+2026-12-01T04:16:49.4885312Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-01T04:16:49.4885885Z [36;1m  fi[0m
+2026-12-01T04:16:49.4886281Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2026-12-01T04:16:49.4887165Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2026-12-01T04:16:49.4887764Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2026-12-01T04:16:49.4888427Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2026-12-01T04:16:49.4889058Z [36;1melse[0m
+2026-12-01T04:16:49.4889346Z [36;1m  delimiter=EOF[0m
+2026-12-01T04:16:49.4889766Z [36;1m  while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done[0m
+2026-12-01T04:16:49.4890415Z [36;1m  printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT[0m
+2026-12-01T04:16:49.4890963Z [36;1mfi[0m
+2026-12-01T04:16:49.4928432Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:49.4928900Z env:
+2026-12-01T04:16:49.4929191Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:49.4929550Z ##[endgroup]
+2026-12-01T04:16:49.5041047Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=22]
+2026-12-01T04:16:49.5045997Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-01T04:16:49.5131930Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-01T04:16:49.5132585Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV[0m
+2026-12-01T04:16:49.5164044Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:49.5164554Z ##[endgroup]
+2026-12-01T04:16:49.5229295Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=18]
+2026-12-01T04:16:49.5232350Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-01T04:16:49.5269656Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-01T04:16:49.5270167Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2026-12-01T04:16:49.5271112Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y[0m
+2026-12-01T04:16:49.5272043Z [36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH[0m
+2026-12-01T04:16:49.5272458Z [36;1mfi[0m
+2026-12-01T04:16:49.5303217Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:49.5303700Z env:
+2026-12-01T04:16:49.5304033Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:49.5304411Z ##[endgroup]
+2026-12-01T04:16:49.5365487Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=13]
+2026-12-01T04:16:49.5368758Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-01T04:16:49.5376467Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-01T04:16:49.5392820Z ##[start-action display=rustup toolchain install nightly-2026-04-14;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-01T04:16:49.5428720Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2026-12-01T04:16:49.5430242Z [36;1mset -f  # split targets and components on commas and whitespace, without glob expansion[0m
+2026-12-01T04:16:49.5431273Z [36;1mflags=()[0m
+2026-12-01T04:16:49.5431936Z [36;1mfor t in ${targets//,/ }; do flags+=(--target "$t"); done[0m
+2026-12-01T04:16:49.5432874Z [36;1mfor c in ${components//,/ }; do flags+=(--component "$c"); done[0m
+2026-12-01T04:16:49.5434021Z [36;1mif [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi[0m
+2026-12-01T04:16:49.5435036Z [36;1mlog=$(mktemp)[0m
+2026-12-01T04:16:49.5435660Z [36;1mtrap 'rm -f "$log"' EXIT[0m
+2026-12-01T04:16:49.5436294Z [36;1mfor attempt in 1 2 3 4 5; do[0m
+2026-12-01T04:16:49.5437581Z [36;1m  if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then[0m
+2026-12-01T04:16:49.5438444Z [36;1m    break[0m
+2026-12-01T04:16:49.5438875Z [36;1m  else[0m
+2026-12-01T04:16:49.5439190Z [36;1m    status=$?[0m
+2026-12-01T04:16:49.5439510Z [36;1m  fi[0m
+2026-12-01T04:16:49.5440071Z [36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \[0m
+2026-12-01T04:16:49.5440824Z [36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then[0m
+2026-12-01T04:16:49.5441437Z [36;1m    exit "$status"[0m
+2026-12-01T04:16:49.5441790Z [36;1m  fi[0m
+2026-12-01T04:16:49.5442294Z [36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2[0m
+2026-12-01T04:16:49.5442866Z [36;1m  sleep 30[0m
+2026-12-01T04:16:49.5443185Z [36;1mdone[0m
+2026-12-01T04:16:49.5474685Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:49.5475156Z env:
+2026-12-01T04:16:49.5475491Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:49.5475878Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:49.5476240Z   targets: 
+2026-12-01T04:16:49.5476546Z   components: clippy
+2026-12-01T04:16:49.5477152Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-01T04:16:49.5477515Z ##[endgroup]
+2026-12-01T04:16:49.6119297Z info: syncing channel updates for nightly-2026-04-14-x86_64-unknown-linux-gnu
+2026-12-01T04:16:50.2905876Z info: latest update on 2026-04-14 for version 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T04:16:50.2906679Z info: downloading 4 components
+2026-12-01T04:16:58.3039712Z 
+2026-12-01T04:16:58.3112069Z   nightly-2026-04-14-x86_64-unknown-linux-gnu installed - rustc 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T04:16:58.3112908Z 
+2026-12-01T04:16:58.3277196Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=8788]
+2026-12-01T04:16:58.3286575Z ##[start-action display=rustup default nightly-2026-04-14;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-01T04:16:58.3312998Z ##[group]Run rustup default "$toolchain" --force-non-host
+2026-12-01T04:16:58.3313427Z [36;1mrustup default "$toolchain" --force-non-host[0m
+2026-12-01T04:16:58.3346857Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.3347210Z env:
+2026-12-01T04:16:58.3347409Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.3347677Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:58.3347925Z ##[endgroup]
+2026-12-01T04:16:58.3446341Z info: using existing install for nightly-2026-04-14-x86_64-unknown-linux-gnu
+2026-12-01T04:16:58.3454824Z info: default toolchain set to nightly-2026-04-14-x86_64-unknown-linux-gnu
+2026-12-01T04:16:58.3455227Z 
+2026-12-01T04:16:58.3524119Z   nightly-2026-04-14-x86_64-unknown-linux-gnu unchanged - rustc 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T04:16:58.3524664Z 
+2026-12-01T04:16:58.3541494Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=25]
+2026-12-01T04:16:58.3544884Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-01T04:16:58.3591884Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-01T04:16:58.3593249Z [36;1mDATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2026-12-01T04:16:58.3593994Z [36;1mHASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2026-12-01T04:16:58.3594528Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2026-12-01T04:16:58.3627484Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.3627830Z env:
+2026-12-01T04:16:58.3628024Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.3628294Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:58.3628536Z ##[endgroup]
+2026-12-01T04:16:58.3964962Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=41]
+2026-12-01T04:16:58.3968010Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-01T04:16:58.4005341Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-01T04:16:58.4005723Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2026-12-01T04:16:58.4006059Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2026-12-01T04:16:58.4006339Z [36;1mfi[0m
+2026-12-01T04:16:58.4039552Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.4039887Z env:
+2026-12-01T04:16:58.4040081Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.4040342Z ##[endgroup]
+2026-12-01T04:16:58.4100988Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=13]
+2026-12-01T04:16:58.4103148Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-01T04:16:58.4127471Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-01T04:16:58.4127851Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2026-12-01T04:16:58.4128204Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2026-12-01T04:16:58.4128514Z [36;1mfi[0m
+2026-12-01T04:16:58.4161080Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.4161421Z env:
+2026-12-01T04:16:58.4161623Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.4161885Z   CARGO_INCREMENTAL: 0
+2026-12-01T04:16:58.4162102Z ##[endgroup]
+2026-12-01T04:16:58.4221253Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=11]
+2026-12-01T04:16:58.4224954Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-01T04:16:58.4250674Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-01T04:16:58.4251350Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2026-12-01T04:16:58.4252085Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2026-12-01T04:16:58.4252843Z [36;1m  if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2026-12-01T04:16:58.4253456Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-01T04:16:58.4254025Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2026-12-01T04:16:58.4254548Z [36;1m  elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2026-12-01T04:16:58.4255335Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-01T04:16:58.4255869Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2026-12-01T04:16:58.4256224Z [36;1m  fi[0m
+2026-12-01T04:16:58.4256409Z [36;1mfi[0m
+2026-12-01T04:16:58.4289225Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.4289572Z env:
+2026-12-01T04:16:58.4289772Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.4290036Z   CARGO_INCREMENTAL: 0
+2026-12-01T04:16:58.4290251Z   CARGO_TERM_COLOR: always
+2026-12-01T04:16:58.4290482Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:58.4290719Z ##[endgroup]
+2026-12-01T04:16:58.4584982Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=35]
+2026-12-01T04:16:58.4589275Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-01T04:16:58.4613772Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-01T04:16:58.4614537Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2026-12-01T04:16:58.4615200Z [36;1mif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2026-12-01T04:16:58.4615690Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2026-12-01T04:16:58.4616002Z [36;1mfi[0m
+2026-12-01T04:16:58.4649797Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.4650170Z env:
+2026-12-01T04:16:58.4650374Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.4650636Z   CARGO_INCREMENTAL: 0
+2026-12-01T04:16:58.4650853Z   CARGO_TERM_COLOR: always
+2026-12-01T04:16:58.4651089Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:58.4651327Z ##[endgroup]
+2026-12-01T04:16:58.4825688Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=23]
+2026-12-01T04:16:58.4830661Z ##[start-action display=rustc +nightly-2026-04-14 --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-01T04:16:58.4854491Z ##[group]Run rustc +"$toolchain" --version --verbose
+2026-12-01T04:16:58.4854867Z [36;1mrustc +"$toolchain" --version --verbose[0m
+2026-12-01T04:16:58.4887691Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T04:16:58.4888037Z env:
+2026-12-01T04:16:58.4888238Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.4888498Z   CARGO_INCREMENTAL: 0
+2026-12-01T04:16:58.4888724Z   CARGO_TERM_COLOR: always
+2026-12-01T04:16:58.4888977Z   toolchain: nightly-2026-04-14
+2026-12-01T04:16:58.4889214Z ##[endgroup]
+2026-12-01T04:16:58.5043421Z rustc 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T04:16:58.5044036Z binary: rustc
+2026-12-01T04:16:58.5044461Z commit-hash: 17584a181979f04f2aaad867332c22db1caa511a
+2026-12-01T04:16:58.5044989Z commit-date: 2026-04-13
+2026-12-01T04:16:58.5045377Z host: x86_64-unknown-linux-gnu
+2026-12-01T04:16:58.5045785Z release: 1.97.0-nightly
+2026-12-01T04:16:58.5046184Z LLVM version: 22.1.2
+2026-12-01T04:16:58.5060722Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=22]
+2026-12-01T04:16:58.7069385Z ##[group]Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+2026-12-01T04:16:58.7069777Z with:
+2026-12-01T04:16:58.7070110Z   path: ~/.cargo/registry/index/
+~/.cargo/registry/cache/
+~/.cargo/git/db/
+target/
+
+2026-12-01T04:16:58.7070707Z   key: Linux-cargo-clippy-7e8221c1b3a9428b6f4171c0396b66d3af0c70960e7d7916e264754e8cfa2964
+2026-12-01T04:16:58.7071225Z   restore-keys: Linux-cargo-clippy-
+Linux-cargo-
+
+2026-12-01T04:16:58.7071544Z   enableCrossOsArchive: false
+2026-12-01T04:16:58.7071799Z   fail-on-cache-miss: false
+2026-12-01T04:16:58.7072029Z   lookup-only: false
+2026-12-01T04:16:58.7072240Z   save-always: false
+2026-12-01T04:16:58.7072436Z env:
+2026-12-01T04:16:58.7072627Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:16:58.7072876Z   CARGO_INCREMENTAL: 0
+2026-12-01T04:16:58.7073093Z   CARGO_TERM_COLOR: always
+2026-12-01T04:16:58.7073311Z ##[endgroup]
+2026-12-01T04:16:58.8187580Z (node:2498) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T04:16:58.8188408Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T04:16:59.0057821Z Cache hit for restore-key: Linux-cargo-clippy-0c8fd3c7e6d14dd54c3e9dec29d33ae6799457aa2c177012ee7ee0db08d20eec
+2026-12-01T04:16:59.0189332Z (node:2498) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-01T04:16:59.8589831Z Received 22005909 of 22005909 (100.0%), 31.0 MBs/sec
+2026-12-01T04:16:59.8590441Z Cache Size: ~21 MB (22005909 B)
+2026-12-01T04:16:59.8618776Z [command]/usr/bin/tar -xf /home/runner/work/_temp/a878377f-6a0c-4d30-8281-84acc423305d/cache.tzst -P -C /home/runner/work/apeiron/apeiron --use-compress-program unzstd
+2026-12-01T04:17:00.0136517Z Cache restored successfully
+2026-12-01T04:17:00.0341332Z Cache restored from key: Linux-cargo-clippy-0c8fd3c7e6d14dd54c3e9dec29d33ae6799457aa2c177012ee7ee0db08d20eec
+2026-12-01T04:17:00.0468509Z ##[group]Run cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+2026-12-01T04:17:00.0469432Z [36;1mcargo clippy --workspace --all-features --all-targets --locked -- -D warnings[0m
+2026-12-01T04:17:00.0503054Z shell: /usr/bin/bash -e {0}
+2026-12-01T04:17:00.0503460Z env:
+2026-12-01T04:17:00.0503779Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T04:17:00.0504139Z   CARGO_INCREMENTAL: 0
+2026-12-01T04:17:00.0504548Z   CARGO_TERM_COLOR: always
+2026-12-01T04:17:00.0504909Z ##[endgroup]
+2026-12-01T04:17:00.2607382Z [1m[92m   Compiling[0m apeiron-derive v0.1.0 (/home/runner/work/apeiron/apeiron/derive)
+2026-12-01T04:17:00.2627099Z [1m[92m    Checking[0m apeiron-spinor v0.1.0 (/home/runner/work/apeiron/apeiron/spinor)
+2026-12-01T04:17:00.6033553Z [1m[92m    Checking[0m apeiron v0.1.0 (/home/runner/work/apeiron/apeiron)
+2026-12-01T04:17:01.6589443Z [1m[91merror[0m[1m: `allow` attribute without specifying a reason[0m
+2026-12-01T04:17:01.6590701Z    [1m[94m--> [0msrc/engine/ops/rope.rs:123:13
+2026-12-01T04:17:01.6591706Z     [1m[94m|[0m
+2026-12-01T04:17:01.6599269Z [1m[94m123[0m [1m[94m|[0m             #[allow(clippy::cast_precision_loss)]
+2026-12-01T04:17:01.6600145Z     [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+2026-12-01T04:17:01.6600748Z     [1m[94m|[0m
+2026-12-01T04:17:01.6601392Z     [1m[94m= [0m[1mhelp[0m: try adding a reason at the end with `, reason = ".."`
+2026-12-01T04:17:01.6602862Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#allow_attributes_without_reason
+2026-12-01T04:17:01.6604472Z     [1m[94m= [0m[1mnote[0m: `-D clippy::allow-attributes-without-reason` implied by `-D warnings`
+2026-12-01T04:17:01.6605800Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::allow_attributes_without_reason)]`
+2026-12-01T04:17:01.6606459Z 
+2026-12-01T04:17:01.6607487Z [1m[91merror[0m[1m: `allow` attribute without specifying a reason[0m
+2026-12-01T04:17:01.6608250Z    [1m[94m--> [0msrc/engine/ops/rope.rs:128:13
+2026-12-01T04:17:01.6608779Z     [1m[94m|[0m
+2026-12-01T04:17:01.6609614Z [1m[94m128[0m [1m[94m|[0m             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+2026-12-01T04:17:01.6610667Z     [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+2026-12-01T04:17:01.6611316Z     [1m[94m|[0m
+2026-12-01T04:17:01.6611941Z     [1m[94m= [0m[1mhelp[0m: try adding a reason at the end with `, reason = ".."`
+2026-12-01T04:17:01.6613370Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#allow_attributes_without_reason
+2026-12-01T04:17:01.6614290Z 
+2026-12-01T04:17:01.7378829Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.7379785Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+2026-12-01T04:17:01.7380506Z    [1m[94m|[0m
+2026-12-01T04:17:01.7381317Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+2026-12-01T04:17:01.7382500Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `POOL_FILL_NPART` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.7383551Z [1m[94m...[0m
+2026-12-01T04:17:01.7384204Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.7385340Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `POOL_FILL_NPART` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.7386350Z    [1m[94m|[0m
+2026-12-01T04:17:01.7387316Z    [1m[94m= [0m[1mnote[0m: `-D ambiguous-glob-reexports` implied by `-D warnings`
+2026-12-01T04:17:01.7388491Z    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(ambiguous_glob_reexports)]`
+2026-12-01T04:17:01.7389217Z 
+2026-12-01T04:17:01.7389773Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.7390419Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+2026-12-01T04:17:01.7391380Z    [1m[94m|[0m
+2026-12-01T04:17:01.7391971Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+2026-12-01T04:17:01.7393067Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `pool_fill_groups` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.7394014Z [1m[94m...[0m
+2026-12-01T04:17:01.7394551Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.7395587Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `pool_fill_groups` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.7396311Z 
+2026-12-01T04:17:01.7396616Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.7397466Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+2026-12-01T04:17:01.7397973Z    [1m[94m|[0m
+2026-12-01T04:17:01.7398473Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+2026-12-01T04:17:01.7399527Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `pool_fill_module` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.7400446Z [1m[94m...[0m
+2026-12-01T04:17:01.7400940Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.7401954Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `pool_fill_module` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.7402662Z 
+2026-12-01T04:17:01.7402954Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.7403571Z   [1m[94m--> [0msrc/gpu/nn/attn/mod.rs:21:9
+2026-12-01T04:17:01.7404060Z    [1m[94m|[0m
+2026-12-01T04:17:01.7404536Z [1m[94m 5[0m [1m[94m|[0m use super::*;
+2026-12-01T04:17:01.7405526Z    [1m[94m|[0m     [1m[94m--------[0m [1m[94mbut the name `pool_fill_bytes` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.7406411Z [1m[94m...[0m
+2026-12-01T04:17:01.7407985Z [1m[94m21[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.7409073Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `pool_fill_bytes` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.7410545Z 
+2026-12-01T04:17:01.8113412Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.8114834Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+2026-12-01T04:17:01.8115699Z    [1m[94m|[0m
+2026-12-01T04:17:01.8116388Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+2026-12-01T04:17:01.8117669Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `POOL_FILL_NPART` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.8118562Z [1m[94m...[0m
+2026-12-01T04:17:01.8119115Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.8120210Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `POOL_FILL_NPART` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.8120992Z 
+2026-12-01T04:17:01.8121289Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.8121892Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+2026-12-01T04:17:01.8122421Z    [1m[94m|[0m
+2026-12-01T04:17:01.8122922Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+2026-12-01T04:17:01.8123964Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `pool_fill_groups` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.8124860Z [1m[94m...[0m
+2026-12-01T04:17:01.8125362Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.8126460Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `pool_fill_groups` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.8127421Z 
+2026-12-01T04:17:01.8127718Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.8128328Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+2026-12-01T04:17:01.8128810Z    [1m[94m|[0m
+2026-12-01T04:17:01.8129314Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+2026-12-01T04:17:01.8130676Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `pool_fill_module` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.8131619Z [1m[94m...[0m
+2026-12-01T04:17:01.8132136Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.8133216Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `pool_fill_module` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.8133984Z 
+2026-12-01T04:17:01.8134279Z [1m[91merror[0m[1m: ambiguous glob re-exports[0m
+2026-12-01T04:17:01.8134886Z   [1m[94m--> [0msrc/gpu/nn/mod.rs:71:9
+2026-12-01T04:17:01.8135370Z    [1m[94m|[0m
+2026-12-01T04:17:01.8135876Z [1m[94m71[0m [1m[94m|[0m pub use attn::*;
+2026-12-01T04:17:01.8137328Z    [1m[94m|[0m         [1m[91m^^^^^^^[0m [1m[91mthe name `pool_fill_bytes` in the value namespace is first re-exported here[0m
+2026-12-01T04:17:01.8138252Z [1m[94m...[0m
+2026-12-01T04:17:01.8138774Z [1m[94m82[0m [1m[94m|[0m pub use pool::*;
+2026-12-01T04:17:01.8139848Z    [1m[94m|[0m         [1m[94m-------[0m [1m[94mbut the name `pool_fill_bytes` in the value namespace is also re-exported here[0m
+2026-12-01T04:17:01.8140613Z 
+2026-12-01T04:17:02.2387743Z [1m[91merror[0m[1m: `allow` attribute without specifying a reason[0m
+2026-12-01T04:17:02.2388924Z   [1m[94m--> [0msrc/numeric/register/spinor.rs:32:5
+2026-12-01T04:17:02.2389839Z    [1m[94m|[0m
+2026-12-01T04:17:02.2390746Z [1m[94m32[0m [1m[94m|[0m     #[allow(clippy::cast_precision_loss)]
+2026-12-01T04:17:02.2391580Z    [1m[94m|[0m     [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+2026-12-01T04:17:02.2392201Z    [1m[94m|[0m
+2026-12-01T04:17:02.2392872Z    [1m[94m= [0m[1mhelp[0m: try adding a reason at the end with `, reason = ".."`
+2026-12-01T04:17:02.2394430Z    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#allow_attributes_without_reason
+2026-12-01T04:17:02.2395410Z 
+2026-12-01T04:17:02.2397649Z [1m[91merror[0m[1m: 6 bindings with single-character names in scope[0m
+2026-12-01T04:17:02.2398845Z    [1m[94m--> [0msrc/numeric/register/spinor.rs:185:25
+2026-12-01T04:17:02.2399413Z     [1m[94m|[0m
+2026-12-01T04:17:02.2400053Z [1m[94m185[0m [1m[94m|[0m                 Gate::Y(q, k) => {
+2026-12-01T04:17:02.2400777Z     [1m[94m|[0m                         [1m[91m^[0m  [1m[91m^[0m
+2026-12-01T04:17:02.2401649Z [1m[94m186[0m [1m[94m|[0m                     let (s, c) = (self.angles[k] * 0.5).sin_cos();
+2026-12-01T04:17:02.2402528Z     [1m[94m|[0m                          [1m[91m^[0m  [1m[91m^[0m
+2026-12-01T04:17:02.2403127Z [1m[94m...[0m
+2026-12-01T04:17:02.2403723Z [1m[94m193[0m [1m[94m|[0m                         let a = tape[step][lo];
+2026-12-01T04:17:02.2404464Z     [1m[94m|[0m                             [1m[91m^[0m
+2026-12-01T04:17:02.2405203Z [1m[94m194[0m [1m[94m|[0m                         let b = tape[step][hi];
+2026-12-01T04:17:02.2405930Z     [1m[94m|[0m                             [1m[91m^[0m
+2026-12-01T04:17:02.2406493Z     [1m[94m|[0m
+2026-12-01T04:17:02.2407808Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#many_single_char_names
+2026-12-01T04:17:02.2409310Z     [1m[94m= [0m[1mnote[0m: `-D clippy::many-single-char-names` implied by `-D warnings`
+2026-12-01T04:17:02.2410536Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::many_single_char_names)]`
+2026-12-01T04:17:02.2411168Z 
+2026-12-01T04:17:02.2411600Z [1m[91merror[0m[1m: 6 bindings with single-character names in scope[0m
+2026-12-01T04:17:02.2412407Z    [1m[94m--> [0msrc/numeric/register/spinor.rs:217:21
+2026-12-01T04:17:02.2412976Z     [1m[94m|[0m
+2026-12-01T04:17:02.2413552Z [1m[94m217[0m [1m[94m|[0m             Gate::Y(q, k) => {
+2026-12-01T04:17:02.2414272Z     [1m[94m|[0m                     [1m[91m^[0m  [1m[91m^[0m
+2026-12-01T04:17:02.2415407Z [1m[94m218[0m [1m[94m|[0m                 let (s, c) = (direction * self.angles[k] * 0.5).sin_cos();
+2026-12-01T04:17:02.2416310Z     [1m[94m|[0m                      [1m[91m^[0m  [1m[91m^[0m
+2026-12-01T04:17:02.2417095Z [1m[94m...[0m
+2026-12-01T04:17:02.2417648Z [1m[94m225[0m [1m[94m|[0m                     let a = state[lo];
+2026-12-01T04:17:02.2418345Z     [1m[94m|[0m                         [1m[91m^[0m
+2026-12-01T04:17:02.2419032Z [1m[94m226[0m [1m[94m|[0m                     let b = state[hi];
+2026-12-01T04:17:02.2419709Z     [1m[94m|[0m                         [1m[91m^[0m
+2026-12-01T04:17:02.2420241Z     [1m[94m|[0m
+2026-12-01T04:17:02.2421341Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#many_single_char_names
+2026-12-01T04:17:02.2422252Z 
+2026-12-01T04:17:02.6970871Z [1m[91merror[0m[1m: long literal lacking separators[0m
+2026-12-01T04:17:02.6971711Z    [1m[94m--> [0msrc/learn/syrk_i8.rs:503:26
+2026-12-01T04:17:02.6972252Z     [1m[94m|[0m
+2026-12-01T04:17:02.6972874Z [1m[94m503[0m [1m[94m|[0m         let mut s: i64 = 0x2545F4914F6CDD1D;
+2026-12-01T04:17:02.6974007Z     [1m[94m|[0m                          [1m[91m^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: consider: `0x2545_F491_4F6C_DD1D`[0m
+2026-12-01T04:17:02.6974933Z     [1m[94m|[0m
+2026-12-01T04:17:02.6976112Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#unreadable_literal
+2026-12-01T04:17:02.6978028Z     [1m[94m= [0m[1mnote[0m: `-D clippy::unreadable-literal` implied by `-D warnings`
+2026-12-01T04:17:02.6979163Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::unreadable_literal)]`
+2026-12-01T04:17:02.6979863Z 
+2026-12-01T04:17:02.6980539Z [1m[91merror[0m[1m: long literal lacking separators[0m
+2026-12-01T04:17:02.6981283Z    [1m[94m--> [0msrc/learn/syrk_i8.rs:507:35
+2026-12-01T04:17:02.6981757Z     [1m[94m|[0m
+2026-12-01T04:17:02.6982469Z [1m[94m507[0m [1m[94m|[0m                     .wrapping_mul(6364136223846793005)
+2026-12-01T04:17:02.6983977Z     [1m[94m|[0m                                   [1m[91m^^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: consider: `6_364_136_223_846_793_005`[0m
+2026-12-01T04:17:02.6984838Z     [1m[94m|[0m
+2026-12-01T04:17:02.6985896Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#unreadable_literal
+2026-12-01T04:17:02.6986905Z 
+2026-12-01T04:17:02.6987510Z [1m[91merror[0m[1m: long literal lacking separators[0m
+2026-12-01T04:17:02.6988182Z    [1m[94m--> [0msrc/learn/syrk_i8.rs:508:35
+2026-12-01T04:17:02.6988687Z     [1m[94m|[0m
+2026-12-01T04:17:02.6989285Z [1m[94m508[0m [1m[94m|[0m                     .wrapping_add(1442695040888963407);
+2026-12-01T04:17:02.6990363Z     [1m[94m|[0m                                   [1m[91m^^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: consider: `1_442_695_040_888_963_407`[0m
+2026-12-01T04:17:02.6991074Z     [1m[94m|[0m
+2026-12-01T04:17:02.6992016Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#unreadable_literal
+2026-12-01T04:17:02.6992964Z 
+2026-12-01T04:17:04.2925763Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.2927116Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:132:39
+2026-12-01T04:17:04.2928261Z     [1m[94m|[0m
+2026-12-01T04:17:04.2929223Z [1m[94m132[0m [1m[94m|[0m               k.loop_u(c0, chd4, |k, w| {
+2026-12-01T04:17:04.2930369Z     [1m[94m|[0m [1m[91m _______________________________________^[0m
+2026-12-01T04:17:04.2931542Z [1m[94m133[0m [1m[94m|[0m [1m[91m|[0m                 let row = k.iadd(kbase, w);
+2026-12-01T04:17:04.2932811Z [1m[94m134[0m [1m[94m|[0m [1m[91m|[0m                 let srow = k.imul(row, ctm);
+2026-12-01T04:17:04.2934107Z [1m[94m135[0m [1m[94m|[0m [1m[91m|[0m                 let drow = k.imul(row, cpb);
+2026-12-01T04:17:04.2935119Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.2936376Z [1m[94m143[0m [1m[94m|[0m [1m[91m|[0m                 });
+2026-12-01T04:17:04.2937685Z [1m[94m144[0m [1m[94m|[0m [1m[91m|[0m             });
+2026-12-01T04:17:04.2938832Z     [1m[94m|[0m [1m[91m|_____________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.2940332Z     [1m[94m|[0m
+2026-12-01T04:17:04.2952243Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.2953190Z     [1m[94m|[0m
+2026-12-01T04:17:04.2954129Z [1m[94m143[0m [92m~ [0m                });
+2026-12-01T04:17:04.2955119Z [1m[94m144[0m [92m+                 k[0m
+2026-12-01T04:17:04.2955917Z     [1m[94m|[0m
+2026-12-01T04:17:04.2956378Z 
+2026-12-01T04:17:04.2957163Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.2958137Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:109:36
+2026-12-01T04:17:04.2958945Z     [1m[94m|[0m
+2026-12-01T04:17:04.2959823Z [1m[94m109[0m [1m[94m|[0m           k.loop_u(c0, nfill, |k, f| {
+2026-12-01T04:17:04.2960938Z     [1m[94m|[0m [1m[91m ____________________________________^[0m
+2026-12-01T04:17:04.2962256Z [1m[94m110[0m [1m[94m|[0m [1m[91m|[0m             let c1 = k.cu(1);
+2026-12-01T04:17:04.2963409Z [1m[94m111[0m [1m[94m|[0m [1m[91m|[0m             let c2 = k.cu(2);
+2026-12-01T04:17:04.2964770Z [1m[94m112[0m [1m[94m|[0m [1m[91m|[0m             let cmf = k.cu(maxfill);
+2026-12-01T04:17:04.2966102Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.2967168Z [1m[94m173[0m [1m[94m|[0m [1m[91m|[0m             });
+2026-12-01T04:17:04.2968158Z [1m[94m174[0m [1m[94m|[0m [1m[91m|[0m         });
+2026-12-01T04:17:04.2969232Z     [1m[94m|[0m [1m[91m|_________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.2970379Z     [1m[94m|[0m
+2026-12-01T04:17:04.2971233Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.2972132Z     [1m[94m|[0m
+2026-12-01T04:17:04.2973031Z [1m[94m173[0m [92m~ [0m            });
+2026-12-01T04:17:04.2974192Z [1m[94m174[0m [92m+             k[0m
+2026-12-01T04:17:04.2974949Z     [1m[94m|[0m
+2026-12-01T04:17:04.2975395Z 
+2026-12-01T04:17:04.2975911Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.2977366Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:107:24
+2026-12-01T04:17:04.2978192Z     [1m[94m|[0m
+2026-12-01T04:17:04.2978970Z [1m[94m107[0m [1m[94m|[0m       k.iff(inrange, |k| {
+2026-12-01T04:17:04.2979895Z     [1m[94m|[0m [1m[91m ________________________^[0m
+2026-12-01T04:17:04.2981186Z [1m[94m108[0m [1m[94m|[0m [1m[91m|[0m         let nfill = k.load_u(nfillb, kvh);
+2026-12-01T04:17:04.2982392Z [1m[94m109[0m [1m[94m|[0m [1m[91m|[0m         k.loop_u(c0, nfill, |k, f| {
+2026-12-01T04:17:04.2983569Z [1m[94m110[0m [1m[94m|[0m [1m[91m|[0m             let c1 = k.cu(1);
+2026-12-01T04:17:04.2984755Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.2985615Z [1m[94m174[0m [1m[94m|[0m [1m[91m|[0m         });
+2026-12-01T04:17:04.2986604Z [1m[94m175[0m [1m[94m|[0m [1m[91m|[0m     });
+2026-12-01T04:17:04.2998772Z     [1m[94m|[0m [1m[91m|_____^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.2999723Z     [1m[94m|[0m
+2026-12-01T04:17:04.3000551Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3011809Z     [1m[94m|[0m
+2026-12-01T04:17:04.3012922Z [1m[94m174[0m [92m~ [0m        });
+2026-12-01T04:17:04.3013830Z [1m[94m175[0m [92m+         k[0m
+2026-12-01T04:17:04.3014585Z     [1m[94m|[0m
+2026-12-01T04:17:04.3015079Z 
+2026-12-01T04:17:04.3015620Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3016561Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:329:36
+2026-12-01T04:17:04.3017610Z     [1m[94m|[0m
+2026-12-01T04:17:04.3018488Z [1m[94m329[0m [1m[94m|[0m                       k.iff(had, |k| {
+2026-12-01T04:17:04.3019556Z     [1m[94m|[0m [1m[91m ____________________________________^[0m
+2026-12-01T04:17:04.3021027Z [1m[94m330[0m [1m[94m|[0m [1m[91m|[0m                         let bidx = k.iadd(pb, s0pre);
+2026-12-01T04:17:04.3022442Z [1m[94m331[0m [1m[94m|[0m [1m[91m|[0m                         k.store_u(block_at, bidx, cempty);
+2026-12-01T04:17:04.3023654Z [1m[94m332[0m [1m[94m|[0m [1m[91m|[0m                     });
+2026-12-01T04:17:04.3024845Z     [1m[94m|[0m [1m[91m|_____________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3025862Z     [1m[94m|[0m
+2026-12-01T04:17:04.3027055Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3028050Z     [1m[94m|[0m
+2026-12-01T04:17:04.3028956Z [1m[94m331[0m [92m~ [0m                        k.store_u(block_at, bidx, cempty);
+2026-12-01T04:17:04.3030066Z [1m[94m332[0m [92m+                         k[0m
+2026-12-01T04:17:04.3030907Z     [1m[94m|[0m
+2026-12-01T04:17:04.3031370Z 
+2026-12-01T04:17:04.3031890Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3032831Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:298:37
+2026-12-01T04:17:04.3033650Z     [1m[94m|[0m
+2026-12-01T04:17:04.3034522Z [1m[94m298[0m [1m[94m|[0m                   k.iff(unsealed, |k| {
+2026-12-01T04:17:04.3035609Z     [1m[94m|[0m [1m[91m _____________________________________^[0m
+2026-12-01T04:17:04.3036526Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3037787Z [1m[94m333[0m [1m[94m|[0m [1m[91m|[0m                     k.store_u(slot_of, sidx, cempty);
+2026-12-01T04:17:04.3039000Z [1m[94m334[0m [1m[94m|[0m [1m[91m|[0m                 });
+2026-12-01T04:17:04.3040146Z     [1m[94m|[0m [1m[91m|_________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3041117Z     [1m[94m|[0m
+2026-12-01T04:17:04.3041953Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3042870Z     [1m[94m|[0m
+2026-12-01T04:17:04.3043774Z [1m[94m333[0m [92m~ [0m                    k.store_u(slot_of, sidx, cempty);
+2026-12-01T04:17:04.3045084Z [1m[94m334[0m [92m+                     k[0m
+2026-12-01T04:17:04.3045894Z     [1m[94m|[0m
+2026-12-01T04:17:04.3046361Z 
+2026-12-01T04:17:04.3047082Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3048060Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:337:32
+2026-12-01T04:17:04.3048864Z     [1m[94m|[0m
+2026-12-01T04:17:04.3049709Z [1m[94m337[0m [1m[94m|[0m                   k.iff(hit, |k| {
+2026-12-01T04:17:04.3050771Z     [1m[94m|[0m [1m[91m ________________________________^[0m
+2026-12-01T04:17:04.3051912Z [1m[94m338[0m [1m[94m|[0m [1m[91m|[0m                     let lidx = k.iadd(pb, s0);
+2026-12-01T04:17:04.3053226Z [1m[94m339[0m [1m[94m|[0m [1m[91m|[0m                     k.store_u(last_used, lidx, step);
+2026-12-01T04:17:04.3054444Z [1m[94m340[0m [1m[94m|[0m [1m[91m|[0m                 });
+2026-12-01T04:17:04.3055665Z     [1m[94m|[0m [1m[91m|_________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3056674Z     [1m[94m|[0m
+2026-12-01T04:17:04.3057702Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3058623Z     [1m[94m|[0m
+2026-12-01T04:17:04.3059508Z [1m[94m339[0m [92m~ [0m                    k.store_u(last_used, lidx, step);
+2026-12-01T04:17:04.3060535Z [1m[94m340[0m [92m+                     k[0m
+2026-12-01T04:17:04.3061349Z     [1m[94m|[0m
+2026-12-01T04:17:04.3061825Z 
+2026-12-01T04:17:04.3062358Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3063298Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:286:38
+2026-12-01T04:17:04.3064128Z     [1m[94m|[0m
+2026-12-01T04:17:04.3065076Z [1m[94m286[0m [1m[94m|[0m           k.loop_u(c0, cgroup, |k, hr| {
+2026-12-01T04:17:04.3066189Z     [1m[94m|[0m [1m[91m ______________________________________^[0m
+2026-12-01T04:17:04.3067532Z [1m[94m287[0m [1m[94m|[0m [1m[91m|[0m             let h = k.iadd(hbase, hr);
+2026-12-01T04:17:04.3069014Z [1m[94m288[0m [1m[94m|[0m [1m[91m|[0m             let n = k.load_u(nkept, h);
+2026-12-01T04:17:04.3070267Z [1m[94m289[0m [1m[94m|[0m [1m[91m|[0m             let krow = k.imul(h, cnb);
+2026-12-01T04:17:04.3071279Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3072185Z [1m[94m343[0m [1m[94m|[0m [1m[91m|[0m             });
+2026-12-01T04:17:04.3073176Z [1m[94m344[0m [1m[94m|[0m [1m[91m|[0m         });
+2026-12-01T04:17:04.3074251Z     [1m[94m|[0m [1m[91m|_________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3075179Z     [1m[94m|[0m
+2026-12-01T04:17:04.3075988Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3077033Z     [1m[94m|[0m
+2026-12-01T04:17:04.3077738Z [1m[94m343[0m [92m~ [0m            });
+2026-12-01T04:17:04.3078530Z [1m[94m344[0m [92m+             k[0m
+2026-12-01T04:17:04.3079293Z     [1m[94m|[0m
+2026-12-01T04:17:04.3079741Z 
+2026-12-01T04:17:04.3080266Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3081180Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:384:55
+2026-12-01T04:17:04.3081934Z     [1m[94m|[0m
+2026-12-01T04:17:04.3082811Z [1m[94m384[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(better, |k| {
+2026-12-01T04:17:04.3083948Z     [1m[94m|[0m [1m[91m _________________________________________^[0m
+2026-12-01T04:17:04.3085157Z [1m[94m385[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_var(bestv, lu);
+2026-12-01T04:17:04.3086519Z [1m[94m386[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_var(best, t);
+2026-12-01T04:17:04.3087973Z [1m[94m387[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+2026-12-01T04:17:04.3089505Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3097797Z     [1m[94m|[0m
+2026-12-01T04:17:04.3098812Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3100018Z     [1m[94m|[0m
+2026-12-01T04:17:04.3101032Z [1m[94m386[0m [92m~ [0m                                        k.store_var(best, t);
+2026-12-01T04:17:04.3102071Z [1m[94m387[0m [92m+                                         k[0m
+2026-12-01T04:17:04.3102876Z     [1m[94m|[0m
+2026-12-01T04:17:04.3103285Z 
+2026-12-01T04:17:04.3103779Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3104624Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:381:53
+2026-12-01T04:17:04.3105342Z     [1m[94m|[0m
+2026-12-01T04:17:04.3106311Z [1m[94m381[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(free_now, |k| {
+2026-12-01T04:17:04.3107637Z     [1m[94m|[0m [1m[91m ___________________________________________^[0m
+2026-12-01T04:17:04.3108907Z [1m[94m382[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let bv = k.load_var_u(bestv);
+2026-12-01T04:17:04.3110332Z [1m[94m383[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let better = k.ult(lu, bv);
+2026-12-01T04:17:04.3111750Z [1m[94m384[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.iff(better, |k| {
+2026-12-01T04:17:04.3112801Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3113780Z [1m[94m387[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       });
+2026-12-01T04:17:04.3114963Z [1m[94m388[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+2026-12-01T04:17:04.3116203Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3117525Z     [1m[94m|[0m
+2026-12-01T04:17:04.3118345Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3119220Z     [1m[94m|[0m
+2026-12-01T04:17:04.3120010Z [1m[94m387[0m [92m~ [0m                                    });
+2026-12-01T04:17:04.3121045Z [1m[94m388[0m [92m+                                     k[0m
+2026-12-01T04:17:04.3121923Z     [1m[94m|[0m
+2026-12-01T04:17:04.3122401Z 
+2026-12-01T04:17:04.3123155Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3124134Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:377:53
+2026-12-01T04:17:04.3124933Z     [1m[94m|[0m
+2026-12-01T04:17:04.3125848Z [1m[94m377[0m [1m[94m|[0m   [1m[94m...[0m                   k.loop_u(c0, cp, |k, t| {
+2026-12-01T04:17:04.3127229Z     [1m[94m|[0m [1m[91m _______________________________________________^[0m
+2026-12-01T04:17:04.3128518Z [1m[94m378[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let lidx = k.iadd(pb, t);
+2026-12-01T04:17:04.3129969Z [1m[94m379[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let lu = k.load_u(last_used, lidx);
+2026-12-01T04:17:04.3131405Z [1m[94m380[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let free_now = k.ult(lu, step);
+2026-12-01T04:17:04.3132500Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3133536Z [1m[94m388[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       });
+2026-12-01T04:17:04.3134726Z [1m[94m389[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+2026-12-01T04:17:04.3136000Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3137261Z     [1m[94m|[0m
+2026-12-01T04:17:04.3138081Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3138981Z     [1m[94m|[0m
+2026-12-01T04:17:04.3139785Z [1m[94m388[0m [92m~ [0m                                });
+2026-12-01T04:17:04.3140782Z [1m[94m389[0m [92m+                                 k[0m
+2026-12-01T04:17:04.3141628Z     [1m[94m|[0m
+2026-12-01T04:17:04.3142085Z 
+2026-12-01T04:17:04.3142623Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3143407Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:398:50
+2026-12-01T04:17:04.3144053Z     [1m[94m|[0m
+2026-12-01T04:17:04.3144834Z [1m[94m398[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(none_free, |k| {
+2026-12-01T04:17:04.3146482Z     [1m[94m|[0m [1m[91m ____________________________________________^[0m
+2026-12-01T04:17:04.3149717Z [1m[94m399[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let oi = k.iadd(cnkv, kvh);
+2026-12-01T04:17:04.3151177Z [1m[94m400[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let prev = k.load_u(nfill, oi);
+2026-12-01T04:17:04.3152583Z [1m[94m401[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let nx = k.iadd(prev, c1);
+2026-12-01T04:17:04.3153986Z [1m[94m402[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_u(nfill, oi, nx);
+2026-12-01T04:17:04.3155254Z [1m[94m403[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+2026-12-01T04:17:04.3156461Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3157652Z     [1m[94m|[0m
+2026-12-01T04:17:04.3158469Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3159368Z     [1m[94m|[0m
+2026-12-01T04:17:04.3160242Z [1m[94m402[0m [92m~ [0m                                k.store_u(nfill, oi, nx);
+2026-12-01T04:17:04.3161303Z [1m[94m403[0m [92m+                                 k[0m
+2026-12-01T04:17:04.3162170Z     [1m[94m|[0m
+2026-12-01T04:17:04.3162616Z 
+2026-12-01T04:17:04.3163148Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3164073Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:409:47
+2026-12-01T04:17:04.3165146Z     [1m[94m|[0m
+2026-12-01T04:17:04.3166151Z [1m[94m409[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(hasold, |k| {
+2026-12-01T04:17:04.3167499Z     [1m[94m|[0m [1m[91m _________________________________________^[0m
+2026-12-01T04:17:04.3168772Z [1m[94m410[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let oidx = k.iadd(sob, oldb);
+2026-12-01T04:17:04.3170657Z [1m[94m411[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_u(slot_of, oidx, cempty);
+2026-12-01T04:17:04.3172142Z [1m[94m412[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+2026-12-01T04:17:04.3173379Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3174362Z     [1m[94m|[0m
+2026-12-01T04:17:04.3175167Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3176026Z     [1m[94m|[0m
+2026-12-01T04:17:04.3177169Z [1m[94m411[0m [92m~ [0m                                k.store_u(slot_of, oidx, cempty);
+2026-12-01T04:17:04.3178311Z [1m[94m412[0m [92m+                                 k[0m
+2026-12-01T04:17:04.3179176Z     [1m[94m|[0m
+2026-12-01T04:17:04.3179630Z 
+2026-12-01T04:17:04.3180235Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3181102Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:419:45
+2026-12-01T04:17:04.3181816Z     [1m[94m|[0m
+2026-12-01T04:17:04.3182623Z [1m[94m419[0m [1m[94m|[0m   [1m[94m...[0m                   k.iff(room, |k| {
+2026-12-01T04:17:04.3183765Z     [1m[94m|[0m [1m[91m _______________________________________^[0m
+2026-12-01T04:17:04.3185005Z [1m[94m420[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let e = k.iadd(fb, n0);
+2026-12-01T04:17:04.3186402Z [1m[94m421[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       let e2 = k.imul(e, c2);
+2026-12-01T04:17:04.3188022Z [1m[94m422[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_u(fills, e2, b);
+2026-12-01T04:17:04.3189116Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3190160Z [1m[94m426[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                       k.store_var(nf, n1);
+2026-12-01T04:17:04.3191418Z [1m[94m427[0m [1m[94m|[0m [1m[91m|[0m [1m[94m...[0m                   });
+2026-12-01T04:17:04.3192700Z     [1m[94m|[0m [1m[91m|_______________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3193992Z     [1m[94m|[0m
+2026-12-01T04:17:04.3194809Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3195686Z     [1m[94m|[0m
+2026-12-01T04:17:04.3196542Z [1m[94m426[0m [92m~ [0m                                k.store_var(nf, n1);
+2026-12-01T04:17:04.3197832Z [1m[94m427[0m [92m+                                 k[0m
+2026-12-01T04:17:04.3198701Z     [1m[94m|[0m
+2026-12-01T04:17:04.3199157Z 
+2026-12-01T04:17:04.3199689Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3201056Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:371:42
+2026-12-01T04:17:04.3201887Z     [1m[94m|[0m
+2026-12-01T04:17:04.3202741Z [1m[94m371[0m [1m[94m|[0m                           k.iff(still, |k| {
+2026-12-01T04:17:04.3203895Z     [1m[94m|[0m [1m[91m __________________________________________^[0m
+2026-12-01T04:17:04.3205322Z [1m[94m372[0m [1m[94m|[0m [1m[91m|[0m                             // the least-recently-selected slot NOT stamped by this step
+2026-12-01T04:17:04.3206740Z [1m[94m373[0m [1m[94m|[0m [1m[91m|[0m                             let best = k.fvar_u();
+2026-12-01T04:17:04.3208198Z [1m[94m374[0m [1m[94m|[0m [1m[91m|[0m                             k.store_var(best, c0);
+2026-12-01T04:17:04.3209214Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3210215Z [1m[94m428[0m [1m[94m|[0m [1m[91m|[0m                             k.store_var(sv, bs);
+2026-12-01T04:17:04.3211334Z [1m[94m429[0m [1m[94m|[0m [1m[91m|[0m                         });
+2026-12-01T04:17:04.3212535Z     [1m[94m|[0m [1m[91m|_________________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3213501Z     [1m[94m|[0m
+2026-12-01T04:17:04.3214329Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3215203Z     [1m[94m|[0m
+2026-12-01T04:17:04.3216080Z [1m[94m428[0m [92m~ [0m                            k.store_var(sv, bs);
+2026-12-01T04:17:04.3217598Z [1m[94m429[0m [92m+                             k[0m
+2026-12-01T04:17:04.3218465Z     [1m[94m|[0m
+2026-12-01T04:17:04.3218916Z 
+2026-12-01T04:17:04.3219434Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3220335Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:361:37
+2026-12-01T04:17:04.3221152Z     [1m[94m|[0m
+2026-12-01T04:17:04.3221996Z [1m[94m361[0m [1m[94m|[0m                       k.iff(miss, |k| {
+2026-12-01T04:17:04.3223026Z     [1m[94m|[0m [1m[91m _____________________________________^[0m
+2026-12-01T04:17:04.3224166Z [1m[94m362[0m [1m[94m|[0m [1m[91m|[0m                         let b = k.load_u(kept, ki);
+2026-12-01T04:17:04.3225396Z [1m[94m363[0m [1m[94m|[0m [1m[91m|[0m                         let sidx = k.iadd(sob, b);
+2026-12-01T04:17:04.3226397Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3227598Z [1m[94m433[0m [1m[94m|[0m [1m[91m|[0m                         k.store_u(slot, ki, sfin);
+2026-12-01T04:17:04.3228788Z [1m[94m434[0m [1m[94m|[0m [1m[91m|[0m                     });
+2026-12-01T04:17:04.3229952Z     [1m[94m|[0m [1m[91m|_____________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3230914Z     [1m[94m|[0m
+2026-12-01T04:17:04.3231741Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3232774Z     [1m[94m|[0m
+2026-12-01T04:17:04.3233789Z [1m[94m433[0m [92m~ [0m                        k.store_u(slot, ki, sfin);
+2026-12-01T04:17:04.3234840Z [1m[94m434[0m [92m+                         k[0m
+2026-12-01T04:17:04.3235577Z     [1m[94m|[0m
+2026-12-01T04:17:04.3235980Z 
+2026-12-01T04:17:04.3236464Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3237507Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:357:40
+2026-12-01T04:17:04.3238304Z     [1m[94m|[0m
+2026-12-01T04:17:04.3239163Z [1m[94m357[0m [1m[94m|[0m                   k.loop_u(c0, n, |k, j| {
+2026-12-01T04:17:04.3240550Z     [1m[94m|[0m [1m[91m ________________________________________^[0m
+2026-12-01T04:17:04.3241710Z [1m[94m358[0m [1m[94m|[0m [1m[91m|[0m                     let ki = k.iadd(krow, j);
+2026-12-01T04:17:04.3242931Z [1m[94m359[0m [1m[94m|[0m [1m[91m|[0m                     let cur = k.load_u(slot, ki);
+2026-12-01T04:17:04.3244179Z [1m[94m360[0m [1m[94m|[0m [1m[91m|[0m                     let miss = k.ult(cpm1, cur);
+2026-12-01T04:17:04.3245192Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3246072Z [1m[94m434[0m [1m[94m|[0m [1m[91m|[0m                     });
+2026-12-01T04:17:04.3247300Z [1m[94m435[0m [1m[94m|[0m [1m[91m|[0m                 });
+2026-12-01T04:17:04.3248422Z     [1m[94m|[0m [1m[91m|_________________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3249397Z     [1m[94m|[0m
+2026-12-01T04:17:04.3250241Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3251142Z     [1m[94m|[0m
+2026-12-01T04:17:04.3251889Z [1m[94m434[0m [92m~ [0m                    });
+2026-12-01T04:17:04.3252815Z [1m[94m435[0m [92m+                     k[0m
+2026-12-01T04:17:04.3253593Z     [1m[94m|[0m
+2026-12-01T04:17:04.3254139Z 
+2026-12-01T04:17:04.3254663Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3255524Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:353:42
+2026-12-01T04:17:04.3256288Z     [1m[94m|[0m
+2026-12-01T04:17:04.3257290Z [1m[94m353[0m [1m[94m|[0m               k.loop_u(c0, cgroup, |k, hr| {
+2026-12-01T04:17:04.3258454Z     [1m[94m|[0m [1m[91m __________________________________________^[0m
+2026-12-01T04:17:04.3259543Z [1m[94m354[0m [1m[94m|[0m [1m[91m|[0m                 let h = k.iadd(hbase, hr);
+2026-12-01T04:17:04.3260729Z [1m[94m355[0m [1m[94m|[0m [1m[91m|[0m                 let n = k.load_u(nkept, h);
+2026-12-01T04:17:04.3261942Z [1m[94m356[0m [1m[94m|[0m [1m[91m|[0m                 let krow = k.imul(h, cnb);
+2026-12-01T04:17:04.3263232Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3264130Z [1m[94m435[0m [1m[94m|[0m [1m[91m|[0m                 });
+2026-12-01T04:17:04.3265177Z [1m[94m436[0m [1m[94m|[0m [1m[91m|[0m             });
+2026-12-01T04:17:04.3266300Z     [1m[94m|[0m [1m[91m|_____________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3267483Z     [1m[94m|[0m
+2026-12-01T04:17:04.3268317Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3269218Z     [1m[94m|[0m
+2026-12-01T04:17:04.3269959Z [1m[94m435[0m [92m~ [0m                });
+2026-12-01T04:17:04.3270826Z [1m[94m436[0m [92m+                 k[0m
+2026-12-01T04:17:04.3271637Z     [1m[94m|[0m
+2026-12-01T04:17:04.3272098Z 
+2026-12-01T04:17:04.3272650Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3273575Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:352:25
+2026-12-01T04:17:04.3274443Z     [1m[94m|[0m
+2026-12-01T04:17:04.3275250Z [1m[94m352[0m [1m[94m|[0m           k.iff(solo, |k| {
+2026-12-01T04:17:04.3276255Z     [1m[94m|[0m [1m[91m _________________________^[0m
+2026-12-01T04:17:04.3277681Z [1m[94m353[0m [1m[94m|[0m [1m[91m|[0m             k.loop_u(c0, cgroup, |k, hr| {
+2026-12-01T04:17:04.3278964Z [1m[94m354[0m [1m[94m|[0m [1m[91m|[0m                 let h = k.iadd(hbase, hr);
+2026-12-01T04:17:04.3280207Z [1m[94m355[0m [1m[94m|[0m [1m[91m|[0m                 let n = k.load_u(nkept, h);
+2026-12-01T04:17:04.3281192Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3282138Z [1m[94m438[0m [1m[94m|[0m [1m[91m|[0m             k.store_u(nfill, kvh, nfv);
+2026-12-01T04:17:04.3283208Z [1m[94m439[0m [1m[94m|[0m [1m[91m|[0m         });
+2026-12-01T04:17:04.3284265Z     [1m[94m|[0m [1m[91m|_________^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3285205Z     [1m[94m|[0m
+2026-12-01T04:17:04.3286051Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3287459Z     [1m[94m|[0m
+2026-12-01T04:17:04.3288258Z [1m[94m438[0m [92m~ [0m            k.store_u(nfill, kvh, nfv);
+2026-12-01T04:17:04.3289133Z [1m[94m439[0m [92m+             k[0m
+2026-12-01T04:17:04.3289830Z     [1m[94m|[0m
+2026-12-01T04:17:04.3290240Z 
+2026-12-01T04:17:04.3290751Z [1m[91merror[E0308][0m[1m: mismatched types[0m
+2026-12-01T04:17:04.3291645Z    [1m[94m--> [0msrc/gpu/nn/pool.rs:273:21
+2026-12-01T04:17:04.3292382Z     [1m[94m|[0m
+2026-12-01T04:17:04.3293151Z [1m[94m273[0m [1m[94m|[0m       k.iff(live, |k| {
+2026-12-01T04:17:04.3294078Z     [1m[94m|[0m [1m[91m _____________________^[0m
+2026-12-01T04:17:04.3295207Z [1m[94m274[0m [1m[94m|[0m [1m[91m|[0m         let sob = k.imul(kvh, cmb); // this head's slot_of base
+2026-12-01T04:17:04.3296622Z [1m[94m275[0m [1m[94m|[0m [1m[91m|[0m         let pb = k.imul(kvh, cp); // this head's pool base
+2026-12-01T04:17:04.3298224Z [1m[94m276[0m [1m[94m|[0m [1m[91m|[0m         let fb = k.imul(kvh, cmf); // this head's fill-list base
+2026-12-01T04:17:04.3299333Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T04:17:04.3300170Z [1m[94m439[0m [1m[94m|[0m [1m[91m|[0m         });
+2026-12-01T04:17:04.3301239Z [1m[94m440[0m [1m[94m|[0m [1m[91m|[0m     });
+2026-12-01T04:17:04.3302357Z     [1m[94m|[0m [1m[91m|_____^[0m [1m[91mexpected `Kb`, found `()`[0m
+2026-12-01T04:17:04.3303274Z     [1m[94m|[0m
+2026-12-01T04:17:04.3304062Z [1m[96mhelp[0m: consider returning the local binding `k`
+2026-12-01T04:17:04.3304909Z     [1m[94m|[0m
+2026-12-01T04:17:04.3305575Z [1m[94m439[0m [92m~ [0m        });
+2026-12-01T04:17:04.3306319Z [1m[94m440[0m [92m+         k[0m
+2026-12-01T04:17:04.3307228Z     [1m[94m|[0m
+2026-12-01T04:17:04.3307669Z 
+2026-12-01T04:17:07.7568369Z [1m[91merror[0m[1m: variable does not need to be mutable[0m
+2026-12-01T04:17:07.7569968Z    [1m[94m--> [0msrc/learn/grad/model.rs:519:13
+2026-12-01T04:17:07.7570897Z     [1m[94m|[0m
+2026-12-01T04:17:07.7572372Z [1m[94m519[0m [1m[94m|[0m         let mut take = |at: &mut usize| -> Result<Vec<i64>, ModelError> {
+2026-12-01T04:17:07.7573703Z     [1m[94m|[0m             [1m[94m----[0m[1m[91m^^^^[0m
+2026-12-01T04:17:07.7574618Z     [1m[94m|[0m             [1m[94m|[0m
+2026-12-01T04:17:07.7575646Z     [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+2026-12-01T04:17:07.7576511Z     [1m[94m|[0m
+2026-12-01T04:17:07.7577585Z     [1m[94m= [0m[1mnote[0m: `-D unused-mut` implied by `-D warnings`
+2026-12-01T04:17:07.7578769Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(unused_mut)]`
+2026-12-01T04:17:07.7579599Z 
+2026-12-01T04:17:09.1165655Z [1mFor more information about this error, try `rustc --explain E0308`.[0m
+2026-12-01T04:17:09.1508299Z [1m[91merror[0m: could not compile `apeiron` (lib) due to 33 previous errors
+2026-12-01T04:17:14.2392520Z [1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+2026-12-01T04:17:14.2393241Z [1m[91merror[0m: could not compile `apeiron` (lib test) due to 36 previous errors
+2026-12-01T04:17:14.2489343Z ##[error]Process completed with exit code 101.
+2026-12-01T04:17:14.2622497Z Post job cleanup.
+2026-12-01T04:17:14.3489903Z [command]/usr/bin/git version
+2026-12-01T04:17:14.3566047Z git version 2.56.1
+2026-12-01T04:17:14.3608207Z Temporarily overriding HOME='/home/runner/work/_temp/980a8730-7930-4d21-b98b-959df841b50c' before making global git config changes
+2026-12-01T04:17:14.3609881Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T04:17:14.3614062Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/apeiron/apeiron
+2026-12-01T04:17:14.3658369Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T04:17:14.3697411Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T04:17:14.4038467Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T04:17:14.4064930Z http.https://github.com/.extraheader
+2026-12-01T04:17:14.4077880Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-01T04:17:14.4122098Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T04:17:14.4453065Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T04:17:14.4496175Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T04:17:14.5004760Z Cleaning up orphan processes
+2026-12-01T04:17:14.5509773Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, actions/checkout@11d5960a326750d5838078e36cf38b85af677262. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

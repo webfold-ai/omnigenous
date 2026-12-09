@@ -1,0 +1,14 @@
+enclosing_start_utc=2026-12-01T06:33:29Z
+[box-run] box free: 9334 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=600 sh item120-gate.sh sh reference-test-stage.sh
+BUSY cargo lock: yielded
+[box-run] fetched src/layers.rs
+[box-run] fetched src/network.rs
+[box-run] fetched src/optimization.rs
+[box-run] fetched src/lib.rs
+[box-run] fetched tests/correction.rs
+[box-run] fetched tests/reference.rs
+[box-run] exit 75
+wrapper_raw_exit=75
+enclosing_end_utc=2026-12-01T06:33:42Z

@@ -1,0 +1,55 @@
+[box-run] box free: 10794 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: sh item120-gate.sh cargo test --locked -j1 -p apeiron-spinor --test spinor phase_entanglement_and_chronological_dense_parity
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=10795 mem_kib=63499484 baseline_mib=114
+command: cargo test --locked -j1 -p apeiron-spinor --test spinor phase_entanglement_and_chronological_dense_parity
+   Compiling apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+    Finished `test` profile [unoptimized] target(s) in 0.26s
+     Running tests/spinor.rs (/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1/debug/deps/spinor-18957ea16d0dd95d)
+
+running 1 test
+test parity::phase_entanglement_and_chronological_dense_parity ... FAILED
+
+failures:
+
+---- parity::phase_entanglement_and_chronological_dense_parity stdout ----
+
+thread 'parity::phase_entanglement_and_chronological_dense_parity' (445956) panicked at spinor/tests/../../tests/spinor.rs:27:5:
+0.09597724778852822 != 0.11117289089385654 (tol 0.00000000000002)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    parity::phase_entanglement_and_chronological_dense_parity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p apeiron-spinor --test spinor`
+Command exited with non-zero status 101
+	Command being timed: "cargo test --locked -j1 -p apeiron-spinor --test spinor phase_entanglement_and_chronological_dense_parity"
+	User time (seconds): 0.19
+	System time (seconds): 0.09
+	Percent of Citem120 child_exit=101
+83	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+PU this job got: 95%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.29
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 141652
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 6
+	Minor (reclaiming a frame) page faults: 30328
+	Voluntary context switches: 207
+	Involuntary context switches: 162
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 4472
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 101
+[box-run] exit 101

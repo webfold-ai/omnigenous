@@ -1,0 +1,14 @@
+{
+  "original_run_started_at": null,
+  "original_run_finished_at": null,
+  "status": "original UTC start/finish not instrumented; do not infer them from file times",
+  "provenance": "mtime of the original per-arm native receipt.json, preserved by box-run rsync fetch and observed with TZ=UTC stat; a filesystem write timestamp, not the measured process start or finish",
+  "receipt_mtime_utc": {
+    "trial-1/qgat": "2026-12-01T03:10:23.143001611Z",
+    "trial-1/gatv2": "2026-12-01T03:10:26.738116455Z",
+    "trial-2/qgat": "2026-12-01T03:25:53.755229691Z",
+    "trial-2/gatv2": "2026-12-01T03:25:57.308327139Z",
+    "trial-3/qgat": "2026-12-01T03:26:09.070650249Z",
+    "trial-3/gatv2": "2026-12-01T03:26:12.675749438Z"
+  }
+}

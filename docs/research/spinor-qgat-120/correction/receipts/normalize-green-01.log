@@ -1,0 +1,56 @@
+enclosing_start_utc=2026-12-01T05:28:35Z
+[box-run] box free: 9453 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/apeiron-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/apeiron-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=60 sh item120-gate.sh sh item120-normalize-stage.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=60 free_mib=9454 mem_kib=63495772 baseline_mib=114
+command: sh item120-normalize-stage.sh
+    Checking apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+    Finished `dev` profile [unoptimized] target(s) in 0.34s
+   Compiling apeiron-spinor v0.1.0 (/home/ctown-admin/factory/apeiron-item120-b9795bc1/spinor)
+    Finished `test` profile [unoptimized] target(s) in 0.29s
+     Running tests/spinor.rs (/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1/debug/deps/spinor-18957ea16d0dd95d)
+
+running 9 tests
+test parity::all_angle_gradients_against_independent_dense_finite_differences ... ok
+test parity::all_complex_input_gradients_against_independent_dense_finite_differences ... ok
+test parity::amplitude_normalization_gradient_and_rejections ... ok
+test parity::entangles_initially_separable_state ... ok
+test parity::normalization_vjp_extremes_have_an_explicit_float_domain ... ok
+test parity::normalizes_large_finite_nonzero_components ... ok
+test parity::normalizes_small_finite_nonzero_components ... ok
+test parity::normalizes_when_euclidean_norm_is_not_representable ... ok
+test parity::phase_entanglement_and_chronological_dense_parity ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+	Command being timed: "sh item120-normalize-stage.sh"
+	User time (seconds): 1.11
+	System time (seconds): 0.32
+	Percent of CPU thiitem120 child_exit=0
+83	/home/ctown-admin/factory/apeiron-item120-b9795bc1
+31	/home/ctown-admin/factory/.target/apeiron-item120-b9795bc1
+s job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01.44
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 145064
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 6
+	Minor (reclaiming a frame) page faults: 107025
+	Voluntary context switches: 370
+	Involuntary context switches: 305
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 5216
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[box-run] fetched src/numeric/register/spinor.rs
+[box-run] fetched tests/spinor.rs
+[box-run] exit 0
+wrapper_raw_exit=0
+enclosing_end_utc=2026-12-01T05:28:45Z

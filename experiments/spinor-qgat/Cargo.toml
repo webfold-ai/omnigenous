@@ -1,0 +1,20 @@
+[package]
+name = "spinor-qgat-experiment"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+# A deliberately independent resolver: do not build the serving/trainer workspace for this experiment.
+[workspace]
+
+[dependencies]
+apeiron-spinor = { git = "https://github.com/webfold-ai/apeiron.git", rev = "6b02161d5bd71503858da2ef8d43e7a618717a64" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10.9"
+
+[profile.release]
+debug = false
+incremental = false
+codegen-units = 1

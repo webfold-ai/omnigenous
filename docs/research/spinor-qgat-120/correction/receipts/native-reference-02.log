@@ -1,0 +1,75 @@
+enclosing_start_utc=2026-12-01T06:43:55Z
+[box-run] box free: 9289 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: env ITEM120_SECONDS=600 sh item120-gate.sh sh reference-test-stage.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=9290 mem_kib=63646592 baseline_mib=1486
+command: sh reference-test-stage.sh
+e46257e2c9acb7eadf3a50f29025a3063a2cb78e1594a16daa0232c6696e9648  Cargo.lock
+75159fc0aca5df3682359d1eb1dd6b347206f4a4e851741c749be70993c5443e  src/layers.rs
+71a219fb04122814cef8fcb73539c2bd43ed08746ed3beb693dcc8a5f4964421  src/network.rs
+cee314cbbed8d70cd580255fd9924ad0eed48cd25f64ef732da2da70c5dbd1b5  src/optimization.rs
+4d38d7d9c60d387ca15bd355943d6df929c95114e62501b516234072898ba276  tests/correction.rs
+c190b9fcbee7bca4933caa30426b8ca60a4ff360f0aad3f2cb29b6ba16309cca  tests/reference.rs
+1688af0e5471907fdb3497869c3958374a1024483744d39021475722a30fab25  controls/fixtures/spinor-reference.json
+179af3f0ebfd66486e36402df6dbf0a73677a251918c70c5b3a20bf284828c8a  controls/fixtures/network-reference.json
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `test` profile [unoptimized] target(s) in 1.82s
+     Running tests/correction.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/correction-878ad072c2178f14)
+
+running 3 tests
+test gatv2_six_heads_forward_and_backward_are_not_wire_limited ... ok
+test historical_one_layer_cannot_satisfy_the_two_hop_reference ... ok
+test two_hop_reference_target ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/reference.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/reference-cd40fbdb0039b3d1)
+
+running 4 tests
+test all_two_layer_parameters_and_inputs_finite_differences ... ignored, separate bounded native finite-difference gate; no evaluated fit
+test fixed_mask_node_and_loss_mask_permutation_is_equivariant ... ok
+test pennylane_named_wires_joint_state_and_adjoints ... {"independent_spinor":{"angles_max_abs":1.700029006457271e-16,"cases":4,"complex_input_max_abs":9.020562075079397e-17,"state_max_abs":2.1510571102112408e-16,"unmapped_z_max_abs":0.19429396189508508,"z_max_abs":3.0531133177191805e-16}}
+ok
+test pennylane_pyg_two_layer_forward_reverse_and_adamw ... {"independent_two_layer":{"adamw_first_max_abs":4.163336342344337e-17,"adamw_parameters_max_abs":1.3877787807814457e-17,"adamw_second_max_abs":1.734723475976807e-18,"all_parameters_max_abs":4.440892098500626e-16,"angles_max_abs":6.418476861114186e-17,"first_width":18,"heads":[6,4],"hidden_max_abs":2.220446049250313e-16,"inputs_max_abs":2.220446049250313e-16,"kind":"qgat","logits_max_abs":2.220446049250313e-16,"loss_abs":4.440892098500626e-16,"parameters":4842,"residual_after_activation":false,"visits":[{"backward_edges":9,"circuit_adjoint_executions":18,"circuit_forward_executions":36,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":9,"circuit_forward_executions":18,"forward_edges":9,"projected_nodes":4}]}}
+{"independent_two_layer":{"adamw_first_max_abs":1.3877787807814457e-17,"adamw_parameters_max_abs":2.7755575615628914e-17,"adamw_second_max_abs":8.673617379884035e-19,"all_parameters_max_abs":5.551115123125783e-17,"angles_max_abs":null,"first_width":18,"heads":[6,4],"hidden_max_abs":5.551115123125783e-17,"inputs_max_abs":5.551115123125783e-17,"kind":"gatv2","logits_max_abs":1.1102230246251565e-16,"loss_abs":0.0,"parameters":584,"residual_after_activation":false,"visits":[{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4}]}}
+{"independent_two_layer":{"adamw_first_max_abs":2.7755575615628914e-17,"adamw_parameters_max_abs":1.3877787807814457e-17,"adamw_second_max_abs":1.734723475976807e-18,"all_parameters_max_abs":2.220446049250313e-16,"angles_max_abs":5.551115123125783e-17,"first_width":18,"heads":[6,4],"hidden_max_abs":2.220446049250313e-16,"inputs_max_abs":2.220446049250313e-16,"kind":"qgat","logits_max_abs":2.220446049250313e-16,"loss_abs":4.440892098500626e-16,"parameters":4842,"residual_after_activation":true,"visits":[{"backward_edges":9,"circuit_adjoint_executions":18,"circuit_forward_executions":36,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":9,"circuit_forward_executions":18,"forward_edges":9,"projected_nodes":4}]}}
+{"independent_two_layer":{"adamw_first_max_abs":1.3877787807814457e-17,"adamw_parameters_max_abs":0.0,"adamw_second_max_abs":8.673617379884035e-19,"all_parameters_max_abs":1.6653345369377348e-16,"angles_max_abs":null,"first_width":18,"heads":[6,4],"hidden_max_abs":5.551115123125783e-17,"inputs_max_abs":1.3877787807814457e-16,"kind":"gatv2","logits_max_abs":1.1102230246251565e-16,"loss_abs":0.0,"parameters":584,"residual_after_activation":true,"visits":[{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4},{"backward_edges":9,"circuit_adjoint_executions":0,"circuit_forward_executions":0,"forward_edges":9,"projected_nodes":4}]}}
+ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+	Command being timed: "sh reference-test-stage.sh"
+	User time (seconds): 1.67
+	System time (seconds): 0.42
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:02.11
+	Average shared text size (kbytes): 0
+	Average unshareitem120 child_exit=0
+d data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 225008
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 19
+	Minor (reclaiming a frame) page faults: 128813
+	Voluntary context switches: 797
+	Involuntary context switches: 654
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 47680
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+1362	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+130	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+[box-run] fetched src/layers.rs
+[box-run] fetched src/network.rs
+[box-run] fetched src/optimization.rs
+[box-run] fetched src/lib.rs
+[box-run] fetched tests/correction.rs
+[box-run] fetched tests/reference.rs
+[box-run] exit 0
+wrapper_raw_exit=0
+enclosing_end_utc=2026-12-01T06:44:08Z

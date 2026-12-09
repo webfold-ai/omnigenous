@@ -1,0 +1,107 @@
+[box-run] box free: 11029 MB (need 6000)
+[box-run] sync /home/ctown/orca/workspaces/webtrainer/spinor-qgat-120/.spinor-work/webtrainer-item120-b9795bc1 -> ctown-admin@10.0.63.10:/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+[box-run] run: sh item120-gate.sh sh item120-native.sh
+item120 gate cpu=0 ram_kib=3145728 disk_increment_mib=1536 seconds=600 free_mib=11030 mem_kib=63536248 baseline_mib=2
+command: sh item120-native.sh
+    Updating git repository `https://github.com/webfold-ai/apeiron.git`
+From github.com:webfold-ai/apeiron
+ * [new ref]         51ea4af041a5d3e4f7485219df3dd1bcc828bcc8 -> refs/commit/51ea4af041a5d3e4f7485219df3dd1bcc828bcc8
+    Updating crates.io index
+     Locking 22 packages to latest compatible versions
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding sha2 v0.10.9 (available: v0.11.3)
+ Downloading crates ...
+  Downloaded cfg-if v1.0.5
+  Downloaded cpufeatures v0.2.17
+  Downloaded crypto-common v0.1.7
+  Downloaded block-buffer v0.10.4
+  Downloaded digest v0.10.7
+  Downloaded generic-array v0.14.7
+  Downloaded itoa v1.0.19
+  Downloaded version_check v0.9.5
+  Downloaded serde_derive v1.0.229
+  Downloaded zmij v1.0.23
+  Downloaded quote v1.0.47
+  Downloaded sha2 v0.10.9
+  Downloaded proc-macro2 v1.0.107
+  Downloaded unicode-ident v1.0.27
+  Downloaded serde v1.0.229
+  Downloaded typenum v1.20.1
+  Downloaded memchr v2.8.3
+  Downloaded serde_json v1.0.154
+  Downloaded serde_core v1.0.229
+  Downloaded syn v3.0.10
+   Compiling version_check v0.9.5
+   Compiling generic-array v0.14.7
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling typenum v1.20.1
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling syn v3.0.10
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling digest v0.10.7
+   Compiling serde_derive v1.0.229
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling itoa v1.0.19
+   Compiling sha2 v0.10.9
+   Compiling apeiron-spinor v0.1.0 (https://github.com/webfold-ai/apeiron.git?rev=51ea4af041a5d3e4f7485219df3dd1bcc828bcc8#51ea4af0)
+   Compiling spinor-qgat-experiment v0.1.0 (/home/ctown-admin/factory/webtrainer-item120-b9795bc1)
+    Finished `test` profile [unoptimized] target(s) in 8.74s
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/spinor_qgat_experiment-c430e51679ebbeb2)
+
+running 2 tests
+test data::tests::malformed_native_arrays_refuse ... ok
+test data::tests::split_replay_and_disjointness ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/native.rs (/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/debug/deps/native-d56bd1041fcd34be)
+
+running 5 tests
+test all_projection_angle_value_and_gatv2_gradients_central_difference ... Qgat: checked 560 parameters, max_abs_gradient_error=1.4377975887788427e-10
+Gatv2: checked 38 parameters, max_abs_gradient_error=9.145856121051121e-11
+ok
+test checkpoint_resume_is_bitwise_replay_and_digest_corruption_refuses ... ok
+test heads_and_budget_boundaries_are_explicit ... ok
+test logits_segment_softmax_raw_path_and_learned_aggregation ... ok
+test toy_learning_and_actual_angle_updates_in_both_arms ... Qgat: native loss 0.71738063 -> 0.08568327; selected_epoch=100
+Gatv2: native loss 0.71580417 -> 0.06786323; selected_epoch=100
+ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s
+
+	Command being timed: "sh item120-native.sh"
+	User time (seconds): 10.11
+	System time (seconds): 1.97
+	Percent of CPU this job got: 62%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:19.48
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 261104
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 47
+	Minor (reclaiming a frame) page faults: 598912
+	Voluntary context switches: 6251
+	Involuntary context switches: 4284
+	Swaps: 0
+	File system inputs: 776
+	File system outputs: 363128
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+item120 child_exit=0
+91	/home/ctown-admin/factory/webtrainer-item120-b9795bc1
+58	/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1
+[box-run] fetched Cargo.lock
+[box-run] exit 0

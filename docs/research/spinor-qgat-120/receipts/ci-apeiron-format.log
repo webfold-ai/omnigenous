@@ -1,0 +1,961 @@
+﻿2026-12-01T03:24:27.2225527Z Current runner version: '2.338.2'
+2026-12-01T03:24:27.2249318Z ##[group]Runner Image Provisioner
+2026-12-01T03:24:27.2250088Z Hosted Compute Agent
+2026-12-01T03:24:27.2250524Z Version: 20261111.635
+2026-12-01T03:24:27.2251073Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T03:24:27.2251701Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T03:24:27.2252266Z Worker ID: {63785e76-62b3-4546-a82d-2c21cdefc9db}
+2026-12-01T03:24:27.2252814Z Region: centralus
+2026-12-01T03:24:27.2253232Z Cloud: Azure
+2026-12-01T03:24:27.2253700Z ##[endgroup]
+2026-12-01T03:24:27.2254709Z ##[group]Operating System
+2026-12-01T03:24:27.2255211Z Ubuntu
+2026-12-01T03:24:27.2255636Z 26.04.1
+2026-12-01T03:24:27.2256094Z LTS
+2026-12-01T03:24:27.2256544Z ##[endgroup]
+2026-12-01T03:24:27.2257234Z ##[group]Runner Image
+2026-12-01T03:24:27.2257728Z Image: ubuntu-26.04
+2026-12-01T03:24:27.2258172Z Version: 20261122.9.1
+2026-12-01T03:24:27.2259214Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-01T03:24:27.2260509Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-01T03:24:27.2261264Z ##[endgroup]
+2026-12-01T03:24:27.2262115Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T03:24:27.2263896Z Contents: read
+2026-12-01T03:24:27.2264347Z Metadata: read
+2026-12-01T03:24:27.2264816Z ##[endgroup]
+2026-12-01T03:24:27.2266520Z Secret source: Actions
+2026-12-01T03:24:27.2267670Z Cache mode: write
+2026-12-01T03:24:27.2268529Z Prepare workflow directory
+2026-12-01T03:24:27.2562496Z Prepare all required actions
+2026-12-01T03:24:27.2622673Z Getting action download info
+2026-12-01T03:24:27.6012475Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-01T03:24:27.6737889Z Download action repository 'dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f' (SHA:e2a55d2ffb04f378e9626c28d38b36d230d1e12f)
+2026-12-01T03:24:27.9409966Z Complete job name: Format Check
+2026-12-01T03:24:28.0092069Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+2026-12-01T03:24:28.0092914Z with:
+2026-12-01T03:24:28.0093357Z   repository: webfold-ai/apeiron
+2026-12-01T03:24:28.0096491Z   token: ***
+2026-12-01T03:24:28.0097152Z   ssh-strict: true
+2026-12-01T03:24:28.0097594Z   ssh-user: git
+2026-12-01T03:24:28.0098058Z   persist-credentials: true
+2026-12-01T03:24:28.0098519Z   clean: true
+2026-12-01T03:24:28.0098983Z   sparse-checkout-cone-mode: true
+2026-12-01T03:24:28.0099462Z   fetch-depth: 1
+2026-12-01T03:24:28.0099894Z   fetch-tags: false
+2026-12-01T03:24:28.0100314Z   show-progress: true
+2026-12-01T03:24:28.0100724Z   lfs: false
+2026-12-01T03:24:28.0101153Z   submodules: false
+2026-12-01T03:24:28.0101597Z   set-safe-directory: true
+2026-12-01T03:24:28.0102123Z   allow-unsafe-pr-checkout: false
+2026-12-01T03:24:28.0102736Z ##[endgroup]
+2026-12-01T03:24:28.2751088Z Syncing repository: webfold-ai/apeiron
+2026-12-01T03:24:28.2753564Z ##[group]Getting Git version info
+2026-12-01T03:24:28.2754657Z Working directory is '/home/runner/work/apeiron/apeiron'
+2026-12-01T03:24:28.2755913Z [command]/usr/bin/git version
+2026-12-01T03:24:28.2756840Z git version 2.56.1
+2026-12-01T03:24:28.2770443Z ##[endgroup]
+2026-12-01T03:24:28.2785078Z Temporarily overriding HOME='/home/runner/work/_temp/eafeda13-e091-4783-ba1c-9c811c0f609b' before making global git config changes
+2026-12-01T03:24:28.2787151Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T03:24:28.2791803Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/apeiron/apeiron
+2026-12-01T03:24:28.2861740Z Deleting the contents of '/home/runner/work/apeiron/apeiron'
+2026-12-01T03:24:28.2865275Z ##[group]Initializing the repository
+2026-12-01T03:24:28.2870345Z [command]/usr/bin/git init /home/runner/work/apeiron/apeiron
+2026-12-01T03:24:28.2987689Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T03:24:28.2989528Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T03:24:28.2990488Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T03:24:28.2991471Z hint: call:
+2026-12-01T03:24:28.2991974Z hint:
+2026-12-01T03:24:28.2992510Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T03:24:28.2993132Z hint:
+2026-12-01T03:24:28.2993742Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T03:24:28.2994725Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T03:24:28.2995464Z hint:
+2026-12-01T03:24:28.2995857Z hint: 	git branch -m <name>
+2026-12-01T03:24:28.2996456Z hint:
+2026-12-01T03:24:28.2997273Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T03:24:28.2998642Z Initialized empty Git repository in /home/runner/work/apeiron/apeiron/.git/
+2026-12-01T03:24:28.3009749Z [command]/usr/bin/git remote add origin https://github.com/webfold-ai/apeiron
+2026-12-01T03:24:28.3061685Z ##[endgroup]
+2026-12-01T03:24:28.3062753Z ##[group]Disabling automatic garbage collection
+2026-12-01T03:24:28.3065208Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T03:24:28.3095032Z ##[endgroup]
+2026-12-01T03:24:28.3096089Z ##[group]Setting up auth
+2026-12-01T03:24:28.3101328Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T03:24:28.3139225Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T03:24:28.3558119Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T03:24:28.3590156Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T03:24:28.3805017Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T03:24:28.3833499Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T03:24:28.4048672Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T03:24:28.4089028Z ##[endgroup]
+2026-12-01T03:24:28.4090374Z ##[group]Fetching the repository
+2026-12-01T03:24:28.4098350Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +a52934a9c22086002e3893e2d26781be8a4b7af4:refs/remotes/pull/43/merge
+2026-12-01T03:24:29.9739461Z From https://github.com/webfold-ai/apeiron
+2026-12-01T03:24:29.9741078Z  * [new ref]         a52934a9c22086002e3893e2d26781be8a4b7af4 -> pull/43/merge
+2026-12-01T03:24:29.9744028Z ##[endgroup]
+2026-12-01T03:24:29.9745269Z ##[group]Determining the checkout info
+2026-12-01T03:24:29.9746500Z ##[endgroup]
+2026-12-01T03:24:29.9751670Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T03:24:29.9808139Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T03:24:29.9838319Z ##[group]Checking out the ref
+2026-12-01T03:24:29.9840434Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/43/merge
+2026-12-01T03:24:30.1559481Z Note: switching to 'refs/remotes/pull/43/merge'.
+2026-12-01T03:24:30.1560292Z 
+2026-12-01T03:24:30.1560662Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-01T03:24:30.1561586Z changes and commit them, and you can discard any commits you make in this
+2026-12-01T03:24:30.1562674Z state without impacting any branches by switching back to a branch.
+2026-12-01T03:24:30.1563334Z 
+2026-12-01T03:24:30.1563923Z If you want to create a new branch to retain commits you create, you may
+2026-12-01T03:24:30.1565017Z do so (now or later) by using -c with the switch command. Example:
+2026-12-01T03:24:30.1565966Z 
+2026-12-01T03:24:30.1566274Z   git switch -c <new-branch-name>
+2026-12-01T03:24:30.1566892Z 
+2026-12-01T03:24:30.1567173Z Or undo this operation with:
+2026-12-01T03:24:30.1567655Z 
+2026-12-01T03:24:30.1567904Z   git switch -
+2026-12-01T03:24:30.1568274Z 
+2026-12-01T03:24:30.1568871Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-01T03:24:30.1569607Z 
+2026-12-01T03:24:30.1570396Z HEAD is now at a52934a Merge d0b98a75daac25bbd3bd821bf4955d2ea4f0dfe6 into 1bca457ba300048df8638a6307d3d486d5bff93b
+2026-12-01T03:24:30.1573371Z ##[endgroup]
+2026-12-01T03:24:30.1613581Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T03:24:30.1638140Z a52934a9c22086002e3893e2d26781be8a4b7af4
+2026-12-01T03:24:30.2085531Z ##[group]Run dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+2026-12-01T03:24:30.2086330Z with:
+2026-12-01T03:24:30.2087106Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:30.2087657Z   components: rustfmt
+2026-12-01T03:24:30.2088201Z ##[endgroup]
+2026-12-01T03:24:30.2160760Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-01T03:24:30.2229301Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-01T03:24:30.2230154Z [36;1mif [[ -z $toolchain ]]; then[0m
+2026-12-01T03:24:30.2231047Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2026-12-01T03:24:30.2231995Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2026-12-01T03:24:30.2232595Z [36;1m  exit 1[0m
+2026-12-01T03:24:30.2233205Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2026-12-01T03:24:30.2233965Z [36;1m  if [[ Linux == macOS ]]; then[0m
+2026-12-01T03:24:30.2234968Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-01T03:24:30.2235888Z [36;1m  else[0m
+2026-12-01T03:24:30.2236818Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-01T03:24:30.2237696Z [36;1m  fi[0m
+2026-12-01T03:24:30.2238271Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2026-12-01T03:24:30.2239174Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2026-12-01T03:24:30.2240047Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2026-12-01T03:24:30.2240950Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2026-12-01T03:24:30.2241855Z [36;1melse[0m
+2026-12-01T03:24:30.2242283Z [36;1m  delimiter=EOF[0m
+2026-12-01T03:24:30.2242858Z [36;1m  while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done[0m
+2026-12-01T03:24:30.2243778Z [36;1m  printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT[0m
+2026-12-01T03:24:30.2244534Z [36;1mfi[0m
+2026-12-01T03:24:30.2270671Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:30.2271367Z env:
+2026-12-01T03:24:30.2271882Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:30.2272393Z ##[endgroup]
+2026-12-01T03:24:30.2376839Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=21]
+2026-12-01T03:24:30.2382978Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-01T03:24:30.2432749Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-01T03:24:30.2433713Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV[0m
+2026-12-01T03:24:30.2455435Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:30.2456100Z ##[endgroup]
+2026-12-01T03:24:30.2512370Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=12]
+2026-12-01T03:24:30.2516348Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-01T03:24:30.2562266Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-01T03:24:30.2562997Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2026-12-01T03:24:30.2564190Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y[0m
+2026-12-01T03:24:30.2565439Z [36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH[0m
+2026-12-01T03:24:30.2565971Z [36;1mfi[0m
+2026-12-01T03:24:30.2584433Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:30.2585209Z env:
+2026-12-01T03:24:30.2585671Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:30.2586173Z ##[endgroup]
+2026-12-01T03:24:30.2635105Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=11]
+2026-12-01T03:24:30.2639238Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-01T03:24:30.2650916Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-01T03:24:30.2667468Z ##[start-action display=rustup toolchain install nightly-2026-04-14;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-01T03:24:30.2702519Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2026-12-01T03:24:30.2703649Z [36;1mset -f  # split targets and components on commas and whitespace, without glob expansion[0m
+2026-12-01T03:24:30.2704483Z [36;1mflags=()[0m
+2026-12-01T03:24:30.2705083Z [36;1mfor t in ${targets//,/ }; do flags+=(--target "$t"); done[0m
+2026-12-01T03:24:30.2705823Z [36;1mfor c in ${components//,/ }; do flags+=(--component "$c"); done[0m
+2026-12-01T03:24:30.2706978Z [36;1mif [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi[0m
+2026-12-01T03:24:30.2707761Z [36;1mlog=$(mktemp)[0m
+2026-12-01T03:24:30.2708248Z [36;1mtrap 'rm -f "$log"' EXIT[0m
+2026-12-01T03:24:30.2708795Z [36;1mfor attempt in 1 2 3 4 5; do[0m
+2026-12-01T03:24:30.2709771Z [36;1m  if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then[0m
+2026-12-01T03:24:30.2710795Z [36;1m    break[0m
+2026-12-01T03:24:30.2711226Z [36;1m  else[0m
+2026-12-01T03:24:30.2711656Z [36;1m    status=$?[0m
+2026-12-01T03:24:30.2712134Z [36;1m  fi[0m
+2026-12-01T03:24:30.2712806Z [36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \[0m
+2026-12-01T03:24:30.2713766Z [36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then[0m
+2026-12-01T03:24:30.2714609Z [36;1m    exit "$status"[0m
+2026-12-01T03:24:30.2715090Z [36;1m  fi[0m
+2026-12-01T03:24:30.2715766Z [36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2[0m
+2026-12-01T03:24:30.2716529Z [36;1m  sleep 30[0m
+2026-12-01T03:24:30.2717284Z [36;1mdone[0m
+2026-12-01T03:24:30.2734887Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:30.2735601Z env:
+2026-12-01T03:24:30.2736040Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:30.2736576Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:30.2737294Z   targets: 
+2026-12-01T03:24:30.2737712Z   components: rustfmt
+2026-12-01T03:24:30.2738269Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-01T03:24:30.2738759Z ##[endgroup]
+2026-12-01T03:24:30.3224250Z info: syncing channel updates for nightly-2026-04-14-x86_64-unknown-linux-gnu
+2026-12-01T03:24:30.9966948Z info: latest update on 2026-04-14 for version 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T03:24:30.9968672Z info: downloading 4 components
+2026-12-01T03:24:38.5247654Z 
+2026-12-01T03:24:38.5315402Z   nightly-2026-04-14-x86_64-unknown-linux-gnu installed - rustc 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T03:24:38.5315972Z 
+2026-12-01T03:24:38.5404718Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=8273]
+2026-12-01T03:24:38.5414816Z ##[start-action display=rustup default nightly-2026-04-14;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-01T03:24:38.5448021Z ##[group]Run rustup default "$toolchain" --force-non-host
+2026-12-01T03:24:38.5448493Z [36;1mrustup default "$toolchain" --force-non-host[0m
+2026-12-01T03:24:38.5470110Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.5470465Z env:
+2026-12-01T03:24:38.5471172Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.5471506Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:38.5471807Z ##[endgroup]
+2026-12-01T03:24:38.5544849Z info: using existing install for nightly-2026-04-14-x86_64-unknown-linux-gnu
+2026-12-01T03:24:38.5555525Z info: default toolchain set to nightly-2026-04-14-x86_64-unknown-linux-gnu
+2026-12-01T03:24:38.5555947Z 
+2026-12-01T03:24:38.5612516Z   nightly-2026-04-14-x86_64-unknown-linux-gnu unchanged - rustc 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T03:24:38.5613051Z 
+2026-12-01T03:24:38.5626932Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=21]
+2026-12-01T03:24:38.5630780Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-01T03:24:38.5658581Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-01T03:24:38.5659258Z [36;1mDATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2026-12-01T03:24:38.5659903Z [36;1mHASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2026-12-01T03:24:38.5660391Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2026-12-01T03:24:38.5679330Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.5679675Z env:
+2026-12-01T03:24:38.5679990Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.5680315Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:38.5680618Z ##[endgroup]
+2026-12-01T03:24:38.5933441Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=30]
+2026-12-01T03:24:38.5936028Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-01T03:24:38.5966112Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-01T03:24:38.5966516Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2026-12-01T03:24:38.5967108Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2026-12-01T03:24:38.5967466Z [36;1mfi[0m
+2026-12-01T03:24:38.5985234Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.5985592Z env:
+2026-12-01T03:24:38.5985846Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.5986232Z ##[endgroup]
+2026-12-01T03:24:38.6028194Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=9]
+2026-12-01T03:24:38.6030539Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-01T03:24:38.6099934Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-01T03:24:38.6100315Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2026-12-01T03:24:38.6100700Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2026-12-01T03:24:38.6101070Z [36;1mfi[0m
+2026-12-01T03:24:38.6119046Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.6119452Z env:
+2026-12-01T03:24:38.6119742Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.6120035Z   CARGO_INCREMENTAL: 0
+2026-12-01T03:24:38.6120289Z ##[endgroup]
+2026-12-01T03:24:38.6160313Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=12]
+2026-12-01T03:24:38.6164477Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-01T03:24:38.6194615Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-01T03:24:38.6195124Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2026-12-01T03:24:38.6195819Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2026-12-01T03:24:38.6196429Z [36;1m  if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2026-12-01T03:24:38.6197259Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-01T03:24:38.6197775Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2026-12-01T03:24:38.6198273Z [36;1m  elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2026-12-01T03:24:38.6198927Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-01T03:24:38.6199423Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2026-12-01T03:24:38.6199786Z [36;1m  fi[0m
+2026-12-01T03:24:38.6200087Z [36;1mfi[0m
+2026-12-01T03:24:38.6217148Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.6217572Z env:
+2026-12-01T03:24:38.6217849Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.6218208Z   CARGO_INCREMENTAL: 0
+2026-12-01T03:24:38.6218483Z   CARGO_TERM_COLOR: always
+2026-12-01T03:24:38.6218844Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:38.6219166Z ##[endgroup]
+2026-12-01T03:24:38.6441916Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=27]
+2026-12-01T03:24:38.6446041Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-01T03:24:38.6474936Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-01T03:24:38.6475570Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2026-12-01T03:24:38.6476143Z [36;1mif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2026-12-01T03:24:38.6476781Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2026-12-01T03:24:38.6477191Z [36;1mfi[0m
+2026-12-01T03:24:38.6495972Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.6496338Z env:
+2026-12-01T03:24:38.6496746Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.6497092Z   CARGO_INCREMENTAL: 0
+2026-12-01T03:24:38.6497378Z   CARGO_TERM_COLOR: always
+2026-12-01T03:24:38.6497701Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:38.6497985Z ##[endgroup]
+2026-12-01T03:24:38.6628124Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=18]
+2026-12-01T03:24:38.6633122Z ##[start-action display=rustc +nightly-2026-04-14 --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-01T03:24:38.6660900Z ##[group]Run rustc +"$toolchain" --version --verbose
+2026-12-01T03:24:38.6661325Z [36;1mrustc +"$toolchain" --version --verbose[0m
+2026-12-01T03:24:38.6679072Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T03:24:38.6679454Z env:
+2026-12-01T03:24:38.6679793Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.6680102Z   CARGO_INCREMENTAL: 0
+2026-12-01T03:24:38.6680395Z   CARGO_TERM_COLOR: always
+2026-12-01T03:24:38.6680744Z   toolchain: nightly-2026-04-14
+2026-12-01T03:24:38.6681058Z ##[endgroup]
+2026-12-01T03:24:38.6796422Z rustc 1.97.0-nightly (17584a181 2026-04-13)
+2026-12-01T03:24:38.6797393Z binary: rustc
+2026-12-01T03:24:38.6797840Z commit-hash: 17584a181979f04f2aaad867332c22db1caa511a
+2026-12-01T03:24:38.6798331Z commit-date: 2026-04-13
+2026-12-01T03:24:38.6798768Z host: x86_64-unknown-linux-gnu
+2026-12-01T03:24:38.6799131Z release: 1.97.0-nightly
+2026-12-01T03:24:38.6804904Z LLVM version: 22.1.2
+2026-12-01T03:24:38.6810454Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=17]
+2026-12-01T03:24:38.6876186Z ##[group]Run cargo fmt --all -- --check
+2026-12-01T03:24:38.6876534Z [36;1mcargo fmt --all -- --check[0m
+2026-12-01T03:24:38.6894407Z shell: /usr/bin/bash -e {0}
+2026-12-01T03:24:38.6894731Z env:
+2026-12-01T03:24:38.6895013Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T03:24:38.6895308Z   CARGO_INCREMENTAL: 0
+2026-12-01T03:24:38.6895597Z   CARGO_TERM_COLOR: always
+2026-12-01T03:24:38.6895895Z ##[endgroup]
+2026-12-01T03:24:38.7330278Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:143:
+2026-12-01T03:24:38.7330964Z  ///
+2026-12-01T03:24:38.7331436Z  /// The header is a flat JSON object; this scans it for the three fields it needs per
+2026-12-01T03:24:38.7332096Z  /// tensor (dtype, shape, data_offsets) and refuses anything it does not understand.
+2026-12-01T03:24:38.7332850Z -fn parse_safetensors_header(bytes: &[u8]) -> Result<BTreeMap<String, (String, Vec<usize>, usize, usize)>, Box<dyn Error>> {
+2026-12-01T03:24:38.7333437Z +fn parse_safetensors_header(
+2026-12-01T03:24:38.7333757Z +    bytes: &[u8],
+2026-12-01T03:24:38.7334114Z +) -> Result<BTreeMap<String, (String, Vec<usize>, usize, usize)>, Box<dyn Error>> {
+2026-12-01T03:24:38.7338798Z      let text = std::str::from_utf8(bytes)?;
+2026-12-01T03:24:38.7339188Z      let mut out = BTreeMap::new();
+2026-12-01T03:24:38.7339482Z      let mut i = 0usize;
+2026-12-01T03:24:38.7339915Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:150:
+2026-12-01T03:24:38.7340330Z      while i < text.len() {
+2026-12-01T03:24:38.7340806Z          // Find the next key: a '"' followed by a name, then '":'.
+2026-12-01T03:24:38.7341193Z -        let Some(quote) = text[i..].find('"') else { break };
+2026-12-01T03:24:38.7341563Z +        let Some(quote) = text[i..].find('"') else {
+2026-12-01T03:24:38.7341879Z +            break;
+2026-12-01T03:24:38.7342129Z +        };
+2026-12-01T03:24:38.7342382Z          let start = i + quote;
+2026-12-01T03:24:38.7342692Z          let after = start + 1;
+2026-12-01T03:24:38.7343088Z -        let Some(rel_end) = text[after..].find('"') else { break };
+2026-12-01T03:24:38.7343495Z +        let Some(rel_end) = text[after..].find('"') else {
+2026-12-01T03:24:38.7343839Z +            break;
+2026-12-01T03:24:38.7344096Z +        };
+2026-12-01T03:24:38.7344385Z          let end = after + rel_end;
+2026-12-01T03:24:38.7344702Z          let name = text[after..end].to_string();
+2026-12-01T03:24:38.7345022Z          let mut j = end + 1;
+2026-12-01T03:24:38.7345417Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:191:
+2026-12-01T03:24:38.7345835Z          let body = &text[obj..close];
+2026-12-01T03:24:38.7346175Z          i = close + 1;
+2026-12-01T03:24:38.7346550Z          // A header may carry a "__metadata__" object; a tensor entry must have a dtype.
+2026-12-01T03:24:38.7347201Z -        let Some(dtype) = body.split("\"dtype\":\"").nth(1).and_then(|s| s.split('"').next()) else {
+2026-12-01T03:24:38.7347631Z +        let Some(dtype) = body
+2026-12-01T03:24:38.7347959Z +            .split("\"dtype\":\"")
+2026-12-01T03:24:38.7348263Z +            .nth(1)
+2026-12-01T03:24:38.7348550Z +            .and_then(|s| s.split('"').next())
+2026-12-01T03:24:38.7348842Z +        else {
+2026-12-01T03:24:38.7349138Z              continue;
+2026-12-01T03:24:38.7349413Z          };
+2026-12-01T03:24:38.7349807Z -        let Some(shape_txt) = body.split("\"shape\":[").nth(1).and_then(|s| s.split(']').next()) else {
+2026-12-01T03:24:38.7350266Z +        let Some(shape_txt) = body
+2026-12-01T03:24:38.7350557Z +            .split("\"shape\":[")
+2026-12-01T03:24:38.7350862Z +            .nth(1)
+2026-12-01T03:24:38.7351163Z +            .and_then(|s| s.split(']').next())
+2026-12-01T03:24:38.7351460Z +        else {
+2026-12-01T03:24:38.7351855Z              return Err(format!("safetensors: tensor {name} has no shape").into());
+2026-12-01T03:24:38.7352225Z          };
+2026-12-01T03:24:38.7352528Z          let shape: Vec<usize> = shape_txt
+2026-12-01T03:24:38.7353207Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:202:
+2026-12-01T03:24:38.7353618Z              .filter(|s| !s.trim().is_empty())
+2026-12-01T03:24:38.7354074Z              .map(|s| s.trim().parse::<usize>())
+2026-12-01T03:24:38.7354399Z              .collect::<Result<Vec<_>, _>>()?;
+2026-12-01T03:24:38.7354881Z -        let Some(off_txt) = body.split("\"data_offsets\":[").nth(1).and_then(|s| s.split(']').next()) else {
+2026-12-01T03:24:38.7355311Z +        let Some(off_txt) = body
+2026-12-01T03:24:38.7355604Z +            .split("\"data_offsets\":[")
+2026-12-01T03:24:38.7355942Z +            .nth(1)
+2026-12-01T03:24:38.7356222Z +            .and_then(|s| s.split(']').next())
+2026-12-01T03:24:38.7356546Z +        else {
+2026-12-01T03:24:38.7357231Z              return Err(format!("safetensors: tensor {name} has no data_offsets").into());
+2026-12-01T03:24:38.7357761Z          };
+2026-12-01T03:24:38.7358125Z          let mut offs = off_txt.split(',');
+2026-12-01T03:24:38.7358553Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:414:
+2026-12-01T03:24:38.7358954Z      }
+2026-12-01T03:24:38.7359205Z  }
+2026-12-01T03:24:38.7359457Z  
+2026-12-01T03:24:38.7359717Z -
+2026-12-01T03:24:38.7360013Z  /// An f64 Cholesky solve over the same exact integer Gram.
+2026-12-01T03:24:38.7360348Z  ///
+2026-12-01T03:24:38.7360745Z  /// The exact-integer path (`chol_solve`) is Q32.32 and it **overflows on the wide
+2026-12-01T03:24:38.7361227Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:487:
+2026-12-01T03:24:38.7361619Z              .collect();
+2026-12-01T03:24:38.7361889Z          mats.sort();
+2026-12-01T03:24:38.7362173Z          let _n_total = index.len();
+2026-12-01T03:24:38.7362620Z -        let source = Source::Safe { path, header_len: hlen, tensors: index };
+2026-12-01T03:24:38.7363003Z +        let source = Source::Safe {
+2026-12-01T03:24:38.7363423Z +            path,
+2026-12-01T03:24:38.7363691Z +            header_len: hlen,
+2026-12-01T03:24:38.7363996Z +            tensors: index,
+2026-12-01T03:24:38.7364290Z +        };
+2026-12-01T03:24:38.7364584Z          (source, mats, format!("safetensors dir {}", dir))
+2026-12-01T03:24:38.7365380Z      } else if let Some(path) = a.input.strip_prefix("gguf:") {
+2026-12-01T03:24:38.7365787Z          let gguf = Gguf::open(path)?;
+2026-12-01T03:24:38.7366243Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:525:
+2026-12-01T03:24:38.7366853Z      for name in &names {
+2026-12-01T03:24:38.7367211Z          let t0 = Instant::now();
+2026-12-01T03:24:38.7367520Z          let mat = match &source {
+2026-12-01T03:24:38.7368001Z -            Source::Safe { path, header_len, tensors } => read_safetensors(path, *header_len, tensors, name)?,
+2026-12-01T03:24:38.7368485Z +            Source::Safe {
+2026-12-01T03:24:38.7368775Z +                path,
+2026-12-01T03:24:38.7369054Z +                header_len,
+2026-12-01T03:24:38.7369325Z +                tensors,
+2026-12-01T03:24:38.7369746Z +            } => read_safetensors(path, *header_len, tensors, name)?,
+2026-12-01T03:24:38.7370191Z              Source::Gguf { gguf } => read_gguf(gguf, name)?,
+2026-12-01T03:24:38.7370513Z          };
+2026-12-01T03:24:38.7370799Z          let Matrix { d, m, data: w } = mat;
+2026-12-01T03:24:38.7371244Z Diff in /home/runner/work/apeiron/apeiron/examples/checkpoint_roundtrip.rs:619:
+2026-12-01T03:24:38.7371662Z                      }
+2026-12-01T03:24:38.7371954Z                      Err(e2) => {
+2026-12-01T03:24:38.7372264Z                          solve_path = "f64";
+2026-12-01T03:24:38.7372605Z -                let mut g_f64: Vec<f64> = g_raw
+2026-12-01T03:24:38.7372936Z -                    .iter()
+2026-12-01T03:24:38.7373273Z -                    .map(|&v| v as f64 / scale)
+2026-12-01T03:24:38.7373607Z -                    .collect();
+2026-12-01T03:24:38.7373909Z -                for i in 0..d {
+2026-12-01T03:24:38.7374226Z -                    g_f64[i * d + i] += 1e-4;
+2026-12-01T03:24:38.7374533Z -                }
+2026-12-01T03:24:38.7374982Z -                let mut r_f64 = vec![0f64; d * m];
+2026-12-01T03:24:38.7375333Z -                for i in 0..d {
+2026-12-01T03:24:38.7375617Z -                    for c in 0..m {
+2026-12-01T03:24:38.7376045Z -                        let mut acc = 0f64;
+2026-12-01T03:24:38.7376359Z -                        for k in 0..d {
+2026-12-01T03:24:38.7376889Z -                            acc += g_f64[i * d + k] * f64::from(w[k * m + c]);
+2026-12-01T03:24:38.7377370Z +                        let mut g_f64: Vec<f64> = g_raw.iter().map(|&v| v as f64 / scale).collect();
+2026-12-01T03:24:38.7377757Z +                        for i in 0..d {
+2026-12-01T03:24:38.7378118Z +                            g_f64[i * d + i] += 1e-4;
+2026-12-01T03:24:38.7378433Z                          }
+2026-12-01T03:24:38.7378752Z -                        r_f64[i * m + c] = acc;
+2026-12-01T03:24:38.7379091Z -                    }
+2026-12-01T03:24:38.7379337Z -                }
+2026-12-01T03:24:38.7379672Z +                        let mut r_f64 = vec![0f64; d * m];
+2026-12-01T03:24:38.7380004Z +                        for i in 0..d {
+2026-12-01T03:24:38.7380334Z +                            for c in 0..m {
+2026-12-01T03:24:38.7380678Z +                                let mut acc = 0f64;
+2026-12-01T03:24:38.7381013Z +                                for k in 0..d {
+2026-12-01T03:24:38.7381419Z +                                    acc += g_f64[i * d + k] * f64::from(w[k * m + c]);
+2026-12-01T03:24:38.7381824Z +                                }
+2026-12-01T03:24:38.7382195Z +                                r_f64[i * m + c] = acc;
+2026-12-01T03:24:38.7382518Z +                            }
+2026-12-01T03:24:38.7382797Z +                        }
+2026-12-01T03:24:38.7383197Z                          let x = chol_solve_f64(&g_f64, &r_f64, d, m).ok_or_else(|| {
+2026-12-01T03:24:38.7383800Z                              format!("chol_solve (q32 {e:?}, q32-scaled {e2:?} and f64) all refused")
+2026-12-01T03:24:38.7384206Z                          })?;
+2026-12-01T03:24:38.7491265Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:112:
+2026-12-01T03:24:38.7491763Z              .unwrap_or(rest.len());
+2026-12-01T03:24:38.7492264Z          Ok(rest[..end].parse::<f64>()?)
+2026-12-01T03:24:38.7492611Z      };
+2026-12-01T03:24:38.7492940Z -    Ok((
+2026-12-01T03:24:38.7493245Z -        num("rows")? as usize,
+2026-12-01T03:24:38.7493650Z -        num("dim")? as usize,
+2026-12-01T03:24:38.7493997Z -        num("scale")?,
+2026-12-01T03:24:38.7494322Z -    ))
+2026-12-01T03:24:38.7494709Z +    Ok((num("rows")? as usize, num("dim")? as usize, num("scale")?))
+2026-12-01T03:24:38.7495046Z  }
+2026-12-01T03:24:38.7495294Z  
+2026-12-01T03:24:38.7495625Z  /// A safetensors writer: `<u64 header_len><json header><data>`.
+2026-12-01T03:24:38.7496064Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:228:
+2026-12-01T03:24:38.7496496Z              targets[row * 4 + 2],
+2026-12-01T03:24:38.7497088Z              targets[row * 4 + 3],
+2026-12-01T03:24:38.7497402Z          ]) as usize;
+2026-12-01T03:24:38.7497765Z -        let col = if t < col_of.len() { col_of[t] } else { u32::MAX };
+2026-12-01T03:24:38.7498211Z +        let col = if t < col_of.len() {
+2026-12-01T03:24:38.7498550Z +            col_of[t]
+2026-12-01T03:24:38.7498815Z +        } else {
+2026-12-01T03:24:38.7499072Z +            u32::MAX
+2026-12-01T03:24:38.7499360Z +        };
+2026-12-01T03:24:38.7499606Z          if col == u32::MAX {
+2026-12-01T03:24:38.7499921Z              continue;
+2026-12-01T03:24:38.7500173Z          }
+2026-12-01T03:24:38.7500532Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:283:
+2026-12-01T03:24:38.7500974Z      let mut ids: Vec<i32> = Vec::with_capacity(k);
+2026-12-01T03:24:38.7501290Z      for c in 0..k {
+2026-12-01T03:24:38.7501593Z          let o = c * 4;
+2026-12-01T03:24:38.7501998Z -        ids.push(i32::from_le_bytes([vocab[o], vocab[o + 1], vocab[o + 2], vocab[o + 3]]));
+2026-12-01T03:24:38.7502597Z +        ids.push(i32::from_le_bytes([
+2026-12-01T03:24:38.7502905Z +            vocab[o],
+2026-12-01T03:24:38.7503193Z +            vocab[o + 1],
+2026-12-01T03:24:38.7503481Z +            vocab[o + 2],
+2026-12-01T03:24:38.7503838Z +            vocab[o + 3],
+2026-12-01T03:24:38.7504087Z +        ]));
+2026-12-01T03:24:38.7504355Z      }
+2026-12-01T03:24:38.7504650Z      w.add_i32("token_ids", vec![k], &ids);
+2026-12-01T03:24:38.7504978Z      w.add_f32("B", vec![d, a.rank], &b_fac);
+2026-12-01T03:24:38.7505431Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:334:
+2026-12-01T03:24:38.7505832Z          wr.add_f32("B", vec![d, a.rank], &b_rev);
+2026-12-01T03:24:38.7506192Z          wr.add_f32("A", vec![a.rank, k], &a_rev);
+2026-12-01T03:24:38.7506586Z          wr.write(&format!("{}/lora_revoked.safetensors", a.out))?;
+2026-12-01T03:24:38.7507246Z -        println!("wrote {}/lora_revoked.safetensors (retained energy {energy_rev:.6})", a.out);
+2026-12-01T03:24:38.7507709Z +        println!(
+2026-12-01T03:24:38.7508079Z +            "wrote {}/lora_revoked.safetensors (retained energy {energy_rev:.6})",
+2026-12-01T03:24:38.7508450Z +            a.out
+2026-12-01T03:24:38.7508717Z +        );
+2026-12-01T03:24:38.7509103Z          // The exactness control: the Gram after the subtraction must equal a refit over
+2026-12-01T03:24:38.7509516Z          // the remaining rows, bit for bit.
+2026-12-01T03:24:38.7509924Z          let mut x_rest: Vec<i8> = Vec::with_capacity((train_rows - 1) * d);
+2026-12-01T03:24:38.7510445Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:358:
+2026-12-01T03:24:38.7510878Z      let mut report = BTreeMap::new();
+2026-12-01T03:24:38.7511212Z      report.insert("rows".to_string(), rows.to_string());
+2026-12-01T03:24:38.7511638Z      report.insert("train_rows".to_string(), train_rows.to_string());
+2026-12-01T03:24:38.7512300Z -    report.insert("held_out_segments".to_string(), (segments - train_segments).to_string());
+2026-12-01T03:24:38.7512772Z +    report.insert(
+2026-12-01T03:24:38.7513118Z +        "held_out_segments".to_string(),
+2026-12-01T03:24:38.7513460Z +        (segments - train_segments).to_string(),
+2026-12-01T03:24:38.7513823Z +    );
+2026-12-01T03:24:38.7514133Z      report.insert("dim".to_string(), d.to_string());
+2026-12-01T03:24:38.7514570Z      report.insert("vocab_columns".to_string(), k.to_string());
+2026-12-01T03:24:38.7515051Z      report.insert("rows_in_vocab".to_string(), covered.to_string());
+2026-12-01T03:24:38.7515551Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:365:
+2026-12-01T03:24:38.7516115Z      report.insert("lambda".to_string(), format!("{:.3e}", a.lambda));
+2026-12-01T03:24:38.7516574Z      report.insert("rank".to_string(), a.rank.to_string());
+2026-12-01T03:24:38.7517225Z      report.insert("delta_max_abs".to_string(), format!("{max_err:.6e}"));
+2026-12-01T03:24:38.7518028Z -    report.insert("rank_projection_retained_energy".to_string(), format!("{energy:.6}"));
+2026-12-01T03:24:38.7518534Z +    report.insert(
+2026-12-01T03:24:38.7518889Z +        "rank_projection_retained_energy".to_string(),
+2026-12-01T03:24:38.7519288Z +        format!("{energy:.6}"),
+2026-12-01T03:24:38.7519614Z +    );
+2026-12-01T03:24:38.7519984Z      report.insert("solve_ms".to_string(), format!("{solve_ms:.3}"));
+2026-12-01T03:24:38.7520514Z      report.insert("rank_projection_ms".to_string(), format!("{proj_ms:.3}"));
+2026-12-01T03:24:38.7520988Z      report.insert("lora_bytes".to_string(), bytes.to_string());
+2026-12-01T03:24:38.7521513Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:404:
+2026-12-01T03:24:38.7522063Z      // The Gram is a sum of outer products of i8 values, so its total is rows * 127^2 * d.
+2026-12-01T03:24:38.7522769Z      // Recover the row count from the trace: trace(G) = rows * E[x^2] ~ rows * 127^2 * d / 3.
+2026-12-01T03:24:38.7523322Z      let trace: i64 = (0..d).map(|i| g_i64[i * d + i]).sum();
+2026-12-01T03:24:38.7523982Z -    let rows_est = (trace as f64 / ((127.0 * 127.0) * d as f64 / 3.0)).round().max(1.0);
+2026-12-01T03:24:38.7524545Z +    let rows_est = (trace as f64 / ((127.0 * 127.0) * d as f64 / 3.0))
+2026-12-01T03:24:38.7525088Z +        .round()
+2026-12-01T03:24:38.7525420Z +        .max(1.0);
+2026-12-01T03:24:38.7525728Z      let _ = rows;
+2026-12-01T03:24:38.7526075Z      let scale_norm = rows_est * (127.0 * 127.0);
+2026-12-01T03:24:38.7526498Z      let mut g_q32: Vec<i64> = g_i64
+2026-12-01T03:24:38.7527315Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:429:
+2026-12-01T03:24:38.7527750Z      }
+2026-12-01T03:24:38.7528116Z      let solved = chol_solve(&g_q32, &b_q32, d, k)
+2026-12-01T03:24:38.7528561Z          .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
+2026-12-01T03:24:38.7528955Z -    let delta: Vec<f64> = solved
+2026-12-01T03:24:38.7529322Z -        .x
+2026-12-01T03:24:38.7529600Z -        .iter()
+2026-12-01T03:24:38.7529908Z -        .map(|&v| v as f64 / Q32_ONE)
+2026-12-01T03:24:38.7530238Z -        .collect();
+2026-12-01T03:24:38.7530719Z +    let delta: Vec<f64> = solved.x.iter().map(|&v| v as f64 / Q32_ONE).collect();
+2026-12-01T03:24:38.7531214Z      Ok((solved.residual_max, b_q32, delta))
+2026-12-01T03:24:38.7531581Z  }
+2026-12-01T03:24:38.7531863Z  
+2026-12-01T03:24:38.7532325Z Diff in /home/runner/work/apeiron/apeiron/examples/harness_adapter_model.rs:458:
+2026-12-01T03:24:38.7533099Z              g[j * d + i] = acc;
+2026-12-01T03:24:38.7533438Z          }
+2026-12-01T03:24:38.7533707Z      }
+2026-12-01T03:24:38.7534001Z -    let mut g_q32: Vec<i64> = g
+2026-12-01T03:24:38.7534321Z -        .iter()
+2026-12-01T03:24:38.7534866Z -        .map(|&v| (v * Q32_ONE).round() as i64)
+2026-12-01T03:24:38.7535256Z -        .collect();
+2026-12-01T03:24:38.7535713Z +    let mut g_q32: Vec<i64> = g.iter().map(|&v| (v * Q32_ONE).round() as i64).collect();
+2026-12-01T03:24:38.7536191Z      let lam_q32 = (1e-9 * Q32_ONE).round() as i64;
+2026-12-01T03:24:38.7536502Z      for i in 0..d {
+2026-12-01T03:24:38.7537086Z          g_q32[i * d + i] = g_q32[i * d + i].saturating_add(lam_q32);
+2026-12-01T03:24:38.7759653Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:52:
+2026-12-01T03:24:38.7760425Z  extern "C" fn issue(ctx: *mut c_void, ids: *const u64, idx: *const u64, n: usize) {
+2026-12-01T03:24:38.7760951Z      // SAFETY: ctx is the `Arc<Queue>` leaked in main; ids/idx hold n entries for this call.
+2026-12-01T03:24:38.7761379Z      let queue = unsafe { &*(ctx as *const Queue) };
+2026-12-01T03:24:38.7761891Z -    let (ids, idx) = unsafe { (std::slice::from_raw_parts(ids, n), std::slice::from_raw_parts(idx, n)) };
+2026-12-01T03:24:38.7762323Z +    let (ids, idx) = unsafe {
+2026-12-01T03:24:38.7762610Z +        (
+2026-12-01T03:24:38.7762884Z +            std::slice::from_raw_parts(ids, n),
+2026-12-01T03:24:38.7763213Z +            std::slice::from_raw_parts(idx, n),
+2026-12-01T03:24:38.7763557Z +        )
+2026-12-01T03:24:38.7763824Z +    };
+2026-12-01T03:24:38.7764096Z      let mut g = queue.q.lock().unwrap();
+2026-12-01T03:24:38.7764411Z      for i in 0..n {
+2026-12-01T03:24:38.7764746Z          g.0.push_back((ids[i], idx[i]));
+2026-12-01T03:24:38.7765412Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:61:
+2026-12-01T03:24:38.7765827Z  }
+2026-12-01T03:24:38.7766063Z  
+2026-12-01T03:24:38.7766372Z  fn arg(a: &[String], k: &str) -> Option<String> {
+2026-12-01T03:24:38.7766951Z -    a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned()
+2026-12-01T03:24:38.7767361Z +    a.iter()
+2026-12-01T03:24:38.7767620Z +        .position(|x| x == k)
+2026-12-01T03:24:38.7767922Z +        .and_then(|i| a.get(i + 1))
+2026-12-01T03:24:38.7768218Z +        .cloned()
+2026-12-01T03:24:38.7768466Z  }
+2026-12-01T03:24:38.7768725Z  
+2026-12-01T03:24:38.7768984Z  fn main() -> Result<(), Box<dyn Error>> {
+2026-12-01T03:24:38.7769388Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:75:
+2026-12-01T03:24:38.7769814Z      let engine = Arc::new(Engine::open(&req("--model")?)?);
+2026-12-01T03:24:38.7770337Z      let n = prompts.len();
+2026-12-01T03:24:38.7770712Z      eprintln!("mlperf_sut: {n} prompts loaded, model open");
+2026-12-01T03:24:38.7771183Z -    let queue = Arc::new(Queue { q: Mutex::new((VecDeque::new(), false)), cv: Condvar::new() });
+2026-12-01T03:24:38.7771652Z +    let queue = Arc::new(Queue {
+2026-12-01T03:24:38.7771987Z +        q: Mutex::new((VecDeque::new(), false)),
+2026-12-01T03:24:38.7772305Z +        cv: Condvar::new(),
+2026-12-01T03:24:38.7772590Z +    });
+2026-12-01T03:24:38.7772904Z      let server = req("--scenario")? == "Server";
+2026-12-01T03:24:38.7773202Z      let worker = {
+2026-12-01T03:24:38.7773545Z          let (queue, engine) = (queue.clone(), engine.clone());
+2026-12-01T03:24:38.7773972Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:96:
+2026-12-01T03:24:38.7774360Z              let p = &prompts[idx as usize];
+2026-12-01T03:24:38.7774696Z              let t0 = Instant::now();
+2026-12-01T03:24:38.7775102Z              let mut st = engine.state(p.len() + MAX_NEW).expect("state");
+2026-12-01T03:24:38.7775646Z -            let mut next = engine.prefill_state(&mut st, p, KernelMode::Q8Act).expect("prefill");
+2026-12-01T03:24:38.7776115Z +            let mut next = engine
+2026-12-01T03:24:38.7776463Z +                .prefill_state(&mut st, p, KernelMode::Q8Act)
+2026-12-01T03:24:38.7777034Z +                .expect("prefill");
+2026-12-01T03:24:38.7777365Z              let tp = t0.elapsed().as_secs_f64();
+2026-12-01T03:24:38.7777733Z              let mut out: Vec<i32> = Vec::new();
+2026-12-01T03:24:38.7778071Z              let mut first_sent = false;
+2026-12-01T03:24:38.7778428Z Diff in /home/runner/work/apeiron/apeiron/examples/mlperf_sut.rs:111:
+2026-12-01T03:24:38.7778824Z                      first_sent = true;
+2026-12-01T03:24:38.7779118Z                  }
+2026-12-01T03:24:38.7779433Z                  if out.len() < MAX_NEW {
+2026-12-01T03:24:38.7779878Z -                    next = engine.next_token_state(&mut st, next, KernelMode::Q8Act).expect("step");
+2026-12-01T03:24:38.7780284Z +                    next = engine
+2026-12-01T03:24:38.7780673Z +                        .next_token_state(&mut st, next, KernelMode::Q8Act)
+2026-12-01T03:24:38.7781038Z +                        .expect("step");
+2026-12-01T03:24:38.7781329Z                  }
+2026-12-01T03:24:38.7781606Z              }
+2026-12-01T03:24:38.7781863Z              eprintln!(
+2026-12-01T03:24:38.7782246Z Diff in /home/runner/work/apeiron/apeiron/examples/prefill_vs_decode.rs:10:
+2026-12-01T03:24:38.7782636Z  
+2026-12-01T03:24:38.7782934Z  fn main() -> Result<(), Box<dyn std::error::Error>> {
+2026-12-01T03:24:38.7783329Z      let a: Vec<String> = std::env::args().collect();
+2026-12-01T03:24:38.7783757Z -    let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
+2026-12-01T03:24:38.7784162Z +    let get = |k: &str| {
+2026-12-01T03:24:38.7784431Z +        a.iter()
+2026-12-01T03:24:38.7784686Z +            .position(|x| x == k)
+2026-12-01T03:24:38.7785040Z +            .and_then(|i| a.get(i + 1))
+2026-12-01T03:24:38.7785359Z +            .cloned()
+2026-12-01T03:24:38.7785628Z +    };
+2026-12-01T03:24:38.7785906Z      let model = get("--model").ok_or("--model")?;
+2026-12-01T03:24:38.7786304Z      let ids: Vec<u32> = std::fs::read_to_string(get("--ids").ok_or("--ids")?)?
+2026-12-01T03:24:38.7786866Z          .split_whitespace()
+2026-12-01T03:24:38.7787276Z Diff in /home/runner/work/apeiron/apeiron/examples/prefill_vs_decode.rs:32:
+2026-12-01T03:24:38.7787731Z          for &t in &p[1..] {
+2026-12-01T03:24:38.7788072Z              tb = engine.next_token_state(&mut sb, t, mode)?;
+2026-12-01T03:24:38.7788461Z          }
+2026-12-01T03:24:38.7788951Z -        println!("len {n:4}: prefill next {ta:6}  decode-fed next {tb:6}  {}", if ta == tb { "SAME" } else { "DIFFERENT" });
+2026-12-01T03:24:38.7789398Z +        println!(
+2026-12-01T03:24:38.7789733Z +            "len {n:4}: prefill next {ta:6}  decode-fed next {tb:6}  {}",
+2026-12-01T03:24:38.7790371Z +            if ta == tb { "SAME" } else { "DIFFERENT" }
+2026-12-01T03:24:38.7790713Z +        );
+2026-12-01T03:24:38.7790988Z      }
+2026-12-01T03:24:38.7791229Z      Ok(())
+2026-12-01T03:24:38.7791454Z  }
+2026-12-01T03:24:39.3064839Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:75:
+2026-12-01T03:24:39.3065784Z              }
+2026-12-01T03:24:39.3066328Z              j += 1;
+2026-12-01T03:24:39.3067727Z          }
+2026-12-01T03:24:39.3068299Z -        Ok(RopeTable { head_dim, turns, adjacent: false })
+2026-12-01T03:24:39.3068934Z +        Ok(RopeTable {
+2026-12-01T03:24:39.3069414Z +            head_dim,
+2026-12-01T03:24:39.3069845Z +            turns,
+2026-12-01T03:24:39.3070370Z +            adjacent: false,
+2026-12-01T03:24:39.3070869Z +        })
+2026-12-01T03:24:39.3071296Z      }
+2026-12-01T03:24:39.3071701Z  
+2026-12-01T03:24:39.3072523Z      /// Build the table from an explicit turn vector.
+2026-12-01T03:24:39.3073270Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:95:
+2026-12-01T03:24:39.3073935Z          if turns.len() != head_dim / 2 {
+2026-12-01T03:24:39.3074488Z              return Err(RopeError::TableLength);
+2026-12-01T03:24:39.3074896Z          }
+2026-12-01T03:24:39.3075330Z -        Ok(RopeTable { head_dim, turns, adjacent: false })
+2026-12-01T03:24:39.3075807Z +        Ok(RopeTable {
+2026-12-01T03:24:39.3076136Z +            head_dim,
+2026-12-01T03:24:39.3076511Z +            turns,
+2026-12-01T03:24:39.3076995Z +            adjacent: false,
+2026-12-01T03:24:39.3077331Z +        })
+2026-12-01T03:24:39.3077631Z      }
+2026-12-01T03:24:39.3077949Z  
+2026-12-01T03:24:39.3078464Z      /// Divide each pair's turn frequency by a per-pair factor given as a Q32.32 word
+2026-12-01T03:24:39.3079146Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:128:
+2026-12-01T03:24:39.3079793Z              #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+2026-12-01T03:24:39.3080443Z              turns.push(q.round() as u64);
+2026-12-01T03:24:39.3080869Z          }
+2026-12-01T03:24:39.3081383Z -        Ok(RopeTable { head_dim: self.head_dim, turns, adjacent: self.adjacent })
+2026-12-01T03:24:39.3081865Z +        Ok(RopeTable {
+2026-12-01T03:24:39.3082278Z +            head_dim: self.head_dim,
+2026-12-01T03:24:39.3082682Z +            turns,
+2026-12-01T03:24:39.3083060Z +            adjacent: self.adjacent,
+2026-12-01T03:24:39.3083460Z +        })
+2026-12-01T03:24:39.3083767Z      }
+2026-12-01T03:24:39.3084045Z  
+2026-12-01T03:24:39.3084598Z      /// The same table rotating adjacent pairs `(2j, 2j+1)`: the ggml `NORM` rope of a `llama` GGUF,
+2026-12-01T03:24:39.3085354Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:255:
+2026-12-01T03:24:39.3086061Z              let phase = ((self.turns[j] as u128 * pos as u128) & u64::MAX as u128) as u64;
+2026-12-01T03:24:39.3087274Z              match fixed_sin_cos(turn_to_radians(phase)) {
+2026-12-01T03:24:39.3087725Z                  Ok(sc) => {
+2026-12-01T03:24:39.3088291Z -                    let (i0, i1) = if self.adjacent { (2 * j, 2 * j + 1) } else { (j, j + d2) };
+2026-12-01T03:24:39.3088901Z +                    let (i0, i1) = if self.adjacent {
+2026-12-01T03:24:39.3089345Z +                        (2 * j, 2 * j + 1)
+2026-12-01T03:24:39.3089812Z +                    } else {
+2026-12-01T03:24:39.3090147Z +                        (j, j + d2)
+2026-12-01T03:24:39.3090521Z +                    };
+2026-12-01T03:24:39.3090852Z                      let x0 = x[i0];
+2026-12-01T03:24:39.3091257Z                      let x1 = x[i1];
+2026-12-01T03:24:39.3091742Z                      let p00 = i128::from(x0) * i128::from(sc.cos);
+2026-12-01T03:24:39.3092306Z Diff in /home/runner/work/apeiron/apeiron/src/engine/ops/rope.rs:328:
+2026-12-01T03:24:39.3092892Z          assert_eq!(&half.turns()[1..], &t.turns()[1..]);
+2026-12-01T03:24:39.3093463Z          // controls: wrong length and a non-positive factor are refused
+2026-12-01T03:24:39.3094558Z          assert_eq!(t.divided_by_q32(&[ONE; 3]), Err(RopeError::TableLength));
+2026-12-01T03:24:39.3095763Z -        assert_eq!(t.divided_by_q32(&[0, ONE, ONE, ONE]), Err(RopeError::OutOfRange));
+2026-12-01T03:24:39.3096344Z +        assert_eq!(
+2026-12-01T03:24:39.3097002Z +            t.divided_by_q32(&[0, ONE, ONE, ONE]),
+2026-12-01T03:24:39.3097711Z +            Err(RopeError::OutOfRange)
+2026-12-01T03:24:39.3098065Z +        );
+2026-12-01T03:24:39.3098374Z      }
+2026-12-01T03:24:39.3098646Z  }
+2026-12-01T03:24:39.3098937Z  
+2026-12-01T03:24:39.3639020Z Diff in /home/runner/work/apeiron/apeiron/src/format/mod.rs:26:
+2026-12-01T03:24:39.3639680Z                lints stay on for the rest of the crate."
+2026-12-01T03:24:39.3640263Z  )]
+2026-12-01T03:24:39.3640583Z  
+2026-12-01T03:24:39.3640916Z -pub mod nq;
+2026-12-01T03:24:39.3641259Z  pub mod gguf;
+2026-12-01T03:24:39.3641562Z +pub mod nq;
+2026-12-01T03:24:39.3641898Z  pub mod packing;
+2026-12-01T03:24:39.3642235Z  pub mod quant;
+2026-12-01T03:24:39.3642559Z  
+2026-12-01T03:24:39.6495630Z Diff in /home/runner/work/apeiron/apeiron/src/learn/count.rs:2051:
+2026-12-01T03:24:39.6496540Z              assert!((total - 1.0).abs() < 1e-9, "sums to {total}");
+2026-12-01T03:24:39.6497119Z          }
+2026-12-01T03:24:39.6497458Z      }
+2026-12-01T03:24:39.6497797Z -
+2026-12-01T03:24:39.6498232Z  }
+2026-12-01T03:24:39.6498561Z  
+2026-12-01T03:24:39.7845919Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model/tests.rs:533:
+2026-12-01T03:24:39.7846798Z      for s in &shards[1..] {
+2026-12-01T03:24:39.7847263Z          for (a, b) in reference.layers.iter_mut().zip(&s.layers) {
+2026-12-01T03:24:39.7847804Z              for (x, y) in [
+2026-12-01T03:24:39.7848295Z -                (&mut a.wq, &b.wq), (&mut a.wk, &b.wk), (&mut a.wv, &b.wv), (&mut a.wo, &b.wo),
+2026-12-01T03:24:39.7848976Z -                (&mut a.w_gate, &b.w_gate), (&mut a.w_up, &b.w_up), (&mut a.w_down, &b.w_down),
+2026-12-01T03:24:39.7849648Z -                (&mut a.attn_norm, &b.attn_norm), (&mut a.ffn_norm, &b.ffn_norm),
+2026-12-01T03:24:39.7850230Z -                (&mut a.bq, &b.bq), (&mut a.bk, &b.bk), (&mut a.bv, &b.bv),
+2026-12-01T03:24:39.7850755Z +                (&mut a.wq, &b.wq),
+2026-12-01T03:24:39.7851141Z +                (&mut a.wk, &b.wk),
+2026-12-01T03:24:39.7851532Z +                (&mut a.wv, &b.wv),
+2026-12-01T03:24:39.7851997Z +                (&mut a.wo, &b.wo),
+2026-12-01T03:24:39.7852377Z +                (&mut a.w_gate, &b.w_gate),
+2026-12-01T03:24:39.7852795Z +                (&mut a.w_up, &b.w_up),
+2026-12-01T03:24:39.7853193Z +                (&mut a.w_down, &b.w_down),
+2026-12-01T03:24:39.7853586Z +                (&mut a.attn_norm, &b.attn_norm),
+2026-12-01T03:24:39.7854075Z +                (&mut a.ffn_norm, &b.ffn_norm),
+2026-12-01T03:24:39.7854509Z +                (&mut a.bq, &b.bq),
+2026-12-01T03:24:39.7855127Z +                (&mut a.bk, &b.bk),
+2026-12-01T03:24:39.7855481Z +                (&mut a.bv, &b.bv),
+2026-12-01T03:24:39.7855814Z              ] {
+2026-12-01T03:24:39.7856295Z                  for (p, q) in x.iter_mut().zip(y) {
+2026-12-01T03:24:39.7856855Z                      *p += q;
+2026-12-01T03:24:39.7857573Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model/tests.rs:569:
+2026-12-01T03:24:39.7858107Z      left.merge(&right).unwrap();
+2026-12-01T03:24:39.7858690Z      let mut wire = Grads::from_wire(&shards[0].to_wire()).unwrap();
+2026-12-01T03:24:39.7859200Z      for s in &shards[1..] {
+2026-12-01T03:24:39.7859647Z -        wire.merge(&Grads::from_wire(&s.to_wire()).unwrap()).unwrap();
+2026-12-01T03:24:39.7860221Z +        wire.merge(&Grads::from_wire(&s.to_wire()).unwrap())
+2026-12-01T03:24:39.7860682Z +            .unwrap();
+2026-12-01T03:24:39.7860996Z      }
+2026-12-01T03:24:39.7861382Z      assert_eq!(fwd, reference, "forward merge");
+2026-12-01T03:24:39.7861841Z      assert_eq!(rev, reference, "reverse merge");
+2026-12-01T03:24:39.7885107Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:428:
+2026-12-01T03:24:39.7885838Z          let mut v: Vec<&Vec<i64>> = Vec::new();
+2026-12-01T03:24:39.7886387Z          for l in &self.layers {
+2026-12-01T03:24:39.7887393Z              v.extend([
+2026-12-01T03:24:39.7887866Z -                &l.attn_norm, &l.wq, &l.bq, &l.wk, &l.bk, &l.wv, &l.bv, &l.wo, &l.ffn_norm,
+2026-12-01T03:24:39.7888583Z -                &l.w_gate, &l.w_up, &l.w_down,
+2026-12-01T03:24:39.7889036Z +                &l.attn_norm,
+2026-12-01T03:24:39.7889439Z +                &l.wq,
+2026-12-01T03:24:39.7889766Z +                &l.bq,
+2026-12-01T03:24:39.7890081Z +                &l.wk,
+2026-12-01T03:24:39.7890438Z +                &l.bk,
+2026-12-01T03:24:39.7890764Z +                &l.wv,
+2026-12-01T03:24:39.7891132Z +                &l.bv,
+2026-12-01T03:24:39.7891457Z +                &l.wo,
+2026-12-01T03:24:39.7891789Z +                &l.ffn_norm,
+2026-12-01T03:24:39.7892174Z +                &l.w_gate,
+2026-12-01T03:24:39.7892554Z +                &l.w_up,
+2026-12-01T03:24:39.7892941Z +                &l.w_down,
+2026-12-01T03:24:39.7893285Z              ]);
+2026-12-01T03:24:39.7893639Z          }
+2026-12-01T03:24:39.7894113Z          v.extend([&self.output_norm, &self.token_embd, &self.lm_head]);
+2026-12-01T03:24:39.7894702Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:440:
+2026-12-01T03:24:39.7895291Z          let mut v: Vec<&mut Vec<i64>> = Vec::new();
+2026-12-01T03:24:39.7895739Z          for l in &mut self.layers {
+2026-12-01T03:24:39.7896106Z              v.extend([
+2026-12-01T03:24:39.7896599Z -                &mut l.attn_norm, &mut l.wq, &mut l.bq, &mut l.wk, &mut l.bk, &mut l.wv,
+2026-12-01T03:24:39.7897403Z -                &mut l.bv, &mut l.wo, &mut l.ffn_norm, &mut l.w_gate, &mut l.w_up, &mut l.w_down,
+2026-12-01T03:24:39.7897945Z +                &mut l.attn_norm,
+2026-12-01T03:24:39.7898348Z +                &mut l.wq,
+2026-12-01T03:24:39.7898688Z +                &mut l.bq,
+2026-12-01T03:24:39.7899035Z +                &mut l.wk,
+2026-12-01T03:24:39.7899374Z +                &mut l.bk,
+2026-12-01T03:24:39.7899716Z +                &mut l.wv,
+2026-12-01T03:24:39.7900066Z +                &mut l.bv,
+2026-12-01T03:24:39.7900436Z +                &mut l.wo,
+2026-12-01T03:24:39.7900789Z +                &mut l.ffn_norm,
+2026-12-01T03:24:39.7901153Z +                &mut l.w_gate,
+2026-12-01T03:24:39.7901547Z +                &mut l.w_up,
+2026-12-01T03:24:39.7901926Z +                &mut l.w_down,
+2026-12-01T03:24:39.7902262Z              ]);
+2026-12-01T03:24:39.7902541Z          }
+2026-12-01T03:24:39.7903022Z -        v.extend([&mut self.output_norm, &mut self.token_embd, &mut self.lm_head]);
+2026-12-01T03:24:39.7903569Z +        v.extend([
+2026-12-01T03:24:39.7903906Z +            &mut self.output_norm,
+2026-12-01T03:24:39.7904383Z +            &mut self.token_embd,
+2026-12-01T03:24:39.7904730Z +            &mut self.lm_head,
+2026-12-01T03:24:39.7905096Z +        ]);
+2026-12-01T03:24:39.7905407Z          v
+2026-12-01T03:24:39.7905686Z      }
+2026-12-01T03:24:39.7905969Z  
+2026-12-01T03:24:39.7906378Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:463:
+2026-12-01T03:24:39.7907303Z      pub fn merge(&mut self, other: &Grads) -> Result<(), ModelError> {
+2026-12-01T03:24:39.7907850Z          let (a, b) = (self.buffers(), other.buffers());
+2026-12-01T03:24:39.7908537Z          if a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| x.len() != y.len()) {
+2026-12-01T03:24:39.7909193Z -            return Err(ModelError::Shape("Grads::merge: layouts differ".to_string()));
+2026-12-01T03:24:39.7909729Z +            return Err(ModelError::Shape(
+2026-12-01T03:24:39.7910170Z +                "Grads::merge: layouts differ".to_string(),
+2026-12-01T03:24:39.7910604Z +            ));
+2026-12-01T03:24:39.7910889Z          }
+2026-12-01T03:24:39.7911429Z -        if a.iter().zip(&b).any(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| p.checked_add(*q).is_none())) {
+2026-12-01T03:24:39.7912030Z +        if a.iter().zip(&b).any(|(x, y)| {
+2026-12-01T03:24:39.7912474Z +            x.iter()
+2026-12-01T03:24:39.7912833Z +                .zip(y.iter())
+2026-12-01T03:24:39.7913446Z +                .any(|(p, q)| p.checked_add(*q).is_none())
+2026-12-01T03:24:39.7913899Z +        }) {
+2026-12-01T03:24:39.7914568Z              return Err(ModelError::Overflow);
+2026-12-01T03:24:39.7915097Z          }
+2026-12-01T03:24:39.7915477Z          for (x, y) in self.buffers_mut().into_iter().zip(b) {
+2026-12-01T03:24:39.7916039Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:514:
+2026-12-01T03:24:39.7916569Z              w.copy_from_slice(s);
+2026-12-01T03:24:39.7917169Z              Some(u64::from_le_bytes(w))
+2026-12-01T03:24:39.7917575Z          };
+2026-12-01T03:24:39.7918098Z -        let n_layer = usize::try_from(rd(5).ok_or_else(|| bad("header"))?).map_err(|_| bad("layers"))?;
+2026-12-01T03:24:39.7918663Z +        let n_layer =
+2026-12-01T03:24:39.7919157Z +            usize::try_from(rd(5).ok_or_else(|| bad("header"))?).map_err(|_| bad("layers"))?;
+2026-12-01T03:24:39.7919678Z          let mut at = 13usize;
+2026-12-01T03:24:39.7920148Z          let mut take = |at: &mut usize| -> Result<Vec<i64>, ModelError> {
+2026-12-01T03:24:39.7920875Z -            let len = usize::try_from(rd(*at).ok_or_else(|| bad("truncated length"))?).map_err(|_| bad("length"))?;
+2026-12-01T03:24:39.7921715Z +            let len = usize::try_from(rd(*at).ok_or_else(|| bad("truncated length"))?)
+2026-12-01T03:24:39.7922284Z +                .map_err(|_| bad("length"))?;
+2026-12-01T03:24:39.7922667Z              *at += 8;
+2026-12-01T03:24:39.7923225Z -            let end = len.checked_mul(8).and_then(|n| at.checked_add(n)).ok_or_else(|| bad("length overflow"))?;
+2026-12-01T03:24:39.7923867Z +            let end = len
+2026-12-01T03:24:39.7924216Z +                .checked_mul(8)
+2026-12-01T03:24:39.7924607Z +                .and_then(|n| at.checked_add(n))
+2026-12-01T03:24:39.7925118Z +                .ok_or_else(|| bad("length overflow"))?;
+2026-12-01T03:24:39.7925673Z              let body = bytes.get(*at..end).ok_or_else(|| bad("truncated words"))?;
+2026-12-01T03:24:39.7926235Z              *at = end;
+2026-12-01T03:24:39.7926937Z -            Ok(body.chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect())
+2026-12-01T03:24:39.7927501Z +            Ok(body
+2026-12-01T03:24:39.7927844Z +                .chunks_exact(8)
+2026-12-01T03:24:39.7928292Z +                .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
+2026-12-01T03:24:39.7928761Z +                .collect())
+2026-12-01T03:24:39.7929099Z          };
+2026-12-01T03:24:39.7929437Z          let mut layers = Vec::with_capacity(n_layer);
+2026-12-01T03:24:39.7929915Z          for _ in 0..n_layer {
+2026-12-01T03:24:39.7930403Z Diff in /home/runner/work/apeiron/apeiron/src/learn/grad/model.rs:529:
+2026-12-01T03:24:39.7931033Z              layers.push(LayerGrads {
+2026-12-01T03:24:39.7931507Z -                attn_norm: take(&mut at)?, wq: take(&mut at)?, bq: take(&mut at)?,
+2026-12-01T03:24:39.7932112Z -                wk: take(&mut at)?, bk: take(&mut at)?, wv: take(&mut at)?, bv: take(&mut at)?,
+2026-12-01T03:24:39.7932784Z -                wo: take(&mut at)?, ffn_norm: take(&mut at)?, w_gate: take(&mut at)?,
+2026-12-01T03:24:39.7933360Z -                w_up: take(&mut at)?, w_down: take(&mut at)?,
+2026-12-01T03:24:39.7934562Z +                attn_norm: take(&mut at)?,
+2026-12-01T03:24:39.7935034Z +                wq: take(&mut at)?,
+2026-12-01T03:24:39.7935430Z +                bq: take(&mut at)?,
+2026-12-01T03:24:39.7935830Z +                wk: take(&mut at)?,
+2026-12-01T03:24:39.7936204Z +                bk: take(&mut at)?,
+2026-12-01T03:24:39.7936561Z +                wv: take(&mut at)?,
+2026-12-01T03:24:39.7937083Z +                bv: take(&mut at)?,
+2026-12-01T03:24:39.7937512Z +                wo: take(&mut at)?,
+2026-12-01T03:24:39.7937882Z +                ffn_norm: take(&mut at)?,
+2026-12-01T03:24:39.7938285Z +                w_gate: take(&mut at)?,
+2026-12-01T03:24:39.7938695Z +                w_up: take(&mut at)?,
+2026-12-01T03:24:39.7939077Z +                w_down: take(&mut at)?,
+2026-12-01T03:24:39.7939429Z              });
+2026-12-01T03:24:39.7939983Z          }
+2026-12-01T03:24:39.7940277Z          let g = Grads {
+2026-12-01T03:24:39.8158389Z Diff in /home/runner/work/apeiron/apeiron/src/learn/solve/chol.rs:479:
+2026-12-01T03:24:39.8159520Z      for i in 0..n {
+2026-12-01T03:24:39.8159874Z          for j in 0..=i {
+2026-12-01T03:24:39.8160453Z              let prod = i128::from(d[i]) * i128::from(l_hat[i * n + j]);
+2026-12-01T03:24:39.8161012Z -            l[i * n + j] = narrow(crate::learn::solve::q32::rshift_rne(prod, 32).ok_or(SolveError::Overflow)?)
+2026-12-01T03:24:39.8161522Z -                .ok_or(SolveError::Overflow)?;
+2026-12-01T03:24:39.8161890Z +            l[i * n + j] =
+2026-12-01T03:24:39.8162378Z +                narrow(crate::learn::solve::q32::rshift_rne(prod, 32).ok_or(SolveError::Overflow)?)
+2026-12-01T03:24:39.8162997Z +                    .ok_or(SolveError::Overflow)?;
+2026-12-01T03:24:39.8163384Z          }
+2026-12-01T03:24:39.8163656Z      }
+2026-12-01T03:24:39.8163978Z      Ok(l)
+2026-12-01T03:24:39.8164459Z Diff in /home/runner/work/apeiron/apeiron/src/learn/solve/chol.rs:934:
+2026-12-01T03:24:39.8164991Z                  for k in 0..n {
+2026-12-01T03:24:39.8165726Z                      acc += i128::from(l[i * n + k]) * i128::from(l[j * n + k]);
+2026-12-01T03:24:39.8166269Z                  }
+2026-12-01T03:24:39.8167099Z -                let got = narrow(crate::learn::solve::q32::rshift_rne(acc, 32).expect("shift")).expect("narrow");
+2026-12-01T03:24:39.8167856Z +                let got = narrow(crate::learn::solve::q32::rshift_rne(acc, 32).expect("shift"))
+2026-12-01T03:24:39.8168450Z +                    .expect("narrow");
+2026-12-01T03:24:39.8168858Z                  let want = a[i * n + j];
+2026-12-01T03:24:39.8169374Z                  let tol = one / 1024; // a few LSB of Q32.32 against an entry of order 6
+2026-12-01T03:24:39.8169912Z                  assert!(
+2026-12-01T03:24:39.8269689Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:436:
+2026-12-01T03:24:39.8270373Z      ///
+2026-12-01T03:24:39.8270707Z      /// # Errors
+2026-12-01T03:24:39.8271104Z      /// [`crate::learn::solve::eig::EigError`] from the core's eigensolver.
+2026-12-01T03:24:39.8271635Z -    pub fn cone_fraction(
+2026-12-01T03:24:39.8272016Z -        &self,
+2026-12-01T03:24:39.8272320Z -        r: usize,
+2026-12-01T03:24:39.8272684Z -    ) -> Result<f64, crate::learn::solve::eig::EigError> {
+2026-12-01T03:24:39.8273234Z +    pub fn cone_fraction(&self, r: usize) -> Result<f64, crate::learn::solve::eig::EigError> {
+2026-12-01T03:24:39.8273810Z          let d = self.d;
+2026-12-01T03:24:39.8274152Z          if d == 0 {
+2026-12-01T03:24:39.8274481Z              return Ok(0.0);
+2026-12-01T03:24:39.8274930Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:468:
+2026-12-01T03:24:39.8275373Z      ///
+2026-12-01T03:24:39.8275711Z      /// # Errors
+2026-12-01T03:24:39.8276046Z      /// [`SolveError`] from the Cholesky.
+2026-12-01T03:24:39.8276853Z -    pub fn solve(&self, ridge_ratio: f64) -> Result<Vec<i64>, crate::learn::solve::chol::SolveError> {
+2026-12-01T03:24:39.8277434Z +    pub fn solve(
+2026-12-01T03:24:39.8277731Z +        &self,
+2026-12-01T03:24:39.8278071Z +        ridge_ratio: f64,
+2026-12-01T03:24:39.8278518Z +    ) -> Result<Vec<i64>, crate::learn::solve::chol::SolveError> {
+2026-12-01T03:24:39.8278929Z          let d = self.d;
+2026-12-01T03:24:39.8279298Z          let k = self.out_dim;
+2026-12-01T03:24:39.8279693Z          let n = i128::from(self.rows.max(1));
+2026-12-01T03:24:39.8280185Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:522:
+2026-12-01T03:24:39.8280632Z  
+2026-12-01T03:24:39.8280908Z          let (a, b) = (32usize, 32usize);
+2026-12-01T03:24:39.8281508Z          let s1 = SyrkI8Shard::from_codes(&xq[..a * d], &yq[..a * k], a, d, k, 127).expect("s1");
+2026-12-01T03:24:39.8282014Z -        let s2 =
+2026-12-01T03:24:39.8282457Z -            SyrkI8Shard::from_codes(&xq[a * d..], &yq[a * k..], b, d, k, 127).expect("s2");
+2026-12-01T03:24:39.8283455Z +        let s2 = SyrkI8Shard::from_codes(&xq[a * d..], &yq[a * k..], b, d, k, 127).expect("s2");
+2026-12-01T03:24:39.8284001Z  
+2026-12-01T03:24:39.8284328Z          let mut forward = s1.clone();
+2026-12-01T03:24:39.8284798Z          forward.merge(&s2).expect("merge");
+2026-12-01T03:24:39.8285282Z Diff in /home/runner/work/apeiron/apeiron/src/learn/syrk_i8.rs:563:
+2026-12-01T03:24:39.8285783Z                  }
+2026-12-01T03:24:39.8286104Z                  acc += lam * ((w[i * k + c] as f64) / one);
+2026-12-01T03:24:39.8286609Z                  let rhs = (shard.b[i * k + c] as f64) / denom;
+2026-12-01T03:24:39.8287384Z -                assert!((acc - rhs).abs() <= 1e-9 + 1e-6 * rhs.abs(), "row {i} col {c}");
+2026-12-01T03:24:39.8287964Z +                assert!(
+2026-12-01T03:24:39.8288370Z +                    (acc - rhs).abs() <= 1e-9 + 1e-6 * rhs.abs(),
+2026-12-01T03:24:39.8288810Z +                    "row {i} col {c}"
+2026-12-01T03:24:39.8289170Z +                );
+2026-12-01T03:24:39.8289445Z              }
+2026-12-01T03:24:39.8289735Z          }
+2026-12-01T03:24:39.8290092Z      }
+2026-12-01T03:24:40.3095184Z ##[error]Process completed with exit code 1.
+2026-12-01T03:24:40.3223972Z Post job cleanup.
+2026-12-01T03:24:40.3900578Z [command]/usr/bin/git version
+2026-12-01T03:24:40.3934333Z git version 2.56.1
+2026-12-01T03:24:40.3963782Z Temporarily overriding HOME='/home/runner/work/_temp/425a664d-e04b-4799-8ce3-9c2d88287707' before making global git config changes
+2026-12-01T03:24:40.3965012Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T03:24:40.3968205Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/apeiron/apeiron
+2026-12-01T03:24:40.4002968Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T03:24:40.4030184Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T03:24:40.4251556Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T03:24:40.4271152Z http.https://github.com/.extraheader
+2026-12-01T03:24:40.4280100Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-01T03:24:40.4322984Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T03:24:40.4545328Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T03:24:40.4571416Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T03:24:40.4910566Z Cleaning up orphan processes
+2026-12-01T03:24:40.5345676Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

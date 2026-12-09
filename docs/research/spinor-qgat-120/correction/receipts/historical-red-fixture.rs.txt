@@ -1,0 +1,40 @@
+//! Red-before fixtures for the historical implementation; preserved oracle targets are two-layer.
+use spinor_qgat_experiment::{data::Graph, model::{Kind, Model}};
+
+#[test]
+fn gatv2_six_heads_forward_and_backward_are_not_wire_limited() {
+    let graph = Graph::toy();
+    let model = Model::new(Kind::Gatv2, graph.dims, graph.classes, 6, 120)
+        .expect("classical attention has no five-qubit restriction");
+    let result = model.compute(&graph, &[0, 1, 5], true).unwrap();
+    assert_eq!(result.gradient.len(), model.parameters.len());
+    assert!(result.gradient.iter().all(|g| g.is_finite()));
+}
+
+fn chain() -> Graph {
+    Graph {
+        features: vec![vec![(0, 1.0), (1, 1.0)], vec![(0, 0.0), (1, 1.0)], vec![(0, 0.0), (1, 1.0)]],
+        labels: vec![0, 0, 0],
+        neighbors: vec![vec![0], vec![0, 1], vec![1, 2]],
+        dims: 2,
+        classes: 2,
+        input_sha256: "directed-chain-0-to-1-to-2-self-loops-v1".into(),
+    }
+}
+
+#[test]
+fn two_hop_reference_target() {
+    // Uniform attention, first hidden scalar [1, .5, 0], then W2=[1,-1].
+    // The target is [.25,-.25]; a one-layer model cannot depend on node 0 here.
+    let graph = chain();
+    let mut model = Model::new(Kind::Qgat, 2, 2, 1, 120).unwrap();
+    let layout = model.layout();
+    model.parameters.fill(0.0);
+    model.parameters[0] = 1.0;
+    model.parameters[2] = -1.0;
+    model.parameters[layout.raw_left + 1] = 1.0;
+    let cache = model.prepare(&graph).unwrap();
+    let result = model.segment(&graph, &cache, 2, Some(&model.circuit().unwrap())).unwrap();
+    assert!((result.output[0] - 0.25).abs() < 1e-14, "two-hop reference {:?}", result.output);
+    assert!((result.output[1] + 0.25).abs() < 1e-14);
+}

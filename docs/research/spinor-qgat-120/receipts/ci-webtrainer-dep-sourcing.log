@@ -1,0 +1,32 @@
+dep-sourcing	Set up job	﻿2026-12-01T03:23:53.5855712Z Current runner version: '2.338.2'
+dep-sourcing	Set up job	2026-12-01T03:23:53.5880899Z ##[group]Runner Image Provisioner
+dep-sourcing	Set up job	2026-12-01T03:23:53.5881804Z Hosted Compute Agent
+dep-sourcing	Set up job	2026-12-01T03:23:53.5882467Z Version: 20261111.635
+dep-sourcing	Set up job	2026-12-01T03:23:53.5883554Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+dep-sourcing	Set up job	2026-12-01T03:23:53.5884347Z Build Date: 2026-11-11T01:49:01Z
+dep-sourcing	Set up job	2026-12-01T03:23:53.5885125Z Worker ID: {8456da6a-0a0f-42b0-96d0-5ee9a825e573}
+dep-sourcing	Set up job	2026-12-01T03:23:53.5885881Z Region: westus
+dep-sourcing	Set up job	2026-12-01T03:23:53.5886475Z Cloud: Azure
+dep-sourcing	Set up job	2026-12-01T03:23:53.5887071Z ##[endgroup]
+dep-sourcing	Set up job	2026-12-01T03:23:53.5888571Z ##[group]Operating System
+dep-sourcing	Set up job	2026-12-01T03:23:53.5889309Z Ubuntu
+dep-sourcing	Set up job	2026-12-01T03:23:53.5889835Z 26.04.1
+dep-sourcing	Set up job	2026-12-01T03:23:53.5890340Z LTS
+dep-sourcing	Set up job	2026-12-01T03:23:53.5890963Z ##[endgroup]
+dep-sourcing	Set up job	2026-12-01T03:23:53.5891518Z ##[group]Runner Image
+dep-sourcing	Set up job	2026-12-01T03:23:53.5892196Z Image: ubuntu-26.04
+dep-sourcing	Set up job	2026-12-01T03:23:53.5892772Z Version: 20261122.9.1
+dep-sourcing	Set up job	2026-12-01T03:23:53.5894132Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+dep-sourcing	Set up job	2026-12-01T03:23:53.5895947Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+dep-sourcing	Set up job	2026-12-01T03:23:53.5897003Z ##[endgroup]
+dep-sourcing	Set up job	2026-12-01T03:23:53.5898185Z ##[group]GITHUB_TOKEN Permissions
+dep-sourcing	Set up job	2026-12-01T03:23:53.5900212Z Contents: read
+dep-sourcing	Set up job	2026-12-01T03:23:53.5900847Z Metadata: read
+dep-sourcing	Set up job	2026-12-01T03:23:53.5901400Z Packages: read
+dep-sourcing	Set up job	2026-12-01T03:23:53.5902114Z ##[endgroup]
+dep-sourcing	Set up job	2026-12-01T03:23:53.5904529Z Secret source: Actions
+dep-sourcing	Set up job	2026-12-01T03:23:53.5905697Z Cache mode: write
+dep-sourcing	Set up job	2026-12-01T03:23:53.5906415Z Prepare workflow directory
+dep-sourcing	Set up job	2026-12-01T03:23:53.6238167Z Prepare all required actions
+dep-sourcing	Set up job	2026-12-01T03:23:53.6307479Z Getting action download info
+dep-sourcing	Set up job	2026-12-01T03:23:54.0872754Z ##[error]Unable to resolve action `actions/checkout@11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d`, unable to find version `11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d`

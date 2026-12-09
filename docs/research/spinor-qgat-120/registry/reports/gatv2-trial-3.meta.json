@@ -1,0 +1,25 @@
+{
+  "argv": "/home/ctown-admin/factory/.target/webtrainer-item120-b9795bc1/release/spinor-qgat-experiment train pubmed.npz gatv2 /home/ctown-admin/factory/webtrainer-item120-b9795bc1/.box/timing-3/gatv2 100 120",
+  "bin": "spinor-qgat-experiment",
+  "binary_sha256": "af01f1997b1ea32463b4ece9300d546c90f1b6597ea8961e1cf735cf72e23ce3",
+  "config_digest_scope": "pinned adapter: sha256(binary + NUL + source + NUL + original argv)",
+  "dataset": "/home/ctown-admin/factory/webtrainer-item120-b9795bc1/pubmed.npz",
+  "model": "native-gatv2-1layer",
+  "native_training_config": {
+    "epochs": 100,
+    "heads": 4,
+    "learning_rate": 0.02,
+    "seed": 120,
+    "split_seed": 120
+  },
+  "original_finished_at": null,
+  "original_started_at": null,
+  "raw_receipt_sha256": "78940afc9b7a7c0f2ab579fef27a76090d616888ad4e66ad119136bc0094e3f3",
+  "raw_stdout_sha256": "83a91cc500b8ebca7d96c010b632cffc2914d7355906aa48e879100ffffd2b15",
+  "receipt_artifact_mtime_utc": "2026-12-01T03:26:12.675749438Z",
+  "retrospective": true,
+  "source_digest_scope": "sha256 of the retained native source.sha256 manifest bytes",
+  "source_sha256": "c570d0c379dd18b8e2bd7b9e517690ec4b115b8e50be2426725dd755b6fd90af",
+  "split_sha256": "ccff459230f24d5e64c4ccfaa9810a084f72bc302eebc4f56b3de5ba757d83f8",
+  "timestamp_provenance": "mtime of the original per-arm native receipt.json, preserved by box-run rsync fetch and observed with TZ=UTC stat; a filesystem write timestamp, not the measured process start or finish"
+}
