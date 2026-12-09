@@ -924,4 +924,162 @@ mod vram_pool_tests {
             assert!(VramPool::from_env(2, 4, 100).is_none());
         }
     }
+
+    /// The minimal SFHEAD01 heads file: `pairs` pair records of `n` experts, every mean 0,
+    /// every scale 1, every weight 0, every bias 0 — the scores are then all equal, the
+    /// shortlist is the whole expert set in the sort's order, and the mechanics (issue, read,
+    /// land, demand hit) is all the test needs from the head.
+    #[cfg(feature = "gpu")]
+    fn heads_bytes(pairs: usize, n: usize) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"SFHEAD01");
+        b.extend_from_slice(&(pairs as u32).to_le_bytes());
+        b.extend_from_slice(&(n as u32).to_le_bytes());
+        for i in 0..pairs as u32 {
+            b.extend_from_slice(&i.to_le_bytes()); // the pair's layer, == its index
+            for _ in 0..n {
+                b.extend_from_slice(&0f32.to_le_bytes()); // mean
+            }
+            for _ in 0..n {
+                b.extend_from_slice(&1f32.to_le_bytes()); // scale
+            }
+            for _ in 0..n {
+                b.extend_from_slice(&0f32.to_le_bytes()); // bias
+            }
+            for _ in 0..n * n {
+                b.extend_from_slice(&0f32.to_le_bytes()); // w, row-major
+            }
+        }
+        b
+    }
+
+    /// **THE SEAM'S LAYER-AHEAD PREFETCH: THE COUNTERS MOVE, THE LOGITS DO NOT.** The fixture
+    /// loads tiered (`SERVEFOLD_MOE_TIERS` = one expert's bytes + 1: ONE tier-1 resident per
+    /// layer, the rest on disk, the fetch cache ~one entry) with the pool FORCED TO MISS
+    /// (`SERVEFOLD_VRAM_POOL=1`, a 1-byte budget: nothing ever admits, so every routed expert
+    /// takes the host miss path through the tier fetch). With a heads file written here, a
+    /// step of the device chain issues layer L+1's reads through `route_prefetch_issue` —
+    /// `TIER_PREFETCH_READS` above zero — and its demand use of the predicted disk expert
+    /// consumes the pending record: `TIER_PREFETCH_HITS` above zero. The SAME steps on the
+    /// SAME fixture loaded WITHOUT heads produce the same logits BIT FOR BIT: a prefetch
+    /// moves reads, never arithmetic. (The fixture routes BOTH of its two experts every
+    /// token, and one of the two sits on disk in every layer, so the hit needs no quality
+    /// from the head.) Skips without a Vulkan device or the fixture. Sorted LAST on purpose:
+    /// the test arms the pool gate's read-once LazyLocks and sets process env (cleaned at
+    /// the end), so every other pool test's premise — the gate unset, `from_env` answering
+    /// None — must already have been exercised before this one runs. Needs the `gpu`
+    /// feature: the seam and the device chain live behind it.
+    #[cfg(all(test, feature = "gpu"))]
+    #[test]
+    fn vram_pool_z_seam_prefetch_hits_and_leaves_the_logits_untouched() {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = LOCK.lock().unwrap();
+        if unsafe { modelfold::gpu::Vk::load() }.is_err() {
+            eprintln!("vram-pool seam test: no Vulkan device — skipping");
+            return;
+        }
+        let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+            .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+        let path = std::path::PathBuf::from(dir).join("tiny-qwen4-00001-of-00002.gguf");
+        if !path.exists() {
+            eprintln!("vram-pool seam test: fixture absent — skipping");
+            return;
+        }
+        use modelfold::simt::Carrier;
+        std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+        std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
+        let m0 = crate::serve::model::load_model_qwen4exp_gguf(
+            path.to_str().unwrap(),
+            Carrier::Q4,
+            false,
+        );
+        let ebytes = m0.layers[0]
+            .tiers
+            .as_ref()
+            .expect("the tier gate builds tables")
+            .bytes[0];
+        let per_layer = ebytes + 1;
+        let heads_path = std::env::temp_dir().join("vram-pool-seam-prefetch-heads.f32");
+        std::fs::write(
+            &heads_path,
+            heads_bytes(m0.cfg.layers - 1, m0.cfg.n_experts),
+        )
+        .expect("the heads fixture writes");
+        std::env::set_var("SERVEFOLD_MOE_TIERS", per_layer.to_string());
+        std::env::set_var("SERVEFOLD_ROUTE_HEADS", &heads_path);
+        std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+        std::env::set_var("SERVEFOLD_VRAM_POOL_BYTES", "1");
+        crate::serve::model::tier_counters_reset();
+        let dev_logits = {
+            let m = crate::serve::model::load_model_qwen4exp_gguf(
+                path.to_str().unwrap(),
+                Carrier::Q4,
+                false,
+            );
+            assert!(
+                m.layers[0].tiers.as_ref().expect("tiered").heads.is_some(),
+                "the heads file must arm the seam's issue for this test to mean anything"
+            );
+            let Some(mut g) = crate::serve::gpu::GpuDecode::new(&m, 64) else {
+                eprintln!("vram-pool seam test: no Vulkan device — skipping");
+                return;
+            };
+            let mut host = crate::serve::gpu::Qwen4Host::new(&m.cfg);
+            let vocab = m.cfg.vocab.max(1);
+            let mut last = Vec::new();
+            for i in 0..3 {
+                last = g.step_qwen4(&m, &mut host, (i * 7 + 3) % vocab).to_vec();
+            }
+            last
+        };
+        let reads =
+            super::super::tiers::TIER_PREFETCH_READS.load(std::sync::atomic::Ordering::Relaxed);
+        let hits =
+            super::super::tiers::TIER_PREFETCH_HITS.load(std::sync::atomic::Ordering::Relaxed);
+        crate::serve::model::tier_counters_reset();
+        std::env::remove_var("SERVEFOLD_ROUTE_HEADS");
+        let no_heads_logits = {
+            let m = crate::serve::model::load_model_qwen4exp_gguf(
+                path.to_str().unwrap(),
+                Carrier::Q4,
+                false,
+            );
+            assert!(
+                m.layers[0]
+                    .tiers
+                    .as_ref()
+                    .map(|t| t.heads.is_none())
+                    .unwrap_or(true),
+                "heads must be off on this load"
+            );
+            let Some(mut g) = crate::serve::gpu::GpuDecode::new(&m, 64) else {
+                eprintln!("vram-pool seam test: no Vulkan device on the second context — skipping");
+                return;
+            };
+            let mut host = crate::serve::gpu::Qwen4Host::new(&m.cfg);
+            let vocab = m.cfg.vocab.max(1);
+            let mut last = Vec::new();
+            for i in 0..3 {
+                last = g.step_qwen4(&m, &mut host, (i * 7 + 3) % vocab).to_vec();
+            }
+            last
+        };
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
+        std::env::remove_var("SERVEFOLD_VRAM_POOL_BYTES");
+        std::env::remove_var("SERVEFOLD_MOE_TIERS");
+        std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+        let _ = std::fs::remove_file(&heads_path);
+        assert!(
+            reads > 0,
+            "the issue must count prefetch reads (got {reads})"
+        );
+        assert!(
+            hits > 0,
+            "the demand use must consume a pending prefetch as a hit (got {hits})"
+        );
+        assert_eq!(
+            dev_logits, no_heads_logits,
+            "the layer-ahead prefetch must leave the logits bit for bit"
+        );
+    }
 }
