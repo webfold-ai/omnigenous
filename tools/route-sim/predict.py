@@ -33,6 +33,26 @@ the prefetch bill apart. numpy >= 1.26, nothing else.
 
 Usage:
   python3 predict.py --trace chat.bin --train 1000 [--caps 26,64] [--lam auto]
+  python3 predict.py --trace chat.bin,chatx.bin --export-heads heads.f32 [--test-tokens 400]
+
+--export-heads trains one ridge head per layer pair on EVERY trace given (--trace, a
+comma-separated list) and holds out the last --test-tokens tokens of the LAST trace; it
+writes the f32 binary the server parses for `SERVEFOLD_ROUTE_HEADS` and prints the recall
+the file carries. The file's layout, little-endian:
+
+  offset  size      field
+  0       8         magic "SFHEAD01"
+  8       4         u32 n_heads — one per layer pair, head i scores layer i+1 from layer i
+  12      4         u32 n — the logits width in and out (the model's expert count)
+  16      ...       n_heads records, each:
+                      u32 layer (== the record's index)
+                      f32[n]    mean  — the input standardisation mean
+                      f32[n]    scale — the input standardisation sd (floored at 1e-8)
+                      f32[n]    bias  — the fit's target mean (per-expert: dropping it
+                                        would reorder the top-k)
+                      f32[n·n]  w     — row-major, w[o·n + i] weights input i to output o
+                                        (ridge_fit's W is (n_in, n_out), so the exporter
+                                        writes its transpose)
 """
 
 from __future__ import annotations
@@ -191,17 +211,330 @@ def sim_prefetch(rows_picks, rows_pf, cap):
     return demands, misses, pf
 
 
+# ── the heads export (--export-heads) and the cross-trace mode ────────────────────────────────
+
+
+def load_many(paths):
+    """load() per path, token ordinals continuing across traces (one trace = whole tokens).
+    Returns (tok, layer, ids, logits, counts) — counts[i] is trace i's derived token count."""
+    tok, layer, ids, logits, counts = [], [], [], [], []
+    base = 0
+    for p in paths:
+        t, l, i, g = load(p)
+        restart = np.empty(len(t), bool)
+        restart[0] = False
+        restart[1:] = l[1:] <= l[:-1]
+        dtok = np.cumsum(restart)
+        ntok = int(dtok[-1]) + 1
+        tok.append(dtok + base)
+        layer.append(l)
+        ids.append(i)
+        logits.append(g)
+        counts.append(ntok)
+        base += ntok
+    return (np.concatenate(tok), np.concatenate(layer), np.concatenate(ids),
+            np.concatenate(logits), counts)
+
+
+def export_heads(a):
+    """--export-heads: train one ridge head per layer pair on EVERY trace given (--trace, a
+    comma-separated list — token ordinals continue across traces, one trace = whole tokens),
+    hold out the last --test-tokens tokens of the LAST trace, write the f32 binary the server
+    parses for `SERVEFOLD_ROUTE_HEADS`, and print the recall the file carries."""
+    paths = [p.strip() for p in a.trace.split(",") if p.strip()]
+    tok, layer, ids, logits, counts = load_many(paths)
+    base = int(tok[-1]) + 1
+    layers = np.unique(layer)
+    k = ids.shape[1]
+    print(f"== export: {len(paths)} traces, {base} derived tokens, {len(tok)} records, k={k}, "
+          f"layers {layers[0]}..{layers[-1]}", flush=True)
+    nte = a.test_tokens
+    train_cut = base - nte
+    print(f"   train tokens 0..{train_cut}, held out {train_cut}..{base} "
+          f"(the last {nte} tokens of {paths[-1]})", flush=True)
+
+    # the picks must be the top-k of the logits for the heads to be lossless in their input
+    probe = min(200, len(tok))
+    ok = all(set(np.argsort(-logits[i])[:k]) == set(ids[i]) for i in range(probe))
+    print(f"   picks == top-{k} of logits (first {probe} records): {ok}")
+    if not ok:
+        print("   WARNING: picks are not the logits' top-k; heads see less than the router did")
+
+    pos = {int(L): np.flatnonzero(layer == L) for L in layers}
+    tokl = {int(L): tok[pos[int(L)]] for L in layers}
+
+    # ridge lambda: holdout sweep on the first pair, TRAIN rows only
+    L0, L1 = int(layers[0]), int(layers[1])
+    n = min(len(pos[L0]), len(pos[L1]))
+    same = tokl[L0][:n] == tokl[L1][:n]
+    Xa, Ya = logits[pos[L0]][:n][same], logits[pos[L1]][:n][same]
+    ta = tokl[L0][:n][same]
+    tr = ta < train_cut
+    ntr = int(tr.sum())
+    hold = min(100, ntr // 4)
+    rows = np.flatnonzero(tr)
+    fit_idx, eval_idx = rows[: ntr - hold], rows[ntr - hold:]
+    sweep = {}
+    for cand in LAMS:
+        h = ridge_fit(Xa[fit_idx], Ya[fit_idx], cand)
+        sweep[cand] = recall_at(ridge_apply(h, Xa[eval_idx]), ids[pos[L1]][:n][same][eval_idx])[0]
+    lam = max(sweep, key=sweep.get)
+    print(f"   ridge lambda (holdout {hold} train rows on pair {L0}->{L1}, recall@8): "
+          + ", ".join(f"{c}: {v:.1f}%" for c, v in sweep.items()) + f" -> {lam}", flush=True)
+
+    # one head per pair, trained on the train window, tested on the held-out window
+    print(f"-- layer-ahead heads for export: ridge {logits.shape[1]}x{logits.shape[1]} per "
+          f"pair, lam={lam} --", flush=True)
+    print("  pair     @8    @16    @32")
+    heads = []
+    recs = []
+    for L, Lp in zip(layers[:-1], layers[1:]):
+        L, Lp = int(L), int(Lp)
+        n = min(len(pos[L]), len(pos[Lp]))
+        same = tokl[L][:n] == tokl[Lp][:n]
+        X, Y = logits[pos[L]][:n][same], logits[pos[Lp]][:n][same]
+        te = tokl[L][:n][same] >= train_cut
+        true_te = ids[pos[Lp]][:n][same][te]
+        if int(te.sum()) == 0:
+            print(f"  {L:3d}->{Lp:<3d}  (no held-out rows)")
+            continue
+        head = ridge_fit(X[~te], Y[~te], lam)
+        r = recall_at(ridge_apply(head, X[te]), true_te)
+        heads.append((L, head))
+        recs.append(r)
+        print(f"  {L:3d}->{Lp:<3d}  {r[0]:5.1f}  {r[1]:6.1f}  {r[2]:6.1f}", flush=True)
+    mean = [float(np.mean([r[i] for r in recs])) for i in range(3)]
+    print(f"  layer-ahead mean recall@8/16/32 over {len(recs)} pairs: "
+          f"{mean[0]:.1f}% / {mean[1]:.1f}% / {mean[2]:.1f}%  (held out: last {nte} tokens)",
+          flush=True)
+
+    # the file: ridge_fit's W is (n_in, n_out) — the layout wants w[o·n + i], the transpose
+    n = logits.shape[1]
+    buf = bytearray()
+    buf += b"SFHEAD01"
+    buf += np.array(len(heads), dtype="<u4").tobytes()
+    buf += np.array(n, dtype="<u4").tobytes()
+    for L, (mu, sd, yb, W) in heads:
+        buf += np.array(L, dtype="<u4").tobytes()
+        buf += mu.astype("<f4").tobytes()
+        buf += sd.astype("<f4").tobytes()
+        buf += yb.astype("<f4").tobytes()
+        buf += W.T.astype("<f4").tobytes()
+    with open(a.export_heads, "wb") as f:
+        f.write(buf)
+    print(f"== exported {len(heads)} heads of {n}x{n} f32 to {a.export_heads} ({len(buf)} bytes)",
+          flush=True)
+    return 0
+
+
+# ── the cross-trace mode (--fit-traces + --score-trace) ───────────────────────────────────────
+
+
+def hits_at(scores, true, ks=KS):
+    """Hit COUNTS of the true picks inside the predicted top-k, over test rows (recall_at's
+    numerator, so the pooled-over-pairs aggregate is exact)."""
+    out = []
+    for k in ks:
+        t = topk(scores, k)
+        out.append(sum(np.intersect1d(t[r], true[r], assume_unique=True).size
+                       for r in range(t.shape[0])))
+    return out
+
+
+def cross_trace(a):
+    """--fit-traces a.bin b.bin ... --score-trace c.bin: one layer-ahead head per layer pair,
+    fitted on EVERY token of the fit traces (lambda swept on a small holdout of the first
+    pair), scored on EVERY token of the score trace — recall@8/16/32 per pair, the mean and
+    the hits-weighted pool over the separate heads, beside the carried floor (this layer's
+    picks carried to the next layer, same token) and the recency floor (the same layer's
+    previous token's picks) — then the score trace's decode window (--decode-window-from)
+    replayed through the per-layer LRU cache sim with those heads: plain LRU, Belady's
+    optimum, and lru+layer-ahead."""
+    tok, layer, ids, logits, counts = load_many(a.fit_traces)
+    layers = np.unique(layer)
+    k = ids.shape[1]
+    ntok_fit = int(tok[-1]) + 1
+    print(f"== fit {', '.join(a.fit_traces)}: {ntok_fit} tokens {counts}", flush=True)
+    pos = {int(L): np.flatnonzero(layer == L) for L in layers}
+    tokl = {int(L): tok[pos[int(L)]] for L in layers}
+
+    # ridge lambda: a small holdout carved off the first pair's tail, so the final heads still
+    # see every token
+    L0, L1 = int(layers[0]), int(layers[1])
+    n = min(len(pos[L0]), len(pos[L1]))
+    same = tokl[L0][:n] == tokl[L1][:n]
+    Xa, Ya = logits[pos[L0]][:n][same], logits[pos[L1]][:n][same]
+    true_a = ids[pos[L1]][:n][same]
+    hold = min(100, len(Xa) // 10)
+    sweep = {}
+    for cand in LAMS:
+        h = ridge_fit(Xa[:-hold], Ya[:-hold], cand)
+        sweep[cand] = recall_at(ridge_apply(h, Xa[-hold:]), true_a[-hold:])[0]
+    lam = max(sweep, key=sweep.get)
+    print(f"   ridge lambda (holdout {hold} rows of pair {L0}->{L1}, recall@8): "
+          + ", ".join(f"{c}: {v:.1f}%" for c, v in sweep.items()) + f" -> {lam}", flush=True)
+
+    heads = {}
+    for L, Lp in zip(layers[:-1], layers[1:]):
+        L, Lp = int(L), int(Lp)
+        n = min(len(pos[L]), len(pos[Lp]))
+        same = tokl[L][:n] == tokl[Lp][:n]
+        heads[(L, Lp)] = ridge_fit(logits[pos[L]][:n][same], logits[pos[Lp]][:n][same], lam)
+
+    # the score trace
+    stok, slayer, sids, slogits, _ = load_many([a.score_trace])
+    slayers = np.unique(slayer)
+    assert list(slayers) == list(layers), (
+        f"the score trace's layers {slayers[0]}..{slayers[-1]} do not match the fit traces'"
+    )
+    spos = {int(L): np.flatnonzero(slayer == L) for L in slayers}
+    stokl = {int(L): stok[spos[int(L)]] for L in slayers}
+    sk = sids.shape[1]
+    ntok_score = int(stok[-1]) + 1
+    widx = np.flatnonzero(stok >= a.decode_window_from)
+    nte = int(np.unique(stok[widx]).size)
+    print(f"== score {a.score_trace}: {ntok_score} tokens, k={sk}; decode window from "
+          f"{a.decode_window_from}: {nte} tokens", flush=True)
+
+    print("  pair     @8    @16    @32   carried  recency")
+    pairs = 0
+    h_tot = [0, 0, 0]
+    r_sum = [0.0, 0.0, 0.0]
+    uses_tot = 0
+    car_tot = 0
+    rec_tot = 0
+    rec_uses_tot = 0
+    for L, Lp in zip(layers[:-1], layers[1:]):
+        L, Lp = int(L), int(Lp)
+        n = min(len(spos[L]), len(spos[Lp]))
+        same = stokl[L][:n] == stokl[Lp][:n]
+        X = slogits[spos[L]][:n][same]
+        true = sids[spos[Lp]][:n][same]
+        picks_L = sids[spos[L]][:n][same]
+        if len(X) == 0:
+            print(f"  {L:3d}->{Lp:<3d}  (no aligned rows)")
+            continue
+        h = hits_at(ridge_apply(heads[(L, Lp)], X), true)
+        r = [100.0 * c / true.size for c in h]
+        carried = sum(np.intersect1d(picks_L[i], true[i], assume_unique=True).size
+                      for i in range(len(picks_L)))
+        rows = spos[Lp]
+        tt = stokl[Lp]
+        rec_h = rec_u = 0
+        for j in range(1, len(rows)):
+            if tt[j] == tt[j - 1] + 1:
+                rec_h += np.intersect1d(sids[rows[j - 1]], sids[rows[j]],
+                                        assume_unique=True).size
+                rec_u += sk
+        pairs += 1
+        uses = true.size
+        for i in range(3):
+            h_tot[i] += h[i]
+            r_sum[i] += r[i]
+        uses_tot += uses
+        car_tot += carried
+        rec_tot += rec_h
+        rec_uses_tot += rec_u
+        print(f"  {L:3d}->{Lp:<3d}  {r[0]:5.1f}  {r[1]:6.1f}  {r[2]:6.1f}   "
+              f"{100.0 * carried / uses:7.1f}  {100.0 * rec_h / rec_u:7.1f}", flush=True)
+    mean_r = [r_sum[i] / pairs for i in range(3)]
+    pool_r = [100.0 * h_tot[i] / uses_tot for i in range(3)]
+    print(f"  mean over {pairs} pairs      @8 {mean_r[0]:5.1f}  @16 {mean_r[1]:5.1f}  "
+          f"@32 {mean_r[2]:5.1f}   carried {100.0 * car_tot / uses_tot:5.1f}  "
+          f"recency {100.0 * rec_tot / rec_uses_tot:5.1f}")
+    print(f"  pooled (hits over uses) @8 {pool_r[0]:5.1f}  @16 {pool_r[1]:5.1f}  "
+          f"@32 {pool_r[2]:5.1f}   carried {100.0 * car_tot / uses_tot:5.1f}  "
+          f"recency {100.0 * rec_tot / rec_uses_tot:5.1f}", flush=True)
+
+    # the decode window's cache replay, with the fitted heads
+    print(f"-- cache replay on the decode window ({nte} tokens, per-layer LRU cold at "
+          "window start) --")
+    print("  cap   policy             hit%   miss/tok   pf reads/tok")
+    wtok, wlayer, wids, wlog = stok[widx], slayer[widx], sids[widx], slogits[widx]
+    wpos = {int(L): np.flatnonzero(wlayer == L) for L in slayers}
+    wtokl = {int(L): wtok[wpos[int(L)]] for L in slayers}
+    for cap in (26, 64):
+        lru_miss = bel_miss = 0
+        for L in slayers:
+            seq = wids[wpos[int(L)]].ravel().tolist()
+            lru_miss += len(seq) - lru_seq(seq, cap)
+            bel_miss += len(seq) - belady_seq(seq, cap)
+        la_m = (0, 0, 0)
+        for L in slayers:
+            L = int(L)
+            rows = wpos[L]
+            picks = wids[rows]
+            pf = None
+            if (L - 1, L) in heads:
+                assert (wtokl[L] == wtokl[L - 1]).all(), "layer records misaligned"
+                pf = pred_rows(ridge_apply(heads[(L - 1, L)], wlog[wpos[L - 1]]), sk)
+            la_m = tuple(x + y for x, y in zip(la_m, sim_prefetch(picks, pf, cap)))
+        total_demands = la_m[0]
+        for name, misses, pfr in (
+            ("lru", lru_miss, 0),
+            ("belady", bel_miss, 0),
+            ("lru+layer-ahead", la_m[1], la_m[2]),
+        ):
+            mpt = misses / nte
+            print(f"  {cap:4d}  {name:17s} {100.0 * (1 - misses / total_demands):5.1f}  "
+                  f"{mpt:8.2f}   {pfr / nte:10.2f}")
+    return 0
+
+
 # ── main ──────────────────────────────────────────────────────────────────────────────────────
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="train and test route predictors on a trace")
-    ap.add_argument("--trace", required=True)
+    ap.add_argument("--trace", required=False,
+                    help="the single-trace mode's trace (required unless --fit-traces is given)")
     ap.add_argument("--train", type=int, default=1000, help="train tokens; the rest are test")
     ap.add_argument("--caps", default="26,64", help="per-layer experts for the cache sim")
     ap.add_argument("--expert-bytes", type=int, default=EXPERT_BYTES_DEFAULT)
     ap.add_argument("--lam", default="auto", help="ridge lambda, or 'auto' (holdout sweep)")
+    ap.add_argument(
+        "--export-heads",
+        default=None,
+        help="train one ridge head per layer pair on EVERY trace given (--trace, a "
+        "comma-separated list) and write the f32 layout moe.rs parses "
+        "(SERVEFOLD_ROUTE_HEADS); --train is ignored and the test window is the last "
+        "--test-tokens tokens",
+    )
+    ap.add_argument(
+        "--test-tokens",
+        type=int,
+        default=400,
+        help="held-out tokens for --export-heads, taken from the last trace (default 400)",
+    )
+    ap.add_argument(
+        "--fit-traces",
+        nargs="+",
+        default=None,
+        help="cross-trace mode: fit one layer-ahead head per layer pair on EVERY token of "
+        "these traces",
+    )
+    ap.add_argument(
+        "--score-trace",
+        default=None,
+        help="cross-trace mode: score recall@8/16/32 on every token of this trace, then "
+        "replay its decode window through the cache sim with the fitted heads",
+    )
+    ap.add_argument(
+        "--decode-window-from",
+        type=int,
+        default=0,
+        help="the score trace's decode-window start, in derived token ordinals (default 0: "
+        "the whole trace is the window)",
+    )
     a = ap.parse_args(argv)
+    if a.fit_traces or a.score_trace:
+        if not (a.fit_traces and a.score_trace):
+            ap.error("--fit-traces and --score-trace go together")
+        return cross_trace(a)
+    if not a.trace:
+        ap.error("--trace is required (or --fit-traces + --score-trace)")
+    if a.export_heads:
+        return export_heads(a)
     caps = [int(x) for x in a.caps.split(",")]
 
     tok, layer, ids, logits = load(a.trace)

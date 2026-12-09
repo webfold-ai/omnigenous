@@ -4,6 +4,7 @@
 use super::deltanet::{DeltaNetCfg, DeltaNetW};
 use super::moe::MoeScoring;
 use super::tiers::TierTable;
+use std::sync::Arc;
 
 // ── the model on the host ───────────────────────────────────────────────────────────────────────
 
@@ -464,8 +465,10 @@ pub struct LayerW {
     /// list above (0 = device budget, 1 = CPU-resident budget, 2 = disk), the per-expert plan
     /// bytes the plan was priced at, and the fetch path (checkpoint reader + per-layer LRU).
     /// `None` = the gate is off: every slot above is [`ExpertSlot::Resident`] and the model is
-    /// byte-for-byte the pre-tiers one.
-    pub tiers: Option<TierTable>,
+    /// byte-for-byte the pre-tiers one. An `Arc` so the layer-ahead prefetch
+    /// (`SERVEFOLD_ROUTE_HEADS`) can hand the table to its background fetch threads, which
+    /// outlive the routed call that issued them.
+    pub tiers: Option<Arc<TierTable>>,
     /// **The always-on shared expert**, run for every token outside the top-k. `None` when the
     /// model has none (Mixtral) — present on Qwen2/3-MoE, DeepSeek, GLM.
     pub shared: Option<ExpertW>,

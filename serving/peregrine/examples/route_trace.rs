@@ -89,19 +89,25 @@ fn main() {
     let t_pre = Instant::now();
     engine.session_generate_stream(&mut sess, &prompt, &prefill_p, |_| true);
     let prefill = t_pre.elapsed();
+    // THE DECODE WINDOW'S OWN BILL: the Qwen4 prefill routes per token through the same
+    // forward, so its fetches and prefetches are in the counters too — zero them here so the
+    // `[speed]` bill states what the DECODE window moved (the simulator's quantities). The
+    // caches keep their contents: the prefill warmed them.
+    peregrine::serve::model::tier_counters_reset();
     let t_dec = Instant::now();
     let out = engine.session_generate_stream(&mut sess, &prompt, &p, |_| true);
     let decode = t_dec.elapsed();
     let ps = prefill.as_secs_f64().max(1e-9);
     let ds = decode.as_secs_f64().max(1e-9);
     println!(
-        "[speed] prompt: {} tok in {:.2} s = {:.1} tok/s · generation: {} tok in {:.2} s = {:.1} tok/s",
+        "[speed] prompt: {} tok in {:.2} s = {:.1} tok/s · generation: {} tok in {:.2} s = {:.1} tok/s{}",
         prompt.len(),
         prefill.as_secs_f64(),
         prompt.len() as f64 / ps,
         out.len(),
         decode.as_secs_f64(),
-        out.len() as f64 / ds
+        out.len() as f64 / ds,
+        peregrine::serve::model::tier_bill_suffix()
     );
     // THE CLEAN SHUTDOWN (generate.rs's): flush, then `_exit` — the loader/ICD atexit teardown
     // has been observed to segfault after a completed run; exit_group runs no atexit handler.

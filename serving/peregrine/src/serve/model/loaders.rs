@@ -402,7 +402,7 @@ pub(crate) fn load_model_moe_tiers(
         let mut router = Proj::empty();
         let mut router_bias = None;
         let mut experts = Vec::new();
-        let mut tier_table: Option<TierTable> = None;
+        let mut tier_table: Option<std::sync::Arc<TierTable>> = None;
         let mut shared = None;
         let mut shared_gate = Proj::empty();
         let mut layer_dff = moe_dff;
@@ -482,7 +482,7 @@ pub(crate) fn load_model_moe_tiers(
                         o.device_budget,
                         o.cpu_budget
                     );
-                    tier_table = Some(TierTable {
+                    tier_table = Some(std::sync::Arc::new(TierTable {
                         tier: plan
                             .iter()
                             .map(|&t| u8::try_from(t).expect("a tier id fits u8"))
@@ -495,11 +495,12 @@ pub(crate) fn load_model_moe_tiers(
                         mirror,
                         hidden: cfg.hidden,
                         moe_dff: cfg.moe_dff,
+                        heads: route_heads_for_model(cfg.layers, cfg.n_experts),
                         src: std::sync::Mutex::new(TierSource::Safetensors(
                             SafetensorsSource::open(dir),
                         )),
                         cache: std::sync::Mutex::new(TierCache::default()),
-                    });
+                    }))
                 }
 
                 // SERVEFOLD_CODEBOOK_BITS fits the ROUTED experts here, and only them: the dense
@@ -2467,7 +2468,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 o.device_budget,
                 o.cpu_budget
             );
-            TierTable {
+            std::sync::Arc::new(TierTable {
                 tier: plan
                     .iter()
                     .map(|&t| u8::try_from(t).expect("a tier id fits u8"))
@@ -2480,6 +2481,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 mirror,
                 hidden,
                 moe_dff,
+                heads: route_heads_for_model(layers, n_experts),
                 src: std::sync::Mutex::new(TierSource::Gguf(GgufTierSource::open(
                     &g,
                     [
@@ -2489,7 +2491,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
                     ],
                 ))),
                 cache: std::sync::Mutex::new(TierCache::default()),
-            }
+            })
         });
         for e in 0..n_experts {
             let home = tier_table.as_ref().map_or(0, |t| t.tier[e]);

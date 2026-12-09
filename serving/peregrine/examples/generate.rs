@@ -82,6 +82,10 @@ fn main() {
     let t_pre = Instant::now();
     engine.session_generate_stream(&mut sess, &prompt, &prefill_p, |_| true);
     let prefill = t_pre.elapsed();
+    // THE DECODE WINDOW'S OWN BILL (route_trace.rs's): zero the counters between the two
+    // passes so the bill states what the decode window moved — the caches keep their
+    // prefill-warmed contents.
+    peregrine::serve::model::tier_counters_reset();
 
     println!("[generate] up to {max_tokens} tokens greedy (temperature 0):",);
     let t_dec = Instant::now();
@@ -96,13 +100,14 @@ fn main() {
     let ps = prefill.as_secs_f64().max(1e-9);
     let ds = decode.as_secs_f64().max(1e-9);
     println!(
-        "[speed] prompt: {} tok in {:.2} s = {:.1} tok/s · generation: {} tok in {:.2} s = {:.1} tok/s",
+        "[speed] prompt: {} tok in {:.2} s = {:.1} tok/s · generation: {} tok in {:.2} s = {:.1} tok/s{}",
         prompt.len(),
         prefill.as_secs_f64(),
         prompt.len() as f64 / ps,
         out.len(),
         decode.as_secs_f64(),
-        out.len() as f64 / ds
+        out.len() as f64 / ds,
+        peregrine::serve::model::tier_bill_suffix()
     );
     // The tier counters are process-global and a tiered run must state its own bill; the per-fetch
     // lines of `fetch_expert` (stderr) carry the misses, this carries the totals — under the same

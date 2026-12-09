@@ -105,6 +105,8 @@ mod chunk_prefill_tests;
 #[cfg(test)]
 mod expert_cache_tests;
 #[cfg(test)]
+mod prefetch_tests;
+#[cfg(test)]
 mod qwen4_load_tests;
 #[cfg(test)]
 mod qwen4_prefill_tests;

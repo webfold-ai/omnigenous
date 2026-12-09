@@ -606,6 +606,229 @@ fn route_trace_record(layer: usize, sel: &[(usize, f64)], logits: &[f64], x: &[f
     }
 }
 
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// THE LAYER-AHEAD HEADS (`SERVEFOLD_ROUTE_HEADS=<file>`) — one ridge head per layer pair over
+// the router logits: layer L scores layer L+1's experts from L's own router logits and issues
+// the reads of the top-k candidates that are not cached, through the tier's own fetch path,
+// while L computes. The heads are exported by `tools/route-sim/predict.py --export-heads`;
+// [`RouteHeads::parse`] is that layout's checked reader. Off — the variable unset or empty —
+// nothing is read, nothing is allocated, nothing runs: the file is parsed once per model load
+// ([`route_heads_for_model`], where the tier tables are built) and the decode path's only cost
+// is one `Option` check.
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+/// The heads file's magic: `SFHEAD01`.
+const ROUTE_HEADS_MAGIC: &[u8; 8] = b"SFHEAD01";
+
+/// One layer pair's ridge head, as `predict.py`'s `ridge_apply` applies it: the standardised
+/// input `(logits − mean) / scale` through `w` (row-major, `w[o·n + i]` weights input i to
+/// output o) plus the fit's target mean `bias` — per-expert, so dropping it would reorder the
+/// top-k, which is why the layout carries it.
+pub struct RouteHeadsPair {
+    /// the head for the pair (layer, layer + 1), named by the file's pair record
+    pub layer: usize,
+    /// the input standardisation mean, one per router logit
+    pub mean: Vec<f32>,
+    /// the input standardisation sd (floored at 1e-8 by the fit)
+    pub scale: Vec<f32>,
+    /// the fit's target mean, one per predicted logit
+    pub bias: Vec<f32>,
+    /// row-major `n × n`: `w[o * n + i]` weights input i to output o
+    pub w: Vec<f32>,
+}
+
+/// The heads of one model: one [`RouteHeadsPair`] per layer pair — `pairs[i]` scores layer
+/// `i + 1` from layer `i`'s logits over `n` experts; the last layer predicts nothing.
+pub struct RouteHeads {
+    /// logits in and out per head — the model's expert count
+    pub n: usize,
+    /// one head per layer pair, in layer order
+    pub pairs: Vec<RouteHeadsPair>,
+}
+
+impl RouteHeads {
+    /// **The heads file's checked reader.** Little-endian: the 8-byte magic `SFHEAD01`, then
+    /// `u32` pair count, `u32` n, then per pair one `u32` layer (== the record's index) and
+    /// the f32 arrays `mean[n]`, `scale[n]`, `bias[n]`, `w[n·n]`. A wrong magic, a zero count,
+    /// a layer index out of place, or a byte over or short of the layout is refused with the
+    /// fault named — the caller prints one stderr line and the prefetch stays off.
+    pub fn parse(bytes: &[u8]) -> Result<RouteHeads, String> {
+        if bytes.len() < 16 {
+            return Err(format!(
+                "short file: the magic and header counts want 16 bytes, the file holds {}",
+                bytes.len()
+            ));
+        }
+        if &bytes[0..8] != ROUTE_HEADS_MAGIC {
+            return Err(format!(
+                "wrong magic {:?} — this is not a route-heads file",
+                String::from_utf8_lossy(&bytes[0..8])
+            ));
+        }
+        let n_heads = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let n = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        if n_heads == 0 || n == 0 {
+            return Err(format!(
+                "the header names {n_heads} pairs of {n} experts — nothing to predict with"
+            ));
+        }
+        let pair_bytes = 4 + 3 * n * 4 + n * n * 4;
+        let want = 16 + n_heads * pair_bytes;
+        if bytes.len() != want {
+            return Err(format!(
+                "short file: {n_heads} pairs of {n} experts want {want} bytes, the file holds {}",
+                bytes.len()
+            ));
+        }
+        let f32s = |at: usize, count: usize| -> Vec<f32> {
+            bytes[at..at + count * 4]
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+                .collect()
+        };
+        let mut pairs = Vec::with_capacity(n_heads);
+        for i in 0..n_heads {
+            let at = 16 + i * pair_bytes;
+            let layer = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            if layer != i {
+                return Err(format!(
+                    "pair {i} names layer {layer} — heads must be in layer order"
+                ));
+            }
+            let mean = f32s(at + 4, n);
+            let scale = f32s(at + 4 + n * 4, n);
+            let bias = f32s(at + 4 + 2 * n * 4, n);
+            let w = f32s(at + 4 + 3 * n * 4, n * n);
+            pairs.push(RouteHeadsPair {
+                layer,
+                mean,
+                scale,
+                bias,
+                w,
+            });
+        }
+        Ok(RouteHeads { n, pairs })
+    }
+}
+
+/// Reads `SERVEFOLD_ROUTE_HEADS` (unset or empty → `None`) and parses the named file. A
+/// missing, unreadable, or malformed file is ONE stderr line and the prefetch stays off — a
+/// diagnostic must not take the model load down with it.
+pub(crate) fn route_heads_from_env() -> Option<std::sync::Arc<RouteHeads>> {
+    let v = std::env::var("SERVEFOLD_ROUTE_HEADS").ok()?;
+    if v.trim().is_empty() {
+        return None;
+    }
+    let parsed = std::fs::read(&v)
+        .map_err(|e| format!("read refused: {e}"))
+        .and_then(|b| RouteHeads::parse(&b));
+    match parsed {
+        Ok(heads) => Some(std::sync::Arc::new(heads)),
+        Err(e) => {
+            eprintln!("[moe-prefetch] SERVEFOLD_ROUTE_HEADS={v}: {e} — prefetch off");
+            None
+        }
+    }
+}
+
+/// [`route_heads_from_env`] against this model's shape: the file must carry one head per layer
+/// pair (layers − 1) over the model's expert count. A disagreeing file is one stderr line and
+/// the prefetch stays off. Called where the tier tables are built — once per model load.
+pub(crate) fn route_heads_for_model(
+    n_layers: usize,
+    n_experts: usize,
+) -> Option<std::sync::Arc<RouteHeads>> {
+    let heads = route_heads_from_env()?;
+    if heads.pairs.len() + 1 != n_layers || heads.n != n_experts {
+        eprintln!(
+            "[moe-prefetch] SERVEFOLD_ROUTE_HEADS: {} pair heads of {} experts do not match \
+             this model ({} layers of {n_experts} experts) — prefetch off",
+            heads.pairs.len(),
+            heads.n,
+            n_layers
+        );
+        return None;
+    }
+    Some(heads)
+}
+
+/// `SERVEFOLD_ROUTE_PREFILL_K` — how many candidates the head shortlists for the next layer
+/// (default 8, clamped into 1..=32). Parsed once per process; junk warns once and takes the
+/// default.
+static ROUTE_PREFETCH_K: std::sync::LazyLock<usize> =
+    std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_ROUTE_PREFILL_K") {
+        Err(_) => 8,
+        Ok(v) if v.trim().is_empty() => 8,
+        Ok(v) => match v.trim().parse::<usize>() {
+            Ok(k) => k.clamp(1, 32),
+            Err(_) => {
+                eprintln!("[moe-prefetch] SERVEFOLD_ROUTE_PREFILL_K={v}: not a count — 8");
+                8
+            }
+        },
+    });
+
+/// **THE LAYER-AHEAD ISSUE** — at layer `layer`, with this layer's `logits` known, score the
+/// next layer's experts with the pair head ([`RouteHeadsPair`]: the same standardisation and
+/// target mean `predict.py` applies; f32, `n²` — about 65k multiplies at 256 — one thread),
+/// take the top [`ROUTE_PREFETCH_K`], and hand the candidates that are not cached to the next
+/// layer's tier fetch path ([`crate::serve::model::tiers::prefetch_issue`]): the reads run on
+/// background threads and nothing here waits for them. A resident next-layer slot needs no
+/// prefetch; the last layer has no pair head and predicts nothing.
+fn route_prefetch_issue(heads: &RouteHeads, layer: usize, logits: &[f64], next: &LayerW) {
+    let Some(head) = heads.pairs.get(layer) else {
+        return;
+    };
+    let Some(table) = next.tiers.as_ref() else {
+        return;
+    };
+    let n = heads.n;
+    debug_assert_eq!(head.mean.len(), n);
+    debug_assert_eq!(logits.len(), n);
+    // the standardised input, f32: (logits − mean) / scale
+    let x: Vec<f32> = logits[..n]
+        .iter()
+        .zip(&head.mean)
+        .zip(&head.scale)
+        .map(|((&lg, &m), &s)| (lg as f32 - m) / s)
+        .collect();
+    // the scores: bias + w @ x, one output row at a time
+    let mut scores: Vec<f32> = Vec::with_capacity(n);
+    for o in 0..n {
+        let row = &head.w[o * n..(o + 1) * n];
+        let mut acc = 0f32;
+        for i in 0..n {
+            acc += row[i] * x[i];
+        }
+        scores.push(head.bias[o] + acc);
+    }
+    // the shortlist, highest score first
+    let k = (*ROUTE_PREFETCH_K).min(n);
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.sort_unstable_by(|&a, &b| {
+        scores[b]
+            .partial_cmp(&scores[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    idx.truncate(k);
+    // residency and the pending records live behind the next layer's cache lock
+    let missing = table.prefetch_candidates(&idx);
+    if missing.is_empty() {
+        return;
+    }
+    let picks: Vec<(usize, ExpertLoc)> = missing
+        .into_iter()
+        .filter_map(|e| match &next.experts[e] {
+            ExpertSlot::Resident(_) => None,
+            ExpertSlot::OnDisk(loc) => Some((e, (**loc).clone())),
+        })
+        .collect();
+    if picks.is_empty() {
+        return;
+    }
+    crate::serve::model::tiers::prefetch_issue(std::sync::Arc::clone(table), layer + 1, picks);
+}
+
 /// The candidate carriers the format choice prices, widest first — the order is the caller's to
 /// name, and `choose_format` returns an index into it, with law C2's tie rule going to the lower
 /// index. The four faces the `Precision` dial serves.
@@ -821,6 +1044,22 @@ pub(crate) fn routed_expert_weights(lw: &LayerW, layer: usize, e: usize) -> CpuW
 /// replaced. The branch is on the layer, not the model, because a per-layer dense/MoE mix is
 /// normal (DeepSeek's leading dense layers, Qwen2-MoE's `decoder_sparse_step`).
 pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> {
+    cpu_ffn_next(cfg, lw, None, layer, h2)
+}
+
+/// [`cpu_ffn`] with the layer-ahead seam: `next` is layer `layer + 1`'s weights, as the decode
+/// loop holds them (`m.layers.get(layer + 1)`). The Qwen4 decode path passes it and — when
+/// `SERVEFOLD_ROUTE_HEADS` armed the heads at load — this layer's router logits issue the next
+/// layer's disk reads while this layer's experts are fetched and applied. Every other caller
+/// (the batched prefill rows, the other forwards, the tests) passes `None`: no prefetch is
+/// issued, and the prefetch settle at the end is a no-op for a cache nothing was issued into.
+pub fn cpu_ffn_next(
+    cfg: &Config,
+    lw: &LayerW,
+    next: Option<&LayerW>,
+    layer: usize,
+    h2: &[f64],
+) -> Vec<f64> {
     if lw.experts.is_empty() {
         return swiglu(&lw.gateup, &lw.down, h2, lw.dff);
     }
@@ -837,6 +1076,15 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
     // layer returns above and a gated-off model has no tier table.
     if let Some(table) = &lw.tiers {
         table.advance_token();
+    }
+    // THE LAYER-AHEAD ISSUE: this layer's logits are known and this layer's experts are about
+    // to be fetched and applied — exactly the window the next layer's disk reads hide in. The
+    // heads live on this layer's tier table (`SERVEFOLD_ROUTE_HEADS`, read at load); the
+    // candidate reads run on background threads and nothing here waits for them.
+    if let (Some(nw), Some(table)) = (next, &lw.tiers) {
+        if let Some(heads) = &table.heads {
+            route_prefetch_issue(heads, layer, &logits, nw);
+        }
     }
 
     let mut out = vec![0f64; cfg.hidden];
@@ -888,6 +1136,13 @@ pub fn cpu_ffn(cfg: &Config, lw: &LayerW, layer: usize, h2: &[f64]) -> Vec<f64> 
         for i in 0..cfg.hidden {
             out[i] += g * d[i];
         }
+    }
+    // THE PREFETCH SETTLE: whatever this layer's cache still holds pending was issued while
+    // the PREVIOUS layer computed, for THIS token's demand pass — which ran above — and went
+    // unused: one wasted prefetch each. Evictions settle their own victims earlier, so at the
+    // run's report nothing outstanding remains.
+    if let Some(table) = &lw.tiers {
+        table.settle_prefetch_wasted();
     }
     out
 }
