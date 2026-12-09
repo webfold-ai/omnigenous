@@ -16,6 +16,7 @@ export CARGO_TARGET_DIR
 export CARGO_PROFILE_DEV_DEBUG=0
 export CARGO_INCREMENTAL=0
 : "${BOXRUN_WORK:?set BOXRUN_WORK to the worktree directory on the box}"
+cd "$BOXRUN_WORK"
 FIXTURE_DIR="${FIXTURE_DIR:-/home/ctown-admin/factory/peewee-models/fixtures}"
 DATA_DIR="${DATA_DIR:-/home/ctown-admin/factory/omnigenous-fold-298/data}"
 ART_DIR="${ART_DIR:-/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny}"

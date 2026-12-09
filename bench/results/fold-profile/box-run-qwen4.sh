@@ -29,6 +29,7 @@ export CARGO_INCREMENTAL=0
 mkdir -p "$CARGO_TARGET_DIR"
 
 : "${BOXRUN_WORK:?set BOXRUN_WORK to the worktree directory on the box}"
+cd "$BOXRUN_WORK"
 MODEL_DIR="${MODEL_DIR:-/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m}"
 DATA_DIR="${DATA_DIR:-/home/ctown-admin/factory/omnigenous-fold-298/data}"
 ART_DIR="${ART_DIR:-/home/ctown-admin/factory/omnigenous-fold-298/artifacts}"
