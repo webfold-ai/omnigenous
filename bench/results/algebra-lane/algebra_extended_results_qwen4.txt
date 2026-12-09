@@ -1,0 +1,719 @@
+=== MODEL IDENTITY (Qwen4-35B-A3B; never Qwen3.6) ===
+MODEL_MAIN=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+MODEL_DIR=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m
+ROOT_FREE_MB=20542
+tmpfs            40G   33G  7.3G  82% /mnt/rammodel
+=== SOURCE (the commit the build ran from) ===
+60f161c7 bench(algebra-lane): extended Qwen4 measurements — shared norm gains, tile widths read off the file
+=== ENV ===
+Linux nervous-system-twn 6.8.0-136-generic #136-Ubuntu SMP PREEMPT_DYNAMIC Wed Jul  1 21:53:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo 1.96.0 (30a34c682 2026-05-25)
+CPU(s):                                  8
+Model name:                              AMD Ryzen 7 5700X 8-Core Processor
+=== FMT & CLIPPY ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-ext/serving/peregrine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.57s
+=== UNIT TESTS (--locked check, fallback if workspace Cargo.lock stale at main) ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-ext/serving/peregrine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.31s
+     Running unittests examples/algebra_extended_qwen4.rs (/home/ctown-admin/factory/.target/omnigenous-algebra-297-ext/debug/examples/algebra_extended_qwen4-08351d2dd84759a7)
+
+running 8 tests
+test tests::band_audit_splits_pairs_by_frequency_and_measures_the_nope_tail ... ok
+test tests::greedy_pairs_are_disjoint_and_take_the_best_edge_first ... ok
+test tests::bccb_projection_is_zero_on_a_shift_invariant_block ... ok
+test tests::guards_refuse_qwen3_by_name ... ok
+test tests::white_noise_keeps_one_over_k_in_a_circulant_tile ... ok
+test tests::lane_energies_follow_the_parallelogram_law ... ok
+test tests::circulant_projection_is_exact_on_circulants_and_is_the_least_squares_average ... ok
+test tests::gaussian_band_control_is_flat ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+LOCKED_TEST=PASS
+=== RELEASE BUILD ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-ext/serving/peregrine)
+    Finished `release` profile [optimized] target(s) in 2.34s
+=== INPUT VERIFICATION (sha256 of every split) ===
+/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf 23664328800
+d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433  /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf 11520258240
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+=== MEASUREMENT RUN: QWEN4-35B-A3B EXTENDED (block-circulant, expert-pair lanes, RoPE bands) + GAUSSIAN CONTROL ===
+GGUF opened: path=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf, arch=qwen4exp, layers=40, experts=256, hidden=2048, moe_dff=512
+MTP blocks skipped: block_count=41, nextn_predict_layers=1, measured trunk=40
+
+=== qwen4exp METADATA (every qwen4exp.* key; arrays in full) ===
+  qwen4exp.block_count = 41 (u32)
+  qwen4exp.context_length = 1048576 (u32)
+  qwen4exp.embedding_length = 2048 (u32)
+  qwen4exp.attention.head_count = 16 (u32)
+  qwen4exp.attention.head_count_kv = 2 (u32)
+  qwen4exp.rope.dimension_sections = [11 (i32), 11 (i32), 10 (i32), 0 (i32)]
+  qwen4exp.rope.freq_base = 10000000 (f32)
+  qwen4exp.attention.layer_norm_rms_epsilon = 0.0000009999999974752427 (f32)
+  qwen4exp.expert_count = 256 (u32)
+  qwen4exp.expert_used_count = 8 (u32)
+  qwen4exp.attention.key_length = 256 (u32)
+  qwen4exp.attention.value_length = 256 (u32)
+  qwen4exp.expert_feed_forward_length = 512 (u32)
+  qwen4exp.expert_shared_feed_forward_length = 512 (u32)
+  qwen4exp.nextn_predict_layers = 1 (u32)
+  qwen4exp.ssm.conv_kernel = 4 (u32)
+  qwen4exp.ssm.state_size = 128 (u32)
+  qwen4exp.ssm.group_count = 16 (u32)
+  qwen4exp.ssm.time_step_rank = 32 (u32)
+  qwen4exp.ssm.inner_size = 4096 (u32)
+  qwen4exp.attention.recurrent_layers = [true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), true (bool), true (bool), true (bool), false (bool), false (bool)]
+  qwen4exp.full_attention_interval = 4 (u32)
+  qwen4exp.rope.dimension_count = 64 (u32)
+  qwen4exp.hyper_connection.count = 4 (u32)
+  qwen4exp.hyper_connection.low_rank = 256 (u32)
+  qwen4exp.attention.indexer.head_count = 4 (u32)
+  qwen4exp.attention.indexer.key_length = 128 (u32)
+  qwen4exp.attention.indexer.top_k = 2048 (u32)
+  qwen4exp.attention.compress_ratios = [0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 0 (i32), 0 (i32), 0 (i32), 4 (i32), 4 (i32)]
+  qwen4exp.ple.layers = [1 (i32)]
+  qwen4exp.ple.ngram_size = 3 (u32)
+  qwen4exp.ple.heads_per_ngram = 8 (u32)
+  qwen4exp.ple.conv_kernel = 4 (u32)
+  qwen4exp.ple.eos_token_id = 248044 (u32)
+  qwen4exp.ple.image_token_id = 248056 (u32)
+  qwen4exp.embedding_length_per_layer_input = 128 (u32)
+  qwen4exp.ple.layer_multipliers = [23703573157769 (u64), 20109073645365 (u64), 8052911324071 (u64)]
+  qwen4exp.ple.head_offsets = [0 (u64), 10000019 (u64), 20000098 (u64), 30000201 (u64), 40000322 (u64), 50000461 (u64), 60000602 (u64), 70000771 (u64), 80000960 (u64), 90001183 (u64), 100001412 (u64), 110001659 (u64), 120001912 (u64), 130002173 (u64), 140002444 (u64), 150002747 (u64)]
+  qwen4exp.ple.head_vocab_sizes = [10000019 (u64), 10000079 (u64), 10000103 (u64), 10000121 (u64), 10000139 (u64), 10000141 (u64), 10000169 (u64), 10000189 (u64), 10000223 (u64), 10000229 (u64), 10000247 (u64), 10000253 (u64), 10000261 (u64), 10000271 (u64), 10000303 (u64), 10000339 (u64)]
+
+=== ATTENTION / INDEXER GEOMETRY (non-DeltaNet layers) ===
+hidden=2048 nh=16 nkv=2 hd(attention.key_length)=256 rope_dims(rope.dimension_count)=64 (32 pairs, freq_j = theta^(-2j/rope_dims), theta=10000000) idx_heads=4 idx_dim=128 trunk_layers=40 attention_layers=[3, 7, 11, 15, 19, 23, 27, 31, 35, 39]
+delta-net layers (30 of 40): ssm.state_size=128 ssm.group_count(q/k heads)=16 ssm.time_step_rank(v heads)=32 ssm.inner_size=4096 ssm.conv_kernel=4; hyper_connection.count=4 low_rank=256; expert_used_count=8; context_length=1048576; rope.dimension_sections=Some([11, 11, 10, 0])
+
+--- every tensor of one delta-net layer (blk.0 if recurrent) and one attention layer ---
+blk.0 (delta-net):
+  blk.0.ffn_gate_inp.weight                dims=[2048, 256] type=F32 (0) elements=524288
+  blk.0.ffn_gate_inp_shexp.weight          dims=[2048] type=F32 (0) elements=2048
+  blk.0.hc_attn_down_inject.weight         dims=[8192, 260] type=Q8_0 (8) elements=2129920
+  blk.0.hc_attn_norm.weight                dims=[8192] type=F32 (0) elements=8192
+  blk.0.hc_ffn_down_inject.weight          dims=[8192, 260] type=Q8_0 (8) elements=2129920
+  blk.0.hc_ffn_norm.weight                 dims=[8192] type=F32 (0) elements=8192
+  blk.0.ssm_a                              dims=[32] type=F32 (0) elements=32
+  blk.0.ssm_beta_alpha.weight              dims=[2048, 64] type=Q8_0 (8) elements=131072
+  blk.0.ssm_conv1d.weight                  dims=[4, 8192] type=F32 (0) elements=32768
+  blk.0.ssm_dt.bias                        dims=[32] type=F32 (0) elements=32
+  blk.0.ssm_norm.weight                    dims=[128] type=F32 (0) elements=128
+  blk.0.ffn_gate_exps.weight               dims=[2048, 512, 256] type=IQ4_XS (23) elements=268435456
+  blk.0.ffn_up_exps.weight                 dims=[2048, 512, 256] type=IQ4_XS (23) elements=268435456
+  blk.0.ffn_down_exps.weight               dims=[512, 2048, 256] type=Q5_K (13) elements=268435456
+  blk.0.ffn_down_shexp.weight              dims=[512, 2048] type=Q8_0 (8) elements=1048576
+  blk.0.ffn_gate_shexp.weight              dims=[2048, 512] type=Q8_0 (8) elements=1048576
+  blk.0.ffn_up_shexp.weight                dims=[2048, 512] type=Q8_0 (8) elements=1048576
+  blk.0.attn_qkv_gate.weight               dims=[2048, 12288] type=Q8_0 (8) elements=25165824
+  blk.0.ssm_out.weight                     dims=[4096, 2048] type=Q8_0 (8) elements=8388608
+  blk.0.hc_attn_up.weight                  dims=[256, 8192] type=Q8_0 (8) elements=2097152
+  blk.0.hc_ffn_up.weight                   dims=[256, 8192] type=Q8_0 (8) elements=2097152
+blk.3 (attention):
+  blk.3.attn_k_norm.weight                 dims=[256] type=F32 (0) elements=256
+  blk.3.attn_q_norm.weight                 dims=[256] type=F32 (0) elements=256
+  blk.3.ffn_gate_inp.weight                dims=[2048, 256] type=F32 (0) elements=524288
+  blk.3.ffn_gate_inp_shexp.weight          dims=[2048] type=F32 (0) elements=2048
+  blk.3.hc_attn_down_inject.weight         dims=[8192, 260] type=Q8_0 (8) elements=2129920
+  blk.3.hc_attn_norm.weight                dims=[8192] type=F32 (0) elements=8192
+  blk.3.hc_ffn_down_inject.weight          dims=[8192, 260] type=Q8_0 (8) elements=2129920
+  blk.3.hc_ffn_norm.weight                 dims=[8192] type=F32 (0) elements=8192
+  blk.3.indexer.k_norm.weight              dims=[128] type=F32 (0) elements=128
+  blk.3.indexer.k_proj.weight              dims=[2048, 128] type=BF16 (30) elements=262144
+  blk.3.indexer.q_norm.weight              dims=[128] type=F32 (0) elements=128
+  blk.3.indexer.q_proj.weight              dims=[2048, 512] type=BF16 (30) elements=1048576
+  blk.3.ffn_gate_exps.weight               dims=[2048, 512, 256] type=IQ4_XS (23) elements=268435456
+  blk.3.ffn_up_exps.weight                 dims=[2048, 512, 256] type=IQ4_XS (23) elements=268435456
+  blk.3.ffn_down_exps.weight               dims=[512, 2048, 256] type=Q5_K (13) elements=268435456
+  blk.3.ffn_down_shexp.weight              dims=[512, 2048] type=Q8_0 (8) elements=1048576
+  blk.3.ffn_gate_shexp.weight              dims=[2048, 512] type=Q8_0 (8) elements=1048576
+  blk.3.ffn_up_shexp.weight                dims=[2048, 512] type=Q8_0 (8) elements=1048576
+  blk.3.attn_k.weight                      dims=[2048, 512] type=Q8_0 (8) elements=1048576
+  blk.3.attn_output.weight                 dims=[4096, 2048] type=Q8_0 (8) elements=8388608
+  blk.3.attn_q.weight                      dims=[2048, 8192] type=Q8_0 (8) elements=16777216
+  blk.3.attn_v.weight                      dims=[2048, 512] type=Q8_0 (8) elements=1048576
+  blk.3.hc_attn_up.weight                  dims=[256, 8192] type=Q8_0 (8) elements=2097152
+  blk.3.hc_ffn_up.weight                   dims=[256, 8192] type=Q8_0 (8) elements=2097152
+
+--- attention and sparse-indexer tensors of every full-attention layer ---
+  blk.3.attn_q.weight                      dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.3.attn_k.weight                      dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.3.attn_v.weight                      dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.3.attn_output.weight                 dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.3.attn_q_norm.weight                 dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.3.attn_k_norm.weight                 dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.3.indexer.q_proj.weight              dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.3.indexer.k_proj.weight              dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.3.indexer.q_norm.weight              dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.3.indexer.k_norm.weight              dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.7.attn_q.weight                      dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.7.attn_k.weight                      dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.7.attn_v.weight                      dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.7.attn_output.weight                 dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.7.attn_q_norm.weight                 dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.7.attn_k_norm.weight                 dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.7.indexer.q_proj.weight              dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.7.indexer.k_proj.weight              dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.7.indexer.q_norm.weight              dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.7.indexer.k_norm.weight              dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.11.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.11.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.11.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.11.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.11.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.11.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.11.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.11.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.11.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.11.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.15.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.15.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.15.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.15.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.15.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.15.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.15.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.15.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.15.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.15.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.19.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.19.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.19.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.19.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.19.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.19.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.19.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.19.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.19.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.19.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.23.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.23.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.23.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.23.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.23.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.23.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.23.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.23.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.23.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.23.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.27.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.27.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.27.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.27.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.27.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.27.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.27.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.27.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.27.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.27.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.31.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.31.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.31.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.31.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.31.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.31.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.31.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.31.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.31.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.31.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.35.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.35.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.35.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.35.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.35.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.35.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.35.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.35.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.35.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.35.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.39.attn_q.weight                     dims=[2048, 8192] (fastest first) type=Q8_0 (8) elements=16777216
+  blk.39.attn_k.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.39.attn_v.weight                     dims=[2048, 512] (fastest first) type=Q8_0 (8) elements=1048576
+  blk.39.attn_output.weight                dims=[4096, 2048] (fastest first) type=Q8_0 (8) elements=8388608
+  blk.39.attn_q_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.39.attn_k_norm.weight                dims=[256] (fastest first) type=F32 (0) elements=256
+  blk.39.indexer.q_proj.weight             dims=[2048, 512] (fastest first) type=BF16 (30) elements=1048576
+  blk.39.indexer.k_proj.weight             dims=[2048, 128] (fastest first) type=BF16 (30) elements=262144
+  blk.39.indexer.q_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+  blk.39.indexer.k_norm.weight             dims=[128] (fastest first) type=F32 (0) elements=128
+
+=== (3) ROPE FREQUENCY-BAND ENERGY AUDIT (weight-row energy per rotary pair; weights only, no activations) ===
+tensor / series                              | heads |         hi_half |      hi_quarter |      lo_quarter |       nope/rope |     2*SEM |   pooled
+------------------------------------------------------------------------------------------------------------------------------------------------------
+blk.3 attn_q (query rows)                    |    16 | 0.4043+/-0.0919 | 0.2074+/-0.0595 | 0.3689+/-0.0863 | 1.2526+/-0.4080 |   4.60e-2 |    0.421
+blk.3 attn_k (key rows)                      |     2 | 0.3806+/-0.0054 | 0.2012+/-0.0131 | 0.4081+/-0.0117 | 2.0979+/-0.3448 |   7.65e-3 |    0.381
+blk.3 attn_q_norm gains^2 (shared vector)    |     1 | 0.4770+/-0.0000 | 0.2255+/-0.0000 | 0.2425+/-0.0000 | 0.9829+/-0.0000 |    0.00e0 |    0.477
+blk.3 attn_k_norm gains^2 (shared vector)    |     1 | 0.5034+/-0.0000 | 0.2677+/-0.0000 | 0.2423+/-0.0000 | 0.9851+/-0.0000 |    0.00e0 |    0.503
+blk.3 indexer.q_proj                         |     4 | 0.4011+/-0.0859 | 0.0649+/-0.0134 | 0.1960+/-0.0825 | 0.7638+/-0.3227 |   8.59e-2 |    0.390
+blk.3 indexer.k_proj                         |     1 | 0.3495+/-0.0000 | 0.2648+/-0.0000 | 0.4352+/-0.0000 | 1.7478+/-0.0000 |    0.00e0 |    0.350
+blk.3 indexer.q_norm gains^2 (shared vector) |     1 | 0.5112+/-0.0000 | 0.2797+/-0.0000 | 0.2446+/-0.0000 | 0.9513+/-0.0000 |    0.00e0 |    0.511
+blk.3 indexer.k_norm gains^2 (shared vector) |     1 | 0.4914+/-0.0000 | 0.2536+/-0.0000 | 0.2545+/-0.0000 | 0.9937+/-0.0000 |    0.00e0 |    0.491
+blk.7 attn_q (query rows)                    |    16 | 0.5202+/-0.0497 | 0.3305+/-0.0375 | 0.2702+/-0.0512 | 1.1111+/-0.3039 |   2.48e-2 |    0.528
+blk.7 attn_k (key rows)                      |     2 | 0.3346+/-0.0478 | 0.1765+/-0.0258 | 0.4479+/-0.0769 | 2.0642+/-0.5610 |   6.76e-2 |    0.344
+blk.7 attn_q_norm gains^2 (shared vector)    |     1 | 0.4551+/-0.0000 | 0.1990+/-0.0000 | 0.2734+/-0.0000 | 1.0912+/-0.0000 |    0.00e0 |    0.455
+blk.7 attn_k_norm gains^2 (shared vector)    |     1 | 0.4468+/-0.0000 | 0.1981+/-0.0000 | 0.2831+/-0.0000 | 1.1303+/-0.0000 |    0.00e0 |    0.447
+blk.7 indexer.q_proj                         |     4 | 0.5930+/-0.0913 | 0.3547+/-0.0802 | 0.2163+/-0.0640 | 0.7678+/-0.2710 |   9.13e-2 |    0.575
+blk.7 indexer.k_proj                         |     1 | 0.3830+/-0.0000 | 0.2500+/-0.0000 | 0.3652+/-0.0000 | 1.4065+/-0.0000 |    0.00e0 |    0.383
+blk.7 indexer.q_norm gains^2 (shared vector) |     1 | 0.4724+/-0.0000 | 0.2158+/-0.0000 | 0.1879+/-0.0000 | 0.7528+/-0.0000 |    0.00e0 |    0.472
+blk.7 indexer.k_norm gains^2 (shared vector) |     1 | 0.4591+/-0.0000 | 0.2070+/-0.0000 | 0.1988+/-0.0000 | 0.7915+/-0.0000 |    0.00e0 |    0.459
+blk.11 attn_q (query rows)                   |    16 | 0.5485+/-0.0637 | 0.3890+/-0.0558 | 0.2551+/-0.0619 | 1.0515+/-0.3045 |   3.19e-2 |    0.560
+blk.11 attn_k (key rows)                     |     2 | 0.3506+/-0.0266 | 0.1915+/-0.0066 | 0.4101+/-0.0351 | 1.8441+/-0.2478 |   3.76e-2 |    0.353
+blk.11 attn_q_norm gains^2 (shared vector)   |     1 | 0.4477+/-0.0000 | 0.1958+/-0.0000 | 0.2778+/-0.0000 | 1.1014+/-0.0000 |    0.00e0 |    0.448
+blk.11 attn_k_norm gains^2 (shared vector)   |     1 | 0.4409+/-0.0000 | 0.1991+/-0.0000 | 0.2817+/-0.0000 | 1.1175+/-0.0000 |    0.00e0 |    0.441
+blk.11 indexer.q_proj                        |     4 | 0.6066+/-0.1382 | 0.2519+/-0.0635 | 0.1863+/-0.0712 | 0.6827+/-0.2520 |   1.38e-1 |    0.527
+blk.11 indexer.k_proj                        |     1 | 0.3690+/-0.0000 | 0.1855+/-0.0000 | 0.3552+/-0.0000 | 1.4510+/-0.0000 |    0.00e0 |    0.369
+blk.11 indexer.q_norm gains^2 (shared vector) |     1 | 0.4712+/-0.0000 | 0.2509+/-0.0000 | 0.2401+/-0.0000 | 0.8432+/-0.0000 |    0.00e0 |    0.471
+blk.11 indexer.k_norm gains^2 (shared vector) |     1 | 0.4498+/-0.0000 | 0.2487+/-0.0000 | 0.2576+/-0.0000 | 0.9070+/-0.0000 |    0.00e0 |    0.450
+blk.15 attn_q (query rows)                   |    16 | 0.5926+/-0.0491 | 0.4519+/-0.0395 | 0.2275+/-0.0502 | 0.9098+/-0.2337 |   2.46e-2 |    0.597
+blk.15 attn_k (key rows)                     |     2 | 0.3277+/-0.0217 | 0.1862+/-0.0155 | 0.4267+/-0.0213 | 1.9547+/-0.1726 |   3.07e-2 |    0.328
+blk.15 attn_q_norm gains^2 (shared vector)   |     1 | 0.4297+/-0.0000 | 0.1809+/-0.0000 | 0.2848+/-0.0000 | 1.1031+/-0.0000 |    0.00e0 |    0.430
+blk.15 attn_k_norm gains^2 (shared vector)   |     1 | 0.4306+/-0.0000 | 0.1873+/-0.0000 | 0.2820+/-0.0000 | 1.0930+/-0.0000 |    0.00e0 |    0.431
+blk.15 indexer.q_proj                        |     4 | 0.6685+/-0.0920 | 0.3951+/-0.1089 | 0.1598+/-0.0414 | 0.5920+/-0.1635 |   9.20e-2 |    0.630
+blk.15 indexer.k_proj                        |     1 | 0.3966+/-0.0000 | 0.1817+/-0.0000 | 0.3538+/-0.0000 | 1.4387+/-0.0000 |    0.00e0 |    0.397
+blk.15 indexer.q_norm gains^2 (shared vector) |     1 | 0.4076+/-0.0000 | 0.1941+/-0.0000 | 0.2454+/-0.0000 | 0.9373+/-0.0000 |    0.00e0 |    0.408
+blk.15 indexer.k_norm gains^2 (shared vector) |     1 | 0.3971+/-0.0000 | 0.1886+/-0.0000 | 0.2572+/-0.0000 | 0.9855+/-0.0000 |    0.00e0 |    0.397
+blk.19 attn_q (query rows)                   |    16 | 0.4128+/-0.0809 | 0.2103+/-0.0601 | 0.3703+/-0.0673 | 0.9777+/-0.2194 |   4.05e-2 |    0.431
+blk.19 attn_k (key rows)                     |     2 | 0.4273+/-0.0368 | 0.2433+/-0.0307 | 0.3363+/-0.0296 | 1.5242+/-0.1657 |   5.20e-2 |    0.432
+blk.19 attn_q_norm gains^2 (shared vector)   |     1 | 0.4378+/-0.0000 | 0.1947+/-0.0000 | 0.2821+/-0.0000 | 1.1706+/-0.0000 |    0.00e0 |    0.438
+blk.19 attn_k_norm gains^2 (shared vector)   |     1 | 0.4198+/-0.0000 | 0.1809+/-0.0000 | 0.2798+/-0.0000 | 1.1780+/-0.0000 |    0.00e0 |    0.420
+blk.19 indexer.q_proj                        |     4 | 0.6722+/-0.0963 | 0.2462+/-0.0451 | 0.1486+/-0.0554 | 0.5834+/-0.2325 |   9.63e-2 |    0.660
+blk.19 indexer.k_proj                        |     1 | 0.5142+/-0.0000 | 0.3790+/-0.0000 | 0.3067+/-0.0000 | 1.3677+/-0.0000 |    0.00e0 |    0.514
+blk.19 indexer.q_norm gains^2 (shared vector) |     1 | 0.3582+/-0.0000 | 0.1420+/-0.0000 | 0.2963+/-0.0000 | 1.0529+/-0.0000 |    0.00e0 |    0.358
+blk.19 indexer.k_norm gains^2 (shared vector) |     1 | 0.3538+/-0.0000 | 0.1347+/-0.0000 | 0.3049+/-0.0000 | 1.0733+/-0.0000 |    0.00e0 |    0.354
+blk.23 attn_q (query rows)                   |    16 | 0.5024+/-0.0433 | 0.3540+/-0.0309 | 0.2905+/-0.0548 | 1.1835+/-0.2751 |   2.16e-2 |    0.510
+blk.23 attn_k (key rows)                     |     2 | 0.3275+/-0.0011 | 0.1868+/-0.0061 | 0.4305+/-0.0000 | 1.8900+/-0.0438 |   1.61e-3 |    0.327
+blk.23 attn_q_norm gains^2 (shared vector)   |     1 | 0.4889+/-0.0000 | 0.2265+/-0.0000 | 0.2513+/-0.0000 | 1.0039+/-0.0000 |    0.00e0 |    0.489
+blk.23 attn_k_norm gains^2 (shared vector)   |     1 | 0.4709+/-0.0000 | 0.2086+/-0.0000 | 0.2553+/-0.0000 | 1.0080+/-0.0000 |    0.00e0 |    0.471
+blk.23 indexer.q_proj                        |     4 | 0.6913+/-0.0897 | 0.4317+/-0.0918 | 0.1367+/-0.0538 | 0.5581+/-0.2323 |   8.97e-2 |    0.668
+blk.23 indexer.k_proj                        |     1 | 0.4188+/-0.0000 | 0.2068+/-0.0000 | 0.3657+/-0.0000 | 1.5398+/-0.0000 |    0.00e0 |    0.419
+blk.23 indexer.q_norm gains^2 (shared vector) |     1 | 0.4033+/-0.0000 | 0.1477+/-0.0000 | 0.2654+/-0.0000 | 0.8266+/-0.0000 |    0.00e0 |    0.403
+blk.23 indexer.k_norm gains^2 (shared vector) |     1 | 0.3969+/-0.0000 | 0.1526+/-0.0000 | 0.2645+/-0.0000 | 0.8405+/-0.0000 |    0.00e0 |    0.397
+blk.27 attn_q (query rows)                   |    16 | 0.5867+/-0.0551 | 0.4644+/-0.0352 | 0.2369+/-0.0551 | 0.9616+/-0.2748 |   2.75e-2 |    0.597
+blk.27 attn_k (key rows)                     |     2 | 0.3466+/-0.0155 | 0.2096+/-0.0023 | 0.4375+/-0.0055 | 2.0566+/-0.0066 |   2.20e-2 |    0.348
+blk.27 attn_q_norm gains^2 (shared vector)   |     1 | 0.4584+/-0.0000 | 0.1856+/-0.0000 | 0.2701+/-0.0000 | 1.0405+/-0.0000 |    0.00e0 |    0.458
+blk.27 attn_k_norm gains^2 (shared vector)   |     1 | 0.4302+/-0.0000 | 0.1771+/-0.0000 | 0.2789+/-0.0000 | 1.0679+/-0.0000 |    0.00e0 |    0.430
+blk.27 indexer.q_proj                        |     4 | 0.6813+/-0.0574 | 0.2327+/-0.0277 | 0.1428+/-0.0490 | 0.5647+/-0.2161 |   5.74e-2 |    0.690
+blk.27 indexer.k_proj                        |     1 | 0.4966+/-0.0000 | 0.3295+/-0.0000 | 0.3205+/-0.0000 | 1.2942+/-0.0000 |    0.00e0 |    0.497
+blk.27 indexer.q_norm gains^2 (shared vector) |     1 | 0.3873+/-0.0000 | 0.1941+/-0.0000 | 0.2778+/-0.0000 | 0.9212+/-0.0000 |    0.00e0 |    0.387
+blk.27 indexer.k_norm gains^2 (shared vector) |     1 | 0.3899+/-0.0000 | 0.1884+/-0.0000 | 0.2854+/-0.0000 | 0.9640+/-0.0000 |    0.00e0 |    0.390
+blk.31 attn_q (query rows)                   |    16 | 0.5682+/-0.0585 | 0.4465+/-0.0411 | 0.2562+/-0.0563 | 0.9712+/-0.2528 |   2.92e-2 |    0.578
+blk.31 attn_k (key rows)                     |     2 | 0.3592+/-0.0165 | 0.2304+/-0.0158 | 0.4221+/-0.0139 | 1.8492+/-0.0768 |   2.33e-2 |    0.360
+blk.31 attn_q_norm gains^2 (shared vector)   |     1 | 0.4645+/-0.0000 | 0.2115+/-0.0000 | 0.2552+/-0.0000 | 1.0812+/-0.0000 |    0.00e0 |    0.464
+blk.31 attn_k_norm gains^2 (shared vector)   |     1 | 0.4699+/-0.0000 | 0.2093+/-0.0000 | 0.2527+/-0.0000 | 1.0793+/-0.0000 |    0.00e0 |    0.470
+blk.31 indexer.q_proj                        |     4 | 0.6736+/-0.1101 | 0.2024+/-0.0470 | 0.1330+/-0.0677 | 0.5203+/-0.2503 |   1.10e-1 |    0.657
+blk.31 indexer.k_proj                        |     1 | 0.5112+/-0.0000 | 0.3941+/-0.0000 | 0.3149+/-0.0000 | 1.3897+/-0.0000 |    0.00e0 |    0.511
+blk.31 indexer.q_norm gains^2 (shared vector) |     1 | 0.4117+/-0.0000 | 0.1896+/-0.0000 | 0.2694+/-0.0000 | 0.9563+/-0.0000 |    0.00e0 |    0.412
+blk.31 indexer.k_norm gains^2 (shared vector) |     1 | 0.4070+/-0.0000 | 0.1760+/-0.0000 | 0.2766+/-0.0000 | 0.9798+/-0.0000 |    0.00e0 |    0.407
+blk.35 attn_q (query rows)                   |    16 | 0.6016+/-0.0252 | 0.4902+/-0.0381 | 0.2447+/-0.0345 | 0.8840+/-0.1540 |   1.26e-2 |    0.599
+blk.35 attn_k (key rows)                     |     2 | 0.3913+/-0.0097 | 0.2666+/-0.0086 | 0.4196+/-0.0125 | 1.7535+/-0.0039 |   1.37e-2 |    0.392
+blk.35 attn_q_norm gains^2 (shared vector)   |     1 | 0.4224+/-0.0000 | 0.1631+/-0.0000 | 0.2544+/-0.0000 | 1.0733+/-0.0000 |    0.00e0 |    0.422
+blk.35 attn_k_norm gains^2 (shared vector)   |     1 | 0.4317+/-0.0000 | 0.1668+/-0.0000 | 0.2639+/-0.0000 | 1.1019+/-0.0000 |    0.00e0 |    0.432
+blk.35 indexer.q_proj                        |     4 | 0.7420+/-0.0217 | 0.4319+/-0.0273 | 0.1234+/-0.0072 | 0.4122+/-0.0554 |   2.17e-2 |    0.746
+blk.35 indexer.k_proj                        |     1 | 0.6345+/-0.0000 | 0.4558+/-0.0000 | 0.2424+/-0.0000 | 0.9513+/-0.0000 |    0.00e0 |    0.635
+blk.35 indexer.q_norm gains^2 (shared vector) |     1 | 0.2485+/-0.0000 | 0.0600+/-0.0000 | 0.3576+/-0.0000 | 1.3439+/-0.0000 |    0.00e0 |    0.248
+blk.35 indexer.k_norm gains^2 (shared vector) |     1 | 0.2507+/-0.0000 | 0.0551+/-0.0000 | 0.3576+/-0.0000 | 1.3483+/-0.0000 |    0.00e0 |    0.251
+blk.39 attn_q (query rows)                   |    16 | 0.6012+/-0.0501 | 0.4860+/-0.0374 | 0.2361+/-0.0473 | 0.9078+/-0.2202 |   2.50e-2 |    0.610
+blk.39 attn_k (key rows)                     |     2 | 0.2660+/-0.0226 | 0.1312+/-0.0112 | 0.4951+/-0.0316 | 2.2851+/-0.2894 |   3.19e-2 |    0.268
+blk.39 attn_q_norm gains^2 (shared vector)   |     1 | 0.4673+/-0.0000 | 0.1990+/-0.0000 | 0.2463+/-0.0000 | 0.9692+/-0.0000 |    0.00e0 |    0.467
+blk.39 attn_k_norm gains^2 (shared vector)   |     1 | 0.4776+/-0.0000 | 0.2125+/-0.0000 | 0.2446+/-0.0000 | 0.9374+/-0.0000 |    0.00e0 |    0.478
+blk.39 indexer.q_proj                        |     4 | 0.5494+/-0.0857 | 0.1275+/-0.0293 | 0.2110+/-0.0542 | 0.8810+/-0.2818 |   8.57e-2 |    0.547
+blk.39 indexer.k_proj                        |     1 | 0.4132+/-0.0000 | 0.3067+/-0.0000 | 0.4127+/-0.0000 | 1.6554+/-0.0000 |    0.00e0 |    0.413
+blk.39 indexer.q_norm gains^2 (shared vector) |     1 | 0.4635+/-0.0000 | 0.2433+/-0.0000 | 0.2524+/-0.0000 | 0.8591+/-0.0000 |    0.00e0 |    0.464
+blk.39 indexer.k_norm gains^2 (shared vector) |     1 | 0.4341+/-0.0000 | 0.2132+/-0.0000 | 0.2694+/-0.0000 | 0.9357+/-0.0000 |    0.00e0 |    0.434
+------------------------------------------------------------------------------------------------------------------------------------------------------
+ALL attention layers attn_q (query rows)     |   160 | 0.5338+/-0.0921 | 0.3830+/-0.1104 | 0.2757+/-0.0766 | 1.0211+/-0.2971 |   1.46e-2 |    0.548
+ALL attention layers attn_k (key rows)       |    20 | 0.3511+/-0.0479 | 0.2023+/-0.0394 | 0.4234+/-0.0490 | 1.9320+/-0.3231 |   2.14e-2 |    0.355
+ALL attention layers attn_q_norm gains^2 (shared vector) |    10 | 0.4549+/-0.0198 | 0.1982+/-0.0185 | 0.2638+/-0.0148 | 1.0617+/-0.0592 |   1.26e-2 |    0.455
+ALL attention layers attn_k_norm gains^2 (shared vector) |    10 | 0.4522+/-0.0255 | 0.2007+/-0.0266 | 0.2664+/-0.0157 | 1.0698+/-0.0691 |   1.61e-2 |    0.452
+ALL attention layers indexer.q_proj          |    40 | 0.6279+/-0.1299 | 0.2739+/-0.1348 | 0.1654+/-0.0664 | 0.6326+/-0.2725 |   4.11e-2 |    0.589
+ALL attention layers indexer.k_proj          |    10 | 0.4487+/-0.0839 | 0.2954+/-0.0892 | 0.3472+/-0.0521 | 1.4242+/-0.2044 |   5.31e-2 |    0.432
+ALL attention layers indexer.q_norm gains^2 (shared vector) |    10 | 0.4135+/-0.0707 | 0.1917+/-0.0602 | 0.2637+/-0.0415 | 0.9445+/-0.1550 |   4.47e-2 |    0.414
+ALL attention layers indexer.k_norm gains^2 (shared vector) |    10 | 0.4030+/-0.0632 | 0.1818+/-0.0552 | 0.2727+/-0.0384 | 0.9819+/-0.1439 |   4.00e-2 |    0.403
+Gaussian control (attn_q shape)              |  1024 | 0.4999+/-0.0020 | 0.2500+/-0.0017 | 0.2500+/-0.0017 | 1.0000+/-0.0046 |   1.23e-4 |    0.500
+Gaussian control (attn_k shape)              |   128 | 0.5004+/-0.0022 | 0.2502+/-0.0016 | 0.2496+/-0.0017 | 1.0005+/-0.0043 |   3.83e-4 |    0.500
+Gaussian control (indexer.q shape)           |   256 | 0.4997+/-0.0019 | 0.2499+/-0.0016 | 0.2502+/-0.0017 | 0.9998+/-0.0055 |   2.32e-4 |    0.500
+hi_half = share of a head's rotary-pair energy in its fastest-rotating half (pairs j < 16); hi_quarter / lo_quarter = the fastest / slowest fourth; nope/rope = per-dim energy of the unrotated tail over per-dim rotary energy; white weights give hi_half 0.500 exactly and nope/rope 1.000
+ALL attention layers attn_q (query rows) pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 2.870 3.117 1.817 1.328 1.394 0.588 0.576 0.567 0.579 0.565 0.585 0.592 0.634 0.605 0.620 0.647
+  j  16.. 31: 0.631 0.642 0.703 0.693 0.799 0.826 0.841 0.962 1.162 0.998 1.024 1.442 1.072 1.058 1.026 1.039
+ALL attention layers attn_k (key rows) pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 1.401 1.213 0.965 0.758 0.624 0.499 0.507 0.507 0.530 0.543 0.547 0.583 0.615 0.627 0.626 0.692
+  j  16.. 31: 0.693 0.714 0.769 0.781 0.867 0.947 1.195 1.249 1.375 1.492 1.637 1.703 1.819 1.845 1.834 1.843
+ALL attention layers attn_q_norm gains^2 (shared vector) pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 0.513 0.499 0.718 0.789 0.839 0.973 0.987 1.023 1.020 1.024 1.027 1.016 1.028 1.019 1.033 1.047
+  j  16.. 31: 1.046 1.102 1.098 1.191 1.154 1.179 1.149 1.084 1.066 1.089 1.067 1.018 1.024 1.043 1.066 1.067
+ALL attention layers attn_k_norm gains^2 (shared vector) pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 0.495 0.499 0.889 0.780 0.881 0.941 0.961 0.977 1.005 0.958 1.019 1.013 1.002 1.029 1.014 1.005
+  j  16.. 31: 1.073 1.073 1.057 1.147 1.132 1.194 1.229 1.101 1.104 1.098 1.082 1.012 1.031 1.050 1.072 1.077
+ALL attention layers indexer.q_proj pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 0.932 0.985 0.833 1.550 0.847 0.979 1.051 1.589 2.090 1.450 1.587 1.089 1.695 1.235 1.627 0.555
+  j  16.. 31: 1.005 0.905 0.778 0.809 0.805 0.817 0.784 0.710 0.663 0.669 0.663 0.695 0.668 0.670 0.646 0.617
+ALL attention layers indexer.k_proj pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 1.969 1.189 1.044 1.384 1.058 1.066 1.329 0.413 0.579 0.771 0.548 1.179 0.359 0.524 0.350 0.595
+  j  16.. 31: 0.615 0.546 0.726 0.714 0.848 0.890 0.987 1.206 1.400 1.391 1.364 1.392 1.390 1.393 1.391 1.391
+ALL attention layers indexer.q_norm gains^2 (shared vector) pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 0.496 0.853 0.960 0.474 0.911 0.919 0.677 0.845 0.633 0.800 0.815 0.698 0.882 1.025 0.907 1.338
+  j  16.. 31: 1.271 1.284 1.296 1.336 1.306 1.284 1.293 1.260 1.227 1.220 1.085 1.039 0.986 0.960 0.987 0.934
+ALL attention layers indexer.k_norm gains^2 (shared vector) pair profile (j = 0 fastest .. j = 31 slowest; 1.000 = flat):
+  j   0.. 15: 0.484 0.855 0.857 0.463 0.821 0.836 0.615 0.886 0.607 0.721 0.809 0.698 0.897 1.053 0.945 1.348
+  j  16.. 31: 1.246 1.289 1.310 1.327 1.309 1.305 1.315 1.278 1.260 1.251 1.113 1.078 1.025 0.994 1.030 0.974
+(band audit elapsed: 7.9s)
+
+=== (1) BLOCK-CIRCULANT ENERGY CHECK (256 experts/layer x 40 layers x 3 kinds = 30720 matrices; tile widths [32, 64, 128, 256], BCCB [(2, 128), (4, 64)] on the leading 256x256 block) ===
+  k =  32: metadata ssm.time_step_rank; the Q8_0 block; B_w = 32 of the PR #56 receipt
+  k =  64: metadata rope.dimension_count; apeiron engine::mixer::CHUNK_MAX
+  k = 128: metadata ssm.state_size, attention.indexer.key_length, embedding_length_per_layer_input; 
+  k = 256: metadata attention.key_length, attention.value_length, hyper_connection.low_rank; the QK_K super-block; B_w = 256 of the PR #56 receipt
+
+=== Block-circulant projection: residual/total (pooled over the whole trunk) ===
+series / projection                          |    items |     pooled |          mean+-std |           min..max | noise floor |     2*SEM |    excess
+------------------------------------------------------------------------------------------------------------------------------------------------------
+ffn_gate_exps [k=32]                         |    10240 |  0.9687468 | 0.96875+/-0.00025 | 0.96768..0.96960  |  0.9687500 |   4.86e-6 |  -3.20e-6
+ffn_gate_exps [k=64]                         |    10240 |  0.9843687 | 0.98437+/-0.00018 | 0.98368..0.98507  |  0.9843750 |   3.53e-6 |  -6.31e-6
+ffn_gate_exps [k=128]                        |    10240 |  0.9921880 | 0.99219+/-0.00013 | 0.99171..0.99266  |  0.9921875 |   2.48e-6 |  +5.12e-7
+ffn_gate_exps [k=256]                        |    10240 |  0.9960934 | 0.99609+/-0.00009 | 0.99570..0.99643  |  0.9960938 |   1.75e-6 |  -3.75e-7
+ffn_gate_exps [BCCB 2x128 on 256]            |    10240 |  0.9960918 | 0.99609+/-0.00034 | 0.99465..0.99718  |  0.9960938 |   6.81e-6 |  -1.98e-6
+ffn_gate_exps [BCCB 4x64 on 256]             |    10240 |  0.9960948 | 0.99609+/-0.00035 | 0.99466..0.99733  |  0.9960938 |   6.85e-6 |  +1.03e-6
+ffn_up_exps [k=32]                           |    10240 |  0.9687464 | 0.96875+/-0.00024 | 0.96776..0.96967  |  0.9687500 |   4.80e-6 |  -3.64e-6
+ffn_up_exps [k=64]                           |    10240 |  0.9843735 | 0.98437+/-0.00017 | 0.98371..0.98506  |  0.9843750 |   3.39e-6 |  -1.51e-6
+ffn_up_exps [k=128]                          |    10240 |  0.9921849 | 0.99218+/-0.00012 | 0.99174..0.99264  |  0.9921875 |   2.40e-6 |  -2.59e-6
+ffn_up_exps [k=256]                          |    10240 |  0.9960919 | 0.99609+/-0.00009 | 0.99579..0.99648  |  0.9960938 |   1.68e-6 |  -1.83e-6
+ffn_up_exps [BCCB 2x128 on 256]              |    10240 |  0.9960904 | 0.99609+/-0.00034 | 0.99453..0.99718  |  0.9960938 |   6.78e-6 |  -3.38e-6
+ffn_up_exps [BCCB 4x64 on 256]               |    10240 |  0.9960932 | 0.99609+/-0.00034 | 0.99467..0.99741  |  0.9960938 |   6.80e-6 |  -5.45e-7
+ffn_down_exps [k=32]                         |    10240 |  0.9687508 | 0.96875+/-0.00024 | 0.96783..0.96955  |  0.9687500 |   4.74e-6 |  +8.49e-7
+ffn_down_exps [k=64]                         |    10240 |  0.9843759 | 0.98438+/-0.00017 | 0.98374..0.98499  |  0.9843750 |   3.43e-6 |  +9.23e-7
+ffn_down_exps [k=128]                        |    10240 |  0.9921876 | 0.99219+/-0.00012 | 0.99173..0.99261  |  0.9921875 |   2.41e-6 |  +1.32e-7
+ffn_down_exps [k=256]                        |    10240 |  0.9960942 | 0.99609+/-0.00009 | 0.99576..0.99642  |  0.9960938 |   1.69e-6 |  +4.17e-7
+ffn_down_exps [BCCB 2x128 on 256]            |    10240 |  0.9960955 | 0.99610+/-0.00035 | 0.99442..0.99741  |  0.9960938 |   6.90e-6 |  +1.78e-6
+ffn_down_exps [BCCB 4x64 on 256]             |    10240 |  0.9960911 | 0.99609+/-0.00034 | 0.99464..0.99722  |  0.9960938 |   6.78e-6 |  -2.63e-6
+ALL_EXPS [k=32]                              |    30720 |  0.9687480 | 0.96875+/-0.00024 | 0.96768..0.96967  |  0.9687500 |   2.77e-6 |  -2.02e-6
+ALL_EXPS [k=64]                              |    30720 |  0.9843727 | 0.98437+/-0.00017 | 0.98368..0.98507  |  0.9843750 |   1.99e-6 |  -2.30e-6
+ALL_EXPS [k=128]                             |    30720 |  0.9921868 | 0.99219+/-0.00012 | 0.99171..0.99266  |  0.9921875 |   1.40e-6 |  -6.67e-7
+ALL_EXPS [k=256]                             |    30720 |  0.9960931 | 0.99609+/-0.00009 | 0.99570..0.99648  |  0.9960938 |   9.86e-7 |  -6.10e-7
+ALL_EXPS [BCCB 2x128 on 256]                 |    30720 |  0.9960925 | 0.99609+/-0.00035 | 0.99442..0.99741  |  0.9960938 |   3.94e-6 |  -1.21e-6
+ALL_EXPS [BCCB 4x64 on 256]                  |    30720 |  0.9960930 | 0.99609+/-0.00034 | 0.99464..0.99741  |  0.9960938 |   3.93e-6 |  -7.10e-7
+Gaussian 512x2048 [k=32]                     |       64 |  0.9687738 | 0.96877+/-0.00026 | 0.96804..0.96927  |  0.9687500 |   6.47e-5 |  +2.38e-5
+Gaussian 512x2048 [k=64]                     |       64 |  0.9843993 | 0.98440+/-0.00017 | 0.98403..0.98477  |  0.9843750 |   4.26e-5 |  +2.43e-5
+Gaussian 512x2048 [k=128]                    |       64 |  0.9921774 | 0.99218+/-0.00010 | 0.99196..0.99237  |  0.9921875 |   2.56e-5 |  -1.01e-5
+Gaussian 512x2048 [k=256]                    |       64 |  0.9960988 | 0.99610+/-0.00008 | 0.99597..0.99627  |  0.9960938 |   1.91e-5 |  +5.04e-6
+Gaussian 512x2048 [BCCB 2x128 on 256]        |       64 |  0.9961082 | 0.99611+/-0.00034 | 0.99525..0.99674  |  0.9960938 |   8.59e-5 |  +1.44e-5
+Gaussian 512x2048 [BCCB 4x64 on 256]         |       64 |  0.9960675 | 0.99607+/-0.00035 | 0.99524..0.99680  |  0.9960938 |   8.86e-5 |  -2.62e-5
+Gaussian 2048x512 [k=32]                     |       64 |  0.9687372 | 0.96874+/-0.00025 | 0.96824..0.96941  |  0.9687500 |   6.22e-5 |  -1.28e-5
+Gaussian 2048x512 [k=64]                     |       64 |  0.9843873 | 0.98439+/-0.00017 | 0.98395..0.98470  |  0.9843750 |   4.13e-5 |  +1.23e-5
+Gaussian 2048x512 [k=128]                    |       64 |  0.9921747 | 0.99217+/-0.00011 | 0.99191..0.99257  |  0.9921875 |   2.75e-5 |  -1.28e-5
+Gaussian 2048x512 [k=256]                    |       64 |  0.9960989 | 0.99610+/-0.00010 | 0.99593..0.99633  |  0.9960938 |   2.42e-5 |  +5.18e-6
+Gaussian 2048x512 [BCCB 2x128 on 256]        |       64 |  0.9961160 | 0.99612+/-0.00033 | 0.99543..0.99678  |  0.9960938 |   8.23e-5 |  +2.23e-5
+Gaussian 2048x512 [BCCB 4x64 on 256]         |       64 |  0.9961470 | 0.99615+/-0.00032 | 0.99544..0.99705  |  0.9960938 |   7.91e-5 |  +5.33e-5
+noise floor = residual/total of white noise (kept fraction 1/k for a circulant tile, 1/(n1*n2) for BCCB); excess = pooled - floor; 2*SEM = 2 * std/sqrt(items)
+
+--- per layer and kind: residual/total at k=128 (the head width) and BCCB 2x128 ---
+layer  | kind           |   n |        k=128 |   BCCB 2x128 |    BCCB 4x64
+blk.0  | ffn_gate_exps  | 256 |    0.9921812 |    0.9960616 |    0.9960678
+blk.0  | ffn_up_exps    | 256 |    0.9921926 |    0.9960880 |    0.9960910
+blk.0  | ffn_down_exps  | 256 |    0.9921934 |    0.9960494 |    0.9960870
+blk.1  | ffn_gate_exps  | 256 |    0.9921963 |    0.9960738 |    0.9960702
+blk.1  | ffn_up_exps    | 256 |    0.9921928 |    0.9961374 |    0.9961388
+blk.1  | ffn_down_exps  | 256 |    0.9921828 |    0.9961172 |    0.9961064
+blk.2  | ffn_gate_exps  | 256 |    0.9921897 |    0.9960873 |    0.9960829
+blk.2  | ffn_up_exps    | 256 |    0.9921727 |    0.9961125 |    0.9961125
+blk.2  | ffn_down_exps  | 256 |    0.9921806 |    0.9961344 |    0.9961250
+blk.3  | ffn_gate_exps  | 256 |    0.9921814 |    0.9961456 |    0.9961060
+blk.3  | ffn_up_exps    | 256 |    0.9921934 |    0.9960629 |    0.9960901
+blk.3  | ffn_down_exps  | 256 |    0.9921827 |    0.9960621 |    0.9960890
+blk.4  | ffn_gate_exps  | 256 |    0.9921832 |    0.9960820 |    0.9960831
+blk.4  | ffn_up_exps    | 256 |    0.9921893 |    0.9960721 |    0.9961008
+blk.4  | ffn_down_exps  | 256 |    0.9921935 |    0.9960921 |    0.9960745
+blk.5  | ffn_gate_exps  | 256 |    0.9921918 |    0.9960772 |    0.9960806
+blk.5  | ffn_up_exps    | 256 |    0.9921874 |    0.9961131 |    0.9960863
+blk.5  | ffn_down_exps  | 256 |    0.9921860 |    0.9960778 |    0.9960829
+blk.6  | ffn_gate_exps  | 256 |    0.9921928 |    0.9960737 |    0.9961006
+blk.6  | ffn_up_exps    | 256 |    0.9921800 |    0.9961048 |    0.9961046
+blk.6  | ffn_down_exps  | 256 |    0.9921900 |    0.9960874 |    0.9960874
+blk.7  | ffn_gate_exps  | 256 |    0.9921866 |    0.9960649 |    0.9960672
+blk.7  | ffn_up_exps    | 256 |    0.9921769 |    0.9960514 |    0.9960778
+blk.7  | ffn_down_exps  | 256 |    0.9921928 |    0.9961311 |    0.9960736
+blk.8  | ffn_gate_exps  | 256 |    0.9921816 |    0.9960536 |    0.9960679
+blk.8  | ffn_up_exps    | 256 |    0.9921854 |    0.9960986 |    0.9961119
+blk.8  | ffn_down_exps  | 256 |    0.9921934 |    0.9961149 |    0.9961071
+blk.9  | ffn_gate_exps  | 256 |    0.9921987 |    0.9960973 |    0.9960879
+blk.9  | ffn_up_exps    | 256 |    0.9921854 |    0.9960665 |    0.9960884
+blk.9  | ffn_down_exps  | 256 |    0.9921730 |    0.9960797 |    0.9960955
+blk.10 | ffn_gate_exps  | 256 |    0.9921909 |    0.9960959 |    0.9960681
+blk.10 | ffn_up_exps    | 256 |    0.9921797 |    0.9960600 |    0.9960889
+blk.10 | ffn_down_exps  | 256 |    0.9921888 |    0.9960775 |    0.9960825
+blk.11 | ffn_gate_exps  | 256 |    0.9921855 |    0.9961058 |    0.9961101
+blk.11 | ffn_up_exps    | 256 |    0.9921683 |    0.9961030 |    0.9961116
+blk.11 | ffn_down_exps  | 256 |    0.9921819 |    0.9961057 |    0.9961006
+blk.12 | ffn_gate_exps  | 256 |    0.9921817 |    0.9961013 |    0.9960813
+blk.12 | ffn_up_exps    | 256 |    0.9921830 |    0.9960943 |    0.9960988
+blk.12 | ffn_down_exps  | 256 |    0.9921809 |    0.9960858 |    0.9960964
+blk.13 | ffn_gate_exps  | 256 |    0.9921911 |    0.9960895 |    0.9960983
+blk.13 | ffn_up_exps    | 256 |    0.9921841 |    0.9961018 |    0.9960900
+blk.13 | ffn_down_exps  | 256 |    0.9922022 |    0.9961209 |    0.9960908
+blk.14 | ffn_gate_exps  | 256 |    0.9921879 |    0.9960752 |    0.9961155
+blk.14 | ffn_up_exps    | 256 |    0.9921860 |    0.9960649 |    0.9960715
+blk.14 | ffn_down_exps  | 256 |    0.9921797 |    0.9960973 |    0.9961024
+blk.15 | ffn_gate_exps  | 256 |    0.9921984 |    0.9961139 |    0.9961195
+blk.15 | ffn_up_exps    | 256 |    0.9921863 |    0.9960957 |    0.9960780
+blk.15 | ffn_down_exps  | 256 |    0.9921881 |    0.9961066 |    0.9960660
+blk.16 | ffn_gate_exps  | 256 |    0.9921788 |    0.9960908 |    0.9961352
+blk.16 | ffn_up_exps    | 256 |    0.9921762 |    0.9960638 |    0.9960893
+blk.16 | ffn_down_exps  | 256 |    0.9921902 |    0.9960748 |    0.9960808
+blk.17 | ffn_gate_exps  | 256 |    0.9921833 |    0.9960754 |    0.9960739
+blk.17 | ffn_up_exps    | 256 |    0.9921864 |    0.9960904 |    0.9960837
+blk.17 | ffn_down_exps  | 256 |    0.9921910 |    0.9961001 |    0.9961022
+blk.18 | ffn_gate_exps  | 256 |    0.9921932 |    0.9960982 |    0.9960806
+blk.18 | ffn_up_exps    | 256 |    0.9921824 |    0.9961240 |    0.9961472
+blk.18 | ffn_down_exps  | 256 |    0.9921930 |    0.9960613 |    0.9960620
+blk.19 | ffn_gate_exps  | 256 |    0.9921777 |    0.9960842 |    0.9960747
+blk.19 | ffn_up_exps    | 256 |    0.9921888 |    0.9960939 |    0.9961151
+blk.19 | ffn_down_exps  | 256 |    0.9921756 |    0.9960836 |    0.9960740
+blk.20 | ffn_gate_exps  | 256 |    0.9921801 |    0.9961294 |    0.9960974
+blk.20 | ffn_up_exps    | 256 |    0.9921788 |    0.9961101 |    0.9960561
+blk.20 | ffn_down_exps  | 256 |    0.9921817 |    0.9960805 |    0.9961127
+blk.21 | ffn_gate_exps  | 256 |    0.9921890 |    0.9960663 |    0.9960935
+blk.21 | ffn_up_exps    | 256 |    0.9921830 |    0.9960775 |    0.9960659
+blk.21 | ffn_down_exps  | 256 |    0.9921844 |    0.9961165 |    0.9961078
+blk.22 | ffn_gate_exps  | 256 |    0.9921898 |    0.9961154 |    0.9961122
+blk.22 | ffn_up_exps    | 256 |    0.9921730 |    0.9960691 |    0.9960513
+blk.22 | ffn_down_exps  | 256 |    0.9921816 |    0.9960866 |    0.9961024
+blk.23 | ffn_gate_exps  | 256 |    0.9921756 |    0.9960377 |    0.9960395
+blk.23 | ffn_up_exps    | 256 |    0.9921840 |    0.9960752 |    0.9960743
+blk.23 | ffn_down_exps  | 256 |    0.9921913 |    0.9961116 |    0.9961157
+blk.24 | ffn_gate_exps  | 256 |    0.9921852 |    0.9961066 |    0.9960725
+blk.24 | ffn_up_exps    | 256 |    0.9921865 |    0.9960589 |    0.9960963
+blk.24 | ffn_down_exps  | 256 |    0.9921866 |    0.9961049 |    0.9960748
+blk.25 | ffn_gate_exps  | 256 |    0.9921887 |    0.9960688 |    0.9960559
+blk.25 | ffn_up_exps    | 256 |    0.9921965 |    0.9961234 |    0.9961028
+blk.25 | ffn_down_exps  | 256 |    0.9921914 |    0.9961027 |    0.9960740
+blk.26 | ffn_gate_exps  | 256 |    0.9921863 |    0.9960585 |    0.9960782
+blk.26 | ffn_up_exps    | 256 |    0.9921959 |    0.9960919 |    0.9960907
+blk.26 | ffn_down_exps  | 256 |    0.9921879 |    0.9960938 |    0.9960861
+blk.27 | ffn_gate_exps  | 256 |    0.9921587 |    0.9960961 |    0.9961109
+blk.27 | ffn_up_exps    | 256 |    0.9921852 |    0.9960672 |    0.9960717
+blk.27 | ffn_down_exps  | 256 |    0.9921916 |    0.9961190 |    0.9961338
+blk.28 | ffn_gate_exps  | 256 |    0.9921673 |    0.9960805 |    0.9961245
+blk.28 | ffn_up_exps    | 256 |    0.9921832 |    0.9961087 |    0.9960843
+blk.28 | ffn_down_exps  | 256 |    0.9921906 |    0.9960601 |    0.9960699
+blk.29 | ffn_gate_exps  | 256 |    0.9921981 |    0.9961045 |    0.9961282
+blk.29 | ffn_up_exps    | 256 |    0.9921788 |    0.9961070 |    0.9960883
+blk.29 | ffn_down_exps  | 256 |    0.9921881 |    0.9960926 |    0.9960914
+blk.30 | ffn_gate_exps  | 256 |    0.9921908 |    0.9960749 |    0.9960763
+blk.30 | ffn_up_exps    | 256 |    0.9921816 |    0.9960780 |    0.9960998
+blk.30 | ffn_down_exps  | 256 |    0.9921887 |    0.9961187 |    0.9961231
+blk.31 | ffn_gate_exps  | 256 |    0.9921819 |    0.9961003 |    0.9961318
+blk.31 | ffn_up_exps    | 256 |    0.9921917 |    0.9961176 |    0.9961163
+blk.31 | ffn_down_exps  | 256 |    0.9921747 |    0.9960571 |    0.9960825
+blk.32 | ffn_gate_exps  | 256 |    0.9921895 |    0.9961318 |    0.9961205
+blk.32 | ffn_up_exps    | 256 |    0.9921870 |    0.9961024 |    0.9961065
+blk.32 | ffn_down_exps  | 256 |    0.9921906 |    0.9961212 |    0.9960963
+blk.33 | ffn_gate_exps  | 256 |    0.9922091 |    0.9961406 |    0.9961291
+blk.33 | ffn_up_exps    | 256 |    0.9921875 |    0.9960926 |    0.9961152
+blk.33 | ffn_down_exps  | 256 |    0.9921925 |    0.9961064 |    0.9960909
+blk.34 | ffn_gate_exps  | 256 |    0.9921983 |    0.9961137 |    0.9961169
+blk.34 | ffn_up_exps    | 256 |    0.9921887 |    0.9960757 |    0.9960720
+blk.34 | ffn_down_exps  | 256 |    0.9921910 |    0.9960788 |    0.9960916
+blk.35 | ffn_gate_exps  | 256 |    0.9921909 |    0.9961035 |    0.9961037
+blk.35 | ffn_up_exps    | 256 |    0.9921776 |    0.9961108 |    0.9960597
+blk.35 | ffn_down_exps  | 256 |    0.9921881 |    0.9960999 |    0.9960841
+blk.36 | ffn_gate_exps  | 256 |    0.9921970 |    0.9960777 |    0.9960687
+blk.36 | ffn_up_exps    | 256 |    0.9921846 |    0.9960673 |    0.9960785
+blk.36 | ffn_down_exps  | 256 |    0.9921837 |    0.9961001 |    0.9960629
+blk.37 | ffn_gate_exps  | 256 |    0.9921873 |    0.9960876 |    0.9960713
+blk.37 | ffn_up_exps    | 256 |    0.9921920 |    0.9960989 |    0.9960816
+blk.37 | ffn_down_exps  | 256 |    0.9921905 |    0.9961049 |    0.9960984
+blk.38 | ffn_gate_exps  | 256 |    0.9922024 |    0.9961166 |    0.9961461
+blk.38 | ffn_up_exps    | 256 |    0.9921943 |    0.9960802 |    0.9961190
+blk.38 | ffn_down_exps  | 256 |    0.9921982 |    0.9960910 |    0.9960689
+blk.39 | ffn_gate_exps  | 256 |    0.9921992 |    0.9961159 |    0.9961383
+blk.39 | ffn_up_exps    | 256 |    0.9921855 |    0.9961018 |    0.9961265
+blk.39 | ffn_down_exps  | 256 |    0.9921890 |    0.9961084 |    0.9960911
+(block-circulant sweep elapsed: 70.2s)
+
+=== (2) EXPERT-PAIR DIFFERENCE-LANE ENERGY (256 experts/layer x 40 layers x 3 kinds; 128 pairs per series and pairing) ===
+
+layer; | kind           |   nat_L/U    nat_El |   grd_L/U    grd_El |   sgn_L/U    sgn_El | neg_s%
+blk.0  | ffn_gate_exps  |   0.99925   0.49962 |   0.99606   0.49803 |   0.99604   0.49801 |  3.12%
+blk.0  | ffn_up_exps    |   1.00002   0.50001 |   0.99736   0.49868 |   0.99705   0.49852 | 54.69%
+blk.0  | ffn_down_exps  |   0.99999   0.49999 |   0.99731   0.49866 |   0.99699   0.49849 | 54.69%
+blk.1  | ffn_gate_exps  |   0.99919   0.49960 |   0.99634   0.49816 |   0.99633   0.49816 |  2.34%
+blk.1  | ffn_up_exps    |   0.99997   0.49998 |   0.99723   0.49861 |   0.99697   0.49848 | 49.22%
+blk.1  | ffn_down_exps  |   0.99995   0.49998 |   0.99722   0.49861 |   0.99694   0.49847 | 44.53%
+blk.2  | ffn_gate_exps  |   0.99900   0.49950 |   0.99603   0.49801 |   0.99601   0.49800 |  0.78%
+blk.2  | ffn_up_exps    |   1.00000   0.50000 |   0.99732   0.49866 |   0.99705   0.49852 | 60.16%
+blk.2  | ffn_down_exps  |   0.99998   0.49999 |   0.99734   0.49867 |   0.99703   0.49851 | 51.56%
+blk.3  | ffn_gate_exps  |   0.99896   0.49948 |   0.99610   0.49805 |   0.99610   0.49805 |  0.00%
+blk.3  | ffn_up_exps    |   0.99989   0.49994 |   0.99741   0.49870 |   0.99711   0.49855 | 51.56%
+blk.3  | ffn_down_exps  |   1.00003   0.50001 |   0.99727   0.49863 |   0.99698   0.49849 | 50.00%
+blk.4  | ffn_gate_exps  |   0.99849   0.49924 |   0.99557   0.49778 |   0.99555   0.49777 |  0.78%
+blk.4  | ffn_up_exps    |   1.00000   0.50000 |   0.99733   0.49867 |   0.99709   0.49854 | 48.44%
+blk.4  | ffn_down_exps  |   1.00010   0.50005 |   0.99736   0.49868 |   0.99706   0.49853 | 53.91%
+blk.5  | ffn_gate_exps  |   0.99869   0.49934 |   0.99523   0.49761 |   0.99521   0.49760 |  0.78%
+blk.5  | ffn_up_exps    |   1.00014   0.50007 |   0.99732   0.49866 |   0.99706   0.49853 | 51.56%
+blk.5  | ffn_down_exps  |   0.99999   0.50000 |   0.99731   0.49865 |   0.99709   0.49854 | 48.44%
+blk.6  | ffn_gate_exps  |   0.99712   0.49856 |   0.99423   0.49711 |   0.99423   0.49711 |  0.00%
+blk.6  | ffn_up_exps    |   0.99985   0.49993 |   0.99731   0.49865 |   0.99700   0.49850 | 58.59%
+blk.6  | ffn_down_exps  |   1.00018   0.50009 |   0.99734   0.49867 |   0.99711   0.49855 | 50.78%
+blk.7  | ffn_gate_exps  |   0.99766   0.49883 |   0.99481   0.49740 |   0.99482   0.49740 |  0.78%
+blk.7  | ffn_up_exps    |   1.00005   0.50002 |   0.99729   0.49864 |   0.99709   0.49855 | 49.22%
+blk.7  | ffn_down_exps  |   0.99999   0.49999 |   0.99737   0.49868 |   0.99713   0.49856 | 50.00%
+blk.8  | ffn_gate_exps  |   0.99860   0.49930 |   0.99606   0.49802 |   0.99606   0.49802 |  1.56%
+blk.8  | ffn_up_exps    |   0.99996   0.49998 |   0.99736   0.49868 |   0.99712   0.49856 | 55.47%
+blk.8  | ffn_down_exps  |   0.99987   0.49994 |   0.99720   0.49860 |   0.99696   0.49848 | 52.34%
+blk.9  | ffn_gate_exps  |   0.99891   0.49945 |   0.99612   0.49806 |   0.99612   0.49806 |  0.00%
+blk.9  | ffn_up_exps    |   1.00004   0.50002 |   0.99734   0.49867 |   0.99703   0.49851 | 43.75%
+blk.9  | ffn_down_exps  |   1.00010   0.50005 |   0.99712   0.49856 |   0.99687   0.49843 | 42.97%
+blk.10 | ffn_gate_exps  |   0.99842   0.49921 |   0.99568   0.49783 |   0.99568   0.49783 |  0.00%
+blk.10 | ffn_up_exps    |   1.00030   0.50015 |   0.99730   0.49865 |   0.99700   0.49850 | 52.34%
+blk.10 | ffn_down_exps  |   0.99994   0.49997 |   0.99721   0.49860 |   0.99694   0.49847 | 54.69%
+blk.11 | ffn_gate_exps  |   0.99901   0.49950 |   0.99623   0.49811 |   0.99622   0.49811 |  2.34%
+blk.11 | ffn_up_exps    |   1.00009   0.50005 |   0.99729   0.49864 |   0.99708   0.49854 | 45.31%
+blk.11 | ffn_down_exps  |   1.00018   0.50009 |   0.99715   0.49857 |   0.99694   0.49847 | 42.19%
+blk.12 | ffn_gate_exps  |   0.99914   0.49957 |   0.99616   0.49808 |   0.99616   0.49808 |  0.78%
+blk.12 | ffn_up_exps    |   0.99993   0.49996 |   0.99733   0.49866 |   0.99709   0.49854 | 57.03%
+blk.12 | ffn_down_exps  |   1.00000   0.50000 |   0.99730   0.49865 |   0.99708   0.49854 | 48.44%
+blk.13 | ffn_gate_exps  |   0.99911   0.49956 |   0.99613   0.49806 |   0.99613   0.49806 |  1.56%
+blk.13 | ffn_up_exps    |   1.00000   0.50000 |   0.99731   0.49866 |   0.99707   0.49853 | 47.66%
+blk.13 | ffn_down_exps  |   1.00008   0.50004 |   0.99723   0.49861 |   0.99696   0.49848 | 51.56%
+blk.14 | ffn_gate_exps  |   0.99842   0.49921 |   0.99524   0.49761 |   0.99522   0.49761 |  1.56%
+blk.14 | ffn_up_exps    |   0.99991   0.49995 |   0.99738   0.49869 |   0.99713   0.49856 | 53.91%
+blk.14 | ffn_down_exps  |   0.99998   0.49999 |   0.99727   0.49863 |   0.99701   0.49850 | 47.66%
+blk.15 | ffn_gate_exps  |   0.99769   0.49885 |   0.99453   0.49726 |   0.99453   0.49726 |  1.56%
+blk.15 | ffn_up_exps    |   0.99988   0.49994 |   0.99724   0.49862 |   0.99703   0.49851 | 42.97%
+blk.15 | ffn_down_exps  |   1.00002   0.50001 |   0.99727   0.49864 |   0.99698   0.49849 | 49.22%
+blk.16 | ffn_gate_exps  |   0.99840   0.49920 |   0.99536   0.49767 |   0.99534   0.49767 |  1.56%
+blk.16 | ffn_up_exps    |   0.99997   0.49998 |   0.99735   0.49867 |   0.99714   0.49857 | 42.97%
+blk.16 | ffn_down_exps  |   1.00009   0.50004 |   0.99716   0.49858 |   0.99696   0.49848 | 46.09%
+blk.17 | ffn_gate_exps  |   0.99842   0.49921 |   0.99491   0.49745 |   0.99491   0.49745 |  0.00%
+blk.17 | ffn_up_exps    |   0.99997   0.49999 |   0.99735   0.49867 |   0.99710   0.49855 | 53.12%
+blk.17 | ffn_down_exps  |   1.00006   0.50003 |   0.99723   0.49861 |   0.99698   0.49849 | 48.44%
+blk.18 | ffn_gate_exps  |   0.99864   0.49932 |   0.99528   0.49763 |   0.99525   0.49762 |  3.12%
+blk.18 | ffn_up_exps    |   1.00006   0.50003 |   0.99732   0.49866 |   0.99712   0.49856 | 53.12%
+blk.18 | ffn_down_exps  |   0.99996   0.49998 |   0.99728   0.49864 |   0.99705   0.49852 | 43.75%
+blk.19 | ffn_gate_exps  |   0.99659   0.49829 |   0.99344   0.49671 |   0.99343   0.49670 |  0.78%
+blk.19 | ffn_up_exps    |   1.00011   0.50006 |   0.99732   0.49866 |   0.99708   0.49854 | 54.69%
+blk.19 | ffn_down_exps  |   1.00004   0.50002 |   0.99736   0.49868 |   0.99707   0.49853 | 50.78%
+blk.20 | ffn_gate_exps  |   0.99711   0.49855 |   0.99409   0.49704 |   0.99409   0.49704 |  0.00%
+blk.20 | ffn_up_exps    |   0.99993   0.49997 |   0.99736   0.49868 |   0.99715   0.49857 | 50.00%
+blk.20 | ffn_down_exps  |   1.00000   0.50000 |   0.99715   0.49857 |   0.99688   0.49844 | 50.00%
+blk.21 | ffn_gate_exps  |   0.99807   0.49903 |   0.99463   0.49731 |   0.99463   0.49731 |  0.00%
+blk.21 | ffn_up_exps    |   1.00013   0.50007 |   0.99740   0.49870 |   0.99720   0.49860 | 44.53%
+blk.21 | ffn_down_exps  |   1.00007   0.50003 |   0.99715   0.49857 |   0.99692   0.49846 | 49.22%
+blk.22 | ffn_gate_exps  |   0.99802   0.49901 |   0.99290   0.49644 |   0.99285   0.49641 |  1.56%
+blk.22 | ffn_up_exps    |   0.99992   0.49996 |   0.99736   0.49868 |   0.99709   0.49854 | 47.66%
+blk.22 | ffn_down_exps  |   1.00006   0.50003 |   0.99729   0.49864 |   0.99707   0.49853 | 49.22%
+blk.23 | ffn_gate_exps  |   0.99796   0.49898 |   0.99221   0.49609 |   0.99221   0.49609 |  0.00%
+blk.23 | ffn_up_exps    |   0.99985   0.49993 |   0.99734   0.49867 |   0.99711   0.49855 | 51.56%
+blk.23 | ffn_down_exps  |   1.00006   0.50003 |   0.99731   0.49865 |   0.99706   0.49853 | 57.03%
+blk.24 | ffn_gate_exps  |   0.99592   0.49796 |   0.99195   0.49596 |   0.99195   0.49596 |  0.00%
+blk.24 | ffn_up_exps    |   1.00010   0.50005 |   0.99741   0.49871 |   0.99717   0.49858 | 50.00%
+blk.24 | ffn_down_exps  |   0.99999   0.50000 |   0.99736   0.49868 |   0.99711   0.49855 | 53.91%
+blk.25 | ffn_gate_exps  |   0.99730   0.49865 |   0.99358   0.49678 |   0.99358   0.49678 |  0.00%
+blk.25 | ffn_up_exps    |   0.99998   0.49999 |   0.99739   0.49870 |   0.99712   0.49856 | 52.34%
+blk.25 | ffn_down_exps  |   0.99994   0.49997 |   0.99736   0.49868 |   0.99710   0.49855 | 54.69%
+blk.26 | ffn_gate_exps  |   0.99699   0.49849 |   0.99139   0.49568 |   0.99140   0.49568 |  0.78%
+blk.26 | ffn_up_exps    |   1.00007   0.50003 |   0.99733   0.49866 |   0.99714   0.49857 | 50.78%
+blk.26 | ffn_down_exps  |   1.00004   0.50002 |   0.99734   0.49867 |   0.99705   0.49852 | 53.91%
+blk.27 | ffn_gate_exps  |   0.99665   0.49832 |   0.99309   0.49654 |   0.99309   0.49654 |  0.00%
+blk.27 | ffn_up_exps    |   1.00010   0.50005 |   0.99742   0.49871 |   0.99717   0.49858 | 47.66%
+blk.27 | ffn_down_exps  |   0.99998   0.49999 |   0.99732   0.49866 |   0.99713   0.49856 | 49.22%
+blk.28 | ffn_gate_exps  |   0.99687   0.49843 |   0.99360   0.49679 |   0.99360   0.49679 |  0.00%
+blk.28 | ffn_up_exps    |   1.00000   0.50000 |   0.99740   0.49870 |   0.99719   0.49859 | 50.00%
+blk.28 | ffn_down_exps  |   0.99997   0.49998 |   0.99743   0.49871 |   0.99720   0.49860 | 55.47%
+blk.29 | ffn_gate_exps  |   0.99645   0.49822 |   0.99275   0.49636 |   0.99275   0.49636 |  0.00%
+blk.29 | ffn_up_exps    |   0.99990   0.49995 |   0.99737   0.49868 |   0.99720   0.49860 | 46.88%
+blk.29 | ffn_down_exps  |   1.00013   0.50006 |   0.99743   0.49871 |   0.99719   0.49859 | 48.44%
+blk.30 | ffn_gate_exps  |   0.99665   0.49832 |   0.99292   0.49645 |   0.99292   0.49645 |  0.00%
+blk.30 | ffn_up_exps    |   0.99995   0.49997 |   0.99739   0.49869 |   0.99713   0.49856 | 49.22%
+blk.30 | ffn_down_exps  |   1.00004   0.50002 |   0.99744   0.49872 |   0.99719   0.49859 | 51.56%
+blk.31 | ffn_gate_exps  |   0.99614   0.49806 |   0.99184   0.49590 |   0.99184   0.49590 |  0.00%
+blk.31 | ffn_up_exps    |   1.00014   0.50007 |   0.99744   0.49872 |   0.99715   0.49857 | 53.12%
+blk.31 | ffn_down_exps  |   1.00014   0.50007 |   0.99740   0.49870 |   0.99713   0.49856 | 45.31%
+blk.32 | ffn_gate_exps  |   0.99535   0.49767 |   0.99093   0.49544 |   0.99093   0.49544 |  0.00%
+blk.32 | ffn_up_exps    |   1.00007   0.50004 |   0.99746   0.49873 |   0.99720   0.49860 | 64.06%
+blk.32 | ffn_down_exps  |   1.00005   0.50003 |   0.99742   0.49871 |   0.99716   0.49858 | 42.19%
+blk.33 | ffn_gate_exps  |   0.99538   0.49769 |   0.99040   0.49518 |   0.99040   0.49518 |  0.00%
+blk.33 | ffn_up_exps    |   1.00004   0.50002 |   0.99744   0.49872 |   0.99718   0.49859 | 45.31%
+blk.33 | ffn_down_exps  |   0.99997   0.49998 |   0.99737   0.49868 |   0.99713   0.49856 | 42.97%
+blk.34 | ffn_gate_exps  |   0.99527   0.49763 |   0.98958   0.49476 |   0.98958   0.49476 |  0.00%
+blk.34 | ffn_up_exps    |   1.00016   0.50008 |   0.99743   0.49871 |   0.99720   0.49860 | 48.44%
+blk.34 | ffn_down_exps  |   0.99986   0.49993 |   0.99742   0.49871 |   0.99720   0.49860 | 51.56%
+blk.35 | ffn_gate_exps  |   0.99604   0.49802 |   0.99121   0.49558 |   0.99121   0.49558 |  0.00%
+blk.35 | ffn_up_exps    |   1.00002   0.50001 |   0.99739   0.49869 |   0.99718   0.49859 | 41.41%
+blk.35 | ffn_down_exps  |   0.99988   0.49994 |   0.99737   0.49868 |   0.99713   0.49856 | 46.88%
+blk.36 | ffn_gate_exps  |   0.99547   0.49773 |   0.98900   0.49447 |   0.98900   0.49447 |  0.78%
+blk.36 | ffn_up_exps    |   0.99989   0.49994 |   0.99742   0.49871 |   0.99722   0.49861 | 52.34%
+blk.36 | ffn_down_exps  |   0.99978   0.49989 |   0.99739   0.49869 |   0.99713   0.49856 | 46.09%
+blk.37 | ffn_gate_exps  |   0.99524   0.49761 |   0.98823   0.49408 |   0.98823   0.49408 |  0.00%
+blk.37 | ffn_up_exps    |   0.99991   0.49995 |   0.99742   0.49871 |   0.99715   0.49857 | 50.78%
+blk.37 | ffn_down_exps  |   1.00012   0.50006 |   0.99739   0.49869 |   0.99717   0.49858 | 49.22%
+blk.38 | ffn_gate_exps  |   0.99564   0.49781 |   0.98996   0.49495 |   0.98996   0.49495 |  0.00%
+blk.38 | ffn_up_exps    |   1.00000   0.50000 |   0.99736   0.49868 |   0.99715   0.49857 | 50.78%
+blk.38 | ffn_down_exps  |   1.00004   0.50002 |   0.99742   0.49871 |   0.99714   0.49857 | 50.78%
+blk.39 | ffn_gate_exps  |   0.99656   0.49828 |   0.98872   0.49433 |   0.98872   0.49433 |  0.00%
+blk.39 | ffn_up_exps    |   0.99985   0.49992 |   0.99724   0.49862 |   0.99703   0.49851 | 50.78%
+blk.39 | ffn_down_exps  |   1.00001   0.50000 |   0.99727   0.49863 |   0.99699   0.49849 | 49.22%
+
+=== Expert-pair difference-lane energy: pooled by kind over the whole trunk ===
+series / pairing                         | pairs |   |L|/|U| |   E_lower |          mean+-std |  El_min..El_max |  mean_cos |   abs_cos | neg_s% |     2*SEM |   L/U sq
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+40-layer ffn_gate_exps (natural)         |  5120 |   0.99745 |   0.49872 | 0.4987+/-0.0011   | 0.4899..0.5033 |   0.00254 |   0.00266 |  0.00% |   3.00e-5 |   0.9949
+40-layer ffn_gate_exps (greedy_cos)      |  5120 |   0.99351 |   0.49674 | 0.4968+/-0.0018   | 0.4828..0.5009 |   0.00650 |   0.00651 |  0.00% |   4.99e-5 |   0.9871
+40-layer ffn_gate_exps (signed_greedy_cos) |  5120 |   0.99350 |   0.49674 | 0.4967+/-0.0018   | 0.4828..0.5000 |   0.00651 |   0.00651 |  0.66% |   4.98e-5 |   0.9870
+40-layer ffn_up_exps (natural)           |  5120 |   1.00000 |   0.50000 | 0.5000+/-0.0005   | 0.4982..0.5020 |  -0.00000 |   0.00082 |  0.00% |   1.43e-5 |   1.0000
+40-layer ffn_up_exps (greedy_cos)        |  5120 |   0.99736 |   0.49868 | 0.4987+/-0.0004   | 0.4957..0.5012 |   0.00265 |   0.00266 |  0.00% |   9.79e-6 |   0.9947
+40-layer ffn_up_exps (signed_greedy_cos) |  5120 |   0.99711 |   0.49856 | 0.4986+/-0.0003   | 0.4957..0.5000 |   0.00290 |   0.00290 | 50.59% |   8.85e-6 |   0.9942
+40-layer ffn_down_exps (natural)         |  5120 |   1.00002 |   0.50001 | 0.5000+/-0.0005   | 0.4979..0.5017 |  -0.00002 |   0.00084 |  0.00% |   1.47e-5 |   1.0000
+40-layer ffn_down_exps (greedy_cos)      |  5120 |   0.99731 |   0.49865 | 0.4987+/-0.0004   | 0.4973..0.5010 |   0.00270 |   0.00271 |  0.00% |   1.01e-5 |   0.9946
+40-layer ffn_down_exps (signed_greedy_cos) |  5120 |   0.99706 |   0.49853 | 0.4985+/-0.0003   | 0.4973..0.5000 |   0.00295 |   0.00295 | 49.47% |   9.19e-6 |   0.9941
+40-layer ALL_EXPS (natural)              | 15360 |   0.99916 |   0.49958 | 0.4996+/-0.0010   | 0.4899..0.5033 |   0.00084 |   0.00144 |  0.00% |   1.55e-5 |   0.9983
+40-layer ALL_EXPS (greedy_cos)           | 15360 |   0.99606 |   0.49803 | 0.4980+/-0.0014   | 0.4828..0.5012 |   0.00395 |   0.00396 |  0.00% |   2.26e-5 |   0.9921
+40-layer ALL_EXPS (signed_greedy_cos)    | 15360 |   0.99590 |   0.49794 | 0.4979+/-0.0014   | 0.4828..0.5000 |   0.00412 |   0.00412 | 33.57% |   2.19e-5 |   0.9918
+E_lower = |L|^2/(|U|^2+|L|^2), U = W_i + s W_j, L = W_i - s W_j; 0.5 is an even split (uncorrelated experts); 2*SEM = 2*std/sqrt(pairs) is the floor a series resolves
+
+=== Matched Gaussian controls (expert-pair) ===
+series / pairing                         | pairs |   |L|/|U| |   E_lower |          mean+-std |  El_min..El_max |  mean_cos |   abs_cos | neg_s% |     2*SEM |   L/U sq
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Gaussian 512x2048 x2 (natural)           |   256 |   0.99990 |   0.49995 | 0.5000+/-0.0005   | 0.4982..0.5012 |   0.00010 |   0.00080 |  0.00% |   6.34e-5 |   0.9998
+Gaussian 512x2048 x2 (greedy_cos)        |   256 |   0.99747 |   0.49873 | 0.4987+/-0.0003   | 0.4979..0.5004 |   0.00253 |   0.00254 |  0.00% |   4.29e-5 |   0.9949
+Gaussian 512x2048 x2 (signed_greedy_cos) |   256 |   0.99720 |   0.49860 | 0.4986+/-0.0003   | 0.4977..0.4996 |   0.00281 |   0.00281 | 48.05% |   3.76e-5 |   0.9944
+Gaussian 2048x512 x2 (natural)           |   256 |   1.00003 |   0.50001 | 0.5000+/-0.0005   | 0.4987..0.5012 |  -0.00003 |   0.00079 |  0.00% |   6.11e-5 |   1.0001
+Gaussian 2048x512 x2 (greedy_cos)        |   256 |   0.99744 |   0.49872 | 0.4987+/-0.0003   | 0.4978..0.5005 |   0.00256 |   0.00257 |  0.00% |   4.19e-5 |   0.9949
+Gaussian 2048x512 x2 (signed_greedy_cos) |   256 |   0.99724 |   0.49862 | 0.4986+/-0.0003   | 0.4978..0.4999 |   0.00276 |   0.00276 | 46.09% |   3.76e-5 |   0.9945
+E_lower = |L|^2/(|U|^2+|L|^2), U = W_i + s W_j, L = W_i - s W_j; 0.5 is an even split (uncorrelated experts); 2*SEM = 2*std/sqrt(pairs) is the floor a series resolves
+(expert-pair sweep elapsed: 936.5s)
+
+TOTAL EXTENDED SUITE ELAPSED: 1014.6s
+MEASURED_ARCH=qwen4exp
+=== TARGET DIR SIZE ===
+2281	/home/ctown-admin/factory/.target/omnigenous-algebra-297-ext

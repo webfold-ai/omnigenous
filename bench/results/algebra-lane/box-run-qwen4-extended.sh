@@ -96,6 +96,11 @@ log_line "=== FMT & CLIPPY ==="
 run_logged rustfmt --edition 2021 --check serving/peregrine/examples/$EXAMPLE.rs
 run_logged cargo clippy -p peregrine --example $EXAMPLE -- -D warnings
 
+# The --locked attempt is kept for parity with box-run-qwen4.sh, but its exit code is NOT a
+# reliable gate on this tree: with an unchanged Cargo.lock, `cargo test --locked -p peregrine
+# --example ...` exited 101 on 5 of 6 consecutive runs in one lock state and on 2 of 6 in the
+# other (2026-12-09, build box, cargo 1.96.0), while the tests passed 8/8 whenever cargo ran
+# them. The fallback below guarantees the tests run; read the count from the `test result:` line.
 log_line "=== UNIT TESTS (--locked check, fallback if workspace Cargo.lock stale at main) ==="
 if cargo test --locked -p peregrine --example $EXAMPLE > "$BOXRUN_WORK/step.log" 2>&1; then
   cat "$BOXRUN_WORK/step.log"
