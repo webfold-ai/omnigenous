@@ -161,18 +161,23 @@ walkthrough, with every claim tied to the code this repository consumes (apeiron
   lanes multiply componentwise. The lane-energy receipt of PR #56 measures exactly this transform
   on real weights: columns paired into `(a, b)`, and `E_lower` the share of a pair's energy in the
   `a − b` frequency. apeiron's 128-point Walsh–Hadamard transform
-  (`engine::fwht_fixed`, `learn::fold::fit::steps::fwht_words`,
-  `learn::solve::syrk::hadamard_into`) is `H₂` tensorised with itself six more times, with its
-  128 outputs ordered by sequency.
+  (`engine::fwht_fixed`, `learn::fold::fit::steps::fwht_words`) is `H₂` tensorised with itself
+  six more times, and it writes its 128 outputs in the Sylvester (natural) order of
+  `H₁₂₈ = H₂^{⊗7}`, `out[i] = Σⱼ (−1)^popcount(i & j)·x[j]` (`src/engine/ops/hadamard.rs` in
+  apeiron): a bit-index permutation of the sequency-ordered Walsh basis functions, so the output
+  index is not a sequency. `learn::solve::syrk::hadamard_into` is not a transform at all but the
+  elementwise Q32.32 Hadamard product `a[k] = round(a[k]·h[k] / 2³²)`.
 - **NTT and WFTA: not here.** A number-theoretic transform over `Z/p` convolves exactly by
   evaluating at roots of unity, and several primes with CRT recombination keep the integer result
   exact; a Winograd transform trades additions for multiplications. Neither is implemented in this
   repository or in the pinned apeiron, and neither is claimed. One structural fact is worth
   keeping for when one is: an NTT orders its "frequencies" by the exponent of a generator, an
   arithmetic order with no smoothness meaning, so dropping its high frequencies truncates nothing
-  coherent, while Walsh–Hadamard orders by sequency and lifting wavelets by scale, which is why
-  those two compact energy for smooth or piecewise-smooth inputs and an NTT does not. That is a
-  statement about transforms, not a measurement on this repository's data.
+  coherent, while the Walsh functions, ordered by sequency, and lifting wavelets, ordered by
+  scale, compact energy for smooth or piecewise-smooth inputs and an NTT does not. The compaction
+  is a property of the Walsh basis by sequency; apeiron's `fwht_fixed` emits those same
+  coefficients under its Sylvester index, which carries no sequency meaning. That is a statement
+  about transforms, not a measurement on this repository's data.
 - **CRT and complex GEMM.** On the elliptic face over `R` there is no channel to split along, so a
   complex product costs three real products (Gauss) and no trick of the cell makes it two.
   [arXiv:2512.08321](https://arxiv.org/abs/2512.08321) (Uchino, Ma, Imamura, Ozaki and Gutsche,
@@ -216,9 +221,10 @@ walkthrough, with every claim tied to the code this repository consumes (apeiron
   with full attention on the fourth (`attention.recurrent_layers` in the GGUF,
   `full_attention_interval = 4`; layers 3, 7, …, 39 are the attention layers). The pattern is
   read from the file, not striped by this repository: there is no coprime striping of layers in
-  peregrine. The one "coprime" in the tree is the uzu mocker's cluster test choosing 7 prefix
-  groups against 4 engines (`serving/peregrine/crates/pgn-mocker/tests/cluster.rs`), a routing
-  test.
+  peregrine. The two "coprime"s in the tree's code are the uzu mocker's cluster test choosing 7
+  prefix groups against 4 engines (`serving/peregrine/crates/pgn-mocker/tests/cluster.rs`), a
+  routing test, and the vendored modelfold's comment on a sampling stride
+  (`vendor/modelfold/src/cast/direct.rs`); neither is a striping of layers.
 
 ### Measured on Qwen4-35B-A3B weights (our runs, weights only)
 
@@ -270,13 +276,15 @@ resolves; raw logs, digests and gates are under
   pools of 4. Weight-row energy per rotary pair, 32 pairs from the fastest to the slowest rotation:
   white weights give 0.500 ± 0.002 of a head's rotary energy in the fast half; the real query rows
   give 0.534 ± 0.092 (pooled 0.548; per layer 0.404–0.602), with 2.9× and 3.1× a flat share in the
-  two fastest pairs and 0.57–0.65× through pairs 5–14; the key rows give 0.351 ± 0.048 (pooled
+  two fastest pairs and 0.565–0.634× through pairs 5–14; the key rows give 0.351 ± 0.048 (pooled
   0.355; per layer 0.266–0.427), at 0.5× through most of the fast half (after 1.4× and 1.2× in
   the two fastest pairs) and rising to 1.8× at the slow end, with 42 % of the rotary energy in the
   slowest quarter; the unrotated tail carries 1.02× (query) and 1.93×
-  (key) the per-dimension rotary energy; the shared norm gains are flat except the two fastest
-  pairs, damped to 0.51 and 0.50. Floors: 2·SEM 0.015 (query) and 0.021 (key); the departures from
-  0.500 are 2.3× and 7× that, and the per-head spread is 45× and 24× the control's. These are
+  (key) the per-dimension rotary energy; the shared norm gains are damped in the two fastest
+  pairs, to 0.51 and 0.50, with a shoulder on pairs 2–4 (query 0.72/0.79/0.84, key
+  0.89/0.78/0.88) before flattening. Floors: 2·SEM 0.015 (query) and 0.021 (key); the departures
+  from 0.500 are 2.3× and 7× that, and the per-head spread is 46.0× and 21.8× the control's
+  (0.0921 / 0.0020 for query heads, 0.0479 / 0.0022 for key heads). These are
   energies of dequantised Q8_0 rows before the QK norm; what the bands then do to attention scores
   is not measured here.
 - **Gates of the extended run.** `rustfmt --check` and `clippy -D warnings` exit 0, the example's
