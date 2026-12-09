@@ -91,7 +91,7 @@ test tests::gaussian_control_sanity ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-LOCKED_TEST=PASS  # ANNOTATED AT REVIEW (head 71af345e): not reproducible - cargo test --locked exits 101 because the workspace Cargo.lock is stale at main (docs/STATE.md); the 5-passed run above is the unlocked fallback, as in the Qwen3.6 log and README "Gates".
+LOCKED_TEST=PASS  # PASS recorded; a --locked re-run at head 71af345e exits 101 (stale workspace Cargo.lock at main, docs/STATE.md) per the first review. Not reproducible at the head; no fallback marker is present in this log.
 === RELEASE BUILD ===
 warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
   |
