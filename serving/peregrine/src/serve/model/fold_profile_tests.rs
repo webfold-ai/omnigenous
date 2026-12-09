@@ -9,7 +9,7 @@ use super::tiers_tests::{COUNTER_LOCK, ENV_LOCK};
 use super::*;
 use crate::serve::{Engine, GenParams, Precision};
 use apeiron::crypto::sha256::sha256;
-use apeiron::engine::ops::moe::{gate_weights, route_topk as fixed_route_topk};
+use apeiron::engine::{gate_weights, route_topk as fixed_route_topk};
 use modelfold::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -428,7 +428,7 @@ fn gate_audit_bounds_the_renormalised_sum_in_k_ulps() {
     assert_eq!(s.gate.violations, vec![1]);
     let worst = s.gate_worst_ulp().expect("renormalising config");
     assert_eq!(worst.0, 0);
-    assert!((worst.1 - 4.0).abs() < 0.01, "worst deviation {worst.1}");
+    assert!((worst.1 - 4.0).abs() < 0.01, "worst deviation {}", worst.1);
     assert_eq!(s.gate_violations(), (4, 1));
     // the vmax of the MoE input is |0.5| on the grid; of the expert output, 1.0
     let (h, _, y) = s.vmax_f64(0);

@@ -598,7 +598,7 @@ mod tests {
         }
         // 10^6 + 1 values need exactly 20 bisection steps
         let mut steps = 0usize;
-        let (mut lo, mut hi) = (0i64, EPSILON_MAX);
+        let (lo, mut hi) = (0i64, EPSILON_MAX);
         while lo < hi {
             let mid = (lo + hi) / 2;
             lo = mid + 1;
@@ -751,7 +751,7 @@ mod tests {
     fn comparison_table_covers_both_arms_every_layer_and_fraction() {
         let n_layers = 2;
         let saliency: Vec<Vec<i128>> = (0..n_layers)
-            .map(|l| (0..16).map(|e| i128::from(e + 1 + l)).collect())
+            .map(|l| (0..16).map(|e| (e + 1 + l) as i128).collect())
             .collect();
         let counts: Vec<Vec<i64>> = (0..n_layers)
             .map(|l| (0..16).map(|e| (e + 1 + l) as i64).collect())
