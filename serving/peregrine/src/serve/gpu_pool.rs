@@ -293,6 +293,9 @@ pub struct PoolGpu {
     pool: Option<VramPool>,
     /// live buffer sets by packed `(layer, expert)`
     bufs: HashMap<u64, ExpertBuf>,
+    /// the layers whose profiled static placement already ran — once per layer, at that
+    /// layer's first routed call ([`PoolGpu::place_static`])
+    static_placed: std::collections::HashSet<usize>,
     free: Vec<FreeBuf>,
     /// per-layer shared-expert sets (the rides), and the layers whose pair can never ride —
     /// each remembered so the ask costs one hash lookup after the first
@@ -590,6 +593,7 @@ impl PoolGpu {
             cb,
             pool: None,
             bufs: HashMap::new(),
+            static_placed: std::collections::HashSet::new(),
             free: Vec::new(),
             shared: HashMap::new(),
             shared_dead: HashSet::new(),
@@ -772,12 +776,15 @@ impl PoolGpu {
     /// the slab reads' page cache released (`fetch_expert_weights_static` — the placement
     /// reads each slab once and the expert then lives in VRAM, the load-time rule the tier
     /// fill already runs). A static admission never evicts. The progress line names the
-    /// layer's placement and the load's peak resident size.
+    /// layer's placement and the load's peak resident size. Once per LAYER, enforced here:
+    /// the marked layer never walks its row again (a re-walk would re-fetch every static
+    /// expert's slabs on every routed call — the fixture measured 35 ms a layer-call and a
+    /// 41 GB page-cache churn before this gate existed).
     fn place_static(&mut self, layer: usize, lw: &LayerW) {
         let Some(p) = self.pool.as_ref() else {
             return;
         };
-        if p.static_budget() == 0 {
+        if p.static_budget() == 0 || !self.static_placed.insert(layer) {
             return;
         }
         let Some(row) = pool_static_row(layer, self.n_layers, p.expert_bytes()) else {
@@ -1635,10 +1642,15 @@ impl PoolGpu {
             return;
         }
         self.last_report = tok;
-        let bill = t.misses_from_tier1 + t.misses_from_drive;
-        if bill > 0 {
+        let placement_armed = self
+            .pool
+            .as_ref()
+            .map(|p| p.static_budget() > 0)
+            .unwrap_or(false);
+        if placement_armed {
             // THE PLACEMENT'S RUNS: the bill line joins the step line when the profiled static
-            // placement is armed (its dials split the misses by serve source)
+            // placement is armed (its dials split the misses by serve source); without the
+            // profile the line is byte-identical to the pre-placement pool's
             eprintln!(
                 "[vram-pool] step {tok}: {} hits / {} misses ({:.1}% hit) · {} evictions · {} B \
                  uploaded · resident {} B in {} experts (budget {} B) · misses from tier1 {} · \
