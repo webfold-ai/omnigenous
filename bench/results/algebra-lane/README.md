@@ -12,14 +12,16 @@ Our runs. No llama.cpp. Code: `serving/peregrine/examples/algebra_lane_test.rs` 
    apeiron's `book/src/theory/algebra.md` (`z = (3, 2)`, `w = (1, 5)`, product `(13, 17)`,
    `N(z) = 5`, `N(w) = −24`, `N(zw) = −120`, upper/lower of the product `(30, −4)`), the three
    faces of `σ` (channels 0/1/2, order-free folding), the CRT idempotents (`e₊e₊ = e₊`,
-   `e₊e₋ = 0`, `e₊ + e₋ = 1`, reconstruction of a cell from its halves), the `Z/2^64` kernel point
-   `(2^63, 2^63) ↦ (0, 0)`, shared lane parity, and the Newton modular inverse of `N(3, 2) = 5`.
+   `e₊e₋ = 0`, `e₊ + e₋ = 1`, reconstruction of a cell from its halves), the `Z/2^64` kernel
+   `{(0, 0), (2^63, 2^63)}` (with `(2^63, 2^63) ↦ (0, 0)`), shared lane parity, and the Newton
+   modular inverse of `N(3, 2) = 5`.
 2. **The lane question, on real weights.** For each expert matrix, columns are paired and folded
    into the hyperbolic channels `upper = a + s·b`, `lower = a − s·b` (`s ∈ {+1, −1}`). Three
    pairings: natural (adjacent columns), greedy by cosine similarity, and signed greedy (the sign
    folded into `s`). Reported: `E_lower = ‖L‖²/(‖U‖²+‖L‖²)`, the per-block (B_w = 32 and 256)
    distribution of `ρ_b = ‖L_b‖/√(‖U_b‖²+‖L_b‖²)`, and an exact per-block Cauchy–Schwarz
-   activation-slack bound against sampled unit-norm activation draws.
+   activation-slack bound against sampled Gaussian activation draws (the draws are not
+   normalised; the bound's tightness ratios are scale-invariant).
 
 ## Machine, inputs, gates
 
@@ -53,12 +55,14 @@ suite 71.9 s.
   expert matrices: `‖L‖/‖U‖ = 0.99978`, `E_lower = 0.49989 ± 0.0009` (range 0.4944..0.5065);
   matched Gaussian: 0.50003 (512×2048) and 0.49985 (2048×512). Adjacent-column pairing of real
   expert weights carries no detectable lane structure: mean cos 0.00063.
-- **Greedy pairing concentrates the upper lane, and real matrices land close to Gaussian under
-  it.** Pooled over the 3,840-matrix strided sweep: natural `E_lower` 0.49989, greedy cosine
+- **Greedy pairing concentrates the upper lane; real matrices go beyond Gaussian, most clearly
+  on down.** Pooled over the 3,840-matrix strided sweep: natural `E_lower` 0.49989, greedy cosine
   0.42723, signed greedy 0.42197 (signed greedy pairs ~50.01 % of columns with `s = −1`). By kind:
-  gate 0.40923 and up 0.41711 signed; down 0.44041. The signed Gaussian controls read 0.42411
-  (512×2048) and 0.46631 (2048×512) — the down shape is the one where real weights concentrate
-  visibly less than Gaussian (0.44651 greedy vs 0.46874).
+  gate 0.40923 and up 0.41711 signed; down 0.44041. Lower `E_lower` means more energy in the
+  upper lane. The signed Gaussian controls read 0.42411 (512×2048) and 0.46631 (2048×512); on the
+  down shape the real weights sit below Gaussian under both pairings (greedy 0.44651 vs 0.46874;
+  signed 0.44041 vs 0.46631) — the weights' own ordering adds concentration beyond the
+  permutation, rather than concentrating less.
 - **Per-block.** Median live 32-wide block: `ρ_b = 0.7070` natural — the `1/√2` of an even split —
   on real weights and Gaussian alike. Blocks with ≤ 20 % of their energy in the lower lane are
   0.00 % of live blocks across the strided sweep under natural pairing; down, greedy pairing
@@ -93,15 +97,27 @@ at `/mnt/rammodel`, a 40 GiB tmpfs on the build box `10.0.63.10`, zero root-disk
 `cargo test -p peregrine --example algebra_lane_test` = 5 passed / 0 failed / 0 ignored.
 Total GGUF suite 167.5 s. Raw log: [`algebra_lane_results_qwen4.txt`](algebra_lane_results_qwen4.txt).
 
-**Result (Qwen4-35B-A3B, expert matrices, 256 matrices per series).** Natural pairing
-`‖L‖/‖U‖` 0.99996–1.00010 and `E_lower` 0.49998–0.50005 (mean 0.5000, std 0.0007–0.0009) across
-blk.0 and blk.19 gate/up/down experts — **indistinguishable from the Gaussian control**
-(0.50003 / 0.49985) and from the Qwen3.6 result (0.49989 ± 0.0009). Signed greedy pairing drops
-`E_lower` to 0.4144–0.4158 (Qwen3.6: 0.42197) — the correlated-column permutation carries the
-energy, not the weights' own ordering. Certified activation slack 15.5x (down) to 32.0x (gate/up)
-headroom, the same bands as Qwen3.6.
+**Result (Qwen4-35B-A3B, expert matrices, 256 matrices per series).** All nine series were
+measured in full: blk.0, blk.19 and blk.39 × gate/up/down. Natural pairing gives `‖L‖/‖U‖`
+0.99994–1.00024 and `E_lower` 0.49997–0.50012 (per-series mean 0.5000, std 0.0007–0.0010) —
+**indistinguishable from the Gaussian control** (0.50003 / 0.49985) and from the Qwen3.6 result
+(0.49989 ± 0.0009). Signed greedy spans 0.40580–0.45544 over the nine series; the 40-layer
+strided sweep pools to natural 0.49996, greedy 0.42949 and signed greedy 0.42408. The Qwen3.6
+figure this replaces (0.42197) is also a pooled sweep value, so the like-for-like comparison is
+0.42408 vs 0.42197. The permutation carries most of the energy, but the weights' own ordering
+adds concentration beyond it: matched-shape Gaussian signed greedy is 0.42411 (512×2048) and
+0.46631 (2048×512), against Qwen4 gate 0.41329, up 0.41817 and down 0.44104 (down greedy 0.44751
+vs Gaussian 0.46874). Certified activation slack 15.5x (down) to 32.0x (gate/up) headroom, the
+same bands as Qwen3.6.
 
-**Reading.** The hyperbolic lane-energy split holds on Qwen4 exactly as on Qwen3.6 and on the
-Nemotron control: the natural lower-lane norm is half the upper by construction, and no trained
-Qwen4 expert matrix departs from it. A Qwen4-specific lane-energy effect is **not** present at
-this resolution. Script: [`box-run-qwen4.sh`](box-run-qwen4.sh).
+**Reading and detection floor.** The hyperbolic lane-energy split holds on Qwen4 as on Qwen3.6
+and on the Nemotron control: `E_lower = 0.5` means `‖L‖ = ‖U‖` — half the energy in each lane,
+which is what an even split gives by construction — and no trained Qwen4 expert matrix departs
+from it. The floor, from the reported per-matrix stds: for a 256-matrix series (std
+0.0007–0.0010) the standard error of the mean is 0.00004–0.00006, so a mean `E_lower` shift of
+~2 SE = 0.9–1.3e-4 would be visible; one 32-expert layer resolves ~2.8e-4; the Qwen4-vs-Gaussian
+difference resolves ~2e-4. A naive pooled standard error (~1e-5) is optimistic because the
+matrices are not independent. So effects above ~1e-4 per series would have been seen, while
+layer-localised effects below ~3e-4 could not: a Qwen4-specific lane-energy effect is **not
+present above that floor**, not absent at every scale. Script:
+[`box-run-qwen4.sh`](box-run-qwen4.sh).
