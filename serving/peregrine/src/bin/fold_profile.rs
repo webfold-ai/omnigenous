@@ -297,7 +297,7 @@ fn print_audits(s: &FoldShard) {
             worst_v = (l, h);
         }
         println!(
-            "  layer {l:3} vmax_h2={h:.6} vmax_logit={lg:.6} vmax_y={y:.6} gate_max_ulp_dev={:.4} gate_violations={}",
+            "  layer {l:3} vmax_h2={h:.6} vmax_logit={lg:.6} vmax_y={y:.6e} gate_max_ulp_dev={:.4} gate_violations={}",
             s.gate.max_ulp_dev_q16[l] as f64 / 65536.0,
             s.gate.violations[l]
         );
@@ -338,8 +338,8 @@ fn print_audits(s: &FoldShard) {
             q.churn_replaced_frac_overall,
             q.attended_frac
         );
-        for l in &qsa_layers {
-            let ls = &q.layers[*l];
+        for ls in &q.layers {
+            let l = ls.layer;
             let skip: Vec<String> = ls
                 .block_skip_frac
                 .iter()
