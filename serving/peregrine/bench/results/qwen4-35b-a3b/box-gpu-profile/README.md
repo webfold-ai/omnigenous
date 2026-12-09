@@ -589,3 +589,92 @@ attn); submits stay 121.
 Heads on `peewee/gpu-fold-2` (off `peewee/seam-floor` 20d52941): `c3a8d6fa` (the shared gu
 fold) → `b771bdd9` (the attn qkv fold). Not pushed. Receipt fold-2 section appended by the
 gpufold2 run.
+
+## Shared batch — the shared expert rides the pool's hits chain (branch `peewee/shared-batch`, commit HEAD)
+
+This section is the BOX's RTX 3060 (GA106, 28 SMs, 8 GB, driver 580.196.07; the foreign 1764 MiB
+VRAM holder resident throughout; box load 19-23 — the Aeneas extraction still held the CPUs, so
+the walk's HOST milliseconds and the idle-clock share of the dev brackets are inflated and the
+`[gpuprof-pool]` device timestamps (which carry no submit) plus the structural counts are the
+instruments, as every section above) on the SAME repaired forwarding fixture every section above
+used (`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`, 4 trunk layers at the real shapes,
+pool on) — NOT the 35B model and not the desktop. Runs 2026-12-08 23:44-23:53 UTC. Worktree
+`~/factory/peewee-omniguous-wt/sharedbatch`, private target `~/.target/sharedbatch`, base
+`peewee/gpu-fold-2` `7c7a77a7`.
+
+### What changed
+
+With the pool armed and the layer's shared pair buffered, the pair rides `run_hits`' chain as one
+more row: sh-gu (fold=true; the chart from the CHAIN's own `device_face` conversion — a below-Q8
+face re-charts at Q8 exactly as the segment's gemvs were built, so the fixture's native Q8_0 pair
+converts identically) → sh-silu (the segment's exact shader, `silu_mul_q_bytes(sdff, sdff, dpw,
+s_gu)` — the ascending-r fold, its arithmetic identical to `silu_mul_q_slot` slot 0) → sh-dn
+(split+stage2 into a mapped readback row — the host f64 seam kept, the receipt's named stop).
+The chain's FFN segment — its submit, its quant_act, its dsh readback lap — is skipped:
+`shared_rides` consults the gate (peek-only; `LazyLock<Mutex<Gate>>`, Unopened/Closed/Open)
+BEFORE the skip, so the warmup token and every pool-off step keep today's path, and `cpu_ffn`
+passes `None` — its f64 shared swiglu and the `cpu_step_qwen4exp` grader are untouched. The f64
+sums are unchanged in order and value: f = shared·g (the fixture's `ffn_gate_inp_shexp` sigmoid,
+host, exactly as `cpu_ffn` reads it), then f += routed. The sh row's activation codes, per-32 Σx
+and scales are the segment's — the same host quantise of the same f64 mixed2; only the u32
+deinterleave is the carrier's (Q8 dpw 1 beside the hits' Q4 dpw 2), so `quantize_h2` packs BOTH
+word orders from one quantise into two windows. A load-time re-chart (Q8→Q4 or Q4→Q8) would NOT
+be exact and was refused: no conversion in this slice.
+
+### The counts (fixture; 40-layer in parens)
+
+- Dispatches: recorded 75 → 75 (1983 → 1983) — the sh row's 4 dispatches per shared layer (gu
+  fold, silu, dn split+stage2) re-home from the ffn segment INTO the pool's chain; they do not
+  vanish. What goes away is the FFN segment's SUBMIT + readback: fixture `[gpuprof]` submits
+  13 → 9 on ride steps (pos 0's warmup 10 — layer 0 before the gate opens), 121 → 81.
+- `[gpuprof-pool]` per layer, hits UNCHANGED: gu 8.2-13.1 (typ 9.2) / silu 4.1 / dn 9.2-12.3
+  (typ 10.2) µs — the fold-2 section's own numbers. The sh row: sh-gu 13.3-18.0 (typ 14.3 — the
+  Q8 2.36 MB chart against the hits' 1.31 MB Q4) / sh-silu 4.1-6.0 / sh-dn 9.2-12.3 (typ 10.2 —
+  the pool dn's exact stage: same shape, same carrier, same kernel).
+
+### The walk rows (pool on, walked 550/2154; load 22 vs the before's 15-18 — indicative only)
+
+BEFORE (`7c7a77a7`, gpufold2-f2-poolon.log):
+
+    [gpuprof] pos 550 wall 31.6ms submits 13 | dev ms: attn 0.2 dn 4.3 ffn 3.9 head 5.9 pre 1.3 iproj 0.2 score 0.2 cut 0.2 | host ms: ... experts 4.9 comb_f 0.0 head 0.6
+    [gpuprof] pos 2154 wall 42.1ms submits 13 | dev ms: attn 0.2 dn 4.1 ffn 6.7 head 5.6 pre 0.7 iproj 1.3 score 0.4 cut 0.3 | host ms: ... experts 5.2 comb_f 0.0 head 0.4
+
+AFTER (sharedbatch-walk-poolon.log):
+
+    [gpuprof] pos 550 wall 29.5ms submits 9 | dev ms: attn 0.2 dn 5.7 ffn 0.0 head 4.4 pre 0.6 iproj 0.2 score 0.2 cut 0.1 | host ms: ... experts 4.4 comb_f 0.0 head 0.5
+    [gpuprof] pos 2154 wall 23.6ms submits 9 | dev ms: attn 0.2 dn 2.0 ffn 0.0 head 4.4 pre 0.4 iproj 0.1 score 0.1 cut 0.2 | host ms: ... experts 3.7 comb_f 0.0 head 0.8
+
+(the ffn dev bracket is 0.0 on every ride step — the segment does not run; the sh row's device
+time lives in the pool's timestamps above; avg wall over steps 1..550 = 29.1 ms).
+
+### Proofs and gates
+
+- 49-step raw-f32 logits hash, pool ON: BIT-IDENTICAL to `seamfloor-hashA.log`, 49/49, TWO RUNS
+  identical (pos 0 `d61d111fbee5f725`, pos 48 `cb2487d5f3485b25` — the pool-on family's anchors);
+  pool OFF: BIT-IDENTICAL to `gpufold2-f2-hashA.log` (the hash0/hashA/hashB pool-off family),
+  49/49, two runs identical (pos 48 `2318fad007163b25`). The consumer's summation order did NOT
+  change — the sh row is read as f64 and enters f exactly where the segment's dsh row entered
+  (the receipt's [gpuprof-acc] fallback for a changed order was not needed, and run anyway).
+- Accuracy: `[gpuprof-acc]` over the pool-on 49-step walk (SERVEFOLD_GPUPROF_CPU, the
+  `cpu_step_qwen4exp` grader): worst maxabs **3.658e-4**, worst rel **9.053e-3** — the receipt's
+  before figures to 4 digits, inside worst |dev| ≤ 5% of the CPU row scale; that walk's own hash
+  matches `seamfloor-hashA.log` 49/49.
+- Tests: `cargo test --release --features gpu qwen4_device_tests`: **6 passed, 0 failed**
+  (`idx_topk_cut_timings` load-flaked once at box load 23 — the documented submit-dominated
+  timing comparison, never builds the scorer or the folds — green on rerun); `vram_pool`:
+  **10 passed, 0 failed** (the one-context gpu_pool test gained the shared-ride phase: a Q8
+  shared pair at the synthetic shapes, its row graded against the CPU swiglu, the hit
+  accumulating beside it).
+- Gates: `cargo check -p peregrine --features gpu`, `cargo fmt -p peregrine -- --check`,
+  `cargo clippy -p peregrine --lib --features gpu -- -D warnings` — clean.
+
+### The arithmetic, re-stated (a PROJECTION from the fixture — the seam-floor formula)
+
+Device work unchanged (the same kernels on the same inputs) ≈ **21.37 ms**; seam term 81 × f =
+81 × 56.7 µs = **4.59 ms** (was 121 × f = 6.86 — the 40 ffn submits and their dsh read laps are
+what went away; the sh row's readback rides the pool's existing submit, bytes beyond a submit are
+free); head **2.63 ms**. **Token ≈ 28.59 ms ≈ 35.0 tok/s** (fold 2: 30.86 / 32.4); the seams
+take 4.59/28.59 = **16.1%** — the first section UNDER the 20% line. Executed dispatches unchanged
+(1983): the row's gemvs run in the pool's submit instead of their own.
+
+Receipt shared-batch section appended by the sharedbatch run.
