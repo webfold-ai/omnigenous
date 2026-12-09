@@ -9,8 +9,10 @@ Our runs. No llama.cpp. Code: `serving/peregrine/examples/algebra_lane_test.rs` 
 
 1. **The algebra book, against the code this repository consumes.** apeiron was pinned at
    `c4632984` in `serving/peregrine/Cargo.toml` when this lane ran; `main` now pins `23b133b5`,
-   which contains `c4632984` as an ancestor and changes only `src/engine/chart/*` and
-   `chart_native.rs` between the two (none of `cell.rs`, `scalar.rs`, `keystore.rs`). The unit
+   which contains `c4632984` as an ancestor; `git diff --name-only c4632984 23b133b5` in apeiron
+   lists eight files, `src/engine/chart/fastrows.rs`, `kcols_q5.rs`, `mod.rs`, `tests.rs` and
+   `x86.rs`, `src/engine/chart_native.rs`, `proof/boundary-axioms.txt` and `proof/regen.sh`
+   (none of `cell.rs`, `scalar.rs`, `keystore.rs`, `coord.rs`, `attn_cut.rs`). The unit
    tests re-derive the worked example of
    apeiron's `book/src/theory/algebra.md` (`z = (3, 2)`, `w = (1, 5)`, product `(13, 17)`,
    `N(z) = 5`, `N(w) = −24`, `N(zw) = −120`, upper/lower of the product `(30, −4)`), the three
@@ -195,8 +197,10 @@ in the log: `k = 32` is `ssm.time_step_rank` and the Q8_0 block; `64` is `rope.d
 | ALL_EXPS, k = 256 | 30,720 | 0.996093 | 0.9960938 | −6.1e-7 | 9.9e-7 |
 | ALL_EXPS, BCCB 2×128 | 30,720 | 0.9960925 | 0.9960938 | −1.2e-6 | 3.9e-6 |
 | ALL_EXPS, BCCB 4×64 | 30,720 | 0.9960930 | 0.9960938 | −7.1e-7 | 3.9e-6 |
-| Gaussian 512×2048 (64 draws), k = 32 … 256 | 64 | 0.968774 … 0.996099 | 0.968750 … 0.9960938 | −2.6e-5 … +2.4e-5 | 1.9e-5 … 6.5e-5 |
-| Gaussian 2048×512 (64 draws), k = 32 … 256 | 64 | 0.968737 … 0.996099 | 0.968750 … 0.9960938 | −1.3e-5 … +5.3e-5 | 2.4e-5 … 6.2e-5 |
+| Gaussian 512×2048 (64 draws), k = 32 … 256 | 64 | 0.968774 … 0.996099 | 0.968750 … 0.9960938 | −1.0e-5 … +2.4e-5 | 1.9e-5 … 6.5e-5 |
+| Gaussian 2048×512 (64 draws), k = 32 … 256 | 64 | 0.968737 … 0.996099 | 0.968750 … 0.9960938 | −1.3e-5 … +1.2e-5 | 2.4e-5 … 6.2e-5 |
+| Gaussian 512×2048 (64 draws), BCCB 2×128 / 4×64 on 256 | 64 | 0.9960675 … 0.9961082 | 0.9960938 | −2.6e-5 … +1.4e-5 | 8.6e-5 … 8.9e-5 |
+| Gaussian 2048×512 (64 draws), BCCB 2×128 / 4×64 on 256 | 64 | 0.9961160 … 0.9961470 | 0.9960938 | +2.2e-5 … +5.3e-5 | 7.9e-5 … 8.2e-5 |
 
 Per kind (10,240 matrices each) every excess lies between −6.3e-6 and +1.8e-6 with 2·SEM
 1.7e-6–6.9e-6; per layer and kind the k = 128 ratio spans 0.9921587–0.9922091 against a floor of
@@ -291,21 +295,23 @@ halves. **Query:** 2.87, 3.12, 1.82, 1.33, 1.39, 0.59, 0.58, 0.57, 0.58, 0.57, 0
 0.61, 0.62, 0.65 | 0.63, 0.64, 0.70, 0.69, 0.80, 0.83, 0.84, 0.96, 1.16, 1.00, 1.02, 1.44, 1.07,
 1.06, 1.03, 1.04. **Key:** 1.40, 1.21, 0.97, 0.76, 0.62, 0.50, 0.51, 0.51, 0.53, 0.54, 0.55,
 0.58, 0.62, 0.63, 0.63, 0.69 | 0.69, 0.71, 0.77, 0.78, 0.87, 0.95, 1.20, 1.25, 1.38, 1.49, 1.64,
-1.70, 1.82, 1.85, 1.83, 1.84. The shared q/k norm gains are near flat except the two fastest
-pairs, damped to 0.51/0.50 (q) and 0.50/0.50 (k). Per layer the query `hi_half` spans 0.404
+1.70, 1.82, 1.85, 1.83, 1.84. The shared q/k norm gains are damped in the two fastest pairs, to
+0.51/0.50 (q) and 0.50/0.50 (k), recover through a shoulder on pairs 2–4 (q 0.72/0.79/0.84,
+k 0.89/0.78/0.88), and are near flat only from pair 5 on. Per layer the query `hi_half` spans 0.404
 (blk.3) to 0.602 (blk.35) and the key 0.266 (blk.39) to 0.427 (blk.19).
 
 **Reading and floor.** The rotary dimensions of this file are not equal citizens. Query weight
 energy is concentrated in the two fastest-rotating pairs (2.9× and 3.1× a flat share) and depressed
-through pairs 5–14 (0.57–0.65×), with the slowest pairs at or above flat; key energy runs from 0.5×
-at the fast end to 1.8× at the slow end, so 42 % of a key head's rotary energy sits in its slowest
-quarter and only 35 % in its fastest half. White weights give 0.500 ± 0.002; the per-head spread of
-the real weights (0.09 query, 0.05 key) is 45× and 24× the control's, so this is structure in the
-weights, not noise. The floor of each pooled figure is its 2·SEM (0.015 query, 0.021 key) and the
-departures from 0.500 are 2.3× and 7× that. These are energies of dequantised Q8_0 rows before the
-QK norm; multiplied by the squared gains, the two fastest query pairs' shares come to about 1.5
-flat units (2.87 × 0.51, 3.12 × 0.50) against 0.57–0.65 for the middle pairs. What the bands then
-do to attention scores is not measured here.
+through pairs 5–14 (0.565–0.634×; pair 15 reaches 0.647×), with the slowest pairs at or above
+flat; key energy runs from 0.5× at the fast end to 1.8× at the slow end, so 42 % of a key head's
+rotary energy sits in its slowest quarter and only 35 % in its fastest half. White weights give
+0.500 ± 0.002; the per-head spread of the real weights (0.0921 query, 0.0479 key) is 46.0× and
+21.8× the control's own (0.0020 and 0.0022), so this is structure in the weights, not noise. The
+floor of each pooled figure is its 2·SEM (0.015 query, 0.021 key) and the departures from 0.500
+are 2.3× and 7× that. These are energies of dequantised Q8_0 rows before the QK norm; multiplied
+by the squared gains, the two fastest query pairs' shares come to about 1.5 flat units
+(2.87 × 0.51, 3.12 × 0.50) against 0.565–0.634 for pairs 5–14. What the bands then do to attention
+scores is not measured here.
 
 **What the extended run did not find.** No circulant or block-circulant structure in the expert
 weights above 1e-5 of their energy; no lane asymmetry between whole experts beyond the gate
