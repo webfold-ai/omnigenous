@@ -20,7 +20,7 @@ use pm::{
     trace_capture_begin_trajectory, EvalRouteRecord, FoldShard, LayerProfileState, LayerPrunePlan,
     PrefillRequestTally, PruneSignal, PruneTableRow, ReapObservation, RouteHeads, RouteHeadsPair,
     TierOpts, TierWeightMode, WfProfile, DEFAULT_COUNTLM_ORDER, FORMAT_CARRIER_NAMES,
-    PRUNED_FORMAT, PRUNE_FRACTIONS, QSA_BLOCK_SIZES, TIER_CACHE_HITS, TIER_EVICTIONS, TIER_FETCHES,
+    PRUNE_FRACTIONS, QSA_BLOCK_SIZES, TIER_CACHE_HITS, TIER_EVICTIONS, TIER_FETCHES,
     TIER_FETCH_BYTES, TIER_FETCH_MISSES, TIER_PREFETCH_HITS, TIER_PREFETCH_READS,
     TIER_PREFETCH_WASTED, WFSHARD_VERSION,
 };
@@ -339,7 +339,7 @@ fn print_audits(s: &FoldShard) {
             q.attended_frac
         );
         for l in &qsa_layers {
-            let ls = &q.layers[l];
+            let ls = &q.layers[*l];
             let skip: Vec<String> = ls
                 .block_skip_frac
                 .iter()
@@ -705,7 +705,7 @@ fn prune_setup(
         traffic,
         carrier_err,
         carrier_bytes,
-        caps: tier_caps(0, u64::MAX),
+        caps: tier_caps(0, u64::MAX).to_vec(),
     }
 }
 
