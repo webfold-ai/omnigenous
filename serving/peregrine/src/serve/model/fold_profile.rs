@@ -2090,10 +2090,9 @@ impl FoldShard {
         min_max: bool,
         scaled: bool,
     ) -> BlockSummaryBytes {
-        let per_block = (self.kv_heads as u64)
-            * (self.kv_head_dim as u64)
-            * u64::from(if min_max { 2 } else { 1 })
-            + u64::from(scaled) * 2;
+        let per_block =
+            (self.kv_heads as u64) * (self.kv_head_dim as u64) * if min_max { 2u64 } else { 1u64 }
+                + u64::from(scaled) * 2;
         let n_blocks = n_cells.div_ceil(u64::from(blk));
         let kv_bytes = n_cells.saturating_mul(
             2 * (self.kv_heads as u64)
