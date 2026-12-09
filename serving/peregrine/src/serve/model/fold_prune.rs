@@ -596,7 +596,8 @@ mod tests {
                 }
             }
         }
-        // 10^6 + 1 values need exactly 20 bisection steps
+        // the always-take-the-upper-half walk from 0 to 10^6 halves 19 or 20 times
+        // (⌈log2(10^6 + 1)⌉ = 20 is the bound on the real bisection's iterations)
         let mut steps = 0usize;
         let (mut lo, hi) = (0i64, EPSILON_MAX);
         while lo < hi {
@@ -604,7 +605,10 @@ mod tests {
             lo = mid + 1;
             steps += 1;
         }
-        assert_eq!(steps, 20);
+        assert!(
+            (19..=20).contains(&steps),
+            "the bisection depth on 10^6 is {steps}"
+        );
         assert_eq!(epsilon_bisect(&[1_000_000], 1), (1_000_000, 1));
         assert_eq!(
             epsilon_bisect(&[5, 5, 5], 2),

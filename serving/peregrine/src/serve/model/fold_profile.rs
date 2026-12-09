@@ -858,6 +858,9 @@ pub struct QsaFold {
     pub churn_union: Vec<i128>,
     /// churn, `[n_layers]`: consecutive `(t−1, t)` pairs inside one trajectory.
     pub churn_pairs: Vec<i64>,
+    /// churn, `[n_layers]`: `Σ_t |P_t|` over the steps that have a predecessor — the denominator
+    /// of the replaced fraction (`churn_replaced / churn_top`).
+    pub churn_top: Vec<i128>,
     /// `[blk][layer]`: blocks of `QSA_BLOCK_SIZES[blk]` cells visible over all selections.
     pub blocks_visible: Vec<Vec<i128>>,
     /// `[blk][layer]`: of those, the blocks holding at least one attended cell.
@@ -990,6 +993,7 @@ impl FoldShard {
                 selected_cells: vec![0; n_layers],
                 churn_replaced: vec![0; n_layers],
                 churn_union: vec![0; n_layers],
+                churn_top: vec![0; n_layers],
                 churn_pairs: vec![0; n_layers],
                 blocks_visible: vec![vec![0; n_layers]; QSA_BLOCK_SIZES.len()],
                 blocks_touched: vec![vec![0; n_layers]; QSA_BLOCK_SIZES.len()],
@@ -1350,6 +1354,11 @@ impl FoldShard {
                 other.qsa.churn_union[l],
                 "qsa churn union",
             )?;
+            add_i128(
+                &mut self.qsa.churn_top[l],
+                other.qsa.churn_top[l],
+                "qsa churn top",
+            )?;
             for b in 0..QSA_BLOCK_SIZES.len() {
                 add_i128(
                     &mut self.qsa.blocks_visible[b][l],
@@ -1480,6 +1489,7 @@ impl FoldShard {
                 || self.qsa.selected_cells[l] < 0
                 || self.qsa.churn_replaced[l] < 0
                 || self.qsa.churn_union[l] < 0
+                || self.qsa.churn_top[l] < 0
                 || self.qsa.max_visible_cells[l] < 0
             {
                 return Err(format!("negative QSA accumulator at layer {l}"));
@@ -1646,6 +1656,7 @@ impl FoldShard {
             w.i128(self.qsa.selected_cells[l]);
             w.i128(self.qsa.churn_replaced[l]);
             w.i128(self.qsa.churn_union[l]);
+            w.i128(self.qsa.churn_top[l]);
             w.i64(self.qsa.churn_pairs[l]);
         }
         w.u32(QSA_BLOCK_SIZES.len() as u32);
@@ -1839,6 +1850,7 @@ impl FoldShard {
             selected_cells: Vec::with_capacity(n_layers),
             churn_replaced: Vec::with_capacity(n_layers),
             churn_union: Vec::with_capacity(n_layers),
+            churn_top: Vec::with_capacity(n_layers),
             churn_pairs: Vec::with_capacity(n_layers),
             blocks_visible: Vec::new(),
             blocks_touched: Vec::new(),
@@ -1852,6 +1864,7 @@ impl FoldShard {
             qsa.selected_cells.push(r.i128()?);
             qsa.churn_replaced.push(r.i128()?);
             qsa.churn_union.push(r.i128()?);
+            qsa.churn_top.push(r.i128()?);
             qsa.churn_pairs.push(r.i64()?);
         }
         let n_blk = r.u32()? as usize;
@@ -1968,8 +1981,8 @@ pub struct QsaLayerSummary {
     /// `Σ churn_replaced / Σ churn_union` — the mean Jaccard distance between the kept-pool
     /// sets of consecutive steps.
     pub churn_jaccard_dist: f64,
-    /// `Σ churn_replaced / (Σ churn_pairs · mean_top_pools)` — the mean fraction of a step's
-    /// kept pools that were not kept at the previous step.
+    /// `Σ churn_replaced / Σ churn_top` — the fraction of a step's kept pools that were not
+    /// kept at the previous step (both sums over the steps that have a predecessor).
     pub churn_replaced_frac: f64,
     /// `1 − Σ blocks_touched / Σ blocks_visible` per block size, in [`QSA_BLOCK_SIZES`] order.
     pub block_skip_frac: Vec<f64>,
@@ -1983,8 +1996,8 @@ pub struct QsaSummary {
     pub layers: Vec<QsaLayerSummary>,
     /// `Σ churn_replaced / Σ churn_union` over every QSA layer.
     pub churn_jaccard_dist: f64,
-    /// `Σ churn_replaced / Σ churn_union` over every QSA layer and every step, weighting each
-    /// step equally — the same number, since the sums are already per step.
+    /// `Σ churn_replaced / Σ churn_top` over every QSA layer — the same number, since the
+    /// sums are already per step.
     pub churn_replaced_frac_overall: f64,
     /// `1 − Σ blocks_touched / Σ blocks_visible` over every QSA layer, per block size.
     pub block_skip_frac: Vec<f64>,
@@ -1995,7 +2008,7 @@ pub struct QsaSummary {
 impl FoldShard {
     pub fn qsa_summary(&self) -> QsaSummary {
         let mut layers = Vec::new();
-        let (mut cr, mut cu, mut cp, mut tp) = (0i128, 0i128, 0i64, 0i128);
+        let (mut cr, mut cu, mut ct) = (0i128, 0i128, 0i128);
         let (mut sel_cells, mut vis_cells) = (0i128, 0i128);
         let mut bv = vec![0i128; QSA_BLOCK_SIZES.len()];
         let mut bt = vec![0i128; QSA_BLOCK_SIZES.len()];
@@ -2016,8 +2029,7 @@ impl FoldShard {
             }
             cr += q.churn_replaced[l];
             cu += q.churn_union[l];
-            cp += q.churn_pairs[l];
-            tp += q.top_pools[l];
+            ct += q.churn_top[l];
             sel_cells += q.selected_cells[l];
             vis_cells += q.visible_cells[l];
             layers.push(QsaLayerSummary {
@@ -2032,11 +2044,7 @@ impl FoldShard {
                 mean_top_pools: mean_top,
                 pool_select_frac: ratio(q.top_pools[l], q.visible_pools[l]),
                 churn_jaccard_dist: ratio(q.churn_replaced[l], q.churn_union[l]),
-                churn_replaced_frac: if cp > 0 && mean_top > 0.0 {
-                    q.churn_replaced[l] as f64 / (q.churn_pairs[l].max(0) as f64 * mean_top)
-                } else {
-                    0.0
-                },
+                churn_replaced_frac: ratio(q.churn_replaced[l], q.churn_top[l]),
                 block_skip_frac: block_skip,
                 max_visible_cells: q.max_visible_cells[l].max(0) as u64,
             });
@@ -2044,12 +2052,7 @@ impl FoldShard {
         QsaSummary {
             layers,
             churn_jaccard_dist: ratio(cr, cu),
-            churn_replaced_frac_overall: if cp > 0 {
-                cr as f64
-                    / (cp as f64 * (tp as f64 / self.qsa.selects.iter().sum::<i64>().max(1) as f64))
-            } else {
-                0.0
-            },
+            churn_replaced_frac_overall: ratio(cr, ct),
             block_skip_frac: (0..QSA_BLOCK_SIZES.len())
                 .map(|b| one_minus_ratio(bt[b], bv[b]))
                 .collect(),
@@ -3818,6 +3821,7 @@ pub(crate) fn record_qsa_select(layer: usize, pos: usize, kpool: usize, kept_poo
         }
         q.churn_replaced[layer] += i128::from(replaced as u64);
         q.churn_union[layer] += i128::from(union as u64);
+        q.churn_top[layer] += i128::from(kept.len() as u64);
         q.churn_pairs[layer] += 1;
     }
     sess.qsa_prev[layer] = Some(kept);

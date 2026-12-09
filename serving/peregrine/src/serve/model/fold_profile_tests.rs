@@ -16,6 +16,17 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 static TEST_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// The fold sinks (capture, trace, re-plan tally) are process-global statics, so every test
+/// that arms one holds this lock for its whole body: without it two parallel tests steal each
+/// other's session.
+static FOLD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn fold_guard() -> std::sync::MutexGuard<'static, ()> {
+    FOLD_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "peregrine-foldprof-{tag}-{}-{}",
@@ -149,24 +160,24 @@ fn isqrt_is_exact_on_squares_and_floors_everywhere() {
         assert_eq!(isqrt_i128(sq - 1), i128::from(k) - 1, "below square {k}");
         assert_eq!(isqrt_i128(sq + 1), i128::from(k), "above square {k}");
     }
-    // the defining property r² ≤ n < (r+1)², and agreement with the f64 floor, over a dense range
+    // the defining property r² ≤ n < (r+1)² over a dense range below 2^120, and agreement
+    // with the f64 floor where f64 is exact (n < 2^52)
     let mut st = 0xdead_beefu64;
     for _ in 0..20_000 {
         st = st
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        let e = (st % 100) as u32;
+        let e = (st % 56) as u32;
         let n = i128::from(st) * (1_i128 << e) + i128::from(st >> 32) % (1_i128 << e.max(1));
         let r = isqrt_i128(n);
         assert!(
             r * r <= n && n < (r + 1) * (r + 1),
             "isqrt({n}) = {r} is not the floor"
         );
-        let f = (n as f64).sqrt().floor();
-        assert!(
-            (r as f64 - f).abs() <= 1.0,
-            "isqrt({n}) = {r} vs f64 floor {f}"
-        );
+        if n < (1_i128 << 52) {
+            let f = (n as f64).sqrt().floor();
+            assert_eq!(r as f64, f, "isqrt({n}) = {r} vs the exact f64 floor {f}");
+        }
     }
 }
 
@@ -299,6 +310,7 @@ fn sha256_streaming_matches_apeiron_sha256() {
 
 #[test]
 fn every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly() {
+    let _fg = fold_guard();
     let sha = [0x42u8; 32];
     let c1 = populate_synthetic_shard(sha, "c1", 0x1111, 3, 12);
     let c2 = populate_synthetic_shard(sha, "c2", 0x2222, 4, 10);
@@ -318,13 +330,22 @@ fn every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly() {
     FoldShard::verify_equal(&m12, &m21).expect("order-free merge");
 
     // associativity over every Abelian fold: (C1 + C2) + C3 == C1 + (C2 + C3) == C3 + C2 + C1
+    // (the provenance STRINGS differ — "mix", "bc", "cba" — so this is the group identity,
+    // and the maxima, which do not depend on the order, are checked equal both ways)
     let mut a = m12.clone();
     a.merge_weighted(&c3, 1).unwrap();
     let mut b = FoldShard::mix(&[(1, &c2), (1, &c3)], "bc").unwrap();
     b.merge_weighted(&c1, 1).unwrap();
     let c = FoldShard::mix(&[(1, &c3), (1, &c2), (1, &c1)], "cba").unwrap();
-    FoldShard::verify_equal(&a, &b).expect("associative");
-    FoldShard::verify_equal(&a, &c).expect("order-free over three");
+    for other in [&b, &c] {
+        FoldShard::verify_abelian_equal(&a, other).expect("associative");
+        a.vmax_dominates(other).expect("maxima equal");
+        other.vmax_dominates(&a).expect("maxima equal");
+    }
+    // with the SAME provenance the three orders are strictly identical, canonical bytes included
+    let a2 = FoldShard::mix(&[(1, &c1), (1, &c2), (1, &c3)], "abc").unwrap();
+    let c2_ = FoldShard::mix(&[(1, &c3), (1, &c2), (1, &c1)], "abc").unwrap();
+    FoldShard::verify_equal(&a2, &c2_).expect("order-free over three");
 
     // exact unfold: (C1 + C2) − C2 == C1 on every Abelian fold; the maxima dominate
     let mut unfolded = m12.clone();
@@ -376,6 +397,7 @@ fn every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly() {
 
 #[test]
 fn fold_shard_refuses_incompatible_merge_and_negative_unfold() {
+    let _fg = fold_guard();
     let c1 = populate_synthetic_shard([0x11u8; 32], "c1", 0x11, 2, 8);
     let wrong_hash = populate_synthetic_shard([0x22u8; 32], "c2", 0x22, 2, 8);
     assert!(
@@ -409,6 +431,7 @@ fn fold_shard_refuses_incompatible_merge_and_negative_unfold() {
 
 #[test]
 fn gate_audit_bounds_the_renormalised_sum_in_k_ulps() {
+    let _fg = fold_guard();
     let mut shard = FoldShard::new([7u8; 32], "Q4_K_M", "g", 1, 8, 2, 16, 4);
     shard.set_routing(true, 1.0);
     begin_capture_session(shard);
@@ -447,6 +470,7 @@ fn gate_audit_bounds_the_renormalised_sum_in_k_ulps() {
 
 #[test]
 fn qsa_fold_accounts_churn_and_block_skips_exactly() {
+    let _fg = fold_guard();
     let mut shard = FoldShard::new([9u8; 32], "Q4_K_M", "q", 2, 8, 2, 16, 4);
     shard.set_kv_shape(&[0, 4], 8, 2, 16, 2);
     begin_capture_session(shard);
@@ -468,6 +492,7 @@ fn qsa_fold_accounts_churn_and_block_skips_exactly() {
     assert_eq!(q.churn_pairs, vec![0, 2]);
     assert_eq!(q.churn_replaced, vec![0, 2]);
     assert_eq!(q.churn_union, vec![0, 6]);
+    assert_eq!(q.churn_top, vec![0, 4]); // the two paired steps kept 2 pools each
     assert_eq!(q.max_visible_cells, vec![0, 16]);
     // blocks of 64 and of 256: one block per selection (n ≤ 16), always touched
     assert_eq!(q.blocks_visible[0], vec![0, 4]);
@@ -515,6 +540,7 @@ fn qsa_fold_accounts_churn_and_block_skips_exactly() {
 
 #[test]
 fn gram_ridge_solver_exact_and_invariant_under_merge_unfold() {
+    let _fg = fold_guard();
     let sha = [0x55u8; 32];
     let c1 = populate_synthetic_shard(sha, "c1", 0xaaa, 6, 40);
     let c2 = populate_synthetic_shard(sha, "c2", 0xbbb, 4, 30);
@@ -548,6 +574,7 @@ fn gram_ridge_solver_exact_and_invariant_under_merge_unfold() {
 
 #[test]
 fn saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3() {
+    let _fg = fold_guard();
     let sha = [0x77u8; 32];
     // Expert 0: seen 10 times with norm 0.05 (sigma = 0.5)
     // Expert 1: seen 3 times with norm 10.0 (sigma = 30.0)
@@ -612,6 +639,7 @@ fn saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3(
 
 #[test]
 fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
+    let _fg = fold_guard();
     let _eg = ENV_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -713,6 +741,7 @@ fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
 
 #[test]
 fn capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack() {
+    let _fg = fold_guard();
     let _sg = SCHEDULE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -785,6 +814,7 @@ fn capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack() {
 
 #[test]
 fn replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decode() {
+    let _fg = fold_guard();
     let _eg = ENV_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
