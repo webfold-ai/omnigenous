@@ -48,10 +48,13 @@ const EXIT_QWEN3_PATH: i32 = 64;
 /// A file whose architecture is not `qwen4exp`.
 const EXIT_WRONG_ARCH: i32 = 66;
 
-/// Tile widths of the per-tile circulant projection, each matched to a dimension of this file:
-/// 32 is the Q8_0 activation block and `B_w = 32` of the PR #56 receipt, 64 is apeiron's
-/// `engine::mixer::CHUNK_MAX`, 128 is `attention.key_length` (verified at run time), 256 is the
-/// QK_K super-block and `B_w = 256` of the PR #56 receipt.
+/// Tile widths of the per-tile circulant projection, each matched to a dimension of this file
+/// (the metadata keys each equals are printed at run time by [`tile_width_matches`]): 32 is the
+/// Q8_0 block the attention projections are stored in and `B_w = 32` of the PR #56 receipt, 64 is
+/// `rope.dimension_count` and apeiron's `engine::mixer::CHUNK_MAX`, 128 is `ssm.state_size`,
+/// `attention.indexer.key_length` and `embedding_length_per_layer_input`, 256 is
+/// `attention.key_length` (the head width), the QK_K super-block and `B_w = 256` of the PR #56
+/// receipt.
 const TILE_KS: [usize; 4] = [32, 64, 128, 256];
 /// `(block count, block width)` of the two-level BCCB projections, on a `BCCB_BLOCK`-square block.
 const BCCB_SHAPES: [(usize, usize); 2] = [(2, 128), (4, 64)];
@@ -86,7 +89,7 @@ impl Series {
     }
 
     fn push(&mut self, num: f64, den: f64) {
-        if !(den > 0.0) {
+        if den <= 0.0 || den.is_nan() {
             return;
         }
         let r = num / den;
@@ -301,7 +304,11 @@ fn dequant_slab(g: &Gguf, name: &str, elem_off: u64, n_elem: u64) -> Result<Vec<
                 return Err(format!("{name}: len {n} not a multiple of 256"));
             }
             let q6 = ggml_type == GGML_TYPE_Q6_K;
-            let block_bytes = if q6 { aq::Q6_K_BLOCK_BYTES } else { aq::Q4_K_BLOCK_BYTES };
+            let block_bytes = if q6 {
+                aq::Q6_K_BLOCK_BYTES
+            } else {
+                aq::Q4_K_BLOCK_BYTES
+            };
             let mut out = vec![0.0f32; n];
             let mut blk_out = [0.0f32; aq::QK_K];
             for b in 0..(n / aq::QK_K) {
@@ -334,7 +341,14 @@ fn dequant_tensor(g: &Gguf, name: &str) -> Result<Vec<f32>, String> {
 /// nearest circulant matrix: `C[i][j] = mean of the tile over its (j - i) mod k diagonal`. The
 /// circulant matrices are the span of the orthogonal cyclic shifts, so this average IS the
 /// orthogonal projection and `residual = total - kept` is exact. Returns `(total, residual)`.
-fn tile_residual(w: &[f32], cols: usize, r0: usize, c0: usize, k: usize, diag: &mut [f64]) -> (f64, f64) {
+fn tile_residual(
+    w: &[f32],
+    cols: usize,
+    r0: usize,
+    c0: usize,
+    k: usize,
+    diag: &mut [f64],
+) -> (f64, f64) {
     diag[..k].fill(0.0);
     let mut total = 0.0f64;
     for i in 0..k {
@@ -375,9 +389,16 @@ fn bccb_residual(w: &[f32], cols: usize, n1: usize, n2: usize, class: &mut [f64]
 /// Every tile of every width in `TILE_KS` that divides the matrix, plus the BCCB projections of its
 /// leading `BCCB_BLOCK`-square block. One `push` per (matrix, width): the matrix's residual over
 /// its total energy.
-fn circulant_scan(w: &[f32], rows: usize, cols: usize, out: &mut CircSeries, diag: &mut [f64], class: &mut [f64]) {
+fn circulant_scan(
+    w: &[f32],
+    rows: usize,
+    cols: usize,
+    out: &mut CircSeries,
+    diag: &mut [f64],
+    class: &mut [f64],
+) {
     for (ki, &k) in TILE_KS.iter().enumerate() {
-        if rows % k != 0 || cols % k != 0 {
+        if !rows.is_multiple_of(k) || !cols.is_multiple_of(k) {
             continue;
         }
         let (mut num, mut den) = (0.0f64, 0.0f64);
@@ -424,7 +445,14 @@ fn print_circ_table(title: &str, rows: &[(&str, &CircSeries)]) {
     println!("\n=== {title} ===");
     println!(
         "{:<44} | {:>8} | {:>10} | {:>18} | {:>18} | {:>10} | {:>9} | {:>9}",
-        "series / projection", "items", "pooled", "mean+-std", "min..max", "noise floor", "2*SEM", "excess"
+        "series / projection",
+        "items",
+        "pooled",
+        "mean+-std",
+        "min..max",
+        "noise floor",
+        "2*SEM",
+        "excess"
     );
     println!("{}", "-".repeat(150));
     for (name, cs) in rows {
@@ -527,7 +555,12 @@ fn cosine_gram(exps: &[Vec<f32>]) -> Vec<f64> {
     let n = exps.len();
     let norms: Vec<f64> = exps
         .iter()
-        .map(|e| e.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>().sqrt())
+        .map(|e| {
+            e.iter()
+                .map(|&v| f64::from(v) * f64::from(v))
+                .sum::<f64>()
+                .sqrt()
+        })
         .collect();
     let halves: Vec<(usize, Vec<f32>)> = (0..n)
         .into_par_iter()
@@ -600,7 +633,13 @@ impl PartialOrd for HeapEntry {
     }
 }
 
-fn best_partner(i: usize, n: usize, gram: &[f64], used: &[bool], signed: bool) -> Option<(f64, usize, f64)> {
+fn best_partner(
+    i: usize,
+    n: usize,
+    gram: &[f64],
+    used: &[bool],
+    signed: bool,
+) -> Option<(f64, usize, f64)> {
     let mut best: Option<(OrderedF64, usize, usize)> = None;
     let mut ret = (0.0f64, 0usize, 0.0f64);
     for j in 0..n {
@@ -644,7 +683,9 @@ fn greedy_pairs(n: usize, gram: &[f64], signed: bool, used: &mut [bool]) -> Vec<
     }
     let mut pairs = Vec::with_capacity(n / 2);
     while pairs.len() < n / 2 {
-        let top = heap.pop().expect("an even count always has a remaining pair");
+        let top = heap
+            .pop()
+            .expect("an even count always has a remaining pair");
         if used[top.owner] {
             continue;
         }
@@ -662,7 +703,11 @@ fn greedy_pairs(n: usize, gram: &[f64], signed: bool, used: &mut [bool]) -> Vec<
         used[top.owner] = true;
         used[top.partner] = true;
         let raw = f64::from_bits(top.raw_bits);
-        let (s, cos) = if signed && raw < 0.0 { (-1.0, -raw) } else { (1.0, raw) };
+        let (s, cos) = if signed && raw < 0.0 {
+            (-1.0, -raw)
+        } else {
+            (1.0, raw)
+        };
         pairs.push(ColPair {
             a: top.owner.min(top.partner),
             b: top.owner.max(top.partner),
@@ -691,9 +736,10 @@ fn natural_pairs(n: usize, gram: &[f64]) -> Vec<ColPair> {
 fn pair_series(exps: &[Vec<f32>], pairs: &[ColPair]) -> PairSeries {
     pairs
         .par_iter()
-        .map_init(PairSeries::new, |acc, p| {
+        .fold(PairSeries::new, |mut acc, p| {
             let (u_sq, l_sq) = lane_energies(&exps[p.a], &exps[p.b], p.s);
             acc.push(u_sq, l_sq, p.cos, p.s);
+            acc
         })
         .reduce(PairSeries::new, |mut a, b| {
             a.merge(&b);
@@ -721,7 +767,17 @@ fn print_pair_table(title: &str, rows: &[(&str, &PairSeries)]) {
     println!("\n=== {title} ===");
     println!(
         "{:<40} | {:>5} | {:>9} | {:>9} | {:>18} | {:>15} | {:>9} | {:>9} | {:>6} | {:>9} | {:>8}",
-        "series / pairing", "pairs", "|L|/|U|", "E_lower", "mean+-std", "El_min..El_max", "mean_cos", "abs_cos", "neg_s%", "2*SEM", "L/U sq"
+        "series / pairing",
+        "pairs",
+        "|L|/|U|",
+        "E_lower",
+        "mean+-std",
+        "El_min..El_max",
+        "mean_cos",
+        "abs_cos",
+        "neg_s%",
+        "2*SEM",
+        "L/U sq"
     );
     println!("{}", "-".repeat(160));
     for (name, s) in rows {
@@ -922,7 +978,15 @@ impl BandAudit {
 /// of `stride` rows each, the audited `hd` rows starting at `off` in each head (the `[q | gate]`
 /// interleave puts the gate at `off = hd`). Rotary pair `j` is rows `j` and `j + half`; the tail
 /// `rope_dims..hd` is unrotated.
-fn audit_heads(e: &[f64], heads: usize, stride: usize, off: usize, width: usize, rope_dims: usize, out: &mut BandAudit) {
+fn audit_heads(
+    e: &[f64],
+    heads: usize,
+    stride: usize,
+    off: usize,
+    width: usize,
+    rope_dims: usize,
+    out: &mut BandAudit,
+) {
     let half = rope_dims / 2;
     for h in 0..heads {
         let base = h * stride + off;
@@ -938,7 +1002,7 @@ fn audit_heads(e: &[f64], heads: usize, stride: usize, off: usize, width: usize,
         }
         let hi = p[..half / 2].iter().sum::<f64>();
         let hi_q = p[..(half / 4).max(1).min(half)].iter().sum::<f64>();
-        let lo_q = p[(half - half / 4).max(0)..].iter().sum::<f64>();
+        let lo_q = p[half - half / 4..].iter().sum::<f64>();
         out.hi_half.push(hi, rope);
         out.hi_quarter.push(hi_q, rope);
         out.lo_quarter.push(lo_q, rope);
@@ -954,12 +1018,21 @@ fn audit_heads(e: &[f64], heads: usize, stride: usize, off: usize, width: usize,
     }
 }
 
-fn audit_tensor(g: &Gguf, geo: &Geometry, name: &str, heads: usize, stride: usize, off: usize, width: usize) -> Result<BandAudit, String> {
-    let t = g
-        .tensor(name)
-        .ok_or_else(|| format!("no tensor {name}"))?;
+fn audit_tensor(
+    g: &Gguf,
+    geo: &Geometry,
+    name: &str,
+    heads: usize,
+    stride: usize,
+    off: usize,
+    width: usize,
+) -> Result<BandAudit, String> {
+    let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
     if t.dims.len() != 2 || t.dims[0] as usize != geo.hidden {
-        return Err(format!("{name}: dims {:?} are not [hidden={}, out]", t.dims, geo.hidden));
+        return Err(format!(
+            "{name}: dims {:?} are not [hidden={}, out]",
+            t.dims, geo.hidden
+        ));
     }
     let w = dequant_tensor(g, name)?;
     let e = row_energy(&w, geo.hidden);
@@ -968,15 +1041,30 @@ fn audit_tensor(g: &Gguf, geo: &Geometry, name: &str, heads: usize, stride: usiz
     Ok(out)
 }
 
-/// The audit of a per-head norm gain vector `[hd, heads]`: gains squared, per pair.
-fn audit_gains(g: &Gguf, geo: &Geometry, name: &str, heads: usize, width: usize) -> Result<BandAudit, String> {
+/// The audit of a norm gain vector `[width, heads]` (`heads = 1` for the shared q/k vectors this
+/// file stores): gains squared, per pair. The gain multiplies the head after its RMS norm, so
+/// `gain^2` is the energy it puts a pair at, beside the projection rows' own energy.
+fn audit_gains(
+    g: &Gguf,
+    geo: &Geometry,
+    name: &str,
+    heads: usize,
+    width: usize,
+) -> Result<BandAudit, String> {
     let t = g.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
     if t.dims.first() != Some(&(width as u64)) {
-        return Err(format!("{name}: dims {:?} do not start with the head width {width}", t.dims));
+        return Err(format!(
+            "{name}: dims {:?} do not start with the head width {width}",
+            t.dims
+        ));
     }
     let w = dequant_tensor(g, name)?;
     if w.len() != width * heads {
-        return Err(format!("{name}: {} elements, expected width*heads = {}", w.len(), width * heads));
+        return Err(format!(
+            "{name}: {} elements, expected width*heads = {}",
+            w.len(),
+            width * heads
+        ));
     }
     let e: Vec<f64> = w.iter().map(|&v| f64::from(v) * f64::from(v)).collect();
     let mut out = BandAudit::new(geo.rope_dims / 2);
@@ -988,7 +1076,16 @@ fn audit_gains(g: &Gguf, geo: &Geometry, name: &str, heads: usize, width: usize)
     clippy::too_many_arguments,
     reason = "the control is the audit's own parameter list beside the draw count and seed"
 )]
-fn gaussian_band_control(out_dim: usize, heads: usize, stride: usize, off: usize, width: usize, geo: &Geometry, draws: usize, seed: u64) -> BandAudit {
+fn gaussian_band_control(
+    out_dim: usize,
+    heads: usize,
+    stride: usize,
+    off: usize,
+    width: usize,
+    geo: &Geometry,
+    draws: usize,
+    seed: u64,
+) -> BandAudit {
     let half = geo.rope_dims / 2;
     (0..draws)
         .into_par_iter()
@@ -999,10 +1096,13 @@ fn gaussian_band_control(out_dim: usize, heads: usize, stride: usize, off: usize
             audit_heads(&e, heads, stride, off, width, geo.rope_dims, &mut one);
             one
         })
-        .reduce(|| BandAudit::new(half), |mut a, b| {
-            a.merge(&b);
-            a
-        })
+        .reduce(
+            || BandAudit::new(half),
+            |mut a, b| {
+                a.merge(&b);
+                a
+            },
+        )
 }
 
 fn print_band_row(name: &str, b: &BandAudit) {
@@ -1034,9 +1134,17 @@ fn print_profile(name: &str, b: &BandAudit, half: usize) {
         .iter()
         .map(|&p| format!("{:.3}", p / total * half as f64))
         .collect();
-    println!("{name} pair profile (j = 0 fastest .. j = {} slowest; 1.000 = flat):", half - 1);
+    println!(
+        "{name} pair profile (j = 0 fastest .. j = {} slowest; 1.000 = flat):",
+        half - 1
+    );
     for (c, chunk) in flat.chunks(16).enumerate() {
-        println!("  j {:>3}..{:>3}: {}", c * 16, (c * 16 + chunk.len()).saturating_sub(1), chunk.join(" "));
+        println!(
+            "  j {:>3}..{:>3}: {}",
+            c * 16,
+            (c * 16 + chunk.len()).saturating_sub(1),
+            chunk.join(" ")
+        );
     }
 }
 
@@ -1060,8 +1168,35 @@ fn rope_band_suite(g: &Gguf, geo: &Geometry, draws: usize) -> Result<(), String>
         geo.layers,
         geo.attn_layers
     );
-    assert!(geo.rope_dims.is_multiple_of(2) && geo.rope_dims <= geo.hd, "rope_dims {} must be even and <= hd {}", geo.rope_dims, geo.hd);
-    assert!(!geo.attn_layers.is_empty(), "no full-attention layer in the trunk");
+    assert!(
+        geo.rope_dims.is_multiple_of(2) && geo.rope_dims <= geo.hd,
+        "rope_dims {} must be even and <= hd {}",
+        geo.rope_dims,
+        geo.hd
+    );
+    assert!(
+        !geo.attn_layers.is_empty(),
+        "no full-attention layer in the trunk"
+    );
+    {
+        let a = g.arch();
+        let mi = |k: &str| g.meta_i64(&format!("{a}.{k}")).unwrap_or(0);
+        println!(
+            "delta-net layers ({} of {}): ssm.state_size={} ssm.group_count(q/k heads)={} ssm.time_step_rank(v heads)={} ssm.inner_size={} ssm.conv_kernel={}; hyper_connection.count={} low_rank={}; expert_used_count={}; context_length={}; rope.dimension_sections={:?}",
+            geo.layers - geo.attn_layers.len(),
+            geo.layers,
+            mi("ssm.state_size"),
+            mi("ssm.group_count"),
+            mi("ssm.time_step_rank"),
+            mi("ssm.inner_size"),
+            mi("ssm.conv_kernel"),
+            mi("hyper_connection.count"),
+            mi("hyper_connection.low_rank"),
+            mi("expert_used_count"),
+            mi("context_length"),
+            meta_arr_usize(g, &format!("{a}.rope.dimension_sections")),
+        );
+    }
 
     println!("\n--- every tensor of one delta-net layer (blk.0 if recurrent) and one attention layer ---");
     let first_recurrent = (0..geo.layers).find(|l| !geo.attn_layers.contains(l));
@@ -1093,7 +1228,14 @@ fn rope_band_suite(g: &Gguf, geo: &Geometry, draws: usize) -> Result<(), String>
     println!("\n=== (3) ROPE FREQUENCY-BAND ENERGY AUDIT (weight-row energy per rotary pair; weights only, no activations) ===");
     println!(
         "{:<44} | {:>5} | {:>15} | {:>15} | {:>15} | {:>15} | {:>9} | {:>8}",
-        "tensor / series", "heads", "hi_half", "hi_quarter", "lo_quarter", "nope/rope", "2*SEM", "pooled"
+        "tensor / series",
+        "heads",
+        "hi_half",
+        "hi_quarter",
+        "lo_quarter",
+        "nope/rope",
+        "2*SEM",
+        "pooled"
     );
     println!("{}", "-".repeat(150));
 
@@ -1101,31 +1243,94 @@ fn rope_band_suite(g: &Gguf, geo: &Geometry, draws: usize) -> Result<(), String>
     let mut all: Vec<(&'static str, BandAudit)> = vec![
         ("attn_q (query rows)", BandAudit::new(half)),
         ("attn_k (key rows)", BandAudit::new(half)),
-        ("attn_q_norm gains^2", BandAudit::new(half)),
-        ("attn_k_norm gains^2", BandAudit::new(half)),
+        ("attn_q_norm gains^2 (shared vector)", BandAudit::new(half)),
+        ("attn_k_norm gains^2 (shared vector)", BandAudit::new(half)),
         ("indexer.q_proj", BandAudit::new(half)),
         ("indexer.k_proj", BandAudit::new(half)),
-        ("indexer.q_norm gains^2", BandAudit::new(half)),
-        ("indexer.k_norm gains^2", BandAudit::new(half)),
+        (
+            "indexer.q_norm gains^2 (shared vector)",
+            BandAudit::new(half),
+        ),
+        (
+            "indexer.k_norm gains^2 (shared vector)",
+            BandAudit::new(half),
+        ),
     ];
     let mut per_layer: Vec<(usize, Vec<BandAudit>)> = Vec::new();
     for &l in &geo.attn_layers {
         let p = format!("blk.{l}.");
         let has_idx = g.tensor(&format!("{}indexer.q_proj.weight", p)).is_some();
         let mut la = vec![
-            audit_tensor(g, geo, &format!("{}attn_q.weight", p), geo.nh, q_stride, 0, geo.hd)?,
-            audit_tensor(g, geo, &format!("{}attn_k.weight", p), geo.nkv, geo.hd, 0, geo.hd)?,
+            audit_tensor(
+                g,
+                geo,
+                &format!("{}attn_q.weight", p),
+                geo.nh,
+                q_stride,
+                0,
+                geo.hd,
+            )?,
+            audit_tensor(
+                g,
+                geo,
+                &format!("{}attn_k.weight", p),
+                geo.nkv,
+                geo.hd,
+                0,
+                geo.hd,
+            )?,
         ];
         if g.tensor(&format!("{}attn_q_norm.weight", p)).is_some() {
-            la.push(audit_gains(g, geo, &format!("{}attn_q_norm.weight", p), geo.nh, geo.hd)?);
-            la.push(audit_gains(g, geo, &format!("{}attn_k_norm.weight", p), geo.nkv, geo.hd)?);
+            // the q/k norm gains are ONE vector of the head width, shared by every head
+            la.push(audit_gains(
+                g,
+                geo,
+                &format!("{}attn_q_norm.weight", p),
+                1,
+                geo.hd,
+            )?);
+            la.push(audit_gains(
+                g,
+                geo,
+                &format!("{}attn_k_norm.weight", p),
+                1,
+                geo.hd,
+            )?);
         }
         if has_idx {
             let idx_stride = geo.idx_dim;
-            la.push(audit_tensor(g, geo, &format!("{}indexer.q_proj.weight", p), geo.idx_heads, idx_stride, 0, geo.idx_dim)?);
-            la.push(audit_tensor(g, geo, &format!("{}indexer.k_proj.weight", p), 1, geo.idx_dim, 0, geo.idx_dim)?);
-            la.push(audit_gains(g, geo, &format!("{}indexer.q_norm.weight", p), geo.idx_heads, geo.idx_dim)?);
-            la.push(audit_gains(g, geo, &format!("{}indexer.k_norm.weight", p), 1, geo.idx_dim)?);
+            la.push(audit_tensor(
+                g,
+                geo,
+                &format!("{}indexer.q_proj.weight", p),
+                geo.idx_heads,
+                idx_stride,
+                0,
+                geo.idx_dim,
+            )?);
+            la.push(audit_tensor(
+                g,
+                geo,
+                &format!("{}indexer.k_proj.weight", p),
+                1,
+                geo.idx_dim,
+                0,
+                geo.idx_dim,
+            )?);
+            la.push(audit_gains(
+                g,
+                geo,
+                &format!("{}indexer.q_norm.weight", p),
+                1,
+                geo.idx_dim,
+            )?);
+            la.push(audit_gains(
+                g,
+                geo,
+                &format!("{}indexer.k_norm.weight", p),
+                1,
+                geo.idx_dim,
+            )?);
         }
         for (a, b) in all.iter_mut().zip(&la) {
             a.1.merge(b);
@@ -1139,13 +1344,40 @@ fn rope_band_suite(g: &Gguf, geo: &Geometry, draws: usize) -> Result<(), String>
     }
     println!("{}", "-".repeat(150));
     for (name, b) in &all {
-        print_band_row(&format!("ALL attention layers {}", name.0), b);
+        print_band_row(&format!("ALL attention layers {name}"), b);
     }
     // Gaussian control: a white weight matrix puts equal energy in every pair, so hi_half = 0.500
     // by construction; the control's std is what the real weights are read against.
-    let gq = gaussian_band_control(2 * geo.hd * geo.nh, geo.nh, q_stride, 0, geo.hd, geo, draws, DEFAULT_SEED ^ 0xaaaa_0e01);
-    let gk = gaussian_band_control(geo.hd * geo.nkv, geo.nkv, geo.hd, 0, geo.hd, geo, draws, DEFAULT_SEED ^ 0xbbbb_0e02);
-    let gi = gaussian_band_control(geo.idx_dim * geo.idx_heads.max(1), geo.idx_heads.max(1), geo.idx_dim, 0, geo.idx_dim, geo, draws, DEFAULT_SEED ^ 0xcccc_0e03);
+    let gq = gaussian_band_control(
+        2 * geo.hd * geo.nh,
+        geo.nh,
+        q_stride,
+        0,
+        geo.hd,
+        geo,
+        draws,
+        DEFAULT_SEED ^ 0xaaaa_0e01,
+    );
+    let gk = gaussian_band_control(
+        geo.hd * geo.nkv,
+        geo.nkv,
+        geo.hd,
+        0,
+        geo.hd,
+        geo,
+        draws,
+        DEFAULT_SEED ^ 0xbbbb_0e02,
+    );
+    let gi = gaussian_band_control(
+        geo.idx_dim * geo.idx_heads.max(1),
+        geo.idx_heads.max(1),
+        geo.idx_dim,
+        0,
+        geo.idx_dim,
+        geo,
+        draws,
+        DEFAULT_SEED ^ 0xcccc_0e03,
+    );
     print_band_row("Gaussian control (attn_q shape)", &gq);
     print_band_row("Gaussian control (attn_k shape)", &gk);
     print_band_row("Gaussian control (indexer.q shape)", &gi);
@@ -1154,15 +1386,52 @@ fn rope_band_suite(g: &Gguf, geo: &Geometry, draws: usize) -> Result<(), String>
         half / 2
     );
     for (name, b) in &all {
-        print_profile(&format!("ALL attention layers {}", name.0), b, half);
+        print_profile(&format!("ALL attention layers {name}"), b, half);
     }
     println!("(band audit elapsed: {:.1}s)", t0.elapsed().as_secs_f64());
     Ok(())
 }
 
-fn circulant_suite(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx: &[usize], draws: usize) -> Result<(), String> {
+/// For each tile width, the `qwen4exp.*` integer keys whose value equals it — what the width is
+/// "matched to" in this file, read off the metadata rather than asserted.
+fn tile_width_matches(g: &Gguf) -> Vec<(usize, Vec<String>)> {
+    let a = g.arch();
+    let keys = [
+        "attention.key_length",
+        "attention.value_length",
+        "rope.dimension_count",
+        "ssm.state_size",
+        "ssm.group_count",
+        "ssm.time_step_rank",
+        "ssm.conv_kernel",
+        "attention.indexer.key_length",
+        "attention.indexer.head_count",
+        "expert_feed_forward_length",
+        "expert_shared_feed_forward_length",
+        "hyper_connection.low_rank",
+        "embedding_length_per_layer_input",
+    ];
+    TILE_KS
+        .iter()
+        .map(|&k| {
+            let hits: Vec<String> = keys
+                .iter()
+                .filter(|key| g.meta_i64(&format!("{a}.{key}")) == Some(k as i64))
+                .map(|k2| (*k2).to_string())
+                .collect();
+            (k, hits)
+        })
+        .collect()
+}
+
+fn circulant_suite(
+    g: &Gguf,
+    geo: &Geometry,
+    kinds: &[(&str, usize, usize)],
+    idx: &[usize],
+    draws: usize,
+) -> Result<(), String> {
     let t0 = Instant::now();
-    let hd_ok = TILE_KS.contains(&geo.hd);
     println!(
         "\n=== (1) BLOCK-CIRCULANT ENERGY CHECK ({} experts/layer x {} layers x {} kinds = {} matrices; tile widths {TILE_KS:?}, BCCB {BCCB_SHAPES:?} on the leading {BCCB_BLOCK}x{BCCB_BLOCK} block) ===",
         idx.len(),
@@ -1170,8 +1439,28 @@ fn circulant_suite(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx
         kinds.len(),
         idx.len() * geo.layers * kinds.len()
     );
-    if !hd_ok {
-        println!("NOTE: the head width {} is not among TILE_KS {TILE_KS:?}", geo.hd);
+    let static_notes: [&str; 4] = [
+        "the Q8_0 block; B_w = 32 of the PR #56 receipt",
+        "apeiron engine::mixer::CHUNK_MAX",
+        "",
+        "the QK_K super-block; B_w = 256 of the PR #56 receipt",
+    ];
+    for (ki, (k, hits)) in tile_width_matches(g).into_iter().enumerate() {
+        println!(
+            "  k = {k:>3}: metadata {}; {}",
+            if hits.is_empty() {
+                String::from("matches no key")
+            } else {
+                hits.join(", ")
+            },
+            static_notes[ki]
+        );
+    }
+    if !TILE_KS.contains(&geo.hd) {
+        println!(
+            "NOTE: the head width {} is not among TILE_KS {TILE_KS:?}",
+            geo.hd
+        );
     }
     let mut per_layer_kind: Vec<(usize, usize, CircSeries)> = Vec::new();
     let mut by_kind: Vec<CircSeries> = kinds.iter().map(|_| CircSeries::new()).collect();
@@ -1182,7 +1471,12 @@ fn circulant_suite(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx
             let res = idx
                 .par_iter()
                 .map_init(
-                    || (vec![0.0f64; *TILE_KS.iter().max().unwrap_or(&1)], vec![0.0f64; BCCB_BLOCK * BCCB_BLOCK]),
+                    || {
+                        (
+                            vec![0.0f64; *TILE_KS.iter().max().unwrap_or(&1)],
+                            vec![0.0f64; BCCB_BLOCK * BCCB_BLOCK],
+                        )
+                    },
                     |(diag, class), &e| {
                         let w = dequant_slab(g, &name, e as u64 * per_exp, per_exp)
                             .unwrap_or_else(|er| panic!("{name}[{e}]: {er}"));
@@ -1216,8 +1510,13 @@ fn circulant_suite(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx
     let down_label = format!("Gaussian {}x{}", kinds[2].1, kinds[2].2);
     rows.push((gate_label.as_str(), &g_gate));
     rows.push((down_label.as_str(), &g_down));
-    print_circ_table("Block-circulant projection: residual/total (pooled over the whole trunk)", &rows);
-    println!("\n--- per layer and kind: residual/total at k=128 (the head width) and BCCB 2x128 ---");
+    print_circ_table(
+        "Block-circulant projection: residual/total (pooled over the whole trunk)",
+        &rows,
+    );
+    println!(
+        "\n--- per layer and kind: residual/total at k=128 (the head width) and BCCB 2x128 ---"
+    );
     println!(
         "{:<6} | {:<14} | {:>3} | {:>12} | {:>12} | {:>12}",
         "layer", "kind", "n", "k=128", "BCCB 2x128", "BCCB 4x64"
@@ -1235,11 +1534,20 @@ fn circulant_suite(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx
             c.pooled()
         );
     }
-    println!("(block-circulant sweep elapsed: {:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "(block-circulant sweep elapsed: {:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     Ok(())
 }
 
-fn pair_suite_all(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx: &[usize], replicates: usize) -> Result<(), String> {
+fn pair_suite_all(
+    g: &Gguf,
+    geo: &Geometry,
+    kinds: &[(&str, usize, usize)],
+    idx: &[usize],
+    replicates: usize,
+) -> Result<(), String> {
     let t0 = Instant::now();
     let n = idx.len();
     println!(
@@ -1249,7 +1557,11 @@ fn pair_suite_all(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx:
         kinds.len(),
         n / 2
     );
-    assert_eq!(n % 2, 0, "the expert count must be even for the natural pairing");
+    assert_eq!(
+        n % 2,
+        0,
+        "the expert count must be even for the natural pairing"
+    );
     let mut per_layer_kind: Vec<(usize, usize, [PairSeries; 3])> = Vec::new();
     let new3 = || [PairSeries::new(), PairSeries::new(), PairSeries::new()];
     let mut by_kind: Vec<[PairSeries; 3]> = kinds.iter().map(|_| new3()).collect();
@@ -1333,16 +1645,22 @@ fn pair_suite_all(g: &Gguf, geo: &Geometry, kinds: &[(&str, usize, usize)], idx:
         }
         for (m, mode) in modes.iter().enumerate() {
             grows.push((
-                format!("Gaussian {}x{} x{} ({mode})", shape.1, shape.2, replicates, mode),
+                format!("Gaussian {}x{} x{} ({mode})", shape.1, shape.2, replicates),
                 acc[m].clone(),
             ));
         }
     }
     let refs: Vec<(&str, &PairSeries)> = rows.iter().map(|(s, a)| (s.as_str(), a)).collect();
-    print_pair_table("Expert-pair difference-lane energy: pooled by kind over the whole trunk", &refs);
+    print_pair_table(
+        "Expert-pair difference-lane energy: pooled by kind over the whole trunk",
+        &refs,
+    );
     let grefs: Vec<(&str, &PairSeries)> = grows.iter().map(|(s, a)| (s.as_str(), a)).collect();
     print_pair_table("Matched Gaussian controls (expert-pair)", &grefs);
-    println!("(expert-pair sweep elapsed: {:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "(expert-pair sweep elapsed: {:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     Ok(())
 }
 
@@ -1439,8 +1757,14 @@ fn main() {
         );
         std::process::exit(EXIT_WRONG_ARCH);
     }
-    assert!(n_experts > 0 && n_experts.is_multiple_of(2), "expert_count {n_experts} must be positive and even");
-    assert!(hidden > 0 && moe_dff > 0, "expert geometry missing from the metadata");
+    assert!(
+        n_experts > 0 && n_experts.is_multiple_of(2),
+        "expert_count {n_experts} must be positive and even"
+    );
+    assert!(
+        hidden > 0 && moe_dff > 0,
+        "expert geometry missing from the metadata"
+    );
 
     let geo = read_geometry(&g);
     print_metadata(&g);
@@ -1455,7 +1779,10 @@ fn main() {
     circulant_suite(&g, &geo, &kinds, &idx, draws).expect("circulant suite failed");
     pair_suite_all(&g, &geo, &kinds, &idx, replicates).expect("expert-pair suite failed");
 
-    println!("\nTOTAL EXTENDED SUITE ELAPSED: {:.1}s", t_all.elapsed().as_secs_f64());
+    println!(
+        "\nTOTAL EXTENDED SUITE ELAPSED: {:.1}s",
+        t_all.elapsed().as_secs_f64()
+    );
 }
 
 #[cfg(test)]
@@ -1464,7 +1791,9 @@ mod tests {
 
     #[test]
     fn guards_refuse_qwen3_by_name() {
-        assert!(is_qwen3_path("/opt/item194/models/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"));
+        assert!(is_qwen3_path(
+            "/opt/item194/models/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"
+        ));
         assert!(is_qwen3_path("/x/qwen3-0.6b.gguf"));
         assert!(!is_qwen3_path(
             "/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
@@ -1477,9 +1806,7 @@ mod tests {
         let mut c = vec![0.0f32; k];
         SplitMix64::new(7).fill_gaussian(&mut c);
         // a circulant tile: T[i][j] = c[(j - i) mod k]
-        let t: Vec<f32> = (0..k * k)
-            .map(|i| c[(i % k + k - i / k) % k])
-            .collect();
+        let t: Vec<f32> = (0..k * k).map(|i| c[(i % k + k - i / k) % k]).collect();
         let mut diag = vec![0.0f64; 16];
         let (tot, res) = tile_residual(&t, k, 0, 0, k, &mut diag);
         assert!(res <= 1e-12 * tot, "circulant tile residual {res}");
@@ -1505,7 +1832,10 @@ mod tests {
                 x * x
             })
             .sum();
-        assert!((direct - res).abs() <= 1e-9 * tot, "direct {direct} vs residual {res}");
+        assert!(
+            (direct - res).abs() <= 1e-9 * tot,
+            "direct {direct} vs residual {res}"
+        );
         assert!(tot > 0.0);
     }
 
@@ -1579,7 +1909,11 @@ mod tests {
             let (u, l) = lane_energies(&x, &y, 1.0);
             s.push(u, l, 0.0, 1.0);
         }
-        assert!((s.e.pooled() - 0.5).abs() < 0.01, "E_lower {}", s.e.pooled());
+        assert!(
+            (s.e.pooled() - 0.5).abs() < 0.01,
+            "E_lower {}",
+            s.e.pooled()
+        );
     }
 
     #[test]
@@ -1642,7 +1976,11 @@ mod tests {
 
         assert_eq!(out.heads, 2);
         // head 0: pair 0 = 5 + 5 = 10, all of it in the fast half -> 1.0; head 1: pair 1 = 6, fast half 0.0
-        assert!((out.hi_half.pooled() - 10.0 / 16.0).abs() < 1e-12, "{}", out.hi_half.pooled());
+        assert!(
+            (out.hi_half.pooled() - 10.0 / 16.0).abs() < 1e-12,
+            "{}",
+            out.hi_half.pooled()
+        );
         assert_eq!(out.profile, vec![1.0, 1.0]);
         // tail: head 0 has none (0 over 10/4 per rotary dim), head 1 has 8 over 4 dims (2.0 over 6/4)
         let nope = out.nope_over_rope.pooled();
@@ -1668,11 +2006,28 @@ mod tests {
             layers: 1,
             attn_layers: vec![0],
         };
-        let b = gaussian_band_control(2 * geo.hd * geo.nh, geo.nh, 2 * geo.hd, 0, geo.hd, &geo, 32, 3);
+        let b = gaussian_band_control(
+            2 * geo.hd * geo.nh,
+            geo.nh,
+            2 * geo.hd,
+            0,
+            geo.hd,
+            &geo,
+            32,
+            3,
+        );
         assert_eq!(b.heads, 128);
         // per head the share of a 4-pair head in 2 pairs ~ Beta(2,2) (std 0.22); pooled over 128 heads
-        assert!((b.hi_half.pooled() - 0.5).abs() < 0.08, "{}", b.hi_half.pooled());
-        assert!((b.nope_over_rope.pooled() - 1.0).abs() < 0.2, "{}", b.nope_over_rope.pooled());
+        assert!(
+            (b.hi_half.pooled() - 0.5).abs() < 0.08,
+            "{}",
+            b.hi_half.pooled()
+        );
+        assert!(
+            (b.nope_over_rope.pooled() - 1.0).abs() < 0.2,
+            "{}",
+            b.nope_over_rope.pooled()
+        );
         // every head's shares sum to 1, so the profile sums to the head count
         let total: f64 = b.profile.iter().sum::<f64>();
         assert!((total - 128.0).abs() < 1e-9, "{total}");
