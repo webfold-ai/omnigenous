@@ -1,59 +1,535 @@
-=== QWEN4-35B-A3B ALGEBRA LANE TEST: PENDING RUN, NOT A MEASUREMENT ===
+=== MODEL IDENTITY (Qwen4-35B-A3B; never Qwen3.6) ===
+MODEL_MAIN=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+MODEL_DIR=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m
+tmpfs            40G   33G  7.3G  82% /mnt/rammodel
+=== ENV ===
+Linux nervous-system-twn 6.8.0-136-generic #136-Ubuntu SMP PREEMPT_DYNAMIC Wed Jul  1 21:53:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo 1.96.0 (30a34c682 2026-05-25)
+CPU(s):                                  8
+Model name:                              AMD Ryzen 7 5700X 8-Core Processor
+=== FMT & CLIPPY ===
+    Updating crates.io index
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.23
+   Compiling quote v1.0.44
+   Compiling crossbeam-utils v0.8.21
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling zmij v1.0.21
+   Compiling rayon-core v1.13.0
+   Compiling serde v1.0.228
+   Compiling serde_json v1.0.149
+    Checking itoa v1.0.17
+    Checking memchr v2.8.0
+    Checking either v1.15.0
+    Checking transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+    Checking guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+    Checking crossbeam-epoch v0.9.18
+    Checking crossbeam-deque v0.8.6
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e#c4632984)
+   Compiling syn v2.0.115
+    Checking rayon v1.12.0
+   Compiling serde_derive v1.0.228
+   Compiling cast-cli-macro v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/vendor/modelfold/cast-cli-macro)
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+    Checking modelfold v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/vendor/modelfold)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/serving/peregrine)
+    Finished `dev` profile [optimized] target(s) in 24.12s
+=== UNIT TESTS (--locked check, fallback if workspace Cargo.lock stale at main) ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling crossbeam-utils v0.8.21
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling zmij v1.0.21
+   Compiling either v1.15.0
+   Compiling itoa v1.0.17
+   Compiling memchr v2.8.0
+   Compiling transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+   Compiling guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+   Compiling crossbeam-epoch v0.9.18
+   Compiling crossbeam-deque v0.8.6
+   Compiling rayon-core v1.13.0
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e#c4632984)
+   Compiling rayon v1.12.0
+   Compiling serde_json v1.0.149
+   Compiling serde v1.0.228
+   Compiling wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling modelfold v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/vendor/modelfold)
+   Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/serving/peregrine)
+    Finished `test` profile [optimized] target(s) in 51.89s
+     Running unittests examples/algebra_lane_test.rs (/home/ctown-admin/factory/.target/omnigenous-algebra-297-qwen4/debug/examples/algebra_lane_test-ec0c63cc8340e6b7)
 
-This file is a placeholder for the raw log of the Qwen4 run. It contains no measured
-numbers, and it must not be read as a receipt. Qwen4-35B-A3B is a DISTINCT model from
-Qwen3.6-35B-A3B and is never substituted by it (owner correction, 2026-12-09). The
-Qwen3.6 receipt in algebra_lane_results.txt does not stand for this model.
+running 5 tests
+test tests::algebra_crt_idempotents_and_zmod64_kernel ... ok
+test tests::algebra_readme_worked_example_and_faces ... ok
+test tests::lazy_global_greedy_matches_sorted_edge_reference ... ok
+test tests::lane_math_parallelogram_and_edge_cases ... ok
+test tests::gaussian_control_sanity ... ok
 
-MODEL:  Qwen4-35B-A3B  (Qwen/Qwen4-35B-A3B)
-        unsloth/Qwen4-35B-A3B-GGUF UD-Q4_K_M = 23.66 GB
-        + the 11.52 GB PLE/Engram table       = 35.18 GB
-        held at /mnt/rammodel (40 GiB tmpfs on the build box 10.0.63.10)
-ARCH:   qwen4exp
-        40 trunk layers = 30 DeltaNet + 10 sparse/full attention with indexer,
-        4 hyper-connection streams, hidden 2048, MoE d_ff 512, 256 experts.
-        The file also carries an MTP draft block; the test measures
-        block_count - nextn_predict_layers.
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-WHY THIS IS EMPTY: the dispatch that wrote it had no access to the build box, and cargo
-is never run on the workstation. No number here was invented or copied from Qwen3.6.
+LOCKED_TEST=PASS
+=== RELEASE BUILD ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.23
+   Compiling quote v1.0.44
+   Compiling crossbeam-utils v0.8.21
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling zmij v1.0.21
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling rayon-core v1.13.0
+   Compiling serde_json v1.0.149
+   Compiling serde v1.0.228
+   Compiling either v1.15.0
+   Compiling itoa v1.0.17
+   Compiling memchr v2.8.0
+   Compiling transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+   Compiling crossbeam-epoch v0.9.18
+   Compiling syn v2.0.115
+   Compiling crossbeam-deque v0.8.6
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+   Compiling guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+   Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=c4632984bffa881e35b2ece2ef15970802bbf59e#c4632984)
+   Compiling rayon v1.12.0
+   Compiling serde_derive v1.0.228
+   Compiling cast-cli-macro v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/vendor/modelfold/cast-cli-macro)
+   Compiling wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling modelfold v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/vendor/modelfold)
+   Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-algebra-297-qwen4/repo/serving/peregrine)
+    Finished `release` profile [optimized] target(s) in 1m 07s
+=== INPUT VERIFICATION (sha256 of every split) ===
+/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf 23664328800
+d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433  /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf 11520258240
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+=== MEASUREMENT RUN: QWEN4-35B-A3B + GAUSSIAN CONTROL ===
+GGUF opened: path=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf, arch=qwen4exp, layers=40, experts=256, hidden=2048, moe_dff=512
+MTP blocks skipped: block_count=41, nextn_predict_layers=1, measured trunk=40
 
-EXACT RUN (on the build box, from the worktree):
+=== EXPERT TENSOR INVENTORY ===
+  ffn_gate_exps  dims=[2048, 512, 256] (512x2048 per expert) type=IQ4_XS (23) layers=[0, 1, 2, 3, 4, 5, 6, 7]
+  ffn_gate_exps  dims=[2048, 512, 256] (512x2048 per expert) type=Q4_K (12) layers=[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+  ffn_gate_exps  dims=[2048, 512, 256] (512x2048 per expert) type=Q5_K (13) layers=[32, 33, 34, 35, 36, 37, 38, 39]
+  ffn_up_exps    dims=[2048, 512, 256] (512x2048 per expert) type=IQ4_XS (23) layers=[0, 1, 2, 3, 4, 5, 6, 7]
+  ffn_up_exps    dims=[2048, 512, 256] (512x2048 per expert) type=Q4_K (12) layers=[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+  ffn_up_exps    dims=[2048, 512, 256] (512x2048 per expert) type=Q5_K (13) layers=[32, 33, 34, 35, 36, 37, 38, 39]
+  ffn_down_exps  dims=[512, 2048, 256] (2048x512 per expert) type=Q5_K (13) layers=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+  ffn_down_exps  dims=[512, 2048, 256] (2048x512 per expert) type=Q6_K (14) layers=[32, 33, 34, 35, 36, 37, 38, 39]
 
-  BOXRUN_WORK=/home/ctown-admin/factory/omnigenous-algebra-lane-test \
-    MODEL_DIR=/mnt/rammodel \
-    sh bench/results/algebra-lane/box-run-qwen4.sh
+--- Representative layer blk.0 (256 experts/kind, 11.6s) ---
 
-The script writes this file. It refuses a Qwen3.x path, refuses the Qwen3.6 UD-Q4_K_M
-sha256 ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61, and after the
-run refuses anything whose GGUF arch line is not qwen4exp.
+=== Layer blk.0 Matrix Concentration ===
+series / pairing                     |  mats | ||L||/||U|| |   E_lower |      mean+-std |  El_min..El_max | rmse_rel | mean_cos |   abs_cos |  neg_s%
+----------------------------------------------------------------------------------------------------------------------------------------------------
+blk.0.ffn_gate_exps (natural)        |   256 |    0.99996 |   0.49998 | 0.5000+/-0.0007 | 0.4983..0.5019  |  0.70709 | -0.00004 |   0.03768 |   0.00%
+blk.0.ffn_gate_exps (greedy_cos)     |   256 |    0.85316 |   0.42126 | 0.4213+/-0.0023 | 0.4060..0.4274  |  0.64904 |  0.15823 |   0.15828 |   0.00%
+blk.0.ffn_gate_exps (signed_greedy_cos) |   256 |    0.84369 |   0.41582 | 0.4158+/-0.0026 | 0.4007..0.4223  |  0.64484 |  0.16864 |   0.16864 |  50.02%
+blk.0.ffn_up_exps (natural)          |   256 |    0.99996 |   0.49998 | 0.5000+/-0.0007 | 0.4977..0.5019  |  0.70709 |  0.00000 |   0.03716 |   0.00%
+blk.0.ffn_up_exps (greedy_cos)       |   256 |    0.85674 |   0.42330 | 0.4233+/-0.0021 | 0.4142..0.4277  |  0.65061 |  0.15505 |   0.15510 |   0.00%
+blk.0.ffn_up_exps (signed_greedy_cos) |   256 |    0.84764 |   0.41809 | 0.4181+/-0.0025 | 0.4067..0.4227  |  0.64660 |  0.16517 |   0.16517 |  49.93%
+blk.0.ffn_down_exps (natural)        |   256 |    0.99999 |   0.50000 | 0.5000+/-0.0008 | 0.4980..0.5022  |  0.70710 |  0.00001 |   0.02048 |   0.00%
+blk.0.ffn_down_exps (greedy_cos)     |   256 |    0.92198 |   0.45947 | 0.4595+/-0.0038 | 0.4434..0.4663  |  0.67785 |  0.08123 |   0.08133 |   0.00%
+blk.0.ffn_down_exps (signed_greedy_cos) |   256 |    0.91452 |   0.45544 | 0.4554+/-0.0045 | 0.4374..0.4636  |  0.67486 |  0.08927 |   0.08927 |  49.82%
 
-WHAT THE FINISHED LOG MUST CONTAIN (values from the run, not from here):
+=== Layer blk.0 Per-Block rho_b Distribution (live blocks with ||w_b||>0; zero% = exact all-zero weight blocks) ===
+series / pairing                     |  live_blks  zero% |    p50    p90    p99    max |    <=1%    <=5%   <=10%   <=20% | l/w_50 l/w_90 l/w_mx
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+blk.0.ffn_gate_exps (natural) [B=32] |    8388608  0.00% | 0.7070 0.8106 0.8776 0.9776 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1464 1.3825
+blk.0.ffn_gate_exps (natural) [B=256] |    1048576  0.00% | 0.7071 0.7460 0.7759 0.8341 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0549 1.1795
+blk.0.ffn_gate_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6523 0.7681 0.8468 0.9707 |   0.00%   0.00%   0.00%   0.00% | 0.9226 1.0863 1.3728
+blk.0.ffn_gate_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6519 0.6966 0.7310 0.8035 |   0.00%   0.00%   0.00%   0.00% | 0.9219 0.9852 1.1363
+blk.0.ffn_gate_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6486 0.7653 0.8447 0.9666 |   0.00%   0.00%   0.00%   0.00% | 0.9173 1.0824 1.3669
+blk.0.ffn_gate_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6482 0.6933 0.7278 0.8109 |   0.00%   0.00%   0.00%   0.00% | 0.9166 0.9804 1.1468
+blk.0.ffn_up_exps (natural) [B=32]   |    8388608  0.00% | 0.7071 0.8108 0.8777 0.9724 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1467 1.3752
+blk.0.ffn_up_exps (natural) [B=256]  |    1048576  0.00% | 0.7070 0.7460 0.7756 0.8339 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.1793
+blk.0.ffn_up_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6526 0.7681 0.8467 0.9638 |   0.00%   0.00%   0.00%   0.00% | 0.9230 1.0862 1.3630
+blk.0.ffn_up_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6522 0.6966 0.7309 0.7991 |   0.00%   0.00%   0.00%   0.00% | 0.9224 0.9851 1.1301
+blk.0.ffn_up_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6490 0.7652 0.8442 0.9655 |   0.00%   0.00%   0.00%   0.00% | 0.9178 1.0822 1.3655
+blk.0.ffn_up_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6485 0.6931 0.7277 0.8083 |   0.00%   0.00%   0.00%   0.00% | 0.9172 0.9801 1.1431
+blk.0.ffn_down_exps (natural) [B=32] |    8388608  0.00% | 0.7070 0.8112 0.8780 0.9826 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1471 1.3896
+blk.0.ffn_down_exps (natural) [B=256] |    1048576  0.00% | 0.7071 0.7460 0.7759 0.9171 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0549 1.2969
+blk.0.ffn_down_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6818 0.7931 0.8657 0.9728 |   0.00%   0.00%   0.00%   0.00% | 0.9643 1.1215 1.3757
+blk.0.ffn_down_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6817 0.7248 0.7577 0.9149 |   0.00%   0.00%   0.00%   0.00% | 0.9641 1.0251 1.2938
+blk.0.ffn_down_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6794 0.7914 0.8646 0.9835 |   0.00%   0.00%   0.00%   0.00% | 0.9609 1.1193 1.3908
+blk.0.ffn_down_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6795 0.7230 0.7561 0.8627 |   0.00%   0.00%   0.00%   0.00% | 0.9610 1.0225 1.2200
 
-  === MODEL IDENTITY (Qwen4-35B-A3B; never Qwen3.6) ===
-  MODEL_MAIN=<Qwen4 main split under /mnt/rammodel>
-  MODEL_DIR=/mnt/rammodel
-  <df -h line for the tmpfs>
-  === ENV ===
-  <uname -a, rustc/cargo versions, CPU model>
-  === FMT & CLIPPY ===
-  <rustfmt --check exit 0, clippy -D warnings exit 0>
-  === UNIT TESTS ... ===
-  test result: ok. 5 passed; 0 failed; ...
-  === RELEASE BUILD ===
-  Finished `release` profile ...
-  === INPUT VERIFICATION (sha256 of every split) ===
-  <stat and sha256sum for every Qwen4 split>
-  === MEASUREMENT RUN: QWEN4-35B-A3B + GAUSSIAN CONTROL ===
-  GGUF opened: path=..., arch=qwen4exp, layers=40, experts=256, hidden=2048, moe_dff=512
-  MTP blocks skipped: block_count=..., nextn_predict_layers=..., measured trunk=40
-  === EXPERT TENSOR INVENTORY ===
-  ... the same Matrix Concentration / Per-Block rho_b / Certified Activation Slack tables,
-      the 40-LAYER STRIDED SWEEP, the full natural sweep and the Matched Gaussian Controls ...
-  MEASURED_ARCH=qwen4exp
-  === TARGET DIR SIZE ===
+=== Layer blk.0 Certified Activation Slack ===
+series / pairing                     | samples | actual_avg actual_max |    B32_avg    B32_max  tight32 |   B256_avg   B256_max tight256
+----------------------------------------------------------------------------------------------------------------------------------------------
+blk.0.ffn_gate_exps (natural)        |    1024 |    0.70847    0.79081 |    21.9552    24.6995   31.01x |    22.6289    25.4541   31.96x
+blk.0.ffn_gate_exps (greedy_cos)     |    1024 |    0.64924    0.75070 |    20.0671    22.9331   30.93x |    20.6758    23.5547   31.87x
+blk.0.ffn_gate_exps (signed_greedy_cos) |    1024 |    0.64513    0.72184 |    19.9611    22.5255   30.96x |    20.5615    23.1004   31.89x
+blk.0.ffn_up_exps (natural)          |    1024 |    0.70943    0.79300 |    21.9867    24.9455   31.01x |    22.6399    25.6173   31.93x
+blk.0.ffn_up_exps (greedy_cos)       |    1024 |    0.64981    0.73142 |    20.1432    22.7019   31.02x |    20.7360    23.4075   31.93x
+blk.0.ffn_up_exps (signed_greedy_cos) |    1024 |    0.64846    0.73827 |    20.0329    23.0416   30.91x |    20.6239    23.6007   31.83x
+blk.0.ffn_down_exps (natural)        |    1024 |    0.70956    0.77706 |    11.0122    12.3029   15.52x |    11.3280    12.6409   15.97x
+blk.0.ffn_down_exps (greedy_cos)     |    1024 |    0.67751    0.76548 |    10.5120    11.7541   15.52x |    10.8183    12.1948   15.97x
+blk.0.ffn_down_exps (signed_greedy_cos) |    1024 |    0.67494    0.76003 |    10.4737    11.9276   15.52x |    10.7799    12.3476   15.97x
 
-If the example cannot read the Qwen4 tensor layout, the log ends in the exact error
-(`GGUF suite failed` followed by `missing tensor blk.<N>.<kind>.weight` or a dims
-mismatch). That error is the result: it is reported as-is, never replaced by a
-Qwen3.6 run.
+--- Representative layer blk.19 (256 experts/kind, 13.4s) ---
+
+=== Layer blk.19 Matrix Concentration ===
+series / pairing                     |  mats | ||L||/||U|| |   E_lower |      mean+-std |  El_min..El_max | rmse_rel | mean_cos |   abs_cos |  neg_s%
+----------------------------------------------------------------------------------------------------------------------------------------------------
+blk.19.ffn_gate_exps (natural)       |   256 |    0.99996 |   0.49998 | 0.5000+/-0.0008 | 0.4971..0.5018  |  0.70709 |  0.00003 |   0.03949 |   0.00%
+blk.19.ffn_gate_exps (greedy_cos)    |   256 |    0.84963 |   0.41924 | 0.4192+/-0.0043 | 0.3987..0.4273  |  0.64749 |  0.16033 |   0.16039 |   0.00%
+blk.19.ffn_gate_exps (signed_greedy_cos) |   256 |    0.84132 |   0.41446 | 0.4144+/-0.0045 | 0.3921..0.4233  |  0.64378 |  0.16974 |   0.16974 |  49.76%
+blk.19.ffn_up_exps (natural)         |   256 |    1.00010 |   0.50005 | 0.5001+/-0.0007 | 0.4978..0.5019  |  0.70714 | -0.00015 |   0.03771 |   0.00%
+blk.19.ffn_up_exps (greedy_cos)      |   256 |    0.85697 |   0.42343 | 0.4234+/-0.0032 | 0.4084..0.4314  |  0.65072 |  0.15320 |   0.15325 |   0.00%
+blk.19.ffn_up_exps (signed_greedy_cos) |   256 |    0.84897 |   0.41886 | 0.4189+/-0.0035 | 0.3968..0.4272  |  0.64719 |  0.16226 |   0.16226 |  49.87%
+blk.19.ffn_down_exps (natural)       |   256 |    1.00006 |   0.50003 | 0.5000+/-0.0009 | 0.4975..0.5032  |  0.70713 | -0.00006 |   0.02317 |   0.00%
+blk.19.ffn_down_exps (greedy_cos)    |   256 |    0.90943 |   0.45267 | 0.4527+/-0.0117 | 0.3961..0.4755  |  0.67281 |  0.09635 |   0.09646 |   0.00%
+blk.19.ffn_down_exps (signed_greedy_cos) |   256 |    0.90085 |   0.44798 | 0.4480+/-0.0135 | 0.3855..0.4739  |  0.66931 |  0.10591 |   0.10591 |  49.97%
+
+=== Layer blk.19 Per-Block rho_b Distribution (live blocks with ||w_b||>0; zero% = exact all-zero weight blocks) ===
+series / pairing                     |  live_blks  zero% |    p50    p90    p99    max |    <=1%    <=5%   <=10%   <=20% | l/w_50 l/w_90 l/w_mx
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+blk.19.ffn_gate_exps (natural) [B=32] |    8388608  0.00% | 0.7071 0.8114 0.8780 0.9793 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1474 1.3849
+blk.19.ffn_gate_exps (natural) [B=256] |    1048576  0.00% | 0.7071 0.7460 0.7758 0.8415 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0551 1.1900
+blk.19.ffn_gate_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6492 0.7652 0.8442 0.9603 |   0.00%   0.00%   0.00%   0.00% | 0.9180 1.0822 1.3581
+blk.19.ffn_gate_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6492 0.6940 0.7287 0.8241 |   0.00%   0.00%   0.00%   0.00% | 0.9182 0.9815 1.1654
+blk.19.ffn_gate_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6456 0.7622 0.8420 0.9821 |   0.00%   0.00%   0.00%   0.00% | 0.9131 1.0780 1.3889
+blk.19.ffn_gate_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6456 0.6906 0.7257 0.8057 |   0.00%   0.00%   0.00%   0.00% | 0.9131 0.9767 1.1395
+blk.19.ffn_up_exps (natural) [B=32]  |    8388608  0.00% | 0.7071 0.8114 0.8781 0.9811 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1474 1.3874
+blk.19.ffn_up_exps (natural) [B=256] |    1048576  0.00% | 0.7071 0.7460 0.7759 0.8330 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0551 1.1781
+blk.19.ffn_up_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6518 0.7671 0.8456 0.9651 |   0.00%   0.00%   0.00%   0.00% | 0.9217 1.0849 1.3649
+blk.19.ffn_up_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6518 0.6956 0.7299 0.8103 |   0.00%   0.00%   0.00%   0.00% | 0.9217 0.9838 1.1459
+blk.19.ffn_up_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6483 0.7642 0.8434 0.9716 |   0.00%   0.00%   0.00%   0.00% | 0.9169 1.0808 1.3741
+blk.19.ffn_up_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6483 0.6924 0.7266 0.8452 |   0.00%   0.00%   0.00%   0.00% | 0.9169 0.9791 1.1952
+blk.19.ffn_down_exps (natural) [B=32] |    8388608  0.00% | 0.7071 0.8114 0.8780 0.9855 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1474 1.3937
+blk.19.ffn_down_exps (natural) [B=256] |    1048576  0.00% | 0.7070 0.7460 0.7759 0.8484 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0551 1.1998
+blk.19.ffn_down_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6744 0.7871 0.8610 0.9950 |   0.00%   0.00%   0.00%   0.00% | 0.9537 1.1131 1.4071
+blk.19.ffn_down_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6753 0.7191 0.7521 0.9314 |   0.00%   0.00%   0.00%   0.00% | 0.9549 1.0170 1.3172
+blk.19.ffn_down_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6711 0.7846 0.8592 0.9694 |   0.00%   0.00%   0.00%   0.00% | 0.9490 1.1097 1.3710
+blk.19.ffn_down_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6722 0.7167 0.7502 0.8531 |   0.00%   0.00%   0.00%   0.00% | 0.9506 1.0136 1.2065
+
+=== Layer blk.19 Certified Activation Slack ===
+series / pairing                     | samples | actual_avg actual_max |    B32_avg    B32_max  tight32 |   B256_avg   B256_max tight256
+----------------------------------------------------------------------------------------------------------------------------------------------
+blk.19.ffn_gate_exps (natural)       |    1024 |    0.71021    0.80777 |    22.0817    24.6086   31.11x |    22.6970    25.4029   31.98x
+blk.19.ffn_gate_exps (greedy_cos)    |    1024 |    0.64880    0.75373 |    20.1369    23.2237   31.06x |    20.7009    23.9161   31.93x
+blk.19.ffn_gate_exps (signed_greedy_cos) |    1024 |    0.64521    0.77130 |    20.0168    23.2385   31.04x |    20.5783    23.8307   31.92x
+blk.19.ffn_up_exps (natural)         |    1024 |    0.70880    0.80309 |    22.0593    25.2900   31.14x |    22.6728    25.9345   32.01x
+blk.19.ffn_up_exps (greedy_cos)      |    1024 |    0.65063    0.74171 |    20.2207    22.6313   31.10x |    20.7835    23.2358   31.97x
+blk.19.ffn_up_exps (signed_greedy_cos) |    1024 |    0.64727    0.74489 |    20.1081    22.6504   31.08x |    20.6689    23.2226   31.95x
+blk.19.ffn_down_exps (natural)       |    1024 |    0.70957    0.80018 |    11.0202    12.2281   15.53x |    11.3227    12.6053   15.96x
+blk.19.ffn_down_exps (greedy_cos)    |    1024 |    0.67172    0.74483 |    10.4311    11.7991   15.53x |    10.7259    12.0381   15.97x
+blk.19.ffn_down_exps (signed_greedy_cos) |    1024 |    0.66877    0.74219 |    10.3699    11.6737   15.51x |    10.6636    11.9604   15.95x
+
+--- Representative layer blk.39 (256 experts/kind, 12.7s) ---
+
+=== Layer blk.39 Matrix Concentration ===
+series / pairing                     |  mats | ||L||/||U|| |   E_lower |      mean+-std |  El_min..El_max | rmse_rel | mean_cos |   abs_cos |  neg_s%
+----------------------------------------------------------------------------------------------------------------------------------------------------
+blk.39.ffn_gate_exps (natural)       |   256 |    1.00024 |   0.50012 | 0.5001+/-0.0008 | 0.4966..0.5027  |  0.70719 | -0.00018 |   0.04217 |   0.00%
+blk.39.ffn_gate_exps (greedy_cos)    |   256 |    0.83598 |   0.41137 | 0.4109+/-0.0089 | 0.3891..0.4272  |  0.64138 |  0.17126 |   0.17130 |   0.00%
+blk.39.ffn_gate_exps (signed_greedy_cos) |   256 |    0.82639 |   0.40580 | 0.4053+/-0.0094 | 0.3827..0.4228  |  0.63702 |  0.18134 |   0.18134 |  49.85%
+blk.39.ffn_up_exps (natural)         |   256 |    1.00008 |   0.50004 | 0.5001+/-0.0007 | 0.4982..0.5018  |  0.70714 | -0.00015 |   0.03928 |   0.00%
+blk.39.ffn_up_exps (greedy_cos)      |   256 |    0.84868 |   0.41869 | 0.4189+/-0.0069 | 0.3929..0.4282  |  0.64706 |  0.16058 |   0.16063 |   0.00%
+blk.39.ffn_up_exps (signed_greedy_cos) |   256 |    0.83987 |   0.41362 | 0.4138+/-0.0073 | 0.3868..0.4240  |  0.64314 |  0.17021 |   0.17021 |  49.83%
+blk.39.ffn_down_exps (natural)       |   256 |    0.99994 |   0.49997 | 0.5000+/-0.0010 | 0.4976..0.5025  |  0.70708 |  0.00007 |   0.02233 |   0.00%
+blk.39.ffn_down_exps (greedy_cos)    |   256 |    0.89774 |   0.44627 | 0.4466+/-0.0172 | 0.3691..0.4667  |  0.66804 |  0.10912 |   0.10924 |   0.00%
+blk.39.ffn_down_exps (signed_greedy_cos) |   256 |    0.88289 |   0.43804 | 0.4384+/-0.0210 | 0.3467..0.4643  |  0.66185 |  0.12541 |   0.12541 |  50.03%
+
+=== Layer blk.39 Per-Block rho_b Distribution (live blocks with ||w_b||>0; zero% = exact all-zero weight blocks) ===
+series / pairing                     |  live_blks  zero% |    p50    p90    p99    max |    <=1%    <=5%   <=10%   <=20% | l/w_50 l/w_90 l/w_mx
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+blk.39.ffn_gate_exps (natural) [B=32] |    8388608  0.00% | 0.7071 0.8105 0.8774 0.9772 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1463 1.3820
+blk.39.ffn_gate_exps (natural) [B=256] |    1048576  0.00% | 0.7071 0.7459 0.7756 0.8322 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0548 1.1769
+blk.39.ffn_gate_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6482 0.7661 0.8462 0.9925 |   0.00%   0.00%   0.00%   0.00% | 0.9166 1.0834 1.4037
+blk.39.ffn_gate_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6483 0.6956 0.7320 0.9446 |   0.00%   0.00%   0.00%   0.00% | 0.9169 0.9838 1.3358
+blk.39.ffn_gate_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6444 0.7631 0.8441 0.9904 |   0.00%   0.00%   0.00%   0.00% | 0.9114 1.0793 1.4007
+blk.39.ffn_gate_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6448 0.6924 0.7289 0.9008 |   0.00%   0.00%   0.00%   0.00% | 0.9118 0.9791 1.2739
+blk.39.ffn_up_exps (natural) [B=32]  |    8388608  0.00% | 0.7073 0.8108 0.8777 0.9772 |   0.00%   0.00%   0.00%   0.00% | 1.0002 1.1467 1.3820
+blk.39.ffn_up_exps (natural) [B=256] |    1048576  0.00% | 0.7071 0.7460 0.7756 0.8707 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0549 1.2313
+blk.39.ffn_up_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6522 0.7687 0.8476 0.9761 |   0.00%   0.00%   0.00%   0.00% | 0.9224 1.0870 1.3804
+blk.39.ffn_up_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6522 0.6977 0.7329 0.9032 |   0.00%   0.00%   0.00%   0.00% | 0.9224 0.9868 1.2773
+blk.39.ffn_up_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6488 0.7660 0.8456 0.9829 |   0.00%   0.00%   0.00%   0.00% | 0.9175 1.0832 1.3901
+blk.39.ffn_up_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6488 0.6946 0.7301 0.8775 |   0.00%   0.00%   0.00%   0.00% | 0.9175 0.9824 1.2410
+blk.39.ffn_down_exps (natural) [B=32] |    8388608  0.00% | 0.7070 0.8111 0.8780 0.9767 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1470 1.3813
+blk.39.ffn_down_exps (natural) [B=256] |    1048576  0.00% | 0.7070 0.7460 0.7760 0.8783 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.2421
+blk.39.ffn_down_exps (greedy_cos) [B=32] |    8388608  0.00% | 0.6738 0.7883 0.8628 0.9930 |   0.00%   0.00%   0.00%   0.00% | 0.9530 1.1149 1.4043
+blk.39.ffn_down_exps (greedy_cos) [B=256] |    1048576  0.00% | 0.6746 0.7209 0.7551 0.8975 |   0.00%   0.00%   0.00%   0.00% | 0.9541 1.0196 1.2692
+blk.39.ffn_down_exps (signed_greedy_cos) [B=32] |    8388608  0.00% | 0.6688 0.7853 0.8610 0.9950 |   0.00%   0.00%   0.00%   0.01% | 0.9459 1.1107 1.4072
+blk.39.ffn_down_exps (signed_greedy_cos) [B=256] |    1048576  0.00% | 0.6701 0.7181 0.7532 0.9262 |   0.00%   0.00%   0.00%   0.00% | 0.9476 1.0156 1.3098
+
+=== Layer blk.39 Certified Activation Slack ===
+series / pairing                     | samples | actual_avg actual_max |    B32_avg    B32_max  tight32 |   B256_avg   B256_max tight256
+----------------------------------------------------------------------------------------------------------------------------------------------
+blk.39.ffn_gate_exps (natural)       |    1024 |    0.70942    0.82360 |    21.9113    25.1057   30.91x |    22.6294    25.8552   31.93x
+blk.39.ffn_gate_exps (greedy_cos)    |    1024 |    0.64034    0.73078 |    19.6929    23.2186   30.77x |    20.3180    23.7744   31.75x
+blk.39.ffn_gate_exps (signed_greedy_cos) |    1024 |    0.63617    0.72217 |    19.5540    22.5543   30.76x |    20.1683    23.1479   31.73x
+blk.39.ffn_up_exps (natural)         |    1024 |    0.71013    0.80221 |    21.9763    24.5704   30.97x |    22.6406    25.3461   31.90x
+blk.39.ffn_up_exps (greedy_cos)      |    1024 |    0.64489    0.74885 |    19.9818    22.4987   31.01x |    20.5849    23.2418   31.94x
+blk.39.ffn_up_exps (signed_greedy_cos) |    1024 |    0.64137    0.75750 |    19.8354    22.5787   30.95x |    20.4345    23.3077   31.88x
+blk.39.ffn_down_exps (natural)       |    1024 |    0.70865    0.83051 |    10.9986    12.7104   15.52x |    11.3213    13.1682   15.98x
+blk.39.ffn_down_exps (greedy_cos)    |    1024 |    0.66515    0.76242 |    10.2778    11.8556   15.45x |    10.5969    12.2355   15.93x
+blk.39.ffn_down_exps (signed_greedy_cos) |    1024 |    0.65738    0.74980 |    10.1673    11.6594   15.47x |    10.4815    11.9046   15.95x
+
+=== 40-LAYER STRIDED SWEEP (32 experts/layer x 40 layers x 3 kinds = 3840 matrices) ===
+layer | kind          |  nat_L/U   nat_El |  grd_L/U   grd_El |  sgn_L/U   sgn_El | neg_s%
+----------------------------------------------------------------------------------------------------
+blk.0 | ffn_gate_exps |  0.99991  0.49996 |  0.85259  0.42093 |  0.84315  0.41551 | 49.86%
+blk.0 | ffn_up_exps   |  1.00014  0.50007 |  0.85597  0.42286 |  0.84682  0.41763 | 49.67%
+blk.0 | ffn_down_exps |  1.00008  0.50004 |  0.92193  0.45944 |  0.91444  0.45540 | 50.67%
+blk.1 | ffn_gate_exps |  0.99906  0.49953 |  0.85317  0.42126 |  0.84379  0.41588 | 49.86%
+blk.1 | ffn_up_exps   |  0.99959  0.49979 |  0.85716  0.42354 |  0.84800  0.41830 | 50.09%
+blk.1 | ffn_down_exps |  0.99967  0.49983 |  0.91588  0.45618 |  0.90814  0.45197 | 49.41%
+blk.2 | ffn_gate_exps |  0.99947  0.49973 |  0.85432  0.42192 |  0.84529  0.41674 | 50.43%
+blk.2 | ffn_up_exps   |  0.99975  0.49987 |  0.85773  0.42386 |  0.84880  0.41876 | 50.29%
+blk.2 | ffn_down_exps |  0.99996  0.49998 |  0.91650  0.45651 |  0.90858  0.45221 | 50.11%
+blk.3 | ffn_gate_exps |  0.99991  0.49995 |  0.85361  0.42152 |  0.84480  0.41646 | 50.15%
+blk.3 | ffn_up_exps   |  0.99980  0.49990 |  0.85816  0.42411 |  0.84969  0.41927 | 50.19%
+blk.3 | ffn_down_exps |  1.00017  0.50009 |  0.91521  0.45581 |  0.90716  0.45144 | 50.09%
+blk.4 | ffn_gate_exps |  0.99968  0.49984 |  0.85435  0.42194 |  0.84570  0.41698 | 50.38%
+blk.4 | ffn_up_exps   |  0.99957  0.49978 |  0.85881  0.42448 |  0.85071  0.41986 | 49.53%
+blk.4 | ffn_down_exps |  0.99984  0.49992 |  0.91623  0.45637 |  0.90759  0.45167 | 51.14%
+blk.5 | ffn_gate_exps |  0.99973  0.49987 |  0.85342  0.42141 |  0.84474  0.41643 | 50.10%
+blk.5 | ffn_up_exps   |  0.99987  0.49993 |  0.85795  0.42399 |  0.84958  0.41921 | 50.69%
+blk.5 | ffn_down_exps |  0.99984  0.49992 |  0.91380  0.45505 |  0.90582  0.45070 | 49.26%
+blk.6 | ffn_gate_exps |  0.99992  0.49996 |  0.85543  0.42255 |  0.84699  0.41772 | 50.08%
+blk.6 | ffn_up_exps   |  0.99989  0.49995 |  0.86129  0.42589 |  0.85325  0.42131 | 49.91%
+blk.6 | ffn_down_exps |  0.99987  0.49993 |  0.92045  0.45865 |  0.91321  0.45473 | 50.04%
+blk.7 | ffn_gate_exps |  1.00002  0.50001 |  0.85558  0.42264 |  0.84743  0.41798 | 49.65%
+blk.7 | ffn_up_exps   |  0.99980  0.49990 |  0.86101  0.42573 |  0.85313  0.42124 | 49.93%
+blk.7 | ffn_down_exps |  1.00002  0.50001 |  0.91741  0.45701 |  0.91006  0.45301 | 50.01%
+blk.8 | ffn_gate_exps |  0.99978  0.49989 |  0.85462  0.42209 |  0.84633  0.41735 | 50.44%
+blk.8 | ffn_up_exps   |  1.00003  0.50002 |  0.85845  0.42427 |  0.85046  0.41971 | 49.76%
+blk.8 | ffn_down_exps |  0.99984  0.49992 |  0.90928  0.45259 |  0.90110  0.44812 | 49.02%
+blk.9 | ffn_gate_exps |  0.99981  0.49990 |  0.85467  0.42212 |  0.84643  0.41740 | 49.31%
+blk.9 | ffn_up_exps   |  0.99947  0.49974 |  0.85823  0.42415 |  0.85027  0.41961 | 49.58%
+blk.9 | ffn_down_exps |  0.99977  0.49989 |  0.91020  0.45310 |  0.90192  0.44857 | 49.34%
+blk.10| ffn_gate_exps |  0.99984  0.49992 |  0.85418  0.42184 |  0.84589  0.41709 | 49.58%
+blk.10| ffn_up_exps   |  0.99938  0.49969 |  0.85948  0.42486 |  0.85144  0.42027 | 50.46%
+blk.10| ffn_down_exps |  1.00011  0.50006 |  0.90674  0.45121 |  0.89867  0.44678 | 49.51%
+blk.11| ffn_gate_exps |  0.99971  0.49985 |  0.85273  0.42101 |  0.84445  0.41626 | 49.61%
+blk.11| ffn_up_exps   |  0.99918  0.49959 |  0.85709  0.42350 |  0.84905  0.41890 | 50.30%
+blk.11| ffn_down_exps |  1.00017  0.50008 |  0.90473  0.45011 |  0.89606  0.44535 | 49.57%
+blk.12| ffn_gate_exps |  0.99958  0.49979 |  0.84669  0.41755 |  0.83798  0.41253 | 49.82%
+blk.12| ffn_up_exps   |  0.99993  0.49996 |  0.85357  0.42149 |  0.84512  0.41664 | 50.40%
+blk.12| ffn_down_exps |  1.00021  0.50011 |  0.89629  0.44547 |  0.88638  0.43998 | 49.69%
+blk.13| ffn_gate_exps |  0.99931  0.49965 |  0.84593  0.41711 |  0.83745  0.41222 | 49.49%
+blk.13| ffn_up_exps   |  0.99977  0.49988 |  0.85245  0.42085 |  0.84404  0.41603 | 49.80%
+blk.13| ffn_down_exps |  1.00039  0.50020 |  0.89708  0.44591 |  0.88756  0.44064 | 49.61%
+blk.14| ffn_gate_exps |  0.99992  0.49996 |  0.84901  0.41888 |  0.83976  0.41356 | 50.05%
+blk.14| ffn_up_exps   |  1.00018  0.50009 |  0.85610  0.42294 |  0.84762  0.41809 | 49.89%
+blk.14| ffn_down_exps |  0.99906  0.49953 |  0.90705  0.45138 |  0.89738  0.44607 | 50.22%
+blk.15| ffn_gate_exps |  0.99955  0.49978 |  0.84730  0.41790 |  0.83859  0.41288 | 50.23%
+blk.15| ffn_up_exps   |  0.99991  0.49995 |  0.85591  0.42282 |  0.84787  0.41823 | 49.70%
+blk.15| ffn_down_exps |  0.99977  0.49988 |  0.89689  0.44580 |  0.88689  0.44027 | 49.44%
+blk.16| ffn_gate_exps |  0.99996  0.49998 |  0.84771  0.41814 |  0.83926  0.41327 | 49.71%
+blk.16| ffn_up_exps   |  0.99994  0.49997 |  0.85582  0.42278 |  0.84774  0.41815 | 50.28%
+blk.16| ffn_down_exps |  0.99999  0.50000 |  0.89613  0.44538 |  0.88602  0.43979 | 49.71%
+blk.17| ffn_gate_exps |  1.00017  0.50008 |  0.84093  0.41423 |  0.83214  0.40914 | 49.69%
+blk.17| ffn_up_exps   |  0.99947  0.49973 |  0.85196  0.42057 |  0.84344  0.41568 | 50.21%
+blk.17| ffn_down_exps |  1.00079  0.50039 |  0.89771  0.44625 |  0.88761  0.44067 | 50.54%
+blk.18| ffn_gate_exps |  1.00003  0.50001 |  0.84297  0.41541 |  0.83364  0.41001 | 49.61%
+blk.18| ffn_up_exps   |  0.99967  0.49984 |  0.85474  0.42216 |  0.84604  0.41718 | 50.03%
+blk.18| ffn_down_exps |  1.00011  0.50006 |  0.89999  0.44751 |  0.88882  0.44134 | 51.27%
+blk.19| ffn_gate_exps |  1.00002  0.50001 |  0.84910  0.41893 |  0.84070  0.41410 | 50.16%
+blk.19| ffn_up_exps   |  1.00027  0.50013 |  0.85635  0.42308 |  0.84837  0.41851 | 49.87%
+blk.19| ffn_down_exps |  0.99957  0.49979 |  0.90900  0.45244 |  0.90049  0.44778 | 50.57%
+blk.20| ffn_gate_exps |  0.99971  0.49985 |  0.84821  0.41842 |  0.83998  0.41368 | 49.44%
+blk.20| ffn_up_exps   |  1.00005  0.50003 |  0.85685  0.42337 |  0.84890  0.41882 | 50.04%
+blk.20| ffn_down_exps |  1.00033  0.50017 |  0.88988  0.44193 |  0.87957  0.43619 | 49.62%
+blk.21| ffn_gate_exps |  0.99955  0.49978 |  0.84391  0.41595 |  0.83516  0.41090 | 50.33%
+blk.21| ffn_up_exps   |  1.00007  0.50004 |  0.85376  0.42160 |  0.84540  0.41681 | 49.97%
+blk.21| ffn_down_exps |  0.99998  0.49999 |  0.88416  0.43875 |  0.87306  0.43254 | 49.82%
+blk.22| ffn_gate_exps |  0.99991  0.49996 |  0.83755  0.41228 |  0.82851  0.40703 | 49.45%
+blk.22| ffn_up_exps   |  0.99952  0.49976 |  0.85235  0.42080 |  0.84375  0.41586 | 50.46%
+blk.22| ffn_down_exps |  0.99975  0.49988 |  0.88870  0.44127 |  0.87618  0.43429 | 49.57%
+blk.23| ffn_gate_exps |  1.00033  0.50016 |  0.83482  0.41070 |  0.82579  0.40544 | 50.50%
+blk.23| ffn_up_exps   |  0.99944  0.49972 |  0.85048  0.41972 |  0.84202  0.41486 | 50.11%
+blk.23| ffn_down_exps |  0.99949  0.49975 |  0.86783  0.42959 |  0.85300  0.42116 | 49.60%
+blk.24| ffn_gate_exps |  1.00030  0.50015 |  0.84340  0.41566 |  0.83465  0.41060 | 49.77%
+blk.24| ffn_up_exps   |  1.00019  0.50009 |  0.85385  0.42165 |  0.84543  0.41683 | 49.71%
+blk.24| ffn_down_exps |  1.00017  0.50009 |  0.89804  0.44644 |  0.88638  0.43999 | 50.29%
+blk.25| ffn_gate_exps |  1.00033  0.50017 |  0.84662  0.41751 |  0.83738  0.41218 | 49.95%
+blk.25| ffn_up_exps   |  1.00037  0.50018 |  0.85584  0.42279 |  0.84732  0.41791 | 49.93%
+blk.25| ffn_down_exps |  0.99998  0.49999 |  0.89660  0.44564 |  0.88584  0.43969 | 49.87%
+blk.26| ffn_gate_exps |  0.99988  0.49994 |  0.84122  0.41440 |  0.83234  0.40926 | 50.07%
+blk.26| ffn_up_exps   |  0.99968  0.49984 |  0.85386  0.42165 |  0.84561  0.41693 | 49.79%
+blk.26| ffn_down_exps |  0.99927  0.49964 |  0.88125  0.43713 |  0.86581  0.42845 | 49.60%
+blk.27| ffn_gate_exps |  0.99957  0.49979 |  0.85426  0.42189 |  0.84607  0.41719 | 50.11%
+blk.27| ffn_up_exps   |  0.99976  0.49988 |  0.85998  0.42514 |  0.85200  0.42059 | 49.93%
+blk.27| ffn_down_exps |  1.00032  0.50016 |  0.91315  0.45470 |  0.90377  0.44958 | 50.40%
+blk.28| ffn_gate_exps |  0.99997  0.49999 |  0.84917  0.41897 |  0.84077  0.41414 | 49.95%
+blk.28| ffn_up_exps   |  0.99998  0.49999 |  0.85717  0.42354 |  0.84893  0.41883 | 50.15%
+blk.28| ffn_down_exps |  1.00032  0.50016 |  0.89607  0.44535 |  0.88381  0.43856 | 49.52%
+blk.29| ffn_gate_exps |  0.99985  0.49993 |  0.85090  0.41996 |  0.84266  0.41523 | 50.66%
+blk.29| ffn_up_exps   |  1.00009  0.50004 |  0.85873  0.42444 |  0.85073  0.41987 | 49.95%
+blk.29| ffn_down_exps |  1.00030  0.50015 |  0.88962  0.44178 |  0.87389  0.43300 | 50.40%
+blk.30| ffn_gate_exps |  0.99994  0.49997 |  0.84920  0.41899 |  0.84038  0.41392 | 49.83%
+blk.30| ffn_up_exps   |  0.99997  0.49998 |  0.85814  0.42410 |  0.84979  0.41933 | 50.02%
+blk.30| ffn_down_exps |  0.99985  0.49992 |  0.89254  0.44340 |  0.87732  0.43493 | 49.45%
+blk.31| ffn_gate_exps |  0.99951  0.49975 |  0.85211  0.42065 |  0.84371  0.41584 | 50.36%
+blk.31| ffn_up_exps   |  0.99998  0.49999 |  0.85880  0.42447 |  0.85091  0.41997 | 49.63%
+blk.31| ffn_down_exps |  0.99987  0.49994 |  0.91604  0.45627 |  0.90568  0.45063 | 49.65%
+blk.32| ffn_gate_exps |  1.00005  0.50003 |  0.85062  0.41980 |  0.84231  0.41503 | 50.39%
+blk.32| ffn_up_exps   |  0.99963  0.49982 |  0.85857  0.42434 |  0.85067  0.41983 | 49.67%
+blk.32| ffn_down_exps |  1.00044  0.50022 |  0.89587  0.44524 |  0.88079  0.43687 | 50.72%
+blk.33| ffn_gate_exps |  0.99996  0.49998 |  0.85045  0.41971 |  0.84212  0.41492 | 50.24%
+blk.33| ffn_up_exps   |  0.99978  0.49989 |  0.85903  0.42460 |  0.85111  0.42008 | 49.92%
+blk.33| ffn_down_exps |  0.99991  0.49996 |  0.89594  0.44528 |  0.87875  0.43573 | 50.72%
+blk.34| ffn_gate_exps |  0.99954  0.49977 |  0.84500  0.41658 |  0.83631  0.41156 | 49.62%
+blk.34| ffn_up_exps   |  1.00038  0.50019 |  0.85579  0.42276 |  0.84710  0.41779 | 49.79%
+blk.34| ffn_down_exps |  1.00055  0.50027 |  0.89049  0.44227 |  0.87194  0.43191 | 50.11%
+blk.35| ffn_gate_exps |  0.99993  0.49996 |  0.84686  0.41765 |  0.83790  0.41248 | 50.38%
+blk.35| ffn_up_exps   |  1.00020  0.50010 |  0.85497  0.42229 |  0.84634  0.41735 | 49.80%
+blk.35| ffn_down_exps |  1.00076  0.50038 |  0.88257  0.43787 |  0.86515  0.42808 | 49.74%
+blk.36| ffn_gate_exps |  1.00018  0.50009 |  0.84590  0.41709 |  0.83709  0.41201 | 50.42%
+blk.36| ffn_up_exps   |  0.99978  0.49989 |  0.85561  0.42266 |  0.84713  0.41780 | 50.10%
+blk.36| ffn_down_exps |  1.00007  0.50004 |  0.89160  0.44288 |  0.87657  0.43451 | 50.62%
+blk.37| ffn_gate_exps |  1.00040  0.50020 |  0.84123  0.41440 |  0.83249  0.40934 | 49.51%
+blk.37| ffn_up_exps   |  0.99959  0.49979 |  0.85596  0.42285 |  0.84758  0.41806 | 49.99%
+blk.37| ffn_down_exps |  0.99996  0.49998 |  0.89370  0.44404 |  0.87613  0.43426 | 51.25%
+blk.38| ffn_gate_exps |  1.00042  0.50021 |  0.84094  0.41424 |  0.83169  0.40888 | 49.97%
+blk.38| ffn_up_exps   |  1.00060  0.50030 |  0.85401  0.42174 |  0.84537  0.41679 | 50.23%
+blk.38| ffn_down_exps |  1.00005  0.50003 |  0.90010  0.44757 |  0.88347  0.43837 | 50.77%
+blk.39| ffn_gate_exps |  1.00027  0.50014 |  0.83350  0.40993 |  0.82386  0.40432 | 49.72%
+blk.39| ffn_up_exps   |  0.99970  0.49985 |  0.84613  0.41722 |  0.83713  0.41204 | 50.20%
+blk.39| ffn_down_exps |  1.00018  0.50009 |  0.89075  0.44241 |  0.87362  0.43285 | 50.44%
+(40-layer strided sweep elapsed: 60.0s)
+
+=== 40-Layer Strided Sweep Pooled by Kind ===
+series / pairing                     |  mats | ||L||/||U|| |   E_lower |      mean+-std |  El_min..El_max | rmse_rel | mean_cos |   abs_cos |  neg_s%
+----------------------------------------------------------------------------------------------------------------------------------------------------
+40-layer ffn_gate_exps (natural)     |  1280 |    0.99988 |   0.49994 | 0.4999+/-0.0008 | 0.4975..0.5033  |  0.70706 |  0.00012 |   0.03979 |   0.00%
+40-layer ffn_gate_exps (greedy_cos)  |  1280 |    0.84802 |   0.41831 | 0.4183+/-0.0067 | 0.3807..0.4293  |  0.64677 |  0.16160 |   0.16164 |   0.00%
+40-layer ffn_gate_exps (signed_greedy_cos) |  1280 |    0.83930 |   0.41329 | 0.4133+/-0.0071 | 0.3682..0.4246  |  0.64288 |  0.17124 |   0.17124 |  49.97%
+40-layer ffn_up_exps (natural)       |  1280 |    0.99986 |   0.49993 | 0.4999+/-0.0007 | 0.4978..0.5022  |  0.70706 |  0.00012 |   0.03776 |   0.00%
+40-layer ffn_up_exps (greedy_cos)    |  1280 |    0.85611 |   0.42294 | 0.4230+/-0.0041 | 0.3921..0.4292  |  0.65034 |  0.15396 |   0.15401 |   0.00%
+40-layer ffn_up_exps (signed_greedy_cos) |  1280 |    0.84777 |   0.41817 | 0.4183+/-0.0045 | 0.3799..0.4248  |  0.64666 |  0.16328 |   0.16328 |  50.00%
+40-layer ffn_down_exps (natural)     |  1280 |    1.00002 |   0.50001 | 0.5000+/-0.0010 | 0.4949..0.5063  |  0.70712 | -0.00003 |   0.02290 |   0.00%
+40-layer ffn_down_exps (greedy_cos)  |  1280 |    0.89999 |   0.44751 | 0.4478+/-0.0172 | 0.3497..0.4712  |  0.66896 |  0.10540 |   0.10550 |   0.00%
+40-layer ffn_down_exps (signed_greedy_cos) |  1280 |    0.88827 |   0.44104 | 0.4414+/-0.0204 | 0.3320..0.4682  |  0.66411 |  0.11806 |   0.11806 |  50.03%
+40-layer ALL_EXPS (natural)          |  3840 |    0.99992 |   0.49996 | 0.5000+/-0.0009 | 0.4949..0.5063  |  0.70708 |  0.00011 |   0.03701 |   0.00%
+40-layer ALL_EXPS (greedy_cos)       |  3840 |    0.86766 |   0.42949 | 0.4297+/-0.0169 | 0.3497..0.4712  |  0.65536 |  0.15196 |   0.15202 |   0.00%
+40-layer ALL_EXPS (signed_greedy_cos) |  3840 |    0.85811 |   0.42408 | 0.4243+/-0.0177 | 0.3320..0.4682  |  0.65121 |  0.16179 |   0.16179 |  49.99%
+
+=== 40-Layer Strided Sweep Per-Block rho_b (live blocks with ||w_b||>0; zero% = exact all-zero weight blocks) ===
+series / pairing                     |  live_blks  zero% |    p50    p90    p99    max |    <=1%    <=5%   <=10%   <=20% | l/w_50 l/w_90 l/w_mx
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+40-layer ffn_gate_exps (natural) [B=32] |   41943040  0.00% | 0.7070 0.8112 0.8779 0.9824 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1471 1.3893
+40-layer ffn_gate_exps (natural) [B=256] |    5242880  0.00% | 0.7070 0.7460 0.7758 0.9331 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.3196
+40-layer ffn_gate_exps (greedy_cos) [B=32] |   41943040  0.00% | 0.6498 0.7661 0.8452 0.9944 |   0.00%   0.00%   0.00%   0.00% | 0.9189 1.0835 1.4062
+40-layer ffn_gate_exps (greedy_cos) [B=256] |    5242880  0.00% | 0.6498 0.6950 0.7299 0.9806 |   0.00%   0.00%   0.00%   0.00% | 0.9189 0.9829 1.3868
+40-layer ffn_gate_exps (signed_greedy_cos) [B=32] |   41943040  0.00% | 0.6462 0.7632 0.8430 0.9941 |   0.00%   0.00%   0.00%   0.00% | 0.9138 1.0794 1.4059
+40-layer ffn_gate_exps (signed_greedy_cos) [B=256] |    5242880  0.00% | 0.6462 0.6917 0.7268 0.9775 |   0.00%   0.00%   0.00%   0.00% | 0.9138 0.9783 1.3823
+40-layer ffn_up_exps (natural) [B=32] |   41943040  0.00% | 0.7070 0.8112 0.8780 0.9899 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1471 1.4000
+40-layer ffn_up_exps (natural) [B=256] |    5242880  0.00% | 0.7070 0.7460 0.7758 0.9097 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.2865
+40-layer ffn_up_exps (greedy_cos) [B=32] |   41943040  0.00% | 0.6522 0.7677 0.8460 0.9785 |   0.00%   0.00%   0.00%   0.00% | 0.9223 1.0856 1.3838
+40-layer ffn_up_exps (greedy_cos) [B=256] |    5242880  0.00% | 0.6520 0.6963 0.7306 0.9384 |   0.00%   0.00%   0.00%   0.00% | 0.9220 0.9846 1.3270
+40-layer ffn_up_exps (signed_greedy_cos) [B=32] |   41943040  0.00% | 0.6486 0.7649 0.8439 0.9827 |   0.00%   0.00%   0.00%   0.00% | 0.9173 1.0817 1.3898
+40-layer ffn_up_exps (signed_greedy_cos) [B=256] |    5242880  0.00% | 0.6485 0.6928 0.7274 0.8946 |   0.00%   0.00%   0.00%   0.00% | 0.9172 0.9798 1.2651
+40-layer ffn_down_exps (natural) [B=32] |   41943040  0.00% | 0.7071 0.8113 0.8780 0.9800 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1473 1.3860
+40-layer ffn_down_exps (natural) [B=256] |    5242880  0.00% | 0.7071 0.7460 0.7759 0.9016 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0551 1.2750
+40-layer ffn_down_exps (greedy_cos) [B=32] |   41943040  0.00% | 0.6726 0.7866 0.8610 0.9970 |   0.00%   0.00%   0.00%   0.00% | 0.9513 1.1125 1.4099
+40-layer ffn_down_exps (greedy_cos) [B=256] |    5242880  0.00% | 0.6738 0.7190 0.7526 0.9633 |   0.00%   0.00%   0.00%   0.00% | 0.9530 1.0169 1.3623
+40-layer ffn_down_exps (signed_greedy_cos) [B=32] |   41943040  0.00% | 0.6684 0.7839 0.8592 0.9970 |   0.00%   0.00%   0.00%   0.00% | 0.9453 1.1085 1.4099
+40-layer ffn_down_exps (signed_greedy_cos) [B=256] |    5242880  0.00% | 0.6701 0.7165 0.7504 0.9514 |   0.00%   0.00%   0.00%   0.00% | 0.9476 1.0132 1.3455
+40-layer ALL_EXPS (natural) [B=32]   |  125829120  0.00% | 0.7070 0.8112 0.8780 0.9899 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1471 1.4000
+40-layer ALL_EXPS (natural) [B=256]  |   15728640  0.00% | 0.7070 0.7460 0.7758 0.9331 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.3196
+40-layer ALL_EXPS (greedy_cos) [B=32] |  125829120  0.00% | 0.6581 0.7742 0.8519 0.9970 |   0.00%   0.00%   0.00%   0.00% | 0.9306 1.0950 1.4099
+40-layer ALL_EXPS (greedy_cos) [B=256] |   15728640  0.00% | 0.6581 0.7058 0.7422 0.9806 |   0.00%   0.00%   0.00%   0.00% | 0.9306 0.9982 1.3868
+40-layer ALL_EXPS (signed_greedy_cos) [B=32] |  125829120  0.00% | 0.6542 0.7714 0.8498 0.9970 |   0.00%   0.00%   0.00%   0.00% | 0.9252 1.0910 1.4099
+40-layer ALL_EXPS (signed_greedy_cos) [B=256] |   15728640  0.00% | 0.6542 0.7027 0.7397 0.9775 |   0.00%   0.00%   0.00%   0.00% | 0.9252 0.9938 1.3823
+
+(Full 40-layer x 256-expert natural sweep: 30,720 matrices in 67.4s)
+
+=== Full 30,720-Matrix Natural Pairing Summary ===
+series / pairing                     |  mats | ||L||/||U|| |   E_lower |      mean+-std |  El_min..El_max | rmse_rel | mean_cos |   abs_cos |  neg_s%
+----------------------------------------------------------------------------------------------------------------------------------------------------
+all-40x256 ffn_gate_exps (natural)   | 10240 |    0.99983 |   0.49992 | 0.4999+/-0.0008 | 0.4966..0.5034  |  0.70705 |  0.00016 |   0.03970 |   0.00%
+all-40x256 ffn_up_exps (natural)     | 10240 |    0.99983 |   0.49992 | 0.4999+/-0.0007 | 0.4973..0.5026  |  0.70705 |  0.00016 |   0.03768 |   0.00%
+all-40x256 ffn_down_exps (natural)   | 10240 |    0.99996 |   0.49998 | 0.5000+/-0.0010 | 0.4949..0.5063  |  0.70709 |  0.00003 |   0.02292 |   0.00%
+all-40x256 ALL_EXPS (natural)        | 30720 |    0.99988 |   0.49994 | 0.4999+/-0.0008 | 0.4949..0.5063  |  0.70706 |  0.00015 |   0.03693 |   0.00%
+
+=== Full 30,720-Matrix Natural Per-Block rho_b (live blocks with ||w_b||>0; zero% = exact all-zero weight blocks) ===
+series / pairing                     |  live_blks  zero% |    p50    p90    p99    max |    <=1%    <=5%   <=10%   <=20% | l/w_50 l/w_90 l/w_mx
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+all-40x256 ffn_gate_exps (natural) [B=32] |  335544320  0.00% | 0.7070 0.8111 0.8779 0.9883 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1470 1.3977
+all-40x256 ffn_gate_exps (natural) [B=256] |   41943040  0.00% | 0.7070 0.7460 0.7758 0.9509 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.3448
+all-40x256 ffn_up_exps (natural) [B=32] |  335544320  0.00% | 0.7070 0.8112 0.8780 0.9899 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1471 1.4000
+all-40x256 ffn_up_exps (natural) [B=256] |   41943040  0.00% | 0.7070 0.7460 0.7758 0.9097 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.2865
+all-40x256 ffn_down_exps (natural) [B=32] |  335544320  0.00% | 0.7071 0.8113 0.8780 0.9932 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.1473 1.4046
+all-40x256 ffn_down_exps (natural) [B=256] |   41943040  0.00% | 0.7070 0.7460 0.7759 0.9465 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0551 1.3385
+all-40x256 ALL_EXPS (natural) [B=32] | 1006632960  0.00% | 0.7070 0.8112 0.8780 0.9932 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1471 1.4046
+all-40x256 ALL_EXPS (natural) [B=256] |  125829120  0.00% | 0.7070 0.7460 0.7758 0.9509 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0549 1.3448
+
+(Matched Gaussian controls: 64 draws x 2 shapes in 2.3s)
+
+=== Matched Random Gaussian Controls ===
+series / pairing                     |  mats | ||L||/||U|| |   E_lower |      mean+-std |  El_min..El_max | rmse_rel | mean_cos |   abs_cos |  neg_s%
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Gaussian 512x2048 (natural)          |    64 |    1.00005 |   0.50003 | 0.5000+/-0.0006 | 0.4987..0.5016  |  0.70712 | -0.00005 |   0.03523 |   0.00%
+Gaussian 512x2048 (greedy_cos)       |    64 |    0.86559 |   0.42832 | 0.4283+/-0.0002 | 0.4278..0.4288  |  0.65446 |  0.14349 |   0.14354 |   0.00%
+Gaussian 512x2048 (signed_greedy)    |    64 |    0.85816 |   0.42411 | 0.4241+/-0.0002 | 0.4236..0.4245  |  0.65123 |  0.15194 |   0.15194 |  49.82%
+Gaussian 2048x512 (natural)          |    64 |    0.99970 |   0.49985 | 0.4998+/-0.0006 | 0.4986..0.5014  |  0.70700 |  0.00030 |   0.01756 |   0.00%
+Gaussian 2048x512 (greedy_cos)       |    64 |    0.93931 |   0.46874 | 0.4687+/-0.0002 | 0.4682..0.4694  |  0.68464 |  0.06254 |   0.06265 |   0.00%
+Gaussian 2048x512 (signed_greedy)    |    64 |    0.93475 |   0.46631 | 0.4663+/-0.0002 | 0.4659..0.4670  |  0.68287 |  0.06739 |   0.06739 |  49.86%
+
+=== Gaussian Controls Per-Block rho_b (live blocks with ||w_b||>0; zero% = exact all-zero weight blocks) ===
+series / pairing                     |  live_blks  zero% |    p50    p90    p99    max |    <=1%    <=5%   <=10%   <=20% | l/w_50 l/w_90 l/w_mx
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+Gaussian 512x2048 (natural) [B=32]   |    2097152  0.00% | 0.7070 0.8115 0.8782 0.9710 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1476 1.3733
+Gaussian 512x2048 (natural) [B=256]  |     262144  0.00% | 0.7071 0.7459 0.7755 0.8273 |   0.00%   0.00%   0.00%   0.00% | 1.0001 1.0548 1.1700
+Gaussian 512x2048 (greedy_cos) [B=32] |    2097152  0.00% | 0.6544 0.7690 0.8467 0.9546 |   0.00%   0.00%   0.00%   0.00% | 0.9255 1.0875 1.3500
+Gaussian 512x2048 (greedy_cos) [B=256] |     262144  0.00% | 0.6543 0.6973 0.7308 0.8021 |   0.00%   0.00%   0.00%   0.00% | 0.9254 0.9861 1.1343
+Gaussian 512x2048 (signed_greedy) [B=32] |    2097152  0.00% | 0.6512 0.7662 0.8446 0.9627 |   0.00%   0.00%   0.00%   0.00% | 0.9210 1.0836 1.3615
+Gaussian 512x2048 (signed_greedy) [B=256] |     262144  0.00% | 0.6512 0.6940 0.7278 0.7930 |   0.00%   0.00%   0.00%   0.00% | 0.9210 0.9815 1.1214
+Gaussian 2048x512 (natural) [B=32]   |    2097152  0.00% | 0.7070 0.8114 0.8780 0.9796 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.1474 1.3853
+Gaussian 2048x512 (natural) [B=256]  |     262144  0.00% | 0.7070 0.7459 0.7755 0.8309 |   0.00%   0.00%   0.00%   0.00% | 0.9999 1.0548 1.1750
+Gaussian 2048x512 (greedy_cos) [B=32] |    2097152  0.00% | 0.6847 0.7936 0.8653 0.9650 |   0.00%   0.00%   0.00%   0.00% | 0.9684 1.1224 1.3647
+Gaussian 2048x512 (greedy_cos) [B=256] |     262144  0.00% | 0.6846 0.7251 0.7565 0.8177 |   0.00%   0.00%   0.00%   0.00% | 0.9682 1.0255 1.1564
+Gaussian 2048x512 (signed_greedy) [B=32] |    2097152  0.00% | 0.6828 0.7922 0.8641 0.9646 |   0.00%   0.00%   0.00%   0.00% | 0.9657 1.1203 1.3642
+Gaussian 2048x512 (signed_greedy) [B=256] |     262144  0.00% | 0.6828 0.7235 0.7546 0.8089 |   0.00%   0.00%   0.00%   0.00% | 0.9657 1.0231 1.1440
+
+=== Gaussian Controls Certified Activation Slack ===
+series / pairing                     | samples | actual_avg actual_max |    B32_avg    B32_max  tight32 |   B256_avg   B256_max tight256
+----------------------------------------------------------------------------------------------------------------------------------------------
+Gaussian 512x2048 (natural)          |     512 |    0.71241    0.80179 |    22.1049    25.1544   31.04x |    22.7079    25.8441   31.89x
+Gaussian 512x2048 (greedy_cos)       |     512 |    0.65345    0.72252 |    20.3425    23.1783   31.15x |    20.9078    23.7608   32.02x
+Gaussian 512x2048 (signed_greedy)    |     512 |    0.64959    0.74100 |    20.2510    23.4499   31.19x |    20.8096    24.0681   32.05x
+Gaussian 2048x512 (natural)          |     512 |    0.70925    0.77591 |    11.0271    12.0665   15.55x |    11.3266    12.4419   15.97x
+Gaussian 2048x512 (greedy_cos)       |     512 |    0.68582    0.77434 |    10.6549    11.8944   15.54x |    10.9473    12.2672   15.96x
+Gaussian 2048x512 (signed_greedy)    |     512 |    0.68345    0.75958 |    10.6223    11.8237   15.54x |    10.9191    12.0901   15.98x
+
+TOTAL GGUF SUITE ELAPSED: 167.5s
+MEASURED_ARCH=qwen4exp
+=== TARGET DIR SIZE ===
+487	/home/ctown-admin/factory/.target/omnigenous-algebra-297-qwen4

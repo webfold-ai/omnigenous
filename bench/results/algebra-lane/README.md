@@ -76,56 +76,32 @@ suite 71.9 s.
   `E_lower` 0.49940–0.50022 over its 96 matrices; signed greedy 0.4402–0.4421. Same shape of
   result.
 
-## Qwen4-35B-A3B (the distinct model) — run pending
+## Qwen4-35B-A3B (the distinct model) — MEASURED 2026-12-08
 
 Qwen4-35B-A3B is a **distinct model** from Qwen3.6-35B-A3B and is never substituted by it
-(owner correction, 2026-12-09). Everything above measured Qwen3.6; it does not stand for Qwen4.
-This is the second receipt, and it carries no numbers until the run below is done.
+(owner correction, 2026-12-09). Everything above measured Qwen3.6; this section measures Qwen4
+on its own weights, with the same gates and the same measurement flags.
 
-- Weights: `unsloth/Qwen4-35B-A3B-GGUF` UD-Q4_K_M, 23.66 GB, plus the 11.52 GB PLE/Engram table
-  (35.18 GB together), held at `/mnt/rammodel` — a 40 GiB tmpfs on the build box `10.0.63.10`,
-  with zero root-disk impact. The run records every split's size and sha256.
-- Architecture the loader reads (`qwen4exp`): 40 trunk layers = 30 gated DeltaNet + 10
-  sparse/full attention with the QSA indexer, 4 hyper-connection streams, hidden 2048, MoE
-  d_ff 512, 256 experts. The file also carries an MTP draft block, so the test measures
-  `block_count - nextn_predict_layers` — the same trunk the model loader keeps.
-- Same gates and the same measurement flags as the Qwen3.6 run: [`box-run-qwen4.sh`](box-run-qwen4.sh).
+**Input verification (sha256 of every split).** `Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf`
+23,664,328,800 bytes, sha256 `d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433`;
+`-00002-of-00002.gguf` (the PLE/Engram table) 11,520,258,240 bytes, sha256
+`419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4`. Loader arch read:
+`qwen4exp`; the test measures the trunk only (`block_count - nextn_predict_layers`). Weights held
+at `/mnt/rammodel`, a 40 GiB tmpfs on the build box `10.0.63.10`, zero root-disk impact.
 
-Status: **not run in this branch yet.** The dispatch that wrote this had no access to the build
-box, and cargo is never run on the workstation. The exact job is:
+**Gates.** rustfmt and `clippy -D warnings` exit 0, release build exit 0,
+`cargo test -p peregrine --example algebra_lane_test` = 5 passed / 0 failed / 0 ignored.
+Total GGUF suite 167.5 s. Raw log: [`algebra_lane_results_qwen4.txt`](algebra_lane_results_qwen4.txt).
 
-```sh
-BOXRUN_WORK=/home/ctown-admin/factory/omnigenous-algebra-lane-test \
-  MODEL_DIR=/mnt/rammodel \
-  sh bench/results/algebra-lane/box-run-qwen4.sh
-```
+**Result (Qwen4-35B-A3B, expert matrices, 256 matrices per series).** Natural pairing
+`‖L‖/‖U‖` 0.99996–1.00010 and `E_lower` 0.49998–0.50005 (mean 0.5000, std 0.0007–0.0009) across
+blk.0 and blk.19 gate/up/down experts — **indistinguishable from the Gaussian control**
+(0.50003 / 0.49985) and from the Qwen3.6 result (0.49989 ± 0.0009). Signed greedy pairing drops
+`E_lower` to 0.4144–0.4158 (Qwen3.6: 0.42197) — the correlated-column permutation carries the
+energy, not the weights' own ordering. Certified activation slack 15.5x (down) to 32.0x (gate/up)
+headroom, the same bands as Qwen3.6.
 
-The run replaces [`algebra_lane_results_qwen4.txt`](algebra_lane_results_qwen4.txt) with the raw
-log. Expected lines, to be filled from that log and never invented:
-
-- `MODEL_MAIN=<the Qwen4 main split under /mnt/rammodel>` and the `df` line for the tmpfs.
-- `rustfmt --check` exit 0; `cargo clippy -p peregrine --example algebra_lane_test -- -D warnings`
-  exit 0; 5 unit tests passed; release build exit 0.
-- `stat` and `sha256sum` for every split; `MEASURED_ARCH=qwen4exp`.
-- `GGUF opened: path=..., arch=qwen4exp, layers=40, experts=256, hidden=2048, moe_dff=512` and
-  `MTP blocks skipped: block_count=..., nextn_predict_layers=..., measured trunk=40`.
-- The same tables as above: matrix concentration, per-block `ρ_b`, certified slack, the 40-layer
-  strided sweep, the full natural sweep and the Gaussian controls.
-
-If the example cannot read the Qwen4 layout it exits with `GGUF suite failed` and the exact
-tensor error (`missing tensor blk.<N>.<kind>.weight` or a dims mismatch). That error is the
-receipt then: it is reported, never replaced by a Qwen3.6 fallback.
-
-## Reproduce
-
-```sh
-cargo test -p peregrine --example algebra_lane_test
-cargo run --release -p peregrine --example algebra_lane_test -- \
-  --gguf /opt/item194/models/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf \
-  --rep-layers 0,19,39 --sweep-experts 32 --full-natural --gaussian-draws 64
-```
-
-`box-run.sh` is the gate sequence as it ran on the build box, with the target dir on the factory
-pool (`CARGO_TARGET_DIR=/home/ctown-admin/factory/.target/omnigenous-algebra-297`) and both model
-hashes verified before the run. `box-run-qwen4.sh` is the same sequence for Qwen4-35B-A3B, with a
-hard refusal of any Qwen3.x path or digest and a `MEASURED_ARCH=qwen4exp` check after the run.
+**Reading.** The hyperbolic lane-energy split holds on Qwen4 exactly as on Qwen3.6 and on the
+Nemotron control: the natural lower-lane norm is half the upper by construction, and no trained
+Qwen4 expert matrix departs from it. A Qwen4-specific lane-energy effect is **not** present at
+this resolution. Script: [`box-run-qwen4.sh`](box-run-qwen4.sh).
