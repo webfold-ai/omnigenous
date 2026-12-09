@@ -807,19 +807,26 @@ impl TierCache {
             return;
         }
         // Index 0 = LRU (evicted first), back = MRU (protected). Place promoted experts
-        // (`new_tier <= 1`) and higher blended priority at the back.
-        let mut indexed: Vec<(usize, (usize, Arc<ExpertW>, u64))> =
-            self.entries.drain(..).enumerate().collect();
-        indexed.sort_by(|(pos_a, (ea, _, _)), (pos_b, (eb, _, _))| {
-            let ta = u8::from(new_tier.get(*ea).copied().unwrap_or(2) <= 1);
-            let tb = u8::from(new_tier.get(*eb).copied().unwrap_or(2) <= 1);
-            let pa = priority.get(*ea).copied().unwrap_or(0);
-            let pb = priority.get(*eb).copied().unwrap_or(0);
+        // (`new_tier <= 1`) and higher blended priority at the back: sort the positions, then
+        // permute the entries by them (each position is taken exactly once).
+        let mut entries: Vec<Option<(usize, Arc<ExpertW>, u64)>> =
+            self.entries.drain(..).map(Some).collect();
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by(|&pos_a, &pos_b| {
+            let ea = entries[pos_a].as_ref().expect("untaken").0;
+            let eb = entries[pos_b].as_ref().expect("untaken").0;
+            let ta = u8::from(new_tier.get(ea).copied().unwrap_or(2) <= 1);
+            let tb = u8::from(new_tier.get(eb).copied().unwrap_or(2) <= 1);
+            let pa = priority.get(ea).copied().unwrap_or(0);
+            let pb = priority.get(eb).copied().unwrap_or(0);
             ta.cmp(&tb)
                 .then_with(|| pa.cmp(&pb))
-                .then_with(|| pos_a.cmp(pos_b))
+                .then_with(|| pos_a.cmp(&pos_b))
         });
-        self.entries = indexed.into_iter().map(|(_, entry)| entry).collect();
+        self.entries = order
+            .into_iter()
+            .map(|pos| entries[pos].take().expect("each position once"))
+            .collect();
     }
 }
 

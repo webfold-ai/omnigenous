@@ -762,17 +762,17 @@ impl GramPair {
         let qx: Vec<i64> = x.iter().map(|&v| (v * scale).round() as i64).collect();
         let qy: Vec<i64> = y.iter().map(|&v| (v * scale).round() as i64).collect();
         self.n += 1;
-        for i in 0..w {
-            let xi = i128::from(qx[i]);
+        for (i, (&qx_i, &qy_i)) in qx.iter().zip(&qy).enumerate() {
+            let xi = i128::from(qx_i);
             self.sum_x[i] += xi;
-            self.sum_y[i] += i128::from(qy[i]);
+            self.sum_y[i] += i128::from(qy_i);
             let base_tri = i * w - (i * (i + 1)) / 2;
-            for j in i..w {
-                self.xtx_tri[base_tri + j] += xi * i128::from(qx[j]);
+            for (j, &qx_j) in qx.iter().enumerate().skip(i) {
+                self.xtx_tri[base_tri + j] += xi * i128::from(qx_j);
             }
             let base_xy = i * w;
-            for o in 0..w {
-                self.xty[base_xy + o] += xi * i128::from(qy[o]);
+            for (o, &qy_o) in qy.iter().enumerate() {
+                self.xty[base_xy + o] += xi * i128::from(qy_o);
             }
         }
     }
@@ -866,6 +866,14 @@ pub struct QsaFold {
     /// one non-Abelian entry of fold 9; it sizes the block-summary byte accounting below.
     pub max_visible_cells: Vec<i128>,
 }
+
+/// Per-layer REAP saliency (`[layer][expert]`, Q32.32 integers), routed counts and the tier
+/// traffic under one weight mode — the inputs of the pruning table.
+pub type PruneInputs = (Vec<Vec<i128>>, Vec<Vec<i64>>, Vec<Vec<u64>>);
+
+/// Per-layer carrier reconstruction errors in ppm and the byte size of one expert at each
+/// carrier: `([layer][carrier], [carrier])`.
+pub type CarrierTables = (Vec<Vec<i64>>, [u64; 4]);
 
 /// One additive per-corpus fold shard carrying the folds above.
 #[derive(Clone)]
@@ -1853,12 +1861,11 @@ impl FoldShard {
                 QSA_BLOCK_SIZES.len()
             ));
         }
-        for b in 0..n_blk {
+        for (b, &expected) in QSA_BLOCK_SIZES.iter().enumerate().take(n_blk) {
             let blk = r.u32()?;
-            if blk != QSA_BLOCK_SIZES[b] {
+            if blk != expected {
                 return Err(format!(
-                    "wfshard block size {blk} at {b}, this build accounts {}",
-                    QSA_BLOCK_SIZES[b]
+                    "wfshard block size {blk} at {b}, this build accounts {expected}"
                 ));
             }
             let mut vis = Vec::with_capacity(n_layers);
@@ -2064,14 +2071,12 @@ impl FoldShard {
     ) -> BlockSummaryBytes {
         let per_block = (self.kv_heads as u64) * (self.kv_head_dim as u64) * u64::from(min_max)
             + u64::from(scaled) * 2;
-        let n_blocks = u64::from(n_cells.div_ceil(u64::from(blk)));
-        let kv_bytes = n_cells
-            .checked_mul(
-                2 * (self.kv_heads as u64)
-                    * (self.kv_head_dim as u64)
-                    * u64::from(self.kv_bytes_per_elem),
-            )
-            .unwrap_or(u64::MAX);
+        let n_blocks = n_cells.div_ceil(u64::from(blk));
+        let kv_bytes = n_cells.saturating_mul(
+            2 * (self.kv_heads as u64)
+                * (self.kv_head_dim as u64)
+                * u64::from(self.kv_bytes_per_elem),
+        );
         let summary_bytes = n_blocks * per_block;
         BlockSummaryBytes {
             block_cells: blk,
@@ -2388,10 +2393,7 @@ impl FoldShard {
     /// The pruning inputs of one calibration shard: per layer the exact REAP saliency `σ_e`
     /// (Q32.32 integers), the routed counts `n_e` (fold 1 — law T over the calibration window),
     /// and the tier traffic under `mode`.
-    pub fn prune_inputs(
-        &self,
-        mode: TierWeightMode,
-    ) -> (Vec<Vec<i128>>, Vec<Vec<i64>>, Vec<Vec<u64>>) {
+    pub fn prune_inputs(&self, mode: TierWeightMode) -> PruneInputs {
         let saliency: Vec<Vec<i128>> = self
             .reap
             .iter()
@@ -2403,11 +2405,7 @@ impl FoldShard {
     /// The per-layer carrier table for the format plan: `[f16, q8, q4, q2]` reconstruction
     /// errors in ppm (the Lloyd distortion of the layer's channel RMS; `0` for f16) and the byte
     /// size of ONE expert at each carrier with an EMPTY keep list (every chart at the carrier).
-    pub fn carrier_tables(
-        &self,
-        moe_dff: usize,
-        cold_bound: i64,
-    ) -> Result<(Vec<Vec<i64>>, [u64; 4]), String> {
+    pub fn carrier_tables(&self, moe_dff: usize, cold_bound: i64) -> Result<CarrierTables, String> {
         let cold = self.lloyd_cold_analysis(moe_dff, cold_bound)?;
         let err: Vec<Vec<i64>> = cold
             .iter()
@@ -2499,7 +2497,7 @@ impl FoldShard {
     /// normalized relative to the maximum co-activation weight in that layer.
     pub fn coact_top_neighbors(&self, top_n: usize) -> Vec<Vec<Vec<(u16, u32)>>> {
         let mut out = vec![vec![Vec::new(); self.n_experts]; self.n_layers];
-        for l in 0..self.n_layers {
+        for (l, out_layer) in out.iter_mut().enumerate() {
             let mut adj: Vec<Vec<(u16, i64)>> = vec![Vec::new(); self.n_experts];
             let mut max_c = 1i64;
             for (&(a, b), &c) in self.census.intra_layer[l].iter() {
@@ -2511,11 +2509,10 @@ impl FoldShard {
                     }
                 }
             }
-            for e in 0..self.n_experts {
-                let nbrs = &mut adj[e];
+            for (slot, nbrs) in out_layer.iter_mut().zip(&mut adj) {
                 nbrs.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(&y.0)));
                 nbrs.truncate(top_n);
-                out[l][e] = nbrs
+                *slot = nbrs
                     .iter()
                     .map(|&(nb, c)| {
                         let w = ((c as f64 / max_c as f64) * 65_535.0)
@@ -2931,7 +2928,7 @@ impl WfProfile {
         let mut reap_total = Vec::with_capacity(shard.n_layers);
         let mut reap_mean = Vec::with_capacity(shard.n_layers);
         let mut cold_carrier = Vec::with_capacity(shard.n_layers);
-        for l in 0..shard.n_layers {
+        for (l, lc) in cold.iter().enumerate() {
             t1_counts.push(shard.t1[l].iter().map(|&c| c.max(0) as u64).collect());
             reap_total.push(
                 shard.reap[l]
@@ -2945,7 +2942,7 @@ impl WfProfile {
                     .map(|r| r.mean_saliency(shard.reap_q_shift) as f32)
                     .collect(),
             );
-            cold_carrier.push(cold[l].expert_carriers.clone());
+            cold_carrier.push(lc.expert_carriers.clone());
         }
 
         let prof = Self {
@@ -3415,9 +3412,12 @@ pub struct EvalRouteRecord {
     pub logits: Vec<f32>,
 }
 
+/// The previous layer's router logits and routed ids per row, for the layer-pair folds.
+type PrevLayer = (usize, Vec<Vec<f64>>, Vec<Vec<usize>>);
+
 struct CaptureSession {
     shard: FoldShard,
-    prev_layer: Option<(usize, Vec<Vec<f64>>, Vec<Vec<usize>>)>,
+    prev_layer: Option<PrevLayer>,
     traj_top1_hist: Vec<Vec<u8>>,
     /// Per layer, the kept-pool set of the previous QSA selection in the current trajectory.
     qsa_prev: Vec<Option<Vec<usize>>>,

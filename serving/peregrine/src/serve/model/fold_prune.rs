@@ -353,6 +353,10 @@ pub struct PruneTableRow {
     pub resident_bytes: u64,
 }
 
+/// The comparison's rows and both arms' plans: `(rows, plans[arm][layer][frac])` with
+/// `arm 0 = REAP saliency, arm 1 = usage count`.
+pub type PruneTable = (Vec<PruneTableRow>, Vec<Vec<Vec<LayerPrunePlan>>>);
+
 /// Build the comparison for both arms from one calibration shard: the rows, and the plans as
 /// `plans[arm][layer][frac]` with `arm 0 = REAP saliency, arm 1 = usage count`.
 /// `carrier_err[j][l]` is carrier `j`'s reconstruction error (ppm) at layer `l`, `carrier_bytes`
@@ -367,7 +371,7 @@ pub fn comparison_table(
     cold_bound: i64,
     caps: &[u64],
     fracs: &[u32],
-) -> Result<(Vec<PruneTableRow>, Vec<Vec<Vec<LayerPrunePlan>>>), PruneError> {
+) -> Result<PruneTable, PruneError> {
     let n_layers = saliency.len();
     let counts_i128: Vec<Vec<i128>> = counts
         .iter()
@@ -376,8 +380,8 @@ pub fn comparison_table(
     let mut all_plans = Vec::with_capacity(2);
     for kind in [PruneSignal::ReapSaliency, PruneSignal::UsageCount] {
         let (sig, oth) = match kind {
-            PruneSignal::ReapSaliency => (&saliency[..], &counts_i128[..]),
-            PruneSignal::UsageCount => (&counts_i128[..], &saliency[..]),
+            PruneSignal::ReapSaliency => (saliency, counts_i128.as_slice()),
+            PruneSignal::UsageCount => (counts_i128.as_slice(), saliency),
         };
         let mut per_layer = Vec::with_capacity(n_layers);
         for l in 0..n_layers {
