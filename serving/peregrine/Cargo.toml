@@ -22,3 +22,18 @@ default = []
 # Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
 gpu = ["modelfold/gpu"]
 
+# The device-chain benches import the gpu modules outright: without the feature they are not
+# buildable, so keep them out of a featureless --all-targets run.
+[[example]]
+name = "qwen4_gpuprof"
+required-features = ["gpu"]
+
+[[example]]
+name = "qwen4_gpuprof_isolate"
+required-features = ["gpu"]
+
+[[example]]
+name = "qwen4_seamfloor"
+required-features = ["gpu"]
+
+

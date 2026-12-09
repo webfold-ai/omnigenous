@@ -1317,7 +1317,7 @@ fn tierload_payload(ty: u32, n_elem: u64, seed: u32) -> Vec<u8> {
     };
     let (qk, bb) = block_geom(ty).unwrap_or_else(|| panic!("tierload: no block geometry for {ty}"));
     assert!(
-        n_elem % qk as u64 == 0,
+        n_elem.is_multiple_of(qk as u64),
         "tierload: {n_elem} elements is not whole {qk}-blocks"
     );
     let mut rng = TierLoadXor(seed | 1);

@@ -8817,10 +8817,10 @@ from pos 7): worst |dev| {worst:.3e} over row scale {scale:.3e}"
         // One probe entry per projection role: (path, seam-read?, served face, rowh B, rown B,
         // conv B). The seam set is `step_qwen4`'s reads, role by role — the walk runs BEFORE the
         // release and again after it, and the two lists are compared entry by entry.
-        fn probe_faces(
-            m: &Model,
-        ) -> Vec<(String, bool, Option<&'static str>, usize, usize, usize)> {
-            let mut v: Vec<(String, bool, Option<&'static str>, usize, usize, usize)> = Vec::new();
+        type ProbeFace = (String, bool, Option<&'static str>, usize, usize, usize);
+
+        fn probe_faces(m: &Model) -> Vec<ProbeFace> {
+            let mut v: Vec<ProbeFace> = Vec::new();
             let push = |v: &mut Vec<_>, n: &str, seam: bool, p: &Proj, conv: usize| {
                 v.push((
                     n.to_string(),
