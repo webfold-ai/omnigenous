@@ -365,14 +365,13 @@ faces at {m}x{k} — they are different layouts on the same binding"
     if coop {
         let rpw = envu("DEC_COOP_RPW", 4);
         let lw = envu("DEC_COOP_LOCAL", 64);
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, xs_sx.0, xs_sx.1]);
         // subgroup 32: NVIDIA's warp. When lanes_per_row lands on one subgroup the reduce is a
         // shuffle with no shared array and no barriers — llama.cpp's CUDA mmvq shape.
         let sg = envu("DEC_COOP_SG", 32);
-        let pipe = g.vk.pipeline(
-            &gemv_coop_bytes_sc(m, k, lw, rpw, carrier, sg, two_level),
-            l1,
-        );
+        let spv = gemv_coop_bytes_sc(m, k, lw, rpw, carrier, sg, two_level);
+        let (l1, d1) =
+            g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_coop");
+        let pipe = g.vk.pipeline(&spv, l1);
         return Gemv {
             pipe,
             layout: l1,
@@ -390,39 +389,27 @@ faces at {m}x{k} — they are different layouts on the same binding"
         };
     }
     let (l1, d1, pipe) = if sb {
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, xs_sx.0, xs_sx.1]);
+        let spv = modelfold::simt::gemv_dp4a_sb_bytes(m, k, local_wg(), 1, 1, 1, s);
+        let (l1, d1) =
+            g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_sb");
         // bt = 1 is REQUIRED under split-K (the kernel asserts the `WorkgroupId.y` claim is the
         // segment, not the batch column); rt/uu stay 1 until a decode tile sweep says otherwise.
-        (
-            l1,
-            d1,
-            g.vk.pipeline(
-                &modelfold::simt::gemv_dp4a_sb_bytes(m, k, local_wg(), 1, 1, 1, s),
-                l1,
-            ),
-        )
+        (l1, d1, g.vk.pipeline(&spv, l1))
     } else if carrier.is_chart() {
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, xs_sx.0, xs_sx.1]);
-        (
-            l1,
-            d1,
-            g.vk.pipeline(
-                &gemv_dp4a_dyn_bytes_sc(m, k, local_wg(), s, carrier, two_level),
-                l1,
-            ),
-        )
+        let spv = gemv_dp4a_dyn_bytes_sc(m, k, local_wg(), s, carrier, two_level);
+        let (l1, d1) =
+            g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_dp4a");
+        (l1, d1, g.vk.pipeline(&spv, l1))
     } else {
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1]);
-        (
-            l1,
-            d1,
-            g.vk.pipeline(&gemv_bytes(m, k, local_wg(), s, Carrier::F16), l1),
-        )
+        let spv = gemv_bytes(m, k, local_wg(), s, Carrier::F16);
+        let (l1, d1) = g.vk.ssbo_set_checked(&spv, &[w, x, out1], "gemv_f16");
+        (l1, d1, g.vk.pipeline(&spv, l1))
     };
     let stage2 = (s > 1 && !fold).then(|| {
-        let (l2, d2) = g.vk.ssbo_set(&[partials, ones, y]);
-        let p2 =
-            g.vk.pipeline(&gemv_bytes(m, s, local_wg(), 1, Carrier::F32), l2);
+        let spv2 = gemv_bytes(m, s, local_wg(), 1, Carrier::F32);
+        let (l2, d2) =
+            g.vk.ssbo_set_checked(&spv2, &[partials, ones, y], "gemv_f32_stage2");
+        let p2 = g.vk.pipeline(&spv2, l2);
         (p2, l2, d2, (m.div_ceil(local_wg()), 1u32))
     });
     Gemv {
@@ -484,20 +471,18 @@ pub unsafe fn make_moe_gemv(
     if weighted {
         bufs.push(swt);
     }
-    let (l1, d1) = g.vk.ssbo_set(&bufs);
-    let pipe = g.vk.pipeline(
-        &modelfold::simt::gemv_dp4a_moe_bytes(
-            m,
-            k,
-            local_wg(),
-            carrier,
-            wpe,
-            dmpe,
-            weighted,
-            x_slot,
-        ),
-        l1,
+    let spv = modelfold::simt::gemv_dp4a_moe_bytes(
+        m,
+        k,
+        local_wg(),
+        carrier,
+        wpe,
+        dmpe,
+        weighted,
+        x_slot,
     );
+    let (l1, d1) = g.vk.ssbo_set_checked(&spv, &bufs, "gemv_moe");
+    let pipe = g.vk.pipeline(&spv, l1);
     Gemv {
         pipe,
         layout: l1,
@@ -620,15 +605,14 @@ pub unsafe fn make_fused_gemv(
         (false, Some(_)) => vec![w, x_in, gain, out1, res, x_out],
         (false, None) => vec![w, x_in, gain, out1],
     };
-    let (l1, d1) = g.vk.ssbo_set(&bufs);
-    let pipe = g.vk.pipeline(
-        &gemv_norm_bytes_sc(m, k, FWG, s, carrier, eps, residual, two_level),
-        l1,
-    );
+    let spv = gemv_norm_bytes_sc(m, k, FWG, s, carrier, eps, residual, two_level);
+    let (l1, d1) = g.vk.ssbo_set_checked(&spv, &bufs, "gemv_norm");
+    let pipe = g.vk.pipeline(&spv, l1);
     let stage2 = (s > 1).then(|| {
-        let (l2, d2) = g.vk.ssbo_set(&[partials, ones, y]);
-        let p2 =
-            g.vk.pipeline(&gemv_bytes(m, s, local_wg(), 1, Carrier::F32), l2);
+        let spv2 = gemv_bytes(m, s, local_wg(), 1, Carrier::F32);
+        let (l2, d2) =
+            g.vk.ssbo_set_checked(&spv2, &[partials, ones, y], "gemv_f32_stage2");
+        let p2 = g.vk.pipeline(&spv2, l2);
         (p2, l2, d2, (m.div_ceil(local_wg()), 1u32))
     });
     Gemv {
@@ -677,11 +661,9 @@ pub unsafe fn make_actq_gemv(
         bufs.push(a);
         bufs.push(b);
     }
-    let (layout, dset) = g.vk.ssbo_set(&bufs);
-    let pipe = g.vk.pipeline(
-        &gemv_actq_bytes_sc(m, k, s, carrier, act, two_level),
-        layout,
-    );
+    let spv = gemv_actq_bytes_sc(m, k, s, carrier, act, two_level);
+    let (layout, dset) = g.vk.ssbo_set_checked(&spv, &bufs, "gemv_actq");
+    let pipe = g.vk.pipeline(&spv, layout);
     Gemv {
         pipe,
         layout,
@@ -717,7 +699,7 @@ pub unsafe fn make_step_named(
     gy: u32,
     name: &'static str,
 ) -> Step {
-    let (layout, dset) = g.vk.ssbo_set(bufs);
+    let (layout, dset) = g.vk.ssbo_set_checked(spv, bufs, name);
     Step {
         pipe: g.vk.pipeline(spv, layout),
         layout,
