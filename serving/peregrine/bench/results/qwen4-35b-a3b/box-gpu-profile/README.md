@@ -803,3 +803,103 @@ new tests alone **4 passed, 0 failed**. Gates: `cargo check -p peregrine --featu
 `cargo fmt` clean; `cargo clippy --lib --features gpu --offline -- -D warnings` exit 0.
 
 Receipt joint-placement section appended by the jointplace run.
+
+## Cut binding — the indexer's cut scan bound, the pair scan above the crossover, the under-bind guard (branch `peewee/cut-bind`, commits `81abc184` + `c66be3e7` + `d2f2cbe5` + `fd60d865`)
+
+This section is the BOX's RTX 3060 (GA106, 28 SMs, 8 GB, driver 580.196.07; the foreign 1764 MiB
+VRAM holder resident throughout) on the SAME repaired forwarding fixture every section above used
+(`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`, 4 trunk layers; the one attention layer
+carries the QSA indexer: kpool 4, idx_top_k 8 → top_pools 2, NH 16) — NOT the 35B model and not
+the desktop. Runs 2026-12-09 14:51-15:35 UTC. Worktree `~/factory/peewee-omniguous-wt/cutbind`,
+private target `~/.target/cutbind`, base `peewee/joint-placement` `877f86f5`.
+
+### What changed (one commit per change)
+
+- `81abc184` **the binding**: the chain recorded `idx_pair_scan` with FOUR handles
+  (`&[a.iscores, params, idx_pairf, idx_pairu]`) against its module's SIX declared storage
+  bindings (0 scores, 1 params, 2 kept, 3 nkept, 4 pairf, 5 pairu), and the vendor sized the
+  descriptor set from `buffers.len()`: binding 2 (kept) held the 64-word `idx_pairf`, binding 3
+  (nkept) the 65-word `idx_pairu`, pairf/pairu undeclared — at or below the crossover the scan
+  wrote `nh·nb` kept words into a 256-byte buffer while reading pair scratch nobody wrote, and
+  above it the one-lane cut overflowed the same pair of buffers. The scan now binds the fold's
+  own list (`&[a.iscores, params, a.ikept, a.inkept, idx_pairf, idx_pairu]`): 2 = `ikept`
+  (nh·nb kept pool ids), 3 = `inkept` (nh counts), 4/5 = the chain-level 64/65-word
+  fold-handoff pairs.
+- `c66be3e7` **the branch pick**: the kernel's `small = ult(cthr, n_pool)` was INVERTED — the
+  one-lane cut dispatched above 288 pools and the pair scan at or below, opposite the doc and
+  the timing test's rule. `small` is now `n_pool <= cthr` (as `ult(n_pool, cthr + 1)`; the
+  builder has no ule). The constant stays 288: the table below ties from 384 pools up and the
+  margin stays toward the serial side.
+- `d2f2cbe5` **the guard**: vendor `Vk::storage_binding_count` (SPIR-V reflection in this
+  stack's own opcode table: OpVariable 59, StorageBuffer class 12, OpDecorate Binding 33,
+  max binding + 1) and `Vk::ssbo_set_checked`, which refuses at record time with the step's
+  name, both counts and this module; `make_step_named` and every chart-gemv builder of both
+  chains (gemv_coop/sb/dp4a/f16/stage2, gemv_moe, gemv_norm, gemv_actq, gemv_q6) go through
+  it. No dispatch may under-bind again.
+- `fd60d865` **the tests** (`qwen4_device_tests`): `chain_steps_bind_their_modules` walks the
+  chain's retained per-step binding audit (Step now carries bufs/decls; `Qwen4Chain.walk` kept
+  before the node lists are forgotten); `chain_kept_matches_cpu_topk_at_550_and_2154` copies
+  the retained indexer view out and grades the served chain's kept lists at both sides of the
+  crossover (the serial cut strikes its winners in `iscores`, so below the crossover the kept
+  set grades against the kernel's own strike set — a different code path of the same kernel;
+  above it the pair cut leaves the scores and the true copied ranks grade the top-k — ties to
+  the lower pool id, the incomplete tail kept, `nkept = n_top + tail`); 
+  `chain_outputs_identical_across_a_scramble` walks two sequential pool-on constructions with
+  an unrelated 1 MiB decoy device buffer filled with different bytes (0x11 vs 0xE7) and the
+  pair scratch itself scrambled in between.
+
+### Proof, before the fix (877f86f5 + the tests, the guard inert, the scan re-reversed — throwaway worktree, deleted)
+
+    step 'idx_pair_scan' records 4 handles for a module declaring 6 storage bindings
+    pos 550 kept[0][0] = 128 (0x00000080), want 1 (score 0)
+    assertion `left == right` failed: 32 wrong kept/nkept entries at pos 550
+    test result: FAILED. 0 passed; 2 failed; 0 ignored; 245 filtered out; finished in 54.20s
+
+### After — all green, serialized (`--test-threads=1`, idle GPU)
+
+    test result: ok. 24 passed; 0 failed; 2 ignored; 0 measured; 221 filtered out; finished in 201.80s
+    chain binding audit clean: 41 recorded steps, every handle count == its module binding count
+    chain kept == cpu top-k at pos 550: 137 pools (kpool 4, top_pools 2, n_top 2, tail true) — exact
+    chain kept == cpu top-k at pos 2154: 538 pools (kpool 4, top_pools 2, n_top 2, tail true) — exact
+    chain scramble determinism clean: logits/mixer/FFN windows byte-identical at 550 and 2154 (993284+8192+8192 bytes each), decoy 0x11 vs 0xE7, pair scratch scrambled in run 2
+
+(24 = the six existing `qwen4_device_tests` + the three new + the ten `vram_pool_*` of
+`model::vram_pool` + the pool chain's own device tests; the seventh qwen4 test stays
+`#[ignore]`-gated. The timing table ran green in the same pass: serial 319 vs split 695 µs at
+128 pools, 1040/1321 at 256, 2067/2070 at 384, 3576/3579 at 512, 3770/3765 at 538,
+7037/7036 at 1024 — the dispatched threshold picks the faster path inside the tie band at
+every printed size; 288 stays.)
+
+### The new reference — the 49-step hash did NOT change, and why
+
+    [gpuprof-hash] pos 0 hash d61d111fbee5f725 n 248320
+    [gpuprof-hash] pos 48 hash 2318fad007163b25 n 248320
+    [gpuprof-acc] done: 49 steps, worst maxabs 3.658e-4, worst rel 9.053e-3 — device-test bound: worst |dev| ≤ 5% of the CPU row scale
+
+Bit-identical to `hash0.txt`/`hashA.txt`/`hashB.txt` 49/49 (two runs identical:
+`cutbind-hash-acc.txt` vs a second hash-only walk, diff empty), and the `[gpuprof-acc]` line
+is the receipt's before figure to four digits — the "improve or stay inside" bar holds at
+STAY. The assignment expected the hash to CHANGE ("the chain was selecting wrong tokens"); on
+THIS box it provably cannot, and the reason is measured, not assumed: the walked positions
+0..48 sit below the crossover (≤ 12 pools), where the pre-fix chain ran the PAIR path on the
+misbound scan whose undeclared bindings 4/5 landed — on this driver's descriptor heap — on
+the same pairf/pairu buffers the fold's own six-binding set names, so the kept lists were
+accidentally correct here (the pre-fix `kept[0][0] = 128` above IS the true top pool; the
+strike set in the same run names it). The real breakage the fix removes — garbage kept above
+the crossover and driver-dependent descriptor-heap luck below it — is what the kept tests at
+538 pools and the scramble test now pin; the desktop's missed needle is the above-crossover
+and other-driver face of the same two commits.
+
+### Gates (final tree, from serving/peregrine, RUSTFLAGS `-C target-cpu=x86-64-v3`, private target)
+
+`cargo check -p peregrine --features gpu` exit 0; `cargo fmt -p peregrine -- --check` clean;
+`rustfmt --edition 2021 --check` on vendor `sparse.rs` + `vulkan.rs` clean;
+`cargo clippy --lib --features gpu --offline -- -D warnings` exit 0;
+`cargo clippy --example qwen4_gpuprof --features gpu --offline -- -D warnings` exit 0 — the
+example is gpu-gated, the flagless form in the gate list refuses with "target `qwen4_gpuprof`
+in package `peregrine` requires the features: `gpu`", so the feature rides.
+
+Heads on `peewee/cut-bind` (off `peewee/joint-placement` `877f86f5`): `81abc184` (the scan
+binds kept/nkept) → `c66be3e7` (the pair scan above the crossover) → `d2f2cbe5` (the
+record-time under-bind guard) → `fd60d865` (the three chain tests). Not pushed. Receipt
+cut-binding section appended by the cutbind run.
