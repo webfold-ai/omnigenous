@@ -10,7 +10,9 @@ peregrine-ng is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serv
 - `src/countlm.rs`: the byte-level count model.
 - Vulkan/SPIR-V GPU decode path (`src/serve/gpu.rs`), behind the `gpu` Cargo feature. The feature
   forwards to modelfold's `gpu` feature. It is off by default.
-- There is no `src/bin`. The crate builds only as a library.
+- `src/bin/fold_profile.rs`: the `fold-profile` CLI for one-pass MoE profile capture, corpus
+  mixing/unfolding, saliency-weighted tier + ridge-head planning (`<model>.wfprof`), held-out
+  evaluation, and fail-closed serving verification.
 
 ## Serving a fold-trained count model
 
@@ -37,6 +39,47 @@ curl -s localhost:8080/v1/chat/completions -d '{}'                              
 returns exactly `Reader::bits_per_byte` of the text (the first byte has no context and is not scored).
 `n != 1`, `stop`, `echo` and `logprobs` are rejected with a 400 rather than ignored. The count server is
 a separate listener (`serve_countlm`); it does not share a port with the neural `serve`.
+
+## One-Pass MoE Fold Profiling (`fold-profile`)
+
+For any MoE GGUF checkpoint (including `qwen4exp`), one teacher-forced prefill pass captures six
+additive per-corpus fold shards (`T1` counts, `REAP` saliency `Σ g·||y||_2`, activation second
+moments `act2`, router-logit `Gram` pairs, routing `CountLM`, and inter/intra-layer `census` edges),
+composes or ablates corpora via integer `mix` and exact `unfold`, and emits a weights-SHA-256-keyed
+`<model>.wfprof` sidecar:
+
+```sh
+# 1. One-pass capture (per corpus) -> additive <corpus>.wfshard + .json manifest
+fold-profile capture --model Qwen3.6-35B-A3B-UD-Q4_K_M.gguf --corpus stock_cal.jsonl --corpus-id c1 --out c1.wfshard
+
+# 2. Corpus as a dial: mix / exact unfold + saliency-weighted tiering + ridge heads -> <model>.wfprof
+fold-profile mix --out mixed.wfshard --corpus-id mix 1:c1.wfshard 1:c2.wfshard
+fold-profile unfold --from mixed.wfshard --subtract c2.wfshard --out c1_clean.wfshard
+fold-profile plan --shard c1_clean.wfshard --out qwen4.wfprof --mode saliency --lambda 10 --heads-f16
+
+# 3. Held-out multi-arm benchmark & live fail-closed serving verification
+fold-profile eval --model Qwen3.6-35B-A3B-UD-Q4_K_M.gguf --heldout stock_heldout.jsonl --profile qwen4.wfprof --shard c1_clean.wfshard
+SERVEFOLD_PROFILE=qwen4.wfprof SERVEFOLD_MOE_TIERS=52428800 SERVEFOLD_REPLAN=1 fold-profile verify-serve --model Qwen3.6-35B-A3B-UD-Q4_K_M.gguf --profile qwen4.wfprof --prompt-file prompt.txt
+```
+
+Serving dials:
+- `SERVEFOLD_PROFILE=<path.wfprof>`: loads the sidecar, verifies `weights_sha256` and model shape
+  **fail-closed** before loading tensors, feeds tier placement via `apeiron::engine::plan_tiers`,
+  and wires the fitted ridge heads into `TierTable::heads`.
+- `SERVEFOLD_TIER_WEIGHT=saliency|count|hybrid:<pct>`: selects REAP saliency vs raw `T1` weighting.
+- `SERVEFOLD_REPLAN=1` (`SERVEFOLD_REPLAN_ALPHA=0.5`): after prompt prefill completes, runs the
+  `O(E^2 + E·T)` co-activation affinity re-planner across all layers to re-rank decode cache and
+  layer-ahead prefetch priorities.
+
+### Fleet-Affinity Replica Routing with `Switchyard` + `Sketch`
+
+Each domain fold shard (`math.wfshard`, `code.wfshard`, ...) compiles into a domain-specialized
+`<model>.wfprof` replica sidecar without re-training weights. Because `modelfold::auto::guard::Sketch`
+computes a word-unigram fingerprint and `modelfold::auto::switchyard::Switchyard` pairs capability
+filters with conformal `Guard::calibrate` admission, a fleet router can keep warm replicas holding
+domain-specific `<model>.wfprof` hot sets and route incoming prompts matching a domain's witnessed
+`Sketch` distribution directly to that replica (with out-of-distribution requests escalating cleanly
+to a general-purpose replica; see `fold_profile_tests::switchyard_sketch_fleet_affinity_routing_with_domain_profiles`).
 
 ## Features
 

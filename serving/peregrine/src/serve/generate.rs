@@ -121,6 +121,10 @@ impl Engine {
         // route, the token bookkeeping — still runs strictly in position order below the batch. It can:
         // the adapter and the recall vote touch only LOGITS, never the hidden state, so a batch of
         // hiddens computed up front is exactly what the sequential order would have produced.
+        let replan_on = replan_enabled_from_env() && prompt.len() > sess.toks.len();
+        if replan_on {
+            begin_prefill_replan_tally(self.model.cfg.layers, self.model.cfg.n_experts);
+        }
         let bchunk = prefill_batch();
         if bchunk > 1 && sess.st.batches() && prompt.len() > sess.toks.len() + 1 {
             let head = m_head(&self.model);
@@ -447,6 +451,29 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
             }
         }
         let base = sess.toks.len();
+        if !p.ttl
+            && !p.recall
+            && !beta_folds()
+            && self.adapter.is_none()
+            && !p.walk_lane
+            && !p.vote_lane
+            && !p.walk_columns
+            && matches!(&sess.st, DecodeState::Qwen4(_))
+            && chunked_prefill_chunk() > 0
+            && prompt.len() > base + 1
+        {
+            if let DecodeState::Qwen4(s) = &mut sess.st {
+                let tail = &prompt[base..];
+                let rows = cpu_prefill_qwen4exp_chunked(&self.model, s, tail);
+                if let Some(last) = rows.last() {
+                    sess.last_hidden = None;
+                    sess.last_logits = last.iter().map(|&v| v as f32).collect();
+                    sess.pos += tail.len();
+                    sess.toks.extend_from_slice(tail);
+                }
+            }
+        }
+        let base = sess.toks.len();
         for (j, &t) in prompt[base..].iter().enumerate() {
             // LEARN: the previous hidden was followed by `t`. This is observed text — the walker
             // updating the track where it steps. Teacher-forced, one pass, no gradients.
@@ -473,6 +500,18 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                 apply_mine,
             );
             self.route_resonance(sess, p);
+        }
+        if replan_on {
+            if let Some(tally) = finish_prefill_replan_tally() {
+                if let Some(res) = self.replan_after_prefill(&tally, replan_alpha_from_env()) {
+                    eprintln!(
+                        "[moe-replan] {} layers x {} experts re-planned in {:.3} ms",
+                        res.plans.len(),
+                        self.model.cfg.n_experts,
+                        res.elapsed_us as f64 / 1000.0
+                    );
+                }
+            }
         }
         // decode — sample the boundary, emit, fold it back.
         //

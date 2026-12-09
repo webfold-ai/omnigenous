@@ -496,6 +496,8 @@ pub(crate) fn load_model_moe_tiers(
                         hidden: cfg.hidden,
                         moe_dff: cfg.moe_dff,
                         heads: route_heads_for_model(cfg.layers, cfg.n_experts),
+                        profile: None,
+                        decode_priority: std::sync::Mutex::new(None),
                         src: std::sync::Mutex::new(TierSource::Safetensors(
                             SafetensorsSource::open(dir),
                         )),
@@ -1940,8 +1942,24 @@ pub fn load_model_qwen4exp_gguf_tiers(
     mirror: bool,
     tier_opts: Option<TierOpts>,
 ) -> Model {
+    let env_prof = profile_path_from_env().map(|p| {
+        WfProfile::load(&p).unwrap_or_else(|e| panic!("SERVEFOLD_PROFILE={p}: {e}"))
+    });
+    load_model_qwen4exp_gguf_with_profile(path, carrier, mirror, tier_opts, env_prof.as_ref())
+        .unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Load a `qwen4exp` GGUF with an explicit optional [`WfProfile`] sidecar, verifying the file's
+/// `weights_sha256` and model shape fail-closed before reading tensor payloads.
+pub fn load_model_qwen4exp_gguf_with_profile(
+    path: &str,
+    carrier: Carrier,
+    mirror: bool,
+    tier_opts: Option<TierOpts>,
+    profile: Option<&WfProfile>,
+) -> Result<Model, String> {
     use crate::serve::gguf::Gguf;
-    let g = Gguf::open(path).expect("gguf open");
+    let g = Gguf::open(path)?;
     let a = g.arch().to_string();
     assert!(a == "qwen4exp", "load_model_qwen4exp_gguf on arch {a}");
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
@@ -1955,6 +1973,15 @@ pub fn load_model_qwen4exp_gguf_tiers(
     let nextn = mi("nextn_predict_layers").unwrap_or(0) as usize;
     let layers = blocks - nextn; // the trunk; the last `nextn` blocks are the MTP draft
     let n_experts = mi("expert_count").unwrap_or(0) as usize;
+
+    let weight_mode = tier_weight_mode_from_env();
+    let prof_traffic = if let Some(prof) = profile {
+        prof.verify_shape(layers, n_experts)?;
+        prof.verify_weights(path)?;
+        Some(prof.tier_traffic(weight_mode))
+    } else {
+        None
+    };
     let n_used = mi("expert_used_count").unwrap_or(0) as usize;
     // per-expert width: scalar, or a per-layer array this file does not carry
     let moe_dff = g
@@ -2445,7 +2472,8 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let tier_table = tier_opts.as_ref().map(|o| {
             let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
             let bytes = vec![per_expert; n_experts];
-            let traffic = tier_traffic_row(o.traffic.as_ref(), l, layers, n_experts);
+            let effective_traffic = o.traffic.as_ref().or(prof_traffic.as_ref());
+            let traffic = tier_traffic_row(effective_traffic, l, layers, n_experts);
             let caps = tier_caps(o.device_budget, o.cpu_budget);
             let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
                 Ok(p) => p,
@@ -2468,6 +2496,10 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 o.device_budget,
                 o.cpu_budget
             );
+            let heads = route_heads_for_model(layers, n_experts)
+                .or_else(|| profile.map(|p| std::sync::Arc::new(p.heads.clone())));
+            let prof_state =
+                profile.map(|p| std::sync::Arc::new(p.layer_profile_state(l, weight_mode)));
             std::sync::Arc::new(TierTable {
                 tier: plan
                     .iter()
@@ -2481,7 +2513,9 @@ pub fn load_model_qwen4exp_gguf_tiers(
                 mirror,
                 hidden,
                 moe_dff,
-                heads: route_heads_for_model(layers, n_experts),
+                heads,
+                profile: prof_state,
+                decode_priority: std::sync::Mutex::new(None),
                 src: std::sync::Mutex::new(TierSource::Gguf(GgufTierSource::open(
                     &g,
                     [
@@ -3033,7 +3067,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
         peak as f64 / (1 << 30) as f64
     );
 
-    Model {
+    Ok(Model {
         cfg,
         layers: lws,
         embed: Proj::empty(),
@@ -3042,5 +3076,5 @@ pub fn load_model_qwen4exp_gguf_tiers(
         head_hc: Some(head_hc),
         ple_table,
         embed_raw: Some(embed_raw),
-    }
+    })
 }

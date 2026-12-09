@@ -21,6 +21,7 @@ mod cold;
 mod cold_diag;
 mod deltanet;
 mod expert_cache;
+mod fold_profile;
 mod forward;
 mod instrument;
 pub mod kvpool;
@@ -74,6 +75,7 @@ pub use cold_diag::*;
 pub use deltanet::*;
 pub use expert_cache::*;
 pub use fastweight::*;
+pub use fold_profile::*;
 pub use forward::*;
 pub use glm::*;
 pub use hybrid::*;
@@ -104,6 +106,8 @@ pub use vram_pool::*;
 mod chunk_prefill_tests;
 #[cfg(test)]
 mod expert_cache_tests;
+#[cfg(test)]
+mod fold_profile_tests;
 #[cfg(test)]
 mod prefetch_tests;
 #[cfg(test)]

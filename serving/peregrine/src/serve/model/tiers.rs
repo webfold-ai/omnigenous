@@ -376,6 +376,11 @@ pub struct TierTable {
     /// `None` — the variable unset, a refused file, a shape that disagrees with the model —
     /// arms nothing and the prefetch never runs.
     pub heads: Option<Arc<super::moe::RouteHeads>>,
+    /// Per-layer profile summary (`reap`, `coact_top8`) loaded from `<model>.wfprof`, used by
+    /// the post-prefill decode re-planner (`SERVEFOLD_REPLAN=1`).
+    pub profile: Option<Arc<super::fold_profile::LayerProfileState>>,
+    /// Post-prefill decode priority vector `[n_experts]` updated by [`Self::apply_decode_replan`].
+    pub decode_priority: Mutex<Option<Vec<u64>>>,
 }
 
 impl TierTable {
@@ -431,6 +436,18 @@ impl TierTable {
         let mut cache = tier_lock(&self.cache);
         TIER_PREFETCH_WASTED.fetch_add(cache.pending.len() as u64, Relaxed);
         cache.pending.clear();
+    }
+
+    /// Apply a post-prefill decode re-plan: protect promoted prompt-hot experts at the MRU end
+    /// of the fetch cache, demote cold prefill stragglers toward eviction, and publish `priority`
+    /// for layer-ahead prefetch scoring.
+    pub fn apply_decode_replan(&self, new_tier: &[u32], priority: &[u64]) {
+        {
+            let mut cache = tier_lock(&self.cache);
+            cache.reorder_by_priority(new_tier, priority);
+        }
+        let mut prio = tier_lock(&self.decode_priority);
+        *prio = Some(priority.to_vec());
     }
 }
 
@@ -783,6 +800,24 @@ impl TierCache {
 
     fn entries_len(&self) -> usize {
         self.entries.len()
+    }
+
+    fn reorder_by_priority(&mut self, new_tier: &[u32], priority: &[u64]) {
+        if self.policy != PolicyKind::Lru || self.entries.len() <= 1 {
+            return;
+        }
+        // Index 0 = LRU (evicted first), back = MRU (protected). Place promoted experts
+        // (`new_tier <= 1`) and higher blended priority at the back.
+        let mut indexed: Vec<(usize, (usize, Arc<ExpertW>, u64))> =
+            self.entries.drain(..).enumerate().collect();
+        indexed.sort_by(|(pos_a, (ea, _, _)), (pos_b, (eb, _, _))| {
+            let ta = u8::from(new_tier.get(*ea).copied().unwrap_or(2) <= 1);
+            let tb = u8::from(new_tier.get(*eb).copied().unwrap_or(2) <= 1);
+            let pa = priority.get(*ea).copied().unwrap_or(0);
+            let pb = priority.get(*eb).copied().unwrap_or(0);
+            ta.cmp(&tb).then_with(|| pa.cmp(&pb)).then_with(|| pos_a.cmp(pos_b))
+        });
+        self.entries = indexed.into_iter().map(|(_, entry)| entry).collect();
     }
 }
 

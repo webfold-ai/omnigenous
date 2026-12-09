@@ -903,7 +903,7 @@ static PREFILL_ROWS: std::sync::atomic::AtomicUsize =
 
 /// Set the Qwen4 prefill super-chunk at runtime (`0` = the dial's width). The equivalence tests
 /// need both settings inside one process.
-pub(super) fn set_prefill_rows(n: usize) {
+pub fn set_prefill_rows(n: usize) {
     PREFILL_ROWS.store(n, std::sync::atomic::Ordering::SeqCst);
 }
 

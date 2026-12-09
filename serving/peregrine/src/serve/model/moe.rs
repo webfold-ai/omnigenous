@@ -624,6 +624,7 @@ const ROUTE_HEADS_MAGIC: &[u8; 8] = b"SFHEAD01";
 /// input `(logits − mean) / scale` through `w` (row-major, `w[o·n + i]` weights input i to
 /// output o) plus the fit's target mean `bias` — per-expert, so dropping it would reorder the
 /// top-k, which is why the layout carries it.
+#[derive(Clone, Debug)]
 pub struct RouteHeadsPair {
     /// the head for the pair (layer, layer + 1), named by the file's pair record
     pub layer: usize,
@@ -639,6 +640,7 @@ pub struct RouteHeadsPair {
 
 /// The heads of one model: one [`RouteHeadsPair`] per layer pair — `pairs[i]` scores layer
 /// `i + 1` from layer `i`'s logits over `n` experts; the last layer predicts nothing.
+#[derive(Clone, Debug)]
 pub struct RouteHeads {
     /// logits in and out per head — the model's expert count
     pub n: usize,
@@ -801,6 +803,19 @@ fn route_prefetch_issue(heads: &RouteHeads, layer: usize, logits: &[f64], next: 
             acc += row[i] * x[i];
         }
         scores.push(head.bias[o] + acc);
+    }
+    if let Some(prio) = table
+        .decode_priority
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+    {
+        if prio.len() >= n {
+            let max_p = prio[..n].iter().copied().max().unwrap_or(1).max(1) as f32;
+            for o in 0..n {
+                scores[o] += 0.25 * (prio[o] as f32 / max_p);
+            }
+        }
     }
     // the shortlist, highest score first
     let k = (*ROUTE_PREFETCH_K).min(n);
@@ -1087,6 +1102,13 @@ pub fn cpu_ffn_next(
         }
     }
 
+    let hook_armed = super::fold_profile::any_fold_hook_armed();
+    let mut sel_norms: Vec<(usize, f64, f64)> = if hook_armed {
+        Vec::with_capacity(sel.len())
+    } else {
+        Vec::new()
+    };
+
     let mut out = vec![0f64; cfg.hidden];
     // THE VRAM HOT-EXPERT POOL (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`): the pool's hits run a
     // per-layer device chain, its misses run the reference loop below verbatim and a sampled
@@ -1112,10 +1134,21 @@ pub fn cpu_ffn_next(
             }
             let ex = &weights[k];
             let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
+            if hook_armed {
+                let y_norm = d.iter().map(|&v| v * v).sum::<f64>().sqrt();
+                sel_norms.push((e, w, y_norm));
+            }
             for i in 0..cfg.hidden {
                 out[i] += w * d[i];
             }
         }
+    } else if hook_armed {
+        for &(e, w) in &sel {
+            sel_norms.push((e, w, 0.0));
+        }
+    }
+    if hook_armed {
+        super::fold_profile::record_moe_step(layer, &[h2], &[&logits], &[&sel_norms]);
     }
 
     // The shared expert runs for EVERY token — it is not part of the top-k and is not weighted by
@@ -1168,7 +1201,13 @@ pub(crate) fn cpu_ffn_rows(
     if rows.len() == 1 || lw.experts.is_empty() || pool_on {
         return rows.iter().map(|h2| cpu_ffn(cfg, lw, layer, h2)).collect();
     }
+    let hook_armed = super::fold_profile::any_fold_hook_armed();
     let mut sels: Vec<Vec<(usize, f64)>> = Vec::with_capacity(rows.len());
+    let mut row_logits: Vec<Vec<f64>> = if hook_armed {
+        Vec::with_capacity(rows.len())
+    } else {
+        Vec::new()
+    };
     for h2 in rows {
         let logits = cpu_matvec(&lw.router, h2);
         let sel = route_topk(cfg, &logits, lw.router_bias.as_deref());
@@ -1179,6 +1218,9 @@ pub(crate) fn cpu_ffn_rows(
         }
         if let Some(table) = &lw.tiers {
             table.advance_token();
+        }
+        if hook_armed {
+            row_logits.push(logits);
         }
         sels.push(sel);
     }
@@ -1192,8 +1234,18 @@ pub(crate) fn cpu_ffn_rows(
     }
     let weights = routed_experts_weights_parallel(lw, layer, &ids);
     let mut outs = Vec::with_capacity(rows.len());
+    let mut batch_sel_norms: Vec<Vec<(usize, f64, f64)>> = if hook_armed {
+        Vec::with_capacity(rows.len())
+    } else {
+        Vec::new()
+    };
     for (h2, sel) in rows.iter().zip(&sels) {
         let mut out = vec![0f64; cfg.hidden];
+        let mut row_sn = if hook_armed {
+            Vec::with_capacity(sel.len())
+        } else {
+            Vec::new()
+        };
         for &(e, w) in sel.iter() {
             let k = ids
                 .iter()
@@ -1206,9 +1258,16 @@ pub(crate) fn cpu_ffn_rows(
             }
             let ex = &weights[k];
             let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
+            if hook_armed {
+                let y_norm = d.iter().map(|&v| v * v).sum::<f64>().sqrt();
+                row_sn.push((e, w, y_norm));
+            }
             for i in 0..cfg.hidden {
                 out[i] += w * d[i];
             }
+        }
+        if hook_armed {
+            batch_sel_norms.push(row_sn);
         }
         if let Some(sh) = &lw.shared {
             let d = swiglu(&sh.gateup, &sh.down, h2, cfg.shared_dff);
@@ -1223,6 +1282,13 @@ pub(crate) fn cpu_ffn_rows(
             }
         }
         outs.push(out);
+    }
+    if hook_armed {
+        let row_refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+        let lgt_refs: Vec<&[f64]> = row_logits.iter().map(Vec::as_slice).collect();
+        let sn_refs: Vec<&[(usize, f64, f64)]> =
+            batch_sel_norms.iter().map(Vec::as_slice).collect();
+        super::fold_profile::record_moe_step(layer, &row_refs, &lgt_refs, &sn_refs);
     }
     outs
 }
