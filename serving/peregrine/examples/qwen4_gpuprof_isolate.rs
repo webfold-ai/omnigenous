@@ -265,6 +265,7 @@ fn qkv_split_bench(vk: &Vk, g: &GpuCtx, m: u32, k: u32, s: u32, stage2: bool, re
 /// workgroup reduces; no partials, no stage 2. When the lanes per row land on NVIDIA's
 /// subgroup width (32) the reduce is a shuffle with no barriers at all. Same Q8 face as
 /// [`qkv_split_bench`], same chart bytes — the mapping is the only difference.
+#[allow(clippy::too_many_arguments)] // bench lane: the chart's mapping knobs read clearest flat
 fn coop_bench(vk: &Vk, g: &GpuCtx, m: u32, k: u32, local: u32, rpw: u32, sg: u32, reps: usize) {
     let words: Vec<u32> = vec![0x8181_8181u32; (m * (k / 4)) as usize];
     let dm: Vec<u32> = vec![0x0000_2800u32; ((k / 32) * m) as usize];

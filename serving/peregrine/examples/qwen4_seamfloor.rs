@@ -83,7 +83,8 @@ fn devlocal(vk: &Vk, bytes: u64) -> Handle {
 
 /// One recorded command buffer carrying: (optional host→device copy of `up` bytes recorded
 /// FIRST, so the submit consumes the mapped write) + (optional dispatch) + (optional
-/// device→host copy of `rb` bytes with the transfer→host barrier).
+/// device→host copy of `rb` bytes with the transfer→host barrier.
+#[allow(clippy::too_many_arguments)] // the recorded copy+dispatch+copy chain is the point
 fn record(
     vk: &Vk,
     step: Option<&Step>,
@@ -154,6 +155,7 @@ fn submit_infos(cbs: &[CommandBuffer]) -> (Vec<SubmitInfo>, Vec<CommandBuffer>) 
     (infos, owned)
 }
 
+#[allow(clippy::too_many_arguments)] // the walk's knobs (name, cbs, write/read windows) stay flat
 fn sample(
     name: &str,
     vk: &Vk,

@@ -26,6 +26,7 @@ Between 00:17:52 and 00:20:57 UTC on 9 December 2026 the account yokoszn merged 
 | `75b068e7` | [#43](https://github.com/webfold-ai/omnigenous/pull/43): the layer-ahead expert predictor in the decode path (`SERVEFOLD_ROUTE_HEADS`), at 00:19:09 | [#43](https://github.com/webfold-ai/omnigenous/pull/43) |
 | `d03603ad` | [#52](https://github.com/webfold-ai/omnigenous/pull/52): the native rows served through apeiron's bounded-error row family; the apeiron pin moves from `c4632984` to `23b133b`, at 00:19:14 | [#52](https://github.com/webfold-ai/omnigenous/pull/52) |
 | `543f4a76` | [#27](https://github.com/webfold-ai/omnigenous/pull/27): the native two-layer QGAT/GATv2 correction models of item 120, in `experiments/spinor-qgat`, at 00:20:57 | [#27](https://github.com/webfold-ai/omnigenous/pull/27) |
+| after these | [#60](https://github.com/webfold-ai/omnigenous/pull/60), open: `peewee/main-all` brings the four serving slices the mainline had left off back onto `main`, from `peewee/serve-all` `eabbd715` — the merge `121a9d7d` (no textual conflict; `main`'s `Cargo.lock` kept) and `bea91553` (clippy fixes and `required-features = ["gpu"]` on three examples). This page is written on that head | [#60](https://github.com/webfold-ai/omnigenous/pull/60) |
 
 ## 2. Training half, on `main`
 
@@ -51,6 +52,17 @@ modelfold side; it failed at `88a1484e` and on the serving branches since.
 `cargo check -p peregrine`, `-p peregrine --features gpu`, `-p webtrainer-core` and
 `-p webtrainer-curate` each exit 0. Same receipt.
 
+At this head (`bea91553`), with the flags of [#60](https://github.com/webfold-ai/omnigenous/pull/60)'s
+evidence (`RUSTFLAGS=-C target-cpu=x86-64-v3`, offline): `cargo fmt --all -- --check` and
+`cargo clippy -p peregrine --all-targets -D warnings` exit 0 with and without the `gpu` feature;
+`cargo test -p peregrine --lib` gives **231 passed, 1 failed, 3 ignored** — 232 passed, 1 failed,
+6 ignored with `--features gpu`, run serially. The failure is the same countlm test; the three
+tests over the clean clone's 228 are the lazy-tier pin test and two AVX2 timing tests the
+target-cpu flag compiles in. On the box's RTX 3060: 7 `qwen4_device_tests` pass (7 again under
+`SERVEFOLD_GPU_ONLY=1`); the `qwen4_device_tests vram_pool q6k` group with `--include-ignored`
+gives 22 passed and `tiers` gives 32 passed. Evidence:
+[#60](https://github.com/webfold-ai/omnigenous/pull/60)'s description.
+
 The whole workspace still does not check from a clean clone. `cargo check --workspace --locked`
 exits 101: the committed `Cargo.lock` is out of date with the manifests. `cargo check --workspace`
 exits 101: the recorded failure is `torch-sys`'s custom build command, which needs a libtorch
@@ -65,7 +77,11 @@ routed use) and the layer-ahead expert prefetch (`SERVEFOLD_ROUTE_HEADS`), and t
 Q5_K, Q6_K, Q8_0 and Q2_K tensors computed from their own block bytes and served through apeiron's
 bounded-error `row_dot_fast`, with `SERVEFOLD_ROWS` choosing `fast` (the default where AVX2 is
 compiled in) or `exact` (the older exact path). Each piece's evidence is below or in its merged
-pull request.
+pull request. At this head it also serves with the native Q6_K device face (the pool admits
+native Q6_K experts and gathers a layer's hits), the tier load releasing each GGUF byte's
+page-cache copy (`posix_fadvise` `DONTNEED` in `gguf::read_at`), and, on the qwen4 device chain,
+`SERVEFOLD_GPU_ONLY=1` releasing the CPU-side copies of the faces only the device reads — the
+four slices brought back by [#60](https://github.com/webfold-ai/omnigenous/pull/60).
 
 ### Measurements (our runs, no llama.cpp)
 
@@ -106,7 +122,9 @@ submits and about 6.26 MiB of read-back a token at 40 layers; the submit-and-dra
 microseconds), the mixer read-back reduced to one row, fold 2 (the shared expert's gate/up and the
 attention qkv folded into their consumers), and the shared expert riding the pool's batches
 ([#57](https://github.com/webfold-ai/omnigenous/pull/57)): on the 40-layer path a token goes from
-121 submits to 81, and the fixture's FFN segment goes 3.9 to 0.0 ms at position 550. The accuracy
+121 submits to 81, and the fixture's FFN segment goes 3.9 to 0.0 ms at position 550. At this head
+the chain runs with the native Q6_K device face ([#60](https://github.com/webfold-ai/omnigenous/pull/60)):
+its device tests pass on the box's card (the counts are in section 3's first part). The accuracy
 line holds throughout (worst maxabs 3.658e-4, worst relative 9.053e-3, inside the 5 percent
 bound; [#57](https://github.com/webfold-ai/omnigenous/pull/57)). The 35.0 tok/s of
 [#57](https://github.com/webfold-ai/omnigenous/pull/57) is a **projection** from that fixture, not
@@ -149,11 +167,11 @@ of 4.050e-2, and with `SERVEFOLD_ROWS=exact` the result is bit-identical to the 
 - With the experts on NVMe, decode is bound by the drive: about 290 of the 320 experts each token
   routes to are not cached, about 540 MB a token (desktop, 8 December).
 - The GPU pool on the desktop still lost as it stood there: 1.5 to 1.6 tok/s with it on against
-  2.6 to 2.9 off, and about 63 percent of placement attempts were refused for the device, because
-  the Q6_K down projection has no exact device chart on `main` — the pool refuses it there
-  ("native type ... has no exact per-32 GPU chart", `quant.rs`), and the native Q6_K face of
-  `peewee/gpu-q6` is closed unmerged (section 5). On the desktop each hit also paid a submit-and-
-  readback chain of about 2 to 3 ms against about 1 ms for a warm read from NVMe.
+  2.6 to 2.9 off, and about 63 percent of placement attempts were refused for the device — those
+  rows were measured **without** the native Q6_K device face, which is on this head through
+  [#60](https://github.com/webfold-ai/omnigenous/pull/60); no desktop number exists with the face
+  in. On the desktop each hit also paid a submit-and-readback chain of about 2 to 3 ms against
+  about 1 ms for a warm read from NVMe.
 - The pool's eight 8 KiB read-backs a layer are still summed on the host on `main`; the one-row
   reduce is on `peewee/pool-reduce` (section 5).
 - The integer kernels quantise activations to 8 bits. On the bare France prompt the Paris logit
@@ -176,7 +194,7 @@ repository pins apeiron at `23b133b5` (`serving/peregrine/Cargo.toml`) — apeir
 [#58](https://github.com/webfold-ai/apeiron/pull/58), the bounded-error AVX2 row family beside the
 exact plan, which apeiron merged into its `peewee/q5k-export` branch on 9 December 2026 at
 00:02 UTC. The pin is **not** on apeiron's `main`, which is at `3cf1ee4` and does not contain it
-(compared 9 December 2026). At the time of writing, 9 December 2026, about 13:50 +1100,
+(compared 9 December 2026). At the time of writing, 9 December 2026, about 14:45 +1100,
 apeiron's own state page on its `main` still describes 8 December at `762ef9a0`; its page for
 `3cf1ee4` is open as apeiron
 [#62](https://github.com/webfold-ai/apeiron/pull/62), and apeiron's `main` fails
@@ -188,16 +206,14 @@ apeiron's own state page on its `main` still describes 8 December at `762ef9a0`;
 | branch, head | what it holds | evidence |
 |---|---|---|
 | `peewee/pool-reduce`, `a8a98649` | the expert pool's eight 8 KiB read-backs a layer become one 8 KiB row: the misses' CPU rows and the hits' device rows meet in one buffer, one reduce dispatch, one read-back; the 49-step hash stays bit-identical and the accuracy line carries | the "pool reduce" section of the receipt on that branch ([`box-gpu-profile/README.md` at `a8a98649`](https://github.com/webfold-ai/omnigenous/blob/a8a98649/serving/peregrine/bench/results/qwen4-35b-a3b/box-gpu-profile/README.md)). No pull request exists from the branch, and it is not merged into `main` (diverged: ahead 2, behind 40; checked 9 December 2026) |
-| `peewee/serve-all`, `eabbd715` | the GPU lines merged onto one head on the build box, including the gpu-only and gpu-q6 work of the four rows below | the head is on this repository's hosting; no pull request exists from the branch (checked 9 December 2026) |
-| `peewee/gpu-q6`, `2c1d8afc` | the native Q6_K device face: the per-16 Q6_K chart and its gemv, the pool admitting native Q6_K experts, a layer's hits gathered | [#44](https://github.com/webfold-ai/omnigenous/pull/44), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: `gpu_q6.rs` does not exist there and the pool still refuses Q6_K (`quant.rs`) |
-| `peewee/gpu-all`, `6d50ac69` | `peewee/gpu-q6` merged into the device chain so the two GPU pieces run together (`SERVEFOLD_GPU=1 SERVEFOLD_VRAM_POOL=1`) | [#47](https://github.com/webfold-ai/omnigenous/pull/47), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: its q6k chain tests do not exist there |
-| `peewee/lazy-tier`, `75e1a125` | the tier load releases each GGUF byte's page-cache copy (`posix_fadvise` `DONTNEED` at `gguf::read_at`), the fetch path's cache kept on purpose | [#48](https://github.com/webfold-ai/omnigenous/pull/48), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: the load path holds no fadvise release (only the cold tier's older `MADV_DONTNEED`) |
-| `peewee/gpu-only`, `c4f95ffd` | on the qwen4 device chain, `SERVEFOLD_GPU_ONLY=1` releases the CPU-side copies of the projections only the device reads, the host seams' faces kept | [#46](https://github.com/webfold-ai/omnigenous/pull/46), pull request closed without a merge into `main`; not on `main`, compared 9 December 2026: the `SERVEFOLD_GPU_ONLY` there is the dense chain's mirror release, refused on the qwen4 chain, and #46's release test is absent |
+| `peewee/serve-all`, `eabbd715` | the GPU lines merged onto one head on the build box; its four slices are on this head of `main` through [#60](https://github.com/webfold-ai/omnigenous/pull/60) | the branch has no pull request of its own (checked 9 December 2026) |
 
 ## 6. What is not done
 
-- No model run, no benchmark, no GPU-device run at `543f4a76`: the fresh receipt is the
-  clean-clone check and test only (section 3).
+- No model was run, no benchmark at `543f4a76` or at this head: the fresh receipt is the
+  clean-clone check and test only (section 3), and
+  [#60](https://github.com/webfold-ai/omnigenous/pull/60)'s description states no model was run on
+  its head either.
 - The whole workspace does not check from a clean clone: `--locked` exits 101 on the stale
   `Cargo.lock`, unlocked exits 101 on `torch-sys` (the fresh receipt).
 - The desktop's receipts stop on 8 December; the desktop is unreachable since about 00:00 +1100
@@ -206,14 +222,13 @@ apeiron's own state page on its `main` still describes 8 December at `762ef9a0`;
   ([#57](https://github.com/webfold-ai/omnigenous/pull/57)), not a measurement of the model.
 - `peewee/pool-reduce` (`a8a98649`) has no pull request and is not merged (checked 9 December
   2026): the pool's read-back is still eight rows a layer on `main`.
-- Four serving branches are closed without a merge and are not on `main`, each checked by content
-  on `543f4a76` on 9 December 2026: `peewee/gpu-q6` `2c1d8afc` (the native Q6_K device face),
-  `peewee/gpu-all` `6d50ac69` (the two GPU pieces together), `peewee/lazy-tier` `75e1a125` (the
-  load's page-cache release), `peewee/gpu-only` `c4f95ffd` (the qwen4 chain's device-only-face
-  release; the `SERVEFOLD_GPU_ONLY` on `main` is the dense chain's and refuses on qwen4). Section
-  5 has the rows.
+- The four serving slices whose pull requests were closed without a merge ([#44](https://github.com/webfold-ai/omnigenous/pull/44),
+  [#46](https://github.com/webfold-ai/omnigenous/pull/46), [#47](https://github.com/webfold-ai/omnigenous/pull/47),
+  [#48](https://github.com/webfold-ai/omnigenous/pull/48)) are on this head through
+  [#60](https://github.com/webfold-ai/omnigenous/pull/60), which is open; `main` holds them only
+  when #60 merges.
 - The apeiron pin `23b133b5` is not on apeiron's `main` (`3cf1ee4`); at the time of writing,
-  9 December 2026, about 13:50 +1100, apeiron's own state page still describes 8 December, its
+  9 December 2026, about 14:45 +1100, apeiron's own state page still describes 8 December, its
   9-December page is open as apeiron [#62](https://github.com/webfold-ai/apeiron/pull/62), and
   apeiron `main`'s fmt is red (apeiron [#61](https://github.com/webfold-ai/apeiron/pull/61)).
 - The Qwen4 decode's cold, disk-backed and GPU state forms do not exist (section 3).

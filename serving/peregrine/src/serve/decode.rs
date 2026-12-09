@@ -380,6 +380,18 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                      serving the plain hc state"
                 );
             }
+            // `SERVEFOLD_GPU_ONLY` on this chain released the device-only CPU faces
+            // (`release_qwen4_device_only_faces`, engine.rs), and the CPU hc state this branch
+            // falls back to streams exactly those faces. Refused by name — reading an emptied
+            // `rowh`/`rown` would be silent zeros, not an error. The same statement the dense
+            // arm below makes.
+            #[cfg(feature = "gpu")]
+            assert!(
+                std::env::var_os("SERVEFOLD_GPU_ONLY").is_none()
+                    || !(p.cold || p.spinor || p.flat_store),
+                "SERVEFOLD_GPU_ONLY released the qwen4 chain's device-only CPU faces; the \
+cold/spinor/flat-store reads cannot run. Drop the flag, or serve those on a separate process."
+            );
             #[cfg(feature = "gpu")]
             if std::env::var_os("SERVEFOLD_GPU").is_some() && !p.cold && !p.spinor && !p.flat_store
             {
