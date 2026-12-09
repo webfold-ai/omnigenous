@@ -978,3 +978,47 @@ fn tiers_env_gate_profile_seam() {
     );
     rm_fixture(&dir);
 }
+
+/// **THE JOINT PLACEMENT'S EXCLUSION: tier 1 holds the ranks the pool does not.** The pool's
+/// static row (the tally's top ranks under the layer's share of the static budget) zeroed in
+/// the plan's traffic sends those experts to DISK, so the hottest-first plan gives tier 1 the
+/// NEXT ranks by count — and the tier-1 set is DISJOINT from the static set: a pool miss can
+/// never find its expert resident in both the pool and tier 1. Beside the pool's own tests
+/// (`vram_pool`), which pin the static set the same row places.
+#[test]
+fn tier_plan_skips_the_pool_s_static_ranks() {
+    let n = 16usize;
+    let bpe = 100u64;
+    // rank = id order: expert 0 hottest … expert 15 coldest, every expert used
+    let tally: Vec<u64> = (1..=n as u64).rev().collect();
+    // tier 0 holds 2 experts, tier 1 three, disk unbounded — the same caps both plans run
+    let caps = tier_caps(200, 300);
+    let bytes = vec![bpe; n];
+    let unmasked = plan_expert_tiers(&tally, &bytes, &caps).expect("the unmasked plan places");
+    assert_eq!(
+        &unmasked[..5],
+        &[0u32, 0, 1, 1, 1],
+        "hottest first without the mask: two in tier 0, three in tier 1"
+    );
+    // THE PLACEMENT: budget 2400, share 0.5 over four layers → per-layer 300 = the top THREE
+    let static_set = static_placement_row(&tally, 4, bpe, 2400, 0.5);
+    assert_eq!(static_set, vec![0, 1, 2], "the pool's static ranks");
+    let mut masked = tally.clone();
+    for &e in &static_set {
+        masked[e] = 0;
+    }
+    let plan = plan_expert_tiers(&masked, &bytes, &caps).expect("the masked plan places");
+    for &e in &static_set {
+        assert_eq!(
+            plan[e], 2,
+            "static expert {e} must sit on disk, not in tier {}",
+            plan[e]
+        );
+    }
+    let tier1: Vec<usize> = (0..n).filter(|&e| plan[e] == 1).collect();
+    assert!(
+        tier1.iter().all(|e| !static_set.contains(e)),
+        "tier 1 {tier1:?} overlaps the static set {static_set:?}"
+    );
+    assert_eq!(tier1, vec![5, 6, 7], "tier 1 took the NEXT ranks by count");
+}

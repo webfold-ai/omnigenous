@@ -267,13 +267,24 @@ fn warn_traffic_shape(have: usize, want: usize) {
 /// warned once ([`warn_traffic_shape`]) and planned uniform past its end; a table longer than
 /// the model warns once too and the extra rows go unread. A row that disagrees with the model's
 /// expert count refuses loudly, as it always has.
+///
+/// THE POOL'S STATIC EXCLUSION — one rule: when the VRAM pool's profiled static placement is
+/// armed (`SERVEFOLD_VRAM_POOL_PROFILE` over an armed `SERVEFOLD_VRAM_POOL`), this layer's
+/// statically placed experts (the tally's top ranks under the pool's per-layer static share,
+/// [`super::vram_pool::pool_static_row`]) have their traffic ZEROED here, so the hottest-first plan gives
+/// tier 1 the NEXT ranks — the device pool holds the static set, and a pool miss can never
+/// find its expert resident in both the pool and tier 1. `expert_bytes` is the plan's per-expert
+/// byte price, the fit measure the placement row shares.
 pub(crate) fn tier_traffic_row(
     traffic: Option<&Vec<Vec<u64>>>,
     layer: usize,
     n_layers: usize,
     n_experts: usize,
+    expert_bytes: u64,
 ) -> Vec<u64> {
     let Some(per_layer) = traffic else {
+        // no traffic at all is also the no-profile case's shape: the placement ranks nothing
+        // without a profile table, so the uniform row carries no exclusion
         return vec![1u64; n_experts];
     };
     if per_layer.len() != n_layers {
@@ -286,7 +297,15 @@ pub(crate) fn tier_traffic_row(
                 "tier traffic row {layer} has {} entries, want {n_experts}",
                 row.len()
             );
-            row.clone()
+            let mut row = row.clone();
+            if let Some(static_set) =
+                super::vram_pool::pool_static_row(layer, n_layers, expert_bytes)
+            {
+                for &e in &static_set {
+                    row[e] = 0;
+                }
+            }
+            row
         }
         None => vec![1u64; n_experts],
     }
@@ -876,7 +895,7 @@ pub fn fetch_expert(
     Ok(weights)
 }
 
-/// **THE PACK BODY, NO COMMIT** — the source read and the pack (safetensors' three tensors
+/// THE PACK BODY, NO COMMIT — the source read and the pack (safetensors' three tensors
 /// under the source lock; GGUF's three slabs through the one body both paths run), and
 /// NOTHING else: no cache operation, no counter. [`fetch_expert`] wraps this with the
 /// touch/insert commit and the counters; the parallel driver's fallback arm — the source
@@ -890,6 +909,32 @@ pub(crate) fn fetch_expert_weights(
     layer: usize,
     expert: usize,
     loc: &ExpertLoc,
+) -> Result<Arc<ExpertW>, TierError> {
+    fetch_expert_weights_cached(table, layer, expert, loc, false)
+}
+
+/// [`fetch_expert_weights`] for THE POOL'S STATIC PLACEMENT: the identical pack body, with
+/// the GGUF slabs' page cache released after the read (`gguf::read_at`'s fadvise DONTNEED).
+/// The placement reads each slab ONCE — the expert then lives in VRAM — so the kernel's
+/// cached copy is pure load transient, the load-time rule the tier fill already runs. The
+/// demand fetch path KEEPS its cache (a warm re-fetch is 1.35 ms against 3.7 ms released —
+/// the measured reason this is an arm and not the one body).
+pub(crate) fn fetch_expert_weights_static(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    loc: &ExpertLoc,
+) -> Result<Arc<ExpertW>, TierError> {
+    fetch_expert_weights_cached(table, layer, expert, loc, true)
+}
+
+/// The body both arms run; `release_cache` picks the GGUF slab read.
+fn fetch_expert_weights_cached(
+    table: &TierTable,
+    layer: usize,
+    expert: usize,
+    loc: &ExpertLoc,
+    release_cache: bool,
 ) -> Result<Arc<ExpertW>, TierError> {
     let weights = {
         let mut src = tier_lock(&table.src);
@@ -960,10 +1005,28 @@ pub(crate) fn fetch_expert_weights(
                 // below consumes exactly these bytes, so the parallel fetch
                 // ([`fetch_experts_parallel`]) can take them concurrently and pack through
                 // the identical body ([`fetch_expert_gguf_body`]): bit-identical by
-                // construction, not by duplicated code.
-                let gate = s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len);
-                let up = s.slab_raw(&loc.up, slab.up_off, slab.up_len);
-                let down = s.slab_raw(&loc.down, slab.down_off, slab.down_len);
+                // construction, not by duplicated code. The placement's arm releases the
+                // page cache as the tier fill does (`gguf::read_at`'s fadvise): each slab is
+                // read once and the expert then lives in VRAM.
+                let (gate, up, down) = if release_cache {
+                    let rd = |name: &str, off: u64, n: u64| -> (u32, Vec<u8>) {
+                        let (path, at, bytes, ty) = s.slab_plan(name, off, n);
+                        let raw = crate::serve::gguf::read_at(&path, at, bytes as u64)
+                            .unwrap_or_else(|e| panic!("tiers: read {name} at {at}: {e}"));
+                        (ty, raw)
+                    };
+                    (
+                        rd(&loc.gate, slab.gate_off, slab.gate_len),
+                        rd(&loc.up, slab.up_off, slab.up_len),
+                        rd(&loc.down, slab.down_off, slab.down_len),
+                    )
+                } else {
+                    (
+                        s.slab_raw(&loc.gate, slab.gate_off, slab.gate_len),
+                        s.slab_raw(&loc.up, slab.up_off, slab.up_len),
+                        s.slab_raw(&loc.down, slab.down_off, slab.down_len),
+                    )
+                };
                 fetch_expert_gguf_body(table, layer, expert, loc, gate, up, down)?
             }
         }

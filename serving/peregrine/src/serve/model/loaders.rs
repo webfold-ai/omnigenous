@@ -456,8 +456,13 @@ pub(crate) fn load_model_moe_tiers(
                 if let Some(o) = tier_opts.as_ref() {
                     let per_expert = expert_plan_bytes(carrier, &keep, cfg.hidden, cfg.moe_dff);
                     let bytes = vec![per_expert; cfg.n_experts];
-                    let traffic =
-                        tier_traffic_row(o.traffic.as_ref(), l, cfg.layers, cfg.n_experts);
+                    let traffic = tier_traffic_row(
+                        o.traffic.as_ref(),
+                        l,
+                        cfg.layers,
+                        cfg.n_experts,
+                        per_expert,
+                    );
                     let caps = tier_caps(o.device_budget, o.cpu_budget);
                     let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
                         Ok(p) => p,
@@ -2558,7 +2563,7 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let tier_table = tier_opts.as_ref().map(|o| {
             let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
             let bytes = vec![per_expert; n_experts];
-            let traffic = tier_traffic_row(o.traffic.as_ref(), l, layers, n_experts);
+            let traffic = tier_traffic_row(o.traffic.as_ref(), l, layers, n_experts, per_expert);
             let caps = tier_caps(o.device_budget, o.cpu_budget);
             let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
                 Ok(p) => p,
