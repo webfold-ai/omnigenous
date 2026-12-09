@@ -598,7 +598,7 @@ mod tests {
         }
         // 10^6 + 1 values need exactly 20 bisection steps
         let mut steps = 0usize;
-        let (lo, mut hi) = (0i64, EPSILON_MAX);
+        let (mut lo, hi) = (0i64, EPSILON_MAX);
         while lo < hi {
             let mid = (lo + hi) / 2;
             lo = mid + 1;
