@@ -7886,14 +7886,28 @@ dispatches",
                 // THE ROUTED SEAM — the router on the host (the same f64 matvec `cpu_ffn` runs),
                 // the pool's hits on the device through `vram_routed`, the misses through the
                 // tier fetch and the reference swiglu, the tier clock stepped once per call.
-                let sel = lap!(
+                let (rl, sel) = lap!(
                     h_router = {
                         let rl = cpu_matvec(&lw.router, &mixed2);
-                        route_topk(c, &rl, lw.router_bias.as_deref())
+                        let sel = route_topk(c, &rl, lw.router_bias.as_deref());
+                        (rl, sel)
                     }
                 );
                 if let Some(table) = &lw.tiers {
                     table.advance_token();
+                }
+                // THE SEAM'S LAYER-AHEAD ISSUE — exactly `cpu_ffn_next`'s, at the same point:
+                // this layer's logits are known on the host and this layer's experts are about
+                // to be fetched and applied, so the window hides the next layer's reads. With
+                // heads armed (`SERVEFOLD_ROUTE_HEADS`, read at load onto the tier tables) the
+                // pair head scores layer L+1 from `rl` and the tier's background threads fetch
+                // the predicted, uncached candidates while the device computes layer L; the
+                // counters settle below, where the CPU path settles them. Without heads (or a
+                // last layer) this is one `Option` check.
+                if let (Some(nw), Some(table)) = (m.layers.get(li + 1), &lw.tiers) {
+                    if let Some(heads) = &table.heads {
+                        crate::serve::model::route_prefetch_issue(heads, li, &rl, nw);
+                    }
                 }
                 let mut out = vec![0f64; hidden];
                 let mut sh_row = if ride { Some(vec![0f64; hidden]) } else { None };
@@ -7945,6 +7959,13 @@ dispatches",
                 for (fv, ov) in f.iter_mut().zip(&out) {
                     *fv += *ov;
                 }
+                // THE PREFETCH SETTLE — where `cpu_ffn_next` settles: this layer's cache still
+                // holds pending issued by layer L−1 for THIS token's demand pass, which ran
+                // above, so whatever survives is one wasted prefetch each. Evictions settle
+                // their own victims earlier, so a run's end leaves nothing outstanding.
+                if let Some(table) = &lw.tiers {
+                    table.settle_prefetch_wasted();
+                }
             }
             if dbg {
                 let (mx, nf) = dbg_stats(&f);
@@ -7976,8 +7997,21 @@ dispatches",
         d_head += last;
         n_submit += 1;
         if dbg {
+            // the tier bill per step: the counters the seam settles each layer (demand fetches,
+            // prefetch reads, prefetch hits, prefetch wasted), over the steps walked so far
+            let (tk_demand, tk_reads, tk_hits, tk_wasted) = {
+                let steps = (st.pos + 1).max(1) as f64;
+                let (demand, reads, hits, wasted, _uses, _cache_hits) =
+                    crate::serve::model::tier_bill_numbers();
+                (
+                    demand as f64 / steps,
+                    reads as f64 / steps,
+                    hits as f64 / steps,
+                    wasted as f64 / steps,
+                )
+            };
             eprintln!(
-                "[gpuprof] pos {} wall {:.1}ms submits {} | dev ms: attn {:.1} dn {:.1} ffn {:.1} head {:.1} pre {:.1} iproj {:.1} score {:.1} cut {:.1} | host ms: embed {:.1} ple {:.1} mix_a {:.1} quant {:.1} read_o {:.1} comb_a {:.1} mix_f {:.1} read_d {:.1} gate {:.1} router {:.1} experts {:.1} comb_f {:.1} head {:.1}",
+                "[gpuprof] pos {} wall {:.1}ms submits {} | dev ms: attn {:.1} dn {:.1} ffn {:.1} head {:.1} pre {:.1} iproj {:.1} score {:.1} cut {:.1} | host ms: embed {:.1} ple {:.1} mix_a {:.1} quant {:.1} read_o {:.1} comb_a {:.1} mix_f {:.1} read_d {:.1} gate {:.1} router {:.1} experts {:.1} comb_f {:.1} head {:.1} | tiers a tok: demand {:.1} prefetch {:.1} hit {:.1} wasted {:.1}",
                 st.pos,
                 t_wall.unwrap().elapsed().as_secs_f64() * 1e3,
                 n_submit,
@@ -8002,6 +8036,10 @@ dispatches",
                 h_exp / 1e3,
                 h_comb_f / 1e3,
                 h_head / 1e3,
+                tk_demand,
+                tk_reads,
+                tk_hits,
+                tk_wasted,
             );
         }
         // ── the state advance, exactly where the CPU path advances it ─────────────────────────
