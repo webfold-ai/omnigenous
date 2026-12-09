@@ -1942,9 +1942,8 @@ pub fn load_model_qwen4exp_gguf_tiers(
     mirror: bool,
     tier_opts: Option<TierOpts>,
 ) -> Model {
-    let env_prof = profile_path_from_env().map(|p| {
-        WfProfile::load(&p).unwrap_or_else(|e| panic!("SERVEFOLD_PROFILE={p}: {e}"))
-    });
+    let env_prof = profile_path_from_env()
+        .map(|p| WfProfile::load(&p).unwrap_or_else(|e| panic!("SERVEFOLD_PROFILE={p}: {e}")));
     load_model_qwen4exp_gguf_with_profile(path, carrier, mirror, tier_opts, env_prof.as_ref())
         .unwrap_or_else(|e| panic!("{e}"))
 }

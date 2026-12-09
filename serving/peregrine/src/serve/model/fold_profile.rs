@@ -1,12 +1,16 @@
 //! **ONE-PASS MULTI-FOLD SERVING PROFILE** — capture, mix/unfold, saliency tiering,
-//! ridge layer-ahead heads, per-request prefill-to-decode re-plan, and GGUF sidecar (`.wfprof`).
+//! ridge layer-ahead heads, per-request prefill-to-decode re-plan, and GGUF sidecar (`.wfprof`),
+//! for Qwen4-35B-A3B (arch `qwen4exp`; never a Qwen3.x checkpoint — the box script refuses those).
 //!
-//! One teacher-forced prefill pass emits six additive per-corpus sufficient statistics keyed by
-//! `(weights_sha256, quant_tag, corpus_id)`:
+//! One teacher-forced prefill pass emits per-corpus fold shards keyed by
+//! `(weights_sha256, quant_tag, corpus_id)`. The **Abelian folds** live in a group over `ℤ` (exact
+//! integer accumulators or fixed-point scaled integers), so `mix` (`Σ w_i · shard_i`) is
+//! order-free and `unfold` (`combined − sub`) is bit-for-bit invertible without re-running
+//! inference; `verify_abelian_equal` is that identity over every one of them:
 //!
 //! 1. **`T1`** — exact per-(layer, expert) selection counts (`i64`);
-//! 2. **`REAP saliency`** — router-gate-weighted expert output norm `Σ g_{e,t} · ||y_{e,t}||_2`,
-//!    gate sum `Σ g_{e,t}`, and activation count (`Q32.32` in `i128`);
+//! 2. **`REAP saliency`** — the exact `i128` accumulator `σ_e = Σ_t round_shift_32(ŵ_{e,t} ·
+//!    isqrt(Σ_i ŷ_{e,t,i}²))`, gate sum `Σ ŵ` and count `n_e` ([`ReapAcc`]; the law below);
 //! 3. **`act2`** — diagonal activation second moments (`Σ x²`, `n`), per-layer full `[hidden]` and
 //!    per-(layer, expert) 64-channel block-grouped `[act_blocks]` (`Q24` in `i128`), feeding
 //!    `apeiron::learn::code::lloyd::lloyd_fit` + `choose_expert_format` (`apeiron::engine::choose_format`);
@@ -15,19 +19,47 @@
 //!    closed-form ridge solver for `SERVEFOLD_ROUTE_HEADS`;
 //! 5. **`CountLM`** — per-layer exact additive routing-stream n-gram counts (`crate::countlm::CountLM`);
 //! 6. **`Census edges`** — exact additive inter-layer `(e_l, e_{l+1})` and intra-layer
-//!    `(min(e1,e2), max(e1,e2))` transition/co-activation counts in `apeiron::map::hashtrinity::Table`.
+//!    `(min(e1,e2), max(e1,e2))` transition/co-activation counts in `apeiron::map::hashtrinity::Table`;
+//! 9. **`QSA indexer`** — exact additive KV-indexer accounting per attention layer: pools visible and
+//!    selected, top-k churn between consecutive steps, and block-64 / block-256 skip counts
+//!    ([`QsaFold`]).
 //!
-//! Every one of the six folds lives in an Abelian group over `ℤ` (exact integer accumulators or
-//! fixed-point scaled integers), so `mix` (`Σ w_i · shard_i`) is order-free and `unfold`
-//! (`combined - sub`) is bit-for-bit invertible without re-running inference.
+//! Two **audit folds** are join-semilattices, stated as such rather than folded into the group:
+//!
+//!
+//! 7. **`vmax`** — per-layer maxima `max |x|` of the MoE input, of the router logits and of the
+//!    expert outputs on the Q32.32 grid ([`VmaxFold`]). `merge` is the pointwise max (exact and
+//!    order-free); `unfold` leaves a valid UPPER BOUND of the remaining corpora's maxima, which is
+//!    what a calibration absmax may legitimately be, and `vmax_dominates` states it;
+//! 8. **`gate renormalisation`** — per layer, the max over routing events of
+//!    `|Σ_j w_j − routed_scale|` in f64 ulps of `routed_scale` (a max), and the additive counts of
+//!    events and of violations of the `k`-ulp bound ([`GateAudit`]).
+//!
+//! # The REAP law (exact, on the Q32.32 grid)
+//!
+//! For one routed observation — gate weight `w` (f64, from `route_topk`) and expert output
+//! `y ∈ ℝ^d` (f64, the SwiGLU result) — [`ReapObservation::new`] encodes `ŵ = q32_word(w)` and
+//! `ŷ_i = q32_word(y_i)`, the Q32.32 grid with round-to-nearest, ties up (`floor(x·2³² + ½)`), which
+//! is apeiron's `round_shift_32` convention read on a real value; forms the exact integer energy
+//! `Σ_i ŷ_i²` (Q64.64, `i128`); takes `isqrt` of it (floored, the root policy of
+//! `apeiron::numeric::fixed_rsqrt`), which is `‖y‖₂` on the Q32.32 grid; and scores the
+//! observation as ONE `i128` product and ONE `round_shift_32` (`(v + 2³¹) >> 32`, ties up) — the
+//! same one-checked-product law as apeiron's value-path `mul_q32`. Every step after the two grid
+//! encodings is integer arithmetic, so the shard sums are exactly associative and commutative,
+//! and a fixed-point router (one that carries `fixed_exp`-softmaxed Q32.32 gate words) hands its
+//! `ŵ` to the same accumulator unchanged. `apeiron` keeps `round_shift_32` and `isqrt`
+//! crate-private, so the two kernels here are LOCAL COPIES, stated as such, each tested against
+//! its published reference behaviour.
 
+use super::deltanet::q32_word;
 use super::moe::{choose_expert_format, RouteHeads, RouteHeadsPair};
 use super::tensors::{f16_to_f32, f32_to_f16};
-use super::tiers::plan_expert_tiers;
+use super::tiers::{expert_plan_bytes, plan_expert_tiers};
 use crate::countlm::CountLM;
 use apeiron::crypto::sha256::sha256;
 use apeiron::learn::code::lloyd::{lloyd_fit, sse};
 use apeiron::map::hashtrinity::Table;
+use modelfold::simt::Carrier;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::io::Read as _;
@@ -36,8 +68,9 @@ use std::sync::{Arc, Mutex};
 
 /// Binary magic + version for `.wfshard`.
 pub const WFSHARD_MAGIC: &[u8; 8] = b"WFSHRD01";
-/// Current `.wfshard` binary format version.
-pub const WFSHARD_VERSION: u32 = 1;
+/// Current `.wfshard` binary format version (2: the exact REAP law, the routing/KV shape
+/// header, folds 7–9).
+pub const WFSHARD_VERSION: u32 = 2;
 
 /// Binary magic + version for `.wfprof`.
 pub const WFPROF_MAGIC: &[u8; 8] = b"WFPROF01";
@@ -51,7 +84,151 @@ pub const DEFAULT_GRAM_Q_SHIFT: u32 = 16;
 pub const DEFAULT_ACT_BLOCK_WIDTH: usize = 64;
 pub const DEFAULT_COUNTLM_ORDER: usize = 4;
 
-pub const FORMAT_CARRIER_NAMES: [&str; 4] = ["f16", "q8", "q4", "q2"];
+pub const FORMAT_CARRIER_NAMES: [&str; 5] = ["f16", "q8", "q4", "q2", "pruned"];
+
+/// The KV block sizes the QSA fold accounts skip rates for.
+pub const QSA_BLOCK_SIZES: [u32; 2] = [64, 256];
+
+// ── EXACT FIXED-POINT KERNELS (LOCAL COPIES OF APEIRON'S CRATE-PRIVATE HELPERS) ─────────────────
+
+/// Round-to-nearest `v / 2^32` for a signed `i128`, ties upward: apeiron's
+/// `engine::num::value::round_shift_32`, `(v + (1 << 31)) >> 32`. A LOCAL COPY, byte-for-byte the
+/// same expression — apeiron keeps it `pub(crate)`.
+#[inline]
+#[must_use]
+pub const fn round_shift_32(v: i128) -> i128 {
+    (v + (1_i128 << 31)) >> 32
+}
+
+/// Floor of the integer square root of a non-negative `i128`: Warren (*Hacker's Delight*, 2nd
+/// ed., §11-1), the bit-by-bit restoring loop — the same algorithm as apeiron's
+/// `numeric::fixed_rsqrt::isqrt`, which is `pub(crate)` there; a LOCAL COPY. `isqrt(negative)` is
+/// `0`. O(64) iterations, exact.
+#[must_use]
+pub fn isqrt_i128(n: i128) -> i128 {
+    if n <= 0 {
+        return 0;
+    }
+    let mut rem = n;
+    let mut res: i128 = 0;
+    let mut bit: i128 = 1_i128 << 126;
+    while bit > rem {
+        bit >>= 2;
+    }
+    while bit != 0 {
+        let step = res + bit;
+        if rem >= step {
+            rem -= step;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    res
+}
+
+/// One routed `(expert, gate, output)` observation on the exact Q32.32 grid — what [`ReapAcc`]
+/// folds and what every downstream rate (re-plan, held-out pruning) sums as integers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReapObservation {
+    pub expert: usize,
+    /// `ŵ = q32_word(w)`: the router gate weight on the Q32.32 grid (`1.0 = 2^32`).
+    pub gate_q32: i64,
+    /// The router's f64 gate weight exactly as `route_topk` produced it — what the gate
+    /// renormalisation audit sums (a Q32.32 word is `2^20` f64 ulps coarse).
+    pub gate_f64_bits: u64,
+    /// `isqrt(Σ_i ŷ_i²)`: the expert output's L2 norm, floored, on the Q32.32 grid.
+    pub norm_q32: i128,
+    /// `Σ_i ŷ_i²` exactly (Q64.64): the output energy.
+    pub y2_q64: i128,
+    /// `max_i |ŷ_i|` on the Q32.32 grid (the `vmax` audit of the expert output).
+    pub max_abs_y_q32: i64,
+}
+
+impl ReapObservation {
+    /// Encode one observation: two grid encodings (`ŵ`, each `ŷ_i`), one exact energy sum, one
+    /// integer root. `y` empty (a device pool that never produced the output on the host) gives
+    /// `norm = 0`, `y2 = 0`: the gate and the count still fold, the saliency does not, and the
+    /// capture CLI refuses to run with that pool on so no such row is ever recorded.
+    pub fn new(expert: usize, gate: f64, y: &[f64]) -> Self {
+        let mut o = Self::from_fixed_gate(expert, q32_word(gate), y);
+        o.gate_f64_bits = gate.to_bits();
+        o
+    }
+
+    /// An observation whose gate is ALREADY a Q32.32 word — what a fixed-point router hands
+    /// over: apeiron's exact `engine::ops::moe::gate_weights` (`fixed_exp` softmax over the
+    /// selected logits, the checked `i128` total, one round-to-nearest division per weight).
+    /// The accumulator folds it unchanged; the f64 audit weight is the word read back on the
+    /// grid. `y` is encoded exactly as in [`Self::new`].
+    pub fn from_fixed_gate(expert: usize, gate_q32: i64, y: &[f64]) -> Self {
+        let mut y2: i128 = 0;
+        let mut max_abs: i64 = 0;
+        for &v in y {
+            let q = q32_word(v);
+            let a = q.abs();
+            y2 += i128::from(a) * i128::from(a);
+            max_abs = max_abs.max(a);
+        }
+        let gate_f64 = f64::from(gate_q32) / 4294967296.0;
+        Self {
+            expert,
+            gate_q32,
+            gate_f64_bits: gate_f64.to_bits(),
+            norm_q32: isqrt_i128(y2),
+            y2_q64: y2,
+            max_abs_y_q32: max_abs,
+        }
+    }
+
+    /// An observation with every input already on the Q32.32 grid: the gate word and each `ŷ_i`.
+    /// No encoding step at all — the pure integer law, for a fixed-point value path.
+    pub fn from_fixed(expert: usize, gate_q32: i64, y_q32: &[i64]) -> Self {
+        let mut y2: i128 = 0;
+        let mut max_abs: i64 = 0;
+        for &q in y_q32 {
+            let a = q.abs();
+            y2 += i128::from(a) * i128::from(a);
+            max_abs = max_abs.max(a);
+        }
+        let gate_f64 = f64::from(gate_q32) / 4294967296.0;
+        Self {
+            expert,
+            gate_q32,
+            gate_f64_bits: gate_f64.to_bits(),
+            norm_q32: isqrt_i128(y2),
+            y2_q64: y2,
+            max_abs_y_q32: max_abs,
+        }
+    }
+
+    /// The router's f64 gate weight.
+    #[inline]
+    #[must_use]
+    pub fn gate_f64_exact(&self) -> f64 {
+        f64::from_bits(self.gate_f64_bits)
+    }
+
+    /// The observation's saliency `round_shift_32(ŵ · ‖y‖)`: one `i128` product, one rounding.
+    #[inline]
+    #[must_use]
+    pub fn saliency_q32(&self) -> i128 {
+        round_shift_32(i128::from(self.gate_q32) * self.norm_q32)
+    }
+
+    pub fn gate_f64(&self) -> f64 {
+        f64::from(self.gate_q32) / 4294967296.0
+    }
+
+    pub fn norm_f64(&self) -> f64 {
+        self.norm_q32 as f64 / 4294967296.0
+    }
+
+    pub fn saliency_f64(&self) -> f64 {
+        self.saliency_q32() as f64 / 4294967296.0
+    }
+}
 
 // ── STREAMING FIPS 180-4 SHA-256 (FOR 21+ GB GGUF FILES WITHOUT FULL-FILE RAM LOAD) ─────────────
 
@@ -441,18 +618,33 @@ fn json_escape(s: &str) -> String {
 
 // ── THE SIX ADDITIVE FOLD TYPES ─────────────────────────────────────────────────────────────────
 
-/// Exact fixed-point REAP saliency accumulator for one `(layer, expert)` pair.
+/// Exact fixed-point REAP saliency accumulator for one `(layer, expert)` pair — every field an
+/// integer, so shards of it add in any order and subtract exactly.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReapAcc {
-    /// `Σ_t round(g_{e,t} · ||y_{e,t}||_2 · 2^reap_q_shift)`
+    /// `Σ_t round_shift_32(ŵ_t · isqrt(Σ_i ŷ_{t,i}²))` — the saliency `σ_e` (Q32.32).
     pub saliency_q32: i128,
-    /// `Σ_t round(g_{e,t} · 2^reap_q_shift)`
+    /// `Σ_t ŵ_t` — the gate mass routed to the expert (Q32.32).
     pub gate_q32: i128,
-    /// Number of routed activations folded for this expert.
+    /// `n_e`: routed activations folded for this expert.
     pub count: i64,
+    /// `Σ_t isqrt(Σ_i ŷ_{t,i}²)` — the unweighted output norms (Q32.32).
+    pub norm_q32: i128,
+    /// `Σ_t Σ_i ŷ_{t,i}²` — the output energy (Q64.64).
+    pub y2_q64: i128,
 }
 
 impl ReapAcc {
+    /// Fold one observation: five integer additions (the saliency through one product and one
+    /// [`round_shift_32`]).
+    pub fn observe(&mut self, o: &ReapObservation) {
+        self.saliency_q32 += o.saliency_q32();
+        self.gate_q32 += i128::from(o.gate_q32);
+        self.norm_q32 += o.norm_q32;
+        self.y2_q64 += o.y2_q64;
+        self.count += 1;
+    }
+
     pub fn total_saliency(&self, q_shift: u32) -> f64 {
         let inv_q = 1.0 / ((1u64 << q_shift) as f64);
         (self.saliency_q32 as f64) * inv_q
@@ -508,7 +700,13 @@ impl ActSecondMoments {
             .collect()
     }
 
-    pub fn expert_input_rms(&self, layer: usize, expert: usize, hidden: usize, act_q_shift: u32) -> f64 {
+    pub fn expert_input_rms(
+        &self,
+        layer: usize,
+        expert: usize,
+        hidden: usize,
+        act_q_shift: u32,
+    ) -> f64 {
         let n = self.expert_n[layer][expert];
         if n <= 0 || hidden == 0 {
             return 0.0;
@@ -521,7 +719,7 @@ impl ActSecondMoments {
 
 /// Exact layer-pair `(l -> l+1)` Gram sufficient statistics over router logits of width `width`.
 ///
-/// Router logits have width `E = 256` on Qwen3.6-35B-A3B (`SFHEAD01`'s exact ridge head width),
+/// Router logits have width `E = 256` on Qwen4-35B-A3B (`SFHEAD01`'s exact ridge head width),
 /// which stays full-rank for calibration windows `N >= ~500` tokens; by contrast, a full hidden
 /// Gram (`d = 2048`) would be `64×` larger (`~2.0M` vs `32.9k` upper-triangle entries per pair)
 /// and rank-deficient whenever `N < 2048`.
@@ -609,7 +807,67 @@ fn sorted_nonzero_edges(t: &Table<(u16, u16), i64>) -> Vec<(u16, u16, i64)> {
     out
 }
 
-/// One additive per-corpus fold shard carrying all six sufficient statistics.
+// ── THE AUDIT FOLDS: A JOIN-SEMILATTICE (7), A MIXED MAX/COUNT (8), AN ABELIAN GROUP (9) ─────
+
+/// Fold 7 (`vmax`): per-layer maxima on the Q32.32 grid. `merge` is the pointwise max — exact
+/// and order-free, a join-semilattice, NOT a group: `unfold` keeps the removed corpus's maximum
+/// where it was the largest, which is still an upper bound of what remains.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VmaxFold {
+    /// `[n_layers]`: `max |x_j|` of the MoE input `h2` — the absmax a per-tensor activation
+    /// quantiser scales by.
+    pub h2_q32: Vec<i128>,
+    /// `[n_layers]`: `max |router logit|`.
+    pub logit_q32: Vec<i128>,
+    /// `[n_layers]`: `max |y_i|` over every routed expert output.
+    pub y_q32: Vec<i128>,
+}
+
+/// Fold 8 (gate renormalisation audit): the max deviation of the renormalised top-k gate from
+/// unity in f64 ulps of `routed_scale`, plus the additive event and violation counts. `k`
+/// divisions and `k − 1` additions each round by at most half an ulp, so a sum within `k` ulps
+/// of unity is the bound the audit checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GateAudit {
+    /// `[n_layers]`: `max_events |Σ_j w_j − routed_scale| / (routed_scale · 2⁻⁵²)` in Q16.16.
+    pub max_ulp_dev_q16: Vec<i128>,
+    /// `[n_layers]`: events whose deviation exceeded `k` ulps (`k = top_k`).
+    pub violations: Vec<i64>,
+    /// `[n_layers]`: routing events audited (only when the config renormalises; else 0).
+    pub events: Vec<i64>,
+}
+
+/// Fold 9 (`QSA indexer`): per attention layer, exact additive accounting of the sparse KV
+/// selection — what the indexer chose, how much of it changed between consecutive steps, and
+/// how many whole blocks of [`QSA_BLOCK_SIZES`] cells it left untouched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QsaFold {
+    /// `[n_layers]`: selections observed (one per attended token at a QSA layer).
+    pub selects: Vec<i64>,
+    /// `[n_layers]`: `Σ` complete pools visible at selection time.
+    pub visible_pools: Vec<i128>,
+    /// `[n_layers]`: `Σ` pools the top-k kept.
+    pub top_pools: Vec<i128>,
+    /// `[n_layers]`: `Σ` cache cells visible (`pos + 1`).
+    pub visible_cells: Vec<i128>,
+    /// `[n_layers]`: `Σ |sel|` cells attended (kept pools' cells plus the tail).
+    pub selected_cells: Vec<i128>,
+    /// churn, `[n_layers]`: `Σ_t |P_t ∖ P_{t−1}|` — kept pools at `t` that were not kept at `t−1`.
+    pub churn_replaced: Vec<i128>,
+    /// churn, `[n_layers]`: `Σ_t |P_t ∪ P_{t−1}|`.
+    pub churn_union: Vec<i128>,
+    /// churn, `[n_layers]`: consecutive `(t−1, t)` pairs inside one trajectory.
+    pub churn_pairs: Vec<i64>,
+    /// `[blk][layer]`: blocks of `QSA_BLOCK_SIZES[blk]` cells visible over all selections.
+    pub blocks_visible: Vec<Vec<i128>>,
+    /// `[blk][layer]`: of those, the blocks holding at least one attended cell.
+    pub blocks_touched: Vec<Vec<i128>>,
+    /// `[n_layers]`: the LONGEST context a selection ran at (`pos + 1`, cells) — a max, so the
+    /// one non-Abelian entry of fold 9; it sizes the block-summary byte accounting below.
+    pub max_visible_cells: Vec<i128>,
+}
+
+/// One additive per-corpus fold shard carrying the folds above.
 #[derive(Clone)]
 pub struct FoldShard {
     pub weights_sha256: [u8; 32],
@@ -628,6 +886,18 @@ pub struct FoldShard {
     pub reap_q_shift: u32,
     pub act_q_shift: u32,
     pub gram_q_shift: u32,
+    /// The routing law the gate audit renormalises against: `(norm_topk_prob, routed_scale)`.
+    pub routing_norm: bool,
+    /// `routed_scale` as its f32 bit pattern (exact through every serialization).
+    pub routed_scale_bits: u32,
+    /// The KV shape the QSA fold accounts bytes against: per-layer compress ratio (`kpool`,
+    /// `0` = a dense or delta-net layer), the indexer budget, KV heads, head width and the bytes
+    /// per KV element a server stores (`2` = f16; this reference keeps f64, stated where read).
+    pub qsa_kpool: Vec<usize>,
+    pub qsa_top_k: usize,
+    pub kv_heads: usize,
+    pub kv_head_dim: usize,
+    pub kv_bytes_per_elem: u16,
     /// Fold 1 (`T1`): exact `[n_layers][n_experts]` expert selection counts.
     pub t1: Vec<Vec<i64>>,
     /// Fold 2 (`REAP saliency`): `[n_layers][n_experts]`.
@@ -640,6 +910,12 @@ pub struct FoldShard {
     pub countlm: Vec<CountLM>,
     /// Fold 6 (`census edges`).
     pub census: CensusEdges,
+    /// Fold 7 (`vmax`, join-semilattice).
+    pub vmax: VmaxFold,
+    /// Fold 8 (`gate renormalisation audit`).
+    pub gate: GateAudit,
+    /// Fold 9 (`QSA indexer`).
+    pub qsa: QsaFold,
 }
 
 impl FoldShard {
@@ -673,6 +949,13 @@ impl FoldShard {
             reap_q_shift: DEFAULT_REAP_Q_SHIFT,
             act_q_shift: DEFAULT_ACT_Q_SHIFT,
             gram_q_shift: DEFAULT_GRAM_Q_SHIFT,
+            routing_norm: false,
+            routed_scale_bits: 1.0f32.to_bits(),
+            qsa_kpool: vec![0; n_layers],
+            qsa_top_k: 0,
+            kv_heads: 0,
+            kv_head_dim: 0,
+            kv_bytes_per_elem: 2,
             t1: vec![vec![0i64; n_experts]; n_layers],
             reap: vec![vec![ReapAcc::default(); n_experts]; n_layers],
             act2: ActSecondMoments::zeros(n_layers, n_experts, hidden, act_blocks),
@@ -681,7 +964,69 @@ impl FoldShard {
                 .collect(),
             countlm: (0..n_layers).map(|_| CountLM::new(order)).collect(),
             census: CensusEdges::zeros(n_layers),
+            vmax: VmaxFold {
+                h2_q32: vec![0; n_layers],
+                logit_q32: vec![0; n_layers],
+                y_q32: vec![0; n_layers],
+            },
+            gate: GateAudit {
+                max_ulp_dev_q16: vec![0; n_layers],
+                violations: vec![0; n_layers],
+                events: vec![0; n_layers],
+            },
+            qsa: QsaFold {
+                selects: vec![0; n_layers],
+                visible_pools: vec![0; n_layers],
+                top_pools: vec![0; n_layers],
+                visible_cells: vec![0; n_layers],
+                selected_cells: vec![0; n_layers],
+                churn_replaced: vec![0; n_layers],
+                churn_union: vec![0; n_layers],
+                churn_pairs: vec![0; n_layers],
+                blocks_visible: vec![vec![0; n_layers]; QSA_BLOCK_SIZES.len()],
+                blocks_touched: vec![vec![0; n_layers]; QSA_BLOCK_SIZES.len()],
+                max_visible_cells: vec![0; n_layers],
+            },
         }
+    }
+
+    /// Record the routing law the gate audit renormalises against. Call before
+    /// [`begin_capture_session`].
+    pub fn set_routing(&mut self, norm_topk_prob: bool, routed_scale: f32) {
+        self.routing_norm = norm_topk_prob;
+        self.routed_scale_bits = routed_scale.to_bits();
+    }
+
+    /// Record the KV shape the QSA fold accounts bytes against: the per-layer compress ratio
+    /// (`kpool`), the indexer budget, KV heads, head width and the bytes per stored KV element.
+    /// Call before [`begin_capture_session`].
+    pub fn set_kv_shape(
+        &mut self,
+        kpool: &[usize],
+        top_k: usize,
+        kv_heads: usize,
+        kv_head_dim: usize,
+        kv_bytes_per_elem: u16,
+    ) {
+        assert_eq!(kpool.len(), self.n_layers, "one compress ratio per layer");
+        self.qsa_kpool = kpool.to_vec();
+        self.qsa_top_k = top_k;
+        self.kv_heads = kv_heads;
+        self.kv_head_dim = kv_head_dim;
+        self.kv_bytes_per_elem = kv_bytes_per_elem.max(1);
+    }
+
+    pub fn routed_scale(&self) -> f32 {
+        f32::from_bits(self.routed_scale_bits)
+    }
+
+    /// Per-attention-layer QSA cells-per-pool (`kpool`) of the layer, `0` for a dense layer.
+    pub fn qsa_layers(&self) -> impl Iterator<Item = usize> + '_ {
+        self.qsa_kpool
+            .iter()
+            .enumerate()
+            .filter(|(_, &k)| k > 1)
+            .map(|(l, _)| l)
     }
 
     fn zero_like(template: &FoldShard, corpus_id: impl Into<String>) -> Self {
@@ -699,6 +1044,13 @@ impl FoldShard {
         s.reap_q_shift = template.reap_q_shift;
         s.act_q_shift = template.act_q_shift;
         s.gram_q_shift = template.gram_q_shift;
+        s.routing_norm = template.routing_norm;
+        s.routed_scale_bits = template.routed_scale_bits;
+        s.qsa_kpool = template.qsa_kpool.clone();
+        s.qsa_top_k = template.qsa_top_k;
+        s.kv_heads = template.kv_heads;
+        s.kv_head_dim = template.kv_head_dim;
+        s.kv_bytes_per_elem = template.kv_bytes_per_elem;
         s.source_recipe.clear();
         s
     }
@@ -726,6 +1078,12 @@ impl FoldShard {
             self.reap_q_shift,
             self.act_q_shift,
             self.gram_q_shift,
+            self.routing_norm,
+            self.routed_scale_bits,
+            self.qsa_top_k,
+            self.kv_heads,
+            self.kv_head_dim,
+            self.kv_bytes_per_elem,
         ) != (
             other.n_layers,
             other.n_experts,
@@ -735,8 +1093,15 @@ impl FoldShard {
             other.reap_q_shift,
             other.act_q_shift,
             other.gram_q_shift,
-        ) {
-            return Err("shard geometry or fixed-point scale mismatch".to_string());
+            other.routing_norm,
+            other.routed_scale_bits,
+            other.qsa_top_k,
+            other.kv_heads,
+            other.kv_head_dim,
+            other.kv_bytes_per_elem,
+        ) || self.qsa_kpool != other.qsa_kpool
+        {
+            return Err("shard geometry, routing law or fixed-point scale mismatch".to_string());
         }
         Ok(())
     }
@@ -771,17 +1136,31 @@ impl FoldShard {
         let w128 = i128::from(weight);
         self.trajectory_count = self
             .trajectory_count
-            .checked_add(other.trajectory_count.checked_mul(weight).ok_or("traj overflow")?)
+            .checked_add(
+                other
+                    .trajectory_count
+                    .checked_mul(weight)
+                    .ok_or("traj overflow")?,
+            )
             .ok_or("traj sum overflow")?;
         self.token_count = self
             .token_count
-            .checked_add(other.token_count.checked_mul(weight).ok_or("tok overflow")?)
+            .checked_add(
+                other
+                    .token_count
+                    .checked_mul(weight)
+                    .ok_or("tok overflow")?,
+            )
             .ok_or("tok sum overflow")?;
         self.adjust_recipe(&other.source_recipe, weight)?;
 
         for l in 0..self.n_layers {
             self.act2.layer_n[l] = self.act2.layer_n[l]
-                .checked_add(other.act2.layer_n[l].checked_mul(weight).ok_or("layer_n overflow")?)
+                .checked_add(
+                    other.act2.layer_n[l]
+                        .checked_mul(weight)
+                        .ok_or("layer_n overflow")?,
+                )
                 .ok_or("layer_n sum overflow")?;
             for j in 0..self.hidden {
                 self.act2.layer_sum_x2_q24[l][j] = self.act2.layer_sum_x2_q24[l][j]
@@ -852,10 +1231,9 @@ impl FoldShard {
         for p in 0..self.gram.len() {
             let ga = &mut self.gram[p];
             let gb = &other.gram[p];
-            ga.n = ga
-                .n
-                .checked_add(gb.n.checked_mul(weight).ok_or("gram n overflow")?)
-                .ok_or("gram n sum overflow")?;
+            ga.n =
+                ga.n.checked_add(gb.n.checked_mul(weight).ok_or("gram n overflow")?)
+                    .ok_or("gram n sum overflow")?;
             for (dst, &src) in ga.sum_x.iter_mut().zip(&gb.sum_x) {
                 *dst = dst
                     .checked_add(src.checked_mul(w128).ok_or("gram sum_x overflow")?)
@@ -883,6 +1261,102 @@ impl FoldShard {
                 }
             }
         }
+
+        // Fold 7 and the max of fold 8: the pointwise maximum — a join-semilattice, exact and
+        // order-free, independent of `weight`'s sign (a removed corpus cannot lower a maximum).
+        for l in 0..self.n_layers {
+            self.vmax.h2_q32[l] = self.vmax.h2_q32[l].max(other.vmax.h2_q32[l]);
+            self.vmax.logit_q32[l] = self.vmax.logit_q32[l].max(other.vmax.logit_q32[l]);
+            self.vmax.y_q32[l] = self.vmax.y_q32[l].max(other.vmax.y_q32[l]);
+            self.gate.max_ulp_dev_q16[l] =
+                self.gate.max_ulp_dev_q16[l].max(other.gate.max_ulp_dev_q16[l]);
+        }
+
+        // Fold 8's counts and fold 9: additive over ℤ.
+        let mut add_i64 = |dst: &mut i64, src: i64, what: &str| -> Result<(), String> {
+            *dst = dst
+                .checked_add(
+                    src.checked_mul(weight)
+                        .ok_or_else(|| format!("{what} overflow"))?,
+                )
+                .ok_or_else(|| format!("{what} sum overflow"))?;
+            Ok(())
+        };
+        let mut add_i128 = |dst: &mut i128, src: i128, what: &str| -> Result<(), String> {
+            *dst = dst
+                .checked_add(
+                    src.checked_mul(w128)
+                        .ok_or_else(|| format!("{what} overflow"))?,
+                )
+                .ok_or_else(|| format!("{what} sum overflow"))?;
+            Ok(())
+        };
+        for l in 0..self.n_layers {
+            add_i64(
+                &mut self.gate.violations[l],
+                other.gate.violations[l],
+                "gate violations",
+            )?;
+            add_i64(
+                &mut self.gate.events[l],
+                other.gate.events[l],
+                "gate events",
+            )?;
+            add_i64(
+                &mut self.qsa.selects[l],
+                other.qsa.selects[l],
+                "qsa selects",
+            )?;
+            add_i64(
+                &mut self.qsa.churn_pairs[l],
+                other.qsa.churn_pairs[l],
+                "qsa churn pairs",
+            )?;
+            add_i128(
+                &mut self.qsa.visible_pools[l],
+                other.qsa.visible_pools[l],
+                "qsa visible pools",
+            )?;
+            add_i128(
+                &mut self.qsa.top_pools[l],
+                other.qsa.top_pools[l],
+                "qsa top pools",
+            )?;
+            add_i128(
+                &mut self.qsa.visible_cells[l],
+                other.qsa.visible_cells[l],
+                "qsa visible cells",
+            )?;
+            add_i128(
+                &mut self.qsa.selected_cells[l],
+                other.qsa.selected_cells[l],
+                "qsa selected cells",
+            )?;
+            add_i128(
+                &mut self.qsa.churn_replaced[l],
+                other.qsa.churn_replaced[l],
+                "qsa churn replaced",
+            )?;
+            add_i128(
+                &mut self.qsa.churn_union[l],
+                other.qsa.churn_union[l],
+                "qsa churn union",
+            )?;
+            for b in 0..QSA_BLOCK_SIZES.len() {
+                add_i128(
+                    &mut self.qsa.blocks_visible[b][l],
+                    other.qsa.blocks_visible[b][l],
+                    "qsa blocks visible",
+                )?;
+                add_i128(
+                    &mut self.qsa.blocks_touched[b][l],
+                    other.qsa.blocks_touched[b][l],
+                    "qsa blocks touched",
+                )?;
+            }
+            self.qsa.max_visible_cells[l] =
+                self.qsa.max_visible_cells[l].max(other.qsa.max_visible_cells[l]);
+        }
         Ok(())
     }
 
@@ -899,11 +1373,37 @@ impl FoldShard {
     }
 
     /// Exact subtraction of `other` (`unfold`), failing closed if any resulting count is negative.
+    /// Every Abelian fold cancels bit-for-bit; the `vmax` maxima and the gate audit's max stay
+    /// as upper bounds of the remaining corpora (see [`Self::vmax_dominates`]).
     pub fn unfold(&mut self, other: &FoldShard) -> Result<(), String> {
         self.merge_weighted(other, -1)?;
         self.validate_nonnegative()?;
         if self.source_recipe.len() == 1 && self.source_recipe[0].0 == 1 {
             self.corpus_id = self.source_recipe[0].1.clone();
+        }
+        Ok(())
+    }
+
+    /// Whether every `vmax` maximum and the gate audit's max in `self` is at least `other`'s —
+    /// the upper-bound property `unfold` preserves.
+    pub fn vmax_dominates(&self, other: &FoldShard) -> Result<(), String> {
+        for l in 0..self.n_layers {
+            for (name, a, b) in [
+                ("h2", self.vmax.h2_q32[l], other.vmax.h2_q32[l]),
+                ("logit", self.vmax.logit_q32[l], other.vmax.logit_q32[l]),
+                ("y", self.vmax.y_q32[l], other.vmax.y_q32[l]),
+                (
+                    "gate ulp deviation",
+                    self.gate.max_ulp_dev_q16[l],
+                    other.gate.max_ulp_dev_q16[l],
+                ),
+            ] {
+                if a < b {
+                    return Err(format!(
+                        "{name} maximum at layer {l} fell below the unfolded shard's: {a} < {b}"
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -923,11 +1423,14 @@ impl FoldShard {
                 }
             }
             for e in 0..self.n_experts {
-                if self.t1[l][e] < 0 || self.reap[l][e].count < 0 || self.act2.expert_n[l][e] < 0
-                {
+                if self.t1[l][e] < 0 || self.reap[l][e].count < 0 || self.act2.expert_n[l][e] < 0 {
                     return Err(format!("negative expert count at layer {l} expert {e}"));
                 }
-                if self.reap[l][e].saliency_q32 < 0 || self.reap[l][e].gate_q32 < 0 {
+                if self.reap[l][e].saliency_q32 < 0
+                    || self.reap[l][e].gate_q32 < 0
+                    || self.reap[l][e].norm_q32 < 0
+                    || self.reap[l][e].y2_q64 < 0
+                {
                     return Err(format!(
                         "negative REAP saliency/gate accumulator at layer {l} expert {e}"
                     ));
@@ -942,12 +1445,40 @@ impl FoldShard {
             }
             for (&(a, b), &c) in self.census.intra_layer[l].iter() {
                 if c < 0 {
-                    return Err(format!("negative intra_layer edge ({a},{b}) at layer {l}: {c}"));
+                    return Err(format!(
+                        "negative intra_layer edge ({a},{b}) at layer {l}: {c}"
+                    ));
                 }
             }
             for (_, _, _, c) in self.countlm[l].nonzero_entries_sorted() {
                 if c < 0 {
                     return Err(format!("negative CountLM count at layer {l}: {c}"));
+                }
+            }
+            if self.gate.violations[l] < 0
+                || self.gate.events[l] < 0
+                || self.gate.max_ulp_dev_q16[l] < 0
+                || self.vmax.h2_q32[l] < 0
+                || self.vmax.logit_q32[l] < 0
+                || self.vmax.y_q32[l] < 0
+            {
+                return Err(format!("negative gate audit or vmax at layer {l}"));
+            }
+            if self.qsa.selects[l] < 0
+                || self.qsa.churn_pairs[l] < 0
+                || self.qsa.visible_pools[l] < 0
+                || self.qsa.top_pools[l] < 0
+                || self.qsa.visible_cells[l] < 0
+                || self.qsa.selected_cells[l] < 0
+                || self.qsa.churn_replaced[l] < 0
+                || self.qsa.churn_union[l] < 0
+                || self.qsa.max_visible_cells[l] < 0
+            {
+                return Err(format!("negative QSA accumulator at layer {l}"));
+            }
+            for b in 0..QSA_BLOCK_SIZES.len() {
+                if self.qsa.blocks_visible[b][l] < 0 || self.qsa.blocks_touched[b][l] < 0 {
+                    return Err(format!("negative QSA block accounting at layer {l}"));
                 }
             }
         }
@@ -963,7 +1494,9 @@ impl FoldShard {
             }
             for (&(a, b), &c) in self.census.inter_layer[p].iter() {
                 if c < 0 {
-                    return Err(format!("negative inter_layer edge ({a},{b}) at pair {p}: {c}"));
+                    return Err(format!(
+                        "negative inter_layer edge ({a},{b}) at pair {p}: {c}"
+                    ));
                 }
             }
         }
@@ -998,6 +1531,15 @@ impl FoldShard {
         w.u32(self.reap_q_shift);
         w.u32(self.act_q_shift);
         w.u32(self.gram_q_shift);
+        w.u8(u8::from(self.routing_norm));
+        w.u32(self.routed_scale_bits);
+        w.u32(self.qsa_top_k as u32);
+        w.u32(self.kv_heads as u32);
+        w.u32(self.kv_head_dim as u32);
+        w.u16(self.kv_bytes_per_elem);
+        for &k in &self.qsa_kpool {
+            w.u32(k as u32);
+        }
 
         // 1. T1
         for row in &self.t1 {
@@ -1011,6 +1553,8 @@ impl FoldShard {
                 w.i128(r.saliency_q32);
                 w.i128(r.gate_q32);
                 w.i64(r.count);
+                w.i128(r.norm_q32);
+                w.i128(r.y2_q64);
             }
         }
         // 3. Act second moments
@@ -1073,6 +1617,40 @@ impl FoldShard {
                 w.i64(c);
             }
         }
+        // 7. vmax (join-semilattice maxima, Q32.32)
+        for l in 0..self.n_layers {
+            w.i128(self.vmax.h2_q32[l]);
+            w.i128(self.vmax.logit_q32[l]);
+            w.i128(self.vmax.y_q32[l]);
+        }
+        // 8. gate renormalisation audit (max in Q16.16, then two counts)
+        for l in 0..self.n_layers {
+            w.i128(self.gate.max_ulp_dev_q16[l]);
+            w.i64(self.gate.violations[l]);
+            w.i64(self.gate.events[l]);
+        }
+        // 9. QSA indexer accounting, then the block sizes and their per-layer counts
+        for l in 0..self.n_layers {
+            w.i64(self.qsa.selects[l]);
+            w.i128(self.qsa.visible_pools[l]);
+            w.i128(self.qsa.top_pools[l]);
+            w.i128(self.qsa.visible_cells[l]);
+            w.i128(self.qsa.selected_cells[l]);
+            w.i128(self.qsa.churn_replaced[l]);
+            w.i128(self.qsa.churn_union[l]);
+            w.i64(self.qsa.churn_pairs[l]);
+        }
+        w.u32(QSA_BLOCK_SIZES.len() as u32);
+        for (b, &blk) in QSA_BLOCK_SIZES.iter().enumerate() {
+            w.u32(blk);
+            for l in 0..self.n_layers {
+                w.i128(self.qsa.blocks_visible[b][l]);
+                w.i128(self.qsa.blocks_touched[b][l]);
+            }
+        }
+        for l in 0..self.n_layers {
+            w.i128(self.qsa.max_visible_cells[l]);
+        }
 
         let checksum = sha256(&w.buf);
         w.bytes(&checksum);
@@ -1124,6 +1702,16 @@ impl FoldShard {
         let reap_q_shift = r.u32()?;
         let act_q_shift = r.u32()?;
         let gram_q_shift = r.u32()?;
+        let routing_norm = r.u8()? != 0;
+        let routed_scale_bits = r.u32()?;
+        let qsa_top_k = r.u32()? as usize;
+        let kv_heads = r.u32()? as usize;
+        let kv_head_dim = r.u32()? as usize;
+        let kv_bytes_per_elem = r.u16()?;
+        let mut qsa_kpool = Vec::with_capacity(n_layers);
+        for _ in 0..n_layers {
+            qsa_kpool.push(r.u32()? as usize);
+        }
 
         if n_layers == 0 || n_experts == 0 || hidden == 0 || act_blocks == 0 {
             return Err("invalid zero dimension in wfshard header".to_string());
@@ -1141,6 +1729,8 @@ impl FoldShard {
                 acc.saliency_q32 = r.i128()?;
                 acc.gate_q32 = r.i128()?;
                 acc.count = r.i64()?;
+                acc.norm_q32 = r.i128()?;
+                acc.y2_q64 = r.i128()?;
             }
         }
         let mut act2 = ActSecondMoments::zeros(n_layers, n_experts, hidden, act_blocks);
@@ -1213,6 +1803,76 @@ impl FoldShard {
                 census.intra_layer[l].add((a, b), c);
             }
         }
+        let mut vmax = VmaxFold {
+            h2_q32: Vec::with_capacity(n_layers),
+            logit_q32: Vec::with_capacity(n_layers),
+            y_q32: Vec::with_capacity(n_layers),
+        };
+        for _ in 0..n_layers {
+            vmax.h2_q32.push(r.i128()?);
+            vmax.logit_q32.push(r.i128()?);
+            vmax.y_q32.push(r.i128()?);
+        }
+        let mut gate = GateAudit {
+            max_ulp_dev_q16: Vec::with_capacity(n_layers),
+            violations: Vec::with_capacity(n_layers),
+            events: Vec::with_capacity(n_layers),
+        };
+        for _ in 0..n_layers {
+            gate.max_ulp_dev_q16.push(r.i128()?);
+            gate.violations.push(r.i64()?);
+            gate.events.push(r.i64()?);
+        }
+        let mut qsa = QsaFold {
+            selects: Vec::with_capacity(n_layers),
+            visible_pools: Vec::with_capacity(n_layers),
+            top_pools: Vec::with_capacity(n_layers),
+            visible_cells: Vec::with_capacity(n_layers),
+            selected_cells: Vec::with_capacity(n_layers),
+            churn_replaced: Vec::with_capacity(n_layers),
+            churn_union: Vec::with_capacity(n_layers),
+            churn_pairs: Vec::with_capacity(n_layers),
+            blocks_visible: Vec::new(),
+            blocks_touched: Vec::new(),
+            max_visible_cells: Vec::with_capacity(n_layers),
+        };
+        for _ in 0..n_layers {
+            qsa.selects.push(r.i64()?);
+            qsa.visible_pools.push(r.i128()?);
+            qsa.top_pools.push(r.i128()?);
+            qsa.visible_cells.push(r.i128()?);
+            qsa.selected_cells.push(r.i128()?);
+            qsa.churn_replaced.push(r.i128()?);
+            qsa.churn_union.push(r.i128()?);
+            qsa.churn_pairs.push(r.i64()?);
+        }
+        let n_blk = r.u32()? as usize;
+        if n_blk != QSA_BLOCK_SIZES.len() {
+            return Err(format!(
+                "wfshard carries {n_blk} block sizes, this build accounts {}",
+                QSA_BLOCK_SIZES.len()
+            ));
+        }
+        for b in 0..n_blk {
+            let blk = r.u32()?;
+            if blk != QSA_BLOCK_SIZES[b] {
+                return Err(format!(
+                    "wfshard block size {blk} at {b}, this build accounts {}",
+                    QSA_BLOCK_SIZES[b]
+                ));
+            }
+            let mut vis = Vec::with_capacity(n_layers);
+            let mut touched = Vec::with_capacity(n_layers);
+            for _ in 0..n_layers {
+                vis.push(r.i128()?);
+                touched.push(r.i128()?);
+            }
+            qsa.blocks_visible.push(vis);
+            qsa.blocks_touched.push(touched);
+        }
+        for _ in 0..n_layers {
+            qsa.max_visible_cells.push(r.i128()?);
+        }
         if r.remaining() != 0 {
             return Err(format!("{} trailing bytes in wfshard", r.remaining()));
         }
@@ -1233,17 +1893,233 @@ impl FoldShard {
             reap_q_shift,
             act_q_shift,
             gram_q_shift,
+            routing_norm,
+            routed_scale_bits,
+            qsa_kpool,
+            qsa_top_k,
+            kv_heads,
+            kv_head_dim,
+            kv_bytes_per_elem,
             t1,
             reap,
             act2,
             gram,
             countlm,
             census,
+            vmax,
+            gate,
+            qsa,
         })
     }
 
     pub fn canonical_sha256(&self) -> [u8; 32] {
         sha256(&self.to_canonical_bytes())
+    }
+}
+
+fn ratio(a: i128, b: i128) -> f64 {
+    if b <= 0 {
+        0.0
+    } else {
+        a as f64 / b as f64
+    }
+}
+
+fn one_minus_ratio(a: i128, b: i128) -> f64 {
+    if b <= 0 {
+        0.0
+    } else {
+        1.0 - (a as f64) / (b as f64)
+    }
+}
+
+/// The exact bytes of one i8 block-summary layout ([`FoldShard::block_summary_bytes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockSummaryBytes {
+    pub block_cells: u32,
+    pub n_cells: u64,
+    pub n_blocks: u64,
+    pub per_block_bytes: u64,
+    pub summary_bytes: u64,
+    pub kv_bytes: u64,
+    pub overhead_pct: f64,
+}
+
+/// Read-out of fold 9 for one QSA layer: every rate a ratio of two summed integers.
+#[derive(Clone, Debug)]
+pub struct QsaLayerSummary {
+    pub layer: usize,
+    /// cells per pool (the layer's compress ratio).
+    pub kpool: usize,
+    pub selects: i64,
+    /// mean complete pools visible per selection.
+    pub mean_visible_pools: f64,
+    /// mean pools kept per selection.
+    pub mean_top_pools: f64,
+    /// `Σ top_pools / Σ visible_pools` — the kept fraction of pools.
+    pub pool_select_frac: f64,
+    /// `Σ churn_replaced / Σ churn_union` — the mean Jaccard distance between the kept-pool
+    /// sets of consecutive steps.
+    pub churn_jaccard_dist: f64,
+    /// `Σ churn_replaced / (Σ churn_pairs · mean_top_pools)` — the mean fraction of a step's
+    /// kept pools that were not kept at the previous step.
+    pub churn_replaced_frac: f64,
+    /// `1 − Σ blocks_touched / Σ blocks_visible` per block size, in [`QSA_BLOCK_SIZES`] order.
+    pub block_skip_frac: Vec<f64>,
+    /// the longest context a selection ran at, in cells.
+    pub max_visible_cells: u64,
+}
+
+/// Read-out of fold 9: per QSA layer, and overall (the layer sums pooled).
+#[derive(Clone, Debug)]
+pub struct QsaSummary {
+    pub layers: Vec<QsaLayerSummary>,
+    /// `Σ churn_replaced / Σ churn_union` over every QSA layer.
+    pub churn_jaccard_dist: f64,
+    /// `Σ churn_replaced / Σ churn_union` over every QSA layer and every step, weighting each
+    /// step equally — the same number, since the sums are already per step.
+    pub churn_replaced_frac_overall: f64,
+    /// `1 − Σ blocks_touched / Σ blocks_visible` over every QSA layer, per block size.
+    pub block_skip_frac: Vec<f64>,
+    /// `Σ selected_cells / Σ visible_cells` over every QSA layer — the attended fraction.
+    pub attended_frac: f64,
+}
+
+impl FoldShard {
+    pub fn qsa_summary(&self) -> QsaSummary {
+        let mut layers = Vec::new();
+        let (mut cr, mut cu, mut cp, mut tp) = (0i128, 0i128, 0i64, 0i128);
+        let (mut sel_cells, mut vis_cells) = (0i128, 0i128);
+        let mut bv = vec![0i128; QSA_BLOCK_SIZES.len()];
+        let mut bt = vec![0i128; QSA_BLOCK_SIZES.len()];
+        for l in self.qsa_layers() {
+            let q = &self.qsa;
+            let n = q.selects[l].max(0) as f64;
+            let mean_top = if n > 0.0 {
+                q.top_pools[l] as f64 / n
+            } else {
+                0.0
+            };
+            let block_skip: Vec<f64> = (0..QSA_BLOCK_SIZES.len())
+                .map(|b| one_minus_ratio(q.blocks_touched[b][l], q.blocks_visible[b][l]))
+                .collect();
+            for b in 0..QSA_BLOCK_SIZES.len() {
+                bv[b] += q.blocks_visible[b][l];
+                bt[b] += q.blocks_touched[b][l];
+            }
+            cr += q.churn_replaced[l];
+            cu += q.churn_union[l];
+            cp += q.churn_pairs[l];
+            tp += q.top_pools[l];
+            sel_cells += q.selected_cells[l];
+            vis_cells += q.visible_cells[l];
+            layers.push(QsaLayerSummary {
+                layer: l,
+                kpool: self.qsa_kpool[l],
+                selects: q.selects[l],
+                mean_visible_pools: if n > 0.0 {
+                    q.visible_pools[l] as f64 / n
+                } else {
+                    0.0
+                },
+                mean_top_pools: mean_top,
+                pool_select_frac: ratio(q.top_pools[l], q.visible_pools[l]),
+                churn_jaccard_dist: ratio(q.churn_replaced[l], q.churn_union[l]),
+                churn_replaced_frac: if cp > 0 && mean_top > 0.0 {
+                    q.churn_replaced[l] as f64 / (q.churn_pairs[l].max(0) as f64 * mean_top)
+                } else {
+                    0.0
+                },
+                block_skip_frac: block_skip,
+                max_visible_cells: q.max_visible_cells[l].max(0) as u64,
+            });
+        }
+        QsaSummary {
+            layers,
+            churn_jaccard_dist: ratio(cr, cu),
+            churn_replaced_frac_overall: if cp > 0 {
+                cr as f64
+                    / (cp as f64 * (tp as f64 / self.qsa.selects.iter().sum::<i64>().max(1) as f64))
+            } else {
+                0.0
+            },
+            block_skip_frac: (0..QSA_BLOCK_SIZES.len())
+                .map(|b| one_minus_ratio(bt[b], bv[b]))
+                .collect(),
+            attended_frac: ratio(sel_cells, vis_cells),
+        }
+    }
+
+    /// The exact byte accounting of one i8 block-summary cache over `n_cells` cached cells:
+    /// per block of `blk` cells, `kv_heads · kv_head_dim` i8 values (one summary vector per KV
+    /// head — a mean, or a min and a max when `min_max`, doubling it), plus `2` bytes of f16
+    /// scale per block when `scaled`; against the KV cache's
+    /// `n_cells · 2 (K and V) · kv_heads · kv_head_dim · kv_bytes_per_elem`.
+    pub fn block_summary_bytes(
+        &self,
+        blk: u32,
+        n_cells: u64,
+        min_max: bool,
+        scaled: bool,
+    ) -> BlockSummaryBytes {
+        let per_block = u64::from(self.kv_heads) * u64::from(self.kv_head_dim) * u64::from(min_max)
+            + u64::from(scaled) * 2;
+        let n_blocks = u64::from(n_cells.div_ceil(u64::from(blk)));
+        let kv_bytes = u64::from(n_cells)
+            .checked_mul(
+                2 * u64::from(self.kv_heads)
+                    * u64::from(self.kv_head_dim)
+                    * u64::from(self.kv_bytes_per_elem),
+            )
+            .unwrap_or(u64::MAX);
+        let summary_bytes = n_blocks * per_block;
+        BlockSummaryBytes {
+            block_cells: blk,
+            n_cells,
+            n_blocks,
+            per_block_bytes: per_block,
+            summary_bytes,
+            kv_bytes,
+            overhead_pct: if kv_bytes == 0 {
+                0.0
+            } else {
+                100.0 * summary_bytes as f64 / kv_bytes as f64
+            },
+        }
+    }
+
+    /// Per-layer `vmax` read-outs on the Q32.32 grid, as f64.
+    pub fn vmax_f64(&self, layer: usize) -> (f64, f64, f64) {
+        let s = 1.0 / 4294967296.0;
+        (
+            self.vmax.h2_q32[layer] as f64 * s,
+            self.vmax.logit_q32[layer] as f64 * s,
+            self.vmax.y_q32[layer] as f64 * s,
+        )
+    }
+
+    /// The gate audit's worst deviation from unity, in f64 ulps of `routed_scale`, over every
+    /// layer: `(layer, ulps)`, or `None` when the config does not renormalise.
+    pub fn gate_worst_ulp(&self) -> Option<(usize, f64)> {
+        if !self.routing_norm {
+            return None;
+        }
+        let mut worst = (0usize, 0.0f64);
+        for l in 0..self.n_layers {
+            let u = self.gate.max_ulp_dev_q16[l] as f64 / 65536.0;
+            if u > worst.1 {
+                worst = (l, u);
+            }
+        }
+        Some(worst)
+    }
+
+    /// Total events and violations of the `k`-ulp gate bound over every layer.
+    pub fn gate_violations(&self) -> (i64, i64) {
+        (
+            self.gate.events.iter().sum(),
+            self.gate.violations.iter().sum(),
+        )
     }
 
     pub fn manifest_json(&self, shard_bytes: usize, shard_sha256: &[u8; 32]) -> String {
@@ -1271,6 +2147,41 @@ impl FoldShard {
             .iter()
             .map(|t| sorted_nonzero_edges(t).len())
             .sum();
+        let qsa = self.qsa_summary();
+        let (gate_events, gate_viol) = self.gate_violations();
+        let gate_worst = self
+            .gate_worst_ulp()
+            .map_or(String::from("null"), |(l, u)| {
+                format!("{{\"layer\":{l},\"ulps\":{u:.4}}}")
+            });
+        let vmax_json: Vec<String> = (0..self.n_layers)
+            .map(|l| {
+                let (h, lg, y) = self.vmax_f64(l);
+                format!("{{\"layer\":{l},\"h2\":{h:.6},\"logit\":{lg:.6},\"y\":{y:.6}}}")
+            })
+            .collect();
+        let block_skip_json: Vec<String> = qsa
+            .block_skip_frac
+            .iter()
+            .zip(QSA_BLOCK_SIZES)
+            .map(|(&s, b)| format!("{{\"block\":{b},\"skip_frac\":{s:.6}}}"))
+            .collect();
+        let qsa_layers_json: Vec<String> = qsa
+            .layers
+            .iter()
+            .map(|l| {
+                let skip: Vec<String> = l
+                    .block_skip_frac
+                    .iter()
+                    .zip(QSA_BLOCK_SIZES)
+                    .map(|(&s, b)| format!("{{\"block\":{b},\"skip_frac\":{s:.6}}}"))
+                    .collect();
+                format!(
+                    "{{\"layer\":{},\"kpool\":{},\"selects\":{},\"mean_visible_pools\":{:.3},\"mean_top_pools\":{:.3},\"pool_select_frac\":{:.6},\"churn_jaccard_dist\":{:.6},\"churn_replaced_frac\":{:.6},\"max_visible_cells\":{},\"block_skip\":[{}]}}",
+                    l.layer, l.kpool, l.selects, l.mean_visible_pools, l.mean_top_pools, l.pool_select_frac, l.churn_jaccard_dist, l.churn_replaced_frac, l.max_visible_cells, skip.join(", ")
+                )
+            })
+            .collect();
         let mut recipe = self.source_recipe.clone();
         recipe.sort_by(|a, b| a.1.cmp(&b.1));
         let recipe_json: Vec<String> = recipe
@@ -1279,7 +2190,7 @@ impl FoldShard {
             .collect();
 
         format!(
-            "{{\n  \"format\": \"WFSHRD01\",\n  \"version\": {},\n  \"weights_sha256\": {},\n  \"quant_tag\": {},\n  \"corpus_id\": {},\n  \"source_recipe\": [{}],\n  \"trajectory_count\": {},\n  \"token_count\": {},\n  \"n_layers\": {},\n  \"n_experts\": {},\n  \"top_k\": {},\n  \"hidden\": {},\n  \"act_blocks\": {},\n  \"countlm_order\": {},\n  \"shard_bytes\": {},\n  \"shard_sha256\": {},\n  \"summary\": {{\n    \"t1_selections\": {},\n    \"reap_total_saliency\": {:.6},\n    \"gram_pairs\": {},\n    \"countlm_entries\": {},\n    \"census_inter_edges\": {},\n    \"census_intra_edges\": {}\n  }}\n}}\n",
+            "{{\n  \"format\": \"WFSHRD01\",\n  \"version\": {},\n  \"weights_sha256\": {},\n  \"quant_tag\": {},\n  \"corpus_id\": {},\n  \"source_recipe\": [{}],\n  \"trajectory_count\": {},\n  \"token_count\": {},\n  \"n_layers\": {},\n  \"n_experts\": {},\n  \"top_k\": {},\n  \"hidden\": {},\n  \"act_blocks\": {},\n  \"countlm_order\": {},\n  \"routing_norm\": {},\n  \"routed_scale\": {},\n  \"kv\": {{\"heads\": {},\"head_dim\": {},\"bytes_per_elem\": {},\"indexer_top_k\": {}}},\n  \"shard_bytes\": {},\n  \"shard_sha256\": {},\n  \"summary\": {{\n    \"t1_selections\": {},\n    \"reap_total_saliency\": {:.6},\n    \"gram_pairs\": {},\n    \"countlm_entries\": {},\n    \"census_inter_edges\": {},\n    \"census_intra_edges\": {},\n    \"gate_audit\": {{\"events\": {},\"violations_k_ulp\": {},\"worst\": {}}},\n    \"vmax_per_layer\": [{}],\n    \"qsa\": {{\"churn_jaccard_dist\": {:.6},\"churn_replaced_frac\": {:.6},\"attended_frac\": {:.6},\"block_skip\":[{}],\"layers\":[{}]}}\n  }}\n}}\n",
             WFSHARD_VERSION,
             json_escape(&hex_encode(&self.weights_sha256)),
             json_escape(&self.quant_tag),
@@ -1293,6 +2204,12 @@ impl FoldShard {
             self.hidden,
             self.act_blocks,
             self.countlm_order,
+            self.routing_norm,
+            self.routed_scale(),
+            self.kv_heads,
+            self.kv_head_dim,
+            self.kv_bytes_per_elem,
+            self.qsa_top_k,
             shard_bytes,
             json_escape(&hex_encode(shard_sha256)),
             total_t1,
@@ -1301,6 +2218,15 @@ impl FoldShard {
             total_clm_entries,
             total_inter_edges,
             total_intra_edges,
+            gate_events,
+            gate_viol,
+            gate_worst,
+            vmax_json.join(", "),
+            qsa.churn_jaccard_dist,
+            qsa.churn_replaced_frac_overall,
+            qsa.attended_frac,
+            block_skip_json.join(", "),
+            qsa_layers_json.join(", "),
         )
     }
 
@@ -1316,8 +2242,7 @@ impl FoldShard {
         std::fs::write(path, &bytes).map_err(|e| format!("write {path}: {e}"))?;
         let manifest_path = format!("{path}.json");
         let json = self.manifest_json(bytes.len(), &sum);
-        std::fs::write(&manifest_path, json)
-            .map_err(|e| format!("write {manifest_path}: {e}"))?;
+        std::fs::write(&manifest_path, json).map_err(|e| format!("write {manifest_path}: {e}"))?;
         Ok((bytes.len(), sum))
     }
 
@@ -1326,8 +2251,60 @@ impl FoldShard {
         Self::from_bytes(&bytes)
     }
 
-    /// Strict mathematical identity verification across all six folds and canonical bytes.
+    /// Strict identity: every field of every fold, then the canonical bytes.
     pub fn verify_equal(a: &FoldShard, b: &FoldShard) -> Result<(), String> {
+        a.check_compatible(b)?;
+        if a.trajectory_count != b.trajectory_count || a.token_count != b.token_count {
+            return Err(format!(
+                "count mismatch: ({},{}) vs ({},{})",
+                a.trajectory_count, a.token_count, b.trajectory_count, b.token_count
+            ));
+        }
+        if a.corpus_id != b.corpus_id || a.source_recipe != b.source_recipe {
+            return Err(format!(
+                "provenance mismatch: {:?}/{:?} vs {:?}/{:?}",
+                a.corpus_id, a.source_recipe, b.corpus_id, b.source_recipe
+            ));
+        }
+        if a.t1 != b.t1 {
+            return Err("Fold 1 (T1) mismatch".to_string());
+        }
+        if a.reap != b.reap {
+            return Err("Fold 2 (REAP) mismatch".to_string());
+        }
+        if a.act2 != b.act2 {
+            return Err("Fold 3 (ActSecondMoments) mismatch".to_string());
+        }
+        if a.gram != b.gram {
+            return Err("Fold 4 (Gram) mismatch".to_string());
+        }
+        if a.vmax != b.vmax {
+            return Err("Fold 7 (vmax) mismatch".to_string());
+        }
+        if a.gate != b.gate {
+            return Err("Fold 8 (gate audit) mismatch".to_string());
+        }
+        if a.qsa != b.qsa {
+            return Err("Fold 9 (QSA) mismatch".to_string());
+        }
+        a.verify_abelian_equal(b)?;
+        let ha = a.canonical_sha256();
+        let hb = b.canonical_sha256();
+        if ha != hb {
+            return Err(format!(
+                "canonical SHA-256 mismatch: {} vs {}",
+                hex_encode(&ha),
+                hex_encode(&hb)
+            ));
+        }
+        Ok(())
+    }
+
+    /// The group identity: every ABELIAN fold (1–6, the counts of 8, every additive entry of 9)
+    /// and the trajectory/token counts equal, whatever the provenance or the maxima. This is
+    /// what `mix` then `unfold` must leave bit-for-bit identical to the shard that never took
+    /// part.
+    pub fn verify_abelian_equal(a: &FoldShard, b: &FoldShard) -> Result<(), String> {
         a.check_compatible(b)?;
         if a.trajectory_count != b.trajectory_count || a.token_count != b.token_count {
             return Err(format!(
@@ -1408,6 +2385,39 @@ impl FoldShard {
         out
     }
 
+    /// The pruning inputs of one calibration shard: per layer the exact REAP saliency `σ_e`
+    /// (Q32.32 integers), the routed counts `n_e` (fold 1 — law T over the calibration window),
+    /// and the tier traffic under `mode`.
+    pub fn prune_inputs(
+        &self,
+        mode: TierWeightMode,
+    ) -> (Vec<Vec<i128>>, Vec<Vec<i64>>, Vec<Vec<u64>>) {
+        let saliency: Vec<Vec<i128>> = self
+            .reap
+            .iter()
+            .map(|row| row.iter().map(|r| r.saliency_q32).collect())
+            .collect();
+        (saliency, self.t1.clone(), self.tier_traffic(mode))
+    }
+
+    /// The per-layer carrier table for the format plan: `[f16, q8, q4, q2]` reconstruction
+    /// errors in ppm (the Lloyd distortion of the layer's channel RMS; `0` for f16) and the byte
+    /// size of ONE expert at each carrier with an EMPTY keep list (every chart at the carrier).
+    pub fn carrier_tables(
+        &self,
+        moe_dff: usize,
+        cold_bound: i64,
+    ) -> Result<(Vec<Vec<i64>>, [u64; 4]), String> {
+        let cold = self.lloyd_cold_analysis(moe_dff, cold_bound)?;
+        let err: Vec<Vec<i64>> = cold
+            .iter()
+            .map(|lc| vec![0, lc.lloyd_q8_ppm, lc.lloyd_q4_ppm, lc.lloyd_q2_ppm])
+            .collect();
+        let bytes = [Carrier::F16, Carrier::Q8, Carrier::Q4, Carrier::Q2]
+            .map(|c| expert_plan_bytes(c, &[], self.hidden, moe_dff));
+        Ok((err, bytes))
+    }
+
     /// Run `apeiron::learn::code::lloyd::lloyd_fit` on `act2` channel RMS and
     /// `choose_expert_format` (`apeiron::engine::choose_format`, law C) weighted by REAP saliency.
     pub fn lloyd_cold_analysis(
@@ -1472,9 +2482,7 @@ impl FoldShard {
                 prune_order.push((e, mean_sal));
             }
             // Ascending REAP mean saliency = prune lowest-impact experts first.
-            prune_order.sort_by(|a, b| {
-                a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0))
-            });
+            prune_order.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
             out.push(LayerColdAnalysis {
                 layer: l,
                 lloyd_q8_ppm,
@@ -1688,7 +2696,10 @@ fn cholesky_effective_rank(l: &[f64], n: usize, lam: f64) -> f64 {
 
 /// Fit all `L - 1` layer-ahead ridge heads from `FoldShard::gram` in parallel using exact
 /// standardized normal equations `(C_xx_std + λ I) W = C_xy_std`.
-pub fn fit_route_heads(shard: &FoldShard, lambda: f64) -> Result<(RouteHeads, RidgeFitReport), String> {
+pub fn fit_route_heads(
+    shard: &FoldShard,
+    lambda: f64,
+) -> Result<(RouteHeads, RidgeFitReport), String> {
     if !(lambda.is_finite() && lambda > 0.0) {
         return Err(format!("ridge lambda must be finite and > 0, got {lambda}"));
     }
@@ -1921,12 +2932,7 @@ impl WfProfile {
         let mut reap_mean = Vec::with_capacity(shard.n_layers);
         let mut cold_carrier = Vec::with_capacity(shard.n_layers);
         for l in 0..shard.n_layers {
-            t1_counts.push(
-                shard.t1[l]
-                    .iter()
-                    .map(|&c| c.max(0) as u64)
-                    .collect(),
-            );
+            t1_counts.push(shard.t1[l].iter().map(|&c| c.max(0) as u64).collect());
             reap_total.push(
                 shard.reap[l]
                     .iter()
@@ -1975,7 +2981,8 @@ impl WfProfile {
                     row.push(0);
                     continue;
                 }
-                let s = (((self.reap_total[l][e] as f64).max(0.0) * 65_536.0).round() as u64).max(1);
+                let s =
+                    (((self.reap_total[l][e] as f64).max(0.0) * 65_536.0).round() as u64).max(1);
                 let v = match mode {
                     TierWeightMode::Count => c,
                     TierWeightMode::ReapSaliency => s,
@@ -1992,7 +2999,11 @@ impl WfProfile {
         out
     }
 
-    pub fn layer_profile_state(&self, layer: usize, mode_override: Option<TierWeightMode>) -> LayerProfileState {
+    pub fn layer_profile_state(
+        &self,
+        layer: usize,
+        mode_override: Option<TierWeightMode>,
+    ) -> LayerProfileState {
         let traffic = self.tier_traffic(mode_override);
         LayerProfileState {
             prior_traffic: traffic[layer].clone(),
@@ -2258,14 +3269,14 @@ impl PrefillRequestTally {
         }
     }
 
-    pub fn observe(&mut self, layer: usize, sel: &[(usize, f64, f64)]) {
+    pub fn observe(&mut self, layer: usize, sel: &[ReapObservation]) {
         if layer >= self.n_layers {
             return;
         }
-        for &(e, g, y_norm) in sel {
-            if e < self.n_experts {
-                self.counts[layer][e] += 1;
-                self.saliency[layer][e] += g * y_norm;
+        for o in sel {
+            if o.expert < self.n_experts {
+                self.counts[layer][o.expert] += 1;
+                self.saliency[layer][o.expert] += o.saliency_f64();
             }
         }
     }
@@ -2399,8 +3410,8 @@ pub struct EvalRouteRecord {
     pub tok_in_traj: usize,
     pub is_decode_region: bool,
     pub layer: usize,
-    /// `(expert_id, router_weight, ||y||_2)`
-    pub sel: Vec<(usize, f64, f64)>,
+    /// The routed observations `(expert, gate, output norm)` of this token at this layer.
+    pub sel: Vec<ReapObservation>,
     pub logits: Vec<f32>,
 }
 
@@ -2408,6 +3419,8 @@ struct CaptureSession {
     shard: FoldShard,
     prev_layer: Option<(usize, Vec<Vec<f64>>, Vec<Vec<usize>>)>,
     traj_top1_hist: Vec<Vec<u8>>,
+    /// Per layer, the kept-pool set of the previous QSA selection in the current trajectory.
+    qsa_prev: Vec<Option<Vec<usize>>>,
 }
 
 struct TraceRecSession {
@@ -2447,11 +3460,13 @@ pub fn begin_capture_session(shard: FoldShard) {
         shard,
         prev_layer: None,
         traj_top1_hist: vec![Vec::new(); n_layers],
+        qsa_prev: vec![None; n_layers],
     });
     CAPTURE_ARMED.store(true, Relaxed);
 }
 
-/// Mark the start of a new whole trajectory (resets cross-trajectory `CountLM` history & layer pair).
+/// Mark the start of a new whole trajectory (resets cross-trajectory `CountLM` history, the
+/// layer pair and the QSA churn window).
 pub fn capture_begin_trajectory(token_len: usize) {
     let mut g = CAPTURE_SINK
         .lock()
@@ -2462,6 +3477,9 @@ pub fn capture_begin_trajectory(token_len: usize) {
         sess.prev_layer = None;
         for h in &mut sess.traj_top1_hist {
             h.clear();
+        }
+        for p in &mut sess.qsa_prev {
+            *p = None;
         }
     }
 }
@@ -2529,13 +3547,17 @@ pub fn finish_trace_capture() -> Vec<EvalRouteRecord> {
 }
 
 /// Called from `cpu_ffn_next` and `cpu_ffn_rows` once per layer step (or super-chunk).
-/// `sels[row]` contains `(expert_id, router_weight, ||y_{e,t}||_2)`.
+/// `sels[row]` carries the routed [`ReapObservation`]s of that row at this layer.
 pub(crate) fn record_moe_step(
     layer: usize,
     rows: &[&[f64]],
     logits: &[&[f64]],
-    sels: &[&[(usize, f64, f64)]],
+    sels: &[&[ReapObservation]],
 ) {
+    if !any_fold_hook_armed() {
+        return;
+    }
+
     if REPLAN_TALLY_ARMED.load(Relaxed) {
         let mut g = REPLAN_SINK
             .lock()
@@ -2543,111 +3565,6 @@ pub(crate) fn record_moe_step(
         if let Some(tally) = g.as_mut() {
             for sel in sels {
                 tally.observe(layer, sel);
-            }
-        }
-    }
-
-    if CAPTURE_ARMED.load(Relaxed) {
-        let mut g = CAPTURE_SINK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(sess) = g.as_mut() {
-            let shard = &mut sess.shard;
-            if layer < shard.n_layers {
-                let reap_scale = (1u64 << shard.reap_q_shift) as f64;
-                let act_scale = (1u64 << shard.act_q_shift) as f64;
-                let n_rows = rows.len();
-
-                let mut cur_logits: Vec<Vec<f64>> = Vec::with_capacity(n_rows);
-                let mut cur_ids: Vec<Vec<usize>> = Vec::with_capacity(n_rows);
-
-                for ((h2, lgt), sel) in rows.iter().zip(logits).zip(sels) {
-                    // Fold 3: layer activation second moments
-                    shard.act2.layer_n[layer] += 1;
-                    let mut block_sums = vec![0i128; shard.act_blocks];
-                    let layer_acc = &mut shard.act2.layer_sum_x2_q24[layer];
-                    for (j, &xv) in h2.iter().take(shard.hidden).enumerate() {
-                        let q = ((xv * xv) * act_scale).round() as i128;
-                        layer_acc[j] += q;
-                        block_sums[j / DEFAULT_ACT_BLOCK_WIDTH] += q;
-                    }
-
-                    // Fold 1 (T1), Fold 2 (REAP), Fold 3 (per-expert blocks), Fold 5 (CountLM), Fold 6 (intra)
-                    for &(e, gw, ynorm) in *sel {
-                        if e < shard.n_experts {
-                            shard.t1[layer][e] += 1;
-                            let r = &mut shard.reap[layer][e];
-                            r.saliency_q32 += (gw * ynorm * reap_scale).round() as i128;
-                            r.gate_q32 += (gw * reap_scale).round() as i128;
-                            r.count += 1;
-
-                            shard.act2.expert_n[layer][e] += 1;
-                            let eblk = &mut shard.act2.expert_block_x2_q24[layer][e];
-                            for (b, &bs) in block_sums.iter().enumerate() {
-                                eblk[b] += bs;
-                            }
-                            if e < 256 {
-                                shard.countlm[layer].observe(&sess.traj_top1_hist[layer], e as u8);
-                            }
-                        }
-                    }
-
-                    if let Some(&(top1, _, _)) = sel.first() {
-                        if top1 < 256 {
-                            let h = &mut sess.traj_top1_hist[layer];
-                            h.push(top1 as u8);
-                            if h.len() > shard.countlm_order {
-                                h.remove(0);
-                            }
-                        }
-                    }
-
-                    // Fold 6: intra-layer unordered co-activation pairs (a < b)
-                    for i in 0..sel.len() {
-                        let a = sel[i].0;
-                        for j in (i + 1)..sel.len() {
-                            let b = sel[j].0;
-                            if a != b {
-                                let pair = if a < b {
-                                    (a as u16, b as u16)
-                                } else {
-                                    (b as u16, a as u16)
-                                };
-                                shard.census.intra_layer[layer].add(pair, 1);
-                            }
-                        }
-                    }
-
-                    cur_logits.push(lgt.to_vec());
-                    cur_ids.push(sel.iter().map(|&(e, _, _)| e).collect());
-                }
-
-                // Pair with layer - 1 for Fold 4 (Gram) and Fold 6 (inter-layer census)
-                if layer > 0 {
-                    if let Some((prev_l, prev_logits, prev_ids)) = sess.prev_layer.take() {
-                        if prev_l + 1 == layer && prev_logits.len() == n_rows {
-                            let pair_idx = layer - 1;
-                            for r in 0..n_rows {
-                                shard.gram[pair_idx].observe(
-                                    &prev_logits[r],
-                                    &cur_logits[r],
-                                    shard.gram_q_shift,
-                                );
-                                for &ea in &prev_ids[r] {
-                                    for &eb in &cur_ids[r] {
-                                        shard.census.inter_layer[pair_idx]
-                                            .add((ea as u16, eb as u16), 1);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if layer + 1 < shard.n_layers {
-                    sess.prev_layer = Some((layer, cur_logits, cur_ids));
-                } else {
-                    sess.prev_layer = None;
-                }
             }
         }
     }
@@ -2674,6 +3591,256 @@ pub(crate) fn record_moe_step(
                 });
             }
         }
+    }
+
+    if CAPTURE_ARMED.load(Relaxed) {
+        let mut g = CAPTURE_SINK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(sess) = g.as_mut() else {
+            return;
+        };
+        let CaptureSession {
+            shard,
+            prev_layer,
+            traj_top1_hist,
+        } = sess;
+        if layer >= shard.n_layers {
+            return;
+        }
+        let act_scale = (1u64 << shard.act_q_shift) as f64;
+        let n_rows = rows.len();
+        // fold 8: the router's f64 gate sum against the renormalisation target
+        let routed_scale = shard.routed_scale() as f64;
+        let ulp_unit = routed_scale.abs() * f64::EPSILON;
+
+        let mut cur_logits: Vec<Vec<f64>> = Vec::with_capacity(n_rows);
+        let mut cur_ids: Vec<Vec<usize>> = Vec::with_capacity(n_rows);
+
+        for ((h2, lgt), sel) in rows.iter().zip(logits).zip(sels) {
+            // Fold 3: layer activation second moments; Fold 7: vmax of the MoE input
+            shard.act2.layer_n[layer] += 1;
+            let mut block_sums = vec![0i128; shard.act_blocks];
+            let mut vmax_h2: i64 = 0;
+            {
+                let layer_acc = &mut shard.act2.layer_sum_x2_q24[layer];
+                for (j, &xv) in h2.iter().take(shard.hidden).enumerate() {
+                    let q = ((xv * xv) * act_scale).round() as i128;
+                    layer_acc[j] += q;
+                    let b = j / DEFAULT_ACT_BLOCK_WIDTH;
+                    if b < block_sums.len() {
+                        block_sums[b] += q;
+                    }
+                    let aq = q32_word(xv.abs());
+                    if aq > vmax_h2 {
+                        vmax_h2 = aq;
+                    }
+                }
+            }
+            if i128::from(vmax_h2) > shard.vmax.h2_q32[layer] {
+                shard.vmax.h2_q32[layer] = i128::from(vmax_h2);
+            }
+            let mut vmax_lg: i64 = 0;
+            for &lv in lgt.iter().take(shard.n_experts) {
+                let aq = q32_word(lv.abs());
+                if aq > vmax_lg {
+                    vmax_lg = aq;
+                }
+            }
+            if i128::from(vmax_lg) > shard.vmax.logit_q32[layer] {
+                shard.vmax.logit_q32[layer] = i128::from(vmax_lg);
+            }
+
+            // Fold 8: |Σ_j w_j − routed_scale| in f64 ulps of routed_scale (Q16.16), the
+            // renormalised top-k's deviation from unity — only when the config renormalises
+            if shard.routing_norm {
+                let sum_w: f64 = sel.iter().map(|o| o.gate_f64_exact()).sum();
+                let ulps = if ulp_unit > 0.0 {
+                    (sum_w - routed_scale).abs() / ulp_unit
+                } else {
+                    0.0
+                };
+                let q16 = (ulps * 65_536.0).round().max(0.0) as i128;
+                shard.gate.events[layer] += 1;
+                if q16 > shard.gate.max_ulp_dev_q16[layer] {
+                    shard.gate.max_ulp_dev_q16[layer] = q16;
+                }
+                if ulps > shard.top_k as f64 {
+                    shard.gate.violations[layer] += 1;
+                }
+            }
+
+            // Fold 1 (T1), Fold 2 (REAP), Fold 3 (per-expert blocks), Fold 5 (CountLM),
+            // Fold 6 (intra), Fold 7 (vmax of the expert outputs)
+            for o in *sel {
+                let e = o.expert;
+                if e < shard.n_experts {
+                    shard.t1[layer][e] += 1;
+                    shard.reap[layer][e].observe(o);
+                    if i128::from(o.max_abs_y_q32) > shard.vmax.y_q32[layer] {
+                        shard.vmax.y_q32[layer] = i128::from(o.max_abs_y_q32);
+                    }
+
+                    shard.act2.expert_n[layer][e] += 1;
+                    let eblk = &mut shard.act2.expert_block_x2_q24[layer][e];
+                    for (b, &bs) in block_sums.iter().enumerate() {
+                        eblk[b] += bs;
+                    }
+                    if e < 256 {
+                        shard.countlm[layer].observe(&traj_top1_hist[layer], e as u8);
+                    }
+                }
+            }
+
+            if let Some(top1) = sel.first() {
+                if top1.expert < 256 {
+                    let h = &mut traj_top1_hist[layer];
+                    h.push(top1.expert as u8);
+                    if h.len() > shard.countlm_order {
+                        h.remove(0);
+                    }
+                }
+            }
+
+            // Fold 6: intra-layer unordered co-activation pairs (a < b)
+            for i in 0..sel.len() {
+                let a = sel[i].expert;
+                for j in (i + 1)..sel.len() {
+                    let b = sel[j].expert;
+                    if a != b {
+                        let pair = if a < b {
+                            (a as u16, b as u16)
+                        } else {
+                            (b as u16, a as u16)
+                        };
+                        shard.census.intra_layer[layer].add(pair, 1);
+                    }
+                }
+            }
+
+            cur_logits.push(lgt.to_vec());
+            cur_ids.push(sel.iter().map(|o| o.expert).collect());
+        }
+
+        // Pair with layer - 1 for Fold 4 (Gram) and Fold 6 (inter-layer census)
+        if layer > 0 {
+            if let Some((prev_l, prev_logits, prev_ids)) = prev_layer.take() {
+                if prev_l + 1 == layer && prev_logits.len() == n_rows {
+                    let pair_idx = layer - 1;
+                    for r in 0..n_rows {
+                        shard.gram[pair_idx].observe(
+                            &prev_logits[r],
+                            &cur_logits[r],
+                            shard.gram_q_shift,
+                        );
+                        for &ea in &prev_ids[r] {
+                            for &eb in &cur_ids[r] {
+                                shard.census.inter_layer[pair_idx].add((ea as u16, eb as u16), 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if layer + 1 < shard.n_layers {
+            *prev_layer = Some((layer, cur_logits, cur_ids));
+        } else {
+            *prev_layer = None;
+        }
+    }
+}
+
+/// Called from the QSA selection sites with the kept POOLS (indices of the complete pools the
+/// top-k kept) of attention `layer` at cache position `pos` (`pos + 1` cells visible), `kpool`
+/// cells per pool. Folds 9: what was kept, the churn against the previous step of the same
+/// trajectory, and the block-64 / block-256 accounting of the attended cells. A no-op unless
+/// a capture session is armed.
+pub(crate) fn record_qsa_select(layer: usize, pos: usize, kpool: usize, kept_pools: &[usize]) {
+    if !CAPTURE_ARMED.load(Relaxed) {
+        return;
+    }
+    let mut g = CAPTURE_SINK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(sess) = g.as_mut() else {
+        return;
+    };
+    if layer >= sess.shard.n_layers || kpool == 0 {
+        return;
+    }
+    let n = pos + 1;
+    let n_pool = n / kpool;
+    let q = &mut sess.shard.qsa;
+    q.selects[layer] += 1;
+    q.visible_pools[layer] += i128::from(n_pool as u64);
+    q.top_pools[layer] += i128::from(kept_pools.len() as u64);
+    q.visible_cells[layer] += i128::from(n as u64);
+    q.selected_cells[layer] += i128::from((kept_pools.len() * kpool + (n - n_pool * kpool)) as u64);
+    if i128::from(n as u64) > q.max_visible_cells[layer] {
+        q.max_visible_cells[layer] = i128::from(n as u64);
+    }
+
+    // churn against the previous selection of this layer in this trajectory
+    let mut kept: Vec<usize> = kept_pools.to_vec();
+    kept.sort_unstable();
+    kept.dedup();
+    if let Some(prev) = sess.qsa_prev[layer].take() {
+        let (mut replaced, mut union) = (0usize, 0usize);
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < prev.len() || j < kept.len() {
+            match (prev.get(i), kept.get(j)) {
+                (Some(&a), Some(&b)) if a == b => {
+                    union += 1;
+                    i += 1;
+                    j += 1;
+                }
+                (Some(&a), Some(&b)) if a < b => {
+                    union += 1;
+                    i += 1;
+                }
+                (Some(_), Some(_)) => {
+                    union += 1;
+                    replaced += 1;
+                    j += 1;
+                }
+                (Some(_), None) => {
+                    union += 1;
+                    i += 1;
+                }
+                (None, Some(_)) => {
+                    union += 1;
+                    replaced += 1;
+                    j += 1;
+                }
+                (None, None) => break,
+            }
+        }
+        q.churn_replaced[layer] += i128::from(replaced as u64);
+        q.churn_union[layer] += i128::from(union as u64);
+        q.churn_pairs[layer] += 1;
+    }
+    sess.qsa_prev[layer] = Some(kept);
+
+    // block accounting: a block of B cells is touched when any attended cell lies in it
+    for (b, &blk) in QSA_BLOCK_SIZES.iter().enumerate() {
+        let blk = blk as usize;
+        let n_blocks = n.div_ceil(blk);
+        let mut touched = vec![false; n_blocks];
+        let mut mark = |cell: usize| {
+            if let Some(t) = touched.get_mut(cell / blk) {
+                *t = true;
+            }
+        };
+        for &p in kept_pools {
+            for cell in p * kpool..(p + 1) * kpool {
+                mark(cell);
+            }
+        }
+        for cell in n_pool * kpool..n {
+            mark(cell);
+        }
+        q.blocks_visible[b][layer] += i128::from(n_blocks as u64);
+        q.blocks_touched[b][layer] += i128::from(touched.iter().filter(|&&t| t).count() as u64);
     }
 }
 

@@ -505,7 +505,8 @@ the host seams read the CPU row charts; mirrors stay resident"
                 ))
             }
         };
-        let model = model::load_model_qwen4exp_gguf_with_profile(dir, c, false, tier_opts, profile)?;
+        let model =
+            model::load_model_qwen4exp_gguf_with_profile(dir, c, false, tier_opts, profile)?;
         model::mem_report(&model, "after load");
         let _ = MODEL_TOKENIZER.set(
             std::path::Path::new(dir)
@@ -560,7 +561,8 @@ the host seams read the CPU row charts; mirrors stay resident"
         tally: &model::PrefillRequestTally,
         alpha: f64,
     ) -> Option<model::ReplanResult> {
-        let mut tables: Vec<Option<&model::TierTable>> = Vec::with_capacity(self.model.layers.len());
+        let mut tables: Vec<Option<&model::TierTable>> =
+            Vec::with_capacity(self.model.layers.len());
         let mut states: Vec<Option<&model::LayerProfileState>> =
             Vec::with_capacity(self.model.layers.len());
         let mut bytes_vec: Vec<&[u64]> = Vec::with_capacity(self.model.layers.len());
@@ -585,8 +587,7 @@ the host seams read the CPU row charts; mirrors stay resident"
         if !any_tiered {
             return None;
         }
-        let res =
-            model::replan_all_layers(&states, tally, &bytes_vec, &caps_vec, alpha).ok()?;
+        let res = model::replan_all_layers(&states, tally, &bytes_vec, &caps_vec, alpha).ok()?;
         for (l, table_opt) in tables.into_iter().enumerate() {
             if let Some(table) = table_opt {
                 table.apply_decode_replan(&res.plans[l], &res.priorities[l]);

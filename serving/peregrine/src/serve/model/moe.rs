@@ -1103,7 +1103,7 @@ pub fn cpu_ffn_next(
     }
 
     let hook_armed = super::fold_profile::any_fold_hook_armed();
-    let mut sel_norms: Vec<(usize, f64, f64)> = if hook_armed {
+    let mut sel_obs: Vec<super::fold_profile::ReapObservation> = if hook_armed {
         Vec::with_capacity(sel.len())
     } else {
         Vec::new()
@@ -1135,20 +1135,23 @@ pub fn cpu_ffn_next(
             let ex = &weights[k];
             let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
             if hook_armed {
-                let y_norm = d.iter().map(|&v| v * v).sum::<f64>().sqrt();
-                sel_norms.push((e, w, y_norm));
+                // the exact REAP observation: ŵ, each ŷ_i, Σ ŷ_i², isqrt — on the Q32.32 grid
+                sel_obs.push(super::fold_profile::ReapObservation::new(e, w, &d));
             }
             for i in 0..cfg.hidden {
                 out[i] += w * d[i];
             }
         }
     } else if hook_armed {
+        // the device pool produced the outputs on the device: the gate and the count fold, the
+        // output norm does not (empty `y`); `fold-profile capture` refuses the pool, so this
+        // row only ever exists for the trace/re-plan sinks.
         for &(e, w) in &sel {
-            sel_norms.push((e, w, 0.0));
+            sel_obs.push(super::fold_profile::ReapObservation::new(e, w, &[]));
         }
     }
     if hook_armed {
-        super::fold_profile::record_moe_step(layer, &[h2], &[&logits], &[&sel_norms]);
+        super::fold_profile::record_moe_step(layer, &[h2], &[&logits], &[&sel_obs]);
     }
 
     // The shared expert runs for EVERY token — it is not part of the top-k and is not weighted by
@@ -1234,14 +1237,14 @@ pub(crate) fn cpu_ffn_rows(
     }
     let weights = routed_experts_weights_parallel(lw, layer, &ids);
     let mut outs = Vec::with_capacity(rows.len());
-    let mut batch_sel_norms: Vec<Vec<(usize, f64, f64)>> = if hook_armed {
+    let mut batch_sel_obs: Vec<Vec<super::fold_profile::ReapObservation>> = if hook_armed {
         Vec::with_capacity(rows.len())
     } else {
         Vec::new()
     };
     for (h2, sel) in rows.iter().zip(&sels) {
         let mut out = vec![0f64; cfg.hidden];
-        let mut row_sn = if hook_armed {
+        let mut row_obs = if hook_armed {
             Vec::with_capacity(sel.len())
         } else {
             Vec::new()
@@ -1259,15 +1262,15 @@ pub(crate) fn cpu_ffn_rows(
             let ex = &weights[k];
             let d = swiglu(&ex.gateup, &ex.down, h2, cfg.moe_dff);
             if hook_armed {
-                let y_norm = d.iter().map(|&v| v * v).sum::<f64>().sqrt();
-                row_sn.push((e, w, y_norm));
+                // the exact REAP observation: ŵ, each ŷ_i, Σ ŷ_i², isqrt — on the Q32.32 grid
+                row_obs.push(super::fold_profile::ReapObservation::new(e, w, &d));
             }
             for i in 0..cfg.hidden {
                 out[i] += w * d[i];
             }
         }
         if hook_armed {
-            batch_sel_norms.push(row_sn);
+            batch_sel_obs.push(row_obs);
         }
         if let Some(sh) = &lw.shared {
             let d = swiglu(&sh.gateup, &sh.down, h2, cfg.shared_dff);
@@ -1286,8 +1289,8 @@ pub(crate) fn cpu_ffn_rows(
     if hook_armed {
         let row_refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
         let lgt_refs: Vec<&[f64]> = row_logits.iter().map(Vec::as_slice).collect();
-        let sn_refs: Vec<&[(usize, f64, f64)]> =
-            batch_sel_norms.iter().map(Vec::as_slice).collect();
+        let sn_refs: Vec<&[super::fold_profile::ReapObservation]> =
+            batch_sel_obs.iter().map(Vec::as_slice).collect();
         super::fold_profile::record_moe_step(layer, &row_refs, &lgt_refs, &sn_refs);
     }
     outs

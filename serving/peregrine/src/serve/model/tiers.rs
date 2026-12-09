@@ -815,7 +815,9 @@ impl TierCache {
             let tb = u8::from(new_tier.get(*eb).copied().unwrap_or(2) <= 1);
             let pa = priority.get(*ea).copied().unwrap_or(0);
             let pb = priority.get(*eb).copied().unwrap_or(0);
-            ta.cmp(&tb).then_with(|| pa.cmp(&pb)).then_with(|| pos_a.cmp(pos_b))
+            ta.cmp(&tb)
+                .then_with(|| pa.cmp(&pb))
+                .then_with(|| pos_a.cmp(pos_b))
         });
         self.entries = indexed.into_iter().map(|(_, entry)| entry).collect();
     }

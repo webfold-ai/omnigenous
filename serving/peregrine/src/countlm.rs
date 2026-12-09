@@ -271,10 +271,7 @@ impl CountLM {
     }
 
     /// Reconstruct a [`CountLM`] from canonical `(order, packed_ctx, byte, count)` entries.
-    pub fn from_entries(
-        order: usize,
-        entries: &[(u8, u64, u16, i64)],
-    ) -> std::io::Result<CountLM> {
+    pub fn from_entries(order: usize, entries: &[(u8, u64, u16, i64)]) -> std::io::Result<CountLM> {
         let err = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
         if !(1..=64).contains(&order) {
             return Err(err("order outside 1..=64"));
@@ -1986,6 +1983,9 @@ mod tests {
         );
         let mut expected = CountLM::new(4);
         expected.merge_weighted(&via_obs, 3);
-        assert_eq!(roundtrip.nonzero_entries_sorted(), expected.nonzero_entries_sorted());
+        assert_eq!(
+            roundtrip.nonzero_entries_sorted(),
+            expected.nonzero_entries_sorted()
+        );
     }
 }

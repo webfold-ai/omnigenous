@@ -534,6 +534,20 @@ pub(crate) fn qsa_select(
     kpool: usize,
     pos: usize,
 ) -> Vec<usize> {
+    qsa_select_pools(c, ix, mixed, idx_k, kpool, pos).1
+}
+
+/// [`qsa_select`] with the kept POOL indices too: `(kept_pools, sel_positions)`. The pools are
+/// what the serving profile's fold 9 accounts (top-k churn, block-64 / block-256 skip rates);
+/// the positions are what `attn_step` walks. Same rules, same order.
+pub(crate) fn qsa_select_pools(
+    c: &Config,
+    ix: &IdxW,
+    mixed: &[f64],
+    idx_k: &[f64],
+    kpool: usize,
+    pos: usize,
+) -> (Vec<usize>, Vec<usize>) {
     let d = ix.k_norm.len();
     let n = pos + 1; // positions cached, this token included
     debug_assert_eq!(
@@ -578,13 +592,14 @@ pub(crate) fn qsa_select(
     let n_top = n_pool.min(c.idx_top_k / kpool);
     let mut order: Vec<usize> = (0..n_pool).collect();
     order.sort_by(|&a, &b| score[b].total_cmp(&score[a])); // descending, ties → lower index
-    let mut sel: Vec<usize> = order[..n_top]
+    let kept: Vec<usize> = order[..n_top].to_vec();
+    let mut sel: Vec<usize> = kept
         .iter()
         .flat_map(|&p| p * kpool..(p + 1) * kpool)
         .collect();
     sel.extend(n_pool * kpool..n); // the incomplete tail, ALWAYS kept
     sel.sort_unstable();
-    sel
+    (kept, sel)
 }
 
 /// **Per-sequence state of a qwen4exp decode.** The qwen3.5 hybrid carry (the fixed-size
@@ -733,14 +748,16 @@ pub(crate) fn cpu_step_qwen4exp_layers(
                     let kraw = cpu_matvec(&ix.k, &mixed);
                     base.idx_k[l].extend_from_slice(&kraw);
                     if !st.dense_attn && c.compress[l] > 0 {
-                        sel = Some(qsa_select(
+                        let (kept, sel_pos) = qsa_select_pools(
                             c,
                             ix,
                             &mixed,
                             &base.idx_k[l],
                             c.compress[l],
                             base.pos,
-                        ));
+                        );
+                        super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+                        sel = Some(sel_pos);
                     }
                 }
                 // the selection REPLACES the causal mask (reference lines 512-517 select, then
@@ -1031,14 +1048,21 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize], chunk: us
                         let kraw = cpu_matvec(&ix.k, &mixed);
                         st.base.idx_k[l].extend_from_slice(&kraw);
                         if !st.dense_attn && c.compress[l] > 0 {
-                            sel = Some(qsa_select(
+                            let (kept, sel_pos) = qsa_select_pools(
                                 c,
                                 ix,
                                 &mixed,
                                 &st.base.idx_k[l],
                                 c.compress[l],
                                 st.base.pos,
-                            ));
+                            );
+                            super::fold_profile::record_qsa_select(
+                                l,
+                                st.base.pos,
+                                c.compress[l],
+                                &kept,
+                            );
+                            sel = Some(sel_pos);
                         }
                     }
                     let d = attn_step(c, lw, &mixed, &mut st.base, l, sel.as_deref());

@@ -1,10 +1,15 @@
+//! The one-pass fold laws under test: the exact REAP kernels and their fixed-point-router
+//! bridge, the group identity of every Abelian fold (associativity, commutativity, exact
+//! unfold), the semilattice property of the maxima, the QSA fold's arithmetic, and the gate
+//! audit's bound. Tests that name `tiny_qwen4_fixture1` need the box fixture directory
+//! (`PEREGRINE_GGUF_FIXTURES`); the rest run anywhere the crate builds.
+
 use super::chunk_prefill_tests::SCHEDULE_LOCK;
 use super::tiers_tests::{COUNTER_LOCK, ENV_LOCK};
 use super::*;
 use crate::serve::{Engine, GenParams, Precision};
 use apeiron::crypto::sha256::sha256;
-use modelfold::auto::guard::{Guard, Sketch};
-use modelfold::auto::switchyard::{Destination, Endpoint, Need, Switchyard, Tier};
+use apeiron::engine::ops::moe::{gate_weights, route_topk as fixed_route_topk};
 use modelfold::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -40,6 +45,12 @@ fn next_f64(st: &mut u64) -> f64 {
     ((*st >> 11) as f64) / ((1u64 << 53) as f64)
 }
 
+/// An observation of `expert` at `gate` whose output has exactly the L2 norm `norm` (a
+/// one-hot output `[norm, 0, …]`), on the grid: `isqrt(ŷ²) = |ŷ| = q32_word(norm)`.
+fn obs(expert: usize, gate: f64, norm: f64) -> ReapObservation {
+    ReapObservation::new(expert, gate, &[norm])
+}
+
 fn populate_synthetic_shard(
     weights_sha: [u8; 32],
     corpus_id: &str,
@@ -49,7 +60,7 @@ fn populate_synthetic_shard(
 ) -> FoldShard {
     let mut rng = seed | 1;
     let (layers, experts, top_k, hidden) = (3usize, 8usize, 2usize, 64usize);
-    let shard = FoldShard::new(
+    let mut shard = FoldShard::new(
         weights_sha,
         "UD-Q4_K_M",
         corpus_id,
@@ -59,10 +70,13 @@ fn populate_synthetic_shard(
         hidden,
         4,
     );
+    // two QSA layers (1 and 2) with a 4-cell pool; the gate audit on, renormalised to 1.0
+    shard.set_routing(true, 1.0);
+    shard.set_kv_shape(&[0, 4, 4], 8, 2, 16, 2);
     begin_capture_session(shard);
-    for _ in 0..n_trajs {
+    for _t in 0..n_trajs {
         capture_begin_trajectory(toks_per_traj);
-        for _t in 0..toks_per_traj {
+        for tok in 0..toks_per_traj {
             for l in 0..layers {
                 let mut h2 = vec![0.0f64; hidden];
                 for v in &mut h2 {
@@ -74,21 +88,194 @@ fn populate_synthetic_shard(
                 }
                 let mut ord: Vec<usize> = (0..experts).collect();
                 ord.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]));
-                let sel: Vec<(usize, f64, f64)> = ord[..top_k]
+                // gate weights summing to 1 exactly, like a renormalised top-k
+                let w0 = 0.5f64 + next_f64(&mut rng) * 0.25;
+                let sel: Vec<ReapObservation> = ord[..top_k]
                     .iter()
                     .enumerate()
                     .map(|(rank, &e)| {
-                        let gw = 0.7 / (rank as f64 + 1.0);
-                        let y_norm = 0.5 + 3.0 * next_f64(&mut rng);
-                        (e, gw, y_norm)
+                        let gw = if rank == 0 { w0 } else { 1.0 - w0 };
+                        let mut y = vec![0.0f64; 8];
+                        for v in y.iter_mut() {
+                            *v = (next_f64(&mut rng) - 0.5) * 4.0;
+                        }
+                        ReapObservation::new(e, gw, &y)
                     })
                     .collect();
                 record_moe_step(l, &[&h2], &[&logits], &[&sel]);
+            }
+            // a QSA selection at every QSA layer: keep 2 of the visible pools, drifting by one
+            // pool every other token so churn is non-zero
+            for l in 1..layers {
+                let pos = tok;
+                let n_pool = (pos + 1) / 4;
+                if n_pool >= 2 {
+                    let first = (tok / 2) % (n_pool - 1);
+                    record_qsa_select(l, pos, 4, &[first, first + 1]);
+                }
             }
         }
     }
     finish_capture_session().expect("capture session")
 }
+
+// ── THE EXACT KERNELS ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn isqrt_is_exact_on_squares_and_floors_everywhere() {
+    assert_eq!(isqrt_i128(-5), 0);
+    assert_eq!(isqrt_i128(0), 0);
+    assert_eq!(isqrt_i128(1), 1);
+    assert_eq!(isqrt_i128(3), 1);
+    assert_eq!(isqrt_i128(4), 2);
+    assert_eq!(isqrt_i128(2_i128.pow(120)), 1_i128 << 60);
+    // perfect squares and their floors either side
+    for k in [
+        1u64,
+        2,
+        3,
+        7,
+        255,
+        256,
+        4096,
+        65_535,
+        1 << 20,
+        1 << 30,
+        1 << 40,
+        1 << 50,
+    ] {
+        let sq = i128::from(k) * i128::from(k);
+        assert_eq!(isqrt_i128(sq), i128::from(k), "square {k}");
+        assert_eq!(isqrt_i128(sq - 1), i128::from(k) - 1, "below square {k}");
+        assert_eq!(isqrt_i128(sq + 1), i128::from(k), "above square {k}");
+    }
+    // the defining property r² ≤ n < (r+1)², and agreement with the f64 floor, over a dense range
+    let mut st = 0xdead_beefu64;
+    for _ in 0..20_000 {
+        st = st
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let e = (st % 100) as u32;
+        let n = i128::from(st) * (1_i128 << e) + i128::from(st >> 32) % (1_i128 << e.max(1));
+        let r = isqrt_i128(n);
+        assert!(
+            r * r <= n && n < (r + 1) * (r + 1),
+            "isqrt({n}) = {r} is not the floor"
+        );
+        let f = (n as f64).sqrt().floor();
+        assert!(
+            (r as f64 - f).abs() <= 1.0,
+            "isqrt({n}) = {r} vs f64 floor {f}"
+        );
+    }
+}
+
+#[test]
+fn round_shift_32_is_apeiron_s_ties_up_law() {
+    for v in [
+        0i128,
+        1,
+        (1 << 31) - 1,
+        1 << 31,
+        (1 << 31) + 1,
+        1 << 32,
+        (1 << 32) + (1 << 31),
+        -1,
+        -(1 << 31),
+        -((1 << 31) + 1),
+        -(1 << 32),
+        -(1 << 33) + (1 << 31),
+        123456789012345678i128 << 20,
+    ] {
+        assert_eq!(round_shift_32(v), (v + (1_i128 << 31)) >> 32, "v={v}");
+    }
+    assert_eq!(round_shift_32(1 << 31), 1, "a positive tie rounds up");
+    assert_eq!(
+        round_shift_32(-(1 << 31)),
+        0,
+        "a negative tie rounds up to zero"
+    );
+    // the product law: ŵ · ‖y‖ on the grid is ŵ‖y‖ / 2^32 rounded, ties up
+    let w = 3_000_000_000i64;
+    let n = 7_500_000_000i128;
+    let o = ReapObservation {
+        expert: 0,
+        gate_q32: w,
+        gate_f64_bits: 0,
+        norm_q32: n,
+        y2_q64: 0,
+        max_abs_y_q32: 0,
+    };
+    assert_eq!(o.saliency_q32(), (i128::from(w) * n + (1 << 31)) >> 32);
+}
+
+#[test]
+fn reap_observation_is_the_exact_integer_law() {
+    let y = [0.25f64, -0.5, 1.0, 0.125, -2.0];
+    let o = ReapObservation::new(3, 0.375, &y);
+    let words: Vec<i64> = y.iter().map(|&v| q32_word(v)).collect();
+    let y2: i128 = words.iter().map(|&q| i128::from(q) * i128::from(q)).sum();
+    assert_eq!(o.gate_q32, 1_610_612_736, "0.375 · 2^32 exactly");
+    assert_eq!(o.y2_q64, y2);
+    assert_eq!(o.norm_q32, isqrt_i128(y2));
+    assert_eq!(o.max_abs_y_q32, q32_word(2.0));
+    assert_eq!(
+        o.saliency_q32(),
+        round_shift_32(i128::from(o.gate_q32) * o.norm_q32)
+    );
+    // the fully-fixed constructor agrees word for word with the encoding one
+    let f = ReapObservation::from_fixed(3, o.gate_q32, &words);
+    assert_eq!(f, ReapObservation::from_fixed_gate(3, o.gate_q32, &y));
+    assert_eq!(f.norm_q32, o.norm_q32);
+    assert_eq!(f.saliency_q32(), o.saliency_q32());
+    assert_eq!(f.max_abs_y_q32, o.max_abs_y_q32);
+    // empty output: gate and count fold, the norm does not
+    let e = ReapObservation::new(1, 0.5, &[]);
+    assert_eq!((e.norm_q32, e.y2_q64, e.saliency_q32()), (0, 0, 0));
+    assert_eq!(e.gate_q32, 1 << 31);
+}
+
+/// apeiron's exact fixed-point router (`fixed_exp` softmax, one round-to-nearest division per
+/// weight) hands Q32.32 gate words straight to the accumulator — the alignment the REAP law
+/// claims. Its own law: `w_i = round(e_i·2^32 / T)`, so `|Σ w_i − 2^32| ≤ k/2`.
+#[test]
+fn fixed_point_router_words_fold_into_the_accumulator_unchanged() {
+    let mut st = 0x1234_5678u64;
+    let e = 16usize;
+    let k = 4usize;
+    for _ in 0..200 {
+        let logits: Vec<i64> = (0..e)
+            .map(|_| {
+                st ^= st << 13;
+                st ^= st >> 7;
+                st ^= st << 17;
+                q32_word((st % 2000) as f64 / 250.0 - 4.0)
+            })
+            .collect();
+        let sel = fixed_route_topk(&logits, k).expect("fixed route_topk");
+        let gates = gate_weights(&logits, &sel, true).expect("fixed gate_weights");
+        let y: Vec<f64> = (0..8).map(|i| i as f64 * 0.125 - 0.5).collect();
+        let mut acc = ReapAcc::default();
+        let mut manual = (0i128, 0i128, 0i64);
+        for (&s, &g) in sel.iter().zip(&gates) {
+            let o = ReapObservation::from_fixed_gate(s as usize, g, &y);
+            assert_eq!(o.gate_q32, g, "the router's word is folded unchanged");
+            acc.observe(&o);
+            manual.0 += o.saliency_q32();
+            manual.1 += i128::from(g);
+            manual.2 += 1;
+        }
+        assert_eq!((acc.saliency_q32, acc.gate_q32, acc.count), manual);
+        let sum: i128 = gates.iter().map(|&g| i128::from(g)).sum();
+        assert!(
+            (sum - (1_i128 << 32)).abs() <= (k / 2) as i128,
+            "apeiron's renormalised weights sum to ONE within k/2 = {} units: {sum}",
+            k / 2
+        );
+    }
+}
+
+// ── THE GROUP AND THE SEMILATTICE ────────────────────────────────────────────────────────────────
 
 #[test]
 fn sha256_streaming_matches_apeiron_sha256() {
@@ -111,46 +298,76 @@ fn sha256_streaming_matches_apeiron_sha256() {
 }
 
 #[test]
-fn fold_shard_exact_merge_order_free_and_exact_unfold_all_six_folds() {
+fn every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly() {
     let sha = [0x42u8; 32];
     let c1 = populate_synthetic_shard(sha, "c1", 0x1111, 3, 12);
     let c2 = populate_synthetic_shard(sha, "c2", 0x2222, 4, 10);
     let c3 = populate_synthetic_shard(sha, "c3", 0x3333, 2, 15);
+    for c in [&c1, &c2, &c3] {
+        c.validate_nonnegative()
+            .expect("a fresh shard is non-negative");
+        assert!(
+            c.qsa.selects[1] > 0 && c.gate.events[0] > 0 && c.qsa.churn_pairs[1] > 0,
+            "the audits were recorded"
+        );
+    }
 
-    // Commutative & associative merge
-    let m12 = FoldShard::mix(&[(1, &c1), (1, &c2)], "mix12").expect("mix12");
-    let m21 = FoldShard::mix(&[(1, &c2), (1, &c1)], "mix12").expect("mix21");
+    // commutativity AND strict identity (maxima included): C1 + C2 == C2 + C1
+    let m12 = FoldShard::mix(&[(1, &c1), (1, &c2)], "mix").expect("mix12");
+    let m21 = FoldShard::mix(&[(1, &c2), (1, &c1)], "mix").expect("mix21");
     FoldShard::verify_equal(&m12, &m21).expect("order-free merge");
 
-    // Exact unfold: (C1 + C2) - C2 == C1 across all 6 folds & canonical SHA-256
+    // associativity over every Abelian fold: (C1 + C2) + C3 == C1 + (C2 + C3) == C3 + C2 + C1
+    let mut a = m12.clone();
+    a.merge_weighted(&c3, 1).unwrap();
+    let mut b = FoldShard::mix(&[(1, &c2), (1, &c3)], "bc").unwrap();
+    b.merge_weighted(&c1, 1).unwrap();
+    let c = FoldShard::mix(&[(1, &c3), (1, &c2), (1, &c1)], "cba").unwrap();
+    FoldShard::verify_equal(&a, &b).expect("associative");
+    FoldShard::verify_equal(&a, &c).expect("order-free over three");
+
+    // exact unfold: (C1 + C2) − C2 == C1 on every Abelian fold; the maxima dominate
     let mut unfolded = m12.clone();
     unfolded.unfold(&c2).expect("unfold c2");
-    FoldShard::verify_equal(&unfolded, &c1).expect("exact unfold C1");
-
-    // CountLM reader distribution must also be bit-identical after merge + unfold
-    let ctx: Vec<u8> = vec![0, 1, 2];
+    FoldShard::verify_abelian_equal(&unfolded, &c1).expect("exact unfold C1");
+    unfolded
+        .vmax_dominates(&c1)
+        .expect("maxima stay upper bounds");
     for l in 0..c1.n_layers {
-        let p_ref = c1.countlm[l].reader().dist(&ctx);
-        let p_unf = unfolded.countlm[l].reader().dist(&ctx);
+        let p_ref = c1.countlm[l].reader().dist(&[0, 1, 2]);
+        let p_unf = unfolded.countlm[l].reader().dist(&[0, 1, 2]);
         assert_eq!(p_ref, p_unf, "CountLM reader dist drifted at layer {l}");
     }
 
-    // Weighted dial: 3*C1 + 2*C2 + 1*C3, then unfold 2*C2 and 1*C3 -> 3*C1
-    let mixed_w = FoldShard::mix(&[(3, &c1), (2, &c2), (1, &c3)], "weighted").expect("weighted mix");
+    // a weighted dial: 3·C1 + 2·C2 + C3, unfold 2·C2 and C3 → exactly 3·C1 on every Abelian fold
+    let mixed_w = FoldShard::mix(&[(3, &c1), (2, &c2), (1, &c3)], "weighted").unwrap();
     let mut restored = mixed_w.clone();
-    restored.merge_weighted(&c2, -2).expect("subtract 2*C2");
-    restored.merge_weighted(&c3, -1).expect("subtract 1*C3");
+    restored.merge_weighted(&c2, -2).unwrap();
+    restored.merge_weighted(&c3, -1).unwrap();
     restored.validate_nonnegative().expect("nonnegative");
+    let expected_3c1 = FoldShard::mix(&[(3, &c1)], "3c1").unwrap();
+    FoldShard::verify_abelian_equal(&restored, &expected_3c1).expect("weighted unfold exact");
+    restored.vmax_dominates(&expected_3c1).unwrap();
 
-    let expected_3c1 = FoldShard::mix(&[(3, &c1)], "weighted").expect("3*C1");
-    FoldShard::verify_equal(&restored, &expected_3c1).expect("weighted mix/unfold exact");
+    // X + X − X == X strictly, maxima included (a max folded twice is the same max)
+    let mut whole = FoldShard::mix(&[(1, &c1), (1, &c1)], "twice").unwrap();
+    whole.unfold(&c1).unwrap();
+    FoldShard::verify_equal(&whole, &c1).expect("2X − X == X exactly");
 
-    // Binary + JSON roundtrip
+    // binary + JSON roundtrip
     let dir = temp_dir("shard_io");
     let p = dir.join("c1.wfshard");
     let (n_bytes, saved_sha) = c1.save(p.to_str().unwrap()).expect("save shard");
     assert!(n_bytes > 100);
-    assert!(dir.join("c1.wfshard.json").is_file(), "JSON manifest written");
+    assert!(
+        dir.join("c1.wfshard.json").is_file(),
+        "JSON manifest written"
+    );
+    let manifest = std::fs::read_to_string(dir.join("c1.wfshard.json")).unwrap();
+    assert!(
+        manifest.contains("\"gate_audit\"") && manifest.contains("\"qsa\""),
+        "the manifest carries the audits"
+    );
     let reloaded = FoldShard::load(p.to_str().unwrap()).expect("load shard");
     FoldShard::verify_equal(&reloaded, &c1).expect("disk roundtrip");
     assert_eq!(reloaded.canonical_sha256(), saved_sha);
@@ -173,6 +390,13 @@ fn fold_shard_refuses_incompatible_merge_and_negative_unfold() {
         "must refuse mismatched quant_tag"
     );
 
+    let mut wrong_kv = populate_synthetic_shard([0x11u8; 32], "c2", 0x22, 2, 8);
+    wrong_kv.qsa_top_k = 16;
+    assert!(
+        FoldShard::mix(&[(1, &c1), (1, &wrong_kv)], "badkv").is_err(),
+        "must refuse a mismatched KV shape"
+    );
+
     let big_c2 = populate_synthetic_shard([0x11u8; 32], "c2", 0x99, 5, 20);
     let mut only_c1 = c1.clone();
     assert!(
@@ -180,6 +404,114 @@ fn fold_shard_refuses_incompatible_merge_and_negative_unfold() {
         "must refuse unfolding a corpus not included"
     );
 }
+
+// ── THE AUDITS' ARITHMETIC ────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn gate_audit_bounds_the_renormalised_sum_in_k_ulps() {
+    let mut shard = FoldShard::new([7u8; 32], "Q4_K_M", "g", 1, 8, 2, 16, 4);
+    shard.set_routing(true, 1.0);
+    begin_capture_session(shard);
+    capture_begin_trajectory(4);
+    let h2 = vec![0.5f64; 16];
+    let logits = vec![0.0f64; 8];
+    let ulp = f64::EPSILON;
+    // three good events (sum exactly 1) and one bad (sum off by 4 ulp > k = 2)
+    for w1 in [0.5, 0.25, 0.75] {
+        let sel = [obs(0, w1, 1.0), obs(1, 1.0 - w1, 1.0)];
+        record_moe_step(0, &[&h2], &[&logits], &[&sel]);
+    }
+    let sel = [obs(2, 0.5, 1.0), obs(3, 0.5 + 4.0 * ulp, 1.0)];
+    record_moe_step(0, &[&h2], &[&logits], &[&sel]);
+    let s = finish_capture_session().unwrap();
+    assert_eq!(s.gate.events, vec![4]);
+    assert_eq!(s.gate.violations, vec![1]);
+    let worst = s.gate_worst_ulp().expect("renormalising config");
+    assert_eq!(worst.0, 0);
+    assert!((worst.1 - 4.0).abs() < 0.01, "worst deviation {worst.1}");
+    assert_eq!(s.gate_violations(), (4, 1));
+    // the vmax of the MoE input is |0.5| on the grid; of the expert output, 1.0
+    let (h, _, y) = s.vmax_f64(0);
+    assert!((h - 0.5).abs() < 1e-12);
+    assert!((y - 1.0).abs() < 1e-12);
+    // a config that does not renormalise audits nothing
+    let mut plain = FoldShard::new([7u8; 32], "Q4_K_M", "g", 1, 8, 2, 16, 4);
+    plain.set_routing(false, 1.0);
+    begin_capture_session(plain);
+    capture_begin_trajectory(1);
+    record_moe_step(0, &[&h2], &[&logits], &[&[obs(0, 0.3, 1.0)]]);
+    let plain = finish_capture_session().unwrap();
+    assert!(plain.gate_worst_ulp().is_none());
+    assert_eq!(plain.gate.events, vec![0]);
+}
+
+#[test]
+fn qsa_fold_accounts_churn_and_block_skips_exactly() {
+    let mut shard = FoldShard::new([9u8; 32], "Q4_K_M", "q", 2, 8, 2, 16, 4);
+    shard.set_kv_shape(&[0, 4], 8, 2, 16, 2);
+    begin_capture_session(shard);
+    // trajectory 1: positions 7 (pools {0,1} visible), 11 ({0,1,2}), 15 ({0,1,2,3})
+    capture_begin_trajectory(16);
+    record_qsa_select(1, 7, 4, &[1, 0]); // kept {0,1}
+    record_qsa_select(1, 11, 4, &[2, 1]); // kept {1,2}: replaced 1 (pool 2), union 3
+    record_qsa_select(1, 15, 4, &[3, 2]); // kept {2,3}: replaced 1, union 3
+                                          // trajectory 2 restarts the churn window
+    capture_begin_trajectory(4);
+    record_qsa_select(1, 3, 4, &[0]); // n_pool = 1, kept {0}
+    let s = finish_capture_session().unwrap();
+    let q = &s.qsa;
+    assert_eq!(q.selects, vec![0, 4]);
+    assert_eq!(q.visible_pools, vec![0, 2 + 3 + 4 + 1]);
+    assert_eq!(q.top_pools, vec![0, 2 + 2 + 2 + 1]);
+    assert_eq!(q.visible_cells, vec![0, 8 + 12 + 16 + 4]);
+    assert_eq!(q.selected_cells, vec![0, 8 + 8 + 8 + 4]); // kept pools' cells + tail
+    assert_eq!(q.churn_pairs, vec![0, 2]);
+    assert_eq!(q.churn_replaced, vec![0, 2]);
+    assert_eq!(q.churn_union, vec![0, 6]);
+    assert_eq!(q.max_visible_cells, vec![0, 16]);
+    // blocks of 64 and of 256: one block per selection (n ≤ 16), always touched
+    assert_eq!(q.blocks_visible[0], vec![0, 4]);
+    assert_eq!(q.blocks_touched[0], vec![0, 4]);
+    assert_eq!(q.blocks_visible[1], vec![0, 4]);
+    assert_eq!(q.blocks_touched[1], vec![0, 4]);
+    let sum = s.qsa_summary();
+    assert_eq!(sum.layers.len(), 1);
+    assert!((sum.churn_jaccard_dist - 2.0 / 6.0).abs() < 1e-12);
+    assert!(
+        (sum.layers[0].churn_replaced_frac - 0.5).abs() < 1e-12,
+        "each step replaced one of the two kept pools"
+    );
+    assert!((sum.block_skip_frac[0] - 0.0).abs() < 1e-12);
+
+    // a longer context where the middle blocks are skipped: 300 cells, kept pools {0, 1} only
+    let mut shard = FoldShard::new([9u8; 32], "Q4_K_M", "q", 1, 8, 2, 16, 4);
+    shard.set_kv_shape(&[4], 8, 2, 16, 2);
+    begin_capture_session(shard);
+    capture_begin_trajectory(300);
+    record_qsa_select(0, 299, 4, &[0, 1]); // cells 0..8 attended + the tail 296..300
+    let s = finish_capture_session().unwrap();
+    let sum = s.qsa_summary();
+    assert_eq!(sum.layers[0].max_visible_cells, 300);
+    assert_eq!(s.qsa.blocks_visible[1], vec![2]); // two 256-blocks
+    assert_eq!(s.qsa.blocks_touched[1], vec![2]); // block 0 and block 1 (the tail)
+    assert!((sum.block_skip_frac[1] - 0.0).abs() < 1e-12);
+    assert_eq!(s.qsa.blocks_visible[0], vec![5]); // five 64-blocks
+    assert_eq!(s.qsa.blocks_touched[0], vec![2]); // block 0 (pools 0,1) and block 4 (the tail)
+    assert!((sum.block_skip_frac[0] - 3.0 / 5.0).abs() < 1e-12);
+
+    // the i8 summary byte accounting: 2 heads × 16 dims per block, against K and V at 2 B/elem
+    let b = s.block_summary_bytes(64, 300, false, false);
+    assert_eq!(b.n_blocks, 5);
+    assert_eq!(b.per_block_bytes, 32);
+    assert_eq!(b.summary_bytes, 160);
+    assert_eq!(b.kv_bytes, 300 * 2 * 2 * 16 * 2);
+    assert!((b.overhead_pct - 100.0 * 160.0 / (300.0 * 128.0)).abs() < 1e-9);
+    let b2 = s.block_summary_bytes(256, 300, true, true);
+    assert_eq!(b2.n_blocks, 2);
+    assert_eq!(b2.per_block_bytes, 32 * 2 + 2);
+}
+
+// ── THE PLANNER ON REAL SHARDS ────────────────────────────────────────────────────────────────────
 
 #[test]
 fn gram_ridge_solver_exact_and_invariant_under_merge_unfold() {
@@ -208,7 +540,6 @@ fn gram_ridge_solver_exact_and_invariant_under_merge_unfold() {
         assert_eq!(pa.w, pb.w);
     }
 
-    // Legacy SFHEAD01 compatibility check
     let sf_bytes = route_heads_to_sfhead01(&heads_c1);
     let parsed = RouteHeads::parse(&sf_bytes).expect("SFHEAD01 roundtrip");
     assert_eq!(parsed.n, heads_c1.n);
@@ -218,24 +549,34 @@ fn gram_ridge_solver_exact_and_invariant_under_merge_unfold() {
 #[test]
 fn saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3() {
     let sha = [0x77u8; 32];
-    // Expert 0: seen 10 times with tiny norm 0.05 (total REAP = 0.5)
-    // Expert 1: seen 3 times with large norm 10.0 (total REAP = 30.0)
-    // Expert 2: seen 2 times with large norm 12.0 (total REAP = 24.0)
+    // Expert 0: seen 10 times with norm 0.05 (sigma = 0.5)
+    // Expert 1: seen 3 times with norm 10.0 (sigma = 30.0)
+    // Expert 2: seen 2 times with norm 12.0 (sigma = 24.0)
     let shard = FoldShard::new(sha, "Q4_K_M", "sal", 1, 4, 2, 16, 4);
     begin_capture_session(shard);
     capture_begin_trajectory(12);
     let h2 = vec![1.0f64; 16];
     let logits = vec![1.0f64; 4];
     for _ in 0..10 {
-        record_moe_step(0, &[&h2], &[&logits], &[&[(0, 1.0, 0.05)]]);
+        record_moe_step(0, &[&h2], &[&logits], &[&[obs(0, 1.0, 0.05)]]);
     }
     for _ in 0..3 {
-        record_moe_step(0, &[&h2], &[&logits], &[&[(1, 1.0, 10.0)]]);
+        record_moe_step(0, &[&h2], &[&logits], &[&[obs(1, 1.0, 10.0)]]);
     }
     for _ in 0..2 {
-        record_moe_step(0, &[&h2], &[&logits], &[&[(2, 1.0, 12.0)]]);
+        record_moe_step(0, &[&h2], &[&logits], &[&[obs(2, 1.0, 12.0)]]);
     }
     let shard = finish_capture_session().expect("shard");
+    // the exact law at gate 1.0: sigma_e = n_e · isqrt(q32_word(norm_e)²) = n_e · q32_word(norm_e)
+    assert_eq!(
+        shard.reap[0][1].saliency_q32,
+        3 * i128::from(q32_word(10.0))
+    );
+    assert_eq!(
+        shard.reap[0][1].y2_q64,
+        3 * i128::from(q32_word(10.0)).pow(2)
+    );
+    assert_eq!(shard.reap[0][1].norm_q32, 3 * i128::from(q32_word(10.0)));
 
     let count_traffic = shard.tier_traffic(TierWeightMode::Count);
     let reap_traffic = shard.tier_traffic(TierWeightMode::ReapSaliency);
@@ -244,7 +585,6 @@ fn saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3(
 
     let count_plan = plan_expert_tiers(&count_traffic[0], &bytes, &caps).expect("count plan");
     let reap_plan = plan_expert_tiers(&reap_traffic[0], &bytes, &caps).expect("reap plan");
-
     assert_eq!(count_plan, vec![1, 1, 2, 2], "T1 picks expert 0 and 1");
     assert_eq!(
         reap_plan,
@@ -252,11 +592,23 @@ fn saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3(
         "REAP saliency promotes experts 1 and 2 over low-norm expert 0"
     );
 
-    // Also verify Lloyd + choose_expert_format cold format analysis
     let cold = shard.lloyd_cold_analysis(32, 500).expect("lloyd cold");
     assert_eq!(cold[0].prune_order[0].0, 3, "unused expert 3 pruned first");
-    assert_eq!(cold[0].prune_order[1].0, 0, "low-saliency expert 0 pruned before 1/2");
+    assert_eq!(
+        cold[0].prune_order[1].0, 0,
+        "low-saliency expert 0 pruned before 1/2"
+    );
+
+    // the pruning inputs are the exact integers, and a carrier table prices all four carriers
+    let (saliency, counts, _) = shard.prune_inputs(TierWeightMode::ReapSaliency);
+    assert_eq!(saliency[0][1], 3 * i128::from(q32_word(10.0)));
+    assert_eq!(counts[0], vec![10, 3, 2, 0]);
+    let (cerr, cbytes) = shard.carrier_tables(32, 500).expect("carrier tables");
+    assert_eq!(cerr[0][0], 0);
+    assert!(cbytes[0] > cbytes[1] && cbytes[1] > cbytes[2] && cbytes[2] > cbytes[3]);
 }
+
+// ── THE TINY QWEN4 FIXTURE (the box) ──────────────────────────────────────────────────────────────
 
 #[test]
 fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
@@ -277,7 +629,7 @@ fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
     let engine_base = Engine::load_qwen4_with_profile(&gpath, Precision::Q4, None, None)
         .expect("load tiny qwen4 baseline");
     let cfg = engine_base.config();
-    let shard = FoldShard::new(
+    let mut shard = FoldShard::new(
         weights_sha,
         &quant_tag,
         "tiny-cal",
@@ -287,6 +639,8 @@ fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
         cfg.hidden,
         4,
     );
+    shard.set_routing(cfg.norm_topk_prob, cfg.routed_scale);
+    shard.set_kv_shape(&cfg.compress, cfg.idx_top_k, cfg.nkv, cfg.hd, 2);
     begin_capture_session(shard);
     let prompt: Vec<usize> = (0..16).map(|i| (i * 5 + 1) % cfg.vocab).collect();
     capture_begin_trajectory(prompt.len());
@@ -294,13 +648,35 @@ fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
     let shard = finish_capture_session().expect("captured tiny shard");
     assert_eq!(shard.token_count, prompt.len() as i64);
     assert!(shard.t1[0].iter().sum::<i64>() > 0);
+    assert_eq!(
+        shard.gate.events[0],
+        prompt.len() as i64,
+        "one gate audit per token per layer"
+    );
+    if cfg.norm_topk_prob {
+        assert_eq!(
+            shard.gate_violations().1,
+            0,
+            "the tiny router renormalises within k ulp"
+        );
+    }
 
     let dir = temp_dir("wfprof_tiny");
     for heads_f16 in [false, true] {
-        let (prof, _, _) =
-            WfProfile::from_shard(&shard, TierWeightMode::ReapSaliency, 10.0, heads_f16, cfg.moe_dff, 500)
-                .expect("build wfprof");
-        let pfile = dir.join(if heads_f16 { "m_f16.wfprof" } else { "m_f32.wfprof" });
+        let (prof, _, _) = WfProfile::from_shard(
+            &shard,
+            TierWeightMode::ReapSaliency,
+            10.0,
+            heads_f16,
+            cfg.moe_dff,
+            500,
+        )
+        .expect("build wfprof");
+        let pfile = dir.join(if heads_f16 {
+            "m_f16.wfprof"
+        } else {
+            "m_f32.wfprof"
+        });
         let nbytes = prof.save(pfile.to_str().unwrap()).expect("save wfprof");
         assert!(nbytes > 64);
 
@@ -310,8 +686,9 @@ fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
             cpu_budget: expert_plan_bytes(Carrier::Q4, &q2_keep_set(), cfg.hidden, cfg.moe_dff),
             traffic: None,
         };
-        let eng_prof = Engine::load_qwen4_with_profile(&gpath, Precision::Q4, Some(opts), Some(&loaded_prof))
-            .expect("load tiny qwen4 with valid wfprof");
+        let eng_prof =
+            Engine::load_qwen4_with_profile(&gpath, Precision::Q4, Some(opts), Some(&loaded_prof))
+                .expect("load tiny qwen4 with valid wfprof");
         let prof_logits = eng_prof.prefill_qwen4_chunked(&prompt, 0, 0);
         assert!(
             base_logits
@@ -321,7 +698,6 @@ fn wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf() {
             "valid wfprof tiered load must stay bit-identical to baseline"
         );
 
-        // Fail-closed on mismatched weights hash
         let mut bad_prof = loaded_prof;
         bad_prof.weights_sha256[0] ^= 0x01;
         let err = Engine::load_qwen4_with_profile(&gpath, Precision::Q4, None, Some(&bad_prof))
@@ -340,46 +716,39 @@ fn capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack() {
     let _sg = SCHEDULE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // Reuse the code-built qwen4 equivalence stack where delta_head_chunk is well-conditioned.
-    let m = super::qwen4_prefill_tests::equiv_model_for_tests();
+    let (model, precision) = (
+        super::qwen4_prefill_tests::equiv_model_for_tests(),
+        Precision::F16,
+    );
     let engine = Engine {
-        model: m,
-        precision: Precision::F16,
+        model,
+        precision,
         spectral: None,
         adapter: None,
     };
     let cfg = engine.config();
     let toks: Vec<usize> = (0..12).map(|i| (i * 3 + 1) % cfg.vocab).collect();
 
-    let s_seq = FoldShard::new(
-        [0x99u8; 32],
-        "F16",
-        "seq",
-        cfg.layers,
-        cfg.n_experts,
-        cfg.n_experts_used,
-        cfg.hidden,
-        4,
-    );
-    begin_capture_session(s_seq);
-    capture_begin_trajectory(toks.len());
-    let _ = engine.prefill_qwen4_chunked(&toks, 0, 0);
-    let seq_shard = finish_capture_session().expect("seq shard");
-
-    let s_chk = FoldShard::new(
-        [0x99u8; 32],
-        "F16",
-        "chk",
-        cfg.layers,
-        cfg.n_experts,
-        cfg.n_experts_used,
-        cfg.hidden,
-        4,
-    );
-    begin_capture_session(s_chk);
-    capture_begin_trajectory(toks.len());
-    let _ = engine.prefill_qwen4_chunked(&toks, 4, 6);
-    let chk_shard = finish_capture_session().expect("chk shard");
+    let run = |chunk: usize, rows: usize, id: &str| {
+        let mut s = FoldShard::new(
+            [0x99u8; 32],
+            "F16",
+            id,
+            cfg.layers,
+            cfg.n_experts,
+            cfg.n_experts_used,
+            cfg.hidden,
+            4,
+        );
+        s.set_routing(cfg.norm_topk_prob, cfg.routed_scale);
+        s.set_kv_shape(&cfg.compress, cfg.idx_top_k, cfg.nkv, cfg.hd, 2);
+        begin_capture_session(s);
+        capture_begin_trajectory(toks.len());
+        let _ = engine.prefill_qwen4_chunked(&toks, chunk, rows);
+        finish_capture_session().expect("shard")
+    };
+    let seq_shard = run(0, 0, "seq");
+    let chk_shard = run(4, 6, "chk");
 
     assert_eq!(seq_shard.token_count, chk_shard.token_count);
     assert_eq!(seq_shard.t1[0], chk_shard.t1[0], "layer 0 T1 exact");
@@ -388,18 +757,30 @@ fn capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack() {
         chk_shard.countlm[0].nonzero_entries_sorted(),
         "layer 0 CountLM exact between sequential and super-chunk capture"
     );
-    let seq_reap: f64 = seq_shard.reap[0]
-        .iter()
-        .map(|r| r.total_saliency(seq_shard.reap_q_shift))
-        .sum();
-    let chk_reap: f64 = chk_shard.reap[0]
-        .iter()
-        .map(|r| r.total_saliency(chk_shard.reap_q_shift))
-        .sum();
-    assert!(
-        (seq_reap - chk_reap).abs() < 1e-3,
-        "layer 0 REAP closely matches ({seq_reap} vs {chk_reap})"
-    );
+    // the code-built stack's QSA layer records the same pool accounting both ways
+    for l in seq_shard.qsa_layers() {
+        assert_eq!(
+            seq_shard.qsa.top_pools[l], chk_shard.qsa.top_pools[l],
+            "QSA top pools at layer {l}"
+        );
+        assert_eq!(
+            seq_shard.qsa.churn_replaced[l], chk_shard.qsa.churn_replaced[l],
+            "QSA churn at layer {l}"
+        );
+    }
+    let sigma = |s: &FoldShard, l: usize| -> f64 {
+        s.reap[l]
+            .iter()
+            .map(|a| a.total_saliency(s.reap_q_shift))
+            .sum()
+    };
+    for l in 0..seq_shard.n_layers {
+        let (a, b) = (sigma(&seq_shard, l), sigma(&chk_shard, l));
+        assert!(
+            (a - b).abs() <= 1e-6 * a.abs().max(1.0),
+            "layer {l} REAP sigma {a} vs {b}: the exact law on the two paths agrees to the f64 rounding of the inputs"
+        );
+    }
 }
 
 #[test]
@@ -421,7 +802,9 @@ fn replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decod
             coact[e].push((((e + 7) % e_count) as u16, 20_000));
         }
         states.push(LayerProfileState {
-            prior_traffic: (0..e_count).map(|e| (l as u64 + 1) * (e as u64 + 1)).collect(),
+            prior_traffic: (0..e_count)
+                .map(|e| (l as u64 + 1) * (e as u64 + 1))
+                .collect(),
             t1_counts: vec![10; e_count],
             reap_total: vec![10.0; e_count],
             reap_mean: vec![1.0; e_count],
@@ -431,19 +814,21 @@ fn replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decod
     let state_refs: Vec<Option<&LayerProfileState>> = states.iter().map(Some).collect();
     let mut tally = PrefillRequestTally::new(l_count, e_count);
     for l in 0..l_count {
-        tally.observe(l, &[(5, 0.8, 3.0), (19, 0.2, 2.0)]);
+        tally.observe(l, &[obs(5, 0.8, 3.0), obs(19, 0.2, 2.0)]);
     }
     let exp_bytes = vec![1_966_080u64; e_count];
     let bytes_refs: Vec<&[u64]> = vec![exp_bytes.as_slice(); l_count];
     let caps = vec![tier_caps(0, 64 * 1_966_080); l_count];
-    let rr = replan_all_layers(&state_refs, &tally, &bytes_refs, &caps, 0.5).expect("replan 40x256");
+    let rr =
+        replan_all_layers(&state_refs, &tally, &bytes_refs, &caps, 0.5).expect("replan 40x256");
     assert_eq!(rr.plans.len(), l_count);
     assert!(rr.elapsed_us < 200_000, "replan took {} us", rr.elapsed_us);
 
     // 2. Live bit-identical decode on tiny Qwen4 fixture with SERVEFOLD_REPLAN=1
     let gpath = tiny_qwen4_fixture1();
     let sha = compute_file_sha256(&gpath).expect("sha");
-    let eng_base = Engine::load_qwen4_with_profile(&gpath, Precision::Q4, None, None).expect("base");
+    let eng_base =
+        Engine::load_qwen4_with_profile(&gpath, Precision::Q4, None, None).expect("base");
     let cfg = eng_base.config();
     let shard = FoldShard::new(
         sha,
@@ -460,17 +845,22 @@ fn replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decod
     capture_begin_trajectory(prompt.len());
     let _ = eng_base.prefill_qwen4_chunked(&prompt, 0, 0);
     let shard = finish_capture_session().expect("shard");
-    let (prof, _, _) =
-        WfProfile::from_shard(&shard, TierWeightMode::ReapSaliency, 10.0, false, cfg.moe_dff, 500)
-            .expect("prof");
+    let (prof, _, _) = WfProfile::from_shard(
+        &shard,
+        TierWeightMode::ReapSaliency,
+        10.0,
+        false,
+        cfg.moe_dff,
+        500,
+    )
+    .expect("prof");
     let opts = TierOpts {
         device_budget: 0,
         cpu_budget: expert_plan_bytes(Carrier::Q4, &q2_keep_set(), cfg.hidden, cfg.moe_dff),
         traffic: None,
     };
-    let eng_prof =
-        Engine::load_qwen4_with_profile(&gpath, Precision::Q4, Some(opts), Some(&prof))
-            .expect("load with prof");
+    let eng_prof = Engine::load_qwen4_with_profile(&gpath, Precision::Q4, Some(opts), Some(&prof))
+        .expect("load with prof");
     let p = GenParams {
         max_tokens: 6,
         temperature: 0.0,
@@ -486,59 +876,4 @@ fn replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decod
     std::env::remove_var("SERVEFOLD_REPLAN");
 
     assert_eq!(out_a, out_b, "replan decode tokens must match baseline");
-}
-
-#[test]
-fn switchyard_sketch_fleet_affinity_routing_with_domain_profiles() {
-    // Domain A (math / AIME-style) vs Domain B (code / systems): each replica carries a
-    // domain-tuned `<model>.wfprof`, and Switchyard + Sketch routes matching traffic onto it.
-    let math_witnesses = vec![
-        "Solve the AIME triangle polynomial equation modulo 1000".to_string(),
-        "Compute the prime factorization of the binomial sum".to_string(),
-        "Find the integer roots of the quadratic recurrence".to_string(),
-    ];
-    let code_witnesses = vec![
-        "Implement a lock-free ring buffer in Rust with atomic indices".to_string(),
-        "Optimize the Vulkan SPIR-V workgroup reduction kernel".to_string(),
-        "Fix the async Tokio channel deadlock in the HTTP server".to_string(),
-    ];
-
-    let math_guard = Guard::calibrate(
-        math_witnesses.iter().map(|s| Sketch::of(s)).collect(),
-        100,
-    );
-    let math_yard = Switchyard::new(vec![
-        Endpoint::new("qwen4-math-wfprof", "http://10.0.63.10:8081/v1", Tier::Small, 32768, false),
-        Endpoint::new("qwen4-general-wfprof", "http://10.0.63.10:8082/v1", Tier::Frontier, 32768, false),
-    ])
-    .with_guard(math_guard);
-
-    let code_guard = Guard::calibrate(
-        code_witnesses.iter().map(|s| Sketch::of(s)).collect(),
-        100,
-    );
-    let code_yard = Switchyard::new(vec![
-        Endpoint::new("qwen4-code-wfprof", "http://10.0.63.10:8083/v1", Tier::Small, 32768, true),
-        Endpoint::new("qwen4-general-wfprof", "http://10.0.63.10:8082/v1", Tier::Frontier, 32768, true),
-    ])
-    .with_guard(code_guard);
-
-    let math_query = Need::new("Solve the AIME integer polynomial equation", 2048);
-    match math_yard.route(&math_query) {
-        Destination::Model { endpoint, .. } => assert_eq!(endpoint.name, "qwen4-math-wfprof"),
-        Destination::Refused { reason } => panic!("unexpected refusal: {reason}"),
-    }
-
-    let code_query = Need::new("Implement a lock-free ring buffer in Rust", 2048).with_tools();
-    match code_yard.route(&code_query) {
-        Destination::Model { endpoint, .. } => assert_eq!(endpoint.name, "qwen4-code-wfprof"),
-        Destination::Refused { reason } => panic!("unexpected refusal: {reason}"),
-    }
-
-    // Out-of-distribution query escalates to the general frontier replica.
-    let ood_query = Need::new("Translate these Renaissance Venetian legal deeds into Latin", 2048);
-    match math_yard.route(&ood_query) {
-        Destination::Model { endpoint, .. } => assert_eq!(endpoint.name, "qwen4-general-wfprof"),
-        Destination::Refused { reason } => panic!("unexpected refusal: {reason}"),
-    }
 }
