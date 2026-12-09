@@ -508,15 +508,17 @@ fn qsa_fold_accounts_churn_and_block_skips_exactly() {
     );
     assert!((sum.block_skip_frac[0] - 0.0).abs() < 1e-12);
 
-    // a longer context where the middle blocks are skipped: 300 cells, kept pools {0, 1} only
+    // a longer context where the middle blocks are skipped: 299 cells (74 complete pools of 4
+    // plus a 3-cell tail), kept pools {0, 1} only
     let mut shard = FoldShard::new([9u8; 32], "Q4_K_M", "q", 1, 8, 2, 16, 4);
     shard.set_kv_shape(&[4], 8, 2, 16, 2);
     begin_capture_session(shard);
-    capture_begin_trajectory(300);
-    record_qsa_select(0, 299, 4, &[0, 1]); // cells 0..8 attended + the tail 296..300
+    capture_begin_trajectory(299);
+    record_qsa_select(0, 298, 4, &[0, 1]); // cells 0..8 attended + the tail 296..299
     let s = finish_capture_session().unwrap();
     let sum = s.qsa_summary();
-    assert_eq!(sum.layers[0].max_visible_cells, 300);
+    assert_eq!(sum.layers[0].max_visible_cells, 299);
+    assert_eq!(s.qsa.selected_cells, vec![8 + 3]);
     assert_eq!(s.qsa.blocks_visible[1], vec![2]); // two 256-blocks
     assert_eq!(s.qsa.blocks_touched[1], vec![2]); // block 0 and block 1 (the tail)
     assert!((sum.block_skip_frac[1] - 0.0).abs() < 1e-12);
@@ -525,15 +527,24 @@ fn qsa_fold_accounts_churn_and_block_skips_exactly() {
     assert!((sum.block_skip_frac[0] - 3.0 / 5.0).abs() < 1e-12);
 
     // the i8 summary byte accounting: 2 heads × 16 dims per block, against K and V at 2 B/elem
-    let b = s.block_summary_bytes(64, 300, false, false);
+    let b = s.block_summary_bytes(64, 299, false, false);
     assert_eq!(b.n_blocks, 5);
     assert_eq!(b.per_block_bytes, 32);
     assert_eq!(b.summary_bytes, 160);
-    assert_eq!(b.kv_bytes, 300 * 2 * 2 * 16 * 2);
-    assert!((b.overhead_pct - 100.0 * 160.0 / (300.0 * 128.0)).abs() < 1e-9);
-    let b2 = s.block_summary_bytes(256, 300, true, true);
+    assert_eq!(b.kv_bytes, 299 * 2 * 2 * 16 * 2);
+    assert!((b.overhead_pct - 100.0 * 160.0 / (299.0 * 128.0)).abs() < 1e-9);
+    let b2 = s.block_summary_bytes(256, 299, true, true);
     assert_eq!(b2.n_blocks, 2);
     assert_eq!(b2.per_block_bytes, 32 * 2 + 2);
+    // 300 cells would be exactly 75 pools: no tail, so only block 0 is touched
+    let mut shard = FoldShard::new([9u8; 32], "Q4_K_M", "q", 1, 8, 2, 16, 4);
+    shard.set_kv_shape(&[4], 8, 2, 16, 2);
+    begin_capture_session(shard);
+    capture_begin_trajectory(300);
+    record_qsa_select(0, 299, 4, &[0, 1]);
+    let s = finish_capture_session().unwrap();
+    assert_eq!(s.qsa.selected_cells, vec![8]);
+    assert_eq!(s.qsa.blocks_touched[1], vec![1]);
 }
 
 // ── THE PLANNER ON REAL SHARDS ────────────────────────────────────────────────────────────────────

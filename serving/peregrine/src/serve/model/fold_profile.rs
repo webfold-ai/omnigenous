@@ -2309,9 +2309,9 @@ impl FoldShard {
     }
 
     /// The group identity: every ABELIAN fold (1–6, the counts of 8, every additive entry of 9)
-    /// and the trajectory/token counts equal, whatever the provenance or the maxima. This is
-    /// what `mix` then `unfold` must leave bit-for-bit identical to the shard that never took
-    /// part.
+    /// and the trajectory/token counts equal, whatever the provenance, the maxima or the
+    /// canonical bytes (which encode both). This is what `mix` then `unfold` must leave
+    /// bit-for-bit identical to the shard that never took part.
     pub fn verify_abelian_equal(a: &FoldShard, b: &FoldShard) -> Result<(), String> {
         a.check_compatible(b)?;
         if a.trajectory_count != b.trajectory_count || a.token_count != b.token_count {
@@ -2349,14 +2349,46 @@ impl FoldShard {
                 return Err(format!("Fold 6 (inter census) mismatch at pair {p}"));
             }
         }
-        let ha = a.canonical_sha256();
-        let hb = b.canonical_sha256();
-        if ha != hb {
-            return Err(format!(
-                "canonical SHA-256 mismatch: {} vs {}",
-                hex_encode(&ha),
-                hex_encode(&hb)
-            ));
+        // fold 8's additive counts and fold 9's additive entries (never its context maximum)
+        for l in 0..a.n_layers {
+            if a.gate.events[l] != b.gate.events[l] || a.gate.violations[l] != b.gate.violations[l]
+            {
+                return Err(format!("Fold 8 (gate audit counts) mismatch at layer {l}"));
+            }
+            let qa = &a.qsa;
+            let qb = &b.qsa;
+            if (
+                qa.selects[l],
+                qa.visible_pools[l],
+                qa.top_pools[l],
+                qa.visible_cells[l],
+                qa.selected_cells[l],
+                qa.churn_replaced[l],
+                qa.churn_union[l],
+                qa.churn_pairs[l],
+                qa.churn_top[l],
+            ) != (
+                qb.selects[l],
+                qb.visible_pools[l],
+                qb.top_pools[l],
+                qb.visible_cells[l],
+                qb.selected_cells[l],
+                qb.churn_replaced[l],
+                qb.churn_union[l],
+                qb.churn_pairs[l],
+                qb.churn_top[l],
+            ) {
+                return Err(format!("Fold 9 (QSA) additive mismatch at layer {l}"));
+            }
+            for blk in 0..QSA_BLOCK_SIZES.len() {
+                if qa.blocks_visible[blk][l] != qb.blocks_visible[blk][l]
+                    || qa.blocks_touched[blk][l] != qb.blocks_touched[blk][l]
+                {
+                    return Err(format!(
+                        "Fold 9 (QSA block accounting) mismatch at layer {l}"
+                    ));
+                }
+            }
         }
         Ok(())
     }
