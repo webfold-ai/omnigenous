@@ -79,7 +79,7 @@ impl PruneSignal {
 
 /// The per-expert shares `p_e = floor(x_e · 10^6 / Σ x)` in ppm. A zero total gives all zeros.
 pub fn shares_ppm(signal: &[i128]) -> Vec<i64> {
-    let total: i128 = signal.iter().map(|v| v.max(0)).sum();
+    let total: i128 = signal.iter().map(|&v| v.max(0)).sum();
     if total <= 0 {
         return vec![0; signal.len()];
     }
@@ -266,8 +266,8 @@ pub fn plan_layer(
         }
     }
 
-    let sig_total: i128 = signal.iter().map(|v| v.max(0)).sum();
-    let oth_total: i128 = other.iter().map(|v| v.max(0)).sum();
+    let sig_total: i128 = signal.iter().map(|&v| v.max(0)).sum();
+    let oth_total: i128 = other.iter().map(|&v| v.max(0)).sum();
     let (mut sig_ret, mut oth_ret) = (0i128, 0i128);
     for e in 0..n {
         if formats[e] != PRUNED_FORMAT as u8 {

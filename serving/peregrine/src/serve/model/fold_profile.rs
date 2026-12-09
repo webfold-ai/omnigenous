@@ -64,7 +64,7 @@ use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// Binary magic + version for `.wfshard`.
 pub const WFSHARD_MAGIC: &[u8; 8] = b"WFSHRD01";
@@ -171,7 +171,7 @@ impl ReapObservation {
             y2 += i128::from(a) * i128::from(a);
             max_abs = max_abs.max(a);
         }
-        let gate_f64 = f64::from(gate_q32) / 4294967296.0;
+        let gate_f64 = (gate_q32 as f64) / 4294967296.0;
         Self {
             expert,
             gate_q32,
@@ -192,7 +192,7 @@ impl ReapObservation {
             y2 += i128::from(a) * i128::from(a);
             max_abs = max_abs.max(a);
         }
-        let gate_f64 = f64::from(gate_q32) / 4294967296.0;
+        let gate_f64 = (gate_q32 as f64) / 4294967296.0;
         Self {
             expert,
             gate_q32,
@@ -218,7 +218,7 @@ impl ReapObservation {
     }
 
     pub fn gate_f64(&self) -> f64 {
-        f64::from(self.gate_q32) / 4294967296.0
+        (self.gate_q32 as f64) / 4294967296.0
     }
 
     pub fn norm_f64(&self) -> f64 {
@@ -1069,37 +1069,37 @@ impl FoldShard {
                 self.quant_tag, other.quant_tag
             ));
         }
-        if (
-            self.n_layers,
-            self.n_experts,
-            self.hidden,
-            self.act_blocks,
-            self.countlm_order,
-            self.reap_q_shift,
-            self.act_q_shift,
-            self.gram_q_shift,
-            self.routing_norm,
-            self.routed_scale_bits,
-            self.qsa_top_k,
-            self.kv_heads,
-            self.kv_head_dim,
-            self.kv_bytes_per_elem,
-        ) != (
-            other.n_layers,
-            other.n_experts,
-            other.hidden,
-            other.act_blocks,
-            other.countlm_order,
-            other.reap_q_shift,
-            other.act_q_shift,
-            other.gram_q_shift,
-            other.routing_norm,
-            other.routed_scale_bits,
-            other.qsa_top_k,
-            other.kv_heads,
-            other.kv_head_dim,
-            other.kv_bytes_per_elem,
-        ) || self.qsa_kpool != other.qsa_kpool
+        if self.top_k != other.top_k
+            || (
+                self.n_layers,
+                self.n_experts,
+                self.hidden,
+                self.act_blocks,
+                self.countlm_order,
+                self.reap_q_shift,
+                self.act_q_shift,
+                self.gram_q_shift,
+                self.routing_norm,
+                self.routed_scale_bits,
+                self.qsa_top_k,
+                self.kv_heads,
+            ) != (
+                other.n_layers,
+                other.n_experts,
+                other.hidden,
+                other.act_blocks,
+                other.countlm_order,
+                other.reap_q_shift,
+                other.act_q_shift,
+                other.gram_q_shift,
+                other.routing_norm,
+                other.routed_scale_bits,
+                other.qsa_top_k,
+                other.kv_heads,
+            )
+            || self.kv_head_dim != other.kv_head_dim
+            || self.kv_bytes_per_elem != other.kv_bytes_per_elem
+            || self.qsa_kpool != other.qsa_kpool
         {
             return Err("shard geometry, routing law or fixed-point scale mismatch".to_string());
         }
@@ -1273,7 +1273,7 @@ impl FoldShard {
         }
 
         // Fold 8's counts and fold 9: additive over ℤ.
-        let mut add_i64 = |dst: &mut i64, src: i64, what: &str| -> Result<(), String> {
+        let add_i64 = |dst: &mut i64, src: i64, what: &str| -> Result<(), String> {
             *dst = dst
                 .checked_add(
                     src.checked_mul(weight)
@@ -1282,7 +1282,7 @@ impl FoldShard {
                 .ok_or_else(|| format!("{what} sum overflow"))?;
             Ok(())
         };
-        let mut add_i128 = |dst: &mut i128, src: i128, what: &str| -> Result<(), String> {
+        let add_i128 = |dst: &mut i128, src: i128, what: &str| -> Result<(), String> {
             *dst = dst
                 .checked_add(
                     src.checked_mul(w128)
@@ -1934,7 +1934,7 @@ fn one_minus_ratio(a: i128, b: i128) -> f64 {
 }
 
 /// The exact bytes of one i8 block-summary layout ([`FoldShard::block_summary_bytes`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlockSummaryBytes {
     pub block_cells: u32,
     pub n_cells: u64,
@@ -2062,13 +2062,13 @@ impl FoldShard {
         min_max: bool,
         scaled: bool,
     ) -> BlockSummaryBytes {
-        let per_block = u64::from(self.kv_heads) * u64::from(self.kv_head_dim) * u64::from(min_max)
+        let per_block = (self.kv_heads as u64) * (self.kv_head_dim as u64) * u64::from(min_max)
             + u64::from(scaled) * 2;
         let n_blocks = u64::from(n_cells.div_ceil(u64::from(blk)));
-        let kv_bytes = u64::from(n_cells)
+        let kv_bytes = n_cells
             .checked_mul(
-                2 * u64::from(self.kv_heads)
-                    * u64::from(self.kv_head_dim)
+                2 * (self.kv_heads as u64)
+                    * (self.kv_head_dim as u64)
                     * u64::from(self.kv_bytes_per_elem),
             )
             .unwrap_or(u64::MAX);
@@ -2287,7 +2287,7 @@ impl FoldShard {
         if a.qsa != b.qsa {
             return Err("Fold 9 (QSA) mismatch".to_string());
         }
-        a.verify_abelian_equal(b)?;
+        Self::verify_abelian_equal(a, b)?;
         let ha = a.canonical_sha256();
         let hb = b.canonical_sha256();
         if ha != hb {
@@ -3604,6 +3604,7 @@ pub(crate) fn record_moe_step(
             shard,
             prev_layer,
             traj_top1_hist,
+            ..
         } = sess;
         if layer >= shard.n_layers {
             return;
