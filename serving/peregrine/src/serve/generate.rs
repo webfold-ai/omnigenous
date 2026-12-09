@@ -451,29 +451,6 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
             }
         }
         let base = sess.toks.len();
-        if !p.ttl
-            && !p.recall
-            && !beta_folds()
-            && self.adapter.is_none()
-            && !p.walk_lane
-            && !p.vote_lane
-            && !p.walk_columns
-            && matches!(&sess.st, DecodeState::Qwen4(_))
-            && chunked_prefill_chunk() > 0
-            && prompt.len() > base + 1
-        {
-            if let DecodeState::Qwen4(s) = &mut sess.st {
-                let tail = &prompt[base..];
-                let rows = cpu_prefill_qwen4exp_chunked(&self.model, s, tail);
-                if let Some(last) = rows.last() {
-                    sess.last_hidden = None;
-                    sess.last_logits = last.iter().map(|&v| v as f32).collect();
-                    sess.pos += tail.len();
-                    sess.toks.extend_from_slice(tail);
-                }
-            }
-        }
-        let base = sess.toks.len();
         for (j, &t) in prompt[base..].iter().enumerate() {
             // LEARN: the previous hidden was followed by `t`. This is observed text — the walker
             // updating the track where it steps. Teacher-forced, one pass, no gradients.

@@ -71,7 +71,11 @@ published behaviour; apeiron's exact fixed-point router (`engine::ops::moe::gate
 Q32.32 gate words to the same accumulator unchanged (`from_fixed_gate`).
 
 ```sh
-# 1. One-pass capture per corpus -> <corpus>.wfshard + .json manifest; prints the audits
+# 1. One-pass capture per corpus -> <corpus>.wfshard + .json manifest; prints the audits.
+#    --tiered --tier-cap N: N experts resident per layer, the rest fetched on demand through the
+#    per-layer LRU (a fetched expert is the resident one bitwise: the shard is the untiered
+#    capture's exactly, pinned by test; the tier bill — resident hit rate, fetch events, cold
+#    bytes/token — prints with the audits). An untiered load owns every expert in heap RAM.
 fold-profile capture --model <gguf> --corpus c1_cal.jsonl --corpus-id c1_onpolicy --out c1.wfshard
 
 # 2. Corpus as a dial: integer mix, exact unfold, and the group identity check
@@ -82,7 +86,8 @@ fold-profile verify-equal c1_again.wfshard c1.wfshard   # exit 0 identical, 2 Ab
 # 3. Plan: the .wfprof sidecar (exact byte size printed), the ridge heads, and the 25/50/75 table
 fold-profile plan --shard mix.wfshard --out qwen4.wfprof --prune-json prune.json --export-heads heads.sfhead
 
-# 4. Held-out whole-trajectory evaluation (a measured tiered pass with --tiered), serving verification
+# 4. Held-out whole-trajectory evaluation (--tiered: both passes on a tiered engine, the measured
+#    pass reads the TIER_* counters), serving verification
 fold-profile eval --model <gguf> --heldout c1_heldout.jsonl --profile qwen4.wfprof --shard c1.wfshard --tiered --tier-cap 64
 fold-profile verify-serve --model <gguf> --profile qwen4.wfprof --prompt-file prompt.txt
 ```
