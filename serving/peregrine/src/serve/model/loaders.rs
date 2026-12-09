@@ -445,29 +445,19 @@ pub(crate) fn load_model_moe_tiers(
                 }
 
                 // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`): where each expert of this layer lives.
-                // Traffic from the caller when a prior pass completed a window (else uniform),
-                // bytes from `chart_bytes` on the carriers packed below, caps from the device
-                // budget (`SERVEFOLD_MOE_TIER0_BYTES`, default [`DEVICE_TIER0_BYTES`]), the
-                // tier-1 budget and the unbounded disk tier. A refusal falls back to
-                // all-resident and is logged, never swallowed — unreachable through this
-                // loader (disk is unbounded), which is why the refusal itself is exercised on
+                // Traffic from the caller — the process tally, or a `profile:<file>` tally —
+                // uniform when the table does not name this layer; bytes from `chart_bytes` on
+                // the carriers packed below, caps from the device budget
+                // (`SERVEFOLD_MOE_TIER0_BYTES`, default [`DEVICE_TIER0_BYTES`]), the tier-1
+                // budget and the unbounded disk tier. A refusal falls back to all-resident and
+                // is logged, never swallowed — unreachable through this loader (disk is
+                // unbounded), which is why the refusal itself is exercised on
                 // `plan_expert_tiers` directly.
                 if let Some(o) = tier_opts.as_ref() {
                     let per_expert = expert_plan_bytes(carrier, &keep, cfg.hidden, cfg.moe_dff);
                     let bytes = vec![per_expert; cfg.n_experts];
-                    let traffic = o.traffic.as_ref().map_or_else(
-                        || vec![1u64; cfg.n_experts],
-                        |per_layer| {
-                            assert!(
-                                per_layer[l].len() == cfg.n_experts,
-                                "tier traffic row {} has {} entries, want {}",
-                                l,
-                                per_layer[l].len(),
-                                cfg.n_experts
-                            );
-                            per_layer[l].clone()
-                        },
-                    );
+                    let traffic =
+                        tier_traffic_row(o.traffic.as_ref(), l, cfg.layers, cfg.n_experts);
                     let caps = tier_caps(o.device_budget, o.cpu_budget);
                     let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
                         Ok(p) => p,
@@ -2444,28 +2434,17 @@ pub fn load_model_qwen4exp_gguf_tiers(
         let per_gate = hidden * moe_dff;
         let per_down = moe_dff * hidden;
         // THE TIER PLAN (`SERVEFOLD_MOE_TIERS`), the safetensors loader's block at the GGUF's
-        // fused tensors: same planner, same plan bytes, same caps; the fetch source is the GGUF
-        // reader's tensor table (`tiers_gguf`), preading each expert's slab from the split file
-        // that owns the tensor — at the file's own precision for Q4_K (`q4k_passthrough`), so a
-        // fetched expert is the resident one bitwise. A planner refusal falls back to
-        // all-resident and is logged, never swallowed — unreachable here too (the disk tier is
-        // unbounded).
+        // fused tensors: same planner, same plan bytes, same caps; the traffic is the caller's
+        // table — the process tally, or a `profile:<file>` tally — uniform where it does not
+        // name this layer; the fetch source is the GGUF reader's tensor table (`tiers_gguf`),
+        // preading each expert's slab from the split file that owns the tensor — at the file's
+        // own precision for Q4_K (`q4k_passthrough`), so a fetched expert is the resident one
+        // bitwise. A planner refusal falls back to all-resident and is logged, never swallowed
+        // — unreachable here too (the disk tier is unbounded).
         let tier_table = tier_opts.as_ref().map(|o| {
             let per_expert = expert_plan_bytes(carrier, &keep, hidden, moe_dff);
             let bytes = vec![per_expert; n_experts];
-            let traffic = o.traffic.as_ref().map_or_else(
-                || vec![1u64; n_experts],
-                |per_layer| {
-                    assert!(
-                        per_layer[l].len() == n_experts,
-                        "tier traffic row {} has {} entries, want {}",
-                        l,
-                        per_layer[l].len(),
-                        n_experts
-                    );
-                    per_layer[l].clone()
-                },
-            );
+            let traffic = tier_traffic_row(o.traffic.as_ref(), l, layers, n_experts);
             let caps = tier_caps(o.device_budget, o.cpu_budget);
             let plan = match plan_expert_tiers(&traffic, &bytes, &caps) {
                 Ok(p) => p,
