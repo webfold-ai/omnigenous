@@ -112,12 +112,15 @@ same bands as Qwen3.6.
 
 **Reading and detection floor.** The hyperbolic lane-energy split holds on Qwen4 as on Qwen3.6
 and on the Nemotron control: `E_lower = 0.5` means `‖L‖ = ‖U‖` — half the energy in each lane,
-which is what an even split gives by construction — and no trained Qwen4 expert matrix departs
-from it. The floor, from the reported per-matrix stds: for a 256-matrix series (std
-0.0007–0.0010) the standard error of the mean is 0.00004–0.00006, so a mean `E_lower` shift of
-~2 SE = 0.9–1.3e-4 would be visible; one 32-expert layer resolves ~2.8e-4; the Qwen4-vs-Gaussian
+which is what an even split gives by construction. Individual matrices do spread around that
+value (the nine natural series span `E_lower` 0.49997–0.50012), but the per-series means all sit
+at 0.5000–0.5001: within ~1σ of the Gaussian per-matrix spread and at most 3e-4 from the control
+means (0.50003 / 0.49985). The
+floor, from the reported per-matrix stds: for a 256-matrix series (std 0.0007–0.0010) the
+standard error of the mean is 0.00004–0.00006, so a mean `E_lower` shift of ~2 SE =
+0.9–1.3e-4 would be visible; one 32-expert layer resolves 2.5e-4–3.5e-4; the Qwen4-vs-Gaussian
 difference resolves ~2e-4. A naive pooled standard error (~1e-5) is optimistic because the
 matrices are not independent. So effects above ~1e-4 per series would have been seen, while
-layer-localised effects below ~3e-4 could not: a Qwen4-specific lane-energy effect is **not
+layer-localised effects below ~3.5e-4 could not: a Qwen4-specific lane-energy effect is **not
 present above that floor**, not absent at every scale. Script:
 [`box-run-qwen4.sh`](box-run-qwen4.sh).
