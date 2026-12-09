@@ -1,0 +1,47 @@
+# box gates — Orca item 298 — 2026-12-09T06:18:47Z — head 09765fe2b2509515d336f8812ef98d09d25db6c7 — host nervous-system-twn — rustc 1.96.0 (ac68faa20 2026-05-25) — cargo 1.96.0 (30a34c682 2026-05-25)
+# CARGO_TARGET_DIR=/home/ctown-admin/factory/.target/omnigenous-fold-298 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+# (--offline, not --locked: the workspace Cargo.lock does not resolve the [patch] entries under --locked at main — the same fallback bench/results/algebra-lane/box-run-qwen4.sh documents; the local lock rewrite is only [[patch.unused]] ordering and is not committed)
+
+## df -m / and free -g before
+/dev/mapper/ubuntu--vg-ubuntu--lv    722051 676218     15412  98% /
+Mem:              71          55           2          33          48          15
+
+## cargo fmt -p peregrine -- --check
+fmt_exit=0
+
+## cargo clippy -p peregrine --lib --bin fold-profile --offline -- -D warnings
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-fold-298/repo/serving/peregrine)
+    Finished `dev` profile [optimized] target(s) in 5.47s
+clippy_exit=0
+
+## cargo test -p peregrine --lib --offline -- fold_profile fold_prune observe_merge_weighted   (fresh after cargo clean -p peregrine)
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/omnigenous-fold-298/debug/deps/peregrine-0e9900798f145c45)
+test serve::model::fold_profile_tests::fixed_point_router_words_fold_into_the_accumulator_unchanged ... ok
+test countlm::tests::observe_merge_weighted_and_canonical_entries_roundtrip ... ok
+test serve::model::fold_profile_tests::reap_observation_is_the_exact_integer_law ... ok
+test serve::model::fold_profile_tests::isqrt_is_exact_on_squares_and_floors_everywhere ... ok
+test serve::model::fold_profile_tests::round_shift_32_is_apeiron_s_ties_up_law ... ok
+test serve::model::fold_profile_tests::gram_ridge_solver_exact_and_invariant_under_merge_unfold ... ok
+test serve::model::fold_profile_tests::fold_shard_refuses_incompatible_merge_and_negative_unfold ... ok
+test serve::model::fold_profile_tests::sha256_streaming_matches_apeiron_sha256 ... ok
+test serve::model::fold_prune::tests::bisect_finds_the_smallest_budget_reaching_the_target ... ok
+test serve::model::fold_prune::tests::comparison_table_covers_both_arms_every_layer_and_fraction ... ok
+test serve::model::fold_prune::tests::heldout_stats_are_exact_ratios_of_integer_sums ... ok
+test serve::model::fold_prune::tests::plan_layer_prunes_the_smallest_shares_and_keeps_law_p_on_the_rest ... ok
+test serve::model::fold_prune::tests::shares_sum_to_at_most_ppm_and_keep_the_order ... ok
+test serve::model::fold_prune::tests::two_step_choice_equals_the_five_row_call ... ok
+test serve::model::fold_profile_tests::capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack ... ok
+test serve::model::fold_profile_tests::every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly ... ok
+test serve::model::fold_profile_tests::replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decode ... ok
+test serve::model::fold_profile_tests::gate_audit_bounds_the_renormalised_sum_in_k_ulps ... ok
+test serve::model::fold_profile_tests::qsa_fold_accounts_churn_and_block_skips_exactly ... ok
+test serve::model::fold_profile_tests::saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3 ... ok
+test serve::model::fold_profile_tests::wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf ... ok
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 232 filtered out; finished in 1.03s
+
+## the one unrelated failure the filter fold_ drags in: countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically
+## fails identically on origin/main 0cde7dd0 (a worktree built in this same target dir): bad magic (not a HTCLM01 .seed) — pre-existing, not this lane
+
+## df -m / and free -g after
+/dev/mapper/ubuntu--vg-ubuntu--lv    722051 676260     15370  98% /
+Mem:              71          55           1          33          48          15

@@ -1,0 +1,475 @@
+=== TINY qwen4exp FIXTURE: CLI end-to-end (NOT the 35B numbers) ===
+TINY_GGUF=/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf
+/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf 4256480
+6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66  /home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf
+=== BUILD (dev profile, the test build's dependency tree) ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-fold-298/repo/serving/peregrine)
+    Finished `dev` profile [optimized] target(s) in 3.55s
+=== CAPTURE C1 / C2 (tiny fixture) ===
+[identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
+[capture] gguf=/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown (0.02 s)
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 14540800 B (0.01 GiB)
+[capture] loaded arch=qwen4exp layers=4 experts=2 top_k=2 hidden=512 moe_dff=32 norm_topk_prob=true scoring=Softmax idx_top_k=4 nkv=1 hd=16 compress=[0, 0, 0, 4] in 0.01 s peak_rss=0.02 GiB
+[capture] corpus=c1_onpolicy trajectories=24 tokens=5343 chunk=64 prefill_rows=256
+  [traj 1/24] tokens=55 chunks=1 in 0.20 s (274.28 tok/s, 0.20 s/chunk)
+  [traj 2/24] tokens=121 chunks=1 in 0.48 s (252.46 tok/s, 0.48 s/chunk)
+  [traj 3/24] tokens=114 chunks=1 in 0.46 s (248.49 tok/s, 0.46 s/chunk)
+  [traj 4/24] tokens=90 chunks=1 in 0.27 s (330.56 tok/s, 0.27 s/chunk)
+  [traj 5/24] tokens=140 chunks=1 in 0.46 s (303.55 tok/s, 0.46 s/chunk)
+  [traj 6/24] tokens=86 chunks=1 in 0.35 s (243.48 tok/s, 0.35 s/chunk)
+  [traj 7/24] tokens=152 chunks=1 in 0.43 s (357.26 tok/s, 0.43 s/chunk)
+  [traj 8/24] tokens=235 chunks=1 in 0.83 s (282.77 tok/s, 0.83 s/chunk)
+  [traj 9/24] tokens=263 chunks=2 in 1.13 s (232.43 tok/s, 0.57 s/chunk)
+  [traj 10/24] tokens=194 chunks=1 in 1.05 s (185.48 tok/s, 1.05 s/chunk)
+  [traj 11/24] tokens=195 chunks=1 in 0.87 s (223.89 tok/s, 0.87 s/chunk)
+  [traj 12/24] tokens=201 chunks=1 in 0.87 s (232.06 tok/s, 0.87 s/chunk)
+  [traj 13/24] tokens=233 chunks=1 in 1.00 s (232.60 tok/s, 1.00 s/chunk)
+  [traj 14/24] tokens=271 chunks=2 in 1.22 s (222.17 tok/s, 0.61 s/chunk)
+  [traj 15/24] tokens=282 chunks=2 in 1.21 s (232.85 tok/s, 0.61 s/chunk)
+  [traj 16/24] tokens=213 chunks=1 in 0.84 s (254.46 tok/s, 0.84 s/chunk)
+  [traj 17/24] tokens=401 chunks=2 in 1.50 s (267.25 tok/s, 0.75 s/chunk)
+  [traj 18/24] tokens=209 chunks=1 in 0.74 s (283.97 tok/s, 0.74 s/chunk)
+  [traj 19/24] tokens=287 chunks=2 in 1.17 s (245.91 tok/s, 0.58 s/chunk)
+  [traj 20/24] tokens=261 chunks=2 in 1.15 s (227.27 tok/s, 0.57 s/chunk)
+  [traj 21/24] tokens=346 chunks=2 in 1.46 s (236.68 tok/s, 0.73 s/chunk)
+  [traj 22/24] tokens=238 chunks=1 in 1.03 s (231.68 tok/s, 1.03 s/chunk)
+  [traj 23/24] tokens=344 chunks=2 in 1.56 s (221.08 tok/s, 0.78 s/chunk)
+  [traj 24/24] tokens=412 chunks=2 in 1.55 s (266.45 tok/s, 0.77 s/chunk)
+[capture] DONE tokens=5343 in 21.81 s = 244.98 tok/s (0.66 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_cal.wfshard (40704 B, sha256=472ac10e6af8fc7e15f1da17d90379bbc6ae0f7bcc4a6a6ccec4985e692ec8ae) peak_rss=0.02 GiB
+[capture] exact REAP sigma=47184968 gate_mass=91792041050112 (both Q32.32 integers) over 42744 routed observations
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=2 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=1.551708 vmax_logit=21.106020 vmax_y=4.821923e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   1 vmax_h2=1.971618 vmax_logit=11.657876 vmax_y=2.118759e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   2 vmax_h2=1.973002 vmax_logit=15.302752 vmax_y=2.316665e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   3 vmax_h2=1.971725 vmax_logit=18.971418 vmax_y=2.055895e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+[audit] top-k gate renormalisation events=21372 within_k_ulp_violations=0 (bound k=2 ulp) worst=0.5000 ulp at layer 0 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=1.973002 at layer 2
+[audit] QSA indexer kpool=4 top_k=4 kv_heads=1 head_dim=16 · overall churn_jaccard_dist=0.455310 churn_replaced_frac=0.832100 attended_frac=0.041379
+  layer   3 selects=5343 mean_pools_visible=32.5 mean_pools_kept=1.0 pool_select_frac=0.030322 churn_jaccard=0.455310 churn_replaced=0.832100 skip=[block64:0.4435 block256:0.0354] max_ctx_cells=412
+[audit] i8 block-summary storage over the longest context (412 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=16 B n_blocks=7 summary=112 B vs kv=26368 B overhead=0.4248%
+  block- 64 min/max i8   per_block=32 B n_blocks=7 summary=224 B vs kv=26368 B overhead=0.8495%
+  block- 64 min/max i8   per_block=34 B n_blocks=7 summary=238 B vs kv=26368 B overhead=0.9026%
+  block-256 mean i8      per_block=16 B n_blocks=2 summary=32 B vs kv=26368 B overhead=0.1214%
+  block-256 min/max i8   per_block=32 B n_blocks=2 summary=64 B vs kv=26368 B overhead=0.2427%
+  block-256 min/max i8   per_block=34 B n_blocks=2 summary=68 B vs kv=26368 B overhead=0.2579%
+[identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
+[capture] gguf=/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown (0.02 s)
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 14565376 B (0.01 GiB)
+[capture] loaded arch=qwen4exp layers=4 experts=2 top_k=2 hidden=512 moe_dff=32 norm_topk_prob=true scoring=Softmax idx_top_k=4 nkv=1 hd=16 compress=[0, 0, 0, 4] in 0.03 s peak_rss=0.02 GiB
+[capture] corpus=c2_public_domain trajectories=24 tokens=3106 chunk=64 prefill_rows=256
+  [traj 1/24] tokens=69 chunks=1 in 0.29 s (240.94 tok/s, 0.29 s/chunk)
+  [traj 2/24] tokens=131 chunks=1 in 0.51 s (259.36 tok/s, 0.51 s/chunk)
+  [traj 3/24] tokens=213 chunks=1 in 0.88 s (243.39 tok/s, 0.88 s/chunk)
+  [traj 4/24] tokens=173 chunks=1 in 0.70 s (247.11 tok/s, 0.70 s/chunk)
+  [traj 5/24] tokens=110 chunks=1 in 0.47 s (234.92 tok/s, 0.47 s/chunk)
+  [traj 6/24] tokens=143 chunks=1 in 0.61 s (232.89 tok/s, 0.61 s/chunk)
+  [traj 7/24] tokens=133 chunks=1 in 0.60 s (223.03 tok/s, 0.60 s/chunk)
+  [traj 8/24] tokens=145 chunks=1 in 0.68 s (214.42 tok/s, 0.68 s/chunk)
+  [traj 9/24] tokens=142 chunks=1 in 0.54 s (261.30 tok/s, 0.54 s/chunk)
+  [traj 10/24] tokens=120 chunks=1 in 0.64 s (186.63 tok/s, 0.64 s/chunk)
+  [traj 11/24] tokens=109 chunks=1 in 0.37 s (294.02 tok/s, 0.37 s/chunk)
+  [traj 12/24] tokens=164 chunks=1 in 0.64 s (258.16 tok/s, 0.64 s/chunk)
+  [traj 13/24] tokens=146 chunks=1 in 0.56 s (262.55 tok/s, 0.56 s/chunk)
+  [traj 14/24] tokens=153 chunks=1 in 0.60 s (254.99 tok/s, 0.60 s/chunk)
+  [traj 15/24] tokens=117 chunks=1 in 0.44 s (265.92 tok/s, 0.44 s/chunk)
+  [traj 16/24] tokens=130 chunks=1 in 0.64 s (203.53 tok/s, 0.64 s/chunk)
+  [traj 17/24] tokens=96 chunks=1 in 0.43 s (224.11 tok/s, 0.43 s/chunk)
+  [traj 18/24] tokens=151 chunks=1 in 0.59 s (253.90 tok/s, 0.59 s/chunk)
+  [traj 19/24] tokens=136 chunks=1 in 0.59 s (229.31 tok/s, 0.59 s/chunk)
+  [traj 20/24] tokens=74 chunks=1 in 0.29 s (252.67 tok/s, 0.29 s/chunk)
+  [traj 21/24] tokens=158 chunks=1 in 0.67 s (235.00 tok/s, 0.67 s/chunk)
+  [traj 22/24] tokens=101 chunks=1 in 0.55 s (183.76 tok/s, 0.55 s/chunk)
+  [traj 23/24] tokens=106 chunks=1 in 0.37 s (283.26 tok/s, 0.37 s/chunk)
+  [traj 24/24] tokens=86 chunks=1 in 0.40 s (214.09 tok/s, 0.40 s/chunk)
+[capture] DONE tokens=3106 in 13.06 s = 237.89 tok/s (0.54 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c2_cal.wfshard (40258 B, sha256=48c7fb51b043e50bd3b4fc506088ee083ca94eac0f85876e37ca7f3d26e4e3a9) peak_rss=0.02 GiB
+[capture] exact REAP sigma=26441069 gate_mass=53360673685504 (both Q32.32 integers) over 24848 routed observations
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=2 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=1.510086 vmax_logit=18.136433 vmax_y=5.858019e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   1 vmax_h2=1.886960 vmax_logit=10.978911 vmax_y=1.911540e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   2 vmax_h2=1.891833 vmax_logit=13.220525 vmax_y=2.433080e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   3 vmax_h2=1.891978 vmax_logit=15.484172 vmax_y=2.372544e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+[audit] top-k gate renormalisation events=12424 within_k_ulp_violations=0 (bound k=2 ulp) worst=0.5000 ulp at layer 0 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=1.891978 at layer 3
+[audit] QSA indexer kpool=4 top_k=4 kv_heads=1 head_dim=16 · overall churn_jaccard_dist=0.430140 churn_replaced_frac=0.748846 attended_frac=0.078111
+  layer   3 selects=3106 mean_pools_visible=16.9 mean_pools_kept=1.0 pool_select_frac=0.057693 churn_jaccard=0.430140 churn_replaced=0.748846 skip=[block64:0.2043 block256:0.0000] max_ctx_cells=213
+[audit] i8 block-summary storage over the longest context (213 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=16 B n_blocks=4 summary=64 B vs kv=13632 B overhead=0.4695%
+  block- 64 min/max i8   per_block=32 B n_blocks=4 summary=128 B vs kv=13632 B overhead=0.9390%
+  block- 64 min/max i8   per_block=34 B n_blocks=4 summary=136 B vs kv=13632 B overhead=0.9977%
+  block-256 mean i8      per_block=16 B n_blocks=1 summary=16 B vs kv=13632 B overhead=0.1174%
+  block-256 min/max i8   per_block=32 B n_blocks=1 summary=32 B vs kv=13632 B overhead=0.2347%
+  block-256 min/max i8   per_block=34 B n_blocks=1 summary=34 B vs kv=13632 B overhead=0.2494%
+=== MIX / UNFOLD / VERIFY-EQUAL (tiny fixture) ===
+[mix] corpus_id=mix_c1c2 trajs=48 tokens=8449 bytes=40729 sha256=125b92b8824338d0f02b422505f27fb0d900a717c37f9790fb36780766050f7e
+[unfold] from=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/mix_c1c2.wfshard (sha256=125b92b8824338d0f02b422505f27fb0d900a717c37f9790fb36780766050f7e) minus /home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c2_cal.wfshard corpus_id=c1_onpolicy trajs=24 tokens=5343 bytes=40704 sha256=039ae0e40c71a8205e2436ad8ec0091dd403c02922e7405e3a94175942070165
+[verify-equal] NOT IDENTICAL: Fold 7 (vmax) mismatch
+[verify-equal] ABELIAN-IDENTICAL (exit 2): every additive fold equal; the maxima differ only as an upper bound after unfold
+UNFOLD_VERIFY=ABELIAN_IDENTICAL_MAXIMA_UPPER_BOUND
+=== PLAN (sidecar bytes, prune table; tiny fixture) ===
+[plan] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_mix.wfprof bytes=476 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown mode=saliency lambda=10 heads_f16=false
+[plan] ridge pairs=3 mean_nonzero_var_experts=2.0/2 mean_eff_rank_df=2.00
+[plan] cold format histogram (choose_expert_format + Lloyd act2) f16=0 q8=0 q4=0 q2=8
+[plan] layer 0 lloyd_ppm(q8=1,q4=12,q2=130) prune-first=[e1:0.0000, e0:0.0000] highest-reap=[e0:0.0000, e1:0.0000]
+
+== 25/50/75% PRUNED per layer: exact REAP saliency vs naive usage count (law C with the 0-byte pruned row; eps by bisection) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+    l=0   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      589824
+    l=0   50  reap_saliency    414015        1   58.5984   50.0000   0.500    294912      294912
+    l=0   75  reap_saliency    414015        1   58.5984   50.0000   0.500    294912      294912
+    l=1   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      983040
+    l=1   50  reap_saliency    244402        1   75.5597   50.0000   0.500    491520      491520
+    l=1   75  reap_saliency    244402        1   75.5597   50.0000   0.500    491520      491520
+    l=2   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      983040
+    l=2   50  reap_saliency    122965        1   87.7034   50.0000   0.500    491520      491520
+    l=2   75  reap_saliency    122965        1   87.7034   50.0000   0.500    491520      491520
+    l=3   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      983040
+    l=3   50  reap_saliency      4960        1   99.5039   50.0000   0.500    491520      491520
+    l=3   75  reap_saliency      4960        1   99.5039   50.0000   0.500    491520      491520
+    l=0   25  usage_count           0        0  100.0000  100.0000   1.000         0      589824
+    l=0   50  usage_count      500000        2    0.0000    0.0000   0.500    589824           0
+    l=0   75  usage_count      500000        2    0.0000    0.0000   0.500    589824           0
+    l=1   25  usage_count           0        0  100.0000  100.0000   1.000         0      983040
+    l=1   50  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=1   75  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=2   25  usage_count           0        0  100.0000  100.0000   1.000         0      983040
+    l=2   50  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=2   75  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=3   25  usage_count           0        0  100.0000  100.0000   1.000         0      983040
+    l=3   50  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=3   75  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+
+== 25/50/75% PRUNED totals over every layer (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency         0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  reap_saliency    414015        4   77.3091   50.0000   0.500   1769472     1769472
+  TOTAL   75  reap_saliency    414015        4   77.3091   50.0000   0.500   1769472     1769472
+  TOTAL   25  usage_count           0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+  TOTAL   75  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+[plan] bytes of one expert by carrier f16=1572864 q8=884736 q4=491520 q2=294912 pruned=0
+[plan] prune table JSON written to /home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/prune_table_mix.json
+[plan] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_c1.wfprof bytes=479 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown mode=saliency lambda=10 heads_f16=false
+[plan] ridge pairs=3 mean_nonzero_var_experts=2.0/2 mean_eff_rank_df=2.00
+[plan] cold format histogram (choose_expert_format + Lloyd act2) f16=0 q8=0 q4=0 q2=8
+[plan] layer 0 lloyd_ppm(q8=1,q4=13,q2=130) prune-first=[e1:0.0000, e0:0.0000] highest-reap=[e0:0.0000, e1:0.0000]
+
+== 25/50/75% PRUNED per layer: exact REAP saliency vs naive usage count (law C with the 0-byte pruned row; eps by bisection) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+    l=0   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      589824
+    l=0   50  reap_saliency    372647        1   62.7352   50.0000   0.500    294912      294912
+    l=0   75  reap_saliency    372647        1   62.7352   50.0000   0.500    294912      294912
+    l=1   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      983040
+    l=1   50  reap_saliency    273210        1   72.6789   50.0000   0.500    491520      491520
+    l=1   75  reap_saliency    273210        1   72.6789   50.0000   0.500    491520      491520
+    l=2   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      983040
+    l=2   50  reap_saliency    138526        1   86.1473   50.0000   0.500    491520      491520
+    l=2   75  reap_saliency    138526        1   86.1473   50.0000   0.500    491520      491520
+    l=3   25  reap_saliency         0        0  100.0000  100.0000   1.000         0      983040
+    l=3   50  reap_saliency      7310        1   99.2689   50.0000   0.500    491520      491520
+    l=3   75  reap_saliency      7310        1   99.2689   50.0000   0.500    491520      491520
+    l=0   25  usage_count           0        0  100.0000  100.0000   1.000         0      589824
+    l=0   50  usage_count      500000        2    0.0000    0.0000   0.500    589824           0
+    l=0   75  usage_count      500000        2    0.0000    0.0000   0.500    589824           0
+    l=1   25  usage_count           0        0  100.0000  100.0000   1.000         0      983040
+    l=1   50  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=1   75  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=2   25  usage_count           0        0  100.0000  100.0000   1.000         0      983040
+    l=2   50  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=2   75  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=3   25  usage_count           0        0  100.0000  100.0000   1.000         0      983040
+    l=3   50  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+    l=3   75  usage_count      500000        2    0.0000    0.0000   0.500    983040           0
+
+== 25/50/75% PRUNED totals over every layer (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency         0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  reap_saliency    372647        4   76.7237   50.0000   0.500   1769472     1769472
+  TOTAL   75  reap_saliency    372647        4   76.7237   50.0000   0.500   1769472     1769472
+  TOTAL   25  usage_count           0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+  TOTAL   75  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+[plan] bytes of one expert by carrier f16=1572864 q8=884736 q4=491520 q2=294912 pruned=0
+WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_mix.wfprof bytes=476 (0.000 MiB)
+  weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown corpus_id=mix_c1c2 trajs=48 tokens=8449
+  shape=4x2 top_k=2 mode=saliency lambda=10 heads_f16=false pairs=3
+  cold_carriers f16=0 q8=0 q4=0 q2=8
+=== HELD-OUT EVAL C1 + C2 (with the measured tiered pass; tiny fixture) ===
+[identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
+[eval] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_c1.wfprof bytes=479 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 14614528 B (0.01 GiB)
+[eval] heldout=/home/ctown-admin/factory/omnigenous-fold-298/data/c1_heldout.jsonl trajs=12 total_tokens=2031 decode_region_tokens=882
+[eval] MEASURED prefill throughput (untiered reference) 2031 tokens in 7.47 s = 272.01 tok/s, 8124 route records
+
+== HELD-OUT PRUNING IMPACT, MEASURED on the whole held-out trajectories (law-T tally of 16248 routed uses; exact integer sums) ==
+  arm            %   events_hit%   obs_hit%   gate_mass_dropped%   saliency_dropped%
+  reap_saliency  25       0.0000     0.0000               0.0000              0.0000
+  reap_saliency  50     100.0000    50.0000              20.8864             22.9713
+  reap_saliency  75     100.0000    50.0000              20.8864             22.9713
+  usage_count    25       0.0000     0.0000               0.0000              0.0000
+  usage_count    50     100.0000   100.0000             100.0000            100.0000
+  usage_count    75     100.0000   100.0000             100.0000            100.0000
+
+== the calibration's own view of the same arms (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency         0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  reap_saliency    372647        4   76.7237   50.0000   0.500   1769472     1769472
+  TOTAL   75  reap_saliency    372647        4   76.7237   50.0000   0.500   1769472     1769472
+  TOTAL   25  usage_count           0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+  TOTAL   75  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+
+[eval] O(E^2 + E*T) replan latency at E=2, L=4 min=0.001 ms median=0.001 ms p95=0.001 ms
+
+== Ridge lambda sweep & CountLM recall on held-out ==
+  lam=0.1    eff_rank_df=  2.00/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  lam=1      eff_rank_df=  2.00/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  lam=10     eff_rank_df=  2.00/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  lam=100    eff_rank_df=  1.96/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  CountLM(order=4) token-ahead recall@8=100.00% (16152/16152)
+
+[eval] heldout distinct experts touched per layer mean=2.0/2 (100.0%)
+
+== HELD-OUT 5-ARM COMPARISON, SIMULATED trace replay (total_slots=cap per layer: half pinned + half LRU for profiled arms; 1966080 B/expert) ==
+  cap  arm                                   hit%   reap%   dec_hit%  dec_reap%  miss/tok   MB/tok   pf/tok
+   26  (i)  No profile / LRU baseline        99.95   99.98    100.00     100.00      0.00     0.01     0.00
+   26  (ii) T1 raw-count tier plan           100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (iii) REAP saliency tier plan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (iv) + Ridge heads + CountLM          100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (v)  + Prefill->decode replan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (dial) Mixed C1+C2 REAP + Ridge       100.00   100.00    100.00     100.00      0.00     0.00     0.00
+
+   64  (i)  No profile / LRU baseline        99.95   99.98    100.00     100.00      0.00     0.01     0.00
+   64  (ii) T1 raw-count tier plan           100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (iii) REAP saliency tier plan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (iv) + Ridge heads + CountLM          100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (v)  + Prefill->decode replan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (dial) Mixed C1+C2 REAP + Ridge       100.00   100.00    100.00     100.00      0.00     0.00     0.00
+
+  120  (i)  No profile / LRU baseline        99.95   99.98    100.00     100.00      0.00     0.01     0.00
+  120  (ii) T1 raw-count tier plan           100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (iii) REAP saliency tier plan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (iv) + Ridge heads + CountLM          100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (v)  + Prefill->decode replan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (dial) Mixed C1+C2 REAP + Ridge       100.00   100.00    100.00     100.00      0.00     0.00     0.00
+
+[moe-tiers] layer 0: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 25272320 B (0.02 GiB)
+
+== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4; loaded in 0.0 s) ==
+[eval] MEASURED tiered prefill throughput 2031 tokens in 7.54 s = 269.33 tok/s
+[eval] MEASURED held-out hit rate routed_uses=16248 resident_hit=100.0000% non_resident_uses=0 (0.0000%) of which lru_hits=0 disk_misses=0 lru_hit_rate_of_non_resident=0.0000% disk_miss_rate=0.0000% evictions=0
+[eval] MEASURED cold bytes/token non_resident_priced=0 B = 0.00 B/tok; disk_misses x plan_bytes=0 B = 0.00 B/tok; prefetch reads=0 hits=0 wasted=0
+[identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
+[eval] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_mix.wfprof bytes=476 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 14766080 B (0.01 GiB)
+[eval] heldout=/home/ctown-admin/factory/omnigenous-fold-298/data/c2_heldout.jsonl trajs=12 total_tokens=1279 decode_region_tokens=643
+[eval] MEASURED prefill throughput (untiered reference) 1279 tokens in 4.69 s = 272.54 tok/s, 5116 route records
+
+== HELD-OUT PRUNING IMPACT, MEASURED on the whole held-out trajectories (law-T tally of 10232 routed uses; exact integer sums) ==
+  arm            %   events_hit%   obs_hit%   gate_mass_dropped%   saliency_dropped%
+  reap_saliency  25       0.0000     0.0000               0.0000              0.0000
+  reap_saliency  50     100.0000    50.0000              17.5755             21.3949
+  reap_saliency  75     100.0000    50.0000              17.5755             21.3949
+  usage_count    25       0.0000     0.0000               0.0000              0.0000
+  usage_count    50     100.0000   100.0000             100.0000            100.0000
+  usage_count    75     100.0000   100.0000             100.0000            100.0000
+
+== the calibration's own view of the same arms (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency         0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  reap_saliency    489632        4   78.8965   50.0000   0.500   1769472     1769472
+  TOTAL   75  reap_saliency    489632        4   78.8965   50.0000   0.500   1769472     1769472
+  TOTAL   25  usage_count           0        0  100.0000  100.0000   1.000         0     3538944
+  TOTAL   50  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+  TOTAL   75  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
+
+[eval] O(E^2 + E*T) replan latency at E=2, L=4 min=0.001 ms median=0.001 ms p95=0.001 ms
+
+== Ridge lambda sweep & CountLM recall on held-out ==
+  lam=0.1    eff_rank_df=  2.00/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  lam=1      eff_rank_df=  2.00/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  lam=10     eff_rank_df=  1.99/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  lam=100    eff_rank_df=  1.93/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
+  CountLM(order=4) token-ahead recall@8=100.00% (10136/10136)
+
+[eval] heldout distinct experts touched per layer mean=2.0/2 (100.0%)
+
+== HELD-OUT 5-ARM COMPARISON, SIMULATED trace replay (total_slots=cap per layer: half pinned + half LRU for profiled arms; 1966080 B/expert) ==
+  cap  arm                                   hit%   reap%   dec_hit%  dec_reap%  miss/tok   MB/tok   pf/tok
+   26  (i)  No profile / LRU baseline        99.92   99.87    100.00     100.00      0.01     0.01     0.00
+   26  (ii) T1 raw-count tier plan           100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (iii) REAP saliency tier plan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (iv) + Ridge heads + CountLM          100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (v)  + Prefill->decode replan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   26  (dial) Mixed C1+C2 REAP + Ridge       100.00   100.00    100.00     100.00      0.00     0.00     0.00
+
+   64  (i)  No profile / LRU baseline        99.92   99.87    100.00     100.00      0.01     0.01     0.00
+   64  (ii) T1 raw-count tier plan           100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (iii) REAP saliency tier plan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (iv) + Ridge heads + CountLM          100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (v)  + Prefill->decode replan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+   64  (dial) Mixed C1+C2 REAP + Ridge       100.00   100.00    100.00     100.00      0.00     0.00     0.00
+
+  120  (i)  No profile / LRU baseline        99.92   99.87    100.00     100.00      0.01     0.01     0.00
+  120  (ii) T1 raw-count tier plan           100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (iii) REAP saliency tier plan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (iv) + Ridge heads + CountLM          100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (v)  + Prefill->decode replan         100.00   100.00    100.00     100.00      0.00     0.00     0.00
+  120  (dial) Mixed C1+C2 REAP + Ridge       100.00   100.00    100.00     100.00      0.00     0.00     0.00
+
+[moe-tiers] layer 0: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 20799488 B (0.02 GiB)
+
+== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4; loaded in 0.0 s) ==
+[eval] MEASURED tiered prefill throughput 1279 tokens in 4.44 s = 287.76 tok/s
+[eval] MEASURED held-out hit rate routed_uses=10232 resident_hit=100.0000% non_resident_uses=0 (0.0000%) of which lru_hits=0 disk_misses=0 lru_hit_rate_of_non_resident=0.0000% disk_miss_rate=0.0000% evictions=0
+[eval] MEASURED cold bytes/token non_resident_priced=0 B = 0.00 B/tok; disk_misses x plan_bytes=0 B = 0.00 B/tok; prefetch reads=0 hits=0 wasted=0
+=== VERIFY-SERVE (tiny fixture) ===
+[identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
+[verify-serve] fail-closed hash check PASSED: wfprof weights_sha256 mismatch for /home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf: sidecar expects 93f3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66, file is 6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 (refusing fail-closed)
+[moe-tiers] layer 0: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 52428800 B / disk)
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 52428800 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 52428800 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 52428800 B / disk)
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 14639104 B (0.01 GiB)
+[verify-serve] loaded with valid .wfprof (476 B) in 0.07 s (tier1_budget=52428800 B/layer) peak_rss=0.02 GiB
+[verify-serve] arm=wfprof prefill=215.40 tok/s decode=173.16 tok/s tokens=[9, 9, 29, 9, 9, 7, 17, 28, 9, 9, 17, 28, 9, 29, 9, 17] fetches=0 hits=0 misses=0 pf_reads=96 pf_hits=0 pf_wasted=96
+[moe-replan] 4 layers x 2 experts re-planned in 0.005 ms
+[verify-serve] arm=wfprof+replan prefill=254.49 tok/s decode=243.28 tok/s bit_identical=true text="**>**(2=**2=*>*2" fetches=0 hits=0 misses=0 pf_reads=96 pf_hits=0 pf_wasted=96
+MEASURED_ARCH=qwen4exp (the tiny fixture; Qwen4-35B-A3B is NOT RUN here)
+DONE: raw log /home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/fold_profile_results_tiny_qwen4exp.txt
