@@ -1,4 +1,4 @@
-# box gates — Orca item 298 — 2026-12-09T06:18:47Z — head 09765fe2b2509515d336f8812ef98d09d25db6c7 — host nervous-system-twn — rustc 1.96.0 (ac68faa20 2026-05-25) — cargo 1.96.0 (30a34c682 2026-05-25)
+# box gates — Orca item 298 — 2026-12-09T06:18:47Z — head 09765fe2b2509515d336f8812ef98d09d25db6c7 — host the build box — rustc 1.96.0 (ac68faa20 2026-05-25) — cargo 1.96.0 (30a34c682 2026-05-25)
 # CARGO_TARGET_DIR=/home/ctown-admin/factory/.target/omnigenous-fold-298 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 # (--offline, not --locked: the workspace Cargo.lock does not resolve the [patch] entries under --locked at main — the same fallback bench/results/algebra-lane/box-run-qwen4.sh documents; the local lock rewrite is only [[patch.unused]] ordering and is not committed)
 

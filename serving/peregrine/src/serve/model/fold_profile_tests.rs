@@ -918,3 +918,136 @@ fn replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decod
 
     assert_eq!(out_a, out_b, "replan decode tokens must match baseline");
 }
+
+/// `capture --tiered --tier-cap 1` is the untiered capture's shard EXACTLY, on the real
+/// `qwen4exp` fixture (2 experts a layer, both routed by every token): ONE expert resident per
+/// layer, the other left on file by the planner (tier 2) — re-packed from the file on its first
+/// use in every layer's first super-chunk, served from the per-layer LRU afterwards — through
+/// the same super-chunked prefill the CLI captures with. Every fold, the canonical bytes and
+/// the trailing SHA-256 agree (`verify_equal`, strict; the saved files byte for byte), and the
+/// fetch counters show the tiered pass really went through the tier table.
+#[test]
+fn tiered_capture_is_the_untiered_capture_bit_for_bit_on_tiny_qwen4() {
+    let _fg = fold_guard();
+    let _sg = SCHEDULE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _cg = COUNTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    let gpath = tiny_qwen4_fixture1();
+    let sha = compute_file_sha256(&gpath).expect("fixture sha");
+    let quant_tag = detect_quant_tag(&gpath);
+    // three super-chunks of 32 rows with the delta-net composed in chunks of 16 (rows >= chunk,
+    // the CLI's 256:64 ratio): the CLI's schedule at the fixture's scale
+    let (chunk, rows) = (16usize, 32usize);
+
+    let capture = |engine: &Engine, prompt: &[usize]| -> FoldShard {
+        let cfg = engine.config();
+        let mut shard = FoldShard::new(
+            sha,
+            &quant_tag,
+            "tiny-tiered",
+            cfg.layers,
+            cfg.n_experts,
+            cfg.n_experts_used,
+            cfg.hidden,
+            4,
+        );
+        shard.set_routing(cfg.norm_topk_prob, cfg.routed_scale);
+        shard.set_kv_shape(&cfg.compress, cfg.idx_top_k, cfg.nkv, cfg.hd, 2);
+        begin_capture_session(shard);
+        capture_begin_trajectory(prompt.len());
+        let _ = engine.prefill_qwen4_chunked(prompt, chunk, rows);
+        finish_capture_session().expect("captured shard")
+    };
+
+    let eng_base =
+        Engine::load_qwen4_with_profile(&gpath, Precision::Q4, None, None).expect("untiered load");
+    let cfg = eng_base.config().clone();
+    assert_eq!(
+        cfg.n_experts_used, cfg.n_experts,
+        "the fixture routes every one of its experts at every token"
+    );
+    let n_super = 96usize.div_ceil(rows);
+    // 96 tokens inside the fixture's vocabulary
+    let prompt: Vec<usize> = (0..96).map(|i| (i * 7 + 3) % cfg.vocab.max(1)).collect();
+    let base = capture(&eng_base, &prompt);
+    drop(eng_base);
+
+    let plan_bytes = expert_plan_bytes(Carrier::Q4, &q2_keep_set(), cfg.hidden, cfg.moe_dff);
+    tier_counters_reset();
+    let eng_tiered = Engine::load_qwen4_with_profile(
+        &gpath,
+        Precision::Q4,
+        Some(TierOpts {
+            device_budget: 0,
+            cpu_budget: plan_bytes,
+            traffic: None,
+        }),
+        None,
+    )
+    .expect("tiered load");
+    for (l, lw) in eng_tiered.model.layers.iter().enumerate() {
+        let t = lw
+            .tiers
+            .as_ref()
+            .unwrap_or_else(|| panic!("layer {l}: no tier table"));
+        assert_eq!(
+            t.tier.iter().filter(|&&x| x == 1).count(),
+            1,
+            "layer {l}: one resident expert, plan {:?}",
+            t.tier
+        );
+        assert_eq!(
+            t.tier.iter().filter(|&&x| x == 2).count(),
+            1,
+            "layer {l}: one expert on file, plan {:?}",
+            t.tier
+        );
+    }
+    let tiered = capture(&eng_tiered, &prompt);
+    let (events, misses, hits) = (
+        TIER_FETCHES.load(Relaxed),
+        TIER_FETCH_MISSES.load(Relaxed),
+        TIER_CACHE_HITS.load(Relaxed),
+    );
+
+    // 1. the shards are one shard: strictly, Abelian-identically, and as saved files
+    FoldShard::verify_equal(&base, &tiered).expect("the tiered capture IS the untiered shard");
+    FoldShard::verify_abelian_equal(&base, &tiered).expect("Abelian-identical");
+    assert_eq!(
+        base.canonical_sha256(),
+        tiered.canonical_sha256(),
+        "canonical SHA-256"
+    );
+    let dir = temp_dir("wfshard_tiered");
+    let (pb, pt) = (dir.join("base.wfshard"), dir.join("tiered.wfshard"));
+    let (nb, sb) = base.save(pb.to_str().unwrap()).expect("save base");
+    let (nt, st) = tiered.save(pt.to_str().unwrap()).expect("save tiered");
+    assert_eq!((nb, sb), (nt, st), "saved size and trailing SHA-256");
+    assert_eq!(
+        std::fs::read(&pb).unwrap(),
+        std::fs::read(&pt).unwrap(),
+        "the two saved shard files are byte for byte the same"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 2. the tiered pass went through the tier table: with both experts routed at every token
+    //    the on-file expert is used once per row per layer, and the super-chunked prefill
+    //    commits ONE fetch event per distinct on-file expert per layer per super-chunk — the
+    //    first re-packs from the file (a miss), every later one is an LRU hit
+    let uses: i64 = base.t1.iter().flat_map(|r| r.iter()).sum();
+    assert_eq!(uses as usize, prompt.len() * cfg.layers * cfg.n_experts);
+    assert_eq!(
+        events as usize,
+        n_super * cfg.layers,
+        "one fetch event per super-chunk per layer"
+    );
+    assert_eq!(
+        misses as usize, cfg.layers,
+        "the on-file expert is re-packed from the file once per layer"
+    );
+    assert_eq!(hits as usize, (n_super - 1) * cfg.layers, "then LRU hits");
+}

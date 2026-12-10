@@ -38,6 +38,7 @@ fn usage() -> ! {
            capture      --model <gguf> --corpus <jsonl|txt> --corpus-id <id> --out <shard.wfshard>\n\
                         [--quant-tag <tag>] [--max-trajs N] [--max-tokens-per-traj T]\n\
                         [--chunk 64] [--prefill-rows 256] [--order 4] [--prec q4] [--kv-bytes-elem 2]\n\
+                        [--tiered --tier-cap 64]\n\
            mix          --out <out.wfshard> --corpus-id <id> <w1>:<shard1> [<w2>:<shard2> ...]\n\
            unfold       --from <combined.wfshard> --subtract <sub.wfshard> --out <out.wfshard>\n\
                         [--corpus-id <id>]\n\
@@ -52,7 +53,7 @@ fn usage() -> ! {
                         [--moe-dff 512] [--cold-bound 500]\n\
            inspect      <file.wfshard|file.wfprof>\n\
            verify-serve --model <gguf> --profile <model.wfprof> --prompt-file <txt>\n\
-                        [--gen-tokens 16] [--tier-bytes 52428800] [--chunk 64] [--prefill-rows 256] [--prec q4]"
+                        [--gen-tokens 16] [--tier-bytes 52428800] [--prec q4]"
     );
     std::process::exit(2);
 }
@@ -119,6 +120,121 @@ fn guard_model_identity(model_path: &str) -> (String, i64, i64, i64) {
         std::process::exit(66);
     }
     (arch, blocks, nextn, experts)
+}
+
+/// A `--tiered --tier-cap N` load: the loader's tier plan with `N` experts resident per layer
+/// (tier 0 off, tier 1 = `N` × the planner's bytes per expert, tier 2 unbounded) over uniform
+/// traffic. The per-layer LRU fetch cache is bounded by the same budget, so a tiered engine
+/// holds at most `2N` experts per layer beside the non-expert weights; a fetched expert is the
+/// resident one bitwise (the same slab read and the same pack body), which is why a tiered
+/// capture is the untiered capture's shard exactly (pinned by test on the tiny fixture).
+struct TieredLoad {
+    opts: TierOpts,
+    cap: usize,
+    plan_bytes: u64,
+    hidden: usize,
+    moe_dff: usize,
+}
+
+impl TieredLoad {
+    /// The bytes per expert come from the GGUF's own metadata (`embedding_length`,
+    /// `expert_feed_forward_length`), read the way the loader reads them, so the budget is
+    /// known before any tensor is: `expert_plan_bytes` at Q4, the denomination `eval`'s tiered
+    /// pass and the loader's plan share.
+    fn new(model_path: &str, cap: usize) -> Self {
+        assert!(cap > 0, "--tier-cap must be above zero");
+        let g = peregrine::serve::gguf::Gguf::open(model_path)
+            .unwrap_or_else(|e| panic!("gguf open {model_path}: {e}"));
+        let arch = g.arch().to_string();
+        let hidden = g
+            .meta_i64(&format!("{arch}.embedding_length"))
+            .expect("embedding_length") as usize;
+        let moe_dff = g
+            .meta(&format!("{arch}.expert_feed_forward_length"))
+            .and_then(peregrine::serve::gguf::GVal::as_arr)
+            .map(|arr| arr[0].as_i64().unwrap() as usize)
+            .or_else(|| {
+                g.meta_i64(&format!("{arch}.expert_feed_forward_length"))
+                    .map(|v| v as usize)
+            })
+            .expect("expert_feed_forward_length");
+        let plan_bytes = pm::expert_plan_bytes(Carrier::Q4, &[], hidden, moe_dff);
+        Self {
+            opts: TierOpts {
+                device_budget: 0,
+                cpu_budget: cap as u64 * plan_bytes,
+                traffic: None,
+            },
+            cap,
+            plan_bytes,
+            hidden,
+            moe_dff,
+        }
+    }
+
+    /// The one line every tiered load prints: what is resident and what is not.
+    fn describe(&self) -> String {
+        format!(
+            "tiered engine cpu_budget={} B/layer = {} experts of {} B at Q4 (hidden {}, moe_dff {}) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)",
+            self.opts.cpu_budget, self.cap, self.plan_bytes, self.hidden, self.moe_dff
+        )
+    }
+}
+
+/// The tier plan of a loaded engine: `on_disk[layer][expert]`, `true` for every expert the
+/// planner left in tier 2 (an untiered engine has none).
+fn on_disk_plan(engine: &Engine) -> Vec<Vec<bool>> {
+    engine
+        .model
+        .layers
+        .iter()
+        .map(|lw| match &lw.tiers {
+            None => vec![false; lw.experts.len()],
+            Some(t) => t.tier.iter().map(|&x| x == 2).collect(),
+        })
+        .collect()
+}
+
+/// The `TIER_*` counters of a tiered pass against its routed uses. `non_resident` is the
+/// pass's own count of uses of tier-2 experts — from the fold it captured, not from the
+/// counters, which in the super-chunked prefill commit once per DISTINCT non-resident expert
+/// per layer (`fetch_events`), not once per row's use. The resident hit rate is the per-USE
+/// share; the cold bytes price every fetch event at the expert's plan bytes, the measure the
+/// planner prices traffic in.
+fn print_tier_bill(
+    tag: &str,
+    hit_label: &str,
+    cold_label: &str,
+    uses: u64,
+    non_resident: u64,
+    tokens: usize,
+    plan_bytes: u64,
+) {
+    let (events, hits, misses, fb, ev) = (
+        TIER_FETCHES.load(Relaxed),
+        TIER_CACHE_HITS.load(Relaxed),
+        TIER_FETCH_MISSES.load(Relaxed),
+        TIER_FETCH_BYTES.load(Relaxed),
+        TIER_EVICTIONS.load(Relaxed),
+    );
+    let pct = |a: u64, b: u64| {
+        if b == 0 {
+            0.0
+        } else {
+            100.0 * a as f64 / b as f64
+        }
+    };
+    println!(
+        "[{tag}] {hit_label} routed_uses={uses} resident_hit={:.4}% non_resident_uses={non_resident} ({:.4}%) · fetch_events={events} (one per distinct non-resident expert per layer per super-chunk) of which lru_hits={hits} disk_misses={misses} evictions={ev}",
+        100.0 - pct(non_resident, uses),
+        pct(non_resident, uses)
+    );
+    println!(
+        "[{tag}] {cold_label} non_resident_priced={fb} B = {:.2} B/tok (fetch_events x plan_bytes {plan_bytes} B); disk_misses x plan_bytes={} B = {:.2} B/tok",
+        fb as f64 / tokens.max(1) as f64,
+        misses * plan_bytes,
+        (misses * plan_bytes) as f64 / tokens.max(1) as f64
+    );
 }
 
 /// Minimal dependency-free JSON string extractor supporting escapes and `\uXXXX` surrogate pairs.
@@ -412,6 +528,10 @@ fn cmd_capture(args: &[String]) {
         .and_then(|s| s.parse().ok())
         .unwrap_or(2);
     let prec = parse_prec(take_opt(args, "--prec"));
+    let tier_cap: usize = take_opt(args, "--tier-cap")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(64);
+    let tiered_load = has_flag(args, "--tiered").then(|| TieredLoad::new(&model_path, tier_cap));
 
     let t_hash = Instant::now();
     let weights_sha256 =
@@ -425,9 +545,22 @@ fn cmd_capture(args: &[String]) {
     );
 
     let t_load = Instant::now();
-    let engine = Engine::load_qwen4_with_profile(&model_path, prec, None, None)
-        .unwrap_or_else(|e| panic!("load {model_path}: {e}"));
+    let engine = Engine::load_qwen4_with_profile(
+        &model_path,
+        prec,
+        tiered_load.as_ref().map(|t| t.opts.clone()),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("load {model_path}: {e}"));
     let cfg = engine.config();
+    if let Some(t) = &tiered_load {
+        assert_eq!(
+            (t.hidden, t.moe_dff),
+            (cfg.hidden, cfg.moe_dff),
+            "the tier budget was derived from the GGUF metadata; the loaded config must agree"
+        );
+        println!("[capture] {}", t.describe());
+    }
     assert_eq!(
         cfg.layers as i64,
         blocks - nextn,
@@ -491,6 +624,9 @@ fn cmd_capture(args: &[String]) {
         kv_bytes_per_elem,
     );
     begin_capture_session(shard);
+    if tiered_load.is_some() {
+        tier_counters_reset();
+    }
 
     let t_all = Instant::now();
     let mut total_chunks = 0usize;
@@ -547,6 +683,26 @@ fn cmd_capture(args: &[String]) {
         total_gate,
         shard.t1.iter().flat_map(|r| r.iter()).sum::<i64>()
     );
+    if let Some(t) = tiered_load.as_ref() {
+        let on_disk = on_disk_plan(&engine);
+        let (uses, nr): (i64, i64) = shard
+            .t1
+            .iter()
+            .zip(&on_disk)
+            .flat_map(|(row, disk)| row.iter().zip(disk))
+            .fold((0, 0), |(u, n), (&c, &d)| {
+                (u + c, n + if d { c } else { 0 })
+            });
+        print_tier_bill(
+            "capture",
+            "TIERED BILL",
+            "TIERED BILL cold bytes/token",
+            uses.max(0) as u64,
+            nr.max(0) as u64,
+            total_tokens,
+            t.plan_bytes,
+        );
+    }
     print_audits(&shard);
 }
 
@@ -620,6 +776,37 @@ fn cmd_unfold(args: &[String]) {
     );
 }
 
+// ── THE MAXIMA THAT DIFFER BETWEEN TWO ABELIAN-IDENTICAL SHARDS ─────────────────────────────────
+
+/// The non-Abelian entries that differ between two shards, named: `(layer, what, a, b)` over
+/// fold 7's three maxima, fold 8's worst deviation and fold 9's longest context. After an
+/// unfold these are exactly the entries that kept the removed corpus's larger value.
+fn vmax_diffs(a: &FoldShard, b: &FoldShard) -> Vec<(usize, &'static str, i128, i128)> {
+    let mut out = Vec::new();
+    for l in 0..a.n_layers {
+        for (what, x, y) in [
+            ("vmax_h2", a.vmax.h2_q32[l], b.vmax.h2_q32[l]),
+            ("vmax_logit", a.vmax.logit_q32[l], b.vmax.logit_q32[l]),
+            ("vmax_y", a.vmax.y_q32[l], b.vmax.y_q32[l]),
+            (
+                "gate_max_ulp_dev",
+                a.gate.max_ulp_dev_q16[l],
+                b.gate.max_ulp_dev_q16[l],
+            ),
+            (
+                "qsa_max_visible_cells",
+                a.qsa.max_visible_cells[l],
+                b.qsa.max_visible_cells[l],
+            ),
+        ] {
+            if x != y {
+                out.push((l, what, x, y));
+            }
+        }
+    }
+    out
+}
+
 fn cmd_verify_equal(args: &[String]) {
     if args.len() != 2 {
         usage();
@@ -643,9 +830,33 @@ fn cmd_verify_equal(args: &[String]) {
                         Ok(()) => eprintln!(
                             "[verify-equal] ABELIAN-IDENTICAL (exit 2): every additive fold equal; the maxima agree"
                         ),
-                        Err(_) => eprintln!(
-                            "[verify-equal] ABELIAN-IDENTICAL (exit 2): every additive fold equal; the maxima differ only as an upper bound after unfold"
-                        ),
+                        Err(_) => {
+                            eprintln!(
+                                "[verify-equal] ABELIAN-IDENTICAL (exit 2): every additive fold equal; the maxima differ only as an upper bound after unfold"
+                            );
+                            for (l, what, x, y) in vmax_diffs(&a, &b) {
+                                let units = match what {
+                                    "vmax_h2" | "vmax_logit" | "vmax_y" => format!(
+                                        " (Q32.32 words; as f64 {:.6e} vs {:.6e})",
+                                        x as f64 / 4294967296.0,
+                                        y as f64 / 4294967296.0
+                                    ),
+                                    "gate_max_ulp_dev" => format!(
+                                        " (Q16.16; {:.4} vs {:.4} ulp)",
+                                        x as f64 / 65536.0,
+                                        y as f64 / 65536.0
+                                    ),
+                                    _ => " (cells)".to_string(),
+                                };
+                                eprintln!(
+                                    "[verify-equal]   layer {l} {what}: {} ({}) vs {} ({}){units}",
+                                    x,
+                                    args[0],
+                                    y,
+                                    args[1]
+                                );
+                            }
+                        }
                     }
                     std::process::exit(2);
                 }
@@ -1488,10 +1699,15 @@ fn cmd_eval(args: &[String]) {
     let cold_bound: i64 = take_opt(args, "--cold-bound")
         .and_then(|s| s.parse().ok())
         .unwrap_or(500);
-    let tiered = has_flag(args, "--tiered");
+    // `--tiered`: BOTH passes run on a tiered engine (the trace pass that feeds the prune
+    // impact and the simulated arms, then the measured pass reading the TIER_* counters) — the
+    // router is resident and a fetched expert is the resident one bitwise, so the trace is the
+    // untiered engine's. Without it, the one trace pass is the untiered reference and no
+    // measured tiered pass follows.
     let tier_cap: usize = take_opt(args, "--tier-cap")
         .and_then(|s| s.parse().ok())
         .unwrap_or(64);
+    let tiered_load = has_flag(args, "--tiered").then(|| TieredLoad::new(&model_path, tier_cap));
 
     let profile =
         WfProfile::load(&profile_path).unwrap_or_else(|e| panic!("load {profile_path}: {e}"));
@@ -1507,9 +1723,22 @@ fn cmd_eval(args: &[String]) {
         .as_ref()
         .map(|p| WfProfile::load(p).unwrap_or_else(|e| panic!("load {p}: {e}")));
 
-    let engine = Engine::load_qwen4_with_profile(&model_path, prec, None, Some(&profile))
-        .unwrap_or_else(|e| panic!("load {model_path} with profile: {e}"));
+    let engine = Engine::load_qwen4_with_profile(
+        &model_path,
+        prec,
+        tiered_load.as_ref().map(|t| t.opts.clone()),
+        Some(&profile),
+    )
+    .unwrap_or_else(|e| panic!("load {model_path} with profile: {e}"));
     let cfg = engine.config();
+    if let Some(t) = &tiered_load {
+        assert_eq!(
+            (t.hidden, t.moe_dff),
+            (cfg.hidden, cfg.moe_dff),
+            "the tier budget was derived from the GGUF metadata; the loaded config must agree"
+        );
+        println!("[eval] {}", t.describe());
+    }
     let n_layers = cfg.layers;
     let n_experts = cfg.n_experts;
 
@@ -1544,6 +1773,9 @@ fn cmd_eval(args: &[String]) {
         decode_tokens
     );
 
+    if tiered_load.is_some() {
+        tier_counters_reset();
+    }
     begin_trace_capture();
     let t_fwd = Instant::now();
     for (ti, (prompt_len, toks)) in tok_trajs.iter().enumerate() {
@@ -1553,12 +1785,34 @@ fn cmd_eval(args: &[String]) {
     let fwd_s = t_fwd.elapsed().as_secs_f64().max(1e-9);
     let records = finish_trace_capture();
     println!(
-        "[eval] MEASURED prefill throughput (untiered reference) {} tokens in {:.2} s = {:.2} tok/s, {} route records",
+        "[eval] MEASURED prefill throughput ({}) {} tokens in {:.2} s = {:.2} tok/s, {} route records",
+        if tiered_load.is_some() {
+            format!("tiered trace pass, cap {tier_cap}")
+        } else {
+            "untiered reference".to_string()
+        },
         total_tokens,
         fwd_s,
         total_tokens as f64 / fwd_s,
         records.len()
     );
+    if let Some(t) = tiered_load.as_ref() {
+        let on_disk = on_disk_plan(&engine);
+        let uses: u64 = records.iter().map(|r| r.sel.len() as u64).sum();
+        let nr: u64 = records
+            .iter()
+            .map(|r| r.sel.iter().filter(|o| on_disk[r.layer][o.expert]).count() as u64)
+            .sum();
+        print_tier_bill(
+            "eval",
+            "TIERED BILL (trace pass)",
+            "TIERED BILL (trace pass) cold bytes/token",
+            uses,
+            nr,
+            total_tokens,
+            t.plan_bytes,
+        );
+    }
 
     // Group records into [traj][tok][layer]
     let mut by_traj: Vec<BTreeMap<usize, Vec<&EvalRouteRecord>>> =
@@ -1884,22 +2138,23 @@ fn cmd_eval(args: &[String]) {
         println!();
     }
 
-    // 4. MEASURED tiered held-out pass: the real loader, the profile's plan, the TIER_* counters
-    if tiered {
-        let plan_bytes = pm::expert_plan_bytes(Carrier::Q4, &[], cfg.hidden, cfg.moe_dff);
+    // 4. MEASURED tiered held-out pass: a fresh tiered load (a cold fetch cache), the profile's
+    // plan, the TIER_* counters
+    if let Some(t) = tiered_load.as_ref() {
+        let plan_bytes = t.plan_bytes;
         drop(engine);
         drop(records);
-        let cpu_budget = (tier_cap as u64) * plan_bytes;
-        let opts = TierOpts {
-            device_budget: 0,
-            cpu_budget,
-            traffic: None,
-        };
         let t_load = Instant::now();
-        let eng_t = Engine::load_qwen4_with_profile(&model_path, prec, Some(opts), Some(&profile))
-            .unwrap_or_else(|e| panic!("tiered load: {e}"));
+        let eng_t = Engine::load_qwen4_with_profile(
+            &model_path,
+            prec,
+            Some(t.opts.clone()),
+            Some(&profile),
+        )
+        .unwrap_or_else(|e| panic!("tiered load: {e}"));
         println!(
-            "\n== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget={cpu_budget} B/layer = {tier_cap} experts of {plan_bytes} B at Q4; loaded in {:.1} s) ==",
+            "\n== HELD-OUT TIERED PASS, MEASURED ({}; loaded in {:.1} s) ==",
+            t.describe(),
             t_load.elapsed().as_secs_f64()
         );
         tier_counters_reset();
@@ -1910,47 +2165,38 @@ fn cmd_eval(args: &[String]) {
         }
         let tiered_s = t_t.elapsed().as_secs_f64().max(1e-9);
         let tally = finish_prefill_replan_tally().expect("tally armed");
-        let uses: u64 = tally.counts.iter().flat_map(|r| r.iter()).sum();
-        let (fetches, hits, misses, fb, ev) = (
-            TIER_FETCHES.load(Relaxed),
-            TIER_CACHE_HITS.load(Relaxed),
-            TIER_FETCH_MISSES.load(Relaxed),
-            TIER_FETCH_BYTES.load(Relaxed),
-            TIER_EVICTIONS.load(Relaxed),
-        );
+        let on_disk = on_disk_plan(&eng_t);
+        let (uses, nr): (u64, u64) = tally
+            .counts
+            .iter()
+            .zip(&on_disk)
+            .flat_map(|(row, disk)| row.iter().zip(disk))
+            .fold((0, 0), |(u, n), (&c, &d)| {
+                (u + c, n + if d { c } else { 0 })
+            });
         let pf = (
             TIER_PREFETCH_READS.load(Relaxed),
             TIER_PREFETCH_HITS.load(Relaxed),
             TIER_PREFETCH_WASTED.load(Relaxed),
         );
-        let pct = |a: u64, b: u64| {
-            if b == 0 {
-                0.0
-            } else {
-                100.0 * a as f64 / b as f64
-            }
-        };
         println!(
             "[eval] MEASURED tiered prefill throughput {} tokens in {:.2} s = {:.2} tok/s",
             total_tokens,
             tiered_s,
             total_tokens as f64 / tiered_s
         );
-        println!(
-            "[eval] MEASURED held-out hit rate routed_uses={uses} resident_hit={:.4}% non_resident_uses={fetches} ({:.4}%) of which lru_hits={hits} disk_misses={misses} lru_hit_rate_of_non_resident={:.4}% disk_miss_rate={:.4}% evictions={ev}",
-            100.0 - pct(fetches, uses),
-            pct(fetches, uses),
-            pct(hits, fetches),
-            pct(misses, uses),
+        print_tier_bill(
+            "eval",
+            "MEASURED held-out hit rate",
+            "MEASURED cold bytes/token",
+            uses,
+            nr,
+            total_tokens,
+            plan_bytes,
         );
         println!(
-            "[eval] MEASURED cold bytes/token non_resident_priced={fb} B = {:.2} B/tok; disk_misses x plan_bytes={} B = {:.2} B/tok; prefetch reads={} hits={} wasted={}",
-            fb as f64 / total_tokens.max(1) as f64,
-            misses * plan_bytes,
-            (misses * plan_bytes) as f64 / total_tokens.max(1) as f64,
-            pf.0,
-            pf.1,
-            pf.2
+            "[eval] MEASURED prefetch reads={} hits={} wasted={}",
+            pf.0, pf.1, pf.2
         );
     }
 }
@@ -1966,12 +2212,6 @@ fn cmd_verify_serve(args: &[String]) {
     let tier_bytes: u64 = take_opt(args, "--tier-bytes")
         .and_then(|s| s.parse().ok())
         .unwrap_or(52_428_800);
-    let chunk: usize = take_opt(args, "--chunk")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(64);
-    let prefill_rows: usize = take_opt(args, "--prefill-rows")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(256);
     let prec = parse_prec(take_opt(args, "--prec"));
 
     let prof =
@@ -2000,11 +2240,6 @@ fn cmd_verify_serve(args: &[String]) {
         tier_bytes,
         peak_rss_bytes() as f64 / (1u64 << 30) as f64
     );
-
-    if chunk > 0 {
-        pm::set_chunked_prefill(chunk);
-        pm::set_prefill_rows(prefill_rows);
-    }
 
     let tk = tokenizer_for(&model_path);
     let prompt_txt =

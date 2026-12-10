@@ -5,17 +5,27 @@
 # This is bench/results/algebra-lane/box-run-qwen4.sh's exact gate sequence and guard pattern,
 # with the measurement swapped to the fold-profile CLI: prepare corpora → capture C1 (on-policy)
 # and C2 (public domain) → mix → unfold → verify-equal → plan (sidecar + 25/50/75 pruning table)
-# → held-out eval (both corpora; a measured tiered pass) → verify-serve.
+# → held-out eval (both corpora; measured tiered passes) → verify-serve.
 #
 #   BOXRUN_WORK=/home/ctown-admin/factory/omnigenous-fold-298/repo \
 #     MODEL_DIR=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m ./bench/results/fold-profile/box-run-qwen4.sh
 #
-# /mnt/rammodel is the tmpfs on the build box (10.0.63.10); the model lives in its
+# /mnt/rammodel is the tmpfs on the build box; the model lives in its
 # qwen4-35b-a3b-ud-q4_k_m/ subdirectory: Qwen4-35B-A3B UD-Q4_K_M (two splits) + the PLE table.
 #
-# Knobs (environment): DATA_DIR, ART_DIR, FLOOR_MB (6000), MIN_MEM_AVAIL_GB (30),
+# EVERY model load in this script is TIERED (`--tiered --tier-cap $TIER_CAP`): the untiered load
+# owns all 256 x 40 experts in heap RAM — 23.95 GiB peak RSS on this box
+# (bench/results/qwen4-35b-a3b/box-fourprompts-native.log), more than the box has free beside
+# its tmpfs and the other lanes. Tiered, TIER_CAP experts per layer stay resident and every
+# other expert is fetched from the file on demand through the per-layer LRU (bounded by the same
+# budget): a fetched expert is the resident one bitwise, so the shards are the untiered run's.
+# The footprint is therefore non-expert weights (~2.7 GB) + at most 2 x TIER_CAP x 2.17 MB x 40
+# (residents + LRU) + one super-chunk's fetch transient (~1.1 GB: nearly every expert of a layer
+# is touched by 256 rows). /usr/bin/time -v records each model step's exact peak RSS.
+#
+# Knobs (environment): DATA_DIR, ART_DIR, FLOOR_MB (6000), MIN_MEM_AVAIL_GB (8), TIER_CAP (16),
 #   MAX_TRAJS_CAL (24), MAX_TOK_CAL (1024), MAX_TRAJS_HELD (12), MAX_TOK_HELD (800),
-#   TIERED (1), EVAL_C2 (1), CARGO_TARGET_DIR (defaults to the lane's dedicated dir).
+#   EVAL_C2 (1), CARGO_TARGET_DIR (defaults to the lane's dedicated dir).
 #
 # Exit codes beyond the commands' own: 2 no GGUF; 3 below the disk floor; 4 below the memory
 # floor; 64 a Qwen3.x path; 65 the Qwen3.6 digest; 66 a non-qwen4exp arch; 67 a split's size or
@@ -34,12 +44,12 @@ MODEL_DIR="${MODEL_DIR:-/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m}"
 DATA_DIR="${DATA_DIR:-/home/ctown-admin/factory/omnigenous-fold-298/data}"
 ART_DIR="${ART_DIR:-/home/ctown-admin/factory/omnigenous-fold-298/artifacts}"
 FLOOR_MB="${FLOOR_MB:-6000}"
-MIN_MEM_AVAIL_GB="${MIN_MEM_AVAIL_GB:-30}"
+MIN_MEM_AVAIL_GB="${MIN_MEM_AVAIL_GB:-8}"
+TIER_CAP="${TIER_CAP:-16}"
 MAX_TRAJS_CAL="${MAX_TRAJS_CAL:-24}"
 MAX_TOK_CAL="${MAX_TOK_CAL:-1024}"
 MAX_TRAJS_HELD="${MAX_TRAJS_HELD:-12}"
 MAX_TOK_HELD="${MAX_TOK_HELD:-800}"
-TIERED="${TIERED:-1}"
 EVAL_C2="${EVAL_C2:-1}"
 mkdir -p "$DATA_DIR" "$ART_DIR"
 
@@ -49,11 +59,19 @@ AVAIL_MB=$(df -m / | tail -n 1 | awk '{print $4}')
   echo "REFUSING: df -m / reports ${AVAIL_MB} MB free, below the ${FLOOR_MB} MB floor (another lane is consuming the disk; re-run later)." >&2
   exit 3
 }
-MEM_AVAIL_KB=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
-MEM_AVAIL_GB=$((MEM_AVAIL_KB / 1024 / 1024))
+mem_avail_gb() { awk '/^MemAvailable:/ {print int($2 / 1024 / 1024)}' /proc/meminfo; }
+MEM_AVAIL_GB=$(mem_avail_gb)
 [ "$MEM_AVAIL_GB" -ge "$MIN_MEM_AVAIL_GB" ] || {
-  echo "REFUSING: MemAvailable is ${MEM_AVAIL_GB} GiB, below the ${MIN_MEM_AVAIL_GB} GiB floor (the Q4 load alone measured 23.95 GiB peak RSS)." >&2
+  echo "REFUSING: MemAvailable is ${MEM_AVAIL_GB} GiB, below the ${MIN_MEM_AVAIL_GB} GiB floor (the tiered capture at TIER_CAP=${TIER_CAP} measured its peak RSS in this run's step.time files; the untiered load measured 23.95 GiB)." >&2
   exit 4
+}
+# Re-checked before every model step: the box's other lanes move, and the swap is full.
+mem_floor_or_exit() {
+  now=$(mem_avail_gb)
+  [ "$now" -ge "$MIN_MEM_AVAIL_GB" ] || {
+    echo "REFUSING: MemAvailable fell to ${now} GiB before '$1', below the ${MIN_MEM_AVAIL_GB} GiB floor." >&2
+    exit 4
+  }
 }
 
 # ── resolve the main split, then refuse anything that is not Qwen4 ────────────────────────────
@@ -102,6 +120,36 @@ run_logged() {
   fi
 }
 
+# A model step of the fold-profile CLI, three streams kept apart: stdout → step.log (the
+# receipt); stderr → step.err MINUS the per-fetch lines (`[moe-tiers] layer l expert e: fetched
+# | cache hit ...`, one per fetch event — hundreds of thousands a tiered capture on this model),
+# which are COUNTED into step.fetches instead (the tier bill on stdout carries the counters);
+# /usr/bin/time -v → step.time (the exact peak RSS, wall and CPU time). All three go to $OUT.
+run_fp() {
+  step_label="$1"
+  shift
+  mem_floor_or_exit "$step_label"
+  rm -f "$ART_DIR/err.fifo" "$ART_DIR/step.fetches"
+  mkfifo "$ART_DIR/err.fifo"
+  awk -v cf="$ART_DIR/step.fetches" \
+    '/^\[moe-tiers\] layer [0-9]+ expert [0-9]+: (fetched|cache hit) / { n++; next } { print } END { printf "%d\n", n + 0 > cf }' \
+    < "$ART_DIR/err.fifo" > "$ART_DIR/step.err" &
+  awk_pid=$!
+  rc=0
+  /usr/bin/time -v -o "$ART_DIR/step.time" "$@" > "$ART_DIR/step.log" 2> "$ART_DIR/err.fifo" || rc=$?
+  wait "$awk_pid"
+  cat "$ART_DIR/step.log"
+  cat "$ART_DIR/step.log" >> "$OUT"
+  cat "$ART_DIR/step.err"
+  cat "$ART_DIR/step.err" >> "$OUT"
+  FETCHES=$(cat "$ART_DIR/step.fetches" 2>/dev/null || echo 0)
+  PEAK_KB=$(awk -F': ' '/Maximum resident set size/ {print $2}' "$ART_DIR/step.time")
+  WALL=$(awk -F': ' '/Elapsed \(wall clock\)/ {print $2}' "$ART_DIR/step.time")
+  log_line "[step] $step_label: /usr/bin/time -v peak RSS ${PEAK_KB} kB ($(awk -v k="$PEAK_KB" 'BEGIN {printf "%.2f", k / 1048576}') GiB), wall ${WALL}, MemAvailable now $(mem_avail_gb) GiB, stderr fetch lines counted ${FETCHES} (not kept), exit ${rc}"
+  rm -f "$ART_DIR/err.fifo"
+  return "$rc"
+}
+
 step() {
   log_line ""
   log_line "=== $1 ==="
@@ -110,6 +158,7 @@ step() {
 step "MODEL IDENTITY (Qwen4-35B-A3B; never Qwen3.6)"
 log_line "MODEL_MAIN=$MODEL_MAIN"
 log_line "MODEL_DIR=$MODEL_DIR"
+log_line "TIER_CAP=$TIER_CAP experts resident per layer on every model step (--tiered); the untiered load is never attempted (23.95 GiB peak RSS on this box)"
 run_logged sh -c "df -h '$MODEL_DIR' | tail -n 1"
 
 step "ENV"
@@ -117,8 +166,9 @@ run_logged uname -a
 run_logged rustc --version
 run_logged cargo --version
 run_logged sh -c "lscpu | grep -E 'Model name|CPU\(s\):' | head -n 2"
-run_logged sh -c "free -g | head -n 2; df -m / | tail -n 1"
+run_logged sh -c "free -m | head -n 2; df -m / | tail -n 1; cat /proc/loadavg"
 log_line "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
+log_line "MIN_MEM_AVAIL_GB=$MIN_MEM_AVAIL_GB FLOOR_MB=$FLOOR_MB"
 
 step "INPUT VERIFICATION (stat + sha256 of every split, against the pinned receipt)"
 # The receipt pinned by the download lane (PINS.txt / RECEIPT.txt beside the weights):
@@ -159,22 +209,17 @@ if grep -q 'ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61' "$
 fi
 
 step "FMT & CLIPPY"
-run_logged rustfmt --edition 2021 --check \
-  serving/peregrine/src/serve/model/fold_profile.rs \
-  serving/peregrine/src/serve/model/fold_prune.rs \
-  serving/peregrine/src/serve/model/fold_profile_tests.rs \
-  serving/peregrine/src/bin/fold_profile.rs
+run_logged cargo fmt -p peregrine -- --check
 run_logged cargo clippy -p peregrine --lib --bin fold-profile -- -D warnings
 
 step "TARGETED UNIT TESTS (the fold laws, without the 35 GB model)"
-if cargo test -p peregrine --lib -- fold_ observe_merge_weighted > "$ART_DIR/step.log" 2>&1; then
-  cat "$ART_DIR/step.log"
-  cat "$ART_DIR/step.log" >> "$OUT"
+# The receipt's exact filter: the broad `fold_` filter also drags in the pre-existing
+# `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` failure
+# (identical on origin/main; outside this lane) and turns the step's 21/1 into exit 101.
+if run_fp "unit tests" cargo test -p peregrine --lib -- fold_profile fold_prune observe_merge_weighted; then
   log_line "UNIT_TESTS=PASS"
 else
   rc=$?
-  cat "$ART_DIR/step.log"
-  cat "$ART_DIR/step.log" >> "$OUT"
   log_line "UNIT_TESTS=FAIL_EXIT_${rc}"
   exit "$rc"
 fi
@@ -194,25 +239,30 @@ run_logged sh -c "wc -l $DATA_DIR/c1_cal.jsonl $DATA_DIR/c1_heldout.jsonl $DATA_
 run_logged python3 -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); open(sys.argv[2],'w').write(r['full_text'])" "$DATA_DIR/probe.jsonl" "$DATA_DIR/probe.txt"
 
 COMMON="--prec q4 --chunk 64 --prefill-rows 256 --kv-bytes-elem 2"
+TIERED="--tiered --tier-cap $TIER_CAP"
 
-step "PROBE (smoke: one shortest trajectory, prints the load, the prefill throughput and the audits)"
-run_logged "$FP" capture --model "$MODEL_MAIN" --corpus "$DATA_DIR/probe.jsonl" --corpus-id probe \
-  --out "$ART_DIR/probe.wfshard" $COMMON --max-trajs 1
+step "PROBE (smoke: one shortest trajectory, tiered; prints the load, the tier plan, the prefill throughput, the audits, the tier bill)"
+run_fp "probe capture" "$FP" capture --model "$MODEL_MAIN" --corpus "$DATA_DIR/probe.jsonl" --corpus-id probe \
+  --out "$ART_DIR/probe.wfshard" $COMMON $TIERED --max-trajs 1
 run_logged "$FP" inspect "$ART_DIR/probe.wfshard"
+# the planner's bytes per expert as the CLI printed them, for verify-serve's --tier-bytes
+PLAN_BYTES=$(sed -n 's/.* experts of \([0-9][0-9]*\) B at Q4 .*/\1/p' "$OUT" | head -n 1)
+[ -n "$PLAN_BYTES" ] || PLAN_BYTES=1966080
+log_line "PLAN_BYTES_PER_EXPERT=$PLAN_BYTES (verify-serve --tier-bytes = TIER_CAP x this = $((TIER_CAP * PLAN_BYTES)) B/layer)"
 
-step "CAPTURE C1 (on-policy, MIT) — one teacher-forced pass"
-run_logged "$FP" capture --model "$MODEL_MAIN" --corpus "$DATA_DIR/c1_cal.jsonl" --corpus-id c1_onpolicy \
-  --out "$ART_DIR/c1_cal.wfshard" $COMMON --max-trajs "$MAX_TRAJS_CAL" --max-tokens-per-traj "$MAX_TOK_CAL"
+step "CAPTURE C1 (on-policy, MIT) — one teacher-forced pass, tiered"
+run_fp "capture C1" "$FP" capture --model "$MODEL_MAIN" --corpus "$DATA_DIR/c1_cal.jsonl" --corpus-id c1_onpolicy \
+  --out "$ART_DIR/c1_cal.wfshard" $COMMON $TIERED --max-trajs "$MAX_TRAJS_CAL" --max-tokens-per-traj "$MAX_TOK_CAL"
 
-step "CAPTURE C2 (public domain, CC0) — one teacher-forced pass"
-run_logged "$FP" capture --model "$MODEL_MAIN" --corpus "$DATA_DIR/c2_cal.jsonl" --corpus-id c2_public_domain \
-  --out "$ART_DIR/c2_cal.wfshard" $COMMON --max-trajs "$MAX_TRAJS_CAL" --max-tokens-per-traj "$MAX_TOK_CAL"
+step "CAPTURE C2 (public domain, CC0) — one teacher-forced pass, tiered"
+run_fp "capture C2" "$FP" capture --model "$MODEL_MAIN" --corpus "$DATA_DIR/c2_cal.jsonl" --corpus-id c2_public_domain \
+  --out "$ART_DIR/c2_cal.wfshard" $COMMON $TIERED --max-trajs "$MAX_TRAJS_CAL" --max-tokens-per-traj "$MAX_TOK_CAL"
 
 step "MIX (C1 + C2), then UNFOLD C2 — the group identity"
 run_logged "$FP" mix --out "$ART_DIR/mix_c1c2.wfshard" --corpus-id mix_c1c2 "1:$ART_DIR/c1_cal.wfshard" "1:$ART_DIR/c2_cal.wfshard"
 run_logged "$FP" unfold --from "$ART_DIR/mix_c1c2.wfshard" --subtract "$ART_DIR/c2_cal.wfshard" --out "$ART_DIR/c1_unfolded.wfshard"
 # strict identity is expected when C2's maxima never exceeded C1's; exit 2 = Abelian-identical with
-# the maxima an upper bound; exit 1 = the group law broke
+# the maxima an upper bound (the differing maxima are printed, named); exit 1 = the group law broke
 if "$FP" verify-equal "$ART_DIR/c1_unfolded.wfshard" "$ART_DIR/c1_cal.wfshard" > "$ART_DIR/step.log" 2>&1; then
   cat "$ART_DIR/step.log"; cat "$ART_DIR/step.log" >> "$OUT"; log_line "UNFOLD_VERIFY=IDENTICAL"
 else
@@ -238,25 +288,23 @@ run_logged "$FP" plan --shard "$ART_DIR/c1_cal.wfshard" --out "$ART_DIR/model_c1
 run_logged "$FP" inspect "$ART_DIR/model_mix.wfprof"
 run_logged sh -c "stat -c '%n %s' $ART_DIR/model_mix.wfprof $ART_DIR/model_c1.wfprof"
 
-step "HELD-OUT EVAL C1 (whole trajectories; measured prefill throughput, sidecar bytes, hit rate, cold bytes/token)"
-TIERED_FLAG=""
-[ "$TIERED" = "1" ] && TIERED_FLAG="--tiered --tier-cap 64"
-run_logged "$FP" eval --model "$MODEL_MAIN" --heldout "$DATA_DIR/c1_heldout.jsonl" \
+step "HELD-OUT EVAL C1 (whole trajectories; both passes tiered with the C1 profile's plan: trace pass + the measured pass's hit rate, cold bytes/token)"
+run_fp "eval C1" "$FP" eval --model "$MODEL_MAIN" --heldout "$DATA_DIR/c1_heldout.jsonl" \
   --profile "$ART_DIR/model_c1.wfprof" --shard "$ART_DIR/c1_cal.wfshard" \
-  --mixed-profile "$ART_DIR/model_mix.wfprof" $COMMON $TIERED_FLAG \
+  --mixed-profile "$ART_DIR/model_mix.wfprof" $COMMON $TIERED \
   --max-trajs "$MAX_TRAJS_HELD" --max-tokens-per-traj "$MAX_TOK_HELD" --caps 26,64,120
 
 if [ "$EVAL_C2" = "1" ]; then
-  step "HELD-OUT EVAL C2 (the public-domain corpus, its own held-out books)"
-  run_logged "$FP" eval --model "$MODEL_MAIN" --heldout "$DATA_DIR/c2_heldout.jsonl" \
+  step "HELD-OUT EVAL C2 (the public-domain corpus, its own held-out books; both passes tiered with the mixed profile's plan)"
+  run_fp "eval C2" "$FP" eval --model "$MODEL_MAIN" --heldout "$DATA_DIR/c2_heldout.jsonl" \
     --profile "$ART_DIR/model_mix.wfprof" --shard "$ART_DIR/c2_cal.wfshard" \
-    --mixed-profile "$ART_DIR/model_c1.wfprof" $COMMON \
+    --mixed-profile "$ART_DIR/model_c1.wfprof" $COMMON $TIERED \
     --max-trajs "$MAX_TRAJS_HELD" --max-tokens-per-traj "$MAX_TOK_HELD" --caps 26,64,120
 fi
 
-step "VERIFY-SERVE (fail-closed hash; tiered load; replan preserves greedy decode bit-for-bit)"
-run_logged "$FP" verify-serve --model "$MODEL_MAIN" --profile "$ART_DIR/model_mix.wfprof" \
-  --prompt-file "$DATA_DIR/probe.txt" --gen-tokens 16 --tier-bytes 52428800 $COMMON
+step "VERIFY-SERVE (fail-closed hash; tiered load at the same cap; replan preserves greedy decode bit-for-bit)"
+run_fp "verify-serve" "$FP" verify-serve --model "$MODEL_MAIN" --profile "$ART_DIR/model_mix.wfprof" \
+  --prompt-file "$DATA_DIR/probe.txt" --gen-tokens 16 --tier-bytes "$((TIER_CAP * PLAN_BYTES))" --prec q4
 
 # The CLI reads the GGUF's own general.architecture key before any load (exit 66 on anything but
 # qwen4exp); the run's statement of what it opened is that line.
@@ -267,7 +315,10 @@ if [ "$ARCH" != "qwen4exp" ]; then
   exit 66
 fi
 
+step "PEAK RSS OF EVERY MODEL STEP (the [step] lines above: /usr/bin/time -v Maximum resident set size, wall clock, MemAvailable after)"
+grep -E '^\[step\] ' "$OUT" || true
+
 step "TARGET DIR SIZE"
 run_logged du -sm "$CARGO_TARGET_DIR"
-run_logged sh -c "df -m / | tail -n 1; free -g | head -n 2"
+run_logged sh -c "df -m / | tail -n 1; free -m | head -n 2; cat /proc/loadavg"
 log_line "DONE: raw log $OUT; artifacts under $ART_DIR"

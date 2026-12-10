@@ -57,6 +57,14 @@ COMMON="--prec q4 --chunk 64 --prefill-rows 256 --kv-bytes-elem 2"
 log_line "=== CAPTURE C1 / C2 (tiny fixture) ==="
 run_logged "$FP" capture --model "$TINY_GGUF" --corpus "$DATA_DIR/c1_cal.jsonl" --corpus-id c1_onpolicy --out "$ART_DIR/c1_cal.wfshard" $COMMON --max-trajs 24 --max-tokens-per-traj 1024
 run_logged "$FP" capture --model "$TINY_GGUF" --corpus "$DATA_DIR/c2_cal.jsonl" --corpus-id c2_public_domain --out "$ART_DIR/c2_cal.wfshard" $COMMON --max-trajs 24 --max-tokens-per-traj 1024
+log_line "=== TIERED CAPTURE == UNTIERED CAPTURE (tiny fixture: --tiered --tier-cap 1, one expert of two per layer on file; must be IDENTICAL, exit 0) ==="
+run_logged "$FP" capture --model "$TINY_GGUF" --corpus "$DATA_DIR/c2_cal.jsonl" --corpus-id c2_public_domain --out "$ART_DIR/c2_cal_tiered.wfshard" $COMMON --tiered --tier-cap 1 --max-trajs 24 --max-tokens-per-traj 1024
+if "$FP" verify-equal "$ART_DIR/c2_cal_tiered.wfshard" "$ART_DIR/c2_cal.wfshard" > "$ART_DIR/step.log" 2>&1; then
+  cat "$ART_DIR/step.log"; cat "$ART_DIR/step.log" >> "$OUT"; log_line "TIERED_CAPTURE_VERIFY=IDENTICAL"
+else
+  rc=$?; cat "$ART_DIR/step.log"; cat "$ART_DIR/step.log" >> "$OUT"; log_line "TIERED_CAPTURE_VERIFY=FAILED_EXIT_${rc}"; exit "$rc"
+fi
+if cmp -s "$ART_DIR/c2_cal_tiered.wfshard" "$ART_DIR/c2_cal.wfshard"; then log_line "TIERED_CAPTURE_FILE=BYTE_IDENTICAL"; else log_line "TIERED_CAPTURE_FILE=DIFFERS"; exit 1; fi
 log_line "=== MIX / UNFOLD / VERIFY-EQUAL (tiny fixture) ==="
 run_logged "$FP" mix --out "$ART_DIR/mix_c1c2.wfshard" --corpus-id mix_c1c2 "1:$ART_DIR/c1_cal.wfshard" "1:$ART_DIR/c2_cal.wfshard"
 run_logged "$FP" unfold --from "$ART_DIR/mix_c1c2.wfshard" --subtract "$ART_DIR/c2_cal.wfshard" --out "$ART_DIR/c1_unfolded.wfshard"
@@ -74,7 +82,7 @@ log_line "=== HELD-OUT EVAL C1 + C2 (with the measured tiered pass; tiny fixture
 run_logged "$FP" eval --model "$TINY_GGUF" --heldout "$DATA_DIR/c1_heldout.jsonl" --profile "$ART_DIR/model_c1.wfprof" --shard "$ART_DIR/c1_cal.wfshard" --mixed-profile "$ART_DIR/model_mix.wfprof" $COMMON --tiered --tier-cap 64 --max-trajs 12 --max-tokens-per-traj 800
 run_logged "$FP" eval --model "$TINY_GGUF" --heldout "$DATA_DIR/c2_heldout.jsonl" --profile "$ART_DIR/model_mix.wfprof" --shard "$ART_DIR/c2_cal.wfshard" --mixed-profile "$ART_DIR/model_c1.wfprof" $COMMON --tiered --tier-cap 64 --max-trajs 12 --max-tokens-per-traj 800
 log_line "=== VERIFY-SERVE (tiny fixture) ==="
-run_logged "$FP" verify-serve --model "$TINY_GGUF" --profile "$ART_DIR/model_mix.wfprof" --prompt-file "$DATA_DIR/probe.txt" --gen-tokens 16 --tier-bytes 52428800 $COMMON
+run_logged "$FP" verify-serve --model "$TINY_GGUF" --profile "$ART_DIR/model_mix.wfprof" --prompt-file "$DATA_DIR/probe.txt" --gen-tokens 16 --tier-bytes 52428800 --prec q4
 ARCH=$(sed -n 's/^\[identity\] GGUF arch=\([^ ]*\) .*$/\1/p' "$OUT" | head -n 1)
 log_line "MEASURED_ARCH=$ARCH (the tiny fixture; Qwen4-35B-A3B is NOT RUN here)"
 [ "$ARCH" = "qwen4exp" ] || { echo "REFUSING: arch '$ARCH' is not qwen4exp." >&2; exit 66; }

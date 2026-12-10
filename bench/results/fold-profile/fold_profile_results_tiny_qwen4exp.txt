@@ -13,10 +13,10 @@ help: Check that the patched package version and available features are compatib
       what is locked in the Cargo.lock file, run `cargo update` to use the new
       version. This may also occur with an optional dependency that is not enabled.
    Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-fold-298/repo/serving/peregrine)
-    Finished `dev` profile [optimized] target(s) in 3.55s
+    Finished `dev` profile [optimized] target(s) in 10.27s
 === CAPTURE C1 / C2 (tiny fixture) ===
 [identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
-[capture] gguf=/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown (0.02 s)
+[capture] gguf=/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown (0.01 s)
 [qwen4-load] block 0/4 (delta-net) · 504128 B resident
 [qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
 [qwen4-load] ple-module          1449984 B
@@ -34,34 +34,34 @@ help: Check that the patched package version and available features are compatib
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 14540800 B (0.01 GiB)
+[qwen4-load] process peak RSS 14565376 B (0.01 GiB)
 [capture] loaded arch=qwen4exp layers=4 experts=2 top_k=2 hidden=512 moe_dff=32 norm_topk_prob=true scoring=Softmax idx_top_k=4 nkv=1 hd=16 compress=[0, 0, 0, 4] in 0.01 s peak_rss=0.02 GiB
 [capture] corpus=c1_onpolicy trajectories=24 tokens=5343 chunk=64 prefill_rows=256
-  [traj 1/24] tokens=55 chunks=1 in 0.20 s (274.28 tok/s, 0.20 s/chunk)
-  [traj 2/24] tokens=121 chunks=1 in 0.48 s (252.46 tok/s, 0.48 s/chunk)
-  [traj 3/24] tokens=114 chunks=1 in 0.46 s (248.49 tok/s, 0.46 s/chunk)
-  [traj 4/24] tokens=90 chunks=1 in 0.27 s (330.56 tok/s, 0.27 s/chunk)
-  [traj 5/24] tokens=140 chunks=1 in 0.46 s (303.55 tok/s, 0.46 s/chunk)
-  [traj 6/24] tokens=86 chunks=1 in 0.35 s (243.48 tok/s, 0.35 s/chunk)
-  [traj 7/24] tokens=152 chunks=1 in 0.43 s (357.26 tok/s, 0.43 s/chunk)
-  [traj 8/24] tokens=235 chunks=1 in 0.83 s (282.77 tok/s, 0.83 s/chunk)
-  [traj 9/24] tokens=263 chunks=2 in 1.13 s (232.43 tok/s, 0.57 s/chunk)
-  [traj 10/24] tokens=194 chunks=1 in 1.05 s (185.48 tok/s, 1.05 s/chunk)
-  [traj 11/24] tokens=195 chunks=1 in 0.87 s (223.89 tok/s, 0.87 s/chunk)
-  [traj 12/24] tokens=201 chunks=1 in 0.87 s (232.06 tok/s, 0.87 s/chunk)
-  [traj 13/24] tokens=233 chunks=1 in 1.00 s (232.60 tok/s, 1.00 s/chunk)
-  [traj 14/24] tokens=271 chunks=2 in 1.22 s (222.17 tok/s, 0.61 s/chunk)
-  [traj 15/24] tokens=282 chunks=2 in 1.21 s (232.85 tok/s, 0.61 s/chunk)
-  [traj 16/24] tokens=213 chunks=1 in 0.84 s (254.46 tok/s, 0.84 s/chunk)
-  [traj 17/24] tokens=401 chunks=2 in 1.50 s (267.25 tok/s, 0.75 s/chunk)
-  [traj 18/24] tokens=209 chunks=1 in 0.74 s (283.97 tok/s, 0.74 s/chunk)
-  [traj 19/24] tokens=287 chunks=2 in 1.17 s (245.91 tok/s, 0.58 s/chunk)
-  [traj 20/24] tokens=261 chunks=2 in 1.15 s (227.27 tok/s, 0.57 s/chunk)
-  [traj 21/24] tokens=346 chunks=2 in 1.46 s (236.68 tok/s, 0.73 s/chunk)
-  [traj 22/24] tokens=238 chunks=1 in 1.03 s (231.68 tok/s, 1.03 s/chunk)
-  [traj 23/24] tokens=344 chunks=2 in 1.56 s (221.08 tok/s, 0.78 s/chunk)
-  [traj 24/24] tokens=412 chunks=2 in 1.55 s (266.45 tok/s, 0.77 s/chunk)
-[capture] DONE tokens=5343 in 21.81 s = 244.98 tok/s (0.66 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_cal.wfshard (40704 B, sha256=472ac10e6af8fc7e15f1da17d90379bbc6ae0f7bcc4a6a6ccec4985e692ec8ae) peak_rss=0.02 GiB
+  [traj 1/24] tokens=55 chunks=1 in 0.11 s (480.91 tok/s, 0.11 s/chunk)
+  [traj 2/24] tokens=121 chunks=1 in 0.22 s (544.22 tok/s, 0.22 s/chunk)
+  [traj 3/24] tokens=114 chunks=1 in 0.21 s (537.29 tok/s, 0.21 s/chunk)
+  [traj 4/24] tokens=90 chunks=1 in 0.16 s (546.84 tok/s, 0.16 s/chunk)
+  [traj 5/24] tokens=140 chunks=1 in 0.28 s (501.30 tok/s, 0.28 s/chunk)
+  [traj 6/24] tokens=86 chunks=1 in 0.16 s (534.55 tok/s, 0.16 s/chunk)
+  [traj 7/24] tokens=152 chunks=1 in 0.28 s (552.34 tok/s, 0.28 s/chunk)
+  [traj 8/24] tokens=235 chunks=1 in 0.42 s (557.96 tok/s, 0.42 s/chunk)
+  [traj 9/24] tokens=263 chunks=2 in 0.47 s (555.31 tok/s, 0.24 s/chunk)
+  [traj 10/24] tokens=194 chunks=1 in 0.35 s (548.27 tok/s, 0.35 s/chunk)
+  [traj 11/24] tokens=195 chunks=1 in 0.35 s (558.10 tok/s, 0.35 s/chunk)
+  [traj 12/24] tokens=201 chunks=1 in 0.37 s (537.31 tok/s, 0.37 s/chunk)
+  [traj 13/24] tokens=233 chunks=1 in 0.44 s (527.89 tok/s, 0.44 s/chunk)
+  [traj 14/24] tokens=271 chunks=2 in 0.50 s (544.48 tok/s, 0.25 s/chunk)
+  [traj 15/24] tokens=282 chunks=2 in 0.53 s (536.68 tok/s, 0.26 s/chunk)
+  [traj 16/24] tokens=213 chunks=1 in 0.40 s (538.76 tok/s, 0.40 s/chunk)
+  [traj 17/24] tokens=401 chunks=2 in 0.77 s (518.58 tok/s, 0.39 s/chunk)
+  [traj 18/24] tokens=209 chunks=1 in 0.40 s (517.22 tok/s, 0.40 s/chunk)
+  [traj 19/24] tokens=287 chunks=2 in 0.58 s (497.56 tok/s, 0.29 s/chunk)
+  [traj 20/24] tokens=261 chunks=2 in 0.51 s (512.56 tok/s, 0.25 s/chunk)
+  [traj 21/24] tokens=346 chunks=2 in 0.64 s (542.94 tok/s, 0.32 s/chunk)
+  [traj 22/24] tokens=238 chunks=1 in 0.44 s (542.74 tok/s, 0.44 s/chunk)
+  [traj 23/24] tokens=344 chunks=2 in 0.63 s (548.74 tok/s, 0.31 s/chunk)
+  [traj 24/24] tokens=412 chunks=2 in 0.75 s (550.57 tok/s, 0.37 s/chunk)
+[capture] DONE tokens=5343 in 9.98 s = 535.60 tok/s (0.30 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_cal.wfshard (40704 B, sha256=472ac10e6af8fc7e15f1da17d90379bbc6ae0f7bcc4a6a6ccec4985e692ec8ae) peak_rss=0.02 GiB
 [capture] exact REAP sigma=47184968 gate_mass=91792041050112 (both Q32.32 integers) over 42744 routed observations
 [audit] routing norm_topk_prob=true routed_scale=1 top_k=2 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
   layer   0 vmax_h2=1.551708 vmax_logit=21.106020 vmax_y=4.821923e-7 gate_max_ulp_dev=0.5000 gate_violations=0
@@ -98,34 +98,34 @@ help: Check that the patched package version and available features are compatib
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 14565376 B (0.01 GiB)
-[capture] loaded arch=qwen4exp layers=4 experts=2 top_k=2 hidden=512 moe_dff=32 norm_topk_prob=true scoring=Softmax idx_top_k=4 nkv=1 hd=16 compress=[0, 0, 0, 4] in 0.03 s peak_rss=0.02 GiB
+[qwen4-load] process peak RSS 14618624 B (0.01 GiB)
+[capture] loaded arch=qwen4exp layers=4 experts=2 top_k=2 hidden=512 moe_dff=32 norm_topk_prob=true scoring=Softmax idx_top_k=4 nkv=1 hd=16 compress=[0, 0, 0, 4] in 0.01 s peak_rss=0.02 GiB
 [capture] corpus=c2_public_domain trajectories=24 tokens=3106 chunk=64 prefill_rows=256
-  [traj 1/24] tokens=69 chunks=1 in 0.29 s (240.94 tok/s, 0.29 s/chunk)
-  [traj 2/24] tokens=131 chunks=1 in 0.51 s (259.36 tok/s, 0.51 s/chunk)
-  [traj 3/24] tokens=213 chunks=1 in 0.88 s (243.39 tok/s, 0.88 s/chunk)
-  [traj 4/24] tokens=173 chunks=1 in 0.70 s (247.11 tok/s, 0.70 s/chunk)
-  [traj 5/24] tokens=110 chunks=1 in 0.47 s (234.92 tok/s, 0.47 s/chunk)
-  [traj 6/24] tokens=143 chunks=1 in 0.61 s (232.89 tok/s, 0.61 s/chunk)
-  [traj 7/24] tokens=133 chunks=1 in 0.60 s (223.03 tok/s, 0.60 s/chunk)
-  [traj 8/24] tokens=145 chunks=1 in 0.68 s (214.42 tok/s, 0.68 s/chunk)
-  [traj 9/24] tokens=142 chunks=1 in 0.54 s (261.30 tok/s, 0.54 s/chunk)
-  [traj 10/24] tokens=120 chunks=1 in 0.64 s (186.63 tok/s, 0.64 s/chunk)
-  [traj 11/24] tokens=109 chunks=1 in 0.37 s (294.02 tok/s, 0.37 s/chunk)
-  [traj 12/24] tokens=164 chunks=1 in 0.64 s (258.16 tok/s, 0.64 s/chunk)
-  [traj 13/24] tokens=146 chunks=1 in 0.56 s (262.55 tok/s, 0.56 s/chunk)
-  [traj 14/24] tokens=153 chunks=1 in 0.60 s (254.99 tok/s, 0.60 s/chunk)
-  [traj 15/24] tokens=117 chunks=1 in 0.44 s (265.92 tok/s, 0.44 s/chunk)
-  [traj 16/24] tokens=130 chunks=1 in 0.64 s (203.53 tok/s, 0.64 s/chunk)
-  [traj 17/24] tokens=96 chunks=1 in 0.43 s (224.11 tok/s, 0.43 s/chunk)
-  [traj 18/24] tokens=151 chunks=1 in 0.59 s (253.90 tok/s, 0.59 s/chunk)
-  [traj 19/24] tokens=136 chunks=1 in 0.59 s (229.31 tok/s, 0.59 s/chunk)
-  [traj 20/24] tokens=74 chunks=1 in 0.29 s (252.67 tok/s, 0.29 s/chunk)
-  [traj 21/24] tokens=158 chunks=1 in 0.67 s (235.00 tok/s, 0.67 s/chunk)
-  [traj 22/24] tokens=101 chunks=1 in 0.55 s (183.76 tok/s, 0.55 s/chunk)
-  [traj 23/24] tokens=106 chunks=1 in 0.37 s (283.26 tok/s, 0.37 s/chunk)
-  [traj 24/24] tokens=86 chunks=1 in 0.40 s (214.09 tok/s, 0.40 s/chunk)
-[capture] DONE tokens=3106 in 13.06 s = 237.89 tok/s (0.54 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c2_cal.wfshard (40258 B, sha256=48c7fb51b043e50bd3b4fc506088ee083ca94eac0f85876e37ca7f3d26e4e3a9) peak_rss=0.02 GiB
+  [traj 1/24] tokens=69 chunks=1 in 0.12 s (563.94 tok/s, 0.12 s/chunk)
+  [traj 2/24] tokens=131 chunks=1 in 0.23 s (570.67 tok/s, 0.23 s/chunk)
+  [traj 3/24] tokens=213 chunks=1 in 0.37 s (574.66 tok/s, 0.37 s/chunk)
+  [traj 4/24] tokens=173 chunks=1 in 0.33 s (530.08 tok/s, 0.33 s/chunk)
+  [traj 5/24] tokens=110 chunks=1 in 0.21 s (536.30 tok/s, 0.21 s/chunk)
+  [traj 6/24] tokens=143 chunks=1 in 0.26 s (556.60 tok/s, 0.26 s/chunk)
+  [traj 7/24] tokens=133 chunks=1 in 0.24 s (544.59 tok/s, 0.24 s/chunk)
+  [traj 8/24] tokens=145 chunks=1 in 0.26 s (568.20 tok/s, 0.26 s/chunk)
+  [traj 9/24] tokens=142 chunks=1 in 0.25 s (559.47 tok/s, 0.25 s/chunk)
+  [traj 10/24] tokens=120 chunks=1 in 0.22 s (557.53 tok/s, 0.22 s/chunk)
+  [traj 11/24] tokens=109 chunks=1 in 0.20 s (550.37 tok/s, 0.20 s/chunk)
+  [traj 12/24] tokens=164 chunks=1 in 0.29 s (561.26 tok/s, 0.29 s/chunk)
+  [traj 13/24] tokens=146 chunks=1 in 0.25 s (586.19 tok/s, 0.25 s/chunk)
+  [traj 14/24] tokens=153 chunks=1 in 0.27 s (573.90 tok/s, 0.27 s/chunk)
+  [traj 15/24] tokens=117 chunks=1 in 0.21 s (557.00 tok/s, 0.21 s/chunk)
+  [traj 16/24] tokens=130 chunks=1 in 0.24 s (547.07 tok/s, 0.24 s/chunk)
+  [traj 17/24] tokens=96 chunks=1 in 0.17 s (572.53 tok/s, 0.17 s/chunk)
+  [traj 18/24] tokens=151 chunks=1 in 0.26 s (572.86 tok/s, 0.26 s/chunk)
+  [traj 19/24] tokens=136 chunks=1 in 0.26 s (527.96 tok/s, 0.26 s/chunk)
+  [traj 20/24] tokens=74 chunks=1 in 0.15 s (506.69 tok/s, 0.15 s/chunk)
+  [traj 21/24] tokens=158 chunks=1 in 0.30 s (534.17 tok/s, 0.30 s/chunk)
+  [traj 22/24] tokens=101 chunks=1 in 0.19 s (530.21 tok/s, 0.19 s/chunk)
+  [traj 23/24] tokens=106 chunks=1 in 0.19 s (568.98 tok/s, 0.19 s/chunk)
+  [traj 24/24] tokens=86 chunks=1 in 0.16 s (532.07 tok/s, 0.16 s/chunk)
+[capture] DONE tokens=3106 in 5.60 s = 554.38 tok/s (0.23 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c2_cal.wfshard (40258 B, sha256=48c7fb51b043e50bd3b4fc506088ee083ca94eac0f85876e37ca7f3d26e4e3a9) peak_rss=0.02 GiB
 [capture] exact REAP sigma=26441069 gate_mass=53360673685504 (both Q32.32 integers) over 24848 routed observations
 [audit] routing norm_topk_prob=true routed_scale=1 top_k=2 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
   layer   0 vmax_h2=1.510086 vmax_logit=18.136433 vmax_y=5.858019e-7 gate_max_ulp_dev=0.5000 gate_violations=0
@@ -143,11 +143,185 @@ help: Check that the patched package version and available features are compatib
   block-256 mean i8      per_block=16 B n_blocks=1 summary=16 B vs kv=13632 B overhead=0.1174%
   block-256 min/max i8   per_block=32 B n_blocks=1 summary=32 B vs kv=13632 B overhead=0.2347%
   block-256 min/max i8   per_block=34 B n_blocks=1 summary=34 B vs kv=13632 B overhead=0.2494%
+=== TIERED CAPTURE == UNTIERED CAPTURE (tiny fixture: --tiered --tier-cap 1, one expert of two per layer on file; must be IDENTICAL, exit 0) ===
+[identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
+[capture] gguf=/home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown (0.02 s)
+[moe-tiers] layer 0: 2 experts → tier0 0, tier1 1, tier2 1 (caps 0 B / 30720 B / disk)
+[qwen4-load] block 0/4 (delta-net) · 473408 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 1, tier2 1 (caps 0 B / 30720 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 1, tier2 1 (caps 0 B / 30720 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 1, tier2 1 (caps 0 B / 30720 B / disk)
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] experts              122880 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3569408 B (0.00 GiB)
+[qwen4-load] process peak RSS 14725120 B (0.01 GiB)
+[capture] tiered engine cpu_budget=30720 B/layer = 1 experts of 30720 B at Q4 (hidden 512, moe_dff 32) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
+[capture] loaded arch=qwen4exp layers=4 experts=2 top_k=2 hidden=512 moe_dff=32 norm_topk_prob=true scoring=Softmax idx_top_k=4 nkv=1 hd=16 compress=[0, 0, 0, 4] in 0.01 s peak_rss=0.02 GiB
+[capture] corpus=c2_public_domain trajectories=24 tokens=3106 chunk=64 prefill_rows=256
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 0.7 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.6 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 1/24] tokens=69 chunks=1 in 0.16 s (435.79 tok/s, 0.16 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.5 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 2/24] tokens=131 chunks=1 in 0.24 s (541.65 tok/s, 0.24 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.2 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.2 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.2 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 3/24] tokens=213 chunks=1 in 0.44 s (487.55 tok/s, 0.44 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.3 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 4/24] tokens=173 chunks=1 in 0.32 s (547.00 tok/s, 0.32 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 5/24] tokens=110 chunks=1 in 0.20 s (549.18 tok/s, 0.20 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 6/24] tokens=143 chunks=1 in 0.26 s (558.48 tok/s, 0.26 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.3 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 7/24] tokens=133 chunks=1 in 0.26 s (510.43 tok/s, 0.26 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 8/24] tokens=145 chunks=1 in 0.26 s (549.30 tok/s, 0.26 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.6 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.2 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 9/24] tokens=142 chunks=1 in 0.27 s (526.78 tok/s, 0.27 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 10/24] tokens=120 chunks=1 in 0.22 s (552.24 tok/s, 0.22 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.7 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.6 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 11/24] tokens=109 chunks=1 in 0.21 s (520.48 tok/s, 0.21 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.3 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 12/24] tokens=164 chunks=1 in 0.29 s (566.91 tok/s, 0.29 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 13/24] tokens=146 chunks=1 in 0.28 s (512.71 tok/s, 0.28 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.6 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.3 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 14/24] tokens=153 chunks=1 in 0.28 s (550.27 tok/s, 0.28 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 15/24] tokens=117 chunks=1 in 0.21 s (555.91 tok/s, 0.21 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.7 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 16/24] tokens=130 chunks=1 in 0.23 s (567.14 tok/s, 0.23 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 17/24] tokens=96 chunks=1 in 0.17 s (557.20 tok/s, 0.17 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.7 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.8 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 18/24] tokens=151 chunks=1 in 0.28 s (542.75 tok/s, 0.28 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 19/24] tokens=136 chunks=1 in 0.25 s (536.81 tok/s, 0.25 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.7 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.8 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.5 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 20/24] tokens=74 chunks=1 in 0.14 s (525.07 tok/s, 0.14 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 21/24] tokens=158 chunks=1 in 0.27 s (579.71 tok/s, 0.27 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 1.6 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 22/24] tokens=101 chunks=1 in 0.19 s (532.56 tok/s, 0.19 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 23/24] tokens=106 chunks=1 in 0.21 s (496.49 tok/s, 0.21 s/chunk)
+[moe-tiers] layer 0 expert 1: cache hit in 0.6 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 2 expert 1: cache hit in 0.5 ms (cache 1 experts, 30720 B / budget 30720 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.1 ms (cache 1 experts, 30720 B / budget 30720 B)
+  [traj 24/24] tokens=86 chunks=1 in 0.15 s (578.96 tok/s, 0.15 s/chunk)
+[capture] DONE tokens=3106 in 5.79 s = 536.30 tok/s (0.24 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c2_cal_tiered.wfshard (40258 B, sha256=48c7fb51b043e50bd3b4fc506088ee083ca94eac0f85876e37ca7f3d26e4e3a9) peak_rss=0.02 GiB
+[capture] exact REAP sigma=26441069 gate_mass=53360673685504 (both Q32.32 integers) over 24848 routed observations
+[capture] TIERED BILL routed_uses=24848 resident_hit=50.0000% non_resident_uses=12424 (50.0000%) · fetch_events=96 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=92 disk_misses=4 evictions=0
+[capture] TIERED BILL cold bytes/token non_resident_priced=2949120 B = 949.49 B/tok (fetch_events x plan_bytes 30720 B); disk_misses x plan_bytes=122880 B = 39.56 B/tok
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=2 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=1.510086 vmax_logit=18.136433 vmax_y=5.858019e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   1 vmax_h2=1.886960 vmax_logit=10.978911 vmax_y=1.911540e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   2 vmax_h2=1.891833 vmax_logit=13.220525 vmax_y=2.433080e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+  layer   3 vmax_h2=1.891978 vmax_logit=15.484172 vmax_y=2.372544e-7 gate_max_ulp_dev=0.5000 gate_violations=0
+[audit] top-k gate renormalisation events=12424 within_k_ulp_violations=0 (bound k=2 ulp) worst=0.5000 ulp at layer 0 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=1.891978 at layer 3
+[audit] QSA indexer kpool=4 top_k=4 kv_heads=1 head_dim=16 · overall churn_jaccard_dist=0.430140 churn_replaced_frac=0.748846 attended_frac=0.078111
+  layer   3 selects=3106 mean_pools_visible=16.9 mean_pools_kept=1.0 pool_select_frac=0.057693 churn_jaccard=0.430140 churn_replaced=0.748846 skip=[block64:0.2043 block256:0.0000] max_ctx_cells=213
+[audit] i8 block-summary storage over the longest context (213 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=16 B n_blocks=4 summary=64 B vs kv=13632 B overhead=0.4695%
+  block- 64 min/max i8   per_block=32 B n_blocks=4 summary=128 B vs kv=13632 B overhead=0.9390%
+  block- 64 min/max i8   per_block=34 B n_blocks=4 summary=136 B vs kv=13632 B overhead=0.9977%
+  block-256 mean i8      per_block=16 B n_blocks=1 summary=16 B vs kv=13632 B overhead=0.1174%
+  block-256 min/max i8   per_block=32 B n_blocks=1 summary=32 B vs kv=13632 B overhead=0.2347%
+  block-256 min/max i8   per_block=34 B n_blocks=1 summary=34 B vs kv=13632 B overhead=0.2494%
+[verify-equal] IDENTICAL across all 9 folds and canonical bytes sha256=48c7fb51b043e50bd3b4fc506088ee083ca94eac0f85876e37ca7f3d26e4e3a9
+TIERED_CAPTURE_VERIFY=IDENTICAL
+TIERED_CAPTURE_FILE=BYTE_IDENTICAL
 === MIX / UNFOLD / VERIFY-EQUAL (tiny fixture) ===
 [mix] corpus_id=mix_c1c2 trajs=48 tokens=8449 bytes=40729 sha256=125b92b8824338d0f02b422505f27fb0d900a717c37f9790fb36780766050f7e
 [unfold] from=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/mix_c1c2.wfshard (sha256=125b92b8824338d0f02b422505f27fb0d900a717c37f9790fb36780766050f7e) minus /home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c2_cal.wfshard corpus_id=c1_onpolicy trajs=24 tokens=5343 bytes=40704 sha256=039ae0e40c71a8205e2436ad8ec0091dd403c02922e7405e3a94175942070165
 [verify-equal] NOT IDENTICAL: Fold 7 (vmax) mismatch
 [verify-equal] ABELIAN-IDENTICAL (exit 2): every additive fold equal; the maxima differ only as an upper bound after unfold
+[verify-equal]   layer 0 vmax_y: 2516 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_unfolded.wfshard) vs 2071 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_cal.wfshard) (Q32.32 words; as f64 5.858019e-7 vs 4.821923e-7)
+[verify-equal]   layer 2 vmax_y: 1045 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_unfolded.wfshard) vs 995 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_cal.wfshard) (Q32.32 words; as f64 2.433080e-7 vs 2.316665e-7)
+[verify-equal]   layer 3 vmax_y: 1019 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_unfolded.wfshard) vs 883 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/c1_cal.wfshard) (Q32.32 words; as f64 2.372544e-7 vs 2.055895e-7)
 UNFOLD_VERIFY=ABELIAN_IDENTICAL_MAXIMA_UPPER_BOUND
 === PLAN (sidecar bytes, prune table; tiny fixture) ===
 [plan] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_mix.wfprof bytes=476 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown mode=saliency lambda=10 heads_f16=false
@@ -240,7 +414,11 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
 === HELD-OUT EVAL C1 + C2 (with the measured tiered pass; tiny fixture) ===
 [identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
 [eval] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_c1.wfprof bytes=479 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown
+[moe-tiers] layer 0: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
 [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
 [qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
 [qwen4-load] ple-module          1449984 B
 [qwen4-load] hc-mixers           1249280 B
@@ -257,9 +435,12 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 14614528 B (0.01 GiB)
+[qwen4-load] process peak RSS 14561280 B (0.01 GiB)
+[eval] tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4 (hidden 512, moe_dff 32) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
 [eval] heldout=/home/ctown-admin/factory/omnigenous-fold-298/data/c1_heldout.jsonl trajs=12 total_tokens=2031 decode_region_tokens=882
-[eval] MEASURED prefill throughput (untiered reference) 2031 tokens in 7.47 s = 272.01 tok/s, 8124 route records
+[eval] MEASURED prefill throughput (tiered trace pass, cap 64) 2031 tokens in 3.62 s = 560.79 tok/s, 8124 route records
+[eval] TIERED BILL (trace pass) routed_uses=16248 resident_hit=100.0000% non_resident_uses=0 (0.0000%) · fetch_events=0 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=0 disk_misses=0 evictions=0
+[eval] TIERED BILL (trace pass) cold bytes/token non_resident_priced=0 B = 0.00 B/tok (fetch_events x plan_bytes 30720 B); disk_misses x plan_bytes=0 B = 0.00 B/tok
 
 == HELD-OUT PRUNING IMPACT, MEASURED on the whole held-out trajectories (law-T tally of 16248 routed uses; exact integer sums) ==
   arm            %   events_hit%   obs_hit%   gate_mass_dropped%   saliency_dropped%
@@ -334,15 +515,20 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 25272320 B (0.02 GiB)
+[qwen4-load] process peak RSS 25006080 B (0.02 GiB)
 
-== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4; loaded in 0.0 s) ==
-[eval] MEASURED tiered prefill throughput 2031 tokens in 7.54 s = 269.33 tok/s
-[eval] MEASURED held-out hit rate routed_uses=16248 resident_hit=100.0000% non_resident_uses=0 (0.0000%) of which lru_hits=0 disk_misses=0 lru_hit_rate_of_non_resident=0.0000% disk_miss_rate=0.0000% evictions=0
-[eval] MEASURED cold bytes/token non_resident_priced=0 B = 0.00 B/tok; disk_misses x plan_bytes=0 B = 0.00 B/tok; prefetch reads=0 hits=0 wasted=0
+== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4 (hidden 512, moe_dff 32) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget); loaded in 0.0 s) ==
+[eval] MEASURED tiered prefill throughput 2031 tokens in 3.62 s = 560.78 tok/s
+[eval] MEASURED held-out hit rate routed_uses=16248 resident_hit=100.0000% non_resident_uses=0 (0.0000%) · fetch_events=0 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=0 disk_misses=0 evictions=0
+[eval] MEASURED cold bytes/token non_resident_priced=0 B = 0.00 B/tok (fetch_events x plan_bytes 30720 B); disk_misses x plan_bytes=0 B = 0.00 B/tok
+[eval] MEASURED prefetch reads=0 hits=0 wasted=0
 [identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
 [eval] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model_mix.wfprof bytes=476 (0.000 MiB) weights_sha256=6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 quant=unknown
+[moe-tiers] layer 0: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
 [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 2, tier2 0 (caps 0 B / 1966080 B / disk)
 [qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
 [qwen4-load] ple-module          1449984 B
 [qwen4-load] hc-mixers           1249280 B
@@ -359,9 +545,12 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 14766080 B (0.01 GiB)
+[qwen4-load] process peak RSS 14802944 B (0.01 GiB)
+[eval] tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4 (hidden 512, moe_dff 32) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
 [eval] heldout=/home/ctown-admin/factory/omnigenous-fold-298/data/c2_heldout.jsonl trajs=12 total_tokens=1279 decode_region_tokens=643
-[eval] MEASURED prefill throughput (untiered reference) 1279 tokens in 4.69 s = 272.54 tok/s, 5116 route records
+[eval] MEASURED prefill throughput (tiered trace pass, cap 64) 1279 tokens in 2.30 s = 555.25 tok/s, 5116 route records
+[eval] TIERED BILL (trace pass) routed_uses=10232 resident_hit=100.0000% non_resident_uses=0 (0.0000%) · fetch_events=0 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=0 disk_misses=0 evictions=0
+[eval] TIERED BILL (trace pass) cold bytes/token non_resident_priced=0 B = 0.00 B/tok (fetch_events x plan_bytes 30720 B); disk_misses x plan_bytes=0 B = 0.00 B/tok
 
 == HELD-OUT PRUNING IMPACT, MEASURED on the whole held-out trajectories (law-T tally of 10232 routed uses; exact integer sums) ==
   arm            %   events_hit%   obs_hit%   gate_mass_dropped%   saliency_dropped%
@@ -381,7 +570,7 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
   TOTAL   50  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
   TOTAL   75  usage_count      500000        8    0.0000    0.0000   0.500   3538944           0
 
-[eval] O(E^2 + E*T) replan latency at E=2, L=4 min=0.001 ms median=0.001 ms p95=0.001 ms
+[eval] O(E^2 + E*T) replan latency at E=2, L=4 min=0.001 ms median=0.001 ms p95=0.002 ms
 
 == Ridge lambda sweep & CountLM recall on held-out ==
   lam=0.1    eff_rank_df=  2.00/2  recall@8=100.00%  recall@16=100.00%  recall@32=100.00%
@@ -436,12 +625,13 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 20799488 B (0.02 GiB)
+[qwen4-load] process peak RSS 20754432 B (0.02 GiB)
 
-== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4; loaded in 0.0 s) ==
-[eval] MEASURED tiered prefill throughput 1279 tokens in 4.44 s = 287.76 tok/s
-[eval] MEASURED held-out hit rate routed_uses=10232 resident_hit=100.0000% non_resident_uses=0 (0.0000%) of which lru_hits=0 disk_misses=0 lru_hit_rate_of_non_resident=0.0000% disk_miss_rate=0.0000% evictions=0
-[eval] MEASURED cold bytes/token non_resident_priced=0 B = 0.00 B/tok; disk_misses x plan_bytes=0 B = 0.00 B/tok; prefetch reads=0 hits=0 wasted=0
+== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=1966080 B/layer = 64 experts of 30720 B at Q4 (hidden 512, moe_dff 32) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget); loaded in 0.0 s) ==
+[eval] MEASURED tiered prefill throughput 1279 tokens in 2.28 s = 560.22 tok/s
+[eval] MEASURED held-out hit rate routed_uses=10232 resident_hit=100.0000% non_resident_uses=0 (0.0000%) · fetch_events=0 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=0 disk_misses=0 evictions=0
+[eval] MEASURED cold bytes/token non_resident_priced=0 B = 0.00 B/tok (fetch_events x plan_bytes 30720 B); disk_misses x plan_bytes=0 B = 0.00 B/tok
+[eval] MEASURED prefetch reads=0 hits=0 wasted=0
 === VERIFY-SERVE (tiny fixture) ===
 [identity] GGUF arch=qwen4exp block_count=5 nextn_predict_layers=1 trunk_layers=4 expert_count=2
 [verify-serve] fail-closed hash check PASSED: wfprof weights_sha256 mismatch for /home/ctown-admin/factory/peewee-models/fixtures/tiny-qwen4-00001-of-00002.gguf: sidecar expects 93f3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66, file is 6cf3db8d8898ed74841a4a3112b65e37084b16906d56cb0de49bae4b94f7ae66 (refusing fail-closed)
@@ -466,10 +656,10 @@ WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/model
 [qwen4-load] shared-gate            4096 B
 [qwen4-load] attn-norms              128 B
 [qwen4-load] total resident 3692288 B (0.00 GiB)
-[qwen4-load] process peak RSS 14639104 B (0.01 GiB)
-[verify-serve] loaded with valid .wfprof (476 B) in 0.07 s (tier1_budget=52428800 B/layer) peak_rss=0.02 GiB
-[verify-serve] arm=wfprof prefill=215.40 tok/s decode=173.16 tok/s tokens=[9, 9, 29, 9, 9, 7, 17, 28, 9, 9, 17, 28, 9, 29, 9, 17] fetches=0 hits=0 misses=0 pf_reads=96 pf_hits=0 pf_wasted=96
-[moe-replan] 4 layers x 2 experts re-planned in 0.005 ms
-[verify-serve] arm=wfprof+replan prefill=254.49 tok/s decode=243.28 tok/s bit_identical=true text="**>**(2=**2=*>*2" fetches=0 hits=0 misses=0 pf_reads=96 pf_hits=0 pf_wasted=96
+[qwen4-load] process peak RSS 14614528 B (0.01 GiB)
+[verify-serve] loaded with valid .wfprof (476 B) in 0.03 s (tier1_budget=52428800 B/layer) peak_rss=0.02 GiB
+[verify-serve] arm=wfprof prefill=482.61 tok/s decode=473.19 tok/s tokens=[9, 9, 29, 9, 9, 7, 17, 28, 9, 9, 17, 28, 9, 29, 9, 17] fetches=0 hits=0 misses=0 pf_reads=96 pf_hits=0 pf_wasted=96
+[moe-replan] 4 layers x 2 experts re-planned in 0.004 ms
+[verify-serve] arm=wfprof+replan prefill=475.06 tok/s decode=466.09 tok/s bit_identical=true text="**>**(2=**2=*>*2" fetches=0 hits=0 misses=0 pf_reads=96 pf_hits=0 pf_wasted=96
 MEASURED_ARCH=qwen4exp (the tiny fixture; Qwen4-35B-A3B is NOT RUN here)
 DONE: raw log /home/ctown-admin/factory/omnigenous-fold-298/artifacts-tiny/fold_profile_results_tiny_qwen4exp.txt

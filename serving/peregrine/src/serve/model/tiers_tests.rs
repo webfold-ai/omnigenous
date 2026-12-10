@@ -978,3 +978,31 @@ fn tiers_env_gate_profile_seam() {
     );
     rm_fixture(&dir);
 }
+
+/// The parallel fetch's read split: every miss read exactly once, in order, and no thread's
+/// slice past the end. `len = 34` on the default 8 threads is the shape that panicked on
+/// Qwen4-35B-A3B (`range start index 35 out of range for slice of length 34`): the split
+/// rounded up (chunk 5) and the last thread's start was not clamped.
+#[test]
+fn parallel_fetch_read_slices_cover_every_miss_in_order_and_never_past_the_end() {
+    use super::tiers::read_slice;
+    for len in [0usize, 1, 7, 8, 9, 16, 33, 34, 35, 64, 257] {
+        for threads in 1..=8usize {
+            let nthreads = threads.min(len).max(1);
+            let mut seen = Vec::new();
+            for t in 0..nthreads {
+                let (start, end) = read_slice(len, nthreads, t);
+                assert!(
+                    start <= end && end <= len,
+                    "len={len} threads={nthreads} t={t}: {start}..{end} is not inside 0..{len}"
+                );
+                seen.extend(start..end);
+            }
+            assert_eq!(
+                seen,
+                (0..len).collect::<Vec<_>>(),
+                "len={len} threads={nthreads}: the slices must be a partition in order"
+            );
+        }
+    }
+}
