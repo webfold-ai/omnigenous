@@ -1107,6 +1107,15 @@ pub struct FetchedExpert {
     pub t0: std::time::Instant,
 }
 
+/// Thread `t`'s `[start, end)` slice of `len` reads spread over `nthreads`: contiguous, in
+/// order, every item exactly once, and never past the end. A trailing thread gets an empty
+/// slice when the split does not divide evenly (`len = 34` on 8 threads: chunk 5, thread 7
+/// starts at 35, clamped to 34).
+pub(super) fn read_slice(len: usize, nthreads: usize, t: usize) -> (usize, usize) {
+    let chunk = len.div_ceil(nthreads);
+    ((t * chunk).min(len), ((t + 1) * chunk).min(len))
+}
+
 /// **THE PARALLEL FETCH** — all of a layer's routed misses pread together, then pack and
 /// commit IN THE ROUTED ORDER, so the fetched faces and the cache's state are the serial
 /// path's, token for token: the reads run on a small bounded pool (one fresh `File` per
@@ -1182,11 +1191,11 @@ pub fn fetch_experts_parallel(
     let mut raws: Vec<Option<FetchSlabs>> = std::vec![None; misses.len()];
     if let Some(plans) = &plans {
         let nthreads = threads.min(misses.len()).max(1);
-        let chunk = misses.len().div_ceil(nthreads);
         let done: Vec<Vec<FetchSlabs>> = std::thread::scope(|scope| {
             let mut handles = Vec::new();
             for t in 0..nthreads {
-                let slice = &plans[t * chunk..((t + 1) * chunk).min(misses.len())];
+                let (start, end) = read_slice(misses.len(), nthreads, t);
+                let slice = &plans[start..end];
                 handles.push(scope.spawn(move || {
                     slice
                         .iter()
