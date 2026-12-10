@@ -187,3 +187,14 @@ Muon submission upstream for the column we cannot get today.
 | incumbent | version | licence | what we took | what we refused | evidence |
 |---|---|---|---|---|---|
 | trymirai/uzu | `c8b1acda666bf4fed15c3b0efe3e55d0fd3af074` | MIT, Copyright (c) 2025 Mirai Tech Inc. | `crates/uzu-engine-macros` → `pgn-uzu-macros` (the kernel variant DSL), the `encodable_block`/config-algebra STRUCTURE (read on the build box) | the GPU backends and shader toolchain (Metal/Slang/WebGPU/naga, clang-ast), `crates/legacy`, the apps, the dependency chain, uzu-engine's MoE/weaver code (ours is authoritative) | `serving/peregrine/crates/UPSTREAM.md`, `LICENSE.uzu`, `docs/OVERLAP-INDEX.md` |
+
+## MSA torus task (arXiv:2603.28764) — item 358
+
+Cayco-Gajic and Pellegrino, "Geometry-aware similarity metrics for neural representations on
+Riemannian and statistical manifolds", arXiv:2603.28764v2, 7 Nov 2026 (NeurIPS 2026 Oral). The
+paper's code is "released upon publication" (App. A2.1); nothing is vendored here, and no run was
+made. The reading is `webfold-research` `docs/RESEARCH-MSA-2603.28764.md`.
+
+| Incumbent | Repository | Licence | What it measures | Status |
+|---|---|---|---|---|
+| **MSA torus working-memory task** | [arXiv:2603.28764](https://arxiv.org/abs/2603.28764) (no code repository yet) | The paper is under arXiv's non-exclusive distribution licence; no code licence exists to take until the package is released | Intrinsic-geometry similarity of a linear-recurrence model's hidden state on `T² = S¹ × S¹`: the spectral-ratio distance between pullback metrics `G = JᵀJ` over the input-time manifold, against RSA (geometry) and DSA (dynamics) as controls (§3.2 of the paper) | **Design-only.** No run. The forward state map exists (`deltanet_chunk`, `serving/peregrine/src/serve/model/deltanet.rs:358`); the Jacobian w.r.t. the input angles and the generalised eigensolve do not (`docs/OVERLAP-INDEX.md`, the MSA section) |
