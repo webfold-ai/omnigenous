@@ -1,0 +1,21 @@
+# The pipeline that gates webtrainer-pipeline itself: run the standalone crate's tests in a
+# Rust image and print the two numbers the gate compares. It runs from the repository root (the
+# job's mounted source), so the manifest path is relative to it.
+#
+# It is a real, runnable step, not a placeholder: the crate builds offline on the build box from
+# the same pinned iotadb the root workspace uses.
+name: pipeline-self-gate
+steps:
+  - name: pipeline-tests
+    image: docker.io/library/rust:1.96-slim
+    command:
+      - bash
+      - -lc
+      - >-
+        set -o pipefail;
+        cargo test --manifest-path webtrainer-pipeline/Cargo.toml --locked 2>&1
+        | tee pipeline-tests.log
+        | awk '/test result/ { p += $4; f += $6 } END { print "tests_passed=" p; print "tests_failed=" f }'
+    retries: 0
+    timeout_secs: 3600
+    resources: {cpu: 8.0, memory_mb: 16384}

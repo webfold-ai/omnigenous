@@ -1,0 +1,31 @@
+# Standalone crate, with its own empty workspace, so building it needs neither the root workspace's
+# lock nor solana, libtorch or iroh. The one heavy dependency is iotadb, because the experiment
+# record is iotadb's: this crate maps a pipeline step onto that record, it does not keep a second one.
+[workspace]
+
+[package]
+name = "webtrainer-pipeline"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+description = "Pipelines as data: a typed Pipeline document over roadrunner, every step an iotadb experiment record, and the model/dataset gate caretaker runs"
+
+[lib]
+name = "webtrainer_pipeline"
+path = "src/lib.rs"
+
+[[bin]]
+name = "webtrainer-pipeline"
+path = "src/main.rs"
+
+[dependencies]
+# The record: run / attempt / shard / artifact / metric and the Fingerprint that keys them.
+iotadb = { git = "https://github.com/webfold-ai/iotadb", rev = "b1177d601eec0c9254163b131e058b04d9b27ea7" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

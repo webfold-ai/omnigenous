@@ -86,6 +86,23 @@ bench/incumbents/k8s-launch-kit.sh # NIC/GPU topology discovery + data-plane val
 Each refuses without a cluster context (`KUBECONFIG`) and writes what it read, not a score.
 
 
+## 2b. The model-CI and pipeline incumbents
+
+These are not latency tools: they are the shapes the pipeline and gate layer learns from. Nothing
+is vendored, so no licence text ships with us; the per-repo take-in table (with the upstream
+commit read) is `webtrainer-pipeline/UPSTREAM.md`.
+
+| Incumbent | Repository | Licence | What it is | Decision |
+|---|---|---|---|---|
+| **Dagster** | [dagster-io/dagster](https://github.com/dagster-io/dagster) | Apache-2.0 | asset-graph orchestrator | **Take the asset rule** (the graph derived from named inputs/outputs, every materialization recorded); leave the scheduler |
+| **Airflow** | [apache/airflow](https://github.com/apache/airflow) | Apache-2.0 | DAG scheduler | **Reference only**: roadrunner is the executor |
+| **Azkaban** | [azkaban/azkaban](https://github.com/azkaban/azkaban) | Apache-2.0 | DAG scheduler | **Reference only** |
+| **velda** | [velda-io/velda](https://github.com/velda-io/velda) | Apache-2.0 | run GPU/batch jobs from the dev environment (Go) | **Take the idea** (a run spec from the lockfile/toolchain/config, no manifest); never the code |
+| **CML** | [iterative/cml](https://github.com/iterative/cml) | Apache-2.0 | CI for ML: a declared eval and a metrics comment | **Take the pattern**; caretaker runs the gate |
+| **KitOps** | [jozu-ai/kitops](https://github.com/jozu-ai/kitops) | Apache-2.0 | ModelKit: model+dataset+code+config as one OCI artefact | **Take the artefact shape**; freighter is the registry |
+| **OpenRefine** | [OpenRefine/OpenRefine](https://github.com/OpenRefine/OpenRefine) | BSD-3-Clause | interactive data cleaning | **Keep-the-GUI** if a customer asks; cluster/facet operations are a follow-up |
+| **DataFlow** | [OpenDCAI/DataFlow](https://github.com/OpenDCAI/DataFlow) | read at head | data-processing framework | **Unverified** until read |
+
 ## 3. Running them
 
 `bench/incumbents/` holds one script per tool. Each script:

@@ -1,0 +1,7 @@
+{
+  "fingerprint": "base run: 9f2c1a",
+  "metrics": {
+    "perplexity": 10.0,
+    "accuracy": 0.5
+  }
+}

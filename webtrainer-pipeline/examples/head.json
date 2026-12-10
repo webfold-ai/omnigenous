@@ -1,0 +1,7 @@
+{
+  "fingerprint": "head run: 4b7e02",
+  "metrics": {
+    "perplexity": 10.5,
+    "accuracy": 0.52
+  }
+}
