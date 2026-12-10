@@ -17,7 +17,7 @@ Profiling") and at the top of `serving/peregrine/src/serve/model/fold_profile.rs
 | targeted unit tests `cargo test -p peregrine --lib -- fold_profile fold_prune observe_merge_weighted` | **22 passed, 0 failed** | same |
 | the tiers read-split regression test `cargo test -p peregrine --lib -- parallel_fetch_read_slices` | **1 passed, 0 failed** | same |
 | the CLI end to end on the **tiny qwen4exp fixture** (a real 4 MB `qwen4exp` GGUF) | **RUN** — every subcommand completed; `TIERED_CAPTURE_VERIFY=IDENTICAL`, `TIERED_CAPTURE_FILE=BYTE_IDENTICAL` | [`fold_profile_results_tiny_qwen4exp.txt`](fold_profile_results_tiny_qwen4exp.txt) |
-| the same pipeline on **Qwen4-35B-A3B** (`box-run-qwen4.sh`) | **RUN** — exit 0, 5 h 07 m 44 s (2026-12-10 01:03:21 → 06:11:05 UTC), `MEASURED_ARCH=qwen4exp` | [`fold_profile_results_qwen4.txt`](fold_profile_results_qwen4.txt) |
+| the same pipeline on **Qwen4-35B-A3B** (`box-run-qwen4.sh`) | **RUN** — exit 0, 5 h 05 m 53 s of logged model steps (the sum of the receipt's `[step]` walls) plus non-model overhead; no receipt line records the run's start/end clock; `MEASURED_ARCH=qwen4exp` | [`fold_profile_results_qwen4.txt`](fold_profile_results_qwen4.txt) |
 
 Both receipts are measured: the tiny one on the 4 MB `qwen4exp` fixture, the Qwen4 one on the
 real `Qwen4-35B-A3B` (UD-Q4_K_M, two splits, `arch: qwen4exp`). Each section below says which.
@@ -70,11 +70,12 @@ scoring=Softmax nkv=2 hd=256`, split 1 `sha256=d37d1909…b5f433`, split 2 `419b
 | capture C2 | 7.01 GiB | 1:27:44 |
 | eval C1 (trace + measured passes) | **8.42 GiB** | 54:22 |
 | eval C2 (trace + measured passes) | 8.02 GiB | 1:30:28 |
-| verify-serve (tiered load + replan) | 7.52 GiB | 7:11 |
+| verify-serve (tiered load + replan) | 7.52 GiB (whole-step `Maximum resident set size`) | 7:11 |
 
 The untiered load of this model was never attempted. The `[step]` lines record 24–28 GiB
-`MemAvailable` after every model step (the box carries other lanes; its load average moved
-between 3.4 and 14.4 over the run).
+`MemAvailable` after every model step (the box carries other lanes; the receipt logs one
+`loadavg` line, `2.61 3.98 4.18` at `fold_profile_results_qwen4.txt:17`, and the `[step]` lines
+do not log load).
 
 ### Throughput (prefill, teacher-forced, tiered)
 
@@ -137,16 +138,31 @@ same canonical sha256 as `X` (`a4f6d6da…`).
 | 50 | usage_count | 2726 | 5122 | 93.9247 | 91.5269 | 0.866 | 10,170,138,624 | 10,163,847,168 |
 | 75 | usage_count | 5291 | 7680 | 77.9612 | 73.6588 | 0.916 | 15,250,489,344 | 5,083,496,448 |
 
-The `C1` profile's own table (`model_c1.wfprof`) is in the receipt; at 75% both arms prune the
-same 7680 experts (overlap 0.916) while REAP keeps 81.0% of the saliency against the count arm's
-78.0%. Held-out impact on the whole trajectories (exact integer sums) at 50%: C1 keeps 99.53%
-of the saliency (REAP) vs 98.89% (count), C2 keeps 99.53% vs 99.46% (at 75%: 95.30% vs 94.80%).
+The `C1` profile's own table (`model_c1.wfprof`) is in the receipt: at 75% both arms prune the
+same 7680 experts (overlap 0.912) while REAP keeps 81.5593% of the saliency against the count
+arm's 78.8284% (`fold_profile_results_qwen4.txt:1246`/`:1249`).
+
+**Held-out impact** on the whole trajectories is the `saliency_dropped%` column of the two
+`HELD-OUT PRUNING IMPACT` tables (exact integer sums), not the calibration table. At 50%, C1
+drops 6.0803% of the saliency with REAP vs 7.0061% with usage count (`:1271`/`:1274`), and C2
+drops 0.5935% vs 0.5925% (`:1474`/`:1477`); at 75%, C1 drops 20.6812% vs 23.4012%
+(`:1272`/`:1275`) and C2 5.1554% vs 5.4836% (`:1475`/`:1478`).
+
+**The calibration's own view** (`kept_sal%` / `kept_cnt%`, ratios of exact integer sums) is a
+separate table, labelled here per corpus and arm. C1 `TOTAL 50`: `reap_saliency` 95.1664 /
+91.0281 and `usage_count` 94.3021 / 91.8038 (`:1245`/`:1248`); C1 `TOTAL 75`: `reap_saliency`
+81.5593 / 71.7875 and `usage_count` 78.8284 / 73.5684 (`:1246`/`:1249`). C2 `TOTAL 50`:
+`reap_saliency` 99.5329 / 98.8923 and `usage_count` 99.4634 / 98.9813 (`:1483`/`:1486`);
+C2 `TOTAL 75`: `reap_saliency` 95.2989 / 91.6630 and `usage_count` 94.8043 / 92.1561
+(`:1484`/`:1487`).
 
 ### verify-serve (fail-closed hash, tiered load, replan bit-identity)
 
 The fail-closed hash check **PASSED**: a flipped sidecar byte is refused by name
 (`wfprof weights_sha256 mismatch … sidecar expects 2c7d1909…, file is d37d1909…`). The valid
-sidecar loads tiered at the same cap (`tier1_budget=31,457,280 B/layer`, 79.41 s, peak 4.52 GiB);
+sidecar loads tiered at the same cap (`tier1_budget=31,457,280 B/layer`, 79.41 s,
+**in-process load-time peak** 4.52 GiB, `fold_profile_results_qwen4.txt:1668`/`:1737` —
+distinct from the **whole-step `Maximum resident set size`** of 7.52 GiB at `:1739`);
 `SERVEFOLD_REPLAN=1` re-planned 40 layers × 256 experts and the greedy 16-token decode stayed
 **bit-identical**.
 
@@ -221,8 +237,9 @@ From [`fold_profile_results_tiny_qwen4exp.txt`](fold_profile_results_tiny_qwen4e
 - **Cold bytes are priced.** Each fetch event prices a whole expert (1,966,080 B) even when only
   part of it is used, so `cold bytes/token` is an upper bound; `disk_misses × plan_bytes` is the
   tighter one. The hit rate is per USE, not per fetch event.
-- **Throughput.** The box runs other lanes: its load average moved between 6 and 14 during the
-  run, so the tok/s figures carry that variance (the per-trajectory lines in the receipt span
+- **Throughput.** The box runs other lanes: the receipt logs a single `loadavg` of
+  `2.61 3.98 4.18` (`fold_profile_results_qwen4.txt:17`) and the `[step]` lines do not log load,
+  so the tok/s figures carry that unmeasured variance (the per-trajectory lines in the receipt span
   2.76–4.17 tok/s). `verify-serve`'s prefill/decode are a 16-token single-token loop and are
   noisier than the capture throughput.
 - **The pre-existing stray test.** The broad `fold_` filter also drags in
