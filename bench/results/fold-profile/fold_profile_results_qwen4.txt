@@ -1,0 +1,1750 @@
+
+=== MODEL IDENTITY (Qwen4-35B-A3B; never Qwen3.6) ===
+MODEL_MAIN=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+MODEL_DIR=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m
+TIER_CAP=16 experts resident per layer on every model step (--tiered); the untiered load is never attempted (23.95 GiB peak RSS on this box)
+tmpfs            40G   33G  7.3G  82% /mnt/rammodel
+
+=== ENV ===
+Linux the build box 6.8.0-136-generic #136-Ubuntu SMP PREEMPT_DYNAMIC Wed Jul  1 21:53:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo 1.96.0 (30a34c682 2026-05-25)
+CPU(s):                                  8
+Model name:                              AMD Ryzen 7 5700X 8-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:           72760       42841        9980       34796       55903       29918
+/dev/mapper/ubuntu--vg-ubuntu--lv    722051 641816     49814  93% /
+2.61 3.98 4.18 2/1239 2674738
+CARGO_TARGET_DIR=/home/ctown-admin/factory/.target/item298-35b-run
+MIN_MEM_AVAIL_GB=8 FLOOR_MB=6000
+
+=== INPUT VERIFICATION (stat + sha256 of every split, against the pinned receipt) ===
+/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf 23664328800
+sha256 d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433  /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf 11520258240
+sha256 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+model_id=Qwen4-35B-A3B (UD-Q4_K_M GGUF)
+gguf_repo=unsloth/Qwen4-35B-A3B-GGUF
+gguf_revision=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
+
+=== FMT & CLIPPY ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `dev` profile [optimized] target(s) in 0.39s
+
+=== TARGETED UNIT TESTS (the fold laws, without the 35 GB model) ===
+
+running 22 tests
+test serve::model::fold_profile_tests::fixed_point_router_words_fold_into_the_accumulator_unchanged ... ok
+test countlm::tests::observe_merge_weighted_and_canonical_entries_roundtrip ... ok
+test serve::model::fold_profile_tests::reap_observation_is_the_exact_integer_law ... ok
+test serve::model::fold_profile_tests::isqrt_is_exact_on_squares_and_floors_everywhere ... ok
+test serve::model::fold_profile_tests::round_shift_32_is_apeiron_s_ties_up_law ... ok
+test serve::model::fold_profile_tests::gram_ridge_solver_exact_and_invariant_under_merge_unfold ... ok
+test serve::model::fold_profile_tests::gate_audit_bounds_the_renormalised_sum_in_k_ulps ... ok
+test serve::model::fold_profile_tests::sha256_streaming_matches_apeiron_sha256 ... ok
+test serve::model::fold_profile_tests::capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack ... ok
+test serve::model::fold_prune::tests::bisect_finds_the_smallest_budget_reaching_the_target ... ok
+test serve::model::fold_prune::tests::comparison_table_covers_both_arms_every_layer_and_fraction ... ok
+test serve::model::fold_prune::tests::heldout_stats_are_exact_ratios_of_integer_sums ... ok
+test serve::model::fold_prune::tests::plan_layer_prunes_the_smallest_shares_and_keeps_law_p_on_the_rest ... ok
+test serve::model::fold_prune::tests::shares_sum_to_at_most_ppm_and_keep_the_order ... ok
+test serve::model::fold_prune::tests::two_step_choice_equals_the_five_row_call ... ok
+test serve::model::fold_profile_tests::fold_shard_refuses_incompatible_merge_and_negative_unfold ... ok
+test serve::model::fold_profile_tests::every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly ... ok
+test serve::model::fold_profile_tests::qsa_fold_accounts_churn_and_block_skips_exactly ... ok
+test serve::model::fold_profile_tests::replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decode ... ok
+test serve::model::fold_profile_tests::saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3 ... ok
+test serve::model::fold_profile_tests::tiered_capture_is_the_untiered_capture_bit_for_bit_on_tiny_qwen4 ... ok
+test serve::model::fold_profile_tests::wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 233 filtered out; finished in 1.36s
+
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `test` profile [optimized] target(s) in 0.37s
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/item298-35b-run/debug/deps/peregrine-0e9900798f145c45)
+[step] unit tests: /usr/bin/time -v peak RSS 187424 kB (0.18 GiB), wall 0:01.81, MemAvailable now 28 GiB, stderr fetch lines counted 0 (not kept), exit 0
+UNIT_TESTS=PASS
+
+=== RELEASE BUILD ===
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-fold-298/repo/serving/peregrine)
+    Finished `release` profile [optimized] target(s) in 15.95s
+
+=== CORPORA (pinned revisions; C1 on-policy MIT, C2 public domain CC0) ===
+# Corpus sources (Orca item 298, one-pass fold profile)
+
+| corpus | dataset | revision | file | sha256 | licence | role |
+|---|---|---|---|---|---|---|
+| C1 on-policy | `akhilaaa3/qwen4-35b-looped-vs-stock-eval` | `a508dfeb056c0e4ef220e650eeb233dc67c92819` | `data/traces.jsonl` | `ec984d152a609bd96a743fb3261b2be6cb2dd40df34d630dbf9d4be831bc5ab3` | mit (dataset card) | stock_t1 arm: whole trajectories, dealt alternately into calibration / held-out by (suite, question_id) |
+| C2 public domain | `biglam/gutenberg-poetry-corpus` | `fcd42e249fed48dbd1d3b9b969528ef9298d3464` | `data/train-00000-of-00001-fa9fb9e1f16eed7e.parquet` | `c7117a3c7e613162679cc1fbca4b0ac4a1f105c7f6d00cebb9ec35d6788d64d2` (pinned LFS oid, verified) | cc0-1.0 — "originally published under the CC0 license" (Allison Parrish) | consecutive passages of ~3000 chars per book; books dealt alternately into calibration / held-out |
+
+C1: rows=950 stock_t1=475 distinct questions=235 cal=118 heldout=117 (reported tokens: cal=1265976 heldout=1249855).
+
+C2: lines=3085117 books=1191 passages=40232 cal=118 heldout=118 (chars: cal=354151 heldout=354171).
+
+Whole-trajectory splits: no held-out trajectory shares a question (C1) or a book (C2) with a calibration one.
+Prepared by `bench/results/fold-profile/prepare_corpora.py` (Orca item 298; dispatch task_341093f8ea4a).
+     118 /home/ctown-admin/factory/omnigenous-fold-298/data/c1_cal.jsonl
+     117 /home/ctown-admin/factory/omnigenous-fold-298/data/c1_heldout.jsonl
+     118 /home/ctown-admin/factory/omnigenous-fold-298/data/c2_cal.jsonl
+     118 /home/ctown-admin/factory/omnigenous-fold-298/data/c2_heldout.jsonl
+     471 total
+
+=== PROBE (smoke: one shortest trajectory, tiered; prints the load, the tier plan, the prefill throughput, the audits, the tier bill) ===
+[identity] GGUF arch=qwen4exp block_count=41 nextn_predict_layers=1 trunk_layers=40 expert_count=256
+[capture] gguf=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M (71.21 s)
+[capture] tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
+[capture] loaded arch=qwen4exp layers=40 experts=256 top_k=8 hidden=2048 moe_dff=512 norm_topk_prob=true scoring=Softmax idx_top_k=2048 nkv=2 hd=256 compress=[0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4] in 11.56 s peak_rss=4.13 GiB
+[capture] corpus=probe trajectories=1 tokens=300 chunk=64 prefill_rows=256
+  [traj 1/1] tokens=300 chunks=2 in 95.28 s (3.15 tok/s, 47.64 s/chunk)
+[capture] DONE tokens=300 in 95.28 s = 3.15 tok/s (47.64 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/probe.wfshard (78175168 B, sha256=e60fccaef2a4a0df80cb351a7b870ca4a3621e77a3e165017e0f4fec1765c7a4) peak_rss=6.20 GiB
+[capture] exact REAP sigma=388405816059185 gate_mass=51539607551931 (both Q32.32 integers) over 96000 routed observations
+[capture] TIERED BILL routed_uses=96000 resident_hit=6.2833% non_resident_uses=89968 (93.7167%) · fetch_events=8737 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=211 disk_misses=8526 evictions=7886
+[capture] TIERED BILL cold bytes/token non_resident_priced=17177640960 B = 57258803.20 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=16762798080 B = 55875993.60 B/tok
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=8 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=3.380524 vmax_logit=9.427986 vmax_y=2.032477e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   1 vmax_h2=1.950417 vmax_logit=9.327529 vmax_y=1.511450e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   2 vmax_h2=2.368512 vmax_logit=8.565224 vmax_y=3.289914e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   3 vmax_h2=1.934939 vmax_logit=8.415857 vmax_y=1.001427e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   4 vmax_h2=2.345491 vmax_logit=8.237347 vmax_y=1.573316e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   5 vmax_h2=2.760419 vmax_logit=8.198083 vmax_y=2.213461e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   6 vmax_h2=5.658229 vmax_logit=7.512908 vmax_y=3.820827e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   7 vmax_h2=6.572835 vmax_logit=7.688942 vmax_y=1.223256e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   8 vmax_h2=2.550634 vmax_logit=8.057854 vmax_y=1.815100e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   9 vmax_h2=2.985591 vmax_logit=9.198528 vmax_y=3.730658e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  10 vmax_h2=6.102622 vmax_logit=8.743794 vmax_y=4.590679e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  11 vmax_h2=4.956097 vmax_logit=8.870523 vmax_y=1.288050e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  12 vmax_h2=2.625419 vmax_logit=9.223091 vmax_y=7.465019e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  13 vmax_h2=2.545965 vmax_logit=9.678821 vmax_y=5.001168e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  14 vmax_h2=2.590537 vmax_logit=12.387156 vmax_y=3.210665e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  15 vmax_h2=3.819255 vmax_logit=8.739490 vmax_y=6.526828e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  16 vmax_h2=6.140339 vmax_logit=9.641214 vmax_y=1.291280e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  17 vmax_h2=4.818303 vmax_logit=10.016206 vmax_y=2.445266e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  18 vmax_h2=2.987417 vmax_logit=13.110209 vmax_y=1.456607e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  19 vmax_h2=3.682767 vmax_logit=11.964489 vmax_y=4.203449e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  20 vmax_h2=3.874282 vmax_logit=11.142410 vmax_y=1.421092e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  21 vmax_h2=4.069093 vmax_logit=10.715747 vmax_y=1.782297e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  22 vmax_h2=4.769765 vmax_logit=12.745893 vmax_y=3.138240e1 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  23 vmax_h2=4.664605 vmax_logit=9.988451 vmax_y=6.794958e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  24 vmax_h2=3.823642 vmax_logit=9.788071 vmax_y=7.334579e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  25 vmax_h2=7.873411 vmax_logit=10.150421 vmax_y=4.859208e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  26 vmax_h2=7.909447 vmax_logit=17.414387 vmax_y=1.246472e1 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  27 vmax_h2=10.176332 vmax_logit=10.860581 vmax_y=3.804057e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  28 vmax_h2=8.062628 vmax_logit=11.164401 vmax_y=2.767548e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  29 vmax_h2=8.421742 vmax_logit=13.537004 vmax_y=5.496002e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  30 vmax_h2=10.096465 vmax_logit=15.050819 vmax_y=4.498154e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  31 vmax_h2=11.180008 vmax_logit=11.071810 vmax_y=5.645552e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  32 vmax_h2=10.440818 vmax_logit=11.448766 vmax_y=5.831107e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  33 vmax_h2=8.579162 vmax_logit=10.860179 vmax_y=7.591297e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  34 vmax_h2=6.896471 vmax_logit=13.662910 vmax_y=7.398539e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  35 vmax_h2=7.141076 vmax_logit=12.451751 vmax_y=7.341299e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  36 vmax_h2=8.180859 vmax_logit=16.297344 vmax_y=3.458767e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  37 vmax_h2=6.431067 vmax_logit=11.445372 vmax_y=7.875002e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  38 vmax_h2=8.752211 vmax_logit=13.208605 vmax_y=7.689592e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  39 vmax_h2=8.319953 vmax_logit=21.212967 vmax_y=3.254318e1 gate_max_ulp_dev=1.5000 gate_violations=0
+[audit] top-k gate renormalisation events=12000 within_k_ulp_violations=0 (bound k=8 ulp) worst=2.0000 ulp at layer 2 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=11.180008 at layer 31
+[audit] QSA indexer kpool=4 top_k=2048 kv_heads=2 head_dim=256 · overall churn_jaccard_dist=0.006711 churn_replaced_frac=0.006711 attended_frac=1.000000
+  layer   3 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer   7 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  11 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  15 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  19 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  23 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  27 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  31 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  35 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  39 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+[audit] i8 block-summary storage over the longest context (300 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=512 B n_blocks=5 summary=2560 B vs kv=614400 B overhead=0.4167%
+  block- 64 min/max i8   per_block=1024 B n_blocks=5 summary=5120 B vs kv=614400 B overhead=0.8333%
+  block- 64 min/max i8   per_block=1026 B n_blocks=5 summary=5130 B vs kv=614400 B overhead=0.8350%
+  block-256 mean i8      per_block=512 B n_blocks=2 summary=1024 B vs kv=614400 B overhead=0.1667%
+  block-256 min/max i8   per_block=1024 B n_blocks=2 summary=2048 B vs kv=614400 B overhead=0.3333%
+  block-256 min/max i8   per_block=1026 B n_blocks=2 summary=2052 B vs kv=614400 B overhead=0.3340%
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 4438261760 B (4.13 GiB)
+[step] probe capture: /usr/bin/time -v peak RSS 6500264 kB (6.20 GiB), wall 2:59.54, MemAvailable now 28 GiB, stderr fetch lines counted 8737 (not kept), exit 0
+WFSHRD01 v2 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/probe.wfshard bytes=78175168 sha256=e60fccaef2a4a0df80cb351a7b870ca4a3621e77a3e165017e0f4fec1765c7a4
+  weights_sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M corpus_id=probe recipe=[(1, "probe")]
+  trajs=1 tokens=300 shape=40x256 top_k=8 hidden=2048 routing_norm=true routed_scale=1 kv=(2h x 256d, 2 B/elem, idx_top_k 2048) kpool=[0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4]
+  t1_uses=96000 reap_sigma=388405816059185 (Q32.32)
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=8 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=3.380524 vmax_logit=9.427986 vmax_y=2.032477e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   1 vmax_h2=1.950417 vmax_logit=9.327529 vmax_y=1.511450e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   2 vmax_h2=2.368512 vmax_logit=8.565224 vmax_y=3.289914e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   3 vmax_h2=1.934939 vmax_logit=8.415857 vmax_y=1.001427e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   4 vmax_h2=2.345491 vmax_logit=8.237347 vmax_y=1.573316e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   5 vmax_h2=2.760419 vmax_logit=8.198083 vmax_y=2.213461e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   6 vmax_h2=5.658229 vmax_logit=7.512908 vmax_y=3.820827e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   7 vmax_h2=6.572835 vmax_logit=7.688942 vmax_y=1.223256e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   8 vmax_h2=2.550634 vmax_logit=8.057854 vmax_y=1.815100e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer   9 vmax_h2=2.985591 vmax_logit=9.198528 vmax_y=3.730658e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  10 vmax_h2=6.102622 vmax_logit=8.743794 vmax_y=4.590679e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  11 vmax_h2=4.956097 vmax_logit=8.870523 vmax_y=1.288050e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  12 vmax_h2=2.625419 vmax_logit=9.223091 vmax_y=7.465019e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  13 vmax_h2=2.545965 vmax_logit=9.678821 vmax_y=5.001168e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  14 vmax_h2=2.590537 vmax_logit=12.387156 vmax_y=3.210665e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  15 vmax_h2=3.819255 vmax_logit=8.739490 vmax_y=6.526828e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  16 vmax_h2=6.140339 vmax_logit=9.641214 vmax_y=1.291280e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  17 vmax_h2=4.818303 vmax_logit=10.016206 vmax_y=2.445266e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  18 vmax_h2=2.987417 vmax_logit=13.110209 vmax_y=1.456607e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  19 vmax_h2=3.682767 vmax_logit=11.964489 vmax_y=4.203449e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  20 vmax_h2=3.874282 vmax_logit=11.142410 vmax_y=1.421092e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  21 vmax_h2=4.069093 vmax_logit=10.715747 vmax_y=1.782297e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  22 vmax_h2=4.769765 vmax_logit=12.745893 vmax_y=3.138240e1 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  23 vmax_h2=4.664605 vmax_logit=9.988451 vmax_y=6.794958e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  24 vmax_h2=3.823642 vmax_logit=9.788071 vmax_y=7.334579e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  25 vmax_h2=7.873411 vmax_logit=10.150421 vmax_y=4.859208e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  26 vmax_h2=7.909447 vmax_logit=17.414387 vmax_y=1.246472e1 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  27 vmax_h2=10.176332 vmax_logit=10.860581 vmax_y=3.804057e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  28 vmax_h2=8.062628 vmax_logit=11.164401 vmax_y=2.767548e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  29 vmax_h2=8.421742 vmax_logit=13.537004 vmax_y=5.496002e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  30 vmax_h2=10.096465 vmax_logit=15.050819 vmax_y=4.498154e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  31 vmax_h2=11.180008 vmax_logit=11.071810 vmax_y=5.645552e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  32 vmax_h2=10.440818 vmax_logit=11.448766 vmax_y=5.831107e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  33 vmax_h2=8.579162 vmax_logit=10.860179 vmax_y=7.591297e0 gate_max_ulp_dev=1.5000 gate_violations=0
+  layer  34 vmax_h2=6.896471 vmax_logit=13.662910 vmax_y=7.398539e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  35 vmax_h2=7.141076 vmax_logit=12.451751 vmax_y=7.341299e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  36 vmax_h2=8.180859 vmax_logit=16.297344 vmax_y=3.458767e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  37 vmax_h2=6.431067 vmax_logit=11.445372 vmax_y=7.875002e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  38 vmax_h2=8.752211 vmax_logit=13.208605 vmax_y=7.689592e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  39 vmax_h2=8.319953 vmax_logit=21.212967 vmax_y=3.254318e1 gate_max_ulp_dev=1.5000 gate_violations=0
+[audit] top-k gate renormalisation events=12000 within_k_ulp_violations=0 (bound k=8 ulp) worst=2.0000 ulp at layer 2 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=11.180008 at layer 31
+[audit] QSA indexer kpool=4 top_k=2048 kv_heads=2 head_dim=256 · overall churn_jaccard_dist=0.006711 churn_replaced_frac=0.006711 attended_frac=1.000000
+  layer   3 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer   7 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  11 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  15 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  19 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  23 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  27 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  31 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  35 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+  layer  39 selects=300 mean_pools_visible=37.2 mean_pools_kept=37.2 pool_select_frac=1.000000 churn_jaccard=0.006711 churn_replaced=0.006711 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=300
+[audit] i8 block-summary storage over the longest context (300 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=512 B n_blocks=5 summary=2560 B vs kv=614400 B overhead=0.4167%
+  block- 64 min/max i8   per_block=1024 B n_blocks=5 summary=5120 B vs kv=614400 B overhead=0.8333%
+  block- 64 min/max i8   per_block=1026 B n_blocks=5 summary=5130 B vs kv=614400 B overhead=0.8350%
+  block-256 mean i8      per_block=512 B n_blocks=2 summary=1024 B vs kv=614400 B overhead=0.1667%
+  block-256 min/max i8   per_block=1024 B n_blocks=2 summary=2048 B vs kv=614400 B overhead=0.3333%
+  block-256 min/max i8   per_block=1026 B n_blocks=2 summary=2052 B vs kv=614400 B overhead=0.3340%
+PLAN_BYTES_PER_EXPERT=1966080 (verify-serve --tier-bytes = TIER_CAP x this = 31457280 B/layer)
+
+=== CAPTURE C1 (on-policy, MIT) — one teacher-forced pass, tiered ===
+[identity] GGUF arch=qwen4exp block_count=41 nextn_predict_layers=1 trunk_layers=40 expert_count=256
+[capture] gguf=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M (67.97 s)
+[capture] tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
+[capture] loaded arch=qwen4exp layers=40 experts=256 top_k=8 hidden=2048 moe_dff=512 norm_topk_prob=true scoring=Softmax idx_top_k=2048 nkv=2 hd=256 compress=[0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4] in 10.01 s peak_rss=4.13 GiB
+[capture] corpus=c1_onpolicy trajectories=24 tokens=13846 chunk=64 prefill_rows=256
+  [traj 1/24] tokens=268 chunks=2 in 74.01 s (3.62 tok/s, 37.00 s/chunk)
+  [traj 2/24] tokens=300 chunks=2 in 79.33 s (3.78 tok/s, 39.66 s/chunk)
+  [traj 3/24] tokens=320 chunks=2 in 78.80 s (4.06 tok/s, 39.40 s/chunk)
+  [traj 4/24] tokens=351 chunks=2 in 86.10 s (4.08 tok/s, 43.05 s/chunk)
+  [traj 5/24] tokens=377 chunks=2 in 91.76 s (4.11 tok/s, 45.88 s/chunk)
+  [traj 6/24] tokens=378 chunks=2 in 91.10 s (4.15 tok/s, 45.55 s/chunk)
+  [traj 7/24] tokens=464 chunks=2 in 111.30 s (4.17 tok/s, 55.65 s/chunk)
+  [traj 8/24] tokens=497 chunks=2 in 119.50 s (4.16 tok/s, 59.75 s/chunk)
+  [traj 9/24] tokens=525 chunks=3 in 128.64 s (4.08 tok/s, 42.88 s/chunk)
+  [traj 10/24] tokens=545 chunks=3 in 133.40 s (4.09 tok/s, 44.47 s/chunk)
+  [traj 11/24] tokens=562 chunks=3 in 137.45 s (4.09 tok/s, 45.82 s/chunk)
+  [traj 12/24] tokens=586 chunks=3 in 143.71 s (4.08 tok/s, 47.90 s/chunk)
+  [traj 13/24] tokens=610 chunks=3 in 150.45 s (4.05 tok/s, 50.15 s/chunk)
+  [traj 14/24] tokens=642 chunks=3 in 163.46 s (3.93 tok/s, 54.49 s/chunk)
+  [traj 15/24] tokens=645 chunks=3 in 159.34 s (4.05 tok/s, 53.11 s/chunk)
+  [traj 16/24] tokens=656 chunks=3 in 168.65 s (3.89 tok/s, 56.22 s/chunk)
+  [traj 17/24] tokens=673 chunks=3 in 218.22 s (3.08 tok/s, 72.74 s/chunk)
+  [traj 18/24] tokens=691 chunks=3 in 174.11 s (3.97 tok/s, 58.04 s/chunk)
+  [traj 19/24] tokens=726 chunks=3 in 179.68 s (4.04 tok/s, 59.89 s/chunk)
+  [traj 20/24] tokens=780 chunks=4 in 245.71 s (3.17 tok/s, 61.43 s/chunk)
+  [traj 21/24] tokens=795 chunks=4 in 288.11 s (2.76 tok/s, 72.03 s/chunk)
+  [traj 22/24] tokens=801 chunks=4 in 222.15 s (3.61 tok/s, 55.54 s/chunk)
+  [traj 23/24] tokens=817 chunks=4 in 230.00 s (3.55 tok/s, 57.50 s/chunk)
+  [traj 24/24] tokens=837 chunks=4 in 232.33 s (3.60 tok/s, 58.08 s/chunk)
+[capture] DONE tokens=13846 in 3707.31 s = 3.73 tok/s (53.73 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard (243167697 B, sha256=a4f6d6da4343f12247fd43c69c3dd36a6fb12de57002fc71eca3b96c386b0b0c) peak_rss=7.46 GiB
+[capture] exact REAP sigma=18306081542201377 gate_mass=2378724687216212 (both Q32.32 integers) over 4430720 routed observations
+[capture] TIERED BILL routed_uses=4430720 resident_hit=6.4525% non_resident_uses=4144827 (93.5475%) · fetch_events=368413 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=28907 disk_misses=339506 evictions=338866
+[capture] TIERED BILL cold bytes/token non_resident_priced=724329431040 B = 52313262.39 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=667495956480 B = 48208576.95 B/tok
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=8 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=3.447035 vmax_logit=10.317194 vmax_y=2.939918e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   1 vmax_h2=3.237655 vmax_logit=11.009043 vmax_y=1.511450e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   2 vmax_h2=2.690132 vmax_logit=9.448803 vmax_y=3.289914e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   3 vmax_h2=2.470949 vmax_logit=9.100557 vmax_y=1.700330e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   4 vmax_h2=2.750825 vmax_logit=8.860777 vmax_y=3.436860e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   5 vmax_h2=3.832248 vmax_logit=8.930562 vmax_y=2.762457e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   6 vmax_h2=6.198626 vmax_logit=7.884095 vmax_y=4.980543e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   7 vmax_h2=6.761605 vmax_logit=8.579074 vmax_y=1.223256e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   8 vmax_h2=3.249633 vmax_logit=9.364799 vmax_y=2.200353e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   9 vmax_h2=3.097518 vmax_logit=9.989446 vmax_y=3.730658e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  10 vmax_h2=6.102622 vmax_logit=9.268070 vmax_y=4.590679e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  11 vmax_h2=4.956097 vmax_logit=9.696115 vmax_y=1.288050e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  12 vmax_h2=2.803084 vmax_logit=10.587615 vmax_y=7.465019e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  13 vmax_h2=3.190092 vmax_logit=10.125654 vmax_y=5.001168e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  14 vmax_h2=4.881176 vmax_logit=15.278177 vmax_y=8.394530e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  15 vmax_h2=4.000730 vmax_logit=10.154562 vmax_y=6.526828e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  16 vmax_h2=6.140339 vmax_logit=11.736145 vmax_y=2.276556e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  17 vmax_h2=4.823643 vmax_logit=10.853823 vmax_y=3.046254e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  18 vmax_h2=3.715426 vmax_logit=14.138515 vmax_y=4.379416e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  19 vmax_h2=4.785607 vmax_logit=13.705599 vmax_y=5.877357e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  20 vmax_h2=6.560582 vmax_logit=12.970271 vmax_y=2.760294e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  21 vmax_h2=9.461356 vmax_logit=13.992393 vmax_y=3.020483e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  22 vmax_h2=10.497906 vmax_logit=14.022516 vmax_y=3.138240e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  23 vmax_h2=10.193890 vmax_logit=12.756894 vmax_y=1.155092e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  24 vmax_h2=8.257732 vmax_logit=12.392708 vmax_y=7.334579e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  25 vmax_h2=13.983516 vmax_logit=14.494190 vmax_y=5.316296e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  26 vmax_h2=17.083120 vmax_logit=18.670940 vmax_y=2.184415e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  27 vmax_h2=17.646226 vmax_logit=13.654273 vmax_y=5.492896e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  28 vmax_h2=14.156196 vmax_logit=15.391779 vmax_y=5.320620e0 gate_max_ulp_dev=2.5000 gate_violations=0
+  layer  29 vmax_h2=13.552282 vmax_logit=16.856468 vmax_y=6.462314e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  30 vmax_h2=16.309038 vmax_logit=16.901768 vmax_y=8.746695e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  31 vmax_h2=17.913085 vmax_logit=13.833128 vmax_y=1.657126e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  32 vmax_h2=16.044863 vmax_logit=13.702783 vmax_y=5.547479e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  33 vmax_h2=12.937533 vmax_logit=12.935621 vmax_y=2.893163e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  34 vmax_h2=11.296118 vmax_logit=17.078279 vmax_y=1.172427e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  35 vmax_h2=11.464202 vmax_logit=14.857862 vmax_y=1.363826e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  36 vmax_h2=10.446703 vmax_logit=19.089012 vmax_y=4.263826e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  37 vmax_h2=10.752343 vmax_logit=15.889915 vmax_y=1.424962e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  38 vmax_h2=11.149877 vmax_logit=16.087685 vmax_y=1.069878e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  39 vmax_h2=13.265057 vmax_logit=31.281494 vmax_y=9.492087e1 gate_max_ulp_dev=3.0000 gate_violations=0
+[audit] top-k gate renormalisation events=553840 within_k_ulp_violations=0 (bound k=8 ulp) worst=3.0000 ulp at layer 39 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=17.913085 at layer 31
+[audit] QSA indexer kpool=4 top_k=2048 kv_heads=2 head_dim=256 · overall churn_jaccard_dist=0.003184 churn_replaced_frac=0.003184 attended_frac=1.000000
+  layer   3 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer   7 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  11 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  15 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  19 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  23 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  27 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  31 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  35 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+  layer  39 selects=13846 mean_pools_visible=78.3 mean_pools_kept=78.3 pool_select_frac=1.000000 churn_jaccard=0.003184 churn_replaced=0.003184 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=837
+[audit] i8 block-summary storage over the longest context (837 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=512 B n_blocks=14 summary=7168 B vs kv=1714176 B overhead=0.4182%
+  block- 64 min/max i8   per_block=1024 B n_blocks=14 summary=14336 B vs kv=1714176 B overhead=0.8363%
+  block- 64 min/max i8   per_block=1026 B n_blocks=14 summary=14364 B vs kv=1714176 B overhead=0.8380%
+  block-256 mean i8      per_block=512 B n_blocks=4 summary=2048 B vs kv=1714176 B overhead=0.1195%
+  block-256 min/max i8   per_block=1024 B n_blocks=4 summary=4096 B vs kv=1714176 B overhead=0.2389%
+  block-256 min/max i8   per_block=1026 B n_blocks=4 summary=4104 B vs kv=1714176 B overhead=0.2394%
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 4438446080 B (4.13 GiB)
+[step] capture C1: /usr/bin/time -v peak RSS 7820260 kB (7.46 GiB), wall 1:03:08, MemAvailable now 24 GiB, stderr fetch lines counted 368413 (not kept), exit 0
+
+=== CAPTURE C2 (public domain, CC0) — one teacher-forced pass, tiered ===
+[identity] GGUF arch=qwen4exp block_count=41 nextn_predict_layers=1 trunk_layers=40 expert_count=256
+[capture] gguf=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M (64.77 s)
+[capture] tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
+[capture] loaded arch=qwen4exp layers=40 experts=256 top_k=8 hidden=2048 moe_dff=512 norm_topk_prob=true scoring=Softmax idx_top_k=2048 nkv=2 hd=256 compress=[0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4] in 10.03 s peak_rss=4.13 GiB
+[capture] corpus=c2_public_domain trajectories=24 tokens=19391 chunk=64 prefill_rows=256
+  [traj 1/24] tokens=427 chunks=2 in 110.40 s (3.87 tok/s, 55.20 s/chunk)
+  [traj 2/24] tokens=694 chunks=3 in 194.37 s (3.57 tok/s, 64.79 s/chunk)
+  [traj 3/24] tokens=1016 chunks=4 in 286.08 s (3.55 tok/s, 71.52 s/chunk)
+  [traj 4/24] tokens=875 chunks=4 in 262.59 s (3.33 tok/s, 65.65 s/chunk)
+  [traj 5/24] tokens=784 chunks=4 in 196.58 s (3.99 tok/s, 49.14 s/chunk)
+  [traj 6/24] tokens=822 chunks=4 in 209.62 s (3.92 tok/s, 52.41 s/chunk)
+  [traj 7/24] tokens=825 chunks=4 in 217.98 s (3.78 tok/s, 54.49 s/chunk)
+  [traj 8/24] tokens=811 chunks=4 in 201.28 s (4.03 tok/s, 50.32 s/chunk)
+  [traj 9/24] tokens=921 chunks=4 in 296.99 s (3.10 tok/s, 74.25 s/chunk)
+  [traj 10/24] tokens=865 chunks=4 in 255.66 s (3.38 tok/s, 63.92 s/chunk)
+  [traj 11/24] tokens=777 chunks=4 in 188.19 s (4.13 tok/s, 47.05 s/chunk)
+  [traj 12/24] tokens=900 chunks=4 in 223.63 s (4.02 tok/s, 55.91 s/chunk)
+  [traj 13/24] tokens=824 chunks=4 in 222.45 s (3.70 tok/s, 55.61 s/chunk)
+  [traj 14/24] tokens=813 chunks=4 in 196.14 s (4.14 tok/s, 49.04 s/chunk)
+  [traj 15/24] tokens=767 chunks=3 in 201.71 s (3.80 tok/s, 67.24 s/chunk)
+  [traj 16/24] tokens=814 chunks=4 in 200.04 s (4.07 tok/s, 50.01 s/chunk)
+  [traj 17/24] tokens=815 chunks=4 in 228.56 s (3.57 tok/s, 57.14 s/chunk)
+  [traj 18/24] tokens=830 chunks=4 in 216.56 s (3.83 tok/s, 54.14 s/chunk)
+  [traj 19/24] tokens=863 chunks=4 in 238.18 s (3.62 tok/s, 59.55 s/chunk)
+  [traj 20/24] tokens=786 chunks=4 in 212.46 s (3.70 tok/s, 53.12 s/chunk)
+  [traj 21/24] tokens=825 chunks=4 in 214.69 s (3.84 tok/s, 53.67 s/chunk)
+  [traj 22/24] tokens=728 chunks=3 in 179.63 s (4.05 tok/s, 59.88 s/chunk)
+  [traj 23/24] tokens=812 chunks=4 in 231.95 s (3.50 tok/s, 57.99 s/chunk)
+  [traj 24/24] tokens=797 chunks=4 in 201.02 s (3.96 tok/s, 50.25 s/chunk)
+[capture] DONE tokens=19391 in 5186.76 s = 3.74 tok/s (57.00 s/chunk) shard=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c2_cal.wfshard (208144681 B, sha256=22b257f2c5e3e25269ea3ec843aaeed0747c15ae0408638b9cc1d05df48f9071) peak_rss=7.01 GiB
+[capture] exact REAP sigma=26906866974710849 gate_mass=3331348433469376 (both Q32.32 integers) over 6205120 routed observations
+[capture] TIERED BILL routed_uses=6205120 resident_hit=5.7222% non_resident_uses=5850050 (94.2778%) · fetch_events=330803 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=33706 disk_misses=297097 evictions=296457
+[capture] TIERED BILL cold bytes/token non_resident_priced=650385162240 B = 33540568.42 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=584116469760 B = 30123071.00 B/tok
+[audit] routing norm_topk_prob=true routed_scale=1 top_k=8 · per-layer vmax (|x| on the Q32.32 grid, read as f64)
+  layer   0 vmax_h2=2.948005 vmax_logit=10.202864 vmax_y=4.622808e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   1 vmax_h2=3.281151 vmax_logit=10.212758 vmax_y=2.214876e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   2 vmax_h2=2.944653 vmax_logit=9.166796 vmax_y=3.675152e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   3 vmax_h2=3.211182 vmax_logit=8.641124 vmax_y=3.490785e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   4 vmax_h2=3.699373 vmax_logit=8.959625 vmax_y=3.252063e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   5 vmax_h2=4.498072 vmax_logit=8.917670 vmax_y=3.391257e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   6 vmax_h2=6.362027 vmax_logit=8.437611 vmax_y=1.056089e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   7 vmax_h2=6.371671 vmax_logit=8.539215 vmax_y=1.315782e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   8 vmax_h2=3.628108 vmax_logit=8.728720 vmax_y=1.545860e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer   9 vmax_h2=4.098546 vmax_logit=9.042051 vmax_y=5.168355e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  10 vmax_h2=7.892597 vmax_logit=8.732661 vmax_y=4.960451e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  11 vmax_h2=5.630400 vmax_logit=8.649961 vmax_y=1.452090e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  12 vmax_h2=3.857616 vmax_logit=9.663799 vmax_y=8.587491e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  13 vmax_h2=3.930563 vmax_logit=9.765612 vmax_y=8.407816e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  14 vmax_h2=5.819929 vmax_logit=13.527797 vmax_y=5.831634e0 gate_max_ulp_dev=2.5000 gate_violations=0
+  layer  15 vmax_h2=6.699975 vmax_logit=9.730680 vmax_y=8.896618e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  16 vmax_h2=7.502541 vmax_logit=9.877715 vmax_y=2.968529e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  17 vmax_h2=7.079940 vmax_logit=10.734472 vmax_y=4.708332e0 gate_max_ulp_dev=2.5000 gate_violations=0
+  layer  18 vmax_h2=5.414760 vmax_logit=14.277925 vmax_y=3.500173e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  19 vmax_h2=4.960298 vmax_logit=11.067433 vmax_y=7.141380e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  20 vmax_h2=6.023403 vmax_logit=9.518705 vmax_y=3.468601e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  21 vmax_h2=12.846990 vmax_logit=10.404189 vmax_y=1.266642e2 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  22 vmax_h2=6.641066 vmax_logit=16.817278 vmax_y=3.937592e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  23 vmax_h2=5.806651 vmax_logit=10.451032 vmax_y=1.783435e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  24 vmax_h2=4.910602 vmax_logit=10.701585 vmax_y=8.711994e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  25 vmax_h2=5.751371 vmax_logit=11.241194 vmax_y=5.006339e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  26 vmax_h2=7.820940 vmax_logit=17.670799 vmax_y=3.001493e1 gate_max_ulp_dev=2.5000 gate_violations=0
+  layer  27 vmax_h2=14.476321 vmax_logit=10.403607 vmax_y=7.526776e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  28 vmax_h2=5.749580 vmax_logit=10.556664 vmax_y=6.295674e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  29 vmax_h2=7.035650 vmax_logit=13.640068 vmax_y=6.985411e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  30 vmax_h2=13.554807 vmax_logit=16.283928 vmax_y=7.315653e0 gate_max_ulp_dev=2.5000 gate_violations=0
+  layer  31 vmax_h2=16.750281 vmax_logit=11.147152 vmax_y=8.218884e2 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  32 vmax_h2=10.587241 vmax_logit=11.018621 vmax_y=9.988373e0 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  33 vmax_h2=9.871599 vmax_logit=11.473066 vmax_y=1.359456e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  34 vmax_h2=8.874943 vmax_logit=10.641996 vmax_y=1.301796e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  35 vmax_h2=8.543613 vmax_logit=11.926432 vmax_y=1.339064e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  36 vmax_h2=9.866670 vmax_logit=18.005123 vmax_y=2.128760e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  37 vmax_h2=8.720049 vmax_logit=13.515907 vmax_y=4.648261e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  38 vmax_h2=7.875578 vmax_logit=15.439148 vmax_y=1.172463e1 gate_max_ulp_dev=2.0000 gate_violations=0
+  layer  39 vmax_h2=9.458648 vmax_logit=15.800873 vmax_y=3.820268e1 gate_max_ulp_dev=2.0000 gate_violations=0
+[audit] top-k gate renormalisation events=775640 within_k_ulp_violations=0 (bound k=8 ulp) worst=2.5000 ulp at layer 14 → WITHIN k ulp of unity at every event
+[audit] largest MoE-input absmax vmax_h2=16.750281 at layer 31
+[audit] QSA indexer kpool=4 top_k=2048 kv_heads=2 head_dim=256 · overall churn_jaccard_dist=0.002439 churn_replaced_frac=0.002439 attended_frac=1.000000
+  layer   3 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer   7 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  11 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  15 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  19 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  23 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  27 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  31 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  35 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+  layer  39 selects=19391 mean_pools_visible=102.3 mean_pools_kept=102.3 pool_select_frac=1.000000 churn_jaccard=0.002439 churn_replaced=0.002439 skip=[block64:0.0000 block256:0.0000] max_ctx_cells=1016
+[audit] i8 block-summary storage over the longest context (1016 cells; KV at 2 B/elem, K and V)
+  block- 64 mean i8      per_block=512 B n_blocks=16 summary=8192 B vs kv=2080768 B overhead=0.3937%
+  block- 64 min/max i8   per_block=1024 B n_blocks=16 summary=16384 B vs kv=2080768 B overhead=0.7874%
+  block- 64 min/max i8   per_block=1026 B n_blocks=16 summary=16416 B vs kv=2080768 B overhead=0.7889%
+  block-256 mean i8      per_block=512 B n_blocks=4 summary=2048 B vs kv=2080768 B overhead=0.0984%
+  block-256 min/max i8   per_block=1024 B n_blocks=4 summary=4096 B vs kv=2080768 B overhead=0.1969%
+  block-256 min/max i8   per_block=1026 B n_blocks=4 summary=4104 B vs kv=2080768 B overhead=0.1972%
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 4438261760 B (4.13 GiB)
+[step] capture C2: /usr/bin/time -v peak RSS 7349796 kB (7.01 GiB), wall 1:27:44, MemAvailable now 27 GiB, stderr fetch lines counted 330803 (not kept), exit 0
+
+=== MIX (C1 + C2), then UNFOLD C2 — the group identity ===
+[mix] corpus_id=mix_c1c2 trajs=48 tokens=33237 bytes=373263179 sha256=080761941120d89e70046e07989cc6718fc6c9b26a301650b1c64a96671e9a98
+[unfold] from=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/mix_c1c2.wfshard (sha256=080761941120d89e70046e07989cc6718fc6c9b26a301650b1c64a96671e9a98) minus /home/ctown-admin/factory/omnigenous-fold-298/artifacts/c2_cal.wfshard corpus_id=c1_onpolicy trajs=24 tokens=13846 bytes=243167697 sha256=241da63582d081a2e1c7aa734aa2e013d1c6aa0d892c7037354f690c66373321
+[verify-equal] NOT IDENTICAL: Fold 7 (vmax) mismatch
+[verify-equal] ABELIAN-IDENTICAL (exit 2): every additive fold equal; the maxima differ only as an upper bound after unfold
+[verify-equal]   layer 0 vmax_y: 19854807040 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 12626852864 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.622808e0 vs 2.939918e0)
+[verify-equal]   layer 1 vmax_h2: 14092436268 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 13905623086 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.281151e0 vs 3.237655e0)
+[verify-equal]   layer 1 vmax_y: 9512818688 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 6491628544 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 2.214876e0 vs 1.511450e0)
+[verify-equal]   layer 2 vmax_h2: 12647186938 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 11554028998 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 2.944653e0 vs 2.690132e0)
+[verify-equal]   layer 2 vmax_y: 15784658944 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 14130073600 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.675152e0 vs 3.289914e0)
+[verify-equal]   layer 3 vmax_h2: 13791923138 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 10612643316 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.211182e0 vs 2.470949e0)
+[verify-equal]   layer 3 vmax_y: 14992807936 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 7302862336 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.490785e0 vs 1.700330e0)
+[verify-equal]   layer 3 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 4 vmax_h2: 15888685949 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 11814703086 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.699373e0 vs 2.750825e0)
+[verify-equal]   layer 4 vmax_logit: 38481297408 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 38056747008 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.959625e0 vs 8.860777e0)
+[verify-equal]   layer 5 vmax_h2: 19319072718 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 16459381876 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.498072e0 vs 3.832248e0)
+[verify-equal]   layer 5 vmax_y: 14565339136 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 11864664064 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.391257e0 vs 2.762457e0)
+[verify-equal]   layer 6 vmax_h2: 27324698060 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 26622897255 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 6.362027e0 vs 6.198626e0)
+[verify-equal]   layer 6 vmax_logit: 36239261696 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 33861928960 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.437611e0 vs 7.884095e0)
+[verify-equal]   layer 6 vmax_y: 45358682112 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 21391269888 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.056089e1 vs 4.980543e0)
+[verify-equal]   layer 7 vmax_y: 56512401408 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 52538466304 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.315782e1 vs 1.223256e1)
+[verify-equal]   layer 7 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 8 vmax_h2: 15582606986 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 13957069029 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.628108e0 vs 3.249633e0)
+[verify-equal]   layer 9 vmax_h2: 17603123172 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 13303739447 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.098546e0 vs 3.097518e0)
+[verify-equal]   layer 9 vmax_y: 22197913600 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 16023053312 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 5.168355e0 vs 3.730658e0)
+[verify-equal]   layer 10 vmax_h2: 33898444904 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 26210561067 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 7.892597e0 vs 6.102622e0)
+[verify-equal]   layer 10 vmax_y: 21304973312 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 19716816896 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.960451e0 vs 4.590679e0)
+[verify-equal]   layer 11 vmax_h2: 24182385904 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 21286275577 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 5.630400e0 vs 4.956097e0)
+[verify-equal]   layer 11 vmax_y: 62366801920 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 55321305088 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.452090e1 vs 1.288050e1)
+[verify-equal]   layer 11 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 12 vmax_h2: 16568333939 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 12039155632 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.857616e0 vs 2.803084e0)
+[verify-equal]   layer 12 vmax_y: 36882993152 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 32062011392 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.587491e0 vs 7.465019e0)
+[verify-equal]   layer 13 vmax_h2: 16881640848 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 13701340572 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.930563e0 vs 3.190092e0)
+[verify-equal]   layer 13 vmax_y: 36111294464 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 21479852032 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.407816e0 vs 5.001168e0)
+[verify-equal]   layer 14 vmax_h2: 24996406805 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 20964491032 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 5.819929e0 vs 4.881176e0)
+[verify-equal]   layer 14 gate_max_ulp_dev: 163840 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 131072 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q16.16; 2.5000 vs 2.0000 ulp)
+[verify-equal]   layer 15 vmax_h2: 28776172156 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 17183003935 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 6.699975e0 vs 4.000730e0)
+[verify-equal]   layer 15 vmax_y: 38210682880 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 28032514048 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.896618e0 vs 6.526828e0)
+[verify-equal]   layer 15 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 16 vmax_h2: 32223169709 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 26372555905 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 7.502541e0 vs 6.140339e0)
+[verify-equal]   layer 16 vmax_y: 12749733888 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 9777735680 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 2.968529e0 vs 2.276556e0)
+[verify-equal]   layer 17 vmax_h2: 30408110824 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 20717390892 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 7.079940e0 vs 4.823643e0)
+[verify-equal]   layer 17 vmax_y: 20222130176 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 13083560960 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.708332e0 vs 3.046254e0)
+[verify-equal]   layer 17 gate_max_ulp_dev: 163840 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 131072 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q16.16; 2.5000 vs 2.0000 ulp)
+[verify-equal]   layer 18 vmax_h2: 23256217868 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 15957631252 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 5.414760e0 vs 3.715426e0)
+[verify-equal]   layer 18 vmax_logit: 61323218944 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 60724461568 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.427792e1 vs 1.413852e1)
+[verify-equal]   layer 19 vmax_h2: 21304319523 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 20554027551 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.960298e0 vs 4.785607e0)
+[verify-equal]   layer 19 vmax_y: 30671994880 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 25243058176 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 7.141380e0 vs 5.877357e0)
+[verify-equal]   layer 19 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 20 vmax_y: 14897528832 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 11855373312 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.468601e0 vs 2.760294e0)
+[verify-equal]   layer 21 vmax_h2: 55177402110 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 40636215368 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.284699e1 vs 9.461356e0)
+[verify-equal]   layer 21 vmax_y: 544018694144 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 12972875776 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.266642e2 vs 3.020483e0)
+[verify-equal]   layer 22 vmax_logit: 72229658624 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 60226248704 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.681728e1 vs 1.402252e1)
+[verify-equal]   layer 22 vmax_y: 169118302208 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 134786392064 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.937592e1 vs 3.138240e1)
+[verify-equal]   layer 23 vmax_y: 76597960704 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 49610817536 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.783435e1 vs 1.155092e1)
+[verify-equal]   layer 23 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 24 vmax_y: 37417730048 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 31501774848 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.711994e0 vs 7.334579e0)
+[verify-equal]   layer 26 vmax_y: 128913145856 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 93819904000 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 3.001493e1 vs 2.184415e1)
+[verify-equal]   layer 26 gate_max_ulp_dev: 163840 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 131072 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q16.16; 2.5000 vs 2.0000 ulp)
+[verify-equal]   layer 27 vmax_y: 323272572928 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 23591809024 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 7.526776e1 vs 5.492896e0)
+[verify-equal]   layer 27 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 28 vmax_y: 27039715328 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 22851887104 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 6.295674e0 vs 5.320620e0)
+[verify-equal]   layer 29 vmax_y: 30002110464 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 27755425792 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 6.985411e0 vs 6.462314e0)
+[verify-equal]   layer 30 gate_max_ulp_dev: 163840 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 131072 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q16.16; 2.5000 vs 2.0000 ulp)
+[verify-equal]   layer 31 vmax_y: 3529983918080 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 71173029888 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 8.218884e2 vs 1.657126e1)
+[verify-equal]   layer 31 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 34 vmax_y: 55911706624 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 50355376128 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.301796e1 vs 1.172427e1)
+[verify-equal]   layer 35 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+[verify-equal]   layer 37 vmax_y: 199641284608 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 61201645568 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 4.648261e1 vs 1.424962e1)
+[verify-equal]   layer 38 vmax_y: 50356887552 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 45950922752 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (Q32.32 words; as f64 1.172463e1 vs 1.069878e1)
+[verify-equal]   layer 39 qsa_max_visible_cells: 1016 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_unfolded.wfshard) vs 837 (/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard) (cells)
+UNFOLD_VERIFY=ABELIAN_IDENTICAL_MAXIMA_UPPER_BOUND
+[mix] corpus_id=c1_twice trajs=48 tokens=27692 bytes=243167694 sha256=b85f870b4fd30369852f725c2d4b6ec5674362d7c02052aa4da5bc503304365f
+
+thread 'main' (3107234) panicked at serving/peregrine/src/bin/fold_profile.rs:760:29:
+unfold failed: negative layer_sum_x2 at layer 0 col 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+UNFOLD_WRONG=REFUSED (subtracting a corpus that is not in the mix fails closed)
+[unfold] from=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_twice.wfshard (sha256=b85f870b4fd30369852f725c2d4b6ec5674362d7c02052aa4da5bc503304365f) minus /home/ctown-admin/factory/omnigenous-fold-298/artifacts/c1_cal.wfshard corpus_id=c1_onpolicy trajs=24 tokens=13846 bytes=243167697 sha256=a4f6d6da4343f12247fd43c69c3dd36a6fb12de57002fc71eca3b96c386b0b0c
+[verify-equal] IDENTICAL across all 9 folds and canonical bytes sha256=a4f6d6da4343f12247fd43c69c3dd36a6fb12de57002fc71eca3b96c386b0b0c
+
+=== PLAN (weights-SHA-256 + quant keyed .wfprof sidecar; exact sidecar bytes; the 25/50/75 pruning table) ===
+[plan] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_mix.wfprof bytes=11009380 (10.499 MiB) weights_sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M mode=saliency lambda=10 heads_f16=false
+[plan] ridge pairs=39 mean_nonzero_var_experts=256.0/256 mean_eff_rank_df=255.22
+[plan] cold format histogram (choose_expert_format + Lloyd act2) f16=0 q8=0 q4=1 q2=10239
+[plan] layer 0 lloyd_ppm(q8=4,q4=760,q2=4122) prune-first=[e6:0.0000, e126:0.0000, e153:0.0000] highest-reap=[e45:1.2533, e195:1.2516, e218:0.9069]
+
+== 25/50/75% PRUNED per layer: exact REAP saliency vs naive usage count (law C with the 0-byte pruned row; eps by bisection) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+    l=0   25  reap_saliency       528       64   99.0513   96.2056   0.675  226492416   679477248
+    l=0   50  reap_saliency      2194      128   91.7545   82.5130   0.753  452984832   452984832
+    l=0   75  reap_saliency      5361      192   68.5312   55.8312   0.820  679477248   226492416
+    l=1   25  reap_saliency       365       64   99.0038   98.0819   0.829  125829120   377487360
+    l=1   50  reap_saliency      1367      128   93.9400   90.0107   0.829  251658240   251658240
+    l=1   75  reap_saliency      4287      192   78.1636   71.5354   0.930  377487360   125829120
+    l=2   25  reap_saliency       480       64   98.6304   97.4132   0.829  125829120   377487360
+    l=2   50  reap_saliency      2006      128   90.9946   86.8444   0.869  251658240   251658240
+    l=2   75  reap_saliency      4919      192   70.0597   63.3992   0.901  377487360   125829120
+    l=3   25  reap_saliency       151       64   99.6385   99.2147   0.939  125829120   377487360
+    l=3   50  reap_saliency       844      128   96.9008   93.7859   0.869  251658240   251658240
+    l=3   75  reap_saliency      3016      192   86.1446   78.2072   0.901  377487360   125829120
+    l=4   25  reap_saliency       262       64   99.3440   98.8104   0.855  125829120   377487360
+    l=4   50  reap_saliency      1752      128   93.7085   88.9031   0.829  251658240   251658240
+    l=4   75  reap_saliency      4614      192   74.6894   66.8836   0.930  377487360   125829120
+    l=5   25  reap_saliency       348       64   99.0910   98.1620   0.803  125829120   377487360
+    l=5   50  reap_saliency      1304      128   94.2808   90.2894   0.855  251658240   251658240
+    l=5   75  reap_saliency      4027      192   78.6818   72.5121   0.959  377487360   125829120
+    l=6   25  reap_saliency       135       64   99.6433   99.3324   0.882  125829120   377487360
+    l=6   50  reap_saliency       907      128   96.9348   94.8118   0.939  251658240   251658240
+    l=6   75  reap_saliency      4149      192   81.7700   74.9838   0.920  377487360   125829120
+    l=7   25  reap_saliency       211       64   99.6068   99.3140   0.939  125829120   377487360
+    l=7   50  reap_saliency       963      128   96.1578   93.6497   0.896  251658240   251658240
+    l=7   75  reap_saliency      3984      192   82.8312   76.8958   0.949  377487360   125829120
+    l=8   25  reap_saliency       391       65   98.9778   98.0883   0.870  127795200   375521280
+    l=8   50  reap_saliency      1539      128   93.8961   90.4289   0.910  251658240   251658240
+    l=8   75  reap_saliency      4884      192   75.5728   70.3451   0.969  377487360   125829120
+    l=9   25  reap_saliency       397       64   99.0016   98.1176   0.882  125829120   377487360
+    l=9   50  reap_saliency      1825      128   92.9356   88.8723   0.855  251658240   251658240
+    l=9   75  reap_saliency      4967      192   73.2708   65.9374   0.920  377487360   125829120
+    l=10   25  reap_saliency       312       64   99.2416   98.6344   0.882  125829120   377487360
+    l=10   50  reap_saliency       906      128   95.6911   92.8133   0.896  251658240   251658240
+    l=10   75  reap_saliency      4228      192   82.5174   75.6946   0.959  377487360   125829120
+    l=11   25  reap_saliency       332       64   99.0607   98.2891   0.778  125829120   377487360
+    l=11   50  reap_saliency      1341      128   93.9198   91.1484   0.869  251658240   251658240
+    l=11   75  reap_saliency      3726      192   78.8558   74.5964   0.959  377487360   125829120
+    l=12   25  reap_saliency       466       64   98.7987   97.6483   0.829  125829120   377487360
+    l=12   50  reap_saliency      1674      128   92.5920   88.6361   0.939  251658240   251658240
+    l=12   75  reap_saliency      4510      192   72.7694   65.1886   0.910  377487360   125829120
+    l=13   25  reap_saliency       648       64   98.1996   96.5505   0.730  125829120   377487360
+    l=13   50  reap_saliency      1775      128   90.6511   87.0735   0.882  251658240   251658240
+    l=13   75  reap_saliency      3825      192   72.6442   65.5387   0.910  377487360   125829120
+    l=14   25  reap_saliency      1237       65   96.1321   93.8336   0.675  127795200   375521280
+    l=14   50  reap_saliency      2958      128   83.3769   79.8778   0.766  251658240   251658240
+    l=14   75  reap_saliency      4923      192   58.6434   55.5551   0.882  377487360   125829120
+    l=15   25  reap_saliency       301       65   99.2470   98.8924   0.897  127795200   375521280
+    l=15   50  reap_saliency      1153      128   95.1426   93.3037   0.896  251658240   251658240
+    l=15   75  reap_saliency      3658      192   81.4432   77.6134   0.930  377487360   125829120
+    l=16   25  reap_saliency       368       64   99.0373   98.5678   0.829  125829120   377487360
+    l=16   50  reap_saliency      1075      128   94.5873   92.6779   0.910  251658240   251658240
+    l=16   75  reap_saliency      4756      192   79.8337   76.5754   0.979  377487360   125829120
+    l=17   25  reap_saliency       546       64   98.5359   97.8698   0.778  75497472   226492416
+    l=17   50  reap_saliency      1251      128   93.3944   91.1006   0.890  150994944   150994944
+    l=17   75  reap_saliency      3067      192   81.0902   76.7450   0.949  226492416    75497472
+    l=18   25  reap_saliency       874       64   97.7512   96.2974   0.730  125829120   377487360
+    l=18   50  reap_saliency      2141      128   87.9503   83.6582   0.829  251658240   251658240
+    l=18   75  reap_saliency      4903      192   66.6683   59.8504   0.892  377487360   125829120
+    l=19   25  reap_saliency       118       64   99.7369   99.6009   0.897  125829120   377487360
+    l=19   50  reap_saliency       747      128   97.3776   96.2131   0.969  251658240   251658240
+    l=19   75  reap_saliency      4088      192   86.1616   82.0561   0.939  377487360   125829120
+    l=20   25  reap_saliency       220       64   99.5790   99.4027   0.969  125829120   377487360
+    l=20   50  reap_saliency       994      128   95.8894   94.4218   0.925  251658240   251658240
+    l=20   75  reap_saliency      3591      192   83.4772   79.5040   0.959  377487360   125829120
+    l=21   25  reap_saliency       501       64   98.7906   98.3373   0.829  125829120   377487360
+    l=21   50  reap_saliency      1396      128   93.0186   90.8392   0.803  251658240   251658240
+    l=21   75  reap_saliency      4209      192   77.1674   74.1101   0.930  377487360   125829120
+    l=22   25  reap_saliency       612       64   97.9647   96.6336   0.684  125829120   377487360
+    l=22   50  reap_saliency      1742      128   90.8268   87.1532   0.855  251658240   251658240
+    l=22   75  reap_saliency      4277      192   72.6464   65.6907   0.892  377487360   125829120
+    l=23   25  reap_saliency       477       64   98.6747   98.0334   0.855  125829120   377487360
+    l=23   50  reap_saliency      1359      128   92.6598   88.2619   0.766  251658240   251658240
+    l=23   75  reap_saliency      3453      192   78.5122   70.1827   0.892  377487360   125829120
+    l=24   25  reap_saliency       127       64   99.7366   99.4798   0.829  125829120   377487360
+    l=24   50  reap_saliency       755      128   97.2268   95.5922   0.932  251658240   251658240
+    l=24   75  reap_saliency      3347      192   86.3018   80.6277   0.949  377487360   125829120
+    l=25   25  reap_saliency       316       64   99.3223   98.8822   0.855  125829120   377487360
+    l=25   50  reap_saliency      1275      128   95.0161   92.4955   0.925  251658240   251658240
+    l=25   75  reap_saliency      3845      192   79.8851   74.8296   0.930  377487360   125829120
+    l=26   25  reap_saliency       375       64   99.2362   97.6697   0.684  125829120   377487360
+    l=26   50  reap_saliency      1182      128   94.5734   85.3405   0.718  251658240   251658240
+    l=26   75  reap_saliency      3583      192   80.3335   64.0660   0.873  377487360   125829120
+    l=27   25  reap_saliency       208       64   99.5400   99.0868   0.855  125829120   377487360
+    l=27   50  reap_saliency       716      128   96.8011   94.0224   0.882  251658240   251658240
+    l=27   75  reap_saliency      2811      192   87.0136   80.0248   0.939  377487360   125829120
+    l=28   25  reap_saliency       188       64   99.5985   99.2643   0.882  125829120   377487360
+    l=28   50  reap_saliency       963      128   96.1353   93.8035   0.910  251658240   251658240
+    l=28   75  reap_saliency      3629      192   83.1645   76.8262   0.930  377487360   125829120
+    l=29   25  reap_saliency       223       65   99.5139   99.0233   0.925  127795200   375521280
+    l=29   50  reap_saliency       909      128   96.2966   92.8964   0.954  251658240   251658240
+    l=29   75  reap_saliency      3361      192   83.9541   74.3110   0.910  377487360   125829120
+    l=30   25  reap_saliency       205       64   99.4774   98.8514   0.910  125829120   377487360
+    l=30   50  reap_saliency       713      128   96.7663   92.9976   0.896  251658240   251658240
+    l=30   75  reap_saliency      2558      192   87.1058   77.1267   0.910  377487360   125829120
+    l=31   25  reap_saliency       132       64   99.6890   99.3316   0.939  125829120   377487360
+    l=31   50  reap_saliency       695      128   97.2186   94.3748   0.925  251658240   251658240
+    l=31   75  reap_saliency      2491      192   87.8568   79.4242   0.930  377487360   125829120
+    l=32   25  reap_saliency       139       64   99.7358   99.4851   0.939  125829120   377487360
+    l=32   50  reap_saliency       720      128   97.3012   94.9615   0.910  251658240   251658240
+    l=32   75  reap_saliency      2891      192   87.4132   79.8977   0.939  377487360   125829120
+    l=33   25  reap_saliency       183       64   99.5707   99.1192   0.910  125829120   377487360
+    l=33   50  reap_saliency       796      128   96.4795   93.0965   0.829  251658240   251658240
+    l=33   75  reap_saliency      3534      192   85.4407   77.8131   0.930  377487360   125829120
+    l=34   25  reap_saliency       220       65   99.5569   99.0642   0.870  127795200   375521280
+    l=34   50  reap_saliency       983      128   96.0609   92.7693   0.910  251658240   251658240
+    l=34   75  reap_saliency      3453      192   82.4100   71.8592   0.882  377487360   125829120
+    l=35   25  reap_saliency       319       64   99.2920   98.4275   0.829  125829120   377487360
+    l=35   50  reap_saliency      1186      128   94.9939   90.2886   0.855  251658240   251658240
+    l=35   75  reap_saliency      3978      192   80.6064   70.8032   0.910  377487360   125829120
+    l=36   25  reap_saliency       196       64   99.5753   98.7942   0.829  125829120   377487360
+    l=36   50  reap_saliency       904      128   96.3312   91.6046   0.829  251658240   251658240
+    l=36   75  reap_saliency      2763      192   85.8890   73.0804   0.882  377487360   125829120
+    l=37   25  reap_saliency       230       64   99.5761   98.9161   0.882  125829120   377487360
+    l=37   50  reap_saliency       943      128   96.1838   92.4534   0.829  251658240   251658240
+    l=37   75  reap_saliency      3416      192   83.7226   75.0816   0.892  377487360   125829120
+    l=38   25  reap_saliency       350       64   99.3781   98.1519   0.778  125829120   377487360
+    l=38   50  reap_saliency      1314      128   94.6355   89.1431   0.842  251658240   251658240
+    l=38   75  reap_saliency      3275      192   81.0208   68.0344   0.864  377487360   125829120
+    l=39   25  reap_saliency       234       64   99.4196   97.4215   0.778  125829120   377487360
+    l=39   50  reap_saliency      1495      128   94.6454   85.5056   0.778  251658240   251658240
+    l=39   75  reap_saliency      4018      192   77.9498   60.9264   0.820  377487360   125829120
+    l=0   25  usage_count        1124       65   98.3954   97.2462   0.675  230031360   675938304
+    l=0   50  usage_count        2617      128   88.6056   85.8557   0.753  452984832   452984832
+    l=0   75  usage_count        4836      192   62.2754   62.5022   0.820  679477248   226492416
+    l=1   25  usage_count         631       64   98.8987   98.2293   0.829  125829120   377487360
+    l=1   50  usage_count        1722      128   92.9921   90.9156   0.829  251658240   251658240
+    l=1   75  usage_count        4336      192   76.6675   72.6923   0.930  377487360   125829120
+    l=2   25  usage_count         834       64   98.5386   97.5546   0.829  125829120   377487360
+    l=2   50  usage_count        2376      128   90.2470   87.7452   0.869  251658240   251658240
+    l=2   75  usage_count        4889      192   68.0438   65.0705   0.901  377487360   125829120
+    l=3   25  usage_count         345       64   99.6314   99.2489   0.939  125829120   377487360
+    l=3   50  usage_count        1226      128   96.6321   94.3436   0.869  251658240   251658240
+    l=3   75  usage_count        3561      192   84.7245   79.9526   0.901  377487360   125829120
+    l=4   25  usage_count         462       64   99.2705   98.8811   0.855  125829120   377487360
+    l=4   50  usage_count        2218      128   92.5425   90.2856   0.829  251658240   251658240
+    l=4   75  usage_count        4971      192   73.4520   68.8126   0.930  377487360   125829120
+    l=5   25  usage_count         579       64   98.9620   98.3380   0.803  125829120   377487360
+    l=5   50  usage_count        1816      128   93.5502   91.2635   0.855  251658240   251658240
+    l=5   75  usage_count        4513      192   78.0735   73.1526   0.959  377487360   125829120
+    l=6   25  usage_count         244       64   99.6253   99.3629   0.882  125829120   377487360
+    l=6   50  usage_count        1316      128   96.8117   94.9927   0.939  251658240   251658240
+    l=6   75  usage_count        4531      192   80.7156   76.4584   0.920  377487360   125829120
+    l=7   25  usage_count         330       64   99.6005   99.3377   0.939  125829120   377487360
+    l=7   50  usage_count        1496      128   95.8270   93.8630   0.896  251658240   251658240
+    l=7   75  usage_count        4182      192   81.9871   77.7066   0.949  377487360   125829120
+    l=8   25  usage_count         605       64   98.9826   98.2496   0.870  125829120   377487360
+    l=8   50  usage_count        1854      128   93.6863   90.7478   0.910  251658240   251658240
+    l=8   75  usage_count        4539      192   75.2580   70.9134   0.969  377487360   125829120
+    l=9   25  usage_count         695       64   98.9411   98.1774   0.882  125829120   377487360
+    l=9   50  usage_count        2245      128   92.3913   89.8057   0.855  251658240   251658240
+    l=9   75  usage_count        5291      192   71.8056   67.3537   0.920  377487360   125829120
+    l=10   25  usage_count         458       64   99.2094   98.7250   0.882  125829120   377487360
+    l=10   50  usage_count        1421      128   95.4838   93.1048   0.896  251658240   251658240
+    l=10   75  usage_count        4761      192   82.0659   76.0744   0.959  377487360   125829120
+    l=11   25  usage_count         526       64   98.9558   98.4896   0.778  125829120   377487360
+    l=11   50  usage_count        1654      128   92.5682   91.7418   0.869  251658240   251658240
+    l=11   75  usage_count        3851      192   77.9985   75.3219   0.959  377487360   125829120
+    l=12   25  usage_count         801       64   98.6765   97.8265   0.829  125829120   377487360
+    l=12   50  usage_count        2226      128   91.8819   88.8764   0.939  251658240   251658240
+    l=12   75  usage_count        4734      192   71.6669   66.4744   0.910  377487360   125829120
+    l=13   25  usage_count        1015       64   97.8511   97.0172   0.730  125829120   377487360
+    l=13   50  usage_count        2181      128   90.0180   87.4702   0.882  251658240   251658240
+    l=13   75  usage_count        4434      192   71.2787   67.7020   0.910  377487360   125829120
+    l=14   25  usage_count        1485       64   95.3191   95.2221   0.675  125829120   377487360
+    l=14   50  usage_count        2726      128   80.4594   81.4656   0.766  251658240   251658240
+    l=14   75  usage_count        4731      192   55.8327   58.0129   0.882  377487360   125829120
+    l=15   25  usage_count         368       64   99.2645   98.9777   0.897  125829120   377487360
+    l=15   50  usage_count        1244      128   94.5293   93.7494   0.896  251658240   251658240
+    l=15   75  usage_count        3997      192   80.7184   78.5543   0.930  377487360   125829120
+    l=16   25  usage_count         500       64   98.9504   98.6788   0.829  125829120   377487360
+    l=16   50  usage_count        1496      128   94.3814   92.9337   0.910  251658240   251658240
+    l=16   75  usage_count        4197      192   79.5717   76.9816   0.979  377487360   125829120
+    l=17   25  usage_count         669       64   98.3843   98.0582   0.778  75497472   226492416
+    l=17   50  usage_count        1489      129   92.8659   91.4470   0.890  152174592   149815296
+    l=17   75  usage_count        3335      192   80.6516   77.2256   0.949  226492416    75497472
+    l=18   25  usage_count        1026       64   97.3601   96.7664   0.730  125829120   377487360
+    l=18   50  usage_count        2613      128   86.8288   85.0813   0.829  251658240   251658240
+    l=18   75  usage_count        4938      192   64.4990   61.3017   0.892  377487360   125829120
+    l=19   25  usage_count         172       65   99.7045   99.5923   0.897  127795200   375521280
+    l=19   50  usage_count         962      128   97.3170   96.2718   0.969  251658240   251658240
+    l=19   75  usage_count        4851      192   85.5976   82.8658   0.939  377487360   125829120
+    l=20   25  usage_count         293       64   99.5633   99.4080   0.969  125829120   377487360
+    l=20   50  usage_count        1241      128   95.6538   94.5911   0.925  251658240   251658240
+    l=20   75  usage_count        4035      192   83.2872   79.8334   0.959  377487360   125829120
+    l=21   25  usage_count         579       64   98.6790   98.4068   0.829  125829120   377487360
+    l=21   50  usage_count        1462      128   92.1933   91.8050   0.803  251658240   251658240
+    l=21   75  usage_count        4276      192   75.7744   74.8755   0.930  377487360   125829120
+    l=22   25  usage_count         868       64   97.4026   97.1996   0.684  125829120   377487360
+    l=22   50  usage_count        2102      128   89.8314   88.0483   0.855  251658240   251658240
+    l=22   75  usage_count        4573      192   70.5841   68.0702   0.892  377487360   125829120
+    l=23   25  usage_count         594       64   98.5109   98.2594   0.855  125829120   377487360
+    l=23   50  usage_count        1846      128   91.2050   90.3567   0.766  251658240   251658240
+    l=23   75  usage_count        4099      192   75.7668   71.9687   0.892  377487360   125829120
+    l=24   25  usage_count         221       64   99.7162   99.5122   0.829  125829120   377487360
+    l=24   50  usage_count        1113      129   96.9966   95.5685   0.932  253624320   249692160
+    l=24   75  usage_count        4054      192   85.2281   81.3784   0.949  377487360   125829120
+    l=25   25  usage_count         413       64   99.2660   98.9507   0.855  125829120   377487360
+    l=25   50  usage_count        1617      128   94.6646   92.9363   0.925  251658240   251658240
+    l=25   75  usage_count        4080      192   78.9306   75.7566   0.930  377487360   125829120
+    l=26   25  usage_count         782       64   98.7339   98.2493   0.684  125829120   377487360
+    l=26   50  usage_count        2173      128   92.4996   89.3894   0.718  251658240   251658240
+    l=26   75  usage_count        4719      192   75.9573   68.5948   0.873  377487360   125829120
+    l=27   25  usage_count         361       64   99.5059   99.1459   0.855  125829120   377487360
+    l=27   50  usage_count        1184      128   96.5945   94.3240   0.882  251658240   251658240
+    l=27   75  usage_count        3550      192   86.3363   80.6853   0.939  377487360   125829120
+    l=28   25  usage_count         304       64   99.5837   99.2982   0.882  125829120   377487360
+    l=28   50  usage_count        1320      128   95.9437   94.0262   0.910  251658240   251658240
+    l=28   75  usage_count        4298      192   81.6450   77.7751   0.930  377487360   125829120
+    l=29   25  usage_count         447       64   99.5073   99.0808   0.925  125829120   377487360
+    l=29   50  usage_count        1722      128   95.8206   92.9938   0.954  251658240   251658240
+    l=29   75  usage_count        3866      192   82.2240   75.8232   0.910  377487360   125829120
+    l=30   25  usage_count         432       64   99.4640   98.8852   0.910  125829120   377487360
+    l=30   50  usage_count        1470      128   96.5350   93.3112   0.896  251658240   251658240
+    l=30   75  usage_count        3730      192   85.6294   78.4020   0.910  377487360   125829120
+    l=31   25  usage_count         285       64   99.6818   99.3365   0.939  125829120   377487360
+    l=31   50  usage_count        1316      128   97.0417   94.4929   0.925  251658240   251658240
+    l=31   75  usage_count        3286      192   85.4046   80.3253   0.930  377487360   125829120
+    l=32   25  usage_count         244       64   99.7324   99.4945   0.939  125829120   377487360
+    l=32   50  usage_count        1158      128   97.1065   95.2030   0.910  251658240   251658240
+    l=32   75  usage_count        3772      192   85.9995   80.6029   0.939  377487360   125829120
+    l=33   25  usage_count         372       64   99.5576   99.1428   0.910  125829120   377487360
+    l=33   50  usage_count        1361      128   96.1842   93.5790   0.829  251658240   251658240
+    l=33   75  usage_count        3708      192   83.8531   78.9658   0.930  377487360   125829120
+    l=34   25  usage_count         421       64   99.5350   99.1492   0.870  125829120   377487360
+    l=34   50  usage_count        1681      128   95.7853   93.1728   0.910  251658240   251658240
+    l=34   75  usage_count        4415      192   80.8305   74.1146   0.882  377487360   125829120
+    l=35   25  usage_count         688       64   99.2586   98.5505   0.829  125829120   377487360
+    l=35   50  usage_count        1782      128   94.3356   90.9810   0.855  251658240   251658240
+    l=35   75  usage_count        4197      192   78.5770   73.1917   0.910  377487360   125829120
+    l=36   25  usage_count         534       64   99.5084   98.8758   0.829  125829120   377487360
+    l=36   50  usage_count        1624      128   94.8012   92.5166   0.829  251658240   251658240
+    l=36   75  usage_count        4005      192   82.8575   75.4749   0.882  377487360   125829120
+    l=37   25  usage_count         462       64   99.5025   99.0372   0.882  125829120   377487360
+    l=37   50  usage_count        1312      128   95.3581   93.2815   0.829  251658240   251658240
+    l=37   75  usage_count        4076      192   80.7091   77.3813   0.892  377487360   125829120
+    l=38   25  usage_count         714       64   99.1764   98.3850   0.778  125829120   377487360
+    l=38   50  usage_count        1978      128   93.7619   90.4620   0.842  251658240   251658240
+    l=38   75  usage_count        4385      192   76.9700   71.7081   0.864  377487360   125829120
+    l=39   25  usage_count         831       64   99.2850   97.7777   0.778  125829120   377487360
+    l=39   50  usage_count        2343      128   91.9365   88.0731   0.778  251658240   251658240
+    l=39   75  usage_count        4836      192   65.6007   66.2909   0.820  377487360   125829120
+
+== 25/50/75% PRUNED totals over every layer (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency      1237     2565   99.2511   98.3076   0.836  5093326848  15240658944
+  TOTAL   50  reap_saliency      2958     5120   94.9006   90.7159   0.866  10166992896  10166992896
+  TOTAL   75  reap_saliency      5361     7680   81.0085   72.0042   0.916  15250489344  5083496448
+  TOTAL   25  usage_count        1485     2562   99.1081   98.5032   0.836  5089001472  15244984320
+  TOTAL   50  usage_count        2726     5122   93.9247   91.5269   0.866  10170138624  10163847168
+  TOTAL   75  usage_count        5291     7680   77.9612   73.6588   0.916  15250489344  5083496448
+[plan] bytes of one expert by carrier f16=6291456 q8=3538944 q4=1966080 q2=1179648 pruned=0
+[plan] prune table JSON written to /home/ctown-admin/factory/omnigenous-fold-298/artifacts/prune_table_mix.json
+[plan] exported tally to /home/ctown-admin/factory/omnigenous-fold-298/artifacts/tally_mix.txt
+[plan] exported SFHEAD01 (10343596 B) to /home/ctown-admin/factory/omnigenous-fold-298/artifacts/heads_mix.sfhead
+[plan] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_c1.wfprof bytes=10997815 (10.488 MiB) weights_sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M mode=saliency lambda=10 heads_f16=false
+[plan] ridge pairs=39 mean_nonzero_var_experts=256.0/256 mean_eff_rank_df=253.82
+[plan] cold format histogram (choose_expert_format + Lloyd act2) f16=0 q8=0 q4=1 q2=10239
+[plan] layer 0 lloyd_ppm(q8=7,q4=982,q2=5793) prune-first=[e6:0.0000, e28:0.0000, e82:0.0000] highest-reap=[e45:1.2533, e195:1.2516, e90:1.0826]
+
+== 25/50/75% PRUNED per layer: exact REAP saliency vs naive usage count (law C with the 0-byte pruned row; eps by bisection) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+    l=0   25  reap_saliency       624       64   99.1194   96.0123   0.730  226492416   679477248
+    l=0   50  reap_saliency      2123      128   90.5691   78.4098   0.718  452984832   452984832
+    l=0   75  reap_saliency      5391      192   66.8340   50.5434   0.811  679477248   226492416
+    l=1   25  reap_saliency       423       64   99.0066   97.8919   0.882  125829120   377487360
+    l=1   50  reap_saliency      1709      128   93.0330   87.0964   0.896  251658240   251658240
+    l=1   75  reap_saliency      4142      192   75.1231   64.5737   0.855  377487360   125829120
+    l=2   25  reap_saliency       524       64   98.7078   97.4640   0.803  125829120   377487360
+    l=2   50  reap_saliency      2259      128   91.0113   85.6881   0.882  251658240   251658240
+    l=2   75  reap_saliency      4986      192   68.0394   60.4606   0.915  377487360   125829120
+    l=3   25  reap_saliency       149       64   99.6706   99.2497   0.939  125829120   377487360
+    l=3   50  reap_saliency       875      128   96.9194   93.3554   0.910  251658240   251658240
+    l=3   75  reap_saliency      3275      192   84.7195   73.9175   0.869  377487360   125829120
+    l=4   25  reap_saliency       336       64   99.4004   98.8245   0.855  125829120   377487360
+    l=4   50  reap_saliency      1471      128   94.0934   89.3949   0.882  251658240   251658240
+    l=4   75  reap_saliency      4872      192   74.2538   64.7623   0.910  377487360   125829120
+    l=5   25  reap_saliency       325       64   99.2620   98.4192   0.843  125829120   377487360
+    l=5   50  reap_saliency      1335      128   94.6561   90.4105   0.869  251658240   251658240
+    l=5   75  reap_saliency      3872      192   78.8343   68.8249   0.910  377487360   125829120
+    l=6   25  reap_saliency        81       64   99.8560   99.6993   1.000  226492416   679477248
+    l=6   50  reap_saliency       435      129   98.4018   96.7607   0.918  456523776   449445888
+    l=6   75  reap_saliency      1854      192   92.0809   86.3579   0.959  679477248   226492416
+    l=7   25  reap_saliency        75       64   99.8698   99.7111   0.912  125829120   377487360
+    l=7   50  reap_saliency       713      128   97.9598   95.9780   0.910  251658240   251658240
+    l=7   75  reap_saliency      2372      192   89.3053   82.2385   0.915  377487360   125829120
+    l=8   25  reap_saliency       187       64   99.5941   99.2001   0.910  125829120   377487360
+    l=8   50  reap_saliency       938      128   96.5662   93.8213   0.910  251658240   251658240
+    l=8   75  reap_saliency      3748      192   83.7935   76.3216   0.949  377487360   125829120
+    l=9   25  reap_saliency       243       64   99.4111   98.9166   0.882  125829120   377487360
+    l=9   50  reap_saliency      1030      128   95.7572   92.5492   0.890  251658240   251658240
+    l=9   75  reap_saliency      4982      192   78.5609   72.0641   0.949  377487360   125829120
+    l=10   25  reap_saliency        93       64   99.8383   99.6614   0.910  125829120   377487360
+    l=10   50  reap_saliency       510      128   98.0994   96.2588   0.910  251658240   251658240
+    l=10   75  reap_saliency      1739      192   91.7347   84.7365   0.939  377487360   125829120
+    l=11   25  reap_saliency       250       64   99.4003   98.9825   0.806  125829120   377487360
+    l=11   50  reap_saliency       855      128   96.2556   93.9486   0.910  251658240   251658240
+    l=11   75  reap_saliency      3245      192   84.4411   78.3177   0.959  377487360   125829120
+    l=12   25  reap_saliency       343       64   99.2225   98.4643   0.857  125829120   377487360
+    l=12   50  reap_saliency      1309      128   94.4103   90.8565   0.904  251658240   251658240
+    l=12   75  reap_saliency      4991      192   75.4437   69.9389   0.959  377487360   125829120
+    l=13   25  reap_saliency       560       64   98.8838   97.8658   0.803  125829120   377487360
+    l=13   50  reap_saliency      1942      128   91.8047   87.3591   0.842  251658240   251658240
+    l=13   75  reap_saliency      4280      192   72.6872   66.0109   0.930  377487360   125829120
+    l=14   25  reap_saliency       809       64   97.6650   95.1240   0.707  125829120   377487360
+    l=14   50  reap_saliency      2153      128   88.2788   79.5717   0.778  251658240   251658240
+    l=14   75  reap_saliency      5111      192   66.9400   53.0514   0.855  377487360   125829120
+    l=15   25  reap_saliency       120       64   99.7447   99.5585   0.870  125829120   377487360
+    l=15   50  reap_saliency       594      128   97.7699   96.2823   0.910  251658240   251658240
+    l=15   75  reap_saliency      2977      192   88.4000   83.3598   0.939  377487360   125829120
+    l=16   25  reap_saliency       121       64   99.7111   99.4998   0.870  125829120   377487360
+    l=16   50  reap_saliency       828      128   96.9758   94.8107   0.855  251658240   251658240
+    l=16   75  reap_saliency      2498      192   87.1249   80.7561   0.930  377487360   125829120
+    l=17   25  reap_saliency       318       64   99.1974   98.6900   0.857  125829120   377487360
+    l=17   50  reap_saliency      1329      128   94.3923   91.4000   0.842  251658240   251658240
+    l=17   75  reap_saliency      3492      192   80.7304   75.1173   0.930  377487360   125829120
+    l=18   25  reap_saliency       824       64   97.8017   95.8309   0.730  125829120   377487360
+    l=18   50  reap_saliency      2337      128   88.7209   82.8100   0.778  251658240   251658240
+    l=18   75  reap_saliency      4465      192   67.4549   59.4151   0.920  377487360   125829120
+    l=19   25  reap_saliency        48       64   99.9242   99.8510   0.939  125829120   377487360
+    l=19   50  reap_saliency       187      128   99.2190   98.4345   0.883  251658240   251658240
+    l=19   75  reap_saliency      1057      192   96.1830   92.9943   0.949  377487360   125829120
+    l=20   25  reap_saliency        53       64   99.8679   99.7291   0.912  125829120   377487360
+    l=20   50  reap_saliency       311      128   98.9413   97.9615   0.939  251658240   251658240
+    l=20   75  reap_saliency      1915      192   93.6017   88.7332   0.949  377487360   125829120
+    l=21   25  reap_saliency       229       64   99.5068   99.1188   0.843  75497472   226492416
+    l=21   50  reap_saliency      1000      128   96.1135   93.8059   0.896  150994944   150994944
+    l=21   75  reap_saliency      3345      192   82.9946   76.6042   0.930  226492416    75497472
+    l=22   25  reap_saliency       838       64   97.8535   96.2453   0.778  125829120   377487360
+    l=22   50  reap_saliency      2181      128   89.0650   83.5475   0.803  251658240   251658240
+    l=22   75  reap_saliency      4559      192   69.2188   59.3014   0.864  377487360   125829120
+    l=23   25  reap_saliency       377       64   99.1832   98.7081   0.855  75497472   226492416
+    l=23   50  reap_saliency      1768      128   92.9035   89.3651   0.829  150994944   150994944
+    l=23   75  reap_saliency      4943      192   73.6124   63.5111   0.837  226492416    75497472
+    l=24   25  reap_saliency        48       65   99.9004   99.7318   0.884  127795200   375521280
+    l=24   50  reap_saliency       275      128   99.0857   97.7665   0.925  251658240   251658240
+    l=24   75  reap_saliency      1417      192   94.5121   88.6230   0.939  377487360   125829120
+    l=25   25  reap_saliency       167       64   99.6569   99.2804   0.910  125829120   377487360
+    l=25   50  reap_saliency       684      128   97.0917   94.3954   0.842  251658240   251658240
+    l=25   75  reap_saliency      3189      192   87.5605   79.5708   0.939  377487360   125829120
+    l=26   25  reap_saliency       426       64   99.1188   97.3304   0.697  125829120   377487360
+    l=26   50  reap_saliency      1477      128   93.3015   84.3582   0.741  251658240   251658240
+    l=26   75  reap_saliency      4450      192   74.6863   58.4293   0.837  377487360   125829120
+    l=27   25  reap_saliency       170       64   99.6650   99.2579   0.855  125829120   377487360
+    l=27   50  reap_saliency       591      128   97.3579   94.7033   0.925  251658240   251658240
+    l=27   75  reap_saliency      2054      192   89.8177   80.7281   0.949  377487360   125829120
+    l=28   25  reap_saliency       141       64   99.7222   99.4375   0.939  125829120   377487360
+    l=28   50  reap_saliency       865      129   96.9917   94.1643   0.918  253624320   249692160
+    l=28   75  reap_saliency      2995      192   86.3770   78.1119   0.959  377487360   125829120
+    l=29   25  reap_saliency       221       64   99.5601   99.0845   0.855  125829120   377487360
+    l=29   50  reap_saliency       937      128   96.3717   92.4725   0.910  251658240   251658240
+    l=29   75  reap_saliency      3927      192   83.1734   69.4641   0.873  377487360   125829120
+    l=30   25  reap_saliency       236       64   99.4645   98.7821   0.829  125829120   377487360
+    l=30   50  reap_saliency       771      128   96.5929   93.1695   0.925  251658240   251658240
+    l=30   75  reap_saliency      3257      192   86.0579   74.7688   0.920  377487360   125829120
+    l=31   25  reap_saliency       148       64   99.6817   99.2552   0.925  125829120   377487360
+    l=31   50  reap_saliency       646      128   97.3209   93.8520   0.918  251658240   251658240
+    l=31   75  reap_saliency      1988      192   89.6022   77.8067   0.930  377487360   125829120
+    l=32   25  reap_saliency       143       64   99.7155   99.4483   0.955  125829120   377487360
+    l=32   50  reap_saliency       849      128   96.9714   94.1833   0.925  251658240   251658240
+    l=32   75  reap_saliency      2623      192   87.1698   77.7968   0.969  377487360   125829120
+    l=33   25  reap_saliency       252       64   99.4928   98.9933   0.910  125829120   377487360
+    l=33   50  reap_saliency       981      128   95.7993   91.5499   0.925  251658240   251658240
+    l=33   75  reap_saliency      2557      192   84.3891   72.3746   0.949  377487360   125829120
+    l=34   25  reap_saliency       201       64   99.5907   99.1495   0.969  125829120   377487360
+    l=34   50  reap_saliency      1205      128   95.5218   91.4108   0.896  251658240   251658240
+    l=34   75  reap_saliency      3811      192   81.8186   69.6663   0.910  377487360   125829120
+    l=35   25  reap_saliency       346       64   99.2923   98.5636   0.939  125829120   377487360
+    l=35   50  reap_saliency      1211      128   94.5442   88.8117   0.896  251658240   251658240
+    l=35   75  reap_saliency      4045      192   79.6642   64.9528   0.882  377487360   125829120
+    l=36   25  reap_saliency       300       64   99.4269   98.7252   0.829  125829120   377487360
+    l=36   50  reap_saliency      1037      128   95.4010   90.5812   0.882  251658240   251658240
+    l=36   75  reap_saliency      3896      192   81.6584   65.9323   0.882  377487360   125829120
+    l=37   25  reap_saliency       307       64   99.4597   98.7234   0.817  125829120   377487360
+    l=37   50  reap_saliency      1222      128   95.4112   90.8511   0.896  251658240   251658240
+    l=37   75  reap_saliency      3793      192   81.3815   68.7373   0.920  377487360   125829120
+    l=38   25  reap_saliency       349       64   99.4170   98.5131   0.870  125829120   377487360
+    l=38   50  reap_saliency      1696      128   93.0062   87.4629   0.882  251658240   251658240
+    l=38   75  reap_saliency      4742      192   73.2352   59.9225   0.864  377487360   125829120
+    l=39   25  reap_saliency       296       64   99.2699   96.3193   0.778  125829120   377487360
+    l=39   50  reap_saliency      1073      128   95.1612   81.5136   0.829  251658240   251658240
+    l=39   75  reap_saliency      3667      192   80.8199   52.7011   0.864  377487360   125829120
+    l=0   25  usage_count        1164       64   98.6051   97.2690   0.730  226492416   679477248
+    l=0   50  usage_count        3051      128   86.4774   83.1016   0.718  452984832   452984832
+    l=0   75  usage_count        4847      192   57.1239   57.5969   0.811  679477248   226492416
+    l=1   25  usage_count         749       64   98.8933   98.0490   0.882  125829120   377487360
+    l=1   50  usage_count        2509      128   92.3475   87.8556   0.896  251658240   251658240
+    l=1   75  usage_count        4297      192   71.5064   66.6383   0.855  377487360   125829120
+    l=2   25  usage_count         830       64   98.5457   97.7439   0.803  125829120   377487360
+    l=2   50  usage_count        2870      128   89.9681   86.2306   0.882  251658240   251658240
+    l=2   75  usage_count        4775      193   65.6049   61.4157   0.915  379453440   123863040
+    l=3   25  usage_count         325       64   99.6668   99.2597   0.939  125829120   377487360
+    l=3   50  usage_count        1688      128   96.5964   93.6064   0.910  251658240   251658240
+    l=3   75  usage_count        4170      193   81.1813   75.7745   0.869  379453440   123863040
+    l=4   25  usage_count         595       64   99.2972   98.9013   0.855  125829120   377487360
+    l=4   50  usage_count        2645      128   93.5360   90.0774   0.882  251658240   251658240
+    l=4   75  usage_count        4875      192   71.9868   67.1177   0.910  377487360   125829120
+    l=5   25  usage_count         586       65   99.1676   98.5076   0.843  127795200   375521280
+    l=5   50  usage_count        1913      128   94.0876   91.0289   0.869  251658240   251658240
+    l=5   75  usage_count        4875      192   77.1050   70.6350   0.910  377487360   125829120
+    l=6   25  usage_count         180       64   99.8560   99.6993   1.000  226492416   679477248
+    l=6   50  usage_count         821      128   98.3835   97.0451   0.918  452984832   452984832
+    l=6   75  usage_count        2861      192   91.6994   86.7371   0.959  679477248   226492416
+    l=7   25  usage_count         171       66   99.8472   99.6975   0.912  129761280   373555200
+    l=7   50  usage_count        1173      128   97.7994   96.2425   0.910  251658240   251658240
+    l=7   75  usage_count        3177      193   87.9585   82.8768   0.915  379453440   123863040
+    l=8   25  usage_count         361       64   99.5789   99.2308   0.910  125829120   377487360
+    l=8   50  usage_count        1381      128   96.4206   94.0542   0.910  251658240   251658240
+    l=8   75  usage_count        4225      192   83.3901   76.9987   0.949  377487360   125829120
+    l=9   25  usage_count         415       64   99.3841   98.9960   0.882  125829120   377487360
+    l=9   50  usage_count        1697      129   95.3475   92.6585   0.890  253624320   249692160
+    l=9   75  usage_count        4938      192   77.9034   73.2079   0.949  377487360   125829120
+    l=10   25  usage_count         207       64   99.8271   99.6804   0.910  125829120   377487360
+    l=10   50  usage_count         911      128   97.9365   96.3906   0.910  251658240   251658240
+    l=10   75  usage_count        2816      192   91.3231   85.4262   0.939  377487360   125829120
+    l=11   25  usage_count         397       66   99.2691   98.9798   0.806  129761280   373555200
+    l=11   50  usage_count        1200      128   96.0812   94.2311   0.910  251658240   251658240
+    l=11   75  usage_count        3746      192   82.8519   79.1221   0.959  377487360   125829120
+    l=12   25  usage_count         550       66   99.0925   98.4932   0.857  129761280   373555200
+    l=12   50  usage_count        1868      129   93.9711   91.0804   0.904  253624320   249692160
+    l=12   75  usage_count        4902      192   74.8311   70.8282   0.959  377487360   125829120
+    l=13   25  usage_count         821       64   98.6309   98.1104   0.803  125829120   377487360
+    l=13   50  usage_count        2320      128   90.7647   87.9875   0.842  251658240   251658240
+    l=13   75  usage_count        4649      192   71.9435   66.9372   0.930  377487360   125829120
+    l=14   25  usage_count        1218       64   97.0371   95.8038   0.707  125829120   377487360
+    l=14   50  usage_count        3105      128   86.4523   82.2936   0.778  251658240   251658240
+    l=14   75  usage_count        5118      192   62.5062   56.3845   0.855  377487360   125829120
+    l=15   25  usage_count         198       65   99.7153   99.5504   0.870  127795200   375521280
+    l=15   50  usage_count         975      128   97.4576   96.5080   0.910  251658240   251658240
+    l=15   75  usage_count        3340      192   87.4546   84.4630   0.939  377487360   125829120
+    l=16   25  usage_count         234       65   99.6905   99.5079   0.870  127795200   375521280
+    l=16   50  usage_count        1209      128   96.7043   95.4120   0.855  251658240   251658240
+    l=16   75  usage_count        3204      192   86.7608   81.9650   0.930  377487360   125829120
+    l=17   25  usage_count         487       66   99.0659   98.6692   0.857  129761280   373555200
+    l=17   50  usage_count        1615      128   93.5052   92.1701   0.842  251658240   251658240
+    l=17   75  usage_count        3900      192   79.8141   75.8143   0.930  377487360   125829120
+    l=18   25  usage_count        1047       64   97.4878   96.5946   0.730  125829120   377487360
+    l=18   50  usage_count        2500      128   86.9376   84.9252   0.778  251658240   251658240
+    l=18   75  usage_count        4739      192   66.0014   61.7588   0.920  377487360   125829120
+    l=19   25  usage_count          81       64   99.9210   99.8582   0.939  125829120   377487360
+    l=19   50  usage_count         343      130   99.1114   98.4517   0.883  255590400   247726080
+    l=19   75  usage_count        1886      192   95.9796   93.2597   0.949  377487360   125829120
+    l=20   25  usage_count         108       66   99.8489   99.7192   0.912  129761280   373555200
+    l=20   50  usage_count         523      128   98.8982   98.0382   0.939  251658240   251658240
+    l=20   75  usage_count        2861      192   93.2545   89.1548   0.949  377487360   125829120
+    l=21   25  usage_count         406       65   99.4247   99.1161   0.843  76677120   225312768
+    l=21   50  usage_count        1272      128   95.8157   94.1670   0.896  150994944   150994944
+    l=21   75  usage_count        4143      192   81.8134   77.7959   0.930  226492416    75497472
+    l=22   25  usage_count        1065       64   97.5449   96.7463   0.778  125829120   377487360
+    l=22   50  usage_count        2500      128   87.5816   85.7549   0.803  251658240   251658240
+    l=22   75  usage_count        4784      192   65.8717   63.0046   0.864  377487360   125829120
+    l=23   25  usage_count         505       64   99.1250   98.8335   0.855  75497472   226492416
+    l=23   50  usage_count        2094      128   92.0426   91.4650   0.829  150994944   150994944
+    l=23   75  usage_count        5822      192   67.8962   68.0313   0.837  226492416    75497472
+    l=24   25  usage_count         117       65   99.8974   99.7517   0.884  127795200   375521280
+    l=24   50  usage_count         586      128   99.0370   97.9217   0.925  251658240   251658240
+    l=24   75  usage_count        2320      192   94.1580   89.2351   0.939  377487360   125829120
+    l=25   25  usage_count         334       64   99.6375   99.3292   0.910  125829120   377487360
+    l=25   50  usage_count        1137      128   96.6528   94.8622   0.842  251658240   251658240
+    l=25   75  usage_count        4017      192   86.7175   80.3156   0.939  377487360   125829120
+    l=26   25  usage_count        1020       65   98.7556   97.9389   0.697  127795200   375521280
+    l=26   50  usage_count        2401      128   90.2955   87.2652   0.741  251658240   251658240
+    l=26   75  usage_count        4893      192   69.4234   64.5078   0.837  377487360   125829120
+    l=27   25  usage_count         334       64   99.6279   99.3048   0.855  125829120   377487360
+    l=27   50  usage_count        1155      128   97.1734   94.8586   0.925  251658240   251658240
+    l=27   75  usage_count        3322      192   89.4145   81.2382   0.949  377487360   125829120
+    l=28   25  usage_count         270       64   99.7208   99.4565   0.939  125829120   377487360
+    l=28   50  usage_count        1453      128   96.8289   94.5435   0.918  251658240   251658240
+    l=28   75  usage_count        3909      192   85.8093   78.5822   0.959  377487360   125829120
+    l=29   25  usage_count         451       64   99.5301   99.1477   0.855  125829120   377487360
+    l=29   50  usage_count        1733      128   96.1360   92.7939   0.910  251658240   251658240
+    l=29   75  usage_count        4938      192   80.3923   71.8176   0.873  377487360   125829120
+    l=30   25  usage_count         460       64   99.4306   98.9238   0.829  125829120   377487360
+    l=30   50  usage_count        1327      128   96.3434   93.2850   0.925  251658240   251658240
+    l=30   75  usage_count        4378      192   84.9333   76.0950   0.920  377487360   125829120
+    l=31   25  usage_count         288       65   99.6620   99.2515   0.925  127795200   375521280
+    l=31   50  usage_count        1462      129   96.9973   93.8484   0.918  253624320   249692160
+    l=31   75  usage_count        3981      192   88.9917   78.7628   0.930  377487360   125829120
+    l=32   25  usage_count         252       65   99.6940   99.4312   0.955  127795200   375521280
+    l=32   50  usage_count        1498      128   96.8242   94.3972   0.925  251658240   251658240
+    l=32   75  usage_count        4035      192   86.9442   78.2202   0.969  377487360   125829120
+    l=33   25  usage_count         442       64   99.4815   99.0349   0.910  125829120   377487360
+    l=33   50  usage_count        1913      128   95.5952   91.6708   0.925  251658240   251658240
+    l=33   75  usage_count        4279      192   83.6898   73.0833   0.949  377487360   125829120
+    l=34   25  usage_count         433       64   99.5838   99.1658   0.969  125829120   377487360
+    l=34   50  usage_count        1904      128   95.0357   91.9028   0.896  251658240   251658240
+    l=34   75  usage_count        4965      192   80.2785   71.4845   0.910  377487360   125829120
+    l=35   25  usage_count         640       64   99.2647   98.5952   0.939  125829120   377487360
+    l=35   50  usage_count        2076      128   94.2389   89.3579   0.896  251658240   251658240
+    l=35   75  usage_count        5154      192   76.1545   66.8451   0.882  377487360   125829120
+    l=36   25  usage_count         577       64   99.3332   98.8480   0.829  125829120   377487360
+    l=36   50  usage_count        1904      128   94.9633   91.0624   0.882  251658240   251658240
+    l=36   75  usage_count        5479      192   74.8569   68.7951   0.882  377487360   125829120
+    l=37   25  usage_count         568       65   99.2792   98.8164   0.817  127795200   375521280
+    l=37   50  usage_count        2022      128   95.0996   91.2727   0.896  251658240   251658240
+    l=37   75  usage_count        4875      192   78.9229   70.6034   0.920  377487360   125829120
+    l=38   25  usage_count         785       65   99.2883   98.5510   0.870  127795200   375521280
+    l=38   50  usage_count        2446      128   91.8103   88.4668   0.882  251658240   251658240
+    l=38   75  usage_count        5507      192   68.4298   63.1879   0.864  377487360   125829120
+    l=39   25  usage_count        1182       64   99.0504   96.7842   0.778  125829120   377487360
+    l=39   50  usage_count        2843      128   93.2667   83.8635   0.829  251658240   251658240
+    l=39   75  usage_count        5552      192   75.6076   57.0155   0.864  377487360   125829120
+
+== 25/50/75% PRUNED totals over every layer (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency       838     2561   99.3545   98.5829   0.859  5135794176  15399518208
+  TOTAL   50  reap_saliency      2337     5122   95.1664   91.0281   0.876  10273161216  10262151168
+  TOTAL   75  reap_saliency      5391     7680   81.5593   71.7875   0.912  15401484288  5133828096
+  TOTAL   25  usage_count        1218     2580   99.2333   98.7337   0.859  5172363264  15362949120
+  TOTAL   50  usage_count        3105     5125   94.3021   91.8038   0.876  10277486592  10257825792
+  TOTAL   75  usage_count        5822     7683   78.8284   73.5684   0.912  15407382528  5127929856
+[plan] bytes of one expert by carrier f16=6291456 q8=3538944 q4=1966080 q2=1179648 pruned=0
+[plan] prune table JSON written to /home/ctown-admin/factory/omnigenous-fold-298/artifacts/prune_table_c1.json
+WFPROF01 path=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_mix.wfprof bytes=11009380 (10.499 MiB)
+  weights_sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M corpus_id=mix_c1c2 trajs=48 tokens=33237
+  shape=40x256 top_k=8 mode=saliency lambda=10 heads_f16=false pairs=39
+  cold_carriers f16=0 q8=0 q4=1 q2=10239
+/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_mix.wfprof 11009380
+/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_c1.wfprof 10997815
+
+=== HELD-OUT EVAL C1 (whole trajectories; both passes tiered with the C1 profile's plan: trace pass + the measured pass's hit rate, cold bytes/token) ===
+[identity] GGUF arch=qwen4exp block_count=41 nextn_predict_layers=1 trunk_layers=40 expert_count=256
+[eval] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_c1.wfprof bytes=10997815 (10.488 MiB) weights_sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M
+[eval] tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
+[eval] heldout=/home/ctown-admin/factory/omnigenous-fold-298/data/c1_heldout.jsonl trajs=12 total_tokens=5362 decode_region_tokens=1672
+[eval] MEASURED prefill throughput (tiered trace pass, cap 16) 5362 tokens in 1489.18 s = 3.60 tok/s, 214480 route records
+[eval] TIERED BILL (trace pass) routed_uses=1715840 resident_hit=35.2905% non_resident_uses=1110312 (64.7095%) · fetch_events=140360 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=11258 disk_misses=129102 evictions=128462
+[eval] TIERED BILL (trace pass) cold bytes/token non_resident_priced=275958988800 B = 51465682.36 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=253824860160 B = 47337721.03 B/tok
+
+== HELD-OUT PRUNING IMPACT, MEASURED on the whole held-out trajectories (law-T tally of 1715840 routed uses; exact integer sums) ==
+  arm            %   events_hit%   obs_hit%   gate_mass_dropped%   saliency_dropped%
+  reap_saliency  25      12.9760     2.0796               1.7340              1.1936
+  reap_saliency  50      47.1568    10.2704               8.5813              6.0803
+  reap_saliency  75      84.4191    29.9471              26.2213             20.6812
+  usage_count    25      12.2412     1.9914               1.7157              1.3685
+  usage_count    50      45.3777     9.5639               8.3274              7.0061
+  usage_count    75      83.3061    28.2462              25.6308             23.4012
+
+== the calibration's own view of the same arms (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency       838     2561   99.3545   98.5829   0.859  5135794176  15399518208
+  TOTAL   50  reap_saliency      2337     5122   95.1664   91.0281   0.876  10273161216  10262151168
+  TOTAL   75  reap_saliency      5391     7680   81.5593   71.7875   0.912  15401484288  5133828096
+  TOTAL   25  usage_count        1218     2580   99.2333   98.7337   0.859  5172363264  15362949120
+  TOTAL   50  usage_count        3105     5125   94.3021   91.8038   0.876  10277486592  10257825792
+  TOTAL   75  usage_count        5822     7683   78.8284   73.5684   0.912  15407382528  5127929856
+
+[eval] O(E^2 + E*T) replan latency at E=256, L=40 min=6.947 ms median=7.264 ms p95=8.149 ms
+
+== Ridge lambda sweep & CountLM recall on held-out ==
+  lam=0.1    eff_rank_df=255.98/256  recall@8=65.21%  recall@16=81.14%  recall@32=90.00%
+  lam=1      eff_rank_df=255.77/256  recall@8=65.21%  recall@16=81.14%  recall@32=89.99%
+  lam=10     eff_rank_df=253.82/256  recall@8=65.20%  recall@16=81.13%  recall@32=89.98%
+  lam=100    eff_rank_df=239.57/256  recall@8=65.05%  recall@16=80.98%  recall@32=89.86%
+  CountLM(order=4) token-ahead recall@8=43.63% (746989/1712000)
+
+[eval] heldout distinct experts touched per layer mean=241.6/256 (94.4%)
+
+== HELD-OUT 5-ARM COMPARISON, SIMULATED trace replay (total_slots=cap per layer: half pinned + half LRU for profiled arms; 1966080 B/expert) ==
+  cap  arm                                   hit%   reap%   dec_hit%  dec_reap%  miss/tok   MB/tok   pf/tok
+   26  (i)  No profile / LRU baseline        63.60   67.26     63.13      67.87    116.47   228.99     0.00
+   26  (ii) T1 raw-count tier plan           61.98   65.37     59.27      63.33    121.65   239.17     0.00
+   26  (iii) REAP saliency tier plan         61.06   67.88     58.67      67.53    124.61   245.00     0.00
+   26  (iv) + Ridge heads + CountLM          76.65   85.19     74.08      84.31     74.73   146.92   100.06
+   26  (v)  + Prefill->decode replan         76.90   85.09     74.11      83.98     73.93   145.35    98.23
+   26  (dial) Mixed C1+C2 REAP + Ridge       72.66   81.65     69.89      80.23     87.50   172.03   123.26
+
+   64  (i)  No profile / LRU baseline        82.46   84.85     83.34      86.43     56.12   110.34     0.00
+   64  (ii) T1 raw-count tier plan           82.23   85.32     82.28      86.00     56.86   111.80     0.00
+   64  (iii) REAP saliency tier plan         81.65   85.99     81.90      87.57     58.72   115.44     0.00
+   64  (iv) + Ridge heads + CountLM          87.90   92.61     87.19      92.77     38.71    76.10    38.59
+   64  (v)  + Prefill->decode replan         88.04   92.61     87.14      92.58     38.28    75.27    37.74
+   64  (dial) Mixed C1+C2 REAP + Ridge       85.66   90.76     84.41      90.37     45.89    90.23    48.21
+
+  120  (i)  No profile / LRU baseline        92.83   94.11     93.34      95.10     22.94    45.11     0.00
+  120  (ii) T1 raw-count tier plan           93.28   94.80     93.51      95.59     21.51    42.28     0.00
+  120  (iii) REAP saliency tier plan         93.09   95.19     93.27      95.89     22.10    43.45     0.00
+  120  (iv) + Ridge heads + CountLM          95.00   97.06     94.96      97.27     16.00    31.46    11.37
+  120  (v)  + Prefill->decode replan         95.05   97.05     94.94      97.23     15.84    31.15    11.23
+  120  (dial) Mixed C1+C2 REAP + Ridge       94.05   96.35     93.82      96.49     19.05    37.45    14.12
+
+
+== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget); loaded in 81.1 s) ==
+[eval] MEASURED tiered prefill throughput 5362 tokens in 1452.30 s = 3.69 tok/s
+[eval] MEASURED held-out hit rate routed_uses=1715840 resident_hit=35.2905% non_resident_uses=1110312 (64.7095%) · fetch_events=140360 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=11258 disk_misses=129102 evictions=128462
+[eval] MEASURED cold bytes/token non_resident_priced=275958988800 B = 51465682.36 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=253824860160 B = 47337721.03 B/tok
+[eval] MEASURED prefetch reads=0 hits=0 wasted=0
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 5538492416 B (5.16 GiB)
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 8529149952 B (7.94 GiB)
+[step] eval C1: /usr/bin/time -v peak RSS 8830172 kB (8.42 GiB), wall 54:22.46, MemAvailable now 27 GiB, stderr fetch lines counted 280720 (not kept), exit 0
+
+=== HELD-OUT EVAL C2 (the public-domain corpus, its own held-out books; both passes tiered with the mixed profile's plan) ===
+[identity] GGUF arch=qwen4exp block_count=41 nextn_predict_layers=1 trunk_layers=40 expert_count=256
+[eval] sidecar=/home/ctown-admin/factory/omnigenous-fold-298/artifacts/model_mix.wfprof bytes=11009380 (10.499 MiB) weights_sha256=d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 quant=UD-Q4_K_M
+[eval] tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget)
+[eval] heldout=/home/ctown-admin/factory/omnigenous-fold-298/data/c2_heldout.jsonl trajs=12 total_tokens=8972 decode_region_tokens=4487
+[eval] MEASURED prefill throughput (tiered trace pass, cap 16) 8972 tokens in 2445.65 s = 3.67 tok/s, 358880 route records
+[eval] TIERED BILL (trace pass) routed_uses=2871040 resident_hit=49.5078% non_resident_uses=1449651 (50.4922%) · fetch_events=143476 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=15190 disk_misses=128286 evictions=127646
+[eval] TIERED BILL (trace pass) cold bytes/token non_resident_priced=282085294080 B = 31440625.73 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=252220538880 B = 28111963.76 B/tok
+
+== HELD-OUT PRUNING IMPACT, MEASURED on the whole held-out trajectories (law-T tally of 2871040 routed uses; exact integer sums) ==
+  arm            %   events_hit%   obs_hit%   gate_mass_dropped%   saliency_dropped%
+  reap_saliency  25       0.7521     0.0994               0.0729              0.0426
+  reap_saliency  50       8.5845     1.2405               0.9091              0.5935
+  reap_saliency  75      44.1705     8.7826               6.8987              5.1554
+  usage_count    25       0.6710     0.0898               0.0685              0.0428
+  usage_count    50       7.8193     1.1329               0.8629              0.5925
+  usage_count    75      42.3626     8.2934               6.7272              5.4836
+
+== the calibration's own view of the same arms (ratios of exact integer sums) ==
+  layer   %  arm            eps_ppm     pruned  kept_sal%  kept_cnt%  overlap  pruned_B  resident_B
+  TOTAL   25  reap_saliency        64     2586   99.9782   99.9327   0.907  5184946176  15350366208
+  TOTAL   50  reap_saliency       884     5124   99.5329   98.8923   0.921  10275520512  10259791872
+  TOTAL   75  reap_saliency      5060     7680   95.2989   91.6630   0.960  15401484288  5133828096
+  TOTAL   25  usage_count         109     2631   99.9666   99.9383   0.907  5273419776  15261892608
+  TOTAL   50  usage_count         928     5136   99.4634   98.9813   0.921  10299113472  10236198912
+  TOTAL   75  usage_count        5240     7680   94.8043   92.1561   0.960  15401484288  5133828096
+
+[eval] O(E^2 + E*T) replan latency at E=256, L=40 min=5.666 ms median=5.813 ms p95=6.057 ms
+
+== Ridge lambda sweep & CountLM recall on held-out ==
+  lam=0.1    eff_rank_df=255.99/256  recall@8=72.09%  recall@16=88.50%  recall@32=95.31%
+  lam=1      eff_rank_df=255.91/256  recall@8=72.09%  recall@16=88.50%  recall@32=95.31%
+  lam=10     eff_rank_df=255.12/256  recall@8=72.09%  recall@16=88.50%  recall@32=95.31%
+  lam=100    eff_rank_df=248.03/256  recall@8=72.06%  recall@16=88.45%  recall@32=95.28%
+  CountLM(order=4) token-ahead recall@8=46.80% (1341731/2867200)
+
+[eval] heldout distinct experts touched per layer mean=205.6/256 (80.3%)
+
+== HELD-OUT 5-ARM COMPARISON, SIMULATED trace replay (total_slots=cap per layer: half pinned + half LRU for profiled arms; 1966080 B/expert) ==
+  cap  arm                                   hit%   reap%   dec_hit%  dec_reap%  miss/tok   MB/tok   pf/tok
+   26  (i)  No profile / LRU baseline        74.74   80.71     75.03      81.03     80.83   158.93     0.00
+   26  (ii) T1 raw-count tier plan           74.40   80.82     74.64      81.10     81.91   161.03     0.00
+   26  (iii) REAP saliency tier plan         73.18   80.70     73.43      80.99     85.84   168.76     0.00
+   26  (iv) + Ridge heads + CountLM          84.30   91.01     84.45      91.13     50.25    98.80    61.24
+   26  (v)  + Prefill->decode replan         85.48   91.61     85.75      91.81     46.45    91.33    52.31
+   26  (dial) Mixed C1+C2 REAP + Ridge       60.99   74.89     61.17      75.05    124.84   245.45   154.26
+
+   64  (i)  No profile / LRU baseline        92.96   95.29     93.35      95.65     22.52    44.28     0.00
+   64  (ii) T1 raw-count tier plan           91.81   94.64     92.05      94.89     26.20    51.51     0.00
+   64  (iii) REAP saliency tier plan         90.98   94.05     91.22      94.28     28.86    56.75     0.00
+   64  (iv) + Ridge heads + CountLM          93.32   96.22     93.46      96.33     21.39    42.04    13.68
+   64  (v)  + Prefill->decode replan         94.08   96.64     94.28      96.80     18.96    37.27    10.89
+   64  (dial) Mixed C1+C2 REAP + Ridge       83.50   90.32     83.66      90.48     52.81   103.82    62.46
+
+  120  (i)  No profile / LRU baseline        98.60   99.18     98.92      99.43      4.49     8.83     0.00
+  120  (ii) T1 raw-count tier plan           98.19   98.95     98.43      99.14      5.79    11.39     0.00
+  120  (iii) REAP saliency tier plan         97.92   98.78     98.18      98.97      6.66    13.09     0.00
+  120  (iv) + Ridge heads + CountLM          98.21   99.05     98.40      99.18      5.73    11.27     1.71
+  120  (v)  + Prefill->decode replan         98.42   99.16     98.59      99.27      5.06     9.96     1.46
+  120  (dial) Mixed C1+C2 REAP + Ridge       95.18   97.39     95.34      97.53     15.44    30.35    13.73
+
+
+== HELD-OUT TIERED PASS, MEASURED (tiered engine cpu_budget=31457280 B/layer = 16 experts of 1966080 B at Q4 (hidden 2048, moe_dff 512) resident; every other expert stays on file and is fetched on demand through the per-layer LRU (bounded by the same budget); loaded in 74.9 s) ==
+[eval] MEASURED tiered prefill throughput 8972 tokens in 2591.45 s = 3.46 tok/s
+[eval] MEASURED held-out hit rate routed_uses=2871040 resident_hit=49.5078% non_resident_uses=1449651 (50.4922%) · fetch_events=143476 (one per distinct non-resident expert per layer per super-chunk) of which lru_hits=15190 disk_misses=128286 evictions=127646
+[eval] MEASURED cold bytes/token non_resident_priced=282085294080 B = 31440625.73 B/tok (fetch_events x plan_bytes 1966080 B); disk_misses x plan_bytes=252220538880 B = 28111963.76 B/tok
+[eval] MEASURED prefetch reads=0 hits=0 wasted=0
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 5358354432 B (4.99 GiB)
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 8288882688 B (7.72 GiB)
+[step] eval C2: /usr/bin/time -v peak RSS 8405592 kB (8.02 GiB), wall 1:30:28, MemAvailable now 25 GiB, stderr fetch lines counted 286952 (not kept), exit 0
+
+=== VERIFY-SERVE (fail-closed hash; tiered load at the same cap; replan preserves greedy decode bit-for-bit) ===
+[identity] GGUF arch=qwen4exp block_count=41 nextn_predict_layers=1 trunk_layers=40 expert_count=256
+[verify-serve] fail-closed hash check PASSED: wfprof weights_sha256 mismatch for /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf: sidecar expects 2c7d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433, file is d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 (refusing fail-closed)
+[verify-serve] loaded with valid .wfprof (11009380 B) in 79.41 s (tier1_budget=31457280 B/layer) peak_rss=4.52 GiB
+[verify-serve] arm=wfprof prefill=2.20 tok/s decode=1.75 tok/s tokens=[198, 248044, 3710, 1503, 279, 12654, 1970, 635, 30, 271, 40, 2688, 3221, 506, 264, 12654] fetches=4366 hits=3113 misses=1253 pf_reads=2336 pf_hits=642 pf_wasted=1694
+[verify-serve] arm=wfprof+replan prefill=2.34 tok/s decode=2.41 tok/s bit_identical=true text="\n<|endoftext|>What does the Python code do?\n\nI'm looking at a Python" fetches=4366 hits=3108 misses=1258 pf_reads=2396 pf_hits=619 pf_wasted=1777
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 81871616 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 447199232 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 770354432 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1093509632 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 1416664832 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 1739820032 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 2062975232 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 2386130432 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 2713611008 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 3054067712 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 16, tier2 240 (caps 0 B / 31457280 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          1334837248 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 4202795520 B (3.91 GiB)
+[qwen4-load] process peak RSS 4851113984 B (4.52 GiB)
+[moe-replan] 40 layers x 256 experts re-planned in 6.204 ms
+[step] verify-serve: /usr/bin/time -v peak RSS 7889256 kB (7.52 GiB), wall 7:11.40, MemAvailable now 25 GiB, stderr fetch lines counted 160106 (not kept), exit 0
+MEASURED_ARCH=qwen4exp
+
+=== PEAK RSS OF EVERY MODEL STEP (the [step] lines above: /usr/bin/time -v Maximum resident set size, wall clock, MemAvailable after) ===
+
+=== TARGET DIR SIZE ===
+511	/home/ctown-admin/factory/.target/item298-35b-run
+/dev/mapper/ubuntu--vg-ubuntu--lv    722051 677040     14590  98% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       46909        9515       34796       52539       25851
+11.22 10.16 10.24 3/1353 3782647
+DONE: raw log /home/ctown-admin/factory/omnigenous-fold-298/artifacts/fold_profile_results_qwen4.txt; artifacts under /home/ctown-admin/factory/omnigenous-fold-298/artifacts

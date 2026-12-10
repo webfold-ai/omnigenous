@@ -10,7 +10,7 @@
 #   BOXRUN_WORK=/home/ctown-admin/factory/omnigenous-fold-298/repo \
 #     MODEL_DIR=/mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m ./bench/results/fold-profile/box-run-qwen4.sh
 #
-# /mnt/rammodel is the tmpfs on the build box (10.0.63.10); the model lives in its
+# /mnt/rammodel is the tmpfs on the build box; the model lives in its
 # qwen4-35b-a3b-ud-q4_k_m/ subdirectory: Qwen4-35B-A3B UD-Q4_K_M (two splits) + the PLE table.
 #
 # EVERY model load in this script is TIERED (`--tiered --tier-cap $TIER_CAP`): the untiered load

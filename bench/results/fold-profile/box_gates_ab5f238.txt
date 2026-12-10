@@ -1,0 +1,93 @@
+=== start
+Thu Dec 10 06:25:45 AM UTC 2026
+head: ab5f2386765ec6cce305dfe5b2af58df46b7db06
+branch: gate298
+rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo 1.96.0 (30a34c682 2026-05-25)
+CARGO_TARGET_DIR=/home/ctown-admin/factory/.target/item298-35b-run CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+=== df -m / and free -m before
+/dev/mapper/ubuntu--vg-ubuntu--lv    722051 682802      8828  99% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       47870        3110       34794       57375       24889
+=== cargo fmt -p peregrine -- --check
+FMT_EXIT=0
+=== cargo clippy -p peregrine --lib --bin fold-profile -- -D warnings
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Checking peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-fold-298/repo/serving/peregrine)
+    Finished `dev` profile [optimized] target(s) in 6.35s
+CLIPPY_EXIT=0
+=== cargo test -p peregrine --lib -- fold_profile fold_prune observe_merge_weighted (the receipt's exact filter)
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (/home/ctown-admin/factory/omnigenous-fold-298/repo/serving/peregrine)
+    Finished `test` profile [optimized] target(s) in 18.42s
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/item298-35b-run/debug/deps/peregrine-0e9900798f145c45)
+
+running 22 tests
+test serve::model::fold_profile_tests::fixed_point_router_words_fold_into_the_accumulator_unchanged ... ok
+test countlm::tests::observe_merge_weighted_and_canonical_entries_roundtrip ... ok
+test serve::model::fold_profile_tests::isqrt_is_exact_on_squares_and_floors_everywhere ... ok
+test serve::model::fold_profile_tests::reap_observation_is_the_exact_integer_law ... ok
+test serve::model::fold_profile_tests::capture_chunked_prefill_matches_sequential_capture_on_qwen4_stack ... ok
+test serve::model::fold_profile_tests::round_shift_32_is_apeiron_s_ties_up_law ... ok
+test serve::model::fold_profile_tests::gate_audit_bounds_the_renormalised_sum_in_k_ulps ... ok
+test serve::model::fold_profile_tests::sha256_streaming_matches_apeiron_sha256 ... ok
+test serve::model::fold_profile_tests::gram_ridge_solver_exact_and_invariant_under_merge_unfold ... ok
+test serve::model::fold_prune::tests::bisect_finds_the_smallest_budget_reaching_the_target ... ok
+test serve::model::fold_prune::tests::comparison_table_covers_both_arms_every_layer_and_fraction ... ok
+test serve::model::fold_prune::tests::heldout_stats_are_exact_ratios_of_integer_sums ... ok
+test serve::model::fold_prune::tests::plan_layer_prunes_the_smallest_shares_and_keeps_law_p_on_the_rest ... ok
+test serve::model::fold_prune::tests::shares_sum_to_at_most_ppm_and_keep_the_order ... ok
+test serve::model::fold_prune::tests::two_step_choice_equals_the_five_row_call ... ok
+test serve::model::fold_profile_tests::fold_shard_refuses_incompatible_merge_and_negative_unfold ... ok
+test serve::model::fold_profile_tests::qsa_fold_accounts_churn_and_block_skips_exactly ... ok
+test serve::model::fold_profile_tests::every_abelian_fold_merges_associatively_commutatively_and_unfolds_exactly ... ok
+test serve::model::fold_profile_tests::replan_after_prefill_updates_cache_priority_and_preserves_bit_identical_decode ... ok
+test serve::model::fold_profile_tests::saliency_tier_plan_differs_from_raw_count_when_norms_diverge_and_obeys_p1_p3 ... ok
+test serve::model::fold_profile_tests::tiered_capture_is_the_untiered_capture_bit_for_bit_on_tiny_qwen4 ... ok
+test serve::model::fold_profile_tests::wfprof_roundtrip_and_fail_closed_hash_rejection_on_tiny_qwen4_gguf ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 234 filtered out; finished in 2.17s
+
+TEST_EXIT=0
+=== cargo test -p peregrine --lib -- parallel_fetch_read_slices (the tiers read-split regression test)
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `test` profile [optimized] target(s) in 0.35s
+     Running unittests src/lib.rs (/home/ctown-admin/factory/.target/item298-35b-run/debug/deps/peregrine-0e9900798f145c45)
+
+running 1 test
+test serve::model::tiers_tests::parallel_fetch_read_slices_cover_every_miss_in_order_and_never_past_the_end ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 255 filtered out; finished in 0.00s
+
+TIERS_TEST_EXIT=0
+=== df -m / and free -m after
+/dev/mapper/ubuntu--vg-ubuntu--lv    722051 682890      8739  99% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       49623        1599       34794       57738       23136
+=== done
+Thu Dec 10 06:26:13 AM UTC 2026
+GATE2_SCRIPT_DONE
