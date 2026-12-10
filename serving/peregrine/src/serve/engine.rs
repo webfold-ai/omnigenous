@@ -496,6 +496,117 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
         }
     }
 
+    /// Load a Qwen4 checkpoint with an explicit [`model::WfProfile`] sidecar, failing closed on
+    /// hash or shape mismatch before loading weight tensors.
+    pub fn load_qwen4_with_profile(
+        dir: &str,
+        prec: Precision,
+        tier_opts: Option<model::TierOpts>,
+        profile: Option<&model::WfProfile>,
+    ) -> Result<Engine, String> {
+        Self::refuse_fatal_flags();
+        let c = match prec {
+            Precision::F16 => Carrier::F16,
+            Precision::Q8 => Carrier::Q8,
+            Precision::Q2 => Carrier::Q2,
+            Precision::Q4 => Carrier::Q4,
+            other => {
+                return Err(format!(
+                    "load_qwen4_with_profile: unsupported precision {other:?}"
+                ))
+            }
+        };
+        let model =
+            model::load_model_qwen4exp_gguf_with_profile(dir, c, false, tier_opts, profile)?;
+        model::mem_report(&model, "after load");
+        let _ = MODEL_TOKENIZER.set(
+            std::path::Path::new(dir)
+                .exists()
+                .then(|| crate::serve::gguf::tokenizer_for(dir)),
+        );
+        #[cfg(feature = "gpu")]
+        return Ok(Engine {
+            model,
+            precision: prec,
+            spectral: None,
+            adapter: None,
+            gpu: None,
+            prefill_gpu: std::sync::OnceLock::new(),
+            prefill_stack: std::sync::OnceLock::new(),
+        });
+        #[cfg(not(feature = "gpu"))]
+        Ok(Engine {
+            model,
+            precision: prec,
+            spectral: None,
+            adapter: None,
+        })
+    }
+
+    /// Teacher-force `toks` through Qwen4's chunked prefill path (`cpu_prefill_qwen4exp_chunked_with`)
+    /// or sequential step (`chunk == 0`), returning the last token's logits.
+    pub fn prefill_qwen4_chunked(
+        &self,
+        toks: &[usize],
+        chunk: usize,
+        prefill_rows: usize,
+    ) -> Vec<f64> {
+        if toks.is_empty() {
+            return Vec::new();
+        }
+        let mut st = model::Qwen4State::new(&self.model.cfg);
+        if chunk == 0 {
+            let mut out = Vec::new();
+            for &t in toks {
+                out = model::cpu_step_qwen4exp(&self.model, &mut st, t);
+            }
+            return out;
+        }
+        model::set_prefill_rows(prefill_rows);
+        model::cpu_prefill_qwen4exp_chunked_with(&self.model, &mut st, toks, chunk)
+    }
+
+    /// Re-plan tiered MoE decode priorities right after prefill completes (`O(L * (E^2 + E*T))`).
+    pub fn replan_after_prefill(
+        &self,
+        tally: &model::PrefillRequestTally,
+        alpha: f64,
+    ) -> Option<model::ReplanResult> {
+        let mut tables: Vec<Option<&model::TierTable>> =
+            Vec::with_capacity(self.model.layers.len());
+        let mut states: Vec<Option<&model::LayerProfileState>> =
+            Vec::with_capacity(self.model.layers.len());
+        let mut bytes_vec: Vec<&[u64]> = Vec::with_capacity(self.model.layers.len());
+        let mut caps_vec: Vec<[u64; 3]> = Vec::with_capacity(self.model.layers.len());
+        let fallback_bytes = vec![1u64; tally.n_experts];
+        let mut any_tiered = false;
+
+        for lw in &self.model.layers {
+            if let Some(t) = lw.tiers.as_ref() {
+                any_tiered = true;
+                tables.push(Some(t));
+                states.push(t.profile.as_deref());
+                bytes_vec.push(&t.bytes);
+                caps_vec.push(model::tier_caps(t.device_budget, t.cpu_budget));
+            } else {
+                tables.push(None);
+                states.push(None);
+                bytes_vec.push(&fallback_bytes);
+                caps_vec.push([0, u64::MAX, u64::MAX]);
+            }
+        }
+        if !any_tiered {
+            return None;
+        }
+        let res = model::replan_all_layers(&states, tally, &bytes_vec, &caps_vec, alpha).ok()?;
+        for (l, table_opt) in tables.into_iter().enumerate() {
+            if let Some(table) = table_opt {
+                table.apply_decode_replan(&res.plans[l], &res.priorities[l]);
+            }
+        }
+        Some(res)
+    }
+
     /// Teacher-force `toks` and fold every `(final hidden, next token)` pair into a [`RidgeFold`] —
     /// the closed-form weight-side finetune's ONE pass. No gradients, no epochs; the ledger is a
     /// `(B,U)` monoid, so shards merge (`gram_stack`) and any stage subtracts exactly

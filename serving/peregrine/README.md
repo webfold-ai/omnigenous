@@ -10,7 +10,9 @@ peregrine-ng is a Rust library crate (`src/lib.rs`, exposing `countlm` and `serv
 - `src/countlm.rs`: the byte-level count model.
 - Vulkan/SPIR-V GPU decode path (`src/serve/gpu.rs`), behind the `gpu` Cargo feature. The feature
   forwards to modelfold's `gpu` feature. It is off by default.
-- There is no `src/bin`. The crate builds only as a library.
+- `src/bin/fold_profile.rs`: the `fold-profile` CLI for one-pass MoE profile capture, corpus
+  mixing/unfolding, saliency-weighted tier + ridge-head planning (`<model>.wfprof`), held-out
+  evaluation, and fail-closed serving verification.
 
 ## Serving a fold-trained count model
 
@@ -37,6 +39,76 @@ curl -s localhost:8080/v1/chat/completions -d '{}'                              
 returns exactly `Reader::bits_per_byte` of the text (the first byte has no context and is not scored).
 `n != 1`, `stop`, `echo` and `logprobs` are rejected with a 400 rather than ignored. The count server is
 a separate listener (`serve_countlm`); it does not share a port with the neural `serve`.
+
+## One-Pass MoE Fold Profiling (`fold-profile`)
+
+For a `qwen4exp` checkpoint (Qwen4-35B-A3B; the CLI refuses a `*Qwen3*` path with exit 64 and any
+other `general.architecture` with exit 66), ONE teacher-forced prefill pass per corpus captures a
+per-corpus **fold shard** (`<corpus>.wfshard`, keyed by `weights_sha256 + quant_tag + corpus_id`).
+Unsloth-simple in its collection — each expert's uses are counted on the same rows — and exact in
+its arithmetic: every additive fold lives in a group over `ℤ`, so shards mix in any order and
+subtract bit-for-bit.
+
+The folds (`src/serve/model/fold_profile.rs`):
+
+| # | fold | law | used by |
+|---|---|---|---|
+| 1 | `T1` | per-(layer, expert) routed counts | the naive usage-count arm; law T |
+| 2 | `REAP` | `σ_e = Σ_t round_shift_32(ŵ_t · isqrt(Σ_i ŷ_{t,i}²))` on the Q32.32 grid (`i128`), with `Σ ŵ`, `n_e`, `Σ‖y‖`, `Σ‖y‖²` | the real saliency arm; tier traffic |
+| 3 | `act2` | activation second moments, per layer and per expert in 64-channel blocks | Lloyd codebook fit → `choose_format` |
+| 4 | `Gram` | per layer-pair router-logit sufficient statistics (`XᵀX`, `XᵀY`) | the closed-form ridge `SERVEFOLD_ROUTE_HEADS` |
+| 5 | `CountLM` | per-layer routing-stream n-gram counts | token-ahead prefetch |
+| 6 | `census` | inter- and intra-layer expert co-activation counts | co-activation neighbours |
+| 7 | `vmax` | per-layer maxima of the MoE input, the logits and the expert outputs (a **join-semilattice**: merge is the pointwise max, exact and order-free; after `unfold` an upper bound — stated, not hidden) | the activation-absmax audit |
+| 8 | `gate` | the renormalised top-k gate's worst `|Σ w − scale|` in f64 ulps (a max) and the event / violation counts | the within-`k`-ulp audit |
+| 9 | `QSA` | per attention layer: pools visible / kept, top-k churn against the previous step, block-64 / block-256 skip counts, the longest context | the KV-indexer audit and the i8 block-summary byte accounting |
+
+The REAP law is the value path's: `ŵ = q32_word(w)` and each `ŷ_i = q32_word(y_i)` (round to
+nearest, ties up — `round_shift_32`'s convention read on a real value), `isqrt` of the exact
+`Σ ŷ²` (floored, `fixed_rsqrt`'s root policy), ONE `i128` product and ONE `round_shift_32`. apeiron
+keeps `round_shift_32` and `isqrt` crate-private, so both are local copies, tested against their
+published behaviour; apeiron's exact fixed-point router (`engine::ops::moe::gate_weights`) hands its
+Q32.32 gate words to the same accumulator unchanged (`from_fixed_gate`).
+
+```sh
+# 1. One-pass capture per corpus -> <corpus>.wfshard + .json manifest; prints the audits
+fold-profile capture --model <gguf> --corpus c1_cal.jsonl --corpus-id c1_onpolicy --out c1.wfshard
+
+# 2. Corpus as a dial: integer mix, exact unfold, and the group identity check
+fold-profile mix     --out mix.wfshard --corpus-id mix 1:c1.wfshard 1:c2.wfshard
+fold-profile unfold  --from mix.wfshard --subtract c2.wfshard --out c1_again.wfshard
+fold-profile verify-equal c1_again.wfshard c1.wfshard   # exit 0 identical, 2 Abelian-identical, 1 broken
+
+# 3. Plan: the .wfprof sidecar (exact byte size printed), the ridge heads, and the 25/50/75 table
+fold-profile plan --shard mix.wfshard --out qwen4.wfprof --prune-json prune.json --export-heads heads.sfhead
+
+# 4. Held-out whole-trajectory evaluation (a measured tiered pass with --tiered), serving verification
+fold-profile eval --model <gguf> --heldout c1_heldout.jsonl --profile qwen4.wfprof --shard c1.wfshard --tiered --tier-cap 64
+fold-profile verify-serve --model <gguf> --profile qwen4.wfprof --prompt-file prompt.txt
+```
+
+**The pruned expert format and the ε-bisection** (`src/serve/model/fold_prune.rs`). Law C
+(`apeiron::engine::choose_format`) over a five-row table `[f16, q8, q4, q2, pruned]`: the pruned
+row carries the expert's **pruning error** — its share of the layer's signal in ppm,
+`p_e = floor(S_e·10⁶/ΣS)`, where `S_e` is either the exact REAP saliency or the routed count — and
+`0` bytes, so C2 admits it whenever `p_e ≤ ε`. The budget `ε` for a target fraction is the smallest
+integer with `pruned(ε) ≥ target`, found by bisection on `[0, 10⁶]` in 20 steps (law B); law P then
+places the RETAINED experts (a zero-byte expert would take tier 0 under law P's `+∞` density, so
+pruned experts take no tier). `plan` prints the 25/50/75% table for both arms — `ε`, the count
+reached, the saliency and the count kept, the overlap between the arms' pruned sets — per layer and
+as totals over exact integer sums, and `eval` measures on held-out trajectories what each arm
+drops: the routing events that touch a pruned expert, and the gate mass and saliency lost.
+
+Serving dials:
+- `SERVEFOLD_PROFILE=<path.wfprof>`: loads the sidecar, verifies `weights_sha256` and the model
+  shape **fail-closed** before reading tensor payloads, feeds tier placement via
+  `apeiron::engine::plan_tiers`, and wires the fitted ridge heads into `TierTable::heads`.
+- `SERVEFOLD_TIER_WEIGHT=saliency|count|hybrid:<pct>`: REAP saliency vs raw `T1` traffic.
+- `SERVEFOLD_REPLAN=1` (`SERVEFOLD_REPLAN_ALPHA=0.5`): after prompt prefill, the
+  `O(L·(E² + E·T))` re-plan over the per-request routing tally re-ranks the decode cache and the
+  layer-ahead prefetch priority; greedy decode stays bit-identical (pinned by test).
+
+The build-box run and its receipts live in `bench/results/fold-profile/`.
 
 ## Features
 

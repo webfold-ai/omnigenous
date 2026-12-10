@@ -179,6 +179,8 @@ fn prefetch_pending_accounting_on_a_bare_table() {
         hidden: 64,
         moe_dff: 32,
         heads: None,
+        profile: None,
+        decode_priority: std::sync::Mutex::new(None),
         src: std::sync::Mutex::new(TierSource::Safetensors(SafetensorsSource::open(
             dir.to_str().unwrap(),
         ))),

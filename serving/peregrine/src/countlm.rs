@@ -216,6 +216,79 @@ impl CountLM {
         }
     }
 
+    /// Observe one label byte conditioned on its immediate history suffix `ctx`.
+    ///
+    /// Identical to [`CountLM::fold_range`] on `ctx ++ [label]` at the final position: folds orders
+    /// `1..=self.order.min(ctx.len())` into `flat` without requiring a contiguous slice, which is
+    /// what a streaming routing-history fold (where each token has `k` expert labels sharing one
+    /// top-1 predecessor window) needs.
+    pub fn observe(&mut self, ctx: &[u8], label: u8) {
+        let max_o = self.order.min(ctx.len());
+        let label = label as u16;
+        let len = ctx.len();
+        for o in 1..=max_o {
+            self.flat.add(
+                (o as u8, pack_canon(&ctx[len - o..], &self.canon), label),
+                1,
+            );
+        }
+    }
+
+    /// Fold another model's counts in with an integer weight `weight` (`+1` = [`Self::merge`],
+    /// `-1` = [`Self::unfold`]). Preserves the exact group structure over ℤ.
+    pub fn merge_weighted(&mut self, other: &CountLM, weight: i64) {
+        assert_eq!(self.order, other.order, "orders must match");
+        assert!(
+            self.canon == other.canon,
+            "canonicalizers must match: the same packed key names different contexts under different `g`, so the weighted sum would corrupt the counts"
+        );
+        if weight == 0 {
+            return;
+        }
+        for (&k, &c) in other.flat.iter() {
+            if c == 0 {
+                continue;
+            }
+            let scaled = c
+                .checked_mul(weight)
+                .expect("CountLM weighted merge overflow");
+            self.flat.add(k, scaled);
+        }
+    }
+
+    /// All non-zero `(order, packed_ctx, byte, count)` entries in canonical sorted key order.
+    ///
+    /// Dropping `0` residues and sorting by `(order, packed_ctx, byte)` makes serialization
+    /// independent of hash-table insertion/unfold history.
+    pub fn nonzero_entries_sorted(&self) -> Vec<(u8, u64, u16, i64)> {
+        let mut entries: Vec<(u8, u64, u16, i64)> = self
+            .flat
+            .iter()
+            .filter_map(|(&(o, p, b), &c)| (c != 0).then_some((o, p, b, c)))
+            .collect();
+        entries.sort_unstable_by_key(|&(o, p, b, _)| (o, p, b));
+        entries
+    }
+
+    /// Reconstruct a [`CountLM`] from canonical `(order, packed_ctx, byte, count)` entries.
+    pub fn from_entries(order: usize, entries: &[(u8, u64, u16, i64)]) -> std::io::Result<CountLM> {
+        let err = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
+        if !(1..=64).contains(&order) {
+            return Err(err("order outside 1..=64"));
+        }
+        let mut lm = CountLM::with_capacity(order, entries.len());
+        for &(o, p, b, c) in entries {
+            if o == 0 || o as usize > order || (o < 8 && (p >> (8 * u32::from(o))) != 0) || b > 255
+            {
+                return Err(err("non-canonical key in entry table"));
+            }
+            if c != 0 {
+                lm.flat.add((o, p, b), c);
+            }
+        }
+        Ok(lm)
+    }
+
     /// Fold another model's counts in — exact and order-free (`A.merge(B)` == folding the union).
     /// The group over ℤ: shards trained independently combine bit-for-bit.
     pub fn merge(&mut self, other: &CountLM) {
@@ -1872,6 +1945,47 @@ mod tests {
             max_dist_diff(&surface(&p.reader(), &ctxs), &surface(&q.reader(), &ctxs)),
             0.0,
             "same read"
+        );
+    }
+
+    #[test]
+    fn observe_merge_weighted_and_canonical_entries_roundtrip() {
+        let stream: &[u8] = b"abracadabra!abracadabra?";
+        let mut via_fold = CountLM::new(4);
+        via_fold.fold(stream);
+
+        let mut via_obs = CountLM::new(4);
+        for i in 1..stream.len() {
+            let start = i.saturating_sub(4);
+            via_obs.observe(&stream[start..i], stream[i]);
+        }
+        assert_eq!(via_obs.signature(), via_fold.signature());
+        assert_eq!(
+            via_obs.nonzero_entries_sorted(),
+            via_fold.nonzero_entries_sorted()
+        );
+
+        let mut other = CountLM::new(4);
+        for i in 1..10 {
+            other.observe(&stream[..i], (i as u8).wrapping_mul(17));
+        }
+        let mut mix = via_obs.clone();
+        mix.merge_weighted(&via_obs, 2); // 3x via_obs
+        mix.merge_weighted(&other, 2);
+        mix.merge_weighted(&other, -2); // unfold 2x other -> back to 3x via_obs
+
+        let entries = mix.nonzero_entries_sorted();
+        let roundtrip = CountLM::from_entries(4, &entries).expect("canonical entries");
+        assert_eq!(
+            roundtrip.nonzero_entries_sorted(),
+            entries,
+            "canonical sorted entries must be invariant to zero residues"
+        );
+        let mut expected = CountLM::new(4);
+        expected.merge_weighted(&via_obs, 3);
+        assert_eq!(
+            roundtrip.nonzero_entries_sorted(),
+            expected.nonzero_entries_sorted()
         );
     }
 }

@@ -132,6 +132,11 @@ fn hc_mod(hidden: usize, hc: usize, hc_lr: usize, rng: &mut u64, down_only: bool
 /// delta-net (layer 0 carries the PLE module), layer 3 attention with the QSA indexer, every
 /// block a 4-expert MoE with 2 routed. The same shape families as the two-file GGUF fixture,
 /// minus the loader.
+/// Public-within-`model` test alias for `equiv_model`.
+pub(super) fn equiv_model_for_tests() -> Model {
+    equiv_model()
+}
+
 fn equiv_model() -> Model {
     let hidden = 64usize;
     let hc = 4usize;
