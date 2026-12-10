@@ -744,3 +744,62 @@ the parallel compute's wall-clock win, arithmetic untouched:
   `cargo clippy --lib --features gpu --offline -- -D warnings` exit 0.
 
 Receipt seam-prefetch section appended by the seamprefetch run.
+
+## Joint placement — the pool placed from the route tally, the RAM tier holding the ranks it does not (branch `peewee/joint-placement`, commits `799ff6f5` + `d0c2b4f8`)
+
+THE BOX's RTX 3060 on the medium qwen4 fixture (`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`,
+4 layers x 256 experts, hidden 2048, dff 512, Q4_K gate/up + Q5_K down), `qwen4_gpuprof` walked to
+pos 48 (49 steps). THE FIXTURE SHOWS MECHANICS ONLY: the coverage numbers belong to the real model
+(Qwen4-35B-A3B, 10,240 experts) and are measured on the desktop — nothing here claims a real-model
+hit rate. The two dials, one sentence each: `SERVEFOLD_VRAM_POOL_PROFILE=<route tally file>` makes
+the VRAM pool admit each layer's tally-ranked top experts statically at that layer's first routed
+call, converted and uploaded once, inside `SERVEFOLD_VRAM_POOL_STATIC_SHARE` (default 0.9) of
+`SERVEFOLD_VRAM_POOL_BYTES`, never evicted by the dynamic part; and the tier plan's traffic zeros
+each layer's statically placed experts (the same `static_placement_row` the pool reads — one
+source, two consumers), so tier 1 takes the NEXT ranks and a pool miss can never find its expert
+resident in both the pool and tier 1. The tally here was made from a short run of the fixture
+itself (`SERVEFOLD_ROUTE_TALLY_FILE` + the CPU reference arm, 49-step walk): 4 x 256 experts, the
+8 routed experts 0-7 at 49 uses each — ties rank by id, so the static set is ranks 0-4.
+
+Runs (load times from `[gpuprof-run]`, peaks from the report's `VmHWM`; box load moderate, host ms
+indicative, device ms honest, hashes exact). BEFORE (pool 4194304 B, tiers 12582912 B, TIER0=0, no
+tally — the seam-prefetch config): load 2.9 s, step line byte-identical to that receipt's, and the
+report unchanged except its own rows — `PEAK 4.206 GB`; `[gpuprof] pos 48 wall 229.2ms ... experts
+182.3` with `moe-tiers tier1 24 experts` (the top-6 ranks resident a layer). AFTER, placement
+ACTIVE (pool 60900000 B, tiers 4000000 B — tier 1 then holds exactly the next two ranks — TIER0=0,
+the tally): load 2.8 s, four progress lines
+`[vram-pool] layer 0: static placement: 5 experts 12451840 B (static budget 54810000 B) in 39-55 ms · load peak RSS 3.87 GiB`,
+the report's new rows
+`moe-pool    layer 0: static 5 · dynamic 2 · tier1 2` (layers 1-3 `dynamic 0 · tier1 2`),
+`moe-pool-bill  pool hits 1071 · misses from tier1 2 · misses from drive 495` — three numbers
+apart — and the walk drops to `[gpuprof] pos 48 wall 95.8ms ... experts 71.5` (the static ranks
+serve on the device); `PEAK 4.161 GB`. The exclusion is visible in the tier rows: tier1 falls
+24 → 8 experts and holds ranks 5-6, not 0-5. AFTER, placement INERT (the same tally at the 4 MB
+pool: the per-layer share 943718 B is under one expert's bytes, so the row places nothing): the
+progress lines read `0 experts 0 B`, tier 1 still shifts to the next ranks, and the step line
+gains the bill (`tier1 288 · drive 96`) while the hash stays the reference's.
+
+Hashes: the reference taken FIRST on this tree (pool off) is 49/49 IDENTICAL to
+`gpuprofbox/seamprefetch-base-ref.log` (the base `e2244dfa` reference the seam-prefetch slice
+proved its branch against), pos-48 anchor `2318fad007163b25`. The pool-on runs at the receipt
+budget (before AND after-tally-inert) keep it 49/49 — the misses compute on the host. The
+placement-active run's hash is ITS OWN anchor `f10f3497f3c35b25` (pos 48), identical across two
+runs (`jointplace-after-place-{A,B}.log`): the top ranks serve on the DEVICE chain there, whose
+int8-chart arithmetic has its own anchor against the host reference — by design, the same
+seam-floor pool-on-8GB situation. Placement reads release their page cache (`gguf::read_at`'s
+fadvise); the standing `file-cache` row (~42-43 GB) is the cgroup's accumulated charge across
+runs and other jobs, not this slice's — the demand fetch path keeps its cache by measurement.
+
+Logs `gpuprofbox/jointplace-{ref,before,tallyrun,after-inert,after-place-A,after-place-B}.log`;
+the run binary copied to `bin/jointplace/qwen4_gpuprof-{799ff6f5,fix1}` (the fix1 literal `static
+placement` names this tree). Tests on this box (release+gpu, `RUSTFLAGS=-C target-cpu=x86-64-v3`):
+`cargo test --release --features gpu --offline tiers` **33 passed, 0 failed** (the 32 plus
+`tier_plan_skips_the_pool_s_static_ranks`); `... -- --test-threads=1 vram_pool` **14 passed,
+0 failed, 2 ignored** (the seam test's eleven plus `vram_pool_static_set_is_the_tally_s_top_ranks_under_the_share`,
+`vram_pool_dynamic_pressure_never_evicts_a_static_expert`, and
+`vram_pool_zz_static_placement_rows_match_the_resident_home_bit_for_bit` — the placement's device
+rows equal the resident-home rows BIT FOR BIT); `... qwen4_device` **7 passed, 0 failed**; the four
+new tests alone **4 passed, 0 failed**. Gates: `cargo check -p peregrine --features gpu` exit 0;
+`cargo fmt` clean; `cargo clippy --lib --features gpu --offline -- -D warnings` exit 0.
+
+Receipt joint-placement section appended by the jointplace run.
