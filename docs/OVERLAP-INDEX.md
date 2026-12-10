@@ -333,3 +333,23 @@ rule stays ours: the bias steers SELECTION and must never enter the mixture weig
 unchanged; every copied file carries an SPDX header with
 `Copyright (c) 2025 Mirai Tech Inc.` and `SPDX-License-Identifier: MIT`; the provenance row is in
 `serving/peregrine/crates/UPSTREAM.md`.
+
+---
+
+## MSA (arXiv:2603.28764) — item 358
+
+Cayco-Gajic and Pellegrino, "Geometry-aware similarity metrics for neural representations on
+Riemannian and statistical manifolds", arXiv:2603.28764v2, 7 Nov 2026 (NeurIPS 2026 Oral).
+A reading, not an adoption: no code and no benchmark was taken, and the paper's code is not
+available yet. The full reading is `webfold-research` `docs/RESEARCH-MSA-2603.28764.md`; the
+design in this stack is `apeiron` `docs/design/msa-pullback-metric.md`.
+
+| our take | the paper's section | taken / not taken / correspondence-only | why |
+|---|---|---|---|
+| the pullback metric `G(p) = J(p)ᵀJ(p)` of a hidden state, as a Gram | §2, p.4; App. A1.8, p.25 | **correspondence-only** | our `deltanet_chunk` (`serving/peregrine/src/serve/model/deltanet.rs:358`) is the forward state map; the Gram of its Jacobian w.r.t. the input is not computed |
+| the spectral ratio `sqrt(1 − λ_m/λ_1)` of a pencil `(G, G′)` | Definition 2.1, p.4 | **correspondence-only** | `top_eigh` (`apeiron` `src/learn/solve/eig.rs:840`) gives the top spectrum of ONE matrix, the cone diagnostic (`serving/peregrine/src/serve/decider.rs:23, 619`); there is no pencil solve |
+| the `T² = S¹ × S¹` torus delayed-copy task | §3.2, p.7-8; App. A3.3, p.33-34 | **correspondence-only** | our served architecture is a DeltaNet/attention/MoE mix, so the linear-recurrence part is the paper's model class, but the paper's models are dense and `n = 100` |
+| the Jacobian of the representation w.r.t. input coordinates | §2, p.3-4 | **not taken** | no JVP/VJP surface in the serving forward; the backward in `apeiron` `src/learn/grad/model.rs:651` is a scalar-loss gradient for the attention schedule |
+| Fisher-Rao metric of a statistical manifold and its MSA | §3.3, p.9-10 | **not taken** | nothing in this stack is a probabilistic model over a parameter manifold; the Cramér-Rao link is a formal lemma in `apeiron`'s proof corpus, not an estimator |
+| the formulation of RBF-CKA through the pullback metric | App. A1.7, p.22-25 | **not taken** | our CKA/RSA comparisons are harness-level, and this would be a separate derivation |
+| the `O(ε)` stability bound for the MSA estimate | Prop. A4, App. A1.6, p.21-22 | **correspondence-only** | our exactness story is Q32.32 with stated discrepancy bounds (the `delta_head_chunk` law); same purpose, different object |
