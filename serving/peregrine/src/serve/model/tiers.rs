@@ -1063,6 +1063,17 @@ pub struct FetchedExpert {
     pub t0: std::time::Instant,
 }
 
+/// The fetch/miss-compute thread cap: `SERVEFOLD_FETCH_THREADS` (default 8). The parallel
+/// fetch's reads and the pool's parallel miss compute share the one cap, so one knob sizes
+/// both halves of the miss path.
+pub(crate) fn fetch_threads() -> usize {
+    std::env::var("SERVEFOLD_FETCH_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(8)
+        .max(1)
+}
+
 /// **THE PARALLEL FETCH** — all of a layer's routed misses pread together, then pack and
 /// commit IN THE ROUTED ORDER, so the fetched faces and the cache's state are the serial
 /// path's, token for token: the reads run on a small bounded pool (one fresh `File` per
@@ -1076,11 +1087,7 @@ pub fn fetch_experts_parallel(
     layer: usize,
     picks: &[(usize, &ExpertLoc)],
 ) -> Vec<Result<FetchedExpert, TierError>> {
-    let threads: usize = std::env::var("SERVEFOLD_FETCH_THREADS")
-        .ok()
-        .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(8)
-        .max(1);
+    let threads = fetch_threads();
     // 1. THE CACHE PASS, routed order — exactly [`fetch_expert`]'s, counters included.
     let mut out: Vec<Option<Result<FetchedExpert, TierError>>> = picks
         .iter()

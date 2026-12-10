@@ -54,9 +54,9 @@ use crate::serve::gpu::{
     tl_face, Gemv, GpuCtx, Step, STAGE_CAP,
 };
 use crate::serve::model::{
-    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights,
-    routed_experts_weights_parallel, AdmitOutcome, Config, ExpertW, LayerW, PoolHandle, Proj,
-    VramPool,
+    cpu_expert_swiglu, fetch_threads, price_expert_for_pool, routed_expert_weights,
+    routed_experts_weights_parallel, AdmitOutcome, Config, CpuWeights, ExpertW, LayerW, PoolHandle,
+    Proj, VramPool,
 };
 
 /// The gate. `LazyLock` holds the cell and its initializer; the POOL itself is runtime input —
@@ -128,6 +128,40 @@ pub fn vram_routed(
         return false;
     };
     pg.routed_ffn(lw, layer, sel, h2, out, shared_out)
+}
+
+/// **THE MISSES' PARALLEL COMPUTE** — each miss's [`cpu_expert_swiglu`] (its two projections
+/// against the same `h2`) runs on the fetch threads at once, instead of one after another on
+/// the seam's thread. The same scoped shape [`fetch_experts_parallel`] runs: the cap is
+/// `SERVEFOLD_FETCH_THREADS` (the one knob sizes both halves of the miss path), the misses
+/// are chunked across it, and the rows come back IN THE ROUTED ORDER for the caller's
+/// weighted fold — each row is independent, so the split is exact: the serial compute's
+/// arithmetic, token for token, only the wall clock moves. One miss (or none) needs no pool.
+fn misses_swiglus_parallel(weights: &[CpuWeights<'_>], h2: &[f64], dff: usize) -> Vec<Vec<f64>> {
+    if weights.len() <= 1 {
+        return weights
+            .iter()
+            .map(|ex| cpu_expert_swiglu(&ex.gateup, &ex.down, h2, dff))
+            .collect();
+    }
+    let threads = fetch_threads().min(weights.len());
+    let chunk = weights.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(threads);
+        for t in 0..threads {
+            let slice = &weights[t * chunk..((t + 1) * chunk).min(weights.len())];
+            handles.push(scope.spawn(move || {
+                slice
+                    .iter()
+                    .map(|ex| cpu_expert_swiglu(&ex.gateup, &ex.down, h2, dff))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("the miss-compute pool panicked"))
+            .collect()
+    })
 }
 
 /// Opens the gate: `None` (forever) when the flag does not arm the pool or the device does not
@@ -620,11 +654,17 @@ impl PoolGpu {
         // the post-fill trickle), the rest stay CPU-only while their use feeds the stream
         let ids: Vec<usize> = misses.iter().map(|&(e, _)| e).collect();
         let weights = routed_experts_weights_parallel(lw, layer, &ids);
+        // THE MISSES' PARALLEL COMPUTE: every miss's two projections run at once on the fetch
+        // threads (`misses_swiglus_parallel`, the same cap the parallel fetch reads), instead
+        // of one after another on the seam's thread. The rows come back IN THE ROUTED ORDER
+        // and the fold below stays there, so the summed output — and everything the pool's
+        // policy and cache see — is the serial compute's, token for token.
+        let ds = misses_swiglus_parallel(&weights, h2, self.mdff);
         for (k, &(e, w)) in misses.iter().enumerate() {
             let ex = &weights[k];
             price_expert_for_pool(layer, e, ex);
-            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
-            for (o, di) in out.iter_mut().zip(&d) {
+            let d = &ds[k];
+            for (o, di) in out.iter_mut().zip(d) {
                 *o += w * di;
             }
             let fill = self

@@ -775,7 +775,12 @@ static ROUTE_PREFETCH_K: std::sync::LazyLock<usize> =
 /// layer's tier fetch path ([`crate::serve::model::tiers::prefetch_issue`]): the reads run on
 /// background threads and nothing here waits for them. A resident next-layer slot needs no
 /// prefetch; the last layer has no pair head and predicts nothing.
-fn route_prefetch_issue(heads: &RouteHeads, layer: usize, logits: &[f64], next: &LayerW) {
+pub(crate) fn route_prefetch_issue(
+    heads: &RouteHeads,
+    layer: usize,
+    logits: &[f64],
+    next: &LayerW,
+) {
     let Some(head) = heads.pairs.get(layer) else {
         return;
     };

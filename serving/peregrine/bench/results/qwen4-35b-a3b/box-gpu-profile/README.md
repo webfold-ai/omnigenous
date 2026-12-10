@@ -678,3 +678,69 @@ take 4.59/28.59 = **16.1%** — the first section UNDER the 20% line. Executed d
 (1983): the row's gemvs run in the pool's submit instead of their own.
 
 Receipt shared-batch section appended by the sharedbatch run.
+
+## Seam prefetch — the seam issues layer L+1's reads, the misses compute in parallel (branch `peewee/seam-prefetch`, commits `a9cd03c7` + `43888ec5` + `1d007c5c`)
+
+THE BOX's RTX 3060 on the medium qwen4 fixture (`~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf`,
+4 layers x 256 experts, hidden 2048, dff 512): `qwen4_gpuprof` walked to pos 48 (49 steps), pool
+ON at **4194304 B** — the step-48 pool report names it: `11 hits / 373 misses (2.9% hit) ·
+84 evictions · resident 2490368 B in 1 experts (budget 4194304 B)` — so most routed experts miss
+the pool (**≈ 7.6 pool misses a token**, 373 over the walk) and their two host projections run
+in the seam; tiers ON at **12582912 B** per layer (6 tier-1 residents, 250 on disk; the fixture
+routes experts 0-7 every token, so 6-7 of the picks sit on disk), `SERVEFOLD_MOE_TIER0_BYTES=0`,
+tier demand fetches **0.2 a token** without heads (8 over the walk). Box load 5-11 of 8 cores:
+host milliseconds indicative, device milliseconds honest, hashes exact.
+
+The fixture's router is DEGENERATE: every record's 256 logits are equal to 7 decimals, the picks
+are decided by the router bias and are the static experts 0-7, so trained ridge heads predict
+nothing here (predict.py recall@8 0.0). The heads file used is a MECHANICS-ONLY export from the
+run's own route trace (`SERVEFOLD_ROUTE_TRACE_FILE` + `SERVEFOLD_GPUPROF_CPU=1`, 196 records):
+the SFHEAD01 layout with mean 0, scale 1, w 0, bias = the trace's per-expert pick tally of the
+NEXT layer — at constant logits the head's score is exactly `head.bias`, so the shortlist is the
+true picks (`gpuprofbox/seamprefetch-heads.f32`, 795,676 bytes). No real-model hit-rate claim
+follows from it (non-goal); what it proves is the mechanics — issue, read, land, demand hit,
+settle — and it never touches the logits.
+
+Report lines (a) no heads, (b) heads on, (c) heads on with `SERVEFOLD_FETCH_THREADS=1` — the
+misses' compute on one thread against the default eight, same token, identical counters:
+
+(a) `gpuprofbox/seamprefetch-a-noheads.log`:
+
+    [gpuprof] pos 48 wall 240.5ms submits 9 | dev ms: attn 0.4 dn 7.0 ffn 0.0 head 30.0 pre 1.4 iproj 0.2 score 0.1 cut 0.2 | host ms: ... experts 195.0 comb_f 0.0 head 0.4 | tiers a tok: demand 0.2 prefetch 0.0 hit 0.0 wasted 0.0
+
+(b) `gpuprofbox/seamprefetch-b-heads.log` — the counters move: prefetch reads 18.1 a tok (887
+total; the issue counts every not-cached candidate AT ISSUE, the tree's own semantics — most are
+the 6 tier-1 residents the picks filter drops after the count), prefetch hits 5 (the consumed
+pending: layer 0's cache was filled by its own demand, layers 1-3's disk picks were prefetched
+and then demanded), wasted 18.0 a tok (the unused pending, settled at every seam), and the tier
+demand fetches fall 8 → 2 — **down by 6 ≥ the 5 hits**:
+
+    [gpuprof] pos 48 wall 387.7ms submits 9 | dev ms: attn 0.8 dn 17.9 ffn 0.0 head 66.2 pre 2.2 iproj 0.3 score 0.2 cut 0.2 | host ms: ... experts 290.6 comb_f 0.0 head 0.4 | tiers a tok: demand 0.0 prefetch 18.1 hit 0.1 wasted 18.0
+    [vram-pool] step 48: 11 hits / 373 misses (2.9% hit) · 84 evictions · 211681280 B uploaded · resident 2490368 B in 1 experts (budget 4194304 B)
+
+(c) `gpuprofbox/seamprefetch-c-1thread.log` — one fetch thread: the same walk costs **+88 ms of
+the seam's host experts bracket** at pos 48 (290.6 → 378.5 ms), same counters, same hashes —
+the parallel compute's wall-clock win, arithmetic untouched:
+
+    [gpuprof] pos 48 wall 482.9ms submits 9 | dev ms: attn 0.9 dn 15.5 ffn 0.0 head 68.1 pre 10.4 iproj 1.1 score 0.2 cut 0.3 | host ms: ... experts 378.5 comb_f 0.0 head 0.5 | tiers a tok: demand 0.0 prefetch 18.1 hit 0.1 wasted 18.0
+
+### Proofs and gates
+
+- 49-step logits hash: the REFERENCE taken FIRST on the UNMODIFIED base (e2244dfa, same env, the
+  base binary copied to `~/factory/peewee-notes/bin/seamprefetch/qwen4_gpuprof-base`, reference
+  log `gpuprofbox/seamprefetch-base-ref.log`), then (a), (b), (c) on this branch:
+  **BIT-IDENTICAL, 49/49 in every configuration** (at this pool budget the misses compute on the
+  host, so the seamfloor pool-on-8GB anchors do not apply; within this config the hash never
+  moved, and the reference's pos-48 anchor `2318fad007163b25` matches the pool-off family's).
+- Tests: `cargo test --lib --features gpu tiers` **32 passed, 0 failed** (the first run flaked
+  `gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes` under the parallel command's
+  own I/O — a cgroup page-cache bound; green alone on branch AND on the base, 32/32 on rerun);
+  `vram_pool` **11 passed, 0 failed, 2 ignored** — the ten plus the new
+  `vram_pool_z_seam_prefetch_hits_and_leaves_the_logits_untouched` (fixture tiered at one
+  resident per layer, pool forced to miss at 1 B, written heads: reads > 0, hits > 0, and the
+  logits equal the heads-off load's BIT FOR BIT); `qwen4_device_tests` **7 passed, 0 failed**
+  (the six without a model + gpu-only's release test); both device commands `--test-threads=1`.
+- Gates: `cargo check -p peregrine --features gpu` exit 0; `cargo fmt` clean;
+  `cargo clippy --lib --features gpu --offline -- -D warnings` exit 0.
+
+Receipt seam-prefetch section appended by the seamprefetch run.
