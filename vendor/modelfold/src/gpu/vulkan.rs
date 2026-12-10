@@ -2179,6 +2179,57 @@ impl Vk {
         p
     }
 
+    /// The count of distinct storage-buffer bindings a SPIR-V module declares: the highest
+    /// `OpDecorate Binding` over its `StorageBuffer` variables, plus one (0 when the module
+    /// declares none, or is not SPIR-V). [`Vk::ssbo_set_checked`] refuses a handle list that
+    /// under-covers this count, so a step can no longer bind four handles to a six-binding
+    /// module and silently renumber every later binding.
+    pub fn storage_binding_count(code: &[u8]) -> u32 {
+        // OpVariable is 59 in this stack's own encoding table (simt_nn::Kb — the same table
+        // every module here is built from); 43 is OpConstant.
+        const OP_VARIABLE: u16 = 59;
+        const OP_DECORATE: u16 = 71;
+        const STORAGE_BUFFER_CLASS: u32 = 12;
+        const DECORATION_BINDING: u32 = 33;
+        let words: Vec<u32> = code
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        if words.first() != Some(&0x0723_0203) {
+            return 0;
+        }
+        // two passes: decorations may precede their target's OpVariable in the stream
+        let mut ssbos = std::collections::HashSet::new();
+        let mut i = 5; // the five header words
+        while i < words.len() {
+            let (wc, op) = ((words[i] >> 16) as usize, (words[i] & 0xffff) as u16);
+            if wc == 0 {
+                break; // a zero word count cannot advance; refuse to spin
+            }
+            // OpVariable: result type, result id, storage class
+            if op == OP_VARIABLE && i + 3 < words.len() && words[i + 3] == STORAGE_BUFFER_CLASS {
+                ssbos.insert(words[i + 2]);
+            }
+            i += wc;
+        }
+        let mut best: Option<u32> = None;
+        let mut i = 5;
+        while i < words.len() {
+            let (wc, op) = ((words[i] >> 16) as usize, (words[i] & 0xffff) as u16);
+            if wc == 0 {
+                break;
+            }
+            // OpDecorate: target, decoration, operand — Binding keeps the bound value at +3
+            if op == OP_DECORATE && i + 3 < words.len() && words[i + 2] == DECORATION_BINDING {
+                if ssbos.contains(&words[i + 1]) {
+                    best = Some(best.map_or(words[i + 3], |b| b.max(words[i + 3])));
+                }
+            }
+            i += wc;
+        }
+        best.map_or(0, |b| b + 1)
+    }
+
     /// One descriptor set binding `buffers[i]` at (set 0, binding i), all storage buffers.
     /// Returns `(pipeline_layout, descriptor_set)`.
     pub unsafe fn ssbo_set(&self, buffers: &[Handle]) -> (Handle, Handle) {
@@ -2271,6 +2322,33 @@ impl Vk {
             .collect();
         (self.update_dsets)(self.device, n, writes.as_ptr(), 0, std::ptr::null());
         (layout, dset)
+    }
+
+    /// [`Vk::ssbo_set`] audited against the module it serves: `code` is the SPIR-V the
+    /// pipeline will run, and a handle list SHORTER than the module's declared storage
+    /// bindings is refused at record time. The idx_pair_scan cut once recorded four handles
+    /// against its six-binding module — the layout was sized from `buffers.len()`, binding 2
+    /// (kept) received the 64-word pair scratch, binding 3 (nkept) the 65-word one, and the
+    /// scan wrote `nh·nb` kept words into 256 bytes while reading pair scratch nobody wrote.
+    /// No dispatch may under-bind again: the error names the step, the two counts and this
+    /// module.
+    ///
+    /// # Safety
+    /// as [`Vk::ssbo_set`].
+    pub unsafe fn ssbo_set_checked(
+        &self,
+        code: &[u8],
+        buffers: &[Handle],
+        step: &str,
+    ) -> (Handle, Handle) {
+        let declared = Self::storage_binding_count(code);
+        assert!(
+            buffers.len() as u32 >= declared,
+            "modelfold::gpu::vulkan::ssbo_set_checked: step '{step}' under-binds {} handles \
+against a module declaring {declared} storage-buffer bindings — refusing at record time",
+            buffers.len(),
+        );
+        self.ssbo_set(buffers)
     }
 
     /// A compute pipeline from SPIR-V bytes over `layout`, entry `main`.

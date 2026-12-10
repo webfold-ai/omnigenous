@@ -1689,7 +1689,7 @@ pub fn idx_topk_serial_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Ve
 /// above it; the threshold is `IDX_SPLIT_MIN_POOLS`, read off the printed table with the
 /// margin toward the serial side):
 ///
-/// * **small** (`n_pool < IDX_SPLIT_MIN_POOLS`) — lane 0 runs the 07cb7433 one-lane cut
+/// * **small** (`n_pool <= IDX_SPLIT_MIN_POOLS`) — lane 0 runs the 07cb7433 one-lane cut
 ///   in-kernel (kept for every head, strikes, tail — its loads and stores are
 ///   program-ordered per invocation, exact) and sets the flag word `pairu[64] = 1`.
 /// * **large** — each lane argmaxes its strided share of `scores` (strict `>`, so a lane's
@@ -1734,7 +1734,8 @@ pub fn idx_pair_scan_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec
     let cthr = k.cu(IDX_SPLIT_MIN_POOLS);
     // the split dispatches STRICTLY ABOVE the threshold; at the threshold (and below) the
     // serial cut runs — the threshold is the last serial-winning measured size
-    let small = k.ult(cthr, n_pool);
+    let cthr1 = k.iadd(cthr, c1);
+    let small = k.ult(n_pool, cthr1);
     k.iff_else(
         small,
         |k| {
