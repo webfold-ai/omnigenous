@@ -1,0 +1,7 @@
+name: serving-quality
+pipeline: pipelines/serving-eval.yaml
+triggers:
+  paths: [serving/, datasets/, pipelines/]
+evals:
+  - {name: perplexity, metric: perplexity, direction: lower, tolerance: 0.02}
+  - {name: mmlu, metric: accuracy, direction: higher, tolerance: 0.005, gate: false}

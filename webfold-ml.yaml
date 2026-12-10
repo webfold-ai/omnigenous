@@ -1,0 +1,20 @@
+# The repository's ML gate declaration. caretaker reads this on a PR (see
+# docs/DATA-PIPELINES.md); the numbers come from the pipeline's run records, base vs head.
+#
+# This repository's first declaration gates the pipeline crate itself. The serving eval is
+# declared the same way once the weights are on the self-hosted runner.
+name: omnigenous-pipeline-gate
+pipeline: pipelines/pipeline-self-gate.yaml
+triggers:
+  paths: [webtrainer-pipeline/, pipelines/, webfold-ml.yaml]
+evals:
+  - name: pipeline-tests
+    step: pipeline-tests
+    metric: tests_passed
+    direction: higher
+    tolerance: 0.0
+  - name: pipeline-test-failures
+    step: pipeline-tests
+    metric: tests_failed
+    direction: lower
+    tolerance: 0.0

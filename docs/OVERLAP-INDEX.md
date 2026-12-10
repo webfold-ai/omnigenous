@@ -97,6 +97,16 @@ a diffusive carrier or a chunked-rounding bound.
 
 ---
 
+### 1.4 The pipeline and the gate
+
+| capability | owner | note |
+|---|---|---|
+| **the Pipeline document** (typed steps, the asset graph derived from names, the content-addressed version) | `webtrainer-pipeline` (`src/pipeline.rs`) | no copy: Dagster's asset rule is the shape, not its scheduler |
+| **the dev-environment run spec** | `webtrainer-pipeline` (`src/devenv.rs`, `src/submit.rs`) | velda's idea; the job document is roadrunner's `JobSpec` subset |
+| **the step-to-record mapping and the cache** | `webtrainer-pipeline` (`src/record.rs`, `src/run.rs`) over `iotadb::experiment` | the record is iotadb's; this crate decides the fingerprint's fields |
+| **the model/dataset gate** | caretaker, over the declaration `webfold-ml.yaml`; the comparison is `webtrainer-pipeline::mlgate` | CML's pattern; one implementation of the comparison |
+| **the ModelKit artefact** | freighter (the registry), `webtrainer-pipeline::modelkit` (the manifest) | KitOps' shape |
+
 ## 2. The unique parts, stated so nobody merges them away
 
 **apeiron — the core.** The exact Q32.32 engine (`src/engine/*`: steps, kernels, chart, num) with its
@@ -117,6 +127,11 @@ foundations); `bin/*` (34 — the bench drivers); `foldtrain`; `train`; `arch`; 
 
 **peregrine — the service.** Everything in §1.3, plus the `mlperf/apeiron_arm` bench arm (the harness
 boundary over the core), and the `shared/*` service crates.
+
+**webtrainer-pipeline — the pipeline layer.** The Pipeline document and its derived graph, the
+dev-environment run spec, the step-to-record mapping with the Fingerprint cache, the
+`webfold-ml` comparison and the ModelKit manifest. New here, with no copy in the three projects
+above: `docs/DATA-PIPELINES.md` is the map.
 
 ---
 
