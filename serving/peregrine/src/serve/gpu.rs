@@ -9040,7 +9040,10 @@ from pos 7): worst |dev| {worst:.3e} over row scale {scale:.3e}"
         let before = probe_faces(&m);
 
         // ── THE RELEASE ────────────────────────────────────────────────────────────────────────
-        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m);
+        // the pool-OFF contract (keep_shared_for_pool = false): the pool-on contract — the
+        // shared face kept for the lazy ride — is
+        // `qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request` below.
+        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m, false);
         let total: usize = shed.iter().map(|(_, b)| b).sum();
         for (role, b) in &shed {
             eprintln!("[gpu-only-fixture] {role:<16} {b:>10} B released");
@@ -9515,8 +9518,12 @@ binding count",
             .map(|(i, _)| i)
             .expect("non-empty logits");
         // THE GPU-ONLY RELEASE, the order engine.rs runs it: AFTER the device build, BEFORE
-        // the first routed request. The shared pair is the face the pool's ride reads back.
-        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m);
+        // the first routed request, with the pool's own gate flag — the shared pair's served
+        // face must survive this release for the ride below to build from it
+        let shed = crate::serve::model::release_qwen4_device_only_faces(
+            &mut m,
+            crate::serve::model::vram_pool_enabled_from_env(),
+        );
         let total: usize = shed.iter().map(|(_, b)| *b).sum();
         assert!(total > 0, "the gpu-only release released nothing");
         let shared_face = m.layers[0]
