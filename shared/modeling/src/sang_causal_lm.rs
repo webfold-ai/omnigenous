@@ -13,9 +13,10 @@
 //! Inference-only, by construction: [`CausalLM::variables`]/[`CausalLM::clip_grad_norm`]/
 //! [`CausalLM::prepare_for_training`] are no-ops (there is nothing here to train — `sang` has its
 //! own, separate closed-form training path, `Substrate/Algebra/TrainingCollapse.lean`'s proven
-//! ridge/rotor fold, not gradient descent through this struct). A caller that needs the full
-//! backprop training loop (DisTrO, AdamW over every parameter) still needs `LocalTrainer`/
-//! `LlamaForCausalLM` — this struct is the inference/eval swap-in, not a training replacement.
+//! ridge/rotor fold, not gradient descent through this struct). A caller that needs a backprop
+//! training loop uses the Rust core (`apeiron`'s exact backward pass over the engine's own tape,
+//! and `webtrainer-core`'s order-free gradient exchange) — this struct is the inference/eval
+//! swap-in, not a training replacement.
 
 use crate::{CausalLM, EosToks, StableVariableIterator};
 use std::path::PathBuf;
@@ -169,10 +170,6 @@ impl CausalLM for SangCausalLM {
 
     fn variables(&self) -> StableVariableIterator {
         Box::new(std::iter::empty())
-    }
-
-    fn communicator(&self) -> Option<std::sync::Arc<crate::Communicator>> {
-        None
     }
 
     fn prepare_for_training(&self) {}
