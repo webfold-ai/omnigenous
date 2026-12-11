@@ -1486,7 +1486,9 @@ mod vram_pool_tests {
             let vocab = m.cfg.vocab.max(1);
             let mut last = Vec::new();
             for i in 0..3 {
-                last = g.step_qwen4(&m, &mut host, (i * 7 + 3) % vocab).to_vec();
+                last = g
+                    .step_qwen4(&m, &mut host, (i * 7 + 3) % vocab, true)
+                    .to_vec();
             }
             last
         };
@@ -1518,7 +1520,9 @@ mod vram_pool_tests {
             let vocab = m.cfg.vocab.max(1);
             let mut last = Vec::new();
             for i in 0..3 {
-                last = g.step_qwen4(&m, &mut host, (i * 7 + 3) % vocab).to_vec();
+                last = g
+                    .step_qwen4(&m, &mut host, (i * 7 + 3) % vocab, true)
+                    .to_vec();
             }
             last
         };

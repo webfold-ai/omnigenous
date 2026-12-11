@@ -365,7 +365,7 @@ impl Engine {
             if let (Some(r), Some(h)) = (sess.ridge.as_mut(), sess.last_hidden.as_ref()) {
                 r.learn(h, w[0], sw);
             }
-            let (mut lg, h) = self.advance_h(&mut sess.st, sess.pos, w[0]);
+            let (mut lg, h) = self.advance_h(&mut sess.st, sess.pos, w[0], true);
             if let (Some(r), Some(hh)) = (sess.ridge.as_ref(), h.as_ref()) {
                 r.apply(hh, &mut lg, p.ttl_gate);
             }
@@ -852,7 +852,7 @@ impl Engine {
                         break;
                     }
                     tot += score_from(&l, t, 0).0;
-                    let (mut l2, h) = self.advance_h(&mut sess.st, pos, t);
+                    let (mut l2, h) = self.advance_h(&mut sess.st, pos, t, true);
                     // the adapter, at the same gain the decode loop uses — this IS the measurement
                     if let (Some(r), Some(hh)) = (sess.ridge.as_ref(), h.as_ref()) {
                         r.apply(hh, &mut l2, p.ttl_gate);
@@ -978,7 +978,7 @@ impl Engine {
                 + idx_live;
             let r_loc = lpos * kv_bytes_per_tok(c);
             let res_cold = cpos * kv_bytes_per_tok(c) + idx_live;
-            let (logits, h) = self.advance_h(&mut sess.st, sess.pos, w[0]);
+            let (logits, h) = self.advance_h(&mut sess.st, sess.pos, w[0], true);
             sess.pos += 1;
             sess.toks.push(w[0]);
             // hoisted out of the record so the lagged surprise advances on EVERY boundary, not only
