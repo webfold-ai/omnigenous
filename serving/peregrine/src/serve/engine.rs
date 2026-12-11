@@ -43,6 +43,23 @@ pub fn set_prefill_batch(n: usize) {
     PREFILL_BATCH.store(n, Ordering::Relaxed);
 }
 
+/// `SERVEFOLD_PREFILL_HEAD_LAST` — the prefill loops' head-last dial for the qwen4 device chain:
+/// default ON, a prefill asks [`crate::serve::gpu::GpuDecode::step_qwen4`] for the head at the
+/// LAST prompt row only (the one row whose logits are served). `=0` turns the optimisation off
+/// and every prefill row runs the head again — the A/B arm this change's proof is graded through.
+/// Decode steps always run the head; the prefill loops also keep it on every row when an interior
+/// row's logits have a live reader (`--recall`'s D1 margin, the vote lane, `SERVEFOLD_BETA`) —
+/// the same policy the batched arm states as `interior` (generate.rs). Lives beside the prefill
+/// width policy because it IS prefill policy, not a device fact.
+pub fn prefill_head_last_on() -> bool {
+    static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *F.get_or_init(|| {
+        std::env::var_os("SERVEFOLD_PREFILL_HEAD_LAST")
+            .map(|v| v != "0" && v != "off")
+            .unwrap_or(true)
+    })
+}
+
 /// Rows of the lm head actually applied (`m` of the head projection — NOT `cfg.vocab`, which can be
 /// smaller than the padded head a checkpoint ships).
 pub(crate) fn m_head(m: &Model) -> usize {

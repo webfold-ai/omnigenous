@@ -7731,9 +7731,18 @@ dispatches",
     /// [`ple_step`], [`route_topk`]); the dense parts run on the device; the routed experts run
     /// through the same loop [`cpu_ffn`] runs (the VRAM pool's device chain via
     /// [`crate::serve::gpu_pool::vram_routed`], misses through the tier fetch and the reference
-    /// swiglu). Returns the full logit row (mapped; valid until the next step). Advances `st.pos`
-    /// and the PLE state exactly where the CPU state advances them.
-    pub fn step_qwen4(&mut self, m: &Model, st: &mut Qwen4Host, tok: usize) -> &[f32] {
+    /// swiglu). Returns the full logit row (mapped; valid until the next step); with `want_head`
+    /// false the head segment is SKIPPED, not computed and discarded — no head hc-mix, no head
+    /// quant, no head submit — and the returned slice is EMPTY and must not be read. Decode steps
+    /// always pass `true`; the prefill loops pass the dial (`prefill_head_last_on`) and the last
+    /// prompt row. Advances `st.pos` and the PLE state exactly where the CPU state advances them.
+    pub fn step_qwen4(
+        &mut self,
+        m: &Model,
+        st: &mut Qwen4Host,
+        tok: usize,
+        want_head: bool,
+    ) -> &[f32] {
         let ch = self
             .q4
             .as_mut()
@@ -8061,18 +8070,23 @@ dispatches",
             }
         }
         // ── the head: the hc mixer IS the final norm (no inject), then the lm gemv ─────────────
-        let head = m
-            .head_hc
-            .as_ref()
-            .expect("qwen4 device chain without the head hc mixer");
-        let (hn, _) = lap!(h_head = hc_mix(c, head, &st.hc, c.eps));
-        lap!(h_qa = unsafe { quant_act(ch, &hn) });
-        let t_gpu2 = std::time::Instant::now();
-        unsafe { self.vk.submit_wait(ch.head.cb) };
-        let last = t_gpu2.elapsed().as_secs_f64() * 1e6;
-        self.t_gpu += last;
-        d_head += last;
-        n_submit += 1;
+        // PREFILL HEAD LAST: the only logits a prefill serves are the LAST prompt row's, so the
+        // prefill loops pass `want_head = false` for the interior rows and this segment is skipped
+        // whole — the `[gpuprof]` line then shows head 0.0 on both clocks and one fewer submit.
+        if want_head {
+            let head = m
+                .head_hc
+                .as_ref()
+                .expect("qwen4 device chain without the head hc mixer");
+            let (hn, _) = lap!(h_head = hc_mix(c, head, &st.hc, c.eps));
+            lap!(h_qa = unsafe { quant_act(ch, &hn) });
+            let t_gpu2 = std::time::Instant::now();
+            unsafe { self.vk.submit_wait(ch.head.cb) };
+            let last = t_gpu2.elapsed().as_secs_f64() * 1e6;
+            self.t_gpu += last;
+            d_head += last;
+            n_submit += 1;
+        }
         if dbg {
             // the tier bill per step: the counters the seam settles each layer (demand fetches,
             // prefetch reads, prefetch hits, prefetch wasted), over the steps walked so far
@@ -8134,6 +8148,9 @@ dispatches",
             }
         }
         self.n_step += 1;
+        if !want_head {
+            return &[];
+        }
         unsafe { std::slice::from_raw_parts(self.logits_map, self.vocab) }
     }
 }
@@ -8726,7 +8743,7 @@ mod qwen4_device_tests {
         let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
         let mut worst_rel = 0f64;
         for (pos, &t) in toks.iter().enumerate() {
-            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
             let worst = dev
@@ -8796,7 +8813,7 @@ mod qwen4_device_tests {
         let vocab = m.cfg.vocab.max(1);
         let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
         for (pos, &t) in toks.iter().enumerate() {
-            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
             let worst = dev
@@ -8850,7 +8867,7 @@ mod qwen4_device_tests {
         let mut worst_rel = 0f64;
         for (pos, &t) in toks.iter().enumerate() {
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
-            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
             let worst = dev
                 .iter()
@@ -9092,7 +9109,7 @@ faces; {shed_checked} device-only roles are faceless"
         // pre-release CPU reference, the module's 5% quantisation bar
         if let (Some(g), true) = (g.as_mut(), has_vk) {
             let mut host = Qwen4Host::new(&m.cfg);
-            let dev = g.step_qwen4(&m, &mut host, ref_tok).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, ref_tok, true).to_vec();
             let worst = dev
                 .iter()
                 .zip(&ref_logits)
@@ -9256,10 +9273,10 @@ binding count",
         for &pos in &[550usize, 2154] {
             while host.pos < pos {
                 let t = if host.pos == 0 { 7 % vocab } else { filler };
-                g.step_qwen4(&m, &mut host, t);
+                g.step_qwen4(&m, &mut host, t, true);
             }
             // the step AT the position: its cut is what gets graded
-            g.step_qwen4(&m, &mut host, filler);
+            g.step_qwen4(&m, &mut host, filler, true);
             let q4 = g.q4.as_ref().expect("the qwen4 chain");
             let ix = q4
                 .idx
@@ -9397,9 +9414,9 @@ binding count",
             for &pos in &[550usize, 2154] {
                 while host.pos < pos {
                     let t = if host.pos == 0 { 7 % vocab } else { filler };
-                    g.step_qwen4(&m, &mut host, t);
+                    g.step_qwen4(&m, &mut host, t, true);
                 }
-                g.step_qwen4(&m, &mut host, filler);
+                g.step_qwen4(&m, &mut host, filler, true);
                 let q4 = g.q4.as_ref().unwrap();
                 // the readback window's three WRITTEN regions (an unwritten gap between
                 // the mixer rows and the FFN row holds fresh allocation garbage)
