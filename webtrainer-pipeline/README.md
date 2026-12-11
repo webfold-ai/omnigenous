@@ -100,13 +100,33 @@ webtrainer-pipeline gate <webfold-ml.yaml> <base.json> <head.json>
 
 `base.json` / `head.json` are `{"fingerprint": "...", "metrics": {"name": 1.0}}`.
 
-## 7. Gate
+## 7. The operator contract
+
+A step may declare a `verb` -- `generate`, `evaluate`, `filter` or `refine` -- and a Rust
+operator declares the same through `Operator::verb`. The taxonomy is DataFlow's (see
+`UPSTREAM.md`), and it is a closed enum in the type: `Verb::ALL` is exactly the four names, so a
+new verb is a change to the type, not a string.
+
+`Operator` is the in-process half of a step: `input_key` names the storage key it reads,
+`output_key` the key it writes, and `apply` is handed `&mut SharedStorage` -- one store for the
+whole `OperatorPipeline`, never a store per operator. An operator holds no rows of its own, so
+the store's read counter (`SharedStorage::reads`) is a proof rather than a convention: a stage
+that works from a private copy writes its output with zero reads of its input key, and
+`tests/dataflow.rs` runs exactly that negative control beside a pipeline of one operator per
+verb.
+
+The same test wires the pipeline's final key to corpusforge's adapt stage: the four operators
+produce Auto trace JSONL, the interchange corpusforge's `adapt` consumes, and with
+`CORPUSFORGE_BIN` set the test runs the real binary over it. The interchange bytes are pinned by
+digest on both sides of the contract.
+
+## 8. Gate
 
 This crate is a standalone workspace (like `webtrainer-harness`), so its gate does not build the
 root workspace:
 
 ```sh
-cargo test --locked          # 35 tests: 34 unit + 1 record integration
+cargo test --locked          # 43 tests: 39 unit + 1 record integration + 3 dataflow integration
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
