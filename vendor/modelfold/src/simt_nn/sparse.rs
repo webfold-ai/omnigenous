@@ -1684,40 +1684,50 @@ pub fn idx_topk_serial_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Ve
     idx_words_to_bytes(&k.finish(1))
 }
 
-/// **The cut, SCAN stage** — 64 lanes in ONE workgroup, dispatched by pool size (MEASURED,
-/// `idx_topk_cut_timings`: the one-lane serial form wins below the crossover, this split wins
-/// above it; the threshold is `IDX_SPLIT_MIN_POOLS`, read off the printed table with the
-/// margin toward the serial side):
+/// **The cut, SCAN stage** — 64 lanes in ONE workgroup, each argmaxing its strided share of
+/// `scores` (strict `>`, so a lane's first maximum — the lowest pool id — wins its internal
+/// tie) and storing its `(best, index)` pair into the global scratch; lane 0 sets
+/// `pairu[64] = 0`. THE DISPATCHED FORM AT EVERY POOL COUNT.
 ///
-/// * **small** (`n_pool <= IDX_SPLIT_MIN_POOLS`) — lane 0 runs the 07cb7433 one-lane cut
-///   in-kernel (kept for every head, strikes, tail — its loads and stores are
-///   program-ordered per invocation, exact) and sets the flag word `pairu[64] = 1`.
-/// * **large** — each lane argmaxes its strided share of `scores` (strict `>`, so a lane's
-///   first maximum — the lowest pool id — wins its internal tie) and stores its `(best,
-///   index)` pair into the global scratch; lane 0 sets `pairu[64] = 0`.
+/// MEASURED 2026-12-10 (the fold-sentinel test + a buffer probe, 5/5 runs, on the box's
+/// 3060, driver 580.196.07): an in-kernel ONE-LANE branch — the 07cb7433 walk below
+/// `IDX_SPLIT_MIN_POOLS` (c66be3e7) — is NOT dispatchable on this driver. With the walk's
+/// stores coming from one lane of the workgroup, the FOLD dispatch's loads raced past BOTH
+/// recorded pipeline barriers and read PRE-SENTINEL memory: kept came back 0xFFFFFFFF from
+/// the poison pairs, and a buffer probe showed the scan's own stores correct on the host
+/// while the fold computed over the buffers' pre-sentinel content. Two in-kernel repairs —
+/// a workgroup barrier plus a full-workgroup re-store of lane 0's results, then an
+/// all-lanes relay-exclusion walk — failed identically, while the pairs branch's
+/// full-workgroup handoff has never raced (it is the shape the two-dispatch cut was proven
+/// with). The pairs form is EXACT at every pool count (`idx_topk_cut_timings`:
+/// kept/nkept/strikes equal to the one-lane form at 128-1024 pools), so the dispatched
+/// scan is the pairs form everywhere and the crossover stays where it is measured — in the
+/// printed table. The one-lane form lives on as `idx_topk_serial_bytes` (LocalSize 1,
+/// whose cross-dispatch stores have always been visible) and remains the timing table's
+/// serial arm.
 ///
 /// No barrier, no fold here: the handoff to the fold stage rides the recorded pipeline
 /// barrier between the two dispatches — the same mechanism every other kernel handoff in
-/// this file uses. A ONE-KERNEL fold (over a shared array AND over global scratch) was built
-/// and measured on 2026-12-09 and is WRONG on this driver: its early fold loads race the
-/// scan's stores past the workgroup barrier (`idx_topk_probe_dump`: the pos-7 fold picked
-/// pool 1 over pool 0 while the final scratch held pool 0's pair all along — the loads read
-/// pre-store values; the slot-rotated and UniformMemory-barrier variants failed
-/// identically). Across dispatches the driver cannot race it. The fold reads the flag and
-/// returns immediately when the serial path already wrote kept/nkept.
+/// this file uses. A ONE-KERNEL fold (over a shared array AND over global scratch) was
+/// built and measured on 2026-12-09 and is WRONG on this driver: its early fold loads race
+/// the scan's stores past the workgroup barrier (`idx_topk_probe_dump`: the pos-7 fold
+/// picked pool 1 over pool 0 while the final scratch held pool 0's pair all along — the
+/// loads read pre-store values; the slot-rotated and UniformMemory-barrier variants failed
+/// identically). The fold reads the flag and returns immediately when the serial path
+/// already wrote kept/nkept — with the pairs-only scan the flag is always 0 and the fold
+/// always combines (and always strikes the winners itself).
 ///
-/// Bindings (the FOLD'S OWN LAYOUT — one 6-handle list serves both dispatches): 0 = `scores`
-/// (f32, `nb`, read-write: struck in the small path), 1 = `params` (u32), 2 = `kept` (u32,
-/// `nh·nb`, write in the small path), 3 = `nkept` (u32, `nh`, write in the small path),
-/// 4 = `pairf` (f32, 64, write), 5 = `pairu` (u32, 65, write: 64 pairs + the flag word).
-/// Dispatch (1, 1, 1).
-pub fn idx_pair_scan_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<u32> {
+/// Bindings (the FOLD'S OWN LAYOUT — one 6-handle list serves both dispatches): 0 =
+/// `scores` (f32, `nb`, read-write: struck by the fold), 1 = `params` (u32), 2 = `kept`
+/// (u32, `nh·nb`, write), 3 = `nkept` (u32, `nh`, write), 4 = `pairf` (f32, 64, write),
+/// 5 = `pairu` (u32, 65, write: 64 pairs + the flag word). Dispatch (1, 1, 1).
+pub fn idx_pair_scan_module(_nh: u32, _nb: u32, _top_pools: u32, kpool: u32) -> Vec<u32> {
     const LOCAL: u32 = 64;
     let mut k = Kb::new();
     let scores = k.ssbo_f(0);
     let params = k.ssbo_u(1);
-    let kept = k.ssbo_u(2);
-    let nkept = k.ssbo_u(3);
+    let _kept = k.ssbo_u(2);
+    let _nkept = k.ssbo_u(3);
     let pairf = k.ssbo_f(4);
     let pairu = k.ssbo_u(5);
     let lane = k.gid_comp(0);
@@ -1731,82 +1741,26 @@ pub fn idx_pair_scan_module(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec
     let n = k.iadd(pos, c1);
     let n_pool = k.udiv(n, ckp);
     let is0 = k.ult(lane, c1);
-    let cthr = k.cu(IDX_SPLIT_MIN_POOLS);
-    // the split dispatches STRICTLY ABOVE the threshold; at the threshold (and below) the
-    // serial cut runs — the threshold is the last serial-winning measured size
-    let cthr1 = k.iadd(cthr, c1);
-    let small = k.ult(n_pool, cthr1);
-    k.iff_else(
-        small,
-        |k| {
-            // small: the one-lane cut, lane 0 only (07cb7433's exact walk)
-            k.iff(is0, |k| {
-                let cnb = k.cu(nb);
-                let cnh = k.cu(nh);
-                let ctp = k.cu(top_pools);
-                let is_small = k.ult(n_pool, ctp);
-                let ntop = k.e(OP_SELECT, k.uint, &[is_small, n_pool, ctp]);
-                k.loop_u(c0, ntop, |k, j| {
-                    let wbest = k.fvar_f();
-                    let widx = k.fvar_u();
-                    k.store_var(wbest, neg);
-                    k.store_var(widx, c0);
-                    k.loop_u(c0, n_pool, |k, p| {
-                        let v = k.load_f(scores, p);
-                        let wb = k.load_var_f(wbest);
-                        let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, wb]);
-                        k.iff(gt, |k| {
-                            k.store_var(wbest, v);
-                            k.store_var(widx, p);
-                        });
-                    });
-                    let win = k.load_var_u(widx);
-                    k.loop_u(c0, cnh, |k, h| {
-                        let hbase = k.imul(h, cnb);
-                        let slot = k.iadd(hbase, j);
-                        k.store_u(kept, slot, win);
-                    });
-                    k.store_f(scores, win, neg);
-                });
-                let npk = k.imul(n_pool, ckp);
-                let has_tail = k.ult(npk, n);
-                k.loop_u(c0, cnh, |k, h| {
-                    let extra = k.e(OP_SELECT, k.uint, &[has_tail, c1, c0]);
-                    let nk = k.iadd(ntop, extra);
-                    k.store_u(nkept, h, nk);
-                    let hbase = k.imul(h, cnb);
-                    let slot = k.iadd(hbase, ntop);
-                    k.iff(has_tail, |k| {
-                        k.store_u(kept, slot, n_pool);
-                    });
-                });
-                k.store_u(pairu, cflag, c1);
-            });
-        },
-        |k| {
-            // large: the per-lane scan into pairs
-            let best = k.fvar_f();
-            let bidx = k.fvar_u();
-            k.store_var(best, neg);
-            k.store_var(bidx, c0);
-            k.loop_step(lane, n_pool, cl, |k, p| {
-                let v = k.load_f(scores, p);
-                let b0 = k.load_var_f(best);
-                let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
-                k.iff(gt, |k| {
-                    k.store_var(best, v);
-                    k.store_var(bidx, p);
-                });
-            });
-            let bv = k.load_var_f(best);
-            let bi = k.load_var_u(bidx);
-            k.store_f(pairf, lane, bv);
-            k.store_u(pairu, lane, bi);
-            k.iff(is0, |k| {
-                k.store_u(pairu, cflag, c0);
-            });
-        },
-    );
+    let best = k.fvar_f();
+    let bidx = k.fvar_u();
+    k.store_var(best, neg);
+    k.store_var(bidx, c0);
+    k.loop_step(lane, n_pool, cl, |k, p| {
+        let v = k.load_f(scores, p);
+        let b0 = k.load_var_f(best);
+        let gt = k.e(OP_FORD_GREATER_THAN, k.bool_t, &[v, b0]);
+        k.iff(gt, |k| {
+            k.store_var(best, v);
+            k.store_var(bidx, p);
+        });
+    });
+    let bv = k.load_var_f(best);
+    let bi = k.load_var_u(bidx);
+    k.store_f(pairf, lane, bv);
+    k.store_u(pairu, lane, bi);
+    k.iff(is0, |k| {
+        k.store_u(pairu, cflag, c0);
+    });
     k.finish(LOCAL)
 }
 
@@ -1816,12 +1770,16 @@ pub fn idx_pair_scan_bytes(nh: u32, nb: u32, top_pools: u32, kpool: u32) -> Vec<
     idx_words_to_bytes(&idx_pair_scan_module(nh, nb, top_pools, kpool))
 }
 
-/// The pool count above which the scan stage runs the 64-lane pair-scan and the fold stage
-/// the one-lane merge (at and below it, the scan runs the 07cb7433 one-lane cut in-kernel and
-/// the fold skips — flag word `pairu[64] = 1`). MEASURED, not guessed: the crossover between
-/// the serial and the split form is read off `idx_topk_cut_timings`' printed table — the two
-/// forms tie at ~384 pools on the box's 3060 (2050µs vs 1819-2055µs) — and the threshold
-/// takes that number with the owner's 25% margin toward the serial side: 384 × 0.75 = 288.
+/// The MEASURED crossover between the one-lane serial cut and the 64-lane pair split — the
+/// pool count above which the split form wins on the box's 3060 (read off
+/// `idx_topk_cut_timings`' printed table with the owner's 25% margin toward the serial
+/// side: the forms tie at ~384 pools, 384 × 0.75 = 288). MEASURED 2026-12-10 to also be
+/// the pool count BELOW which the dispatched scan must NOT take the one-lane form: with
+/// the walk's stores coming from one lane of the workgroup, the fold dispatch's loads
+/// raced past both recorded pipeline barriers and read pre-sentinel memory (the
+/// fold-sentinel test, 5/5 runs — see `idx_pair_scan_module`'s doc), so the dispatched
+/// scan is the pairs form at every pool count and this constant stands as the crossover
+/// record the timing table checks against.
 pub const IDX_SPLIT_MIN_POOLS: u32 = 288;
 
 /// **The cut, FOLD stage** — ONE lane, `n_top` passes, three phases each (every op here is

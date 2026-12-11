@@ -903,3 +903,42 @@ Heads on `peewee/cut-bind` (off `peewee/joint-placement` `877f86f5`): `81abc184`
 binds kept/nkept) → `c66be3e7` (the pair scan above the crossover) → `d2f2cbe5` (the
 record-time under-bind guard) → `fd60d865` (the three chain tests). Not pushed. Receipt
 cut-binding section appended by the cutbind run.
+
+### Correction 2026-12-10 — the green pass above ran a half-stale binary; the one-lane branch is not dispatchable; the scan is the pairs form everywhere
+
+The green pass above was achieved on a binary whose peregrine half was current but whose
+modelfold kernel was STALE: the `cargo clean -p peregrine -p modelfold 2>/dev/null` before it
+failed silently (the package spec is ambiguous — a path and a git modelfold both resolve —
+and the error was swallowed), so the chain ran c66be3e7's HOST fix with the PRE-c66be3e7
+kernel: below the crossover that still dispatched the pairs branch, which is why every test
+passed. On a genuinely fresh target of f48ca058 the fold-sentinel test fails 5/5 ("128 wrong
+kept/nkept entries", kept = 0xFFFFFFFF from the poison pairs): with c66be3e7's in-kernel
+one-lane branch actually dispatching, the FOLD dispatch's loads raced past both recorded
+pipeline barriers and read PRE-SENTINEL memory — a buffer probe showed the scan's own stores
+correct on the host (kept {0,1}, flag 1, strikes landed) while the fold computed over the
+buffers' pre-sentinel content. Two in-kernel repairs — a workgroup barrier plus a
+full-workgroup re-store of lane 0's results, then an all-lanes relay-exclusion walk with the
+strikes behind a second barrier — failed identically (the relay read also returned stale
+words across the outer loop's continue), while the pairs branch's full-workgroup handoff has
+never raced. So the dispatched scan is now the PAIRS FORM AT EVERY POOL COUNT: the one-lane
+branch is removed from `idx_pair_scan_module` (the 07cb7433 walk lives on as
+`idx_topk_serial_bytes`, LocalSize 1, the timing table's serial arm), the fold always
+combines and always strikes the winners itself, and the cost is the pairs form's
+~+0.3-0.4 ms/token below the crossover (128-256 pools; at 384+ pools the pairs form measured
+FASTER than the serial form: 1820-2422 vs 2055-3756 µs, and 2195 vs 7030 µs at 1024 pools —
+the old binary's "serial" numbers there were the INVERTED pre-c66be3e7 dispatch). Timing
+table on the fixed kernel: serial 290/955 µs vs split 635/1218 µs at 128/256 pools, then
+split 1820/2413/2422/2195 vs serial 2055/3573/3756/7030 µs at 384/512/538/1024 pools.
+Battery on the fixed kernel, serialized (`--test-threads=1`, fresh target
+`~/.target/cutbind-sentinel`): **24 passed, 0 failed, 2 ignored**; the kept test exact at
+137 and 538 pools (graded via the fold's own strikes at both — the fold strikes in the
+combine at every pool count now); the scramble test byte-identical; the binding audit clean.
+The 49-step hash and `[gpuprof-acc]` are UNCHANGED against the reference above (pos 0
+`d61d111fbee5f725`, pos 48 `2318fad007163b25`; worst maxabs 3.658e-4, worst rel 9.053e-3 —
+`cutbind-hash-acc-pairs.txt`): below the crossover the pairs-only scan reproduces the
+pre-c66be3e7 dispatch exactly, which is also why the original green pass could not see the
+defect. Gates on the fixed tree: `cargo fmt -p peregrine -- --check` clean; `rustfmt
+--edition 2021 --check` on vendor `sparse.rs` + `vulkan.rs` clean; `cargo clippy --lib
+--features gpu --offline -- -D warnings` clean; `cargo clippy --example qwen4_gpuprof
+--features gpu --offline -- -D warnings` clean; `cargo check -p peregrine --features gpu`
+clean.

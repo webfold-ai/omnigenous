@@ -8514,8 +8514,8 @@ mod qwen4_device_tests {
     /// **THE DISPATCHED CUT AGAINST THE ONE-LANE CUT, TIMED AND THRESHOLD-CHECKED** — at the
     /// real indexer's shape (nh 16, kpool 4, top_pools 512) at the six positions bracketing
     /// the measured crossover (512, 1024, 1536, 2048, 2154, 4096 prompt tokens): the
-    /// dispatched scan+fold pair (which itself picks the serial in-kernel cut below
-    /// [`modelfold::simt_nn::IDX_SPLIT_MIN_POOLS`] and the pair split above it) runs on
+    /// dispatched scan+fold pair (the pair split at every pool count — the serial-in-scan
+    /// form is not dispatchable on this driver, see `idx_pair_scan_module`'s doc) runs on
     /// freshly filled strictly-descending scores against the kept one-lane form; BOTH paths
     /// must produce exactly the CPU reference's kept lists (strictly descending scores → pool
     /// j wins slot j, `nkept = n_top + tail`), and the threshold must pick the faster path at
@@ -9224,17 +9224,18 @@ binding count",
     /// **THE CHAIN'S KEPT INDICES ARE THE CPU TOP-K, EXACTLY, AT BOTH SIDES OF THE
     /// CROSSOVER** — the served chain's own recording path ([`GpuDecode::step_qwen4`], not
     /// a hand-made six-handle command buffer) stepped a token to 550 positions (137
-    /// complete pools, at or below `IDX_SPLIT_MIN_POOLS` — the one-lane cut) and to 2,154
-    /// (538 pools, above it — the pair scan), then the retained indexer view is copied out
-    /// and the kept lists compared against the CPU selection rules (`qsa_select`): the top
-    /// `idx_top_k / kpool` pools by score, ties to the LOWER pool id, the incomplete tail
-    /// unconditionally kept, `nkept = n_top + tail`. The graded scores are the CHAIN's own
-    /// (`iscores`) — where the serial cut has struck its winners in place (-1e30, exactly
-    /// `n_top` of them) the strike set IS the pick set and the kept lists grade against it
-    /// (the strikes and the kept writes are different code paths of the same kernel);
-    /// where the scores carry no strikes (the pair cut leaves them) the copied ranks are
-    /// the true ones and the CPU top-k grades directly. This pins the CUT, not the scorer.
-    /// Runs on the box's medium
+    /// complete pools, at or below `IDX_SPLIT_MIN_POOLS`) and to 2,154
+    /// (538 pools, above it — the pair split runs at every pool count now), then the
+    /// retained indexer view is copied out and the kept lists compared against the CPU
+    /// selection rules (`qsa_select`): the top `idx_top_k / kpool` pools by score, ties to
+    /// the LOWER pool id, the incomplete tail unconditionally kept, `nkept = n_top + tail`.
+    /// The graded scores are the CHAIN's own (`iscores`) — the combining fold strikes its
+    /// winners in place (exactly `n_top` of them at every pool count), so where the copy
+    /// carries those strikes the strike set IS the pick set and the kept lists grade
+    /// against it (the strikes and the kept writes are different code paths of the same
+    /// kernel); where the scores carry no strikes the copied ranks are the true ones and
+    /// the CPU top-k grades directly. This pins the CUT, not the scorer. Runs on the box's
+    /// medium
     /// real-shape fixture (the profile receipt's). Skips without a Vulkan device or the
     /// fixture.
     #[test]
