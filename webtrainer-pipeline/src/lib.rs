@@ -16,12 +16,18 @@
 //! a base-vs-head metrics comment, a regression as a finding) and [`modelkit`] is KitOps' shape on
 //! freighter (one OCI artefact per model version, named by the Fingerprint).
 //!
+//! [`operator`] is DataFlow's shape over the same document: an operator declares the storage key
+//! it reads and the key it writes in one shared store, and the pipeline names its verb
+//! (generate, evaluate, filter, refine). The store is shared by the whole run -- an operator holds
+//! no rows of its own -- and the store's read counter is what proves it.
+//!
 //! The crate is a library first; `webtrainer-pipeline` is the thin CLI.
 
 pub mod devenv;
 pub mod digest;
 pub mod mlgate;
 pub mod modelkit;
+pub mod operator;
 pub mod pipeline;
 pub mod record;
 pub mod run;
@@ -30,6 +36,7 @@ pub mod submit;
 pub use devenv::DevEnvironment;
 pub use mlgate::{compare, Comparison, MetricSet, MlGate};
 pub use modelkit::{ModelKit, OciLayout};
+pub use operator::{Operator, OperatorError, OperatorPipeline, SharedStorage, Verb};
 pub use pipeline::{Pipeline, PipelineError};
 pub use record::{IotadbSink, RecordSink, StepOutcome};
 pub use run::{run_pipeline, Executor, RunReport};

@@ -14,7 +14,7 @@ upstream named here is Apache-2.0 except OpenRefine (BSD-3-Clause), which is not
 | -- | [apache/airflow](https://github.com/apache/airflow), [azkaban/azkaban](https://github.com/azkaban/azkaban) | -- | -- | Apache-2.0 | nothing | the scheduler engine: roadrunner already runs jobs in rootless containers |
 | -- | [apache/spark](https://github.com/apache/spark), [apache/hadoop](https://github.com/apache/hadoop) | -- | -- | Apache-2.0 | nothing (already ours for this scale in iotadb's columnar faces) | the distributed dataframe runtime |
 | -- | [OpenRefine/OpenRefine](https://github.com/OpenRefine/OpenRefine) | -- | -- | BSD-3-Clause | nothing here | the GUI (a customer-asked keep-the-GUI); its cluster/facet operations are a follow-up |
-| -- | [OpenDCAI/DataFlow](https://github.com/OpenDCAI/DataFlow) | -- | `3025ae6a7928ce08203ad93860d07de69e3ed061` | read at head | **unverified**: the README was not read into a decision | everything until read |
+| `src/operator.rs` | [OpenDCAI/DataFlow](https://github.com/OpenDCAI/DataFlow) | the operator contract and the four-verb taxonomy (README sections 5-7 and the operator docs) | `3025ae6a7928ce08203ad93860d07de69e3ed061` | Apache-2.0 | the **shape**: an operator declares the key it reads and the `output_key` it appends to in a store shared by the pipeline, and operators are classified as generation, evaluation, filtering or refinement | the Python runtime, the 100+ concrete operators, the agent that assembles pipelines |
 
 ## Changes from upstream
 

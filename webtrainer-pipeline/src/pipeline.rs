@@ -73,6 +73,9 @@ pub struct Step {
     pub timeout_secs: Option<u64>,
     /// The container's resource request.
     pub resources: Resources,
+    /// Which operator verb this step performs, when it declares one. The taxonomy is
+    /// [`crate::operator::Verb`]: generate, evaluate, filter, refine.
+    pub verb: Option<crate::operator::Verb>,
 }
 
 /// One input, resolved: either produced by an upstream step, or an external asset pinned by digest.
@@ -201,6 +204,8 @@ struct StepDoc {
     timeout_secs: Option<u64>,
     #[serde(default)]
     resources: Resources,
+    #[serde(default)]
+    verb: Option<crate::operator::Verb>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -281,6 +286,7 @@ impl Pipeline {
                 retries: s.retries,
                 timeout_secs: s.timeout_secs,
                 resources: s.resources,
+                verb: s.verb,
             });
         }
 
@@ -371,6 +377,10 @@ impl Pipeline {
             h.opt_str(s.timeout_secs.map(|t| t.to_string()).as_deref());
             h.opt_str(s.resources.cpu.map(|c| c.to_string()).as_deref());
             h.opt_str(s.resources.memory_mb.map(|m| m.to_string()).as_deref());
+            if let Some(verb) = s.verb {
+                h.str("verb");
+                h.str(verb.as_str());
+            }
         }
         h.finish()
     }
@@ -562,6 +572,33 @@ steps:
     fn a_typo_is_refused_not_ignored() {
         let text = "name: t\nsteps:\n  - {name: a, image: i, command: [x], outputz: [{name: o, kind: artifact}]}\n";
         assert!(matches!(Pipeline::parse(text).unwrap_err(), PipelineError::Yaml(_)));
+    }
+
+    #[test]
+    fn a_step_names_its_operator_verb() {
+        let text = r#"
+name: verbs
+steps:
+  - {name: make, image: i, command: [x], verb: generate, outputs: [{name: rows, kind: dataset}]}
+  - {name: score, image: i, command: [x], verb: evaluate, inputs: [{name: rows, kind: dataset}], outputs: [{name: scored, kind: dataset}]}
+  - {name: keep, image: i, command: [x], verb: filter, inputs: [{name: scored, kind: dataset}], outputs: [{name: kept, kind: dataset}]}
+  - {name: merge, image: i, command: [x], verb: refine, inputs: [{name: kept, kind: dataset}], outputs: [{name: final, kind: dataset}]}
+"#;
+        let p = Pipeline::parse(text).unwrap();
+        let verbs: Vec<&str> = p.steps.iter().filter_map(|s| s.verb).map(crate::operator::Verb::as_str).collect();
+        assert_eq!(verbs, vec!["generate", "evaluate", "filter", "refine"]);
+        // The verb is part of the document's identity only when it is declared: an unchanged
+        // document without one keeps its digest.
+        let plain = Pipeline::parse(BASIC).unwrap();
+        let with_verb = Pipeline::parse(&BASIC.replace(
+            "    command: [curate, --config, config/curate.yaml]",
+            "    command: [curate, --config, config/curate.yaml]\n    verb: filter",
+        ))
+        .unwrap();
+        assert_ne!(plain.digest, with_verb.digest);
+        // An unknown verb is a validation error, not a silently ignored string.
+        let bad = text.replace("verb: generate", "verb: transform");
+        assert!(matches!(Pipeline::parse(&bad).unwrap_err(), PipelineError::Yaml(_)));
     }
 
     #[test]
