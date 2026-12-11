@@ -307,8 +307,9 @@ fn corpusforge_adapt_consumes_the_pipelines_output() {
     // The refined key is the interchange: Auto trace JSONL, one object per line, the trace before
     // its spans, each span carrying what the adapter reads (t, trace_id, kind, name, input, output).
     let trace = p.storage().peek("refined").join("\n") + "\n";
-    // The interchange is frozen: corpusforge's adapt-stage test carries these exact bytes and
-    // this same digest, so a change here is a change to the consumer's input, never a silent one.
+    // The interchange is frozen by this test: the digest pins the bytes the adapt stage consumes,
+    // so a change here is a change to the consumer's input, never a silent one. corpusforge pins
+    // the same digest from its own side when the adapt exec lands (item 348 unblocks the run).
     assert_eq!(sha256_hex(trace.as_bytes()), "5f9c066c27738985237a74e5c0bbe47cd09cffae3cf12c65925e0d0118b4b794");
     let lines: Vec<Value> = trace.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.iter().filter(|v| v["t"] == "trace").count(), 1);

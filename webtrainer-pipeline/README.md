@@ -118,7 +118,8 @@ verb.
 The same test wires the pipeline's final key to corpusforge's adapt stage: the four operators
 produce Auto trace JSONL, the interchange corpusforge's `adapt` consumes, and with
 `CORPUSFORGE_BIN` set the test runs the real binary over it. The interchange bytes are pinned by
-digest on both sides of the contract.
+digest on this side; corpusforge pins the same digest from its own side when the adapt exec
+lands (item 348 unblocks the run).
 
 ## 8. Gate
 
