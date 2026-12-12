@@ -68,6 +68,8 @@ R = 1086
 KS = (8, 16, 32)
 EXPERT_BYTES_DEFAULT = 1_966_080
 LAMS = (0.1, 1.0, 10.0)
+XREC = 8192
+XD = 2048
 
 
 def load(path):
@@ -483,6 +485,153 @@ def cross_trace(a):
     return 0
 
 
+# ── the hidden-input arm (ridge_fit_refit.rs's estimator, ported unchanged) ──────────────────
+
+
+def load_x(path):
+    """The hidden-state export (ridge_fit_refit.rs's `.x`): XREC-byte records of f32[D]
+    little-endian hidden states, one per .bin record, same order. The record counts are the
+    caller's assertion against the .bin it aligns with."""
+    d = np.fromfile(path, dtype=np.uint8)
+    assert d.size % XREC == 0, (path, d.size, f"not whole {XREC}-byte records")
+    return d.reshape(-1, XREC).copy().view("<f4").astype(np.float64)
+
+
+def gram_ridge_fit(X, Y):
+    """ridge_fit_refit.rs's estimator, unchanged: no standardization, no target centering;
+    `lambda = 1e-3 * tr(X^T X) / n_in`, one Cholesky solve of `(U + lam I) W = X^T Y`, the
+    lambda times-10 restart on a bad pivot. Returns (W, lam, restarts)."""
+    X = np.asarray(X, np.float64)
+    Y = np.asarray(Y, np.float64)
+    U = X.T @ X
+    C = X.T @ Y
+    d = U.shape[0]
+    lam = 1e-3 * float(np.trace(U)) / d
+    for restarts in range(9):
+        try:
+            L = np.linalg.cholesky(U + lam * np.eye(d))
+            W = np.linalg.solve(L.T, np.linalg.solve(L, C))
+            return W, lam, restarts
+        except np.linalg.LinAlgError:
+            lam *= 10.0
+    raise np.linalg.LinAlgError("gram ridge: pivots stayed bad after 8 lambda restarts")
+
+
+def f16_grid_quantize(W):
+    """ridge_fit_refit.rs's head quantization: the f64 weights rounded onto the f16 grid.
+    numpy's f32->f16 conversion is round-to-nearest-even, byte for byte the Rust encoder's
+    `f32_to_f16_rne`; the f16 values read back through the engine's f16->Q32.32 fixed load
+    boundary are these exact reals, so the staged head is this matrix."""
+    return np.asarray(np.asarray(W, np.float32), np.float16).astype(np.float64)
+
+
+def hidden_cross_trace(a):
+    """--fit-traces a.bin b.bin ... --score-trace c.bin --x-traces a.x b.x ... c.x: the
+    layer-ahead ridge head reads the layer-L hidden state instead of the stored router
+    logits. Each .x aligns 1:1 with the same-position .bin (last .x is the score trace's).
+    The estimator is gram_ridge_fit's — lambda = 1e-3 tr(U)/d, no standardization — and the
+    fitted head is quantized onto the f16 grid before scoring, the two facts the lane's
+    receipts state. The receipt table is cross_trace's own: recall@8/16/32 per pair, the
+    mean and hits-weighted pool, the carried and recency floors beside every row."""
+    assert len(a.x_traces) == len(a.fit_traces) + 1, (
+        "--x-traces takes one .x per fit trace plus the score trace's, in the same order")
+    fit_x = [load_x(p) for p in a.x_traces[:-1]]
+    tok, layer, ids, logits, counts = load_many(a.fit_traces)
+    hid = np.concatenate(fit_x) if len(fit_x) > 1 else fit_x[0]
+    assert len(hid) == len(tok), f".x records {len(hid)} vs .bin records {len(tok)}"
+    layers = np.unique(layer)
+    k = ids.shape[1]
+    ntok_fit = int(tok[-1]) + 1
+    print(f"== fit (hidden input) {', '.join(a.fit_traces)}: {ntok_fit} tokens {counts}",
+          flush=True)
+    pos = {int(L): np.flatnonzero(layer == L) for L in layers}
+    tokl = {int(L): tok[pos[int(L)]] for L in layers}
+
+    heads = {}
+    lams = []
+    for L, Lp in zip(layers[:-1], layers[1:]):
+        L, Lp = int(L), int(Lp)
+        n = min(len(pos[L]), len(pos[Lp]))
+        same = tokl[L][:n] == tokl[Lp][:n]
+        W, lam, restarts = gram_ridge_fit(hid[pos[L]][:n][same], logits[pos[Lp]][:n][same])
+        heads[(L, Lp)] = f16_grid_quantize(W)
+        lams.append((lam, restarts))
+    if lams:
+        lam0, r0 = lams[0]
+        print(f"   gram ridge lambda (fit pair {layers[0]:.0f}->{layers[1]:.0f}): "
+              f"1e-3 tr(U)/d = {lam0:.4g}, {r0} restarts; heads quantized onto the f16 grid",
+              flush=True)
+
+    # the score trace, with its own .x
+    stok, slayer, sids, slogits, _ = load_many([a.score_trace])
+    shid = load_x(a.x_traces[-1])
+    assert len(shid) == len(stok), f".x records {len(shid)} vs .bin records {len(stok)}"
+    slayers = np.unique(slayer)
+    assert list(slayers) == list(layers), (
+        f"the score trace's layers {slayers[0]}..{slayers[-1]} do not match the fit traces'"
+    )
+    spos = {int(L): np.flatnonzero(slayer == L) for L in slayers}
+    stokl = {int(L): stok[spos[int(L)]] for L in slayers}
+    sk = sids.shape[1]
+    ntok_score = int(stok[-1]) + 1
+    print(f"== score {a.score_trace}: {ntok_score} tokens, k={sk} (hidden input, "
+          f"{XD}-wide states)", flush=True)
+
+    print("  pair     @8    @16    @32   carried  recency")
+    pairs = 0
+    h_tot = [0, 0, 0]
+    r_sum = [0.0, 0.0, 0.0]
+    uses_tot = 0
+    car_tot = 0
+    rec_tot = 0
+    rec_uses_tot = 0
+    for L, Lp in zip(layers[:-1], layers[1:]):
+        L, Lp = int(L), int(Lp)
+        n = min(len(spos[L]), len(spos[Lp]))
+        same = stokl[L][:n] == stokl[Lp][:n]
+        X = shid[spos[L]][:n][same]
+        true = sids[spos[Lp]][:n][same]
+        picks_L = sids[spos[L]][:n][same]
+        if len(X) == 0:
+            print(f"  {L:3d}->{Lp:<3d}  (no aligned rows)")
+            continue
+        h = hits_at(X @ heads[(L, Lp)], true)
+        r = [100.0 * c / true.size for c in h]
+        carried = sum(np.intersect1d(picks_L[i], true[i], assume_unique=True).size
+                      for i in range(len(picks_L)))
+        rows = spos[Lp]
+        tt = stokl[Lp]
+        rec_h = rec_u = 0
+        for j in range(1, len(rows)):
+            if tt[j] == tt[j - 1] + 1:
+                rec_h += np.intersect1d(sids[rows[j - 1]], sids[rows[j]],
+                                        assume_unique=True).size
+                rec_u += sk
+        pairs += 1
+        uses = true.size
+        for i in range(3):
+            h_tot[i] += h[i]
+            r_sum[i] += r[i]
+        uses_tot += uses
+        car_tot += carried
+        rec_tot += rec_h
+        rec_uses_tot += rec_u
+        print(f"  {L:3d}->{Lp:<3d}  {r[0]:5.1f}  {r[1]:6.1f}  {r[2]:6.1f}   "
+              f"{100.0 * carried / uses:7.1f}  {100.0 * rec_h / rec_u:7.1f}", flush=True)
+    if pairs == 0:
+        print("  no aligned pairs — nothing scored")
+        return 0
+    mean_r = [r_sum[i] / pairs for i in range(3)]
+    pool_r = [100.0 * h_tot[i] / uses_tot for i in range(3)]
+    print(f"  mean over {pairs} pairs      @8 {mean_r[0]:5.1f}  @16 {mean_r[1]:5.1f}  "
+          f"@32 {mean_r[2]:5.1f}   carried {100.0 * car_tot / uses_tot:5.1f}  "
+          f"recency {100.0 * rec_tot / rec_uses_tot:5.1f}")
+    print(f"  pooled (hits over uses) @8 {pool_r[0]:5.1f}  @16 {pool_r[1]:5.1f}  "
+          f"@32 {pool_r[2]:5.1f}   carried {100.0 * car_tot / uses_tot:5.1f}  "
+          f"recency {100.0 * rec_tot / rec_uses_tot:5.1f}", flush=True)
+    return 0
+
+
 # ── main ──────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -528,7 +677,21 @@ def main(argv=None):
         help="the score trace's decode-window start, in derived token ordinals (default 0: "
         "the whole trace is the window)",
     )
+    ap.add_argument(
+        "--x-traces",
+        nargs="+",
+        default=None,
+        help="the hidden-input arm: one .x hidden-state export per --fit-traces trace plus "
+        "the --score-trace trace's own, same order; the layer-ahead head then reads the "
+        "layer-L hidden state (gram_ridge_fit's estimator: lambda = 1e-3 tr(U)/d, one "
+        "Cholesky solve, lambda restarts, the head quantized onto the f16 grid) instead of "
+        "the stored router logits, and the receipt table is cross_trace's own",
+    )
     a = ap.parse_args(argv)
+    if a.x_traces:
+        if not (a.fit_traces and a.score_trace):
+            ap.error("--x-traces goes with --fit-traces and --score-trace")
+        return hidden_cross_trace(a)
     if a.fit_traces or a.score_trace:
         if not (a.fit_traces and a.score_trace):
             ap.error("--fit-traces and --score-trace go together")
