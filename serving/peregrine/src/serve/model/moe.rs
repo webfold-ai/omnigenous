@@ -420,6 +420,28 @@ pub(crate) fn stored_traffic() -> Option<Vec<Vec<u64>>> {
     (tally.windows.iter().any(|&w| w > 0)).then(|| tally.traffic.clone())
 }
 
+/// Clears the process tally ([`ROUTE_TALLY`]) so the next ask sees no data and the loader
+/// plans uniform traffic — the clean-process precondition. Test-only: a serving process
+/// keeps one tally for its life. The OnceLock's shape cannot be replaced (statics are
+/// immutable), so the reset zeroes the completed windows and the counts; a later feed of a
+/// different-shaped model is refused and dropped exactly as the doc above says, and the
+/// tally stays at the no-data shape `stored_traffic` answers `None` to.
+#[cfg(test)]
+pub(crate) fn route_tally_reset() {
+    if let Some(t) = ROUTE_TALLY.get() {
+        let mut tally = t.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for w in tally.windows.iter_mut() {
+            *w = 0;
+        }
+        for row in tally.traffic.iter_mut() {
+            row.iter_mut().for_each(|c| *c = 0);
+        }
+        for buf in tally.sel.iter_mut() {
+            buf.clear();
+        }
+    }
+}
+
 /// **THE ROUTE-TALLY DUMP** (`SERVEFOLD_ROUTE_TALLY_FILE=<path>`) — one opt-in file of the
 /// per-layer, per-expert selection counts of a run: `<layer> <expert> <count>` lines under a
 /// `<layers> <experts>` header, written by [`route_tally_dump_if_armed`] at the run's end

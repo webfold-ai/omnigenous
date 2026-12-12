@@ -1467,6 +1467,11 @@ mod vram_pool_tests {
             return;
         }
         use modelfold::simt::Carrier;
+        // the tier loader plans from the process tally when no profile names a file, and an
+        // earlier test's completed routing window would hand this model another test's
+        // expert count: start from the clean-process shape the test was written against —
+        // BEFORE the first load, whose tier table is built from the tally too
+        crate::serve::route_tally_reset();
         std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
         std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
         let m0 = crate::serve::model::load_model_qwen4exp_gguf(
