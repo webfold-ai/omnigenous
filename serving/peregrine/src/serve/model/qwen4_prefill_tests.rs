@@ -773,7 +773,7 @@ fn qwen4_dial_off_prefill_is_the_committed_sequential_path() {
     let mut st_seq = DecodeState::Qwen4(Box::new(Qwen4State::new(&engine.model.cfg)));
     let mut seq_last = Vec::new();
     for (i, &t) in toks.iter().enumerate() {
-        let (l, _) = engine.advance_h(&mut st_seq, i, t);
+        let (l, _) = engine.advance_h(&mut st_seq, i, t, true);
         seq_last = l;
     }
 

@@ -37,6 +37,10 @@ name = "qwen4_gpuprof_isolate"
 required-features = ["gpu"]
 
 [[example]]
+name = "qwen4_segacc"
+required-features = ["gpu"]
+
+[[example]]
 name = "qwen4_seamfloor"
 required-features = ["gpu"]
 

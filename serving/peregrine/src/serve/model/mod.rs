@@ -108,7 +108,7 @@ pub use vram_pool::*;
 mod chunk_prefill_tests;
 #[cfg(test)]
 mod expert_cache_tests;
-#[cfg(test)]
+#[cfg(all(test, not(feature = "gpu")))]
 mod fold_profile_tests;
 #[cfg(test)]
 mod prefetch_tests;

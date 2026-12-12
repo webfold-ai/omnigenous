@@ -319,6 +319,31 @@ pub fn mem_report(m: &Model, label: &str) {
             "moe-prefetch",
         );
     }
+    // THE JOINT PLACEMENT (`SERVEFOLD_VRAM_POOL` + `SERVEFOLD_VRAM_POOL_PROFILE`): per layer
+    // the statically placed count, the dynamic count and the tier-1 count, then the token
+    // bill — pool hits, pool misses served from the host-resident tier, pool misses read from
+    // the drive, three numbers apart. Nothing prints without a placement: without the profile
+    // variable the pool is today's, and this report is today's.
+    #[cfg(feature = "gpu")]
+    if let Some((layers, hits, tier1, drive)) = crate::serve::gpu_pool::pool_joint_report() {
+        if layers.iter().any(|&(s, _)| s > 0) {
+            for (l, &(s, d)) in layers.iter().enumerate() {
+                let tier1_count = match &m.layers[l].tiers {
+                    Some(t) => t.tier.iter().filter(|&&tier| tier == 1).count(),
+                    // no tier table: every routed expert is host-resident
+                    None => m.layers[l].resident_experts().len(),
+                };
+                eprintln!(
+                    "  {:<16} layer {l}: static {s} · dynamic {d} · tier1 {tier1_count}",
+                    "moe-pool",
+                );
+            }
+            eprintln!(
+                "  {:<16} pool hits {hits} · misses from tier1 {tier1} · misses from drive {drive}",
+                "moe-pool-bill",
+            );
+        }
+    }
     eprintln!("  {:<16} {:>9.3} GB   RSS now", "RSS", gb(rss));
     eprintln!("  {:<16} {:>9.3} GB   VmHWM (load peak)", "PEAK", gb(hwm));
     // THE LOAD'S PAGE-CACHE CHARGE (cgroup v2 `memory.stat` `file`): the raw slab bytes a MoE

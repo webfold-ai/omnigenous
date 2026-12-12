@@ -98,7 +98,7 @@ fn main() {
         }
         while host.pos < next_pos {
             let t = if host.pos == 0 { 7 % vocab } else { filler };
-            let logits = g.step_qwen4(&m, &mut host, t);
+            let logits = g.step_qwen4(&m, &mut host, t, true);
             let mut mx = 0f64;
             let mut bad = 0usize;
             for &v in logits {
@@ -159,7 +159,7 @@ fn main() {
         // the step AT the target: its own [gpuprof] line carries pos == target
         let t = if host.pos == 0 { 7 % vocab } else { filler };
         let ts = std::time::Instant::now();
-        let logits = g.step_qwen4(&m, &mut host, t).to_vec();
+        let logits = g.step_qwen4(&m, &mut host, t, true).to_vec();
         if cpu_ref {
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
@@ -208,6 +208,12 @@ fn main() {
 {worst_rel:.3e} — device-test bound: worst |dev| ≤ 5% of the CPU row scale"
         );
     }
+    // THE END-OF-RUN HOOKS: the route tally dump writes when `SERVEFOLD_ROUTE_TALLY_FILE`
+    // names a file (a short run's tally feeds the pool's `SERVEFOLD_VRAM_POOL_PROFILE`); the
+    // memory report prints under `SERVEFOLD_MEM=1` (the joint placement's per-layer lines and
+    // bill included). Both no-op without their variables.
+    peregrine::serve::model::route_tally_dump_if_armed();
+    peregrine::serve::model::mem_report(&m, "gpuprof");
     // the clean shutdown (examples/qwen4_first_rank.rs has the note): skip the loader teardown.
     {
         use std::io::Write as _;
