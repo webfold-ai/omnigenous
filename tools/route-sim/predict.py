@@ -71,8 +71,10 @@ LAMS = (0.1, 1.0, 10.0)
 
 
 def load(path):
-    """sim2.py's validated loader: u32 token @0, u32 position @4, u32 token_id @8, u16 layer
-    @12, 8 x (u16 expert, f32 weight) interleaved from 14, 256 f32 logits at 62."""
+    """The route-trace record loader (sim.py's read_trace, vectorized): u32 token @0, u32
+    position @4, u32 token_id @8, u16 layer @12, 8 x (u16 expert @14+6s, f32 weight @16+6s)
+    interleaved from 14, 256 f32 logits at 62 — the layout serving/peregrine/src/serve/model/
+    moe.rs's ROUTE_TRACE_RECORD_BYTES defines and route_trace_record writes."""
     d = np.fromfile(path, dtype=np.uint8)
     assert d.size % R == 0, (path, d.size)
     rec = d.reshape(-1, R)
@@ -81,7 +83,7 @@ def load(path):
     k_slots = 8
     ids = np.stack([rec[:, 14 + 6 * s:16 + 6 * s].copy().view("<u2").ravel()
                     for s in range(k_slots)], 1)
-    w = np.stack([rec[:, 18 + 6 * s:22 + 6 * s].copy().view("<f4").ravel()
+    w = np.stack([rec[:, 16 + 6 * s:20 + 6 * s].copy().view("<f4").ravel()
                   for s in range(k_slots)], 1)
     logits = rec[:, 62:].copy().view("<f4")
     k = (w != 0).sum(1)

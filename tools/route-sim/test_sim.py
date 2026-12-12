@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for sim.py: each policy on hand-checked fixtures, the record roundtrip, and an
 end-to-end run over a synthetic trace — including a case where Belady beats LRU and cases
-where it cannot. Pure stdlib; run on the box:
+where it cannot. sim.py's tests are pure stdlib; the predict.load test imports predict
+(numpy); run on the box:
 
     python3 tools/route-sim/test_sim.py
 """
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import predict  # noqa: E402
 import sim  # noqa: E402
 
 
@@ -189,7 +191,7 @@ class Record(unittest.TestCase):
         self.assertEqual(sim.SLOTS.size, 48)  # 8 interleaved (u16 id, f32 weight) slots
 
     def test_record_roundtrip(self):
-        # The ids sit at 14+6s and the weights at 18+6s: a reader that took the ids as one
+        # The ids sit at 14+6s and the weights at 16+6s: a reader that took the ids as one
         # <8H block at 14 (or the weights as one <8f block at 30) would read the OTHER
         # field's bytes and fail this. Distinct weights pin every slot offset.
         weights = (1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125)
@@ -225,6 +227,43 @@ class Record(unittest.TestCase):
                 fh.write(b"\0" * 100)
             with self.assertRaises(SystemExit):
                 list(sim.read_trace(path))
+
+
+class PredictLoader(unittest.TestCase):
+    def test_load_reads_the_moe_slot_layout(self):
+        # predict.load must read the bytes moe.rs's route_trace_record writes: u16 expert
+        # @14+6s, f32 weight @16+6s (ROUTE_TRACE_RECORD_BYTES in serving/peregrine/src/serve/
+        # model/moe.rs), 256 f32 logits @62. The loader returns
+        # (token, layer, ids, logits), so the weights surface through k, the nonzero-weight
+        # count that truncates the ids. The crafted fields bite an 18+6s reader (which takes
+        # the weight's high half plus the NEXT slot's id) both ways: 1e-45 weights have zero
+        # high bytes, so the last used slot reads ZERO there and is dropped, and expert 256
+        # (a slot id whose low byte is zero) pins the u16 id read. The logits stay small
+        # exact integers with a zero low half, so slot 7's read cannot pick up a phantom
+        # pick from logits[0] and muddy the count.
+        tiny = struct.unpack("<f", struct.pack("<I", 1))[0]  # 1.4e-45: nonzero, high bytes 0
+        logits = [float(i + 1) for i in range(256)]
+        recs = [
+            (5, 3, 77, ((11, 0.5), (256, tiny), (13, tiny))),
+            (6, 4, 77, ((21, 0.75), (256, tiny), (14, tiny))),
+        ]
+        blob = b""
+        for ti, layer, tid, slots in recs:
+            blob += struct.pack("<IIIH", ti, ti, tid, layer)
+            for s in range(8):
+                e, w = slots[s] if s < len(slots) else (0, 0.0)
+                blob += struct.pack("<Hf", e, w)
+            blob += struct.pack("<256f", *logits)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "t.bin")
+            with open(path, "wb") as fh:
+                fh.write(blob)
+            tok, layer, ids, lg = predict.load(path)
+        self.assertEqual(list(tok), [5, 6])
+        self.assertEqual(list(layer), [3, 4])
+        self.assertEqual(ids.shape, (2, 3))  # k = the 3 nonzero weights, nothing else
+        self.assertEqual(ids.tolist(), [[11, 256, 13], [21, 256, 14]])
+        self.assertEqual(lg.tolist(), [logits, logits])
 
 
 class EndToEnd(unittest.TestCase):

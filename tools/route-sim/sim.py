@@ -65,7 +65,7 @@ import os
 import struct
 
 # The record: 14-byte header, 8 interleaved (u16 expert id, f32 weight) slots, 256 f32
-# logits at 62 — moe.rs's table. A slot is 6 bytes; ids sit at 14+6s, weights at 18+6s.
+# logits at 62 — moe.rs's table. A slot is 6 bytes; ids sit at 14+6s, weights at 16+6s.
 RECORD_BYTES = 14 + 8 * 6 + 256 * 4
 HEADER = struct.Struct("<IIIH")   # token_index, position, token_id, layer — 14 bytes
 SLOTS = struct.Struct("<" + "Hf" * 8)  # the 8 interleaved (expert id, weight) pairs @14
