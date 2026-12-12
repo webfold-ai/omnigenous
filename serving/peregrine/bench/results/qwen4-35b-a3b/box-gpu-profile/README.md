@@ -1127,3 +1127,131 @@ Proofs (all on the box, private target `~/.target/poolfix`, `RUSTFLAGS="-C targe
 
 Head after the round: `468050a2` on `peewee/pool-after-release` (the red-shown test `ac90b638`,
 the fix `468050a2`) + this receipt commit. Not pushed.
+
+## Segment accuracy (this branch, `peewee/device-segments`)
+
+Machine and fixture: the BOX's RTX 3060 (GA106, 8 GB; pid 45082 held 1764 MiB throughout and a
+cutbind tree's peregrine held 456 MiB during part of the run) on the SAME 4-trunk-layer fixture
+the tables above walked — `~/factory/peewee-notes/gpuprofbox/medium-qwen4-00001-of-00002.gguf`,
+NOT the 35B model. One walk, positions 0/1/2/100/550/2154 all WALKED (no jumps: accuracy rows
+need the real state), every position stepping the served chain (`GpuDecode::step_qwen4`,
+unchanged) and the grader's CPU reference (`cpu_step_qwen4exp`) in lockstep.
+
+Tool: `examples/qwen4_segacc.rs` (this branch), the receipt's isolation pattern: per segment,
+the chain's OWN kernel (`gemv_dp4a_dyn` + its F32 reduce, `gemv_actq` at `ActQ::Copy`, the
+`silu_mul_q` fold path) at the chain's exact shapes/grids/charts runs STANDALONE on the SAME
+input the CPU reference consumed — the reference walk's tap values (`PEWEE_TAP_DIR`, the `tap`
+module in qwen4.rs) — with charts built exactly as `device_face` builds them and activations
+quantised exactly as `quant_act` does. The CPU reference per segment is the crate's
+`cpu_matvec_pub` on the same projection (the shared expert's swiglu mirrored term for term
+from `cpu_ffn`'s shared block). ANCHOR: this harness's chain row at pos 0 reproduces the
+`[gpuprof-acc]` line above exactly, and its head row equals it — the numbers below are
+anchored to the served chain, not to a second implementation.
+
+Fixture caveat (read before quoting): like the router, the fixture's big projection tensors
+are CONSTANT-FILLED for timing — `cpu_matvec_pub` returns the same value for EVERY row of the
+dn qkv/z/beta/alpha projections (L0 0.0094127655, L1 −0.0105876923), the attn qkv / idx q/k /
+shared rows show the same signature (identical per-segment stats), and the dn.out /
+shared.down row scales collapse (~1e-5). So `maxabs` is the honest diet number and `rel` is
+scale-bound here; nothing below is a claim about the real model beyond "this segment's diet
+differs from the CPU path's".
+
+### Chain rows (device logits vs CPU reference) and the carried state
+
+| pos | chain maxabs | chain rel | hc streams maxabs | hc rel |
+|---|---|---|---|---|
+| 0 | 3.658e-4 | 9.053e-3 | 6.073e-5 | 2.553e-5 |
+| 1 | 3.643e-4 | 9.016e-3 | 5.809e-5 | 2.415e-5 |
+| 2 | 3.632e-4 | 8.989e-3 | 6.393e-5 | 2.635e-5 |
+| 100 | 3.610e-4 | 8.935e-3 | 6.620e-5 | 2.685e-5 |
+| 550 | 3.610e-4 | 8.935e-3 | 6.416e-5 | 2.602e-5 |
+| 2154 | 3.610e-4 | 8.935e-3 | 6.275e-5 | 2.545e-5 |
+
+The chain error does NOT grow with position: it is 9.05e-3 at pos 0 — before anything can
+compound — and drifts DOWN to 8.94e-3 by pos 100, flat to 2154. The carried residual streams
+(what the delta-net states hand forward) differ by ~2.6e-5 of their scale, flat too: nothing
+recurrent or cached accumulates visible error over 2154 steps on this fixture.
+
+### Per-segment table at pos 0 (device segment vs CPU reference of the same segment, same input)
+
+| segment (device kernel, diet) | maxabs | rel | row scale |
+|---|---|---|---|
+| head — lm gemv, int8 act × Q8 chart (Q6_K dequant → re-chart) | 3.658e-4 | 9.053e-3 | 4.041e-2 |
+| L3 attn.qkv(+gate) — int8 act × native Q8_0 chart | 2.810e-4 | 2.161e-2 | 1.300e-2 |
+| L3 idx.k — int8 act | 2.810e-4 | 2.161e-2 | 1.300e-2 |
+| L3 idx.q — int8 act | 2.810e-4 | 2.161e-2 | 1.300e-2 |
+| L3 shared.gateup — int8 act | 2.800e-4 | 2.154e-2 | 1.300e-2 |
+| L3 shared.down — silu·mul requantise → int8 act | 3.674e-7 | 4.209e-2 | 8.728e-6 |
+| L1 shared.gateup — int8 act | 3.426e-4 | 3.236e-2 | 1.059e-2 |
+| L1 dn.qkv / z / beta / alpha — int8 act | 2.385e-4 | 2.253e-2 | 1.059e-2 |
+| L1 shared.down — silu·mul requantise → int8 act | 3.764e-7 | 6.487e-2 | 5.802e-6 |
+| L0 shared.gateup — int8 act | 1.317e-4 | 1.384e-2 | 9.519e-3 |
+| L2 dn.qkv / z / beta / alpha — int8 act | 6.449e-5 | 4.961e-3 | 1.300e-2 |
+| L2 shared.gateup — int8 act | 6.441e-5 | 4.955e-3 | 1.300e-2 |
+| L2 shared.down | 8.250e-8 | 9.452e-3 | 8.728e-6 |
+| L0 dn.qkv / z / beta / alpha — int8 act | 6.113e-5 | 6.494e-3 | 9.413e-3 |
+| L0 shared.down | 1.077e-7 | 2.286e-2 | 4.711e-6 |
+| L0 / L1 / L2 dn.out — actq `ActQ::Copy` (int8 act in-kernel) | 1.97 / 1.71 / 1.76e-7 | 7.0 / 5.0 / 3.5e-3 | ~3e-5 |
+
+Host rows are omitted: the embedding, PLE, hc mix/combine, router and shared gate run the CPU
+path's own f64 functions on both sides of the served chain — 0 by construction, not measurable
+as a difference.
+
+Segments over a tenth of a percent relative at pos 0: EVERY measured device segment (min
+3.5e-3), so per-segment rel alone does not rank them on this fixture — the scale-bound rows
+(dn.out, shared.down: their silu·mul / fold row scales collapse to ~1e-5) inflate. By maxabs
+the carriers are the HEAD (3.658e-4 — exactly the chain's whole-chain maxabs: the head gemv's
+own diet error IS the pos-0 logits error) and the int8-activation gemvs (attn.qkv, dn.qkv,
+shared.gateup, 0.6-3.4e-4), each sitting at the int8 per-32 activation-chart floor.
+
+### The diets (the suspect, per segment)
+
+- Every chart gemv above (head, attn.qkv, dn.qkv/z/beta/alpha, idx.q/k, shared.gateup) takes
+  its activation through the HOST int8 per-32 plan — `quant_act` (src/serve/gpu.rs:6204):
+  per-32-block absmax/127, round-half-away, one true-f32 Σx and one f32 scale per block — and
+  folds it against the Q8 weight chart in DP4A with f32 split-K partials reduced in ascending
+  order (`gemv_dp4a_dyn`, vendor/modelfold/src/simt/dp4a.rs). The CPU reference (`cpu_matvec`,
+  src/serve/model/matvec.rs) accumulates f64 over the served CPU face (f32 mirror / the file's
+  own Q4_K-Q6_K-Q8_0 blocks). The difference IS the diet: the activation's int8 quantise
+  (~0.4% worst case per 32-block) plus f32 accumulation, against f64.
+- dn.out and attn.o quantise INSIDE the consuming gemv (`make_actq_gemv`, `ActQ::Copy` —
+  src/serve/gpu.rs:7101 / 7400): the producer's f32 output is re-charted per-32 on the way in.
+- The shared pair folds `silu_mul_q` (src/serve/gpu.rs:7325-7360): the gateup gemv's f32
+  partials are reduced and silu·mul'd in f32, then REQUANTISED per-32 for the down gemv — two
+  int8 quantises per shared expert; the CPU reference is f64 end to end (moe.rs:1131).
+
+### Not measurable from example code (references exist, are pub(crate); no number invented)
+
+- attention o projection + flash step: the reference `attn_step` (src/serve/model/qwen4.rs)
+  and the flash's own input (the attention core output) are pub(crate)/internal; the device
+  side lives in the chain's private readback.
+- indexer scorer + cut: the reference `qsa_select`/`qsa_pooled_key` (qwen4.rs:529/459) is
+  pub(crate); the device scores and kept list are the chain's private buffers — the cut's
+  index diff needs both sides.
+- delta-net conv+silu, gate normalisation, delta rule (state and readout): the reference is
+  `deltanet_core`'s interior (pub(crate)); the device state lives in the chain's private
+  `recur` buffers. The carried-state question is answered by the chain rows above (flat).
+
+### The dial question
+
+No dial changes any segment's activation diet: `ActQ`'s variants are structural (which
+activation precedes the gemv — vendor/modelfold/src/simt_nn/norm.rs:311), `quant_act`'s
+convention is fixed, and the SERVEFOLD_GPU_* / DEC_* dials are load/debug/dispatch-shape
+dials. No dial added. If one is wanted (e.g. SERVEFOLD_GPU_ACT_F16, feeding f16/f32
+activations through the F16 FMA arm `make_gemv` already carries at src/serve/gpu.rs:415-420),
+its switch belongs on the qwen4 chain's gemv call sites — the construction arms at
+src/serve/gpu.rs:7045-7110 (dn projections + out), 7131-7148 (attn qkv), 7395-7405 (attn o),
+7315-7360 (shared pair), 7557-7570 (head) and `quant_act`'s call sites (7767, ~7900, ~7930,
+7996) — and this example re-measures the table per alternative. What precision buys: the
+measured 1e-4-class abs / 1e-2-to-1e-1-class rel per segment IS the int8 activation plan's
+price at these shapes; the F16 arm's cost is the doubled activation-byte rate on the rows the
+[gpuprof] tables already name top (the head class, 5.4-6.3 ms device).
+
+Gates from `serving/peregrine`: `cargo check -p peregrine --features gpu` exit 0; `cargo fmt`
+clean; `cargo clippy --lib --features gpu --offline -- -D warnings` exit 0;
+`cargo clippy --example qwen4_segacc --offline -- -D warnings` exit 0 (the example declares
+`required-features = ["gpu"]`, the tree's own convention for the GPU examples, so a featureless
+run skips it; the `--features gpu` variant compiles clean under `-D warnings`);
+`... qwen4_device` **7 passed, 0 failed**. Raw run logs: `~/factory/peewee-notes/gpuprofbox/segacc-run1.log`
+(full walk) and `segacc-dbg.log` (the row probe that exposed the fixture's constant-filled
+projection tensors).
