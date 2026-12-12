@@ -94,6 +94,15 @@ pub struct Step {
     /// card's roofline from one at a third of it. 0 prints as `—` rather than as a fast kernel,
     /// because an unmeasured denominator must not read as a measured one.
     pub bytes: u64,
+    /// **The device tests' binding audit** — the handle count this step was recorded with,
+    /// and the storage-binding count its module declares. `idx_pair_scan` once recorded four
+    /// handles against six declared bindings; [`Vk::ssbo_set_checked`] refuses that at
+    /// record time, and the qwen4 chain test walks these two counts to prove every recorded
+    /// step binds exactly its module.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub bufs: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub decls: u32,
 }
 
 /// A recorded layer is a flat list of task nodes — a Step (glue dispatch) or a Gemv (the B/U fold,
@@ -137,7 +146,7 @@ impl GpuCtx<'_> {
         self.vk
             .buffer(
                 bytes_len.max(4) as u64,
-                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST | BUFFER_USAGE_TRANSFER_SRC,
                 MEMORY_DEVICE_LOCAL,
             )
             .unwrap()
@@ -365,14 +374,13 @@ faces at {m}x{k} — they are different layouts on the same binding"
     if coop {
         let rpw = envu("DEC_COOP_RPW", 4);
         let lw = envu("DEC_COOP_LOCAL", 64);
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, xs_sx.0, xs_sx.1]);
         // subgroup 32: NVIDIA's warp. When lanes_per_row lands on one subgroup the reduce is a
         // shuffle with no shared array and no barriers — llama.cpp's CUDA mmvq shape.
         let sg = envu("DEC_COOP_SG", 32);
-        let pipe = g.vk.pipeline(
-            &gemv_coop_bytes_sc(m, k, lw, rpw, carrier, sg, two_level),
-            l1,
-        );
+        let spv = gemv_coop_bytes_sc(m, k, lw, rpw, carrier, sg, two_level);
+        let (l1, d1) =
+            g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_coop");
+        let pipe = g.vk.pipeline(&spv, l1);
         return Gemv {
             pipe,
             layout: l1,
@@ -390,39 +398,27 @@ faces at {m}x{k} — they are different layouts on the same binding"
         };
     }
     let (l1, d1, pipe) = if sb {
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, xs_sx.0, xs_sx.1]);
+        let spv = modelfold::simt::gemv_dp4a_sb_bytes(m, k, local_wg(), 1, 1, 1, s);
+        let (l1, d1) =
+            g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_sb");
         // bt = 1 is REQUIRED under split-K (the kernel asserts the `WorkgroupId.y` claim is the
         // segment, not the batch column); rt/uu stay 1 until a decode tile sweep says otherwise.
-        (
-            l1,
-            d1,
-            g.vk.pipeline(
-                &modelfold::simt::gemv_dp4a_sb_bytes(m, k, local_wg(), 1, 1, 1, s),
-                l1,
-            ),
-        )
+        (l1, d1, g.vk.pipeline(&spv, l1))
     } else if carrier.is_chart() {
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1, dm, xs_sx.0, xs_sx.1]);
-        (
-            l1,
-            d1,
-            g.vk.pipeline(
-                &gemv_dp4a_dyn_bytes_sc(m, k, local_wg(), s, carrier, two_level),
-                l1,
-            ),
-        )
+        let spv = gemv_dp4a_dyn_bytes_sc(m, k, local_wg(), s, carrier, two_level);
+        let (l1, d1) =
+            g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_dp4a");
+        (l1, d1, g.vk.pipeline(&spv, l1))
     } else {
-        let (l1, d1) = g.vk.ssbo_set(&[w, x, out1]);
-        (
-            l1,
-            d1,
-            g.vk.pipeline(&gemv_bytes(m, k, local_wg(), s, Carrier::F16), l1),
-        )
+        let spv = gemv_bytes(m, k, local_wg(), s, Carrier::F16);
+        let (l1, d1) = g.vk.ssbo_set_checked(&spv, &[w, x, out1], "gemv_f16");
+        (l1, d1, g.vk.pipeline(&spv, l1))
     };
     let stage2 = (s > 1 && !fold).then(|| {
-        let (l2, d2) = g.vk.ssbo_set(&[partials, ones, y]);
-        let p2 =
-            g.vk.pipeline(&gemv_bytes(m, s, local_wg(), 1, Carrier::F32), l2);
+        let spv2 = gemv_bytes(m, s, local_wg(), 1, Carrier::F32);
+        let (l2, d2) =
+            g.vk.ssbo_set_checked(&spv2, &[partials, ones, y], "gemv_f32_stage2");
+        let p2 = g.vk.pipeline(&spv2, l2);
         (p2, l2, d2, (m.div_ceil(local_wg()), 1u32))
     });
     Gemv {
@@ -484,20 +480,18 @@ pub unsafe fn make_moe_gemv(
     if weighted {
         bufs.push(swt);
     }
-    let (l1, d1) = g.vk.ssbo_set(&bufs);
-    let pipe = g.vk.pipeline(
-        &modelfold::simt::gemv_dp4a_moe_bytes(
-            m,
-            k,
-            local_wg(),
-            carrier,
-            wpe,
-            dmpe,
-            weighted,
-            x_slot,
-        ),
-        l1,
+    let spv = modelfold::simt::gemv_dp4a_moe_bytes(
+        m,
+        k,
+        local_wg(),
+        carrier,
+        wpe,
+        dmpe,
+        weighted,
+        x_slot,
     );
+    let (l1, d1) = g.vk.ssbo_set_checked(&spv, &bufs, "gemv_moe");
+    let pipe = g.vk.pipeline(&spv, l1);
     Gemv {
         pipe,
         layout: l1,
@@ -620,15 +614,14 @@ pub unsafe fn make_fused_gemv(
         (false, Some(_)) => vec![w, x_in, gain, out1, res, x_out],
         (false, None) => vec![w, x_in, gain, out1],
     };
-    let (l1, d1) = g.vk.ssbo_set(&bufs);
-    let pipe = g.vk.pipeline(
-        &gemv_norm_bytes_sc(m, k, FWG, s, carrier, eps, residual, two_level),
-        l1,
-    );
+    let spv = gemv_norm_bytes_sc(m, k, FWG, s, carrier, eps, residual, two_level);
+    let (l1, d1) = g.vk.ssbo_set_checked(&spv, &bufs, "gemv_norm");
+    let pipe = g.vk.pipeline(&spv, l1);
     let stage2 = (s > 1).then(|| {
-        let (l2, d2) = g.vk.ssbo_set(&[partials, ones, y]);
-        let p2 =
-            g.vk.pipeline(&gemv_bytes(m, s, local_wg(), 1, Carrier::F32), l2);
+        let spv2 = gemv_bytes(m, s, local_wg(), 1, Carrier::F32);
+        let (l2, d2) =
+            g.vk.ssbo_set_checked(&spv2, &[partials, ones, y], "gemv_f32_stage2");
+        let p2 = g.vk.pipeline(&spv2, l2);
         (p2, l2, d2, (m.div_ceil(local_wg()), 1u32))
     });
     Gemv {
@@ -677,11 +670,9 @@ pub unsafe fn make_actq_gemv(
         bufs.push(a);
         bufs.push(b);
     }
-    let (layout, dset) = g.vk.ssbo_set(&bufs);
-    let pipe = g.vk.pipeline(
-        &gemv_actq_bytes_sc(m, k, s, carrier, act, two_level),
-        layout,
-    );
+    let spv = gemv_actq_bytes_sc(m, k, s, carrier, act, two_level);
+    let (layout, dset) = g.vk.ssbo_set_checked(&spv, &bufs, "gemv_actq");
+    let pipe = g.vk.pipeline(&spv, layout);
     Gemv {
         pipe,
         layout,
@@ -717,7 +708,7 @@ pub unsafe fn make_step_named(
     gy: u32,
     name: &'static str,
 ) -> Step {
-    let (layout, dset) = g.vk.ssbo_set(bufs);
+    let (layout, dset) = g.vk.ssbo_set_checked(spv, bufs, name);
     Step {
         pipe: g.vk.pipeline(spv, layout),
         layout,
@@ -725,6 +716,8 @@ pub unsafe fn make_step_named(
         groups: (gx, gy),
         name,
         bytes: 0,
+        bufs: bufs.len() as u32,
+        decls: Vk::storage_binding_count(spv),
     }
 }
 
@@ -6065,6 +6058,54 @@ struct Qwen4Chain {
     /// this refuses instead of serving a stride bug).
     dpw: u32,
     hidden: usize,
+    /// the device tests' binding audit of every recorded step
+    /// (`chain_steps_bind_their_modules`) — the Gemv nodes are audited where they are built
+    /// ([`Vk::ssbo_set_checked`]); this walk covers the named glue dispatches
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) walk: Vec<StepRec>,
+    /// the QSA indexer's retained scratch (`chain_kept_matches_cpu_topk_at_550_and_2154`,
+    /// `chain_outputs_identical_across_a_scramble`) — the last indexer layer's view
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) idx: Option<IdxDevView>,
+}
+
+/// **One recorded step's binding audit** — retained beside the recorded chain so the device
+/// tests can walk every step's handle count against its module's binding count without
+/// reaching into the forgotten node lists.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct StepRec {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub name: &'static str,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub bufs: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub decls: u32,
+}
+
+/// **The QSA indexer's device scratch, retained for the device tests** — the last indexer
+/// layer's score/kept/nkept buffers plus the chain-level pair scratch, with the shapes the
+/// kept-list expectations need. The serving path never reads them; the retained handles are
+/// the smallest window the tests can copy the cut's results out through.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct IdxDevView {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub iscores: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub ikept: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub inkept: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub pairf: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub pairu: Handle,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub nh: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub nb: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub kpool: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub top_pools: u32,
 }
 
 /// **The chart's own codes back as f32 rows** — the packer's mirror walk inverted
@@ -6431,6 +6472,8 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let mut n_att = 0usize;
         let mut n_dn = 0usize;
         let mut attns: Vec<Option<AttnDev>> = Vec::with_capacity(model.layers.len());
+        // the indexer layer's device view for the device tests (the last QSA layer wins)
+        let mut idx_view: Option<IdxDevView> = None;
         let mut dns: Vec<Option<DnDev>> = Vec::with_capacity(model.layers.len());
         let mut shs: Vec<Option<ShDev>> = Vec::with_capacity(model.layers.len());
         let mut recur_bufs: Vec<(Handle, u64)> = Vec::new();
@@ -6687,6 +6730,19 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
                         nb,
                         has_idx,
                     }));
+                    if has_idx {
+                        idx_view = Some(IdxDevView {
+                            iscores,
+                            ikept,
+                            inkept,
+                            pairf: Handle::default(),
+                            pairu: Handle::default(),
+                            nh,
+                            nb,
+                            kpool,
+                            top_pools: c.idx_top_k as u32 / kpool,
+                        });
+                    }
                     dns.push(None);
                     shs.push(sh_dev);
                 }
@@ -6891,6 +6947,10 @@ delta-net layers; charts built from the served faces at pack {})",
         // so the layers never race for it.
         let idx_pairf = unsafe { g.dev(64 * 4) };
         let idx_pairu = unsafe { g.dev(65 * 4) };
+        if let Some(v) = idx_view.as_mut() {
+            v.pairf = idx_pairf;
+            v.pairu = idx_pairu;
+        }
         // the device argmax pair, unchanged from the dense chain
         let amaxp = unsafe { g.dev(2 * AMAX_P as usize * 4) };
         let amax_out = unsafe { g.dev(8) };
@@ -7310,7 +7370,7 @@ delta-net layers; charts built from the served faces at pack {})",
                                 c.idx_top_k as u32 / a.kpool,
                                 a.kpool,
                             ),
-                            &[a.iscores, params, idx_pairf, idx_pairu],
+                            &[a.iscores, params, a.ikept, a.inkept, idx_pairf, idx_pairu],
                             1,
                             1,
                             "idx_pair_scan",
@@ -7585,6 +7645,21 @@ dispatches",
             model.layers.len() * 2 + 1,
         );
 
+        // the device tests' binding audit: every recorded step's handle count against its
+        // module's binding count, retained before the node lists are forgotten
+        let walk = all_nodes
+            .iter()
+            .filter_map(|n| match n {
+                Node::Step(s) => Some(StepRec {
+                    name: s.name,
+                    bufs: s.bufs,
+                    decls: s.decls,
+                }),
+                // the Gemv nodes are audited where they are built (ssbo_set_checked); the
+                // walk covers the named glue dispatches
+                Node::Gemv(_) => None,
+            })
+            .collect();
         // the recorded graphs must outlive every submit
         std::mem::forget(all_nodes);
 
@@ -7606,6 +7681,8 @@ dispatches",
             mix_rows: mixer_rows,
             dpw,
             hidden,
+            walk,
+            idx: idx_view,
         };
 
         Some(GpuDecode {
@@ -7654,9 +7731,18 @@ dispatches",
     /// [`ple_step`], [`route_topk`]); the dense parts run on the device; the routed experts run
     /// through the same loop [`cpu_ffn`] runs (the VRAM pool's device chain via
     /// [`crate::serve::gpu_pool::vram_routed`], misses through the tier fetch and the reference
-    /// swiglu). Returns the full logit row (mapped; valid until the next step). Advances `st.pos`
-    /// and the PLE state exactly where the CPU state advances them.
-    pub fn step_qwen4(&mut self, m: &Model, st: &mut Qwen4Host, tok: usize) -> &[f32] {
+    /// swiglu). Returns the full logit row (mapped; valid until the next step); with `want_head`
+    /// false the head segment is SKIPPED, not computed and discarded — no head hc-mix, no head
+    /// quant, no head submit — and the returned slice is EMPTY and must not be read. Decode steps
+    /// always pass `true`; the prefill loops pass the dial (`prefill_head_last_on`) and the last
+    /// prompt row. Advances `st.pos` and the PLE state exactly where the CPU state advances them.
+    pub fn step_qwen4(
+        &mut self,
+        m: &Model,
+        st: &mut Qwen4Host,
+        tok: usize,
+        want_head: bool,
+    ) -> &[f32] {
         let ch = self
             .q4
             .as_mut()
@@ -7886,14 +7972,28 @@ dispatches",
                 // THE ROUTED SEAM — the router on the host (the same f64 matvec `cpu_ffn` runs),
                 // the pool's hits on the device through `vram_routed`, the misses through the
                 // tier fetch and the reference swiglu, the tier clock stepped once per call.
-                let sel = lap!(
+                let (rl, sel) = lap!(
                     h_router = {
                         let rl = cpu_matvec(&lw.router, &mixed2);
-                        route_topk(c, &rl, lw.router_bias.as_deref())
+                        let sel = route_topk(c, &rl, lw.router_bias.as_deref());
+                        (rl, sel)
                     }
                 );
                 if let Some(table) = &lw.tiers {
                     table.advance_token();
+                }
+                // THE SEAM'S LAYER-AHEAD ISSUE — exactly `cpu_ffn_next`'s, at the same point:
+                // this layer's logits are known on the host and this layer's experts are about
+                // to be fetched and applied, so the window hides the next layer's reads. With
+                // heads armed (`SERVEFOLD_ROUTE_HEADS`, read at load onto the tier tables) the
+                // pair head scores layer L+1 from `rl` and the tier's background threads fetch
+                // the predicted, uncached candidates while the device computes layer L; the
+                // counters settle below, where the CPU path settles them. Without heads (or a
+                // last layer) this is one `Option` check.
+                if let (Some(nw), Some(table)) = (m.layers.get(li + 1), &lw.tiers) {
+                    if let Some(heads) = &table.heads {
+                        crate::serve::model::route_prefetch_issue(heads, li, &rl, nw);
+                    }
                 }
                 let mut out = vec![0f64; hidden];
                 let mut sh_row = if ride { Some(vec![0f64; hidden]) } else { None };
@@ -7945,6 +8045,13 @@ dispatches",
                 for (fv, ov) in f.iter_mut().zip(&out) {
                     *fv += *ov;
                 }
+                // THE PREFETCH SETTLE — where `cpu_ffn_next` settles: this layer's cache still
+                // holds pending issued by layer L−1 for THIS token's demand pass, which ran
+                // above, so whatever survives is one wasted prefetch each. Evictions settle
+                // their own victims earlier, so a run's end leaves nothing outstanding.
+                if let Some(table) = &lw.tiers {
+                    table.settle_prefetch_wasted();
+                }
             }
             if dbg {
                 let (mx, nf) = dbg_stats(&f);
@@ -7963,21 +8070,39 @@ dispatches",
             }
         }
         // ── the head: the hc mixer IS the final norm (no inject), then the lm gemv ─────────────
-        let head = m
-            .head_hc
-            .as_ref()
-            .expect("qwen4 device chain without the head hc mixer");
-        let (hn, _) = lap!(h_head = hc_mix(c, head, &st.hc, c.eps));
-        lap!(h_qa = unsafe { quant_act(ch, &hn) });
-        let t_gpu2 = std::time::Instant::now();
-        unsafe { self.vk.submit_wait(ch.head.cb) };
-        let last = t_gpu2.elapsed().as_secs_f64() * 1e6;
-        self.t_gpu += last;
-        d_head += last;
-        n_submit += 1;
+        // PREFILL HEAD LAST: the only logits a prefill serves are the LAST prompt row's, so the
+        // prefill loops pass `want_head = false` for the interior rows and this segment is skipped
+        // whole — the `[gpuprof]` line then shows head 0.0 on both clocks and one fewer submit.
+        if want_head {
+            let head = m
+                .head_hc
+                .as_ref()
+                .expect("qwen4 device chain without the head hc mixer");
+            let (hn, _) = lap!(h_head = hc_mix(c, head, &st.hc, c.eps));
+            lap!(h_qa = unsafe { quant_act(ch, &hn) });
+            let t_gpu2 = std::time::Instant::now();
+            unsafe { self.vk.submit_wait(ch.head.cb) };
+            let last = t_gpu2.elapsed().as_secs_f64() * 1e6;
+            self.t_gpu += last;
+            d_head += last;
+            n_submit += 1;
+        }
         if dbg {
+            // the tier bill per step: the counters the seam settles each layer (demand fetches,
+            // prefetch reads, prefetch hits, prefetch wasted), over the steps walked so far
+            let (tk_demand, tk_reads, tk_hits, tk_wasted) = {
+                let steps = (st.pos + 1).max(1) as f64;
+                let (demand, reads, hits, wasted, _uses, _cache_hits) =
+                    crate::serve::model::tier_bill_numbers();
+                (
+                    demand as f64 / steps,
+                    reads as f64 / steps,
+                    hits as f64 / steps,
+                    wasted as f64 / steps,
+                )
+            };
             eprintln!(
-                "[gpuprof] pos {} wall {:.1}ms submits {} | dev ms: attn {:.1} dn {:.1} ffn {:.1} head {:.1} pre {:.1} iproj {:.1} score {:.1} cut {:.1} | host ms: embed {:.1} ple {:.1} mix_a {:.1} quant {:.1} read_o {:.1} comb_a {:.1} mix_f {:.1} read_d {:.1} gate {:.1} router {:.1} experts {:.1} comb_f {:.1} head {:.1}",
+                "[gpuprof] pos {} wall {:.1}ms submits {} | dev ms: attn {:.1} dn {:.1} ffn {:.1} head {:.1} pre {:.1} iproj {:.1} score {:.1} cut {:.1} | host ms: embed {:.1} ple {:.1} mix_a {:.1} quant {:.1} read_o {:.1} comb_a {:.1} mix_f {:.1} read_d {:.1} gate {:.1} router {:.1} experts {:.1} comb_f {:.1} head {:.1} | tiers a tok: demand {:.1} prefetch {:.1} hit {:.1} wasted {:.1}",
                 st.pos,
                 t_wall.unwrap().elapsed().as_secs_f64() * 1e3,
                 n_submit,
@@ -8002,6 +8127,10 @@ dispatches",
                 h_exp / 1e3,
                 h_comb_f / 1e3,
                 h_head / 1e3,
+                tk_demand,
+                tk_reads,
+                tk_hits,
+                tk_wasted,
             );
         }
         // ── the state advance, exactly where the CPU path advances it ─────────────────────────
@@ -8019,6 +8148,9 @@ dispatches",
             }
         }
         self.n_step += 1;
+        if !want_head {
+            return &[];
+        }
         unsafe { std::slice::from_raw_parts(self.logits_map, self.vocab) }
     }
 }
@@ -8399,8 +8531,8 @@ mod qwen4_device_tests {
     /// **THE DISPATCHED CUT AGAINST THE ONE-LANE CUT, TIMED AND THRESHOLD-CHECKED** — at the
     /// real indexer's shape (nh 16, kpool 4, top_pools 512) at the six positions bracketing
     /// the measured crossover (512, 1024, 1536, 2048, 2154, 4096 prompt tokens): the
-    /// dispatched scan+fold pair (which itself picks the serial in-kernel cut below
-    /// [`modelfold::simt_nn::IDX_SPLIT_MIN_POOLS`] and the pair split above it) runs on
+    /// dispatched scan+fold pair (the pair split at every pool count — the serial-in-scan
+    /// form is not dispatchable on this driver, see `idx_pair_scan_module`'s doc) runs on
     /// freshly filled strictly-descending scores against the kept one-lane form; BOTH paths
     /// must produce exactly the CPU reference's kept lists (strictly descending scores → pool
     /// j wins slot j, `nkept = n_top + tail`), and the threshold must pick the faster path at
@@ -8611,7 +8743,7 @@ mod qwen4_device_tests {
         let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
         let mut worst_rel = 0f64;
         for (pos, &t) in toks.iter().enumerate() {
-            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
             let worst = dev
@@ -8681,7 +8813,7 @@ mod qwen4_device_tests {
         let vocab = m.cfg.vocab.max(1);
         let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
         for (pos, &t) in toks.iter().enumerate() {
-            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
             let worst = dev
@@ -8735,7 +8867,7 @@ mod qwen4_device_tests {
         let mut worst_rel = 0f64;
         for (pos, &t) in toks.iter().enumerate() {
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
-            let dev = g.step_qwen4(&m, &mut host, t).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
             let worst = dev
                 .iter()
@@ -8908,7 +9040,10 @@ from pos 7): worst |dev| {worst:.3e} over row scale {scale:.3e}"
         let before = probe_faces(&m);
 
         // ── THE RELEASE ────────────────────────────────────────────────────────────────────────
-        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m);
+        // the pool-OFF contract (keep_shared_for_pool = false): the pool-on contract — the
+        // shared face kept for the lazy ride — is
+        // `qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request` below.
+        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m, false);
         let total: usize = shed.iter().map(|(_, b)| b).sum();
         for (role, b) in &shed {
             eprintln!("[gpu-only-fixture] {role:<16} {b:>10} B released");
@@ -8977,7 +9112,7 @@ faces; {shed_checked} device-only roles are faceless"
         // pre-release CPU reference, the module's 5% quantisation bar
         if let (Some(g), true) = (g.as_mut(), has_vk) {
             let mut host = Qwen4Host::new(&m.cfg);
-            let dev = g.step_qwen4(&m, &mut host, ref_tok).to_vec();
+            let dev = g.step_qwen4(&m, &mut host, ref_tok, true).to_vec();
             let worst = dev
                 .iter()
                 .zip(&ref_logits)
@@ -8993,5 +9128,451 @@ faces; {shed_checked} device-only roles are faceless"
 worst |dev| {worst:.3e} over row scale {ref_scale:.3e}"
             );
         }
+    }
+
+    /// Copy `bytes` out of a device buffer (the chain's `dev` buffers carry TRANSFER_SRC)
+    /// through one copy into a fresh host-visible buffer.
+    fn copy_out(g: &GpuDecode, src: Handle, bytes: usize) -> Vec<u8> {
+        let vk = &g.vk;
+        let (dst, mem) = unsafe {
+            vk.buffer(
+                bytes as u64,
+                BUFFER_USAGE_TRANSFER_DST,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }
+        .expect("host-visible copy-out buffer");
+        let p = unsafe { vk.map(mem) }.cast::<u8>();
+        let cb = unsafe { vk.command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            let r = BufferCopy {
+                src_offset: 0,
+                dst_offset: 0,
+                size: bytes as u64,
+            };
+            (vk.copy_buffer)(cb, src, dst, 1, &r);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        unsafe { std::slice::from_raw_parts(p, bytes) }.to_vec()
+    }
+
+    /// Fill a device buffer (TRANSFER_DST) with one repeated byte through a mapped staging
+    /// buffer.
+    fn fill_dev(vk: &Vk, dst: Handle, byte: u8, bytes: usize) {
+        let (src, mem) = unsafe {
+            vk.buffer(
+                bytes as u64,
+                BUFFER_USAGE_TRANSFER_SRC,
+                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+            )
+        }
+        .expect("staging buffer");
+        unsafe { std::ptr::write_bytes(vk.map(mem).cast::<u8>(), byte, bytes) };
+        let cb = unsafe { vk.command_buffer() };
+        unsafe {
+            vk.begin(cb);
+            let r = BufferCopy {
+                src_offset: 0,
+                dst_offset: 0,
+                size: bytes as u64,
+            };
+            (vk.copy_buffer)(cb, src, dst, 1, &r);
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+    }
+
+    fn bytes_u32(b: &[u8]) -> &[u32] {
+        assert_eq!(b.len() % 4, 0);
+        unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<u32>(), b.len() / 4) }
+    }
+
+    fn bytes_f32(b: &[u8]) -> &[f32] {
+        assert_eq!(b.len() % 4, 0);
+        unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<f32>(), b.len() / 4) }
+    }
+
+    fn medium_fixture() -> Option<String> {
+        let path = std::env::var("PEREGRINE_MEDIUM_GGUF").unwrap_or_else(|_| {
+            "/home/ctown-admin/factory/peewee-notes/gpuprofbox/\
+medium-qwen4-00001-of-00002.gguf"
+                .into()
+        });
+        std::path::Path::new(&path).exists().then_some(path)
+    }
+
+    /// **EVERY STEP THE CHAIN RECORDS BINDS EXACTLY ITS MODULE** — the walk of recorded
+    /// steps (`Qwen4Chain.walk`, retained before the node lists are forgotten) against each
+    /// step's module binding count. A step recorded with FEWER handles than its SPIR-V
+    /// declares renumbered every later binding — `idx_pair_scan` once bound kept/nkept to
+    /// the pair scratch and left pairf/pairu undeclared — so every recorded step must carry
+    /// handle count == binding count. [`Vk::ssbo_set_checked`] refuses an under-bind at
+    /// record time; this walk is the proof the recorded chain came out clean. Skips without
+    /// a Vulkan device.
+    #[test]
+    fn chain_steps_bind_their_modules() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        let g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        let q4 = g.q4.as_ref().expect("the qwen4 chain");
+        assert!(!q4.walk.is_empty(), "the chain recorded no steps to walk");
+        let first_bad = q4.walk.iter().find(|s| s.bufs != s.decls);
+        assert!(
+            first_bad.is_none(),
+            "step '{}' records {} handles for a module declaring {} storage bindings",
+            first_bad.as_ref().map(|s| s.name).unwrap_or(""),
+            first_bad.as_ref().map(|s| s.bufs).unwrap_or(0),
+            first_bad.as_ref().map(|s| s.decls).unwrap_or(0),
+        );
+        // the audit is only meaningful if the cut itself was among the walked steps
+        assert!(
+            q4.walk.iter().any(|s| s.name == "idx_pair_scan"),
+            "the chain never recorded idx_pair_scan — the audit walked nothing"
+        );
+        eprintln!(
+            "chain binding audit clean: {} recorded steps, every handle count == its module \
+binding count",
+            q4.walk.len()
+        );
+    }
+
+    /// **THE CHAIN'S KEPT INDICES ARE THE CPU TOP-K, EXACTLY, AT BOTH SIDES OF THE
+    /// CROSSOVER** — the served chain's own recording path ([`GpuDecode::step_qwen4`], not
+    /// a hand-made six-handle command buffer) stepped a token to 550 positions (137
+    /// complete pools, at or below `IDX_SPLIT_MIN_POOLS`) and to 2,154
+    /// (538 pools, above it — the pair split runs at every pool count now), then the
+    /// retained indexer view is copied out and the kept lists compared against the CPU
+    /// selection rules (`qsa_select`): the top `idx_top_k / kpool` pools by score, ties to
+    /// the LOWER pool id, the incomplete tail unconditionally kept, `nkept = n_top + tail`.
+    /// The graded scores are the CHAIN's own (`iscores`) — the combining fold strikes its
+    /// winners in place (exactly `n_top` of them at every pool count), so where the copy
+    /// carries those strikes the strike set IS the pick set and the kept lists grade
+    /// against it (the strikes and the kept writes are different code paths of the same
+    /// kernel); where the scores carry no strikes the copied ranks are the true ones and
+    /// the CPU top-k grades directly. This pins the CUT, not the scorer. Runs on the box's
+    /// medium
+    /// real-shape fixture (the profile receipt's). Skips without a Vulkan device or the
+    /// fixture.
+    #[test]
+    fn chain_kept_matches_cpu_topk_at_550_and_2154() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let Some(path) = medium_fixture() else {
+            eprintln!("medium fixture missing — skipping");
+            return;
+        };
+        let m = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+        let mut g = GpuDecode::new(&m, 2200).expect("the qwen4 device context builds");
+        let mut host = Qwen4Host::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let filler = 42 % vocab;
+        for &pos in &[550usize, 2154] {
+            while host.pos < pos {
+                let t = if host.pos == 0 { 7 % vocab } else { filler };
+                g.step_qwen4(&m, &mut host, t, true);
+            }
+            // the step AT the position: its cut is what gets graded
+            g.step_qwen4(&m, &mut host, filler, true);
+            let q4 = g.q4.as_ref().expect("the qwen4 chain");
+            let ix = q4
+                .idx
+                .as_ref()
+                .expect("the fixture carries a QSA indexer layer");
+            let n_pool = (pos as u32 + 1) / ix.kpool;
+            let n_top = n_pool.min(ix.top_pools) as usize;
+            let has_tail = (n_pool * ix.kpool) < (pos as u32 + 1);
+            if pos == 550 {
+                assert!(
+                    n_pool <= IDX_SPLIT_MIN_POOLS,
+                    "pos 550 must sit at or below the split crossover, got {n_pool} pools"
+                );
+            } else {
+                assert!(
+                    n_pool > IDX_SPLIT_MIN_POOLS,
+                    "pos 2154 must sit above the split crossover, got {n_pool} pools"
+                );
+            }
+            let scores = copy_out(&g, ix.iscores, ix.nb as usize * 4);
+            let kept = copy_out(&g, ix.ikept, ix.nh as usize * ix.nb as usize * 4);
+            let nkept = copy_out(&g, ix.inkept, ix.nh as usize * 4);
+            let sc = bytes_f32(&scores);
+            let kp = bytes_u32(&kept);
+            let np = bytes_u32(&nkept);
+            let mut bad = 0usize;
+            // strike-aware grading: the serial cut strikes its winners IN the scores buffer,
+            // the pair cut leaves them untouched
+            let n_strikes = sc[..n_pool as usize]
+                .iter()
+                .filter(|&&v| v <= -1.0e29)
+                .count();
+            let mut want_sorted: Vec<u32> = if n_strikes == n_top {
+                let mut struck: Vec<u32> =
+                    (0..n_pool).filter(|&p| sc[p as usize] <= -1.0e29).collect();
+                struck.sort_unstable();
+                struck
+            } else {
+                assert_eq!(
+                    n_strikes, 0,
+                    "pos {pos}: {n_strikes} struck scores, expected 0 or {n_top}"
+                );
+                // the CPU rules: stable descending by score, ties keep the lower pool id
+                let mut order: Vec<u32> = (0..n_pool).collect();
+                order.sort_by(|&a, &b| sc[b as usize].total_cmp(&sc[a as usize]));
+                order.truncate(n_top);
+                order.sort_unstable();
+                order
+            };
+            for h in 0..ix.nh as usize {
+                let mut got_sorted: Vec<u32> =
+                    kp[h * ix.nb as usize..h * ix.nb as usize + n_top].to_vec();
+                got_sorted.sort_unstable();
+                if got_sorted != want_sorted {
+                    if bad < 8 {
+                        eprintln!("pos {pos} kept[{h}] = {got_sorted:?}, want {want_sorted:?}");
+                    }
+                    bad += 1;
+                }
+                if has_tail {
+                    let got = kp[h * ix.nb as usize + n_top];
+                    if got != n_pool && bad < 8 {
+                        eprintln!("pos {pos} kept[{h}][tail] = {got}, want {n_pool}");
+                    }
+                    bad += u32::from(got != n_pool) as usize;
+                }
+                let want_nk = n_top as u32 + u32::from(has_tail);
+                if np[h] != want_nk && bad < 8 {
+                    eprintln!("pos {pos} nkept[{h}] = {}, want {want_nk}", np[h]);
+                }
+                bad += u32::from(np[h] != want_nk) as usize;
+            }
+            assert_eq!(bad, 0, "{bad} wrong kept/nkept entries at pos {pos}");
+            eprintln!(
+                "chain kept == cpu top-k at pos {pos}: {n_pool} pools (kpool {}, top_pools \
+{}, n_top {n_top}, tail {has_tail}) — exact",
+                ix.kpool, ix.top_pools
+            );
+        }
+    }
+
+    /// **THE CHAIN IS BYTE-IDENTICAL ACROSS A SCRAMBLE, BOTH SIDES OF THE CROSSOVER** — the
+    /// same chain walked twice in one process (two sequential constructions: a `Vk` holds
+    /// no teardown, so run 1's context stays allocated and run 2 builds beside it, hence
+    /// pool-on — the experts stay on disk): run 1 walks to 550 and 2,154 snapshotting the
+    /// readback window's written regions (logits | argmax | the last layer's mixer row |
+    /// the FFN row); run 2 — after an UNRELATED device buffer (a 1 MiB decoy) is filled
+    /// with different bytes and the cut's pair scratch itself is scrambled — must reproduce
+    /// all three regions BYTE FOR BYTE. Any read of scratch the current token's scan did
+    /// not write, or any spill past a buffer's end (the misbound cut used to write nh·nb
+    /// kept words into the 64-word pair buffer), shows up as a difference. Skips without a
+    /// Vulkan device or the fixture.
+    #[test]
+    fn chain_outputs_identical_across_a_scramble() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        static SCRAMBLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = SCRAMBLE_LOCK.lock().unwrap();
+        std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+        let Some(path) = medium_fixture() else {
+            std::env::remove_var("SERVEFOLD_VRAM_POOL");
+            eprintln!("medium fixture missing — skipping");
+            return;
+        };
+        let m = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+        // one walk of the chain to both positions; `scramble` fills the cut's pair scratch
+        // with junk first (the scan must rewrite everything its fold reads)
+        let walk = |decoy_byte: u8, scramble: bool| -> Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+            let mut g = GpuDecode::new(&m, 2200).expect("the qwen4 device context builds");
+            let mut host = Qwen4Host::new(&m.cfg);
+            let vocab = m.cfg.vocab.max(1);
+            let filler = 42 % vocab;
+            // an unrelated device buffer, filled with THIS run's byte
+            let (decoy, _decoy_mem) = unsafe {
+                g.vk.buffer(
+                    1 << 20,
+                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+                    MEMORY_DEVICE_LOCAL,
+                )
+            }
+            .expect("decoy buffer");
+            fill_dev(&g.vk, decoy, decoy_byte, 1 << 20);
+            if scramble {
+                let q4 = g.q4.as_ref().unwrap();
+                let ix = q4
+                    .idx
+                    .as_ref()
+                    .expect("the fixture carries a QSA indexer layer");
+                fill_dev(&g.vk, ix.pairf, !decoy_byte, 64 * 4);
+                fill_dev(&g.vk, ix.pairu, !decoy_byte, 65 * 4);
+            }
+            let mut snaps = Vec::new();
+            for &pos in &[550usize, 2154] {
+                while host.pos < pos {
+                    let t = if host.pos == 0 { 7 % vocab } else { filler };
+                    g.step_qwen4(&m, &mut host, t, true);
+                }
+                g.step_qwen4(&m, &mut host, filler, true);
+                let q4 = g.q4.as_ref().unwrap();
+                // the readback window's three WRITTEN regions (an unwritten gap between
+                // the mixer rows and the FFN row holds fresh allocation garbage)
+                let rows = *q4.mix_rows.last().unwrap_or(&0) as usize * g.hidden;
+                let snap = |off: usize, elems: usize| -> Vec<u8> {
+                    let words = unsafe { std::slice::from_raw_parts(q4.rb.add(off), elems) };
+                    unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), elems * 4) }
+                        .to_vec()
+                };
+                snaps.push((
+                    snap(0, q4.off_o),
+                    snap(q4.off_o, rows),
+                    snap(q4.off_d, g.hidden),
+                ));
+            }
+            snaps
+        };
+        let run1 = walk(0x11, false);
+        let run2 = walk(0xE7, true);
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
+        assert_eq!(run1.len(), 2, "both positions snapshotted");
+        for (i, (a, b)) in run1.iter().zip(&run2).enumerate() {
+            let pos = if i == 0 { 550 } else { 2154 };
+            let (ah, am, af) = a;
+            let (bh, bm, bf) = b;
+            assert_eq!(
+                ah, bh,
+                "logits|argmax differ across the scramble at pos {pos}"
+            );
+            assert_eq!(
+                am, bm,
+                "the mixer row differs across the scramble at pos {pos}"
+            );
+            assert_eq!(
+                af, bf,
+                "the FFN row differs across the scramble at pos {pos}"
+            );
+        }
+        eprintln!(
+            "chain scramble determinism clean: logits/mixer/FFN windows byte-identical at \
+550 and 2154 ({}+{}+{} bytes each), decoy 0x11 vs 0xE7, pair scratch scrambled in run 2",
+            run1[0].0.len(),
+            run1[0].1.len(),
+            run1[0].2.len()
+        );
+    }
+
+    /// **THE POOL ARMS AFTER THE GPU-ONLY RELEASE — THE FIRST ROUTED REQUEST MUST STILL
+    /// SERVE.** The serving path's order on the box's medium fixture (the profile receipt's),
+    /// exactly as `qwen4_serve` with `SERVEFOLD_GPU=1 SERVEFOLD_GPU_ONLY=1 SERVEFOLD_VRAM_POOL=1`
+    /// runs it: load the way the dispatch loads (mirror off), build the device context, take
+    /// the CPU reference for the request's tokens BEFORE the release, run the GPU-only release
+    /// (`release_qwen4_device_only_faces`, engine.rs) — and THEN the first routed request. The
+    /// pool arms at the routed seam (`vram_routed`), and the step loop's `shared_rides` ask
+    /// then builds the layer's shared set LAZILY (`build_shared` → the chain's `device_face`),
+    /// re-deriving the shared pair's device chart from its served CPU face — which the release
+    /// used to shed (the pair is device-only for the pool-OFF path), so the request panicked
+    /// inside `device_face` ("a 1024x2048 projection carries no servable device face") and the
+    /// second decode thread died on the poisoned gpu mutex (`decode.rs:417`). Asserts the
+    /// request's six steps run without that panic, grade against the pre-release CPU reference
+    /// at the module's 5% bar, and the FIRST routed token's argmax is the reference's — the
+    /// right first token. `#[ignore]`: the pool's gate is a PROCESS-GLOBAL one-shot (`GATE`
+    /// arms on the first `vram_routed` call anywhere in the process and never closes), so the
+    /// test that must observe the arm needs a process where no other test stepped a chain
+    /// first — run it alone, the module's `delta_seed_matches_the_full_seed` pattern:
+    /// `cargo test --features gpu --offline --lib qwen4_pool_arms_after -- --ignored
+    /// --test-threads=1 --nocapture`. Skips without a Vulkan device or the fixture.
+    #[test]
+    #[ignore]
+    fn qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let Some(path) = medium_fixture() else {
+            eprintln!("medium fixture missing — skipping");
+            return;
+        };
+        std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+        let mut m = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+        assert!(m.cfg.hc > 1, "fixture is not a qwen4exp hc model");
+        let mut g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        // the request's reference, taken BEFORE the release: under the flag the CPU paths are
+        // refused exactly because the release sheds the faces they stream
+        let vocab = m.cfg.vocab.max(1);
+        let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
+        let mut reft = Qwen4State::new(&m.cfg);
+        let refs: Vec<Vec<f64>> = toks
+            .iter()
+            .map(|&t| cpu_step_qwen4exp(&m, &mut reft, t))
+            .collect();
+        let ref_argmax0 = refs[0]
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i)
+            .expect("non-empty logits");
+        // THE GPU-ONLY RELEASE, the order engine.rs runs it: AFTER the device build, BEFORE
+        // the first routed request, with the pool's own gate flag — the shared pair's served
+        // face must survive this release for the ride below to build from it
+        let shed = crate::serve::model::release_qwen4_device_only_faces(
+            &mut m,
+            crate::serve::model::vram_pool_enabled_from_env(),
+        );
+        let total: usize = shed.iter().map(|(_, b)| *b).sum();
+        assert!(total > 0, "the gpu-only release released nothing");
+        let shared_face = m.layers[0]
+            .shared
+            .as_ref()
+            .map(|s| s.gateup.served_cpu_face())
+            .unwrap_or(None);
+        eprintln!(
+            "[pool-after-release] gpu-only released {total} B across roles {:?}; after it, the \
+layer-0 shared gateup holds face {shared_face:?}",
+            shed.iter().map(|(r, _)| *r).collect::<Vec<_>>()
+        );
+        // THE FIRST ROUTED REQUEST: token 1 arms the gate at the first routed seam; the very
+        // same token's later layers ask `shared_rides` with the gate open and the pool builds
+        // their shared sets from the faces the release must still be holding
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut worst_rel = 0f64;
+        for (pos, (&t, ref_l)) in toks.iter().zip(&refs).enumerate() {
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
+            let scale = ref_l.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(ref_l)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            worst_rel = worst_rel.max(worst / scale.max(1e-9));
+            assert!(
+                worst <= 0.05 * scale,
+                "the first routed request diverges from the pre-release CPU reference at pos \
+{pos}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+            if pos == 0 {
+                let argmax = dev
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.total_cmp(b.1))
+                    .map(|(i, _)| i)
+                    .expect("non-empty logits");
+                assert_eq!(
+                    argmax, ref_argmax0,
+                    "the first routed token's argmax moved off the pre-release reference: dev \
+{argmax} vs ref {ref_argmax0}"
+                );
+            }
+        }
+        eprintln!(
+            "[pool-after-release] 6 routed tokens past the gpu-only release, pool on — worst \
+relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
+        );
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
     }
 }

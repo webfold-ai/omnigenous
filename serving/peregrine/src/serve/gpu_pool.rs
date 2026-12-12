@@ -43,7 +43,7 @@
 //! pin.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use modelfold::gpu::*;
 use modelfold::simt::Carrier;
@@ -54,9 +54,9 @@ use crate::serve::gpu::{
     tl_face, Gemv, GpuCtx, Step, STAGE_CAP,
 };
 use crate::serve::model::{
-    cpu_expert_swiglu, price_expert_for_pool, routed_expert_weights,
-    routed_experts_weights_parallel, AdmitOutcome, Config, ExpertW, LayerW, PoolHandle, Proj,
-    VramPool,
+    cpu_expert_swiglu, fetch_expert_weights_static, fetch_threads, peak_rss_bytes, pool_static_row,
+    price_expert_for_pool, routed_expert_weights, routed_experts_weights_parallel, AdmitOutcome,
+    Config, CpuWeights, ExpertW, LayerW, PoolHandle, Proj, VramPool,
 };
 
 /// The gate. `LazyLock` holds the cell and its initializer; the POOL itself is runtime input —
@@ -130,6 +130,40 @@ pub fn vram_routed(
     pg.routed_ffn(lw, layer, sel, h2, out, shared_out)
 }
 
+/// **THE MISSES' PARALLEL COMPUTE** — each miss's [`cpu_expert_swiglu`] (its two projections
+/// against the same `h2`) runs on the fetch threads at once, instead of one after another on
+/// the seam's thread. The same scoped shape [`fetch_experts_parallel`] runs: the cap is
+/// `SERVEFOLD_FETCH_THREADS` (the one knob sizes both halves of the miss path), the misses
+/// are chunked across it, and the rows come back IN THE ROUTED ORDER for the caller's
+/// weighted fold — each row is independent, so the split is exact: the serial compute's
+/// arithmetic, token for token, only the wall clock moves. One miss (or none) needs no pool.
+fn misses_swiglus_parallel(weights: &[CpuWeights<'_>], h2: &[f64], dff: usize) -> Vec<Vec<f64>> {
+    if weights.len() <= 1 {
+        return weights
+            .iter()
+            .map(|ex| cpu_expert_swiglu(&ex.gateup, &ex.down, h2, dff))
+            .collect();
+    }
+    let threads = fetch_threads().min(weights.len());
+    let chunk = weights.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(threads);
+        for t in 0..threads {
+            let slice = &weights[t * chunk..((t + 1) * chunk).min(weights.len())];
+            handles.push(scope.spawn(move || {
+                slice
+                    .iter()
+                    .map(|ex| cpu_expert_swiglu(&ex.gateup, &ex.down, h2, dff))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("the miss-compute pool panicked"))
+            .collect()
+    })
+}
+
 /// Opens the gate: `None` (forever) when the flag does not arm the pool or the device does not
 /// come up. Both answers print once — a gate that silently did nothing would read as a
 /// measurement of the pool when it is a measurement of a typo.
@@ -152,6 +186,29 @@ fn open_gate(cfg: &Config) -> Option<PoolGpu> {
             None
         }
     }
+}
+
+/// **THE JOINT REPORT'S NUMBERS** (`SERVEFOLD_MEM=1`'s `moe-pool` lines, via `mem.rs`): per
+/// layer the static and dynamic resident counts, then the miss bill — pool hits, misses
+/// served from the host-resident tier, misses read from the drive. `None` while the gate is
+/// closed or the pool is not armed yet.
+/// * `(static, dynamic)` per layer
+/// * pool hits · misses from tier1 · misses from drive
+pub type PoolJointReport = (Vec<(usize, usize)>, u64, u64, u64);
+
+pub fn pool_joint_report() -> Option<PoolJointReport> {
+    let g = GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Gate::Open(pg) = &*g else {
+        return None;
+    };
+    let pool = pg.pool.as_ref()?;
+    let layers = (0..pg.n_layers)
+        .map(|l| (pool.static_count_of(l), pool.dynamic_count_of(l)))
+        .collect();
+    let t = pool.totals();
+    Some((layers, t.hits, t.misses_from_tier1, t.misses_from_drive))
 }
 
 /// One expert's device-side state. The gemvs and the silu step are BUILT ONCE at admission
@@ -236,6 +293,9 @@ pub struct PoolGpu {
     pool: Option<VramPool>,
     /// live buffer sets by packed `(layer, expert)`
     bufs: HashMap<u64, ExpertBuf>,
+    /// the layers whose profiled static placement already ran — once per layer, at that
+    /// layer's first routed call ([`PoolGpu::place_static`])
+    static_placed: std::collections::HashSet<usize>,
     free: Vec<FreeBuf>,
     /// per-layer shared-expert sets (the rides), and the layers whose pair can never ride —
     /// each remembered so the ask costs one hash lookup after the first
@@ -533,6 +593,7 @@ impl PoolGpu {
             cb,
             pool: None,
             bufs: HashMap::new(),
+            static_placed: std::collections::HashSet::new(),
             free: Vec::new(),
             shared: HashMap::new(),
             shared_dead: HashSet::new(),
@@ -590,7 +651,7 @@ impl PoolGpu {
         out: &mut [f64],
         shared_out: Option<&mut [f64]>,
     ) -> bool {
-        self.ensure_pool(lw, sel);
+        self.ensure_pool(lw, layer, sel);
         if self.pool.is_none() {
             // no expert byte price visible yet: the reference loop runs instead (a one-call
             // warmup; the next call builds the pool from the misses it just priced)
@@ -620,17 +681,33 @@ impl PoolGpu {
         // the post-fill trickle), the rest stay CPU-only while their use feeds the stream
         let ids: Vec<usize> = misses.iter().map(|&(e, _)| e).collect();
         let weights = routed_experts_weights_parallel(lw, layer, &ids);
+        // THE MISSES' PARALLEL COMPUTE: every miss's two projections run at once on the fetch
+        // threads (`misses_swiglus_parallel`, the same cap the parallel fetch reads), instead
+        // of one after another on the seam's thread. The rows come back IN THE ROUTED ORDER
+        // and the fold below stays there, so the summed output — and everything the pool's
+        // policy and cache see — is the serial compute's, token for token.
+        let ds = misses_swiglus_parallel(&weights, h2, self.mdff);
         for (k, &(e, w)) in misses.iter().enumerate() {
             let ex = &weights[k];
             price_expert_for_pool(layer, e, ex);
-            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, h2, self.mdff);
-            for (o, di) in out.iter_mut().zip(&d) {
+            // THE MISS BILL: where this miss's weights came from — the host-resident tier (a
+            // tier ≤ 1 slot, served from RAM) or the drive (an OnDisk slot the fetch read)
+            let tier1 = lw.experts[e].resident().is_some();
+            if let Some(p) = self.pool.as_mut() {
+                p.note_miss_source(layer, tier1);
+            }
+            let d = &ds[k];
+            for (o, di) in out.iter_mut().zip(d) {
                 *o += w * di;
             }
+            // FILL is bounded by the DYNAMIC keep measured over the DYNAMIC occupancy (`budget
+            // − static_budget` against `resident_bytes − static_bytes`; the whole budget when
+            // no profile arms the placement): the static share stays reserved for the
+            // placement, the trickle still follows `SERVEFOLD_VRAM_POOL_UPLOAD_SHARE`
             let fill = self
                 .pool
                 .as_ref()
-                .map(|p| p.resident_bytes() < p.budget())
+                .map(|p| p.dynamic_bytes() < p.dynamic_budget())
                 .unwrap_or(false);
             let sampled = self
                 .pool
@@ -664,9 +741,12 @@ impl PoolGpu {
 
     /// Builds the policy pool on the first routed call that can see an expert's byte price —
     /// a resident slot's converted charts, or the tier plan's own price. Until then every use
-    /// misses and the reference loop runs.
-    fn ensure_pool(&mut self, lw: &LayerW, sel: &[(usize, f64)]) {
+    /// misses and the reference loop runs. Once the pool exists, the layer's PROFILED STATIC
+    /// PLACEMENT runs here (once per layer, at that layer's first routed call — [`Self::
+    /// place_static`]).
+    fn ensure_pool(&mut self, lw: &LayerW, layer: usize, sel: &[(usize, f64)]) {
         if self.pool.is_some() {
+            self.place_static(layer, lw);
             return;
         }
         let mut bytes = None;
@@ -686,6 +766,121 @@ impl PoolGpu {
         if let Some(bytes) = bytes {
             self.pool = VramPool::from_env(self.n_layers, self.n_experts, bytes);
         }
+    }
+
+    /// **THE PROFILED STATIC PLACEMENT** (`SERVEFOLD_VRAM_POOL_PROFILE=<tally>`): once per
+    /// layer, at that layer's first routed call (the pool is armed, the byte price visible),
+    /// admit the tally's top-ranked experts — [`pool_static_row`], the ONE source the tier
+    /// plan's exclusion also reads — into the pool's static share: convert and upload each
+    /// ONCE, a resident expert from its slot, an OnDisk expert through the tier source with
+    /// the slab reads' page cache released (`fetch_expert_weights_static` — the placement
+    /// reads each slab once and the expert then lives in VRAM, the load-time rule the tier
+    /// fill already runs). A static admission never evicts. The progress line names the
+    /// layer's placement and the load's peak resident size. Once per LAYER, enforced here:
+    /// the marked layer never walks its row again (a re-walk would re-fetch every static
+    /// expert's slabs on every routed call — the fixture measured 35 ms a layer-call and a
+    /// 41 GB page-cache churn before this gate existed).
+    fn place_static(&mut self, layer: usize, lw: &LayerW) {
+        let Some(p) = self.pool.as_ref() else {
+            return;
+        };
+        if p.static_budget() == 0 || !self.static_placed.insert(layer) {
+            return;
+        }
+        let Some(row) = pool_static_row(layer, self.n_layers, p.expert_bytes()) else {
+            return;
+        };
+        let t0 = std::time::Instant::now();
+        let (mut placed, mut bytes) = (0usize, 0u64);
+        for e in row {
+            let owned: Arc<ExpertW>;
+            let ex: &ExpertW = match lw.experts[e].resident() {
+                Some(w) => w,
+                None => {
+                    let Some(loc) = lw.experts[e].loc() else {
+                        continue;
+                    };
+                    let Some(table) = lw.tiers.as_ref() else {
+                        eprintln!(
+                            "[vram-pool] layer {layer} expert {e}: on disk with no tier table \
+                             — the static placement skips it"
+                        );
+                        continue;
+                    };
+                    match fetch_expert_weights_static(table, layer, e, loc) {
+                        Ok(w) => {
+                            owned = w;
+                            &owned
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "[vram-pool] layer {layer} expert {e}: static fetch refused \
+                                 ({err}) — the placement skips it"
+                            );
+                            continue;
+                        }
+                    }
+                }
+            };
+            let conv = match host_expert_charts(ex) {
+                Ok(c) => c,
+                Err(m) => {
+                    eprintln!(
+                        "[vram-pool] layer {layer} expert {e}: {m} — the static placement \
+                         skips it"
+                    );
+                    continue;
+                }
+            };
+            match self
+                .pool
+                .as_mut()
+                .map(|p| p.admit_static(layer, e, conv.bytes))
+            {
+                Some(AdmitOutcome::Admitted { evicted }) => {
+                    debug_assert!(evicted.is_empty(), "a static admission never evicts");
+                }
+                Some(AdmitOutcome::Resident) => continue,
+                _ => {
+                    eprintln!(
+                        "[vram-pool] layer {layer}: static budget exhausted after {placed} experts"
+                    );
+                    break;
+                }
+            }
+            let Some(gen) = self
+                .pool
+                .as_ref()
+                .and_then(|p| p.lookup(layer, e))
+                .map(|h| h.gen)
+            else {
+                continue;
+            };
+            match self.upload_and_build(ex, &conv, gen) {
+                Ok(buf) => {
+                    self.bufs.insert(self.key_of(layer, e), buf);
+                    placed += 1;
+                    bytes += conv.bytes;
+                }
+                Err(m) => {
+                    if let Some(p) = self.pool.as_mut() {
+                        p.release(layer, e);
+                    }
+                    eprintln!(
+                        "[vram-pool] layer {layer} expert {e}: static upload failed ({m}) — \
+                         stays CPU"
+                    );
+                }
+            }
+        }
+        let peak = peak_rss_bytes();
+        eprintln!(
+            "[vram-pool] layer {layer}: static placement: {placed} experts {bytes} B (static \
+             budget {} B) in {:.0} ms · load peak RSS {:.2} GiB",
+            self.pool.as_ref().map(|p| p.static_budget()).unwrap_or(0),
+            t0.elapsed().as_secs_f64() * 1e3,
+            peak as f64 / (1 << 30) as f64
+        );
     }
 
     /// Admits one missed expert: convert its charts on the host (pricing the exact bytes),
@@ -1447,18 +1642,44 @@ impl PoolGpu {
             return;
         }
         self.last_report = tok;
-        eprintln!(
-            "[vram-pool] step {tok}: {} hits / {} misses ({:.1}% hit) · {} evictions · {} B \
-             uploaded · resident {} B in {} experts (budget {} B)",
-            t.hits,
-            t.misses,
-            100.0 * rate,
-            t.evictions,
-            t.bytes_uploaded,
-            resident,
-            entries,
-            budget
-        );
+        let placement_armed = self
+            .pool
+            .as_ref()
+            .map(|p| p.static_budget() > 0)
+            .unwrap_or(false);
+        if placement_armed {
+            // THE PLACEMENT'S RUNS: the bill line joins the step line when the profiled static
+            // placement is armed (its dials split the misses by serve source); without the
+            // profile the line is byte-identical to the pre-placement pool's
+            eprintln!(
+                "[vram-pool] step {tok}: {} hits / {} misses ({:.1}% hit) · {} evictions · {} B \
+                 uploaded · resident {} B in {} experts (budget {} B) · misses from tier1 {} · \
+                 from drive {}",
+                t.hits,
+                t.misses,
+                100.0 * rate,
+                t.evictions,
+                t.bytes_uploaded,
+                resident,
+                entries,
+                budget,
+                t.misses_from_tier1,
+                t.misses_from_drive
+            );
+        } else {
+            eprintln!(
+                "[vram-pool] step {tok}: {} hits / {} misses ({:.1}% hit) · {} evictions · {} B \
+                 uploaded · resident {} B in {} experts (budget {} B)",
+                t.hits,
+                t.misses,
+                100.0 * rate,
+                t.evictions,
+                t.bytes_uploaded,
+                resident,
+                entries,
+                budget
+            );
+        }
     }
 }
 
@@ -1563,6 +1784,7 @@ mod gpu_pool_tests {
                 budget: 1 << 30,
                 floor_slots: 0,
                 upload_share: 1.0,
+                static_share: 0.0,
             },
         ));
         pg.admit_expert(0, 0, &ex0);
@@ -1593,6 +1815,7 @@ mod gpu_pool_tests {
                 budget: 1 << 30,
                 floor_slots: 0,
                 upload_share: 1.0,
+                static_share: 0.0,
             },
         ));
         pg.admit_expert(0, 0, &exa);
@@ -1632,6 +1855,7 @@ mod gpu_pool_tests {
                 budget: bytes,
                 floor_slots: 0,
                 upload_share: 1.0,
+                static_share: 0.0,
             },
         ));
         pg.admit_expert(0, 0, &ex0);
@@ -1797,6 +2021,7 @@ mod gpu_pool_tests {
                 budget: 1 << 30,
                 floor_slots: 0,
                 upload_share: 1.0,
+                static_share: 0.0,
             },
         ));
 
@@ -1917,6 +2142,7 @@ mod gpu_pool_tests {
                 budget: 4 << 30,
                 floor_slots: 0,
                 upload_share: 1.0,
+                static_share: 0.0,
             },
         ));
         let mut hs = Vec::with_capacity(8);
@@ -1974,5 +2200,161 @@ mod gpu_pool_tests {
              {per_hit:.0} µs/layer · batched+gather {batched:.0} µs/layer · {:.2}x",
             per_hit / batched
         );
+    }
+
+    /// **THE PLACEMENT'S DEVICE ROWS ARE THE SAME EXPERTS' DEVICE ROWS, BIT FOR BIT** — the
+    /// fixture's experts reach the device buffers through TWO homes: the profiled static
+    /// placement (tier-2 slab fetch → converted → uploaded) and the tier-1 resident slot of
+    /// an untiered load (resident weights → converted → uploaded). The same experts' weights,
+    /// another home: `run_hits` answers identical f64 rows. (The full-step logits proof is
+    /// the fixture receipt's 49-step hash; in-process the pool gate is a read-once cell the
+    /// gate test arms `false`, so this test drives `PoolGpu` directly.) Skips without a
+    /// Vulkan device or the fixture. Sorted LAST (after the seam test): it arms the profile
+    /// table's one-shot and sets process env, cleaned at the end.
+    #[cfg(all(test, feature = "gpu"))]
+    #[test]
+    fn vram_pool_zz_static_placement_rows_match_the_resident_home_bit_for_bit() {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _gate = LOCK.lock().unwrap();
+        if unsafe { modelfold::gpu::Vk::load() }.is_err() {
+            eprintln!("vram-pool placement test: no Vulkan device — skipping");
+            return;
+        }
+        let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
+            .unwrap_or_else(|_| "/home/ctown-admin/factory/peewee-models/fixtures".into());
+        let path = std::path::PathBuf::from(dir).join("tiny-qwen4-00001-of-00002.gguf");
+        if !path.exists() {
+            eprintln!("vram-pool placement test: fixture absent — skipping");
+            return;
+        }
+        use modelfold::simt::Carrier;
+        // THE TIERED LOAD: every expert OnDisk (1-byte tier budget, tier 0 off) — the home
+        // the placement fetches from
+        std::env::set_var("SERVEFOLD_MOE_TIERS", "1");
+        std::env::set_var("SERVEFOLD_MOE_TIER0_BYTES", "0");
+        let m = crate::serve::model::load_model_qwen4exp_gguf(
+            path.to_str().unwrap(),
+            Carrier::Q4,
+            false,
+        );
+        std::env::remove_var("SERVEFOLD_MOE_TIERS");
+        std::env::remove_var("SERVEFOLD_MOE_TIER0_BYTES");
+        let (layers, nexp) = (m.cfg.layers, m.cfg.n_experts);
+        let (hidden, dff) = (m.cfg.hidden, m.cfg.moe_dff);
+        let ebytes = m.layers[0]
+            .tiers
+            .as_ref()
+            .expect("the tier gate builds tables")
+            .bytes[0];
+        // THE TALLY the test writes: every expert used, rank = id order (expert 0 hottest)
+        let mut tally = format!("{layers} {nexp}\n");
+        for l in 0..layers {
+            for e in 0..nexp {
+                tally.push_str(&format!("{l} {e} {}\n", (nexp - e) * 10));
+            }
+        }
+        let tally_path = std::env::temp_dir().join("vram-pool-zz-static-tally.txt");
+        std::fs::write(&tally_path, &tally).expect("the tally writes");
+        // THE PLACEMENT DIALS — the profile table's one-shot reads them HERE (its first
+        // access in this process), so the test's env wins
+        std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+        std::env::set_var("SERVEFOLD_VRAM_POOL_PROFILE", &tally_path);
+        // the static per-layer share must fit EVERY expert: 0.9 · budget / layers with budget
+        // = 4 · ebytes · layers · nexp leaves 3.6 ebytes of room per expert
+        let budget = 4 * ebytes * layers as u64 * nexp as u64;
+        let mut pg = match PoolGpu::open_shaped(hidden, dff, layers, nexp) {
+            Ok(pg) => pg,
+            Err(_) => {
+                eprintln!("vram-pool placement test: no usable device — skipping");
+                std::env::remove_var("SERVEFOLD_VRAM_POOL");
+                std::env::remove_var("SERVEFOLD_VRAM_POOL_PROFILE");
+                let _ = std::fs::remove_file(&tally_path);
+                return;
+            }
+        };
+        pg.pool = Some(Pool::new(
+            layers,
+            nexp,
+            ebytes,
+            VramPoolOpts {
+                budget,
+                floor_slots: 0,
+                upload_share: 1.0,
+                static_share: 0.9,
+            },
+        ));
+        pg.place_static(0, &m.layers[0]);
+        let static_count = pg.pool.as_ref().map(|p| p.static_count_of(0)).unwrap_or(0);
+        assert_eq!(
+            static_count, nexp,
+            "every expert of layer 0 must place (budget {budget}, ebytes {ebytes})"
+        );
+        let h2: Vec<f64> = (0..hidden)
+            .map(|i| ((i * 7) % 13) as f64 / 13.0 - 0.5)
+            .collect();
+        let mut out_static = vec![0f64; hidden];
+        let sel: Vec<(usize, f64, PoolHandle)> = (0..nexp)
+            .map(|e| {
+                (
+                    e,
+                    1.0 / nexp as f64,
+                    pg.pool
+                        .as_ref()
+                        .and_then(|p| p.lookup(0, e))
+                        .expect("placed above"),
+                )
+            })
+            .collect();
+        let ok = pg.run_hits(0, &sel, &h2, &mut out_static, None);
+        assert!(ok.iter().all(|&o| o), "the static chain did not run");
+
+        // THE RESIDENT HOME: an untiered load, the same experts admitted dynamically
+        let m_res = crate::serve::model::load_model_qwen4exp_gguf(
+            path.to_str().unwrap(),
+            Carrier::Q4,
+            false,
+        );
+        pg.pool = Some(Pool::new(
+            layers,
+            nexp,
+            ebytes,
+            VramPoolOpts {
+                budget: 1 << 30,
+                floor_slots: 0,
+                upload_share: 1.0,
+                static_share: 0.0,
+            },
+        ));
+        for e in 0..nexp {
+            let ex = m_res.layers[0].experts[e]
+                .resident()
+                .expect("the untiered load is resident");
+            pg.admit_expert(0, e, ex);
+        }
+        let sel_res: Vec<(usize, f64, PoolHandle)> = (0..nexp)
+            .map(|e| {
+                (
+                    e,
+                    1.0 / nexp as f64,
+                    pg.pool
+                        .as_ref()
+                        .and_then(|p| p.lookup(0, e))
+                        .expect("admitted above"),
+                )
+            })
+            .collect();
+        let mut out_resident = vec![0f64; hidden];
+        let ok2 = pg.run_hits(0, &sel_res, &h2, &mut out_resident, None);
+        assert!(
+            ok2.iter().all(|&o| o),
+            "the resident-home chain did not run"
+        );
+        assert_eq!(
+            out_static, out_resident,
+            "the placement's device rows must equal the resident-home rows bit for bit"
+        );
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
+        std::env::remove_var("SERVEFOLD_VRAM_POOL_PROFILE");
+        let _ = std::fs::remove_file(&tally_path);
     }
 }
