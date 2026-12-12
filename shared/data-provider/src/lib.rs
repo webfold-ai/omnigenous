@@ -5,12 +5,10 @@ mod errors;
 mod file_extensions;
 mod gcs;
 pub mod http;
-#[cfg(feature = "legacy-hf")]
 mod hub;
 mod local;
 mod lorelake_import;
 mod preprocessed;
-mod remote;
 mod traits;
 mod weighted;
 
@@ -28,7 +26,6 @@ pub use gcs::{
     download_model_from_gcs_async, download_model_from_gcs_sync, upload_to_gcs,
     GcsCheckpointManifest, GcsManifestMetadata, GcsUploadInfo, ManifestFileEntry, ManifestMetadata,
 };
-#[cfg(feature = "legacy-hf")]
 pub use hub::{
     download_dataset_repo_async, download_dataset_repo_sync, download_model_repo_async,
     download_model_repo_sync, upload_to_hub, HubUploadInfo,
@@ -36,8 +33,5 @@ pub use hub::{
 pub use local::LocalDataProvider;
 pub use parquet::record::{ListAccessor, MapAccessor, RowAccessor};
 pub use preprocessed::PreprocessedDataProvider;
-
-#[cfg(feature = "legacy-iroh")]
-pub use remote::{DataProviderTcpClient, DataProviderTcpServer, DataServerTui};
 pub use traits::{LengthKnownDataProvider, TokenizedData, TokenizedDataProvider};
 pub use weighted::{http::WeightedHttpProvidersConfig, WeightedDataProvider};

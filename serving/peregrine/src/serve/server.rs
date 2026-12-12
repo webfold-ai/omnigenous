@@ -973,26 +973,26 @@ fn chat_prompt(req: &SyntaxTerm, dialect: ChatDialect) -> String {
     )
 }
 
-/// `chat_prompt`'s body with the flag lifted to an argument, so both branches are testable without
-/// mutating process env (which no test can do safely under a threaded runner).
-fn chat_prompt_with(req: &SyntaxTerm, nothink: bool, dialect: ChatDialect) -> String {
+/// Render a chat prompt from plain role/content pairs. The one formatting law for every caller
+/// that does not hold a parsed request already (the inference node builds its messages itself).
+pub fn render_chat_prompt(
+    messages: &[(String, String)],
+    nothink: bool,
+    dialect: ChatDialect,
+) -> String {
     let mut s = String::new();
     if dialect == ChatDialect::Llama3 {
         // Llama 3 expects its BOS exactly once, at the front; the tokenizer does not add it here.
         s.push_str("<|begin_of_text|>");
     }
-    if let Some(SyntaxTerm::Fourth(msgs)) = field(req, "messages") {
-        for m in msgs {
-            let role = jstr(m, "role").unwrap_or_else(|| "user".into());
-            let content = jstr(m, "content").unwrap_or_default();
-            match dialect {
-                ChatDialect::ChatMl => {
-                    s.push_str(&format!("<|im_start|>{role}\n{content}<|im_end|>\n"))
-                }
-                ChatDialect::Llama3 => s.push_str(&format!(
-                    "<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
-                )),
+    for (role, content) in messages {
+        match dialect {
+            ChatDialect::ChatMl => {
+                s.push_str(&format!("<|im_start|>{role}\n{content}<|im_end|>\n"))
             }
+            ChatDialect::Llama3 => s.push_str(&format!(
+                "<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
+            )),
         }
     }
     match dialect {
@@ -1000,12 +1000,30 @@ fn chat_prompt_with(req: &SyntaxTerm, nothink: bool, dialect: ChatDialect) -> St
         ChatDialect::Llama3 => s.push_str("<|start_header_id|>assistant<|end_header_id|>\n\n"),
     }
     // The reasoning-block prefix is a Qwen3 switch and has no Llama analogue; applying it there
-    // would serve `<think>` as ordinary text, which is exactly the class of bug this function just
+    // would serve ` thinking` as ordinary text, which is exactly the class of bug this function just
     // stopped having.
     if nothink && dialect == ChatDialect::ChatMl {
-        s.push_str("<think>\n\n</think>\n\n");
+        s.push_str(" thinking\n\n</think>\n\n");
     }
     s
+}
+
+/// `chat_prompt`'s body with the flag lifted to an argument, so both branches are testable without
+/// mutating process env (which no test can do safely under a threaded runner).
+fn chat_prompt_with(req: &SyntaxTerm, nothink: bool, dialect: ChatDialect) -> String {
+    let messages: Vec<(String, String)> = match field(req, "messages") {
+        Some(SyntaxTerm::Fourth(msgs)) => msgs
+            .iter()
+            .map(|m| {
+                (
+                    jstr(m, "role").unwrap_or_else(|| "user".into()),
+                    jstr(m, "content").unwrap_or_default(),
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    render_chat_prompt(&messages, nothink, dialect)
 }
 
 // ── HTTP + JSON plumbing ────────────────────────────────────────────────────────────────────────

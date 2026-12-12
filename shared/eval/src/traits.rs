@@ -24,3 +24,18 @@ pub trait GenerateUntilTask: Send + Display {
     fn get_stop_string(&self) -> Vec<String>;
     fn get_answer_extraction_regex(&self) -> String;
 }
+
+/// A loaded task: the two shapes the task loaders return.
+pub enum TaskType {
+    LogLikelihood(Box<dyn LogLikelihoodTask>),
+    GenerateUntil(Box<dyn GenerateUntilTask>),
+}
+
+impl Display for TaskType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TaskType::LogLikelihood(x) => write!(f, "{x}"),
+            TaskType::GenerateUntil(x) => write!(f, "{x}"),
+        }
+    }
+}
