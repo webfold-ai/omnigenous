@@ -180,3 +180,28 @@ the domain and how much the fit.
 In the server (`SERVEFOLD_ROUTE_HEADS`, chat prompt, 26 experts a layer): demand misses 91.9 to
 59.5 a token with the prefetch on, exactly the replay's bill, and decode 3.2 to 3.3 tok/s: a
 third fewer misses leaves most layers still waiting on one read.
+
+## The hidden-input arm (`--x-traces`, ported from the apeiron tier lane)
+
+`predict.py --fit-traces a.bin b.bin --score-trace c.bin --x-traces a.x b.x c.x` runs the
+same layer-ahead receipt with the head reading the layer-L **hidden state** (one `.x`
+hidden-state export per `.bin`, same order, the score trace's own last) instead of the stored
+router logits. The estimator is the apeiron lane's `ridge_fit_refit.rs`, ported unchanged:
+lambda = 1e-3·tr(XᵀX)/d (no standardization, no target centering), one Cholesky solve with the
+lambda-times-10 restart on a bad pivot, and the fitted head quantized onto the f16 grid before
+scoring — the two facts the lane's receipts state. The receipt table is `cross_trace`'s own:
+recall@8/16/32 per pair, mean and hits-weighted pool, carried and recency floors beside every
+row.
+
+The lane's measured cells (`apeiron:bench/moe-tier/real-traces/`, Qwen4-35B-A3B traces): the
+hidden head is 87.5% in-sample and 63.7% held-out on its own trace; across traces it lands at
+34.2% on an unseen long document and 28.6% on code, against temporal floors of 30.1% and
+29.1% — parity at best on code. The logits head LEADS every measured out-of-sample cell (same
+split held-out 66.6% vs 63.7%; code 33.2% vs 28.6%; fit-code→long-context 47.4% is the best
+long-context cell anywhere). Consequence for the serving lane: the layer-ahead predictor
+stays a logits head (`SERVEFOLD_ROUTE_HEADS`); the hidden arm is the comparison arm, and the
+per-pair heads are 1.0 MiB at f16 beside the cache budget.
+
+A deterministic linear ground-truth fixture (rank-16 map through a drifting residual stream)
+validates the port end to end: the fitted head's cross-trace recall matches the energy
+fraction of the true map inside the fit's row space, and the receipt floors come out exact.
