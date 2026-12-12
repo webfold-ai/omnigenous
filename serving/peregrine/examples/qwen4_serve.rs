@@ -13,8 +13,9 @@
 //!
 //! The KV capacity, the longest context the server accepts, is the library's `kv_cap` (4096
 //! tokens by default) and must be set before the model loads: `SERVEFOLD_KV_CAP=<tokens>` raises
-//! it. The int8 KV costs 41,600 bytes a token for this model, so 65536 is 2.7 GB of RAM beside
-//! the resident tiers.
+//! it. On the device chain a token of state costs about 21.8 KB (22,015 bytes measured on the
+//! real model; `docs/STATE.md`, section 3), so 65536 is about 1.4 GB of video memory. The CPU
+//! reference state keeps K and V as f64: 92,160 bytes a token, about 6 GB at that capacity.
 
 use peregrine::serve::{gguf::tokenizer_for, server, set_kv_cap, Engine, Precision};
 use std::io::Write;
