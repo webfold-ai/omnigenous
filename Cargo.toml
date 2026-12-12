@@ -2,8 +2,6 @@
 members = [
   "mlperf/apeiron_arm",
   "architectures/centralized/*",
-  "architectures/decentralized/solana-client",
-  "architectures/decentralized/testing",
   "architectures/decentralized/solana-tooling",
   "architectures/inference-only/*",
   "shared/*",
@@ -24,7 +22,6 @@ version = "0.2.0"
 # These keys must match the package names inherited by the member manifests.
 peregrine-coordinator = { path = "./shared/coordinator" }
 peregrine-core = { path = "./shared/core" }
-peregrine-client = { path = "./shared/client" }
 peregrine-data-provider = { path = "./shared/data-provider" }
 peregrine-eval = { path = "./shared/eval" }
 peregrine-inference = { path = "./shared/inference" }
@@ -36,7 +33,6 @@ peregrine-metrics = { path = "./shared/metrics" }
 peregrine-event-sourcing = { path = "./shared/event-sourcing" }
 peregrine = { path = "./serving/peregrine" }
 
-peregrine-solana-client = { path = "./architectures/decentralized/solana-client" }
 peregrine-solana-rpc = { path = "./architectures/decentralized/solana-common" }
 peregrine-solana-authorizer = { path = "./architectures/decentralized/solana-authorizer/programs/solana-authorizer" }
 peregrine-solana-coordinator = { path = "./architectures/decentralized/solana-coordinator/programs/solana-coordinator" }
@@ -92,12 +88,6 @@ indicatif = "0.17.5"
 tokenizers = { version = "0.20.0", default-features = false, features = [
   "onig",
 ] }
-tch = { git = "https://github.com/NousResearch/tch-rs.git", rev = "dda507e05a776547a112b6854d1e611684f8c729" }
-torch-sys = { git = "https://github.com/NousResearch/tch-rs.git", rev = "dda507e05a776547a112b6854d1e611684f8c729" }
-pyo3-tch = { git = "https://github.com/NousResearch/tch-rs.git", rev = "dda507e05a776547a112b6854d1e611684f8c729" }
-#tch = { path = "../tch-rs" }
-#torch-sys = { path = "../tch-rs/torch-sys" }
-#pyo3-tch = { path = "../tch-rs/pyo3-tch" }
 time = { version = "0.3.36", features = ["formatting", "macros"] }
 serde_with = { version = "3.11.0", features = ["macros"] }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
