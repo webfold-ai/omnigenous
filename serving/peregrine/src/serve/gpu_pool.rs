@@ -2216,8 +2216,13 @@ mod gpu_pool_tests {
     fn vram_pool_zz_static_placement_rows_match_the_resident_home_bit_for_bit() {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _gate = LOCK.lock().unwrap();
+        // this test arms the profiled placement's dials, and the memoized tally table would
+        // otherwise answer every later ask of the process (the tier plan's exclusion and the
+        // pool tests' own placements): start clean, and clean up on every way out
+        crate::serve::pool_profile_table_reset();
         if unsafe { modelfold::gpu::Vk::load() }.is_err() {
             eprintln!("vram-pool placement test: no Vulkan device — skipping");
+            crate::serve::pool_profile_table_reset();
             return;
         }
         let dir = std::env::var("PEREGRINE_GGUF_FIXTURES")
@@ -2268,6 +2273,7 @@ mod gpu_pool_tests {
                 eprintln!("vram-pool placement test: no usable device — skipping");
                 std::env::remove_var("SERVEFOLD_VRAM_POOL");
                 std::env::remove_var("SERVEFOLD_VRAM_POOL_PROFILE");
+                crate::serve::pool_profile_table_reset();
                 let _ = std::fs::remove_file(&tally_path);
                 return;
             }
@@ -2355,6 +2361,7 @@ mod gpu_pool_tests {
         );
         std::env::remove_var("SERVEFOLD_VRAM_POOL");
         std::env::remove_var("SERVEFOLD_VRAM_POOL_PROFILE");
+        crate::serve::pool_profile_table_reset();
         let _ = std::fs::remove_file(&tally_path);
     }
 }

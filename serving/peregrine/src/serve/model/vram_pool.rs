@@ -88,17 +88,15 @@ pub fn vram_pool_budget_from_env() -> u64 {
 /// The profiled static placement's tally: `SERVEFOLD_VRAM_POOL_PROFILE=<route tally file>` —
 /// the tier planner's own format ([`super::tiers::profile_traffic_from_file`]: a
 /// `<layers> <experts>` header, then `<layer> <expert> <count>` lines, one prior run's
-/// routing). `None` (unset/empty) places nothing and the pool is today's. Read once per
-/// process; the file is parsed once ([`POOL_PROFILE_TABLE`]) and refuses loudly on the parse
-/// faults the parser already names.
+/// routing). `None` (unset/empty) places nothing and the pool is today's. Read fresh at each
+/// ask; the FILE is parsed once, on the first ask that arms the placement
+/// ([`POOL_PROFILE_TABLE`]), and refuses loudly on the parse faults the parser already names.
 pub fn vram_pool_profile_from_env() -> Option<String> {
-    static P: std::sync::LazyLock<Option<String>> =
-        std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_VRAM_POOL_PROFILE") {
-            Err(_) => None,
-            Ok(v) if v.trim().is_empty() => None,
-            Ok(v) => Some(v),
-        });
-    P.clone()
+    match std::env::var("SERVEFOLD_VRAM_POOL_PROFILE") {
+        Err(_) => None,
+        Ok(v) if v.trim().is_empty() => None,
+        Ok(v) => Some(v),
+    }
 }
 
 /// The static share dial: `SERVEFOLD_VRAM_POOL_STATIC_SHARE=<share>`, default 0.9 — the part
@@ -126,15 +124,26 @@ fn vram_pool_static_share_dial() -> f64 {
     *S
 }
 
-/// The profile's tally table, parsed once on the first ask — `None` unless the profile dial
-/// names a file AND the pool gate is armed in the environment (a profile without the pool
-/// places nothing, and the tier plan must not exclude for a pool that will not exist). The
-/// gate check reads the raw variable rather than [`vram_pool_enabled_from_env`]'s read-once
-/// cell: that cell is armed `false` by the gate's own test before the placement test runs,
-/// and the one-shot here must still honour a test-set gate. In a serving process the two
-/// reads see the same environment and answer identically.
-static POOL_PROFILE_TABLE: std::sync::LazyLock<Option<Vec<Vec<u64>>>> =
-    std::sync::LazyLock::new(|| {
+/// The profile's tally table, parsed once on the first ask that arms the placement — `Some`
+/// only when the profile dial names a file AND the pool gate is armed in the environment (a
+/// profile without the pool places nothing, and the tier plan must not exclude for a pool
+/// that will not exist). The gate check reads the raw variable rather than
+/// [`vram_pool_enabled_from_env`]'s read-once cell: that cell is armed `false` by the gate's
+/// own test before the placement test runs, and the memo here must still honour a test-set
+/// gate. In a serving process the environment is fixed at startup, so the first ask's answer
+/// is the process's answer for its life — a SECOND server in the same process with a
+/// different profile would still see the first server's table (a known limit, not
+/// exercised by serving today, which builds one pool per process). Tests reset the memo
+/// with [`pool_profile_table_reset`]: a test that arms the placement clears it again so
+/// a later test in the same process plans a clean placement.
+static POOL_PROFILE_TABLE: std::sync::Mutex<Option<std::sync::Arc<Vec<Vec<u64>>>>> =
+    std::sync::Mutex::new(None);
+
+fn pool_profile_table() -> Option<std::sync::Arc<Vec<Vec<u64>>>> {
+    let mut memo = POOL_PROFILE_TABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if memo.is_none() {
         let path = vram_pool_profile_from_env()?;
         let armed = matches!(
             std::env::var("SERVEFOLD_VRAM_POOL").as_deref(),
@@ -143,8 +152,22 @@ static POOL_PROFILE_TABLE: std::sync::LazyLock<Option<Vec<Vec<u64>>>> =
         if !armed {
             return None;
         }
-        Some(super::tiers::profile_traffic_from_file(&path))
-    });
+        *memo = Some(std::sync::Arc::new(
+            super::tiers::profile_traffic_from_file(&path),
+        ));
+    }
+    memo.clone()
+}
+
+/// Clears the memoized profile table ([`POOL_PROFILE_TABLE`]) so the next ask re-reads the
+/// dials and re-parses the file. Test-only: a serving process never resets — its first ask
+/// is its answer for life.
+#[cfg(test)]
+pub(crate) fn pool_profile_table_reset() {
+    *POOL_PROFILE_TABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
 
 /// This layer's static placement row: the tally's top ranks under the layer's share of the
 /// static budget ([`static_placement_row`]). `None` when the dials do not arm the placement
@@ -157,7 +180,7 @@ pub(crate) fn pool_static_row(
     n_layers: usize,
     expert_bytes: u64,
 ) -> Option<Vec<usize>> {
-    let table = POOL_PROFILE_TABLE.as_ref()?;
+    let table = pool_profile_table()?;
     let row = table.get(layer)?;
     let opts = vram_pool_opts_from_env();
     Some(static_placement_row(
