@@ -9312,7 +9312,7 @@ binding count",
                 .iter()
                 .filter(|&&v| v <= -1.0e29)
                 .count();
-            let mut want_sorted: Vec<u32> = if n_strikes == n_top {
+            let want_sorted: Vec<u32> = if n_strikes == n_top {
                 let mut struck: Vec<u32> =
                     (0..n_pool).filter(|&p| sc[p as usize] <= -1.0e29).collect();
                 struck.sort_unstable();
