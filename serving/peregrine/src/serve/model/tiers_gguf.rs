@@ -7,10 +7,14 @@
 //! the LAST dimension with each expert's slab contiguous, so a fetch is a SLAB read: the byte
 //! range the reader's own tensor table gives (`data0 + offset + elem_off/qk·bb`) pread from the
 //! split file that OWNS the tensor (the file index comes with the tensor — the reader already
-//! distributes whole tensors over whole files), then decoded with the reader's own
-//! [`dequant_raw`](crate::serve::gguf::dequant_raw) block decoders and packed by the same
+//! distributes whole tensors over whole files). What happens to the slab bytes is decided per
+//! slab by `tiers::fetch_expert_gguf_body`, the resident loop's own dispatch: a Q4_K gate and
+//! up slab goes through `q4k_passthrough_raw` and a Q5_K, Q6_K or Q8_0 slab through
+//! `native_face_proj`, both keeping the file's own block bytes verbatim (no dequantization and
+//! no repack: one read into the face); a slab of any other type is decoded with the reader's
+//! own [`dequant_raw`](crate::serve::gguf::dequant_raw) block decoders and packed by the same
 //! `pack_proj_f32` call at the same carriers the resident load used. A fetched `ExpertW` is
-//! therefore bit-identical to the resident one — the same claim
+//! therefore built as the resident one is, slab for slab — the same claim
 //! `tiers_tests::tiers_serving_with_fetches_is_bit_identical` makes for safetensors, at the
 //! same evidence bar.
 //!
