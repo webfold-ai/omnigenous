@@ -232,8 +232,8 @@ class Record(unittest.TestCase):
 class PredictLoader(unittest.TestCase):
     def test_load_reads_the_moe_slot_layout(self):
         # predict.load must read the bytes moe.rs's route_trace_record writes: u16 expert
-        # @14+6s, f32 weight @16+6s (ROUTE_TRACE_RECORD_BYTES, serving/peregrine/src/serve/
-        # model/moe.rs:492, the slot loop at :578), 256 f32 logits @62. The loader returns
+        # @14+6s, f32 weight @16+6s (ROUTE_TRACE_RECORD_BYTES in serving/peregrine/src/serve/
+        # model/moe.rs), 256 f32 logits @62. The loader returns
         # (token, layer, ids, logits), so the weights surface through k, the nonzero-weight
         # count that truncates the ids. The crafted fields bite an 18+6s reader (which takes
         # the weight's high half plus the NEXT slot's id) both ways: 1e-45 weights have zero

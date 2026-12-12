@@ -74,8 +74,7 @@ def load(path):
     """The route-trace record loader (sim.py's read_trace, vectorized): u32 token @0, u32
     position @4, u32 token_id @8, u16 layer @12, 8 x (u16 expert @14+6s, f32 weight @16+6s)
     interleaved from 14, 256 f32 logits at 62 — the layout serving/peregrine/src/serve/model/
-    moe.rs's ROUTE_TRACE_RECORD_BYTES defines (:492) and route_trace_record writes (the slot
-    loop at :578)."""
+    moe.rs's ROUTE_TRACE_RECORD_BYTES defines and route_trace_record writes."""
     d = np.fromfile(path, dtype=np.uint8)
     assert d.size % R == 0, (path, d.size)
     rec = d.reshape(-1, R)
