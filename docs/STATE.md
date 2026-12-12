@@ -83,6 +83,58 @@ page-cache copy (`posix_fadvise` `DONTNEED` in `gguf::read_at`), and, on the qwe
 `SERVEFOLD_GPU_ONLY=1` releasing the CPU-side copies of the faces only the device reads — the
 four slices brought back by [#60](https://github.com/webfold-ai/omnigenous/pull/60).
 
+### The 9-11 December serving line, landing on `main` (12 December 2026)
+
+Six branches merged only into each other over 9-11 December — five serving slices and the
+segment-accuracy example — land on `main` through one branch, `peewee/land-serving`, cut from
+`main` `3fa594d7` (merge commits `a01d6ed1` and `8b3ba9f9`, owner identity, each carrying the
+item line; the pull request to `main` is opened from it):
+
+| branch | pull request | the slice in one sentence |
+|---|---|---|
+| `peewee/seam-prefetch` `007a928b` | [#63](https://github.com/webfold-ai/omnigenous/pull/63) | the next layer's reads are issued from the seam, and the misses compute their swiglu on the fetch threads |
+| `peewee/joint-placement` `877f86f5` | [#64](https://github.com/webfold-ai/omnigenous/pull/64) | the pool's static placement runs once per layer, and tier 1 holds the ranks the pool does not |
+| `peewee/cut-bind` `7ea88793` | [#66](https://github.com/webfold-ai/omnigenous/pull/66) | the indexer's cut scan binds its own six storage buffers, and the branch pick above the crossover is fixed with an under-bind guard |
+| `peewee/prefill-head-last` `45905b65` | [#68](https://github.com/webfold-ai/omnigenous/pull/68) | the prefill asks the device chain for the head at the LAST prompt row only — exact where no interior reader is armed (`SERVEFOLD_PREFILL_HEAD_LAST=0` restores it) |
+| `peewee/pool-after-release` `5fb6c02b` | [#73](https://github.com/webfold-ai/omnigenous/pull/73) | the GPU-only release keeps the shared pair's served face, so the pool's ride serves the first routed request instead of panicking |
+| `peewee/device-segments` `76dbd009` | [#67](https://github.com/webfold-ai/omnigenous/pull/67) | the segment-accuracy example: per-segment device-vs-CPU diet on the box fixture, anchored to the served chain |
+
+Three content conflicts against `main`'s #69 (the tiered fold-profile capture and the parallel
+fetch's `read_slice` clamp) resolved keeping both sides' behaviour and both sides' tests; the
+table is in [`bench/results/qwen4-35b-a3b/box-gpu-profile/README.md`](../bench/results/qwen4-35b-a3b/box-gpu-profile/README.md),
+"The landing on `main`". Five further commits on the branch repair what the landing exposed:
+the segacc walk's call to `step_qwen4`'s post-head-last signature (`98feb866`); `fold_profile_tests`
+gated exactly like its sibling — on `main` that module does not compile under `--features gpu`,
+which blocked clippy `--all-targets` and the whole gpu test build there (`878e2f69`); the stack's
+own unused-mut lint the same unblocking exposed (`6bdbc335`); and two test-only state resets —
+the profiled placement's memoized tally table and the process route tally — after which one
+test's left-behind state no longer plans another test's model in the serialized suite
+(`4129e081`, `4ba95103`). None of the five touches a served code path (the first is the
+example's own call site; the rest are `#[cfg(test)]` or receipt files).
+
+Finding carried from the parked gpu-prefill work (its brief's RESULT header, 11 December): the
+per-layer embeddings chain one prompt row to the row before it — row r's layer 0 reads row r−1's
+post-mix vectors at layers 37, 34 and 31 (40 layers, kernel 4, ngram 3) — so rows are serial
+with a nine-layer skew, and NO batched or layer-major prefill schedule is exact.
+
+Gate, on the build box (12 December 2026, private targets, `RUSTFLAGS="-C target-cpu=x86-64-v3"`,
+`--offline`, `--test-threads=1`, from `serving/peregrine`): `cargo fmt --check`, `cargo clippy
+--lib --features gpu --offline -- -D warnings` and `cargo check --features gpu --offline` are
+clean on `main`, on the stack's tip and on the landing head. Clippy `--all-targets --features gpu`
+fails on ALL THREE: on `main` with compile errors (`fold_profile_tests` importing the
+gpu-excluded `chunk_prefill_tests::SCHEDULE_LOCK`, and its `Engine` initializer missing the
+gpu-gated fields), on the stack's tip with its own `unused mut` (gpu.rs:9315, fixed on the
+landing), on the landing head with `main`'s own `useless vec` (fold_prune.rs:720, named, not
+fixed). The gpu test suite does not compile on `main` at all (0 tests ran); on the stack's tip
+`5fb6c02b` it is 236 passed, 5 failed, 7 ignored; on the landing head it is 248 passed, 1
+failed, 7 ignored — the four extra failures of the stack's tip were its own test-only state
+leaks (fixed above), and the one remaining failure is
+`countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`, the failure
+this page already records for a clean clone of `main`. The chain proofs stand on the landing
+head: the profile example's 50 logits hashes identical to `peewee/pool-after-release`'s own
+runs, pool off and pool on, and the 550-token server A/B is byte-identical at both pool states
+("The landing on `main`" in the receipt above).
+
 ### Measurements (our runs, no llama.cpp)
 
 The model is Qwen4-35B-A3B, the 36 GB UD-Q4_K_XL pair (two GGUF files; the second holds the
