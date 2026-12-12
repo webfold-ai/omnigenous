@@ -1255,3 +1255,95 @@ run skips it; the `--features gpu` variant compiles clean under `-D warnings`);
 `... qwen4_device` **7 passed, 0 failed**. Raw run logs: `~/factory/peewee-notes/gpuprofbox/segacc-run1.log`
 (full walk) and `segacc-dbg.log` (the row probe that exposed the fixture's constant-filled
 projection tensors).
+
+## The landing on `main`
+
+Machine and fixture: THE BOX's RTX 3060 (GA106, 8 GB; the foreign ~1.8 GiB holder resident
+throughout the device runs) on the SAME repaired forwarding fixture every section above used —
+`~/factory/peewee-notes/gpuprofbox/medium-qwen4-00001-of-00002.gguf` (4 trunk layers) — NOT the
+35B model and not the desktop. Runs 2026-12-12, worktree
+`~/factory/peewee-omniguous-wt/landserving`, private targets `~/.target/landserving`,
+`~/.target/landbase` (`main`'s baseline) and `~/.target/landref` (`peewee/pool-after-release`'s
+references), every build with the no-debug-info/no-incremental environment and
+`RUSTFLAGS="-C target-cpu=x86-64-v3"`.
+
+### The branch and the merges
+
+`peewee/land-serving` cut from `main` `3fa594d7`; the stack merged in merge order with two merge
+commits (owner identity, each message carrying `Orca item: orca-item-4`):
+
+- `a01d6ed1` — Merge branch `peewee/pool-after-release` (brings `peewee/seam-prefetch` `007a928b`,
+  `peewee/joint-placement` `877f86f5`, `peewee/cut-bind` `7ea88793`, `peewee/prefill-head-last`
+  `45905b65`, `peewee/pool-after-release` `5fb6c02b`);
+- `8b3ba9f9` — Merge branch `peewee/device-segments` (brings `peewee/device-segments` `76dbd009`
+  beside them).
+
+Five fix commits follow on the same branch (owner identity, `-s`, each with the two task lines):
+`98feb866` the segacc walk passes `step_qwen4`'s post-head-last `want_head=true` (the landing-only
+E0061: device-segments never rebased onto prefill-head-last's signature change); `878e2f69`
+`fold_profile_tests` gated exactly like its sibling `#[cfg(all(test, not(feature = "gpu")))]` —
+on `main` that module does not compile under `--features gpu`, which blocked clippy
+`--all-targets` and the whole gpu test build there (the owner's one-fix decision; an import
+repair would have needed cfg switches inside the test body); `6bdbc335` the stack's own
+`unused mut` at gpu.rs:9315, exposed by that unblocking; `4129e081` the profiled placement's
+memoized tally table becomes a resettable memo (the zz placement test arms its dials and could
+not un-arm the old one-shot `LazyLock`, so one test's placement leaked into the tier plan and
+the pool tests of the whole serialized suite; the commit names the second-server-in-one-process
+limit the owner asked about); `4ba95103` the seam test resets the process route
+tally it plans from (the tier tests' completed routing windows left a 4-wide tally the seam
+test's 2-expert load asserted against — that panic, not the table leak, was this test's in-suite
+red on `5fb6c02b` and at `6bdbc335`). All but the first are `#[cfg(test)]` or receipt files; no
+served code path changes.
+
+### The conflict table
+
+| file, hunk | `main`'s side (#69) | the stack's side | kept, and why |
+|---|---|---|---|
+| `serve/model/loaders.rs` ~2618, the tier table's traffic row | `effective_traffic = o.traffic.or(prof_traffic)` — the fold-profile capture feeds the planner when the gate names no profile; the call carries 4 args | the call carries `per_expert` as a 5th arg (`tier_traffic_row` gained `expert_bytes` for the placement's byte math) | BOTH: the fallback and the 5-arg call — the merged `tier_traffic_row` (tiers.rs:278) takes 5 params and `prof_traffic` is in scope (auto-merged at loaders.rs:2121) |
+| `serve/model/tiers.rs` ~1173, two functions at one insertion point | `read_slice` — the parallel fetch's split with BOTH ends clamped | `fetch_threads` — the `SERVEFOLD_FETCH_THREADS` cap shared by the fetch reads and the pool's miss compute | BOTH functions verbatim; adjacent additions, no contradiction |
+| `serve/model/tiers_tests.rs` ~982, two tests at one append point | `parallel_fetch_read_slices_cover_every_miss_in_order_and_never_past_the_end` | `tier_plan_skips_the_pool_s_static_ranks` (the joint placement's exclusion) | BOTH tests verbatim; the first got its loop braces restored, the shared closing brace closes the second |
+| `bench/results/qwen4-35b-a3b/box-gpu-profile/README.md` ~807-1259 | the cut-bind, prefill-head-last and pool-after-release receipt sections | the `## Segment accuracy` section | BOTH, verbatim, in merge order — the same joint-placement anchor both sides appended at (only the three marker lines removed) |
+
+### The gate, against `main` itself
+
+Same commands each tree, from `serving/peregrine`, serialized (`--test-threads=1`):
+
+| command | `main` `3fa594d7` | `5fb6c02b` (the stack's tip) | the landing head `4ba95103` |
+|---|---|---|---|
+| `cargo fmt --check` | rc 0 | rc 0 | rc 0 |
+| `cargo clippy --lib --features gpu --offline -- -D warnings` | rc 0 | rc 0 | rc 0 |
+| `cargo clippy --all-targets --features gpu --offline -- -D warnings` | rc 101: compile errors — E0432 `fold_profile_tests.rs:7` imports the gpu-excluded `chunk_prefill_tests::SCHEDULE_LOCK`; E0063 its `Engine` initializer (fold_profile_tests.rs:763) misses the gpu-gated fields | rc 101: the stack's own `unused mut` (gpu.rs:9315) | rc 101: `main`'s own `useless vec` — fold_prune.rs:720 `&vec![0i128; 8]`, `help: you can use a slice directly: &[0i128; 8]` — NAMED, main's (#69), not fixed |
+| `cargo check --features gpu --offline` | rc 0 | rc 0 | rc 0 |
+| `cargo test -p peregrine --features gpu --offline -- -- --test-threads=1` | rc 101: DOES NOT COMPILE (the two errors above; 0 tests ran) | **236 passed, 5 failed, 7 ignored** — the five: `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` (main's documented clean-clone failure), `tiers_tests::tiers_profile_placement_hot_first_within_the_budget`, `tiers_tests::tiers_profile_placement_ties_take_the_lower_index`, `tiers_tests::tiers_profile_short_tally_plans_its_tail_uniform`, `vram_pool_tests::vram_pool_z_seam_prefetch_hits_and_leaves_the_logits_untouched` | **248 passed, 1 failed, 7 ignored** — the four stack-side failures were test-only state leaks, fixed by `4129e081` + `4ba95103` (each shown red in-suite and green alone at `6bdbc335` first); the one failure left is `countlm_serve::...`, main's own, named |
+
+Filters alone on the landing head: `vram_pool_tests` **12 passed, 0 failed**; `qwen4_device_tests`
+**10 passed, 0 failed, 1 ignored**.
+
+### The chain proofs, on the landing head
+
+References taken FIRST on `peewee/pool-after-release` `5fb6c02b` itself (private target
+`~/.target/landref`, binaries copied to `~/factory/peewee-notes/bin/LandingMerge/` and run from
+there). Literal proof the binaries are ours: `SERVEFOLD_PREFILL_HEAD_LAST` occurs **0 times in
+a build of `main`, 1 time in the reference's build, 1 time in the landed build**.
+
+Hash walk (`SERVEFOLD_GPUPROF_HASH=1 qwen4_gpuprof <fixture> 49154 49`, 50 lines each run):
+
+- reference pool OFF: 50 lines, **identical to the shared `phl-hash-r2-ref.txt` anchor** (pos 0
+  `d61d111fbee5f725`, pos 49 `2318fad007163b25`);
+- reference pool ON: 50 lines (pos 0 same anchor; the pool's device hits re-round the tail);
+- landed pool OFF vs reference pool OFF: **50/50 IDENTICAL**;
+- landed pool ON vs reference pool ON: **50/50 IDENTICAL** (pos 49 `cb2487d5f3485b25` on both).
+
+Server A/B (`qwen4_serve`, 550-token prompt `[7,42×549]`, temperature 0, max_tokens 16,
+`SERVEFOLD_GPU=1 SERVEFOLD_GPU_ONLY=1 SERVEFOLD_MEM=1`, pool on adds `SERVEFOLD_VRAM_POOL=1`):
+all four runs **http 200**; first token `*` and the greedy continuation `*)('&%$#"!zyxwvu` —
+the head-last receipt's recorded run — on all four; the response JSON **byte-identical between
+the reference and the landing at BOTH pool states**. The `[gpu-only]` release lines and, pool
+on, the `[vram-pool] armed` line print as on the stack.
+
+Logs: `~/factory/peewee-notes/landserving/` — `gate-base.log` (`main`), `gate-ref.log`
+(`5fb6c02b`), `gate-land.log` (`8b3ba9f9` pre-fix), `gate-land-fixed.log` (`878e2f69`),
+`gate-land-final.log` (`6bdbc335`), `gate-land-final2.log` (`4129e081` + filters),
+`gate-land-final3.log`/`gate-land-final4.log` (the final head), `proofs-land.log` (the hash walk
+and the server A/B), `check-merge1.log` (the merge-1 resolution check); binaries and copies in
+`~/factory/peewee-notes/bin/LandingMerge/`. Nothing is pushed; PeeWee opens the pull request.
