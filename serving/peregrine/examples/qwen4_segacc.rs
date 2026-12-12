@@ -764,7 +764,7 @@ dials are load/debug/dispatch; reported in the receipt, no dial added"
     for pos in 0..=last {
         let tok = if pos == 0 { 7 % vocab as usize } else { filler };
         let cpu = cpu_step_qwen4exp(&m, &mut reft, tok);
-        let dev_logits = g.step_qwen4(&m, &mut host, tok).to_vec();
+        let dev_logits = g.step_qwen4(&m, &mut host, tok, true).to_vec();
         if targets.binary_search(&pos).is_ok() {
             // the whole-chain row: the served chain's logits against the CPU reference's
             let (ma, rel, scale) = diff(&dev_logits, &cpu);
