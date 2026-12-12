@@ -1,7 +1,6 @@
 [workspace]
 members = [
   "mlperf/apeiron_arm",
-  "architectures/centralized/*",
   "architectures/decentralized/solana-tooling",
   "architectures/inference-only/*",
   "shared/*",

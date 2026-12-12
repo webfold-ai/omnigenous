@@ -1,19 +1,4 @@
 services:
-  peregrine-test-client:
-    image: peregrine-solana-test-client:latest
-    depends_on:
-      peregrine-solana-test-validator:
-        condition: service_healthy
-    deploy:
-      replicas: ${NUM_REPLICAS:-1}
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
-    env_file:
-      - '../../config/client/.env.local'
-    environment:
-      - HF_TOKEN=${HF_TOKEN:-}
-    networks:
-      - peregrine-test-network
 
   peregrine-solana-test-validator:
     image: peregrine-solana-test-validator:latest

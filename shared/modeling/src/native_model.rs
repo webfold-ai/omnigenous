@@ -24,7 +24,7 @@ pub trait NativeModel: Send + Sync {
 }
 
 /// A model backed by a `.seed` file — loads the seed, shells out to `sang model logits` for
-/// each forward pass. This is `SangCausalLM` without the tch wire type — pure native.
+/// each forward pass. Pure native, no framework wire type.
 pub struct SeedModel {
     seed_path: String,
     vocab_size: usize,
