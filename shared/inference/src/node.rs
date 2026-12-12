@@ -130,11 +130,13 @@ impl InferenceNode {
                     .tokenizer
                     .as_ref()
                     .context("checkpoint tokenizer missing")?;
+                let messages: Vec<(String, String)> = request
+                    .messages
+                    .iter()
+                    .map(|m| (m.role.clone(), m.content.clone()))
+                    .collect();
                 let prompt = render_chat_prompt(
-                    request
-                        .messages
-                        .iter()
-                        .map(|m| (m.role.as_str(), m.content.as_str())),
+                    &messages,
                     std::env::var_os("SERVEFOLD_NOTHINK").is_some(),
                     ChatDialect::detect(tokenizer),
                 );

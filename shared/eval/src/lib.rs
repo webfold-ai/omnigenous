@@ -1,19 +1,13 @@
 use anyhow::{bail, Result};
 use peregrine_data_provider::{Dataset, Split};
 
-#[cfg(feature = "legacy-hf")]
-mod harness;
 mod tasks;
 mod traits;
 
-#[cfg(feature = "legacy-hf")]
-pub use harness::{
-    progress_bar_template_with_task, EvalTaskOptions, PreparedTask, PreparedTaskResult, Task,
-    TaskType, PROGRESS_BAR_TEMPLATE,
-};
 pub use tasks::{
     ArcChallenge, ArcEasy, BoolQ, CEval, Hellaswag, MMLUPro, OpenbookQA, MMLU, MMLUCF, PIQA,
 };
+pub use traits::TaskType;
 
 pub const ASCII_UPPERCASE: [&str; 26] = [
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",

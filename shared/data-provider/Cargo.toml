@@ -32,13 +32,12 @@ serde_json.workspace = true
 ts-rs.workspace = true
 rayon.workspace = true
 
-# Legacy HF hub download — optional. The native .seed path needs no hub.
-hf-hub = { workspace = true, optional = true }
+# Hub download support (hf-hub)
+hf-hub.workspace = true
 
 [features]
 default = []
-legacy-hf = ["dep:hf-hub"]
-legacy-iroh = ["peregrine-network/legacy-iroh"]
+legacy-hf = []
 
 [dev-dependencies]
 peregrine-tui.workspace = true

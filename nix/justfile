@@ -5,25 +5,6 @@ default:
 check:
     garnix run --as-branch main
 
-# Build the centralized client Docker image
-build_docker_centralized_client:
-    nom build .#docker-peregrine-centralized-client --out-link nix-results/docker-peregrine-centralized-client
-    nix-results/docker-peregrine-centralized-client | docker load
-
-# Build the solana client Docker image
-build_docker_solana_client:
-    nom build .#docker-peregrine-solana-client --out-link nix-results/docker-peregrine-solana-client
-    nix-results/docker-peregrine-solana-client | docker load
-
-# Build the image for the solana client used for testing
-build_docker_solana_test_client:
-    nix build .#docker-peregrine-solana-test-client --out-link nix-results/docker-peregrine-solana-test-client
-    nix-results/docker-peregrine-solana-test-client | docker load
-
-# Build the image for the solana client used for testing (without Python dependencies)
-build_docker_solana_test_client_no_python:
-    nix build .#docker-peregrine-solana-test-client-no-python --out-link nix-results/docker-peregrine-solana-test-client
-    nix-results/docker-peregrine-solana-test-client | docker load
 
 # Build the image for the solana vaidator used for testing
 build_docker_solana_test_validator:

@@ -7,8 +7,7 @@ inputs:
     default: '50'
   package:
     description: 'Name of the package to wait for'
-    required: false
-    default: 'docker-peregrine-solana-test-client-no-python [x86_64-linux]'
+    required: true
 runs:
   using: 'composite'
   steps:

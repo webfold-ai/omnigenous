@@ -6,9 +6,7 @@ license = "Apache-2.0"
 description = "The webtrainer-core closed-form training pipeline, running in the browser: fold a corpus, merge shards, solve the ridge head, unlearn a shard exactly, and decode - all locally, in WASM."
 categories = ["algorithms", "wasm", "web-programming"]
 
-# Standalone workspace root: the webtrainer workspace at `main` does not build (three
-# manifests inherit `peregrine-client` from `workspace.dependencies`, and no such package
-# exists in the repo), so this crate carries its own root and is built with
+# Standalone workspace root: this crate is built on its own with
 # `cargo build --manifest-path webtrainer-wasm/Cargo.toml`.
 [workspace]
 

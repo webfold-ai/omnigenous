@@ -92,7 +92,7 @@ fn main() -> Result<(), String> {
         design[row * wz..row * wz + d].copy_from_slice(&x[row * d..row * d + d]);
         design[row * wz + d..row * wz + wz].copy_from_slice(&y[row * k..row * k + k]);
     }
-    let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &design, rows, wz)
+    let g_all = apeiron::learn::syrk_i8::syrk_fold(vec![0i64; wz * wz], &design, rows, wz)
         .map_err(|e| format!("gram: {e:?}"))?;
 
     // The X block of the Gram, and the read's right-hand side from the same fold.
@@ -301,7 +301,7 @@ mod tests {
         let (rows, d, k) = (64usize, 5usize, 2usize);
         let (_x, _y, z) = design(rows, d, k);
         let wz = d + k;
-        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &z, rows, wz).unwrap();
+        let g_all = apeiron::learn::syrk_i8::syrk_fold(vec![0i64; wz * wz], &z, rows, wz).unwrap();
         let mut g = vec![0i64; d * d];
         for i in 0..d {
             g[i * d..i * d + d].copy_from_slice(&g_all[i * wz..i * wz + d]);
@@ -350,7 +350,7 @@ mod tests {
         let (rows, d, k) = (64usize, 6usize, 2usize);
         let (_x, _y, z) = design(rows, d, k);
         let wz = d + k;
-        let g_all = apeiron::learn::gram::gram_fold_i8(vec![0i64; wz * wz], &z, rows, wz).unwrap();
+        let g_all = apeiron::learn::syrk_i8::syrk_fold(vec![0i64; wz * wz], &z, rows, wz).unwrap();
         let mut g = vec![0i64; d * d];
         for i in 0..d {
             g[i * d..i * d + d].copy_from_slice(&g_all[i * wz..i * wz + d]);

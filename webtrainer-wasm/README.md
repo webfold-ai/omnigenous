@@ -142,12 +142,8 @@ cargo test --manifest-path webtrainer-wasm/Cargo.toml
 
 ## Why this crate carries its own workspace root
 
-The `webtrainer` workspace at `main` does not build: three manifests
-(`architectures/centralized/client`, `architectures/centralized/testing`,
-`architectures/decentralized/testing`) inherit `peregrine-client` from `workspace.dependencies`, and
-no such package exists in the repository. `webtrainer-wasm` therefore carries its own
-`[workspace]` table and is built with `--manifest-path webtrainer-wasm/Cargo.toml`. The upstream
-breakage is reported separately; it is not fixed here.
+`webtrainer-wasm` carries its own `[workspace]` table so it can be built on its own with
+`--manifest-path webtrainer-wasm/Cargo.toml`.
 
 ## Provenance
 

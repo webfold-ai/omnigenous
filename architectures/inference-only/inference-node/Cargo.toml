@@ -6,14 +6,24 @@ edition = "2021"
 [[bin]]
 name = "peregrine-inference-node"
 path = "src/main.rs"
+required-features = ["legacy-p2p"]
 
 [[bin]]
 name = "test-network"
 path = "src/bin/test-network.rs"
+required-features = ["legacy-p2p"]
 
 [[bin]]
 name = "gateway-node"
 path = "src/bin/gateway-node.rs"
+required-features = ["legacy-p2p"]
+
+[features]
+default = []
+# The three binaries speak the legacy iroh P2P network face. The native transport migration
+# (docs/DEPENDENCY-MIGRATION.md section 6) is not finished, so they are opt-in and do not build
+# by default; nothing else in the workspace depends on them.
+legacy-p2p = []
 
 [dependencies]
 peregrine-inference.workspace = true
