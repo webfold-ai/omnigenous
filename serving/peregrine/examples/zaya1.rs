@@ -174,14 +174,23 @@ fn main() {
         "selftest" => {
             let f = file.expect("FILE");
             let want_gpu = has(&args, "--gpu");
-            let face = if want_gpu { Face::Both } else { Face::Cpu };
+            // --ref FILE: the CPU selftest writes its reference there; the GPU selftest reads it
+            // instead of holding both faces (~10 GiB host) at once.
+            let ref_file = flag(&args, "--ref");
+            let face = if want_gpu && ref_file.is_some() {
+                Face::Device
+            } else if want_gpu {
+                Face::Both
+            } else {
+                Face::Cpu
+            };
             let t0 = Instant::now();
             let w = ZayaWeights::open(&f, face).unwrap_or_else(|e| {
                 note(&format!("open: {e}"));
                 std::process::exit(1);
             });
             note(&format!(
-                "loaded {} in {:.1}s: cpu face {:.1} MiB, {} f32 params, {} q4 params",
+                "loaded {} ({face:?}) in {:.1}s: cpu face {:.1} MiB, {} f32 params, {} q4 params",
                 f.display(),
                 t0.elapsed().as_secs_f64(),
                 w.cpu_face_bytes() as f64 / 1048576.0,
@@ -192,43 +201,63 @@ fn main() {
             let prompt = template::render_chat(template::ARITHMETIC_USER, false);
             let ids = tok.encode(&prompt);
             note(&format!("{} prompt tokens", ids.len()));
-            let mut ex = forward::CpuExec;
             let cap = ids.len() + 8;
-            // (1) cache control on the real weights: whole prefill vs token-at-a-time vs mixed chunks
-            let mut c1 = forward::ZayaCache::new(&w.cfg, cap);
-            let whole = forward::forward(&w, &mut ex, &mut c1, &ids);
-            let lg_whole = forward::logits(&w, &mut ex, &whole);
-            let mut c2 = forward::ZayaCache::new(&w.cfg, cap);
-            let mut step = Vec::new();
-            for &t in &ids {
-                step = forward::forward(&w, &mut ex, &mut c2, &[t]);
-            }
-            let lg_step = forward::logits(&w, &mut ex, &step);
-            let mut c3 = forward::ZayaCache::new(&w.cfg, cap);
-            let mut mixed = Vec::new();
-            for part in [&ids[..16], &ids[16..]] {
-                mixed = forward::forward(&w, &mut ex, &mut c3, part);
-            }
-            let lg_mixed = forward::logits(&w, &mut ex, &mixed);
             let mx = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
             let rel = |a: &[f32], b: &[f32]| {
                 let se: f64 = a.iter().zip(b).map(|(x, y)| (*x as f64 - *y as f64).powi(2)).sum();
                 let sv: f64 = b.iter().map(|y| (*y as f64).powi(2)).sum();
                 (se / sv.max(1e-30)).sqrt()
             };
-            emit(serde_json::json!({
-                "stage": "selftest", "control": "cpu cache",
-                "prompt_tokens": ids.len(),
-                "whole_vs_step_max_abs": mx(&whole, &step), "whole_vs_step_rel_rms": rel(&whole, &step),
-                "whole_vs_mixed_max_abs": mx(&whole, &mixed),
-                "logits_whole_vs_step_max_abs": mx(&lg_whole, &lg_step),
-                "argmax_whole": forward::argmax(&lg_whole), "argmax_step": forward::argmax(&lg_step), "argmax_mixed": forward::argmax(&lg_mixed),
-                "token_whole": tok.decode(&[forward::argmax(&lg_whole)]),
-            }));
-            if !want_gpu {
+            // (1) cache control on the real weights — only when a CPU face is loaded
+            let mut cpu_ref: Option<(Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)> = None;
+            if face != Face::Device {
+                let mut ex = forward::CpuExec;
+                let mut c1 = forward::ZayaCache::new(&w.cfg, cap);
+                let whole = forward::forward(&w, &mut ex, &mut c1, &ids);
+                let lg_whole = forward::logits(&w, &mut ex, &whole);
+                let mut c2 = forward::ZayaCache::new(&w.cfg, cap);
+                let mut step = Vec::new();
+                for &t in &ids {
+                    step = forward::forward(&w, &mut ex, &mut c2, &[t]);
+                }
+                let lg_step = forward::logits(&w, &mut ex, &step);
+                let mut c3 = forward::ZayaCache::new(&w.cfg, cap);
+                let mut mixed = Vec::new();
+                for part in [&ids[..16], &ids[16..]] {
+                    mixed = forward::forward(&w, &mut ex, &mut c3, part);
+                }
+                let lg_mixed = forward::logits(&w, &mut ex, &mixed);
+                emit(serde_json::json!({
+                    "stage": "selftest", "control": "cpu cache",
+                    "prompt_tokens": ids.len(),
+                    "whole_vs_step_max_abs": mx(&whole, &step), "whole_vs_step_rel_rms": rel(&whole, &step),
+                    "whole_vs_mixed_max_abs": mx(&whole, &mixed),
+                    "logits_whole_vs_step_max_abs": mx(&lg_whole, &lg_step),
+                    "argmax_whole": forward::argmax(&lg_whole), "argmax_step": forward::argmax(&lg_step), "argmax_mixed": forward::argmax(&lg_mixed),
+                    "token_whole": tok.decode(&[forward::argmax(&lg_whole)]),
+                }));
+                // one decode step from that token, to compare a decode step against the device
+                let nt = forward::argmax(&lg_whole);
+                let c5h = forward::forward(&w, &mut ex, &mut c1, &[nt]);
+                let l5h = forward::logits(&w, &mut ex, &c5h);
+                cpu_ref = Some((whole, lg_whole, c5h, l5h));
+                if let Some(path) = &ref_file {
+                    let (a, b, c, d) = cpu_ref.as_ref().unwrap();
+                    let mut blob = Vec::new();
+                    for v in a.iter().chain(b).chain(c).chain(d) {
+                        blob.extend_from_slice(&v.to_le_bytes());
+                    }
+                    std::fs::write(path, &blob).unwrap_or_else(|e| {
+                        note(&format!("write ref: {e}"));
+                        std::process::exit(1);
+                    });
+                    note(&format!("wrote the CPU reference ({} bytes) to {}", blob.len(), path));
+                }
                 let (rss_kib, hwm_kib) = rss();
                 emit(serde_json::json!({"stage": "selftest", "backend": "cpu", "rss_kib": rss_kib, "hwm_kib": hwm_kib}));
-                return;
+                if !want_gpu {
+                    return;
+                }
             }
             #[cfg(feature = "gpu")]
             {
@@ -242,14 +271,43 @@ fn main() {
                     }
                 };
                 note(&format!("device upload took {:.1}s", t0.elapsed().as_secs_f64()));
+                let (whole, lg_whole, c5h, l5h) = match &cpu_ref {
+                    Some(r) => r.clone(),
+                    None => {
+                        let path = ref_file.as_ref().expect("--ref FILE with --gpu on a device-only load");
+                        let blob = std::fs::read(path).unwrap_or_else(|e| {
+                            note(&format!("read ref: {e}"));
+                            std::process::exit(1);
+                        });
+                        let f32s = |s: &[u8]| -> Vec<f32> {
+                            s.chunks_exact(4)
+                                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                                .collect()
+                        };
+                        let (h, rh) = (w.cfg.hidden, w.cfg.vocab);
+                        if blob.len() != (2 * h + 2 * rh) * 4 {
+                            note(&format!(
+                                "ref file is {} bytes, expected {}",
+                                blob.len(),
+                                (2 * h + 2 * rh) * 4
+                            ));
+                            std::process::exit(1);
+                        }
+                        let it = f32s(&blob);
+                        (
+                            it[..h].to_vec(),
+                            it[h..h + rh].to_vec(),
+                            it[h + rh..2 * h + rh].to_vec(),
+                            it[2 * h + rh..].to_vec(),
+                        )
+                    }
+                };
                 let mut c4 = forward::ZayaCache::new(&w.cfg, cap);
                 let gh = forward::forward(&w, &mut g, &mut c4, &ids);
                 let gl = forward::logits(&w, &mut g, &gh);
-                // one decode step each, from the same token
+                // one decode step, from the same token the CPU side took
                 let nt = forward::argmax(&lg_whole);
-                let c5h = forward::forward(&w, &mut ex, &mut c1, &[nt]);
                 let c5g = forward::forward(&w, &mut g, &mut c4, &[nt]);
-                let l5h = forward::logits(&w, &mut ex, &c5h);
                 let l5g = forward::logits(&w, &mut g, &c5g);
                 let top = |v: &[f32], n: usize| -> Vec<usize> {
                     let mut idx: Vec<usize> = (0..v.len()).collect();
@@ -265,7 +323,7 @@ fn main() {
                     "logits_max_abs": mx(&gl, &lg_whole), "logits_rel_rms": rel(&gl, &lg_whole),
                     "argmax_cpu": forward::argmax(&lg_whole), "argmax_gpu": forward::argmax(&gl),
                     "top5_cpu": th, "top5_gpu": tg,
-                    "decode_step_hidden_max_abs": mx(&c5g, &c5h),
+                    "decode_step_hidden_max_abs": mx(&c5g, &c5h), "decode_step_hidden_rel_rms": rel(&c5g, &c5h),
                     "decode_step_argmax_cpu": forward::argmax(&l5h), "decode_step_argmax_gpu": forward::argmax(&l5g),
                     "round_trips": g.round_trips(), "bytes_up": g.bytes_up, "bytes_down": g.bytes_down,
                     "rss_kib": rss().0, "hwm_kib": rss().1,

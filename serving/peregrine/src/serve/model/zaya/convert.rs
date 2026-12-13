@@ -1173,8 +1173,8 @@ fn plan(
             expect(&vc.shape, &[v_rows, hidden])?;
             expect(&vd.shape, &[v_rows, hidden])?;
             let m = q_rows + kv_rows + 2 * v_rows;
-            for s in [tname.to_string(), kn, vcn, vdn] {
-                consumed.insert(s);
+            for s in [&tname.to_string(), &kn, &vcn, &vdn] {
+                consumed.insert((*s).clone());
             }
             let row = |r: usize, o: &mut [f32]| {
                 let (s, rr) = if r < q_rows {
@@ -1273,7 +1273,7 @@ fn plan(
 
     // ── f32 tensors, widened from BF16 exactly ────────────────────────────────────────────────
     let conv_ch = cfg.conv_ch();
-    let rec_of = |w: &mut Writer, name: &str, shape: [usize; 2], relayout: Option<Vec<f32>>, layout: Option<String>| {
+    let mut rec_of = |w: &mut Writer, name: &str, shape: [usize; 2], relayout: Option<Vec<f32>>, layout: Option<String>| {
         consumed.insert(tname.into());
         f32_tensor(w, sh, src, name, tname, shape, relayout, layout, progress)
     };
