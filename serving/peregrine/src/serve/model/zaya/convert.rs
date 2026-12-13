@@ -17,7 +17,7 @@
 //! that must be fetched one at a time can be converted and released one at a time.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
@@ -78,19 +78,41 @@ struct Src {
     b: usize,
 }
 
+/// What a shard's bytes live in: the whole file, mapped, or one whole-layer window read
+/// sequentially (the streaming ingest — the file itself never exists).
+enum Backing {
+    Mmap(memmap2::Mmap),
+    Owned(Vec<u8>),
+}
+
 struct Shard {
     name: String,
-    map: memmap2::Mmap,
+    backing: Backing,
+    /// file offset of the data section (after the 8-byte length and the header).
     data: usize,
+    /// file offset of backing byte 0 (0 for a mapping; the window's start for a window).
+    win0: usize,
 }
 
 impl Shard {
+    fn bytes(&self) -> &[u8] {
+        match &self.backing {
+            Backing::Mmap(m) => m,
+            Backing::Owned(v) => v,
+        }
+    }
+    /// The whole byte range of tensor `s`.
+    fn tensor_bytes(&self, s: &Src) -> &[u8] {
+        let a = self.data + s.a - self.win0;
+        &self.bytes()[a..a + (s.b - s.a)]
+    }
     /// A BF16 row `r` of a `[·, k]` tensor as f32. The row is read as a `u16` slice: safetensors
     /// aligns every tensor's data to 8 bytes and a row is `2·k` bytes, so the cast is aligned.
     fn row_f32(&self, s: &Src, r: usize, k: usize, out: &mut [f32]) {
         debug_assert!(s.dtype == "BF16");
-        let base = self.data + s.a + r * k * 2;
-        let h: &[u16] = unsafe { std::slice::from_raw_parts(self.map[base..].as_ptr().cast::<u16>(), k) };
+        let base = self.data + s.a + r * k * 2 - self.win0;
+        let h: &[u16] =
+            unsafe { std::slice::from_raw_parts(self.bytes()[base..].as_ptr().cast::<u16>(), k) };
         for (o, &hb) in out.iter_mut().zip(h) {
             *o = super::super::bf16_to_f32(u16::from_le(hb));
         }
@@ -262,15 +284,17 @@ fn open_shard(src_dir: &Path, shard: usize, progress: &mut dyn FnMut(&str)) -> R
     let hlen = u64::from_le_bytes(map[0..8].try_into().unwrap()) as usize;
     Ok(Shard {
         name: name.into(),
-        map,
+        backing: Backing::Mmap(map),
         data: 8 + hlen,
+        win0: 0,
     })
 }
 
 fn shard_tensors(sh: &Shard) -> Result<BTreeMap<String, Src>, String> {
-    let hlen = u64::from_le_bytes(sh.map[0..8].try_into().unwrap()) as usize;
+    let b = sh.bytes();
+    let hlen = u64::from_le_bytes(b[0..8].try_into().unwrap()) as usize;
     let header: Value =
-        serde_json::from_slice(&sh.map[8..8 + hlen]).map_err(|e| format!("{}: {e}", sh.name))?;
+        serde_json::from_slice(&b[8..8 + hlen]).map_err(|e| format!("{}: {e}", sh.name))?;
     let obj = header
         .as_object()
         .ok_or_else(|| format!("{}: header is not an object", sh.name))?;
@@ -459,6 +483,92 @@ impl Writer<'_> {
         })
     }
 
+    /// Pack a chart whose source rows arrive sequentially from `feed(r0, n, buf)` — `n·k·2`
+    /// bytes of BF16 for rows `r0..r0+n` — so a tensor far larger than the window budget (the
+    /// embedding) never exists whole in memory.
+    #[allow(clippy::too_many_arguments)]
+    fn q4_streamed(
+        &mut self,
+        name: &str,
+        m: usize,
+        k: usize,
+        sources: Vec<String>,
+        opts: &ConvertOpts,
+        feed: &mut dyn FnMut(usize, usize, &mut Vec<u8>) -> Result<(), String>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<TensorRec, String> {
+        let words_off = align(self.pos);
+        let words_len = (m * k / PACK) as u64 * 4;
+        let dm_off = align(words_off + words_len);
+        let dm_len = (m * (k / BLOCK)) as u64 * 4;
+        self.pos = dm_off + dm_len;
+        self.f
+            .set_len(self.pos)
+            .map_err(|e| format!("{name}: size the file: {e}"))?;
+        let mut check = Check::new(opts.check_rows, m);
+        let mut r0 = 0usize;
+        let mut buf = Vec::new();
+        while r0 < m {
+            let n = opts.rows_per_chunk.min(m - r0);
+            buf.clear();
+            feed(r0, n, &mut buf).map_err(|e| format!("{name}: rows {r0}..{}: {e}", r0 + n))?;
+            if buf.len() != n * k * 2 {
+                return Err(format!(
+                    "{name}: short read at row {r0}: {} bytes for {n} rows of {k}",
+                    buf.len()
+                ));
+            }
+            let chunk_shard = Shard {
+                name: name.into(),
+                backing: Backing::Owned(std::mem::take(&mut buf)),
+                data: 0,
+                win0: 0,
+            };
+            let chunk_src = Src {
+                dtype: "BF16".into(),
+                shape: vec![n, k],
+                a: 0,
+                b: n * k * 2,
+            };
+            let row = |r: usize, o: &mut [f32]| chunk_shard.row_f32(&chunk_src, r - r0, k, o);
+            let chunk = chart::pack_chunk(m, k, r0, n, &row);
+            check.absorb(&chunk, k, r0, &row);
+            chunk
+                .write_chunk(self.f, m, k, words_off, dm_off)
+                .map_err(|e| format!("{name}: write: {e}"))?;
+            buf = match chunk_shard.backing {
+                Backing::Owned(v) => v,
+                Backing::Mmap(_) => unreachable!(),
+            };
+            r0 += n;
+        }
+        let check = check.finish();
+        progress(&format!(
+            "{name} {m}x{k}: q4 chart {words_len}+{dm_len} B streamed; layout check {} rows, max_abs {:.3e}, rel_rms {:.3e}",
+            check.rows, check.max_abs_err, check.rel_rms
+        ));
+        if !check.max_abs_err.is_finite() || !check.rel_rms.is_finite() || check.rel_rms > 0.25 {
+            return Err(format!(
+                "{name}: layout check failed (max_abs {:.3e}, rel_rms {:.3e})",
+                check.max_abs_err, check.rel_rms
+            ));
+        }
+        Ok(TensorRec {
+            name: name.into(),
+            kind: "q4".into(),
+            shape: [m, k],
+            off: words_off,
+            len: words_len,
+            dm_off: Some(dm_off),
+            dm_len: Some(dm_len),
+            sources,
+            layout: None,
+            sha256: None,
+            dm_sha256: None,
+            check: Some(check),
+        })
+    }
+
     fn f32(
         &mut self,
         name: &str,
@@ -495,6 +605,332 @@ impl Writer<'_> {
             check: None,
         })
     }
+}
+
+// ── the streaming ingest ────────────────────────────────────────────────────────────────────────
+
+/// A whole-layer window may not exceed this (the peak transient besides the row chunk).
+pub const MAX_WINDOW: usize = 512 << 20;
+
+/// Incremental SHA-256 (FIPS 180-4), so a shard can be hashed as it streams past and verified
+/// against its pin before any of its bytes are committed to the artifact.
+#[derive(Clone)]
+pub struct Sha256 {
+    h: [u32; 8],
+    buf: [u8; 64],
+    n: usize,
+    len: u64,
+}
+
+const K256: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sha256 {
+    pub fn new() -> Sha256 {
+        Sha256 {
+            h: [
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+                0x5be0cd19,
+            ],
+            buf: [0; 64],
+            n: 0,
+            len: 0,
+        }
+    }
+
+    fn compress(h: &mut [u32; 8], block: &[u8]) {
+        let mut w = [0u32; 64];
+        for (i, ws) in w.iter_mut().enumerate().take(16) {
+            *ws = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K256[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (x, v) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *x = x.wrapping_add(v);
+        }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.len += data.len() as u64;
+        if self.n > 0 {
+            let take = (64 - self.n).min(data.len());
+            self.buf[self.n..self.n + take].copy_from_slice(&data[..take]);
+            self.n += take;
+            data = &data[take..];
+            if self.n == 64 {
+                let b = self.buf;
+                Self::compress(&mut self.h, &b);
+                self.n = 0;
+            }
+        }
+        let mut chunks = data.chunks_exact(64);
+        for block in &mut chunks {
+            Self::compress(&mut self.h, block);
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            self.buf[..rest.len()].copy_from_slice(rest);
+            self.n = rest.len();
+        }
+    }
+
+    pub fn finish(mut self) -> [u8; 32] {
+        let bitlen = self.len * 8;
+        self.update(&[0x80]);
+        while self.n != 56 {
+            self.update(&[0]);
+        }
+        self.update(&bitlen.to_be_bytes());
+        let mut out = [0u8; 32];
+        for (i, hv) in self.h.iter().enumerate() {
+            out[4 * i..4 * i + 4].copy_from_slice(&hv.to_be_bytes());
+        }
+        out
+    }
+}
+
+/// Group a shard's tensors into streaming windows: one per decoder layer (all its tensors are
+/// adjacent in the checkpoint), one per top-level tensor; ordered by file offset and checked not
+/// to interleave and not to exceed MAX_WINDOW unless they are a single 2-D tensor (which the
+/// streamed pack reads row chunk by row chunk).
+fn windows(tensors: &BTreeMap<String, Src>) -> Result<Vec<Vec<(String, Src)>>, String> {
+    let mut groups: BTreeMap<String, Vec<(String, Src)>> = BTreeMap::new();
+    for (n, s) in tensors {
+        let key = match n.strip_prefix("model.layers.").and_then(|r| r.split('.').next()) {
+            Some(l) => format!("L{:06}", l.parse::<usize>().map_err(|_| format!("{n}: bad layer"))?),
+            None => n.clone(),
+        };
+        groups.entry(key).or_default().push((n.clone(), s.clone()));
+    }
+    let mut v: Vec<Vec<(String, Src)>> = groups.into_values().collect();
+    for g in v.iter_mut() {
+        g.sort_by_key(|t| t.1.a);
+        let lo = g.first().map(|t| t.1.a).unwrap_or(0);
+        let hi = g.iter().map(|t| t.1.b).max().unwrap_or(0);
+        let single2d = g.len() == 1 && g[0].1.shape.len() == 2;
+        if hi - lo > MAX_WINDOW && !single2d {
+            return Err(format!(
+                "{}: window spans {} bytes, over MAX_WINDOW and not a single 2-D tensor",
+                g[0].0,
+                hi - lo
+            ));
+        }
+    }
+    v.sort_by_key(|g| g[0].1.a);
+    for pair in v.windows(2) {
+        let hi = pair[0].iter().map(|t| t.1.b).max().unwrap_or(0);
+        if hi > pair[1][0].1.a {
+            return Err(format!(
+                "{} and {} interleave in the shard — cannot stream in whole-layer windows",
+                pair[0][0].0, pair[1][0].0
+            ));
+        }
+    }
+    Ok(v)
+}
+
+/// Convert one shard from a byte stream (stdin: a file on disk, or the download itself) — the
+/// shard never exists on disk or in tmpfs. Whole-layer windows are read sequentially into at most
+/// MAX_WINDOW; the one huge 2-D tensor streams row chunk by row chunk; the SHA-256 is computed
+/// as the bytes pass and compared with the pin BEFORE the shard is committed — a mismatch leaves
+/// the artifact truncated back to its committed end.
+pub fn convert_shard_stream(
+    st: &mut ConvertState,
+    out: &Path,
+    src_dir: &Path,
+    shard: usize,
+    mut r: impl Read,
+    opts: &ConvertOpts,
+    progress: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let (name, bytes_pin, sha) = BASE_SHARDS[shard];
+    if st.done.iter().any(|d| d == name) {
+        progress(&format!("{name}: already converted"));
+        return Ok(());
+    }
+    let index = read_index(src_dir)?;
+    let mut hasher = Sha256::new();
+    let mut head = [0u8; 8];
+    r.read_exact(&mut head)
+        .map_err(|e| format!("{name}: header length: {e}"))?;
+    hasher.update(&head);
+    let hlen = u64::from_le_bytes(head) as usize;
+    if hlen == 0 || hlen > 64 << 20 {
+        return Err(format!("{name}: header length {hlen} is not sane"));
+    }
+    let mut hdr = vec![0u8; hlen];
+    r.read_exact(&mut hdr)
+        .map_err(|e| format!("{name}: header: {e}"))?;
+    hasher.update(&hdr);
+    let mut sh = Shard {
+        name: name.into(),
+        backing: Backing::Owned(hdr),
+        data: 8 + hlen,
+        win0: 0,
+    };
+    let tensors = shard_tensors(&sh)?;
+    let cfg = st.manifest.config.clone();
+    let groups = windows(&tensors)?;
+    progress(&format!(
+        "{name}: {} tensors in {} streaming window(s), pinned {bytes_pin} bytes sha256 {sha}",
+        tensors.len(),
+        groups.len()
+    ));
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(out)
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    let committed = st.data_end;
+    f.set_len(committed).map_err(|e| e.to_string())?;
+    let mut w = Writer { f: &mut f, pos: committed };
+    let mut consumed: HashSet<String> = HashSet::new();
+    let data_file = 8 + hlen;
+    let mut cursor = data_file;
+    let mut discard = vec![0u8; 1 << 20];
+    let mut total = 0usize;
+    for g in &groups {
+        let gmin = g.iter().map(|t| t.1.a).min().unwrap();
+        let gmax = g.iter().map(|t| t.1.b).max().unwrap();
+        let mut gap = data_file + gmin - cursor;
+        while gap > 0 {
+            let n = gap.min(discard.len());
+            r.read_exact(&mut discard[..n])
+                .map_err(|e| format!("{name}: the stream ended early at {total} bytes ({e})"))?;
+            hasher.update(&discard[..n]);
+            total += n;
+            gap -= n;
+        }
+        if g.len() == 1 && g[0].1.shape.len() == 2 && gmax - gmin > MAX_WINDOW {
+            let (tname, src) = &g[0];
+            let (m, k) = (src.shape[0], src.shape[1]);
+            let mut fed = 0usize;
+            let mut feed = |r0: usize, n: usize, buf: &mut Vec<u8>| -> Result<(), String> {
+                buf.clear();
+                buf.resize(n * k * 2, 0);
+                r.read_exact(buf)
+                    .map_err(|e| format!("{name}: rows {r0}..{}: {e}", r0 + n))?;
+                hasher.update(buf);
+                fed += buf.len();
+                Ok(())
+            };
+            let rec = w.q4_streamed(tname, m, k, vec![tname.clone()], opts, &mut feed, progress)?;
+            total += fed;
+            cursor = data_file + gmax;
+            consumed.insert(tname.clone());
+            st.manifest.tensors.push(rec);
+            continue;
+        }
+        let mut buf = vec![0u8; gmax - gmin];
+        r.read_exact(&mut buf)
+            .map_err(|e| format!("{name}: window {}: {e}", g[0].0))?;
+        hasher.update(&buf);
+        total += buf.len();
+        cursor = data_file + gmax;
+        sh.backing = Backing::Owned(buf);
+        sh.win0 = data_file + gmin;
+        let mut nwin = 0usize;
+        for (tname, src) in g {
+            if consumed.contains(tname) {
+                continue;
+            }
+            let recs = plan(
+                tname,
+                src,
+                &sh,
+                &tensors,
+                &index,
+                &cfg,
+                &mut w,
+                opts,
+                progress,
+                &mut consumed,
+            )?;
+            st.manifest.tensors.extend(recs);
+            nwin += 1;
+        }
+        for (t, _) in g {
+            if !consumed.contains(t) {
+                return Err(format!("{name}: tensor {t} was not converted — an unsupported layout"));
+            }
+        }
+        progress(&format!(
+            "{name}: window {} done ({nwin} source tensors, {total} bytes so far)",
+            g[0].0
+        ));
+    }
+    loop {
+        let n = r
+            .read(&mut discard)
+            .map_err(|e| format!("{name}: trailing bytes: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&discard[..n]);
+        total += n;
+    }
+    let end = align(w.pos);
+    drop(w);
+    let got = hex(&hasher.finish());
+    if got != sha || total != bytes_pin as usize {
+        f.set_len(committed).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+        return Err(format!(
+            "{name}: streamed {total} bytes, sha256 {got}; the pin is {bytes_pin} bytes {sha} — the region was discarded"
+        ));
+    }
+    f.sync_all().map_err(|e| e.to_string())?;
+    st.data_end = end;
+    st.done.push(name.into());
+    write_header(&mut f, &st.manifest)?;
+    save_state(out, st)?;
+    progress(&format!(
+        "{name}: sha256 verified, committed; data now {} bytes",
+        st.data_end
+    ));
+    Ok(())
 }
 
 /// Convert one shard (by index into [`BASE_SHARDS`]) and append its tensors.
@@ -673,7 +1109,7 @@ fn f32_tensor(
     let vals = match relayout {
         Some(v) => v,
         None => {
-            let bytes = &sh.map[sh.data + src.a..sh.data + src.b];
+            let bytes = sh.tensor_bytes(src);
             bytes
                 .chunks_exact(2)
                 .map(|hb| super::super::bf16_to_f32(u16::from_le([hb[0], hb[1]])))
@@ -866,7 +1302,7 @@ fn plan(
             expect(&src.shape, &[conv_ch, cin, cfg.cca_time1])?;
             // [out][in][tap] → [out][in·tap]: row c = [tap 0 (d_prev block) | tap 1 (d_new block)].
             let mut re = vec![0f32; conv_ch * cin * 2];
-            let bytes = &sh.map[sh.data + src.a..sh.data + src.b];
+            let bytes = sh.tensor_bytes(src);
             for (i, hb) in bytes.chunks_exact(2).enumerate() {
                 let v = super::super::bf16_to_f32(u16::from_le([hb[0], hb[1]]));
                 let (c, t) = (i / (cin * 2), i % 2);

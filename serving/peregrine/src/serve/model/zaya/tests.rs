@@ -116,6 +116,34 @@ fn layout_error_is_within_the_block_bound() {
 }
 
 #[test]
+fn streaming_sha256_matches_apeiron() {
+    let mut rng = Lcg::new(23);
+    for n in [0usize, 1, 3, 55, 56, 57, 63, 64, 65, 119, 120, 121, 1000, 70_001] {
+        let data: Vec<u8> = (0..n).map(|_| rng.next_u32() as u8).collect();
+        let mut h = super::convert::Sha256::new();
+        // fed in deliberately awkward pieces
+        let mut i = 0;
+        for piece in [1usize, 7, 63, 64, 65, 130, 4096, 3] {
+            while i + piece <= data.len() {
+                h.update(&data[i..i + piece]);
+                i += piece;
+            }
+        }
+        if i < data.len() {
+            h.update(&data[i..]);
+        }
+        let mine = h.finish();
+        let want = apeiron::crypto::sha256::sha256(&data);
+        assert_eq!(mine, want, "sha256 of {n} bytes");
+    }
+    // the empty-string vector
+    assert_eq!(
+        super::convert::Sha256::new().finish()[..4],
+        [0xe3, 0xb0, 0xc4, 0x42]
+    );
+}
+
+#[test]
 fn numerics_known_values() {
     let cases = [
         (0.0f64, 0.0f64),

@@ -8,7 +8,7 @@
 //!   [`chart`] packs, dequantizes and builds the CPU row face of that exact encoding;
 //! * the CPU row kernels through [`super::cpu_matvec_f32`] / [`super::cpu_matmat_f32`] (apeiron's
 //!   `chart_native` Q8-activation plan under them);
- * the device `gemv_dp4a` / `gemv_dp4a_batch` kernels over `quantize_vec` / `quantize_batch`
+//! * the device `gemv_dp4a` / `gemv_dp4a_batch` kernels over `quantize_vec` / `quantize_batch`
 //!   activations (feature `gpu`, [`gpu`]).
 //!
 //! The weight artifact is a packed container ([`Manifest`]): every matrix with ≥ 0.5 M parameters
@@ -413,7 +413,7 @@ pub struct ResidualScale {
 impl ResidualScale {
     #[inline]
     pub fn apply(&self, h: &[f32], res: &[f32], out: &mut [f32]) {
-        for ((((o, &hv), &rv), i) in out
+        for (((o, &hv), &rv), i) in out
             .iter_mut()
             .zip(h)
             .zip(res)

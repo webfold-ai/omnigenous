@@ -111,8 +111,16 @@ fn main() {
                 "start" => convert::start(&src, &out, &opts).map(|_| ()),
                 "shard" => {
                     let n: usize = flag(&args, "--shard").expect("--shard N").parse().expect("--shard N");
-                    convert::load_state(&out)
-                        .and_then(|mut st| convert::convert_shard(&mut st, &out, &src, n, &opts, &mut prog))
+                    // --stream: the shard's bytes on stdin (a file on disk, or the download
+                    // itself), hashed as they pass and never staged whole anywhere.
+                    if has(&args, "--stream") {
+                        convert::load_state(&out).and_then(|mut st| {
+                            convert::convert_shard_stream(&mut st, &out, &src, n, std::io::stdin(), &opts, &mut prog)
+                        })
+                    } else {
+                        convert::load_state(&out)
+                            .and_then(|mut st| convert::convert_shard(&mut st, &out, &src, n, &opts, &mut prog))
+                    }
                 }
                 "finish" => convert::load_state(&out)
                     .and_then(|mut st| convert::finish(&mut st, &out, &mut prog))
