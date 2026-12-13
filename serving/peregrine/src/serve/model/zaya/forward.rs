@@ -255,7 +255,7 @@ impl ZayaCache {
 // ── the attention block (host) ──────────────────────────────────────────────────────────────────
 
 #[inline]
-fn rope_head(v: &mut [f32], hd: usize, p: usize, cos: &[f32], sin: &[f32], rope_dims: usize) {
+fn rope_head(v: &mut [f32], _hd: usize, p: usize, cos: &[f32], sin: &[f32], rope_dims: usize) {
     let half = rope_dims / 2;
     for j in 0..half {
         let (c, s) = (cos[p * half + j], sin[p * half + j]);
@@ -354,7 +354,7 @@ fn attention_block(
         let (i, b) = (t / groups, t % groups);
         let dp = &dprev[i * cc + b * hd..i * cc + b * hd + hd];
         let dn = &dnew[i * cc + b * hd..i * cc + b * hd + hd];
-        let out = unsafe { std::slice::from_raw_parts_mut(cp.0.add(i * cc + b * hd), hd) };
+        let out = unsafe { std::slice::from_raw_parts_mut(cp.add(i * cc + b * hd), hd) };
         for j in 0..hd {
             let cch = b * hd + j;
             let row = &gg[cch * 2 * hd..cch * 2 * hd + 2 * hd];
@@ -434,7 +434,7 @@ fn attention_block(
         let (i, h) = (t / nh, t % nh);
         let g = h / rep;
         let upto = pos0 + i + 1;
-        let out = unsafe { std::slice::from_raw_parts_mut(ap.0.add(i * q_rows + h * hd), hd) };
+        let out = unsafe { std::slice::from_raw_parts_mut(ap.add(i * q_rows + h * hd), hd) };
         attend(ck, cvd, stride, upto, g, hd, &q[i * q_rows + h * hd..i * q_rows + h * hd + hd], scale, out);
     });
     // ── the recurrent state for the next chunk ────────────────────────────────────────────────
@@ -520,7 +520,7 @@ pub fn forward(
     let pos0 = c.len;
     assert!(n > 0, "forward: empty chunk");
     assert!(pos0 + n <= c.cap, "forward: {} + {} positions past the cache cap {}", pos0, n, c.cap);
-    let (hidden, nh, nkv, hd) = (cfg.hidden, cfg.nh, cfg.nkv, cfg.hd);
+    let (hidden, nh, hd) = (cfg.hidden, cfg.nh, cfg.hd);
     let q_rows = nh * hd;
     let qr = cfg.qkvd_rows();
     let rh = cfg.router_hidden;

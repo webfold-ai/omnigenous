@@ -17,7 +17,7 @@
 //! that must be fetched one at a time can be converted and released one at a time.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
@@ -143,14 +143,14 @@ pub fn write_header(f: &mut std::fs::File, m: &Manifest) -> Result<String, Strin
             MANIFEST_ROOM
         ));
     }
-    let h = apeiron::crypto::sha256::sha256(&mbu);
+    let h = apeiron::crypto::sha256::sha256(&mbuf);
     let mut head = Vec::with_capacity(HEADER_FIXED);
     head.extend_from_slice(CONTAINER_MAGIC);
     head.extend_from_slice(&CONTAINER_VERSION.to_le_bytes());
     head.extend_from_slice(&(mbuf.len() as u64).to_le_bytes());
     head.extend_from_slice(&h);
     f.write_all_at(&head, 0).map_err(|e| e.to_string())?;
-    f.write_all_at(&mbu, HEADER_FIXED as u64).map_err(|e| e.to_string())?;
+    f.write_all_at(&mbuf, HEADER_FIXED as u64).map_err(|e| e.to_string())?;
     Ok(hex(&h))
 }
 
@@ -248,7 +248,7 @@ pub fn read_manifest(path: &Path) -> Result<(Manifest, String), String> {
     if got.as_slice() != &head[20..52] {
         return Err(format!("{}: manifest sha256 mismatch", path.display()));
     }
-    let m: Manifest = serde_json::from_slice(&mbu).map_err(|e| format!("{}: manifest: {e}", path.display()))?;
+    let m: Manifest = serde_json::from_slice(&mbuf).map_err(|e| format!("{}: manifest: {e}", path.display()))?;
     Ok((m, hex(&got)))
 }
 
@@ -1112,7 +1112,7 @@ fn f32_tensor(
             let bytes = sh.tensor_bytes(src);
             bytes
                 .chunks_exact(2)
-                .map(|hb| super::super::bf16_to_f32(u16::from_le([hb[0], hb[1]])))
+                .map(|hb| super::super::bf16_to_f32(u16::from_le_bytes([hb[0], hb[1]])))
                 .collect()
         }
     };
@@ -1304,7 +1304,7 @@ fn plan(
             let mut re = vec![0f32; conv_ch * cin * 2];
             let bytes = sh.tensor_bytes(src);
             for (i, hb) in bytes.chunks_exact(2).enumerate() {
-                let v = super::super::bf16_to_f32(u16::from_le([hb[0], hb[1]]));
+                let v = super::super::bf16_to_f32(u16::from_le_bytes([hb[0], hb[1]]));
                 let (c, t) = (i / (cin * 2), i % 2);
                 let j = (i % (cin * 2)) / 2;
                 re[c * cin * 2 + t * cin + j] = v;

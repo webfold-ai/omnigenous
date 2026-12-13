@@ -182,7 +182,7 @@ positions.";
 /// A user message of roughly `target` prompt tokens (post-template) ending in `question`: the
 /// filler is cut at sentence boundaries and then padded one word at a time until the next word
 /// would pass the target. Returns the message and its exact prompt-token count.
-pub fn long_prompt(tok: &super::super::Tokenizer, target: usize, question: &str) -> (String, usize) {
+pub fn long_prompt(tok: &crate::serve::Tokenizer, target: usize, question: &str) -> (String, usize) {
     let sentences: Vec<&str> = FILLER.split('.').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
     let count = |user: &str| tok.encode(&render_chat(user, false)).len();
     // Whole sentences until the next one would pass the target.
@@ -213,7 +213,7 @@ pub fn long_prompt(tok: &super::super::Tokenizer, target: usize, question: &str)
         }
         // append a word to the last filler sentence (before the question)
         let cut = user.rfind("\n\n").unwrap_or(user.len());
-        user.insert_str(cut, format!(" {}", words[wi]));
+        user.insert_str(cut, &format!(" {}", words[wi]));
         wi += 1;
     }
 }

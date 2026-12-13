@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use super::super::Tokenizer;
+use crate::serve::Tokenizer;
 use super::forward::{argmax, forward, logits, Projections, ZayaCache};
 use super::template;
 use super::ZayaWeights;

@@ -21,7 +21,8 @@ use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 use modelfold::simt::{gemv_dp4a_batch_bytes, gemv_dp4a_dyn_bytes, Carrier};
 use modelfold::simt_nn::{quantize_batch_bytes, quantize_vec_bytes};
 
-use super::forward::{Mat, Projections};
+use super::forward::Projections;
+use super::Mat;
 use super::ZayaWeights;
 
 /// Threads per workgroup of the gemv kernels (the decode path's own default).
@@ -98,8 +99,9 @@ impl ZayaGpu {
         let cfg = &w.cfg;
         let mut shapes: Vec<(usize, usize)> = Vec::new();
         for r in &w.manifest.tensors {
-            if r.kind == "q4" && !shapes.contains(&r.shape) {
-                shapes.push(r.shape);
+            let shape = (r.shape[0], r.shape[1]);
+            if r.kind == "q4" && !shapes.contains(&shape) {
+                shapes.push(shape);
             }
         }
         let mut p_dec = HashMap::new();
@@ -192,7 +194,7 @@ impl ZayaGpu {
         })
     }
 
-    fn act(g: &Gpu, k: usize, out: &Buffer) -> Act {
+    fn act(g: &Gpu, k: usize, _out: &Buffer) -> Act {
         let x = g.device_buffer(BMAX * k * 4);
         let xq = g.device_buffer(BMAX * (k / 4) * 4);
         let sx = g.device_buffer(BMAX * (k / 32) * 4);

@@ -661,7 +661,7 @@ impl ZayaWeights {
         if apeiron::crypto::sha256::sha256(&mbuf).as_slice() != mhash {
             return Err(format!("{}: manifest sha256 mismatch", path.display()));
         }
-        let manifest: Manifest = serde_json::from_slice(&mbu)
+        let manifest: Manifest = serde_json::from_slice(&mbuf)
             .map_err(|e| format!("{}: manifest: {e}", path.display()))?;
         if manifest.format != FORMAT {
             return Err(format!(

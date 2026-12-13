@@ -17,6 +17,8 @@
 //!
 //! 5.0 bits per weight: 4 of code and 1.0 of scale (two f16 per 32). No float mirror anywhere.
 
+use std::os::unix::fs::FileExt;
+
 use super::super::{f16_to_f32, f32_to_f16, Proj};
 
 /// Weights per chart block (the existing kernels' geometry).
