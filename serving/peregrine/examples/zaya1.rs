@@ -325,7 +325,7 @@ fn main() {
                     "top5_cpu": th, "top5_gpu": tg,
                     "decode_step_hidden_max_abs": mx(&c5g, &c5h), "decode_step_hidden_rel_rms": rel(&c5g, &c5h),
                     "decode_step_argmax_cpu": forward::argmax(&l5h), "decode_step_argmax_gpu": forward::argmax(&l5g),
-                    "round_trips": g.round_trips(), "bytes_up": g.bytes_up, "bytes_down": g.bytes_down,
+                    "round_trips": g.round_trips, "bytes_up": g.bytes_up, "bytes_down": g.bytes_down,
                     "rss_kib": rss().0, "hwm_kib": rss().1,
                 }));
             }

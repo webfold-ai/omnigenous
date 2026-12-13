@@ -795,15 +795,16 @@ pub fn convert_shard_stream(
     let mut head = [0u8; 8];
     r.read_exact(&mut head)
         .map_err(|e| format!("{name}: header length: {e}"))?;
-    hasher.update(&head);
     let hlen = u64::from_le_bytes(head) as usize;
     if hlen == 0 || hlen > 64 << 20 {
         return Err(format!("{name}: header length {hlen} is not sane"));
     }
-    let mut hdr = vec![0u8; hlen];
-    r.read_exact(&mut hdr)
+    let mut hdr = vec![0u8; 8 + hlen];
+    hdr[..8].copy_from_slice(&head);
+    r.read_exact(&mut hdr[8..])
         .map_err(|e| format!("{name}: header: {e}"))?;
-    hasher.update(&hdr);
+    hasher.update(&head);
+    hasher.update(&hdr[8..]);
     let mut sh = Shard {
         name: name.into(),
         backing: Backing::Owned(hdr),
