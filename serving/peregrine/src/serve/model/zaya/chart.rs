@@ -30,7 +30,7 @@ pub const PACK: usize = 8;
 
 /// The smallest positive f16 (a subnormal): the step a block whose range is below f16
 /// resolution keeps, so it still reconstructs to its own (tiny) values.
-pub const F16_MIN_STEP: f32 = 2f32.powi(-24);
+pub const F16_MIN_STEP: f32 = 1.0 / 16_777_216.0;
 
 /// `(dm word, lo, d)` for one 32-weight block — the packer's arithmetic, bit for bit, with one
 /// deliberate difference: where the packer replaces a step that rounded to f16 zero by a UNIT
