@@ -484,6 +484,7 @@ fn now() -> u64 {
 }
 
 /// A parsed request.
+#[derive(Debug)]
 struct Request {
     prompt: String,
     max_tokens: usize,

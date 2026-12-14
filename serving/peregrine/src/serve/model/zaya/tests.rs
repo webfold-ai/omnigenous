@@ -166,7 +166,7 @@ fn dead_rows_pack_to_their_own_values() {
     let rows: Vec<Vec<f32>> = (0..m)
         .map(|r| {
             (0..k)
-                .map(|j| if r < 2 { rng.sym(1e-9) } else { rng.sym(0.5) })
+                .map(|_| if r < 2 { rng.sym(1e-9) } else { rng.sym(0.5) })
                 .collect()
         })
         .collect();
