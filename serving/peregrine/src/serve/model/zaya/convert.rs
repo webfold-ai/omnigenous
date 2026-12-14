@@ -1161,25 +1161,29 @@ fn plan(
     let l = layer_of(tname);
 
     // ── the fused attention projection ─────────────────────────────────────────────────────────
+    // Triggered by ANY of its four members: the shard's tensors are walked in name order, and
+    // k_proj sorts before q_proj.
     if let Some(l) = l {
-        if tname == names::layer(l, "self_attn.qkv_proj.q_proj.weight") {
-            let kn = names::layer(l, "self_attn.qkv_proj.k_proj.weight");
-            let vcn = names::layer(l, "self_attn.qkv_proj.v_proj_current.weight");
-            let vdn = names::layer(l, "self_attn.qkv_proj.v_proj_delayed.weight");
+        let kn = names::layer(l, "self_attn.qkv_proj.k_proj.weight");
+        let qn = names::layer(l, "self_attn.qkv_proj.q_proj.weight");
+        let vcn = names::layer(l, "self_attn.qkv_proj.v_proj_current.weight");
+        let vdn = names::layer(l, "self_attn.qkv_proj.v_proj_delayed.weight");
+        if [qn.as_str(), kn.as_str(), vcn.as_str(), vdn.as_str()].contains(&tname) {
+            let q = need(&qn)?;
             let k = need(&kn)?;
             let vc = need(&vcn)?;
             let vd = need(&vdn)?;
-            expect(&src.shape, &[q_rows, hidden])?;
+            expect(&q.shape, &[q_rows, hidden])?;
             expect(&k.shape, &[kv_rows, hidden])?;
             expect(&vc.shape, &[v_rows, hidden])?;
             expect(&vd.shape, &[v_rows, hidden])?;
             let m = q_rows + kv_rows + 2 * v_rows;
-            for s in [&tname.to_string(), &kn, &vcn, &vdn] {
-                consumed.insert((*s).clone());
+            for s in [&qn, &kn, &vcn, &vdn] {
+                consumed.insert(s.clone());
             }
             let row = |r: usize, o: &mut [f32]| {
                 let (s, rr) = if r < q_rows {
-                    (src, r)
+                    (&q, r)
                 } else if r < q_rows + kv_rows {
                     (&k, r - q_rows)
                 } else if r < q_rows + kv_rows + v_rows {
@@ -1198,12 +1202,7 @@ fn plan(
                 &names::qkvd(l),
                 m,
                 hidden,
-                vec![
-                    tname.to_string(),
-                    kn,
-                    vcn,
-                    vdn,
-                ],
+                vec![qn, kn, vcn, vdn],
                 layout,
                 opts,
                 &row,

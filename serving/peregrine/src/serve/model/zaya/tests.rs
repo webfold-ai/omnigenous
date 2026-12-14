@@ -7,7 +7,7 @@ use modelfold::simt::Carrier;
 
 use super::super::{pack_proj_f32, ExpertW, Proj};
 use super::chart::{self, BLOCK, PACK};
-use super::forward::{argmax, dot, erf, forward, gelu, logits, CpuExec, Projections, ZayaCache};
+use super::forward::{argmax, dot, erf, forward, gelu, logits, CpuExec, ZayaCache};
 use super::{names, Manifest, ResidualScale, ZayaConfig, ZayaLayer, ZayaWeights};
 
 /// A tiny deterministic LCG, so every test is reproducible.

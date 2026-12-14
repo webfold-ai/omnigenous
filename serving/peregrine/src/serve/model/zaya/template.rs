@@ -7,9 +7,15 @@
 //! prompt ends in an empty `<think>` block; the answer that follows is the whole visible output.
 
 /// The rendered prompt for one user message, exactly as the template renders it.
+///
+/// The `<|im_end|>\n` right after `<bos>` is not a typo in this transcription: the Jinja sets
+/// `system_message = ""` in its no-system `else` branch, Jinja2 `if` blocks do not scope, and
+/// the later `{%- if system_message is defined %}{{- '<|im_end|>\n' }}` therefore fires for a
+/// system-less chat too. (That quirk was why the native count first came out two tokens short.)
 pub fn render_chat(user: &str, enable_thinking: bool) -> String {
-    let mut s = String::with_capacity(user.len() + 96);
+    let mut s = String::with_capacity(user.len() + 112);
     s.push_str("<bos>");
+    s.push_str("<|im_end|>\n");
     s.push_str("<|im_start|>user\n");
     s.push_str(user);
     s.push_str("<|im_end|>\n");

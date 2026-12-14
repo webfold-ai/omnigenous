@@ -695,6 +695,13 @@ impl ZayaWeights {
             if index.insert(r.name.clone(), i).is_some() {
                 return Err(format!("{}: duplicate tensor {}", path.display(), r.name));
             }
+            if r.off < data_start {
+                return Err(format!(
+                    "{}: tensor {} starts inside the header room",
+                    path.display(),
+                    r.name
+                ));
+            }
             let end = r.off + r.len;
             let end = r.dm_off.map_or(end, |d| d + r.dm_len.unwrap_or(0)).max(end);
             if end > flen {
