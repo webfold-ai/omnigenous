@@ -18,6 +18,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use peregrine::serve::zaya::forward::Projections;
 use peregrine::serve::zaya::{convert, forward, generate, template};
 use peregrine::serve::zaya::{Face, Mat, ZayaWeights};
 use peregrine::serve::Tokenizer;
@@ -302,6 +303,38 @@ fn main() {
                         )
                     }
                 };
+                // per-projection differential on a deterministic activation: which matrices,
+                // and how large, is the device/CPU gap
+                if cpu_ref.is_some() {
+                    let mut ex = forward::CpuExec;
+                    let mut seed = 0x12345_6789u64;
+                    let mut rnd = || {
+                        seed = seed
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
+                        ((seed >> 33) as f32 / u32::MAX as f32) * 2.0 - 1.0
+                    };
+                    for mat in [
+                        Mat::Qkvd(0),
+                        Mat::O(0),
+                        Mat::RouterDown(0),
+                        Mat::ExpertGu(0, 0),
+                        Mat::ExpertDown(0, 0),
+                        Mat::Qkvd(39),
+                        Mat::ExpertGu(37, 6),
+                        Mat::Embed,
+                    ] {
+                        let (_, k) = mat.shape(&w.cfg);
+                        let x: Vec<f32> = (0..k).map(|_| rnd()).collect();
+                        let yc = ex.gemv(&w, mat, &x);
+                        let yg = g.gemv(&w, mat, &x);
+                        emit(serde_json::json!({
+                            "stage": "selftest", "control": "gemv", "mat": mat.tensor(), "k": k, "m": yc.len(),
+                            "max_abs": mx(&yg, &yc), "rel_rms": rel(&yg, &yc),
+                            "sample_cpu": &yc[..4], "sample_gpu": &yg[..4],
+                        }));
+                    }
+                }
                 let mut c4 = forward::ZayaCache::new(&w.cfg, cap);
                 let gh = forward::forward(&w, &mut g, &mut c4, &ids);
                 let gl = forward::logits(&w, &mut g, &gh);
