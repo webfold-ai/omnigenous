@@ -62,6 +62,13 @@ step() {
 CURL="curl --proto =https --proto-redir =https --fail --silent --show-error --location --connect-timeout 12 --max-time 1500 --speed-limit 262144 --speed-time 90"
 echo "##### $(at) convert start: $(state)"
 [ -x "$BIN" ] || { echo "no binary at $BIN"; exit 66; }
+# ITEM523_RESTART=1: the previous partial artifact and its state are this item's own disposable
+# scratch; drop them and start the container over (a converted shard is never resumed across a
+# converter change).
+if [ "${ITEM523_RESTART:-0}" = 1 ] && [ -e "$OUT" ]; then
+  echo "$(at) restart: removing the previous partial $(stat -c %s -- "$OUT") bytes and its state"
+  rm -f -- "$OUT" "$OUT.state.json"
+fi
 if [ ! -f "$OUT" ]; then
   step "convert start" "'$BIN' convert start --src '$SRC' --out '$OUT' --source-rev '$SRCREV'" || exit $?
 fi

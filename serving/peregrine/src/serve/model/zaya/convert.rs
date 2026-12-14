@@ -41,7 +41,7 @@ pub const CONVERTER_VERSION: &str = "1";
 pub struct ConvertOpts {
     /// f32 rows packed at once (the bounded transient: rows · k · 4 bytes).
     pub rows_per_chunk: usize,
-    /// rows sampled per chart for the layout check.
+    /// rows checked per chart for the layout check (usize::MAX = every row).
     pub check_rows: usize,
     /// The source revision the converter binary was built from.
     pub source_revision: String,
@@ -51,7 +51,7 @@ impl Default for ConvertOpts {
     fn default() -> ConvertOpts {
         ConvertOpts {
             rows_per_chunk: 8192,
-            check_rows: 48,
+            check_rows: usize::MAX,
             source_revision: option_env!("ZAYA_SOURCE_REVISION")
                 .unwrap_or("UNKNOWN")
                 .to_string(),
@@ -354,7 +354,8 @@ struct Writer<'a> {
 }
 
 /// The layout check of one chart: packed codes dequantized against the source rows they came
-/// from, over an evenly spread sample of rows.
+/// from, over an evenly spread sample of rows (every row by default); also counts the blocks
+/// whose step fell below f16 resolution.
 struct Check {
     rows: usize,
     m: usize,
@@ -362,6 +363,7 @@ struct Check {
     max_abs: f32,
     se: f64,
     sv: f64,
+    flat: u64,
 }
 
 impl Check {
@@ -373,6 +375,7 @@ impl Check {
             max_abs: 0.0,
             se: 0.0,
             sv: 0.0,
+            flat: 0,
         }
     }
     fn absorb(&mut self, c: &chart::Q4Chunk, k: usize, r0: usize, row: &(dyn Fn(usize, &mut [f32]) + Sync)) {
@@ -382,8 +385,8 @@ impl Check {
         let blocks = k / BLOCK;
         let cw = k / PACK;
         let mut src = vec![0f32; k];
-        for s in 0..self.rows {
-            let r = s * self.m / self.rows;
+        let stride = (self.m / self.rows).max(1);
+        for r in (0..self.m).step_by(stride) {
             if !(r0..r0 + c.n).contains(&r) {
                 continue;
             }
@@ -394,6 +397,9 @@ impl Check {
                 let w = c.dm[i * blocks + b];
                 let d = super::super::f16_to_f32(w as u16);
                 let lo = super::super::f16_to_f32((w >> 16) as u16);
+                if (w & 0x7c00) == 0 && (w & 0x03ff) != 0 {
+                    self.flat += 1;
+                }
                 for j in 0..BLOCK {
                     let kk = b * BLOCK + j;
                     let q = (c.words[i * cw + kk / PACK] >> ((kk % PACK) * 4)) & 0xF;
@@ -419,6 +425,7 @@ impl Check {
             rows: self.rows_seen,
             max_abs_err: self.max_abs,
             rel_rms: rel as f32,
+            flat_blocks: self.flat,
         }
     }
 }
@@ -458,13 +465,19 @@ impl Writer<'_> {
         }
         let check = check.finish();
         progress(&format!(
-            "{name} {m}x{k}: q4 chart {words_len}+{dm_len} B; layout check {} rows, max_abs {:.3e}, rel_rms {:.3e}",
-            check.rows, check.max_abs_err, check.rel_rms
+            "{name} {m}x{k}: q4 chart {words_len}+{dm_len} B; layout check {} rows, max_abs {:.3e}, rel_rms {:.3e}, {} flat blocks",
+            check.rows, check.max_abs_err, check.rel_rms, check.flat_blocks
         ));
-        if !check.max_abs_err.is_finite() || !check.rel_rms.is_finite() || check.rel_rms > 0.25 {
+        // a 4-bit affine step on weights of this checkpoint (|w| <= ~2) is at most ~0.3, so a
+        // larger error means a block did not reconstruct — never accepted
+        if !check.max_abs_err.is_finite()
+            || !check.rel_rms.is_finite()
+            || check.rel_rms > 0.25
+            || check.max_abs_err > 1.0
+        {
             return Err(format!(
-                "{name}: layout check failed (max_abs {:.3e}, rel_rms {:.3e})",
-                check.max_abs_err, check.rel_rms
+                "{name}: layout check failed (max_abs {:.3e}, rel_rms {:.3e}, {} flat blocks)",
+                check.max_abs_err, check.rel_rms, check.flat_blocks
             ));
         }
         Ok(TensorRec {
@@ -544,13 +557,17 @@ impl Writer<'_> {
         }
         let check = check.finish();
         progress(&format!(
-            "{name} {m}x{k}: q4 chart {words_len}+{dm_len} B streamed; layout check {} rows, max_abs {:.3e}, rel_rms {:.3e}",
-            check.rows, check.max_abs_err, check.rel_rms
+            "{name} {m}x{k}: q4 chart {words_len}+{dm_len} B streamed; layout check {} rows, max_abs {:.3e}, rel_rms {:.3e}, {} flat blocks",
+            check.rows, check.max_abs_err, check.rel_rms, check.flat_blocks
         ));
-        if !check.max_abs_err.is_finite() || !check.rel_rms.is_finite() || check.rel_rms > 0.25 {
+        if !check.max_abs_err.is_finite()
+            || !check.rel_rms.is_finite()
+            || check.rel_rms > 0.25
+            || check.max_abs_err > 1.0
+        {
             return Err(format!(
-                "{name}: layout check failed (max_abs {:.3e}, rel_rms {:.3e})",
-                check.max_abs_err, check.rel_rms
+                "{name}: layout check failed (max_abs {:.3e}, rel_rms {:.3e}, {} flat blocks)",
+                check.max_abs_err, check.rel_rms, check.flat_blocks
             ));
         }
         Ok(TensorRec {

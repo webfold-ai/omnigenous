@@ -28,7 +28,16 @@ const WORDS_PER_BLOCK: usize = 4;
 /// Codes per u32.
 pub const PACK: usize = 8;
 
-/// `(dm word, lo, d)` for one 32-weight block — the packer's arithmetic, bit for bit.
+/// The smallest positive f16 (a subnormal): the step a block whose range is below f16
+/// resolution keeps, so it still reconstructs to its own (tiny) values.
+pub const F16_MIN_STEP: f32 = 2f32.powi(-24);
+
+/// `(dm word, lo, d)` for one 32-weight block — the packer's arithmetic, bit for bit, with one
+/// deliberate difference: where the packer replaces a step that rounded to f16 zero by a UNIT
+/// step (which reconstructs such a block as values up to 15 — garbage), this keeps the smallest
+/// f16 subnormal. The checkpoint has dead expert rows with ranges down to 1e-12 (layer 37
+/// expert 6: 17,649 such blocks of 262,144), and the unit-step rule failed the layout check on
+/// exactly that tensor; with the subnormal step those blocks reconstruct within 1e-6.
 #[inline]
 pub fn block_params(vals: &[f32]) -> (u32, f32, f32) {
     let lo = vals.iter().copied().fold(f32::INFINITY, f32::min);
@@ -36,7 +45,7 @@ pub fn block_params(vals: &[f32]) -> (u32, f32, f32) {
     let d = if hi > lo { (hi - lo) / 15.0 } else { 1.0 };
     let mut d16 = f16_to_f32(f32_to_f16(d));
     if d16 == 0.0 {
-        d16 = 1.0;
+        d16 = F16_MIN_STEP;
     }
     let lo16 = f16_to_f32(f32_to_f16(lo));
     ((f32_to_f16(d16) as u32) | ((f32_to_f16(lo16) as u32) << 16), lo, d)

@@ -296,7 +296,9 @@ impl Default for QuantSpec {
             block: 32,
             bits: 4,
             reconstruction: "per 32-weight block along k: lo = min, hi = max, d = (hi - lo)/15, \
- both rounded to f16 (d16, lo16); q = clamp(round((w - lo)/d), 0, 15); w = d16*q + lo16"
+ both rounded to f16 (d16, lo16); q = clamp(round((w - lo)/d), 0, 15); w = d16*q + lo16. A block \
+ whose step rounds to f16 zero keeps the smallest f16 subnormal (2^-24) where the generic packer \
+ would substitute a unit step; counted per tensor as flat_blocks"
                 .into(),
             words_layout: "column-major u32 words[(kk/8)*m + r], nibble kk%8 = code of weight kk \
  (PyTorch row-major [out, in] with r = out channel, kk = input channel)"
@@ -340,9 +342,12 @@ pub struct ConverterPin {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TensorCheck {
+    /// rows the check compared (the chart's m = every row).
     pub rows: usize,
     pub max_abs_err: f32,
     pub rel_rms: f32,
+    /// 32-blocks whose step fell below f16 resolution and kept the smallest f16 subnormal.
+    pub flat_blocks: u64,
 }
 
 /// One tensor of the container.

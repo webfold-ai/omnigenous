@@ -144,6 +144,38 @@ fn streaming_sha256_matches_apeiron() {
 }
 
 #[test]
+fn dead_rows_pack_to_their_own_values() {
+    // A block whose range is below f16 resolution (the checkpoint's dead expert rows, ranges
+    // down to 1e-12): the step keeps the smallest f16 subnormal and the block reconstructs within
+    // 1e-6, where the generic packer's unit-step substitution would put it up to 15 off.
+    let mut rng = Lcg::new(99);
+    let (m, k) = (4, 64);
+    let rows: Vec<Vec<f32>> = (0..m)
+        .map(|r| {
+            (0..k)
+                .map(|j| if r < 2 { rng.sym(1e-9) } else { rng.sym(0.5) })
+                .collect()
+        })
+        .collect();
+    let (words, dm) = pack_all(&rows, m, k, 2);
+    let mut wq = vec![0f32; k];
+    for r in 0..m {
+        chart::dequant_row(&words, &dm, m, k, r, &mut wq);
+        let bound = if r < 2 { 1e-6 } else { 0.1 };
+        for j in 0..k {
+            assert!(
+                (wq[j] - rows[r][j]).abs() < bound,
+                "row {r} col {j}: {} vs {}",
+                wq[j],
+                rows[r][j]
+            );
+        }
+    }
+    assert_eq!(chart::scales_at(&dm, m, 0, 0).0, chart::F16_MIN_STEP);
+    assert!(chart::scales_at(&dm, m, 3, 0).0 > 0.01);
+}
+
+#[test]
 fn numerics_known_values() {
     let cases = [
         (0.0f64, 0.0f64),
