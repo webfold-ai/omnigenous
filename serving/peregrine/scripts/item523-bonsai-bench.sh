@@ -56,15 +56,16 @@ cleanup() {
 }
 trap cleanup EXIT
 unset SERVEFOLD_GPU SERVEFOLD_GPU_PREFILL SERVEFOLD_VRAM_POOL SERVEFOLD_MOE_TIERS SERVEFOLD_Q2SB
-# ── the load accounting first (CPU face; the device bytes are read off the loaded Model) ─────
-say "== info at $CARRIER"
-nice -n 5 "$BIN" "$GGUF" "$CARRIER" 0 0 "$CTX" --info > "$TAG.info.jsonl" 2> "$TAG.info.err"
-rc=$?; say "info rc=$rc"; [ $rc -eq 0 ] || { tail -5 "$TAG.info.err"; exit $rc; }
-cat "$TAG.info.jsonl"
-DEV=$(grep -m1 '"kind":"load"' "$TAG.info.jsonl" | sed -n 's/.*"device_face_mib":\([0-9.]*\).*/\1/p')
-VF=$(vfree)
-say "device face at $CARRIER: ${DEV:-?} MiB against vram free $VF MiB (margin $MARGIN for KV, scratch, staging)"
+# ── gpu: the load accounting first (a CPU load reads the device bytes off the Model), then the
+#    fit decision; cpu: ONE load serves the load row and every row (a load is minutes at this size)
 if [ "$MODE" = gpu ]; then
+  say "== info at $CARRIER"
+  nice -n 5 "$BIN" "$GGUF" "$CARRIER" 0 0 "$CTX" --info > "$TAG.info.jsonl" 2> "$TAG.info.err"
+  rc=$?; say "info rc=$rc"; [ $rc -eq 0 ] || { tail -5 "$TAG.info.err"; exit $rc; }
+  cat "$TAG.info.jsonl"
+  DEV=$(grep -m1 '"kind":"load"' "$TAG.info.jsonl" | sed -n 's/.*"device_face_mib":\([0-9.]*\).*/\1/p')
+  VF=$(vfree)
+  say "device face at $CARRIER: ${DEV:-?} MiB against vram free $VF MiB (margin $MARGIN for KV, scratch, staging)"
   NEED=$(awk -v d="${DEV:-999999}" -v m="$MARGIN" 'BEGIN { printf "%d", d + m }')
   if [ "${VF:-0}" -lt "$NEED" ]; then
     say "FIT-REFUSED: $NEED MiB needed (face ${DEV} + margin $MARGIN) > $VF MiB free — not launching; the selective-residency path is not in this build"
@@ -73,10 +74,10 @@ if [ "$MODE" = gpu ]; then
   fi
   export SERVEFOLD_GPU=1 DEC_SPLITK=65536
 fi
-say "== rows: ctx $NP, max_new $NG, repeat $REPEAT"
-for np in ${NP//,/ }; do
-  nice -n 5 "$BIN" "$GGUF" "$CARRIER" "$np" "$NG" "$CTX" --repeat "$REPEAT" --parity "$TAG.parity-$np.json" > "$TAG.rows-$np.jsonl" 2> "$TAG.rows-$np.err"
-  say "rows ~$np rc=$?"
-  grep -E '"kind":"(determinism|end)"' "$TAG.rows-$np.jsonl" | cut -c1-300
-done
-grep -h '"kind":"row"' "$TAG".rows-*.jsonl | grep '"name":"ctx' | cut -c1-400
+say "== rows: ctx $NP, max_new $NG, repeat $REPEAT, gpu_asked=${SERVEFOLD_GPU:-unset}"
+nice -n 5 "$BIN" "$GGUF" "$CARRIER" "$NP" "$NG" "$CTX" --repeat "$REPEAT" --parity "$TAG.parity.json" > "$TAG.rows.jsonl" 2> "$TAG.rows.err"
+say "rows rc=$?"
+grep -E '"kind":"(determinism|end)"' "$TAG.rows.jsonl" | cut -c1-300
+grep -E '"kind":"load"' "$TAG.rows.jsonl" | jq -c '{load_s, rss_hwm_mib, device_face_mib, cpu_face_mib}' 2>/dev/null
+grep -E '"name":"ctx' "$TAG.rows.jsonl" | jq -c '{repeat, n: .row.name, pt: .row.prompt_tokens, out: .row.out_tokens, ttft_ms: .row.ttft_ms, dec: .row.decode_tok_s}' 2>/dev/null
+grep -E '"kind":"row"' "$TAG.rows.jsonl" | jq -c '{name, out_tokens, ttft_ms, decode_tok_s, strict_pass, answer: (.answer_visible|.[0:80])}' 2>/dev/null

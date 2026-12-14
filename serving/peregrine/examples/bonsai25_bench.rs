@@ -5,10 +5,10 @@
 //! decoding is not wired natively).
 //!
 //! ```text
-//! bonsai25_bench <model.gguf> <q2|q4|q8|f16> <n_prompt> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE]
+//! bonsai25_bench <model.gguf> <q2|q4|q8|f16> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE]
 //! ```
 //!
-//! Every line on stdout is one JSON object; progress goes to stderr, prefixed `#`. The device
+//! Every line on stdout is one JSON object; one load serves every `n_prompt` target; progress goes to stderr, prefixed `#`. The device
 //! decode is selected the way every peregrine example selects it (`SERVEFOLD_GPU=1`, and
 //! `DEC_SPLITK=65536` at this size); `--info` reports the bytes the device path would upload at
 //! this carrier — per role, with the CPU face beside it — and nothing is claimed about fit
@@ -87,7 +87,7 @@ fn main() {
     let (Some(path), Some(carrier), Some(np), Some(ng), Some(ctx)) = (
         args.first().cloned(),
         args.get(1).cloned(),
-        args.get(2).and_then(|v| v.parse::<usize>().ok()),
+        args.get(2).map(|v| v.clone()),
         args.get(3).and_then(|v| v.parse::<usize>().ok()),
         args.get(4).and_then(|v| v.parse::<usize>().ok()),
     ) else {
@@ -98,6 +98,11 @@ fn main() {
         note(&format!("unknown carrier {carrier}"));
         std::process::exit(64);
     });
+    // the post-template targets: one number or a comma list, all served by ONE load
+    let nps: Vec<usize> = np
+        .split(',')
+        .filter_map(|v| v.trim().parse::<usize>().ok())
+        .collect();
     let repeat: usize = flag(&args, "--repeat").and_then(|v| v.parse().ok()).unwrap_or(1);
     let parity = flag(&args, "--parity");
     if ctx > 0 {
@@ -247,7 +252,10 @@ fn main() {
 
     // the matched rows: ~np post-template tokens (filler prose + the arithmetic question), a
     // fresh state per repeat, first-token and decode timed separately
-    if np > 0 {
+    for &np in &nps {
+        if np == 0 {
+            continue;
+        }
         let question = scored_prompts().remove(0).user;
         let mut filler = String::new();
         let prompt = loop {
