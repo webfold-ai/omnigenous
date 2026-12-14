@@ -9,6 +9,6 @@ jobs:
   core-pins:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a4acd4bbe04cb9d4d0e5e5e5b4c8d1a7d # v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: every core pin is checked against its remote's main
         run: ./ci/check-core-pins.sh
