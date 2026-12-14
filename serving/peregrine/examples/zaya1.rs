@@ -335,8 +335,51 @@ fn main() {
                         }));
                     }
                 }
+                if cpu_ref.is_some() {
+                    let mut seed = 0x9e37_79b9u64;
+                    let mut rnd = || {
+                        seed = seed
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
+                        ((seed >> 33) as f32 / u32::MAX as f32) * 2.0 - 1.0
+                    };
+                    let mut ex = forward::CpuExec;
+                    // the BATCHED path (prefill): 38 rows at once, against the same rows one at a time
+                    for mat in [Mat::Qkvd(0), Mat::O(0), Mat::RouterDown(0), Mat::ExpertGu(0, 0), Mat::Embed] {
+                        let (_, k) = mat.shape(&w.cfg);
+                        let rows: Vec<Vec<f32>> = (0..38).map(|_| (0..k).map(|_| rnd()).collect()).collect();
+                        let refs: Vec<&[f32]> = rows.iter().map(|r| r.as_slice()).collect();
+                        let yc = ex.gemm(&w, mat, &refs);
+                        let yg = g.gemm(&w, mat, &refs);
+                        let y1: Vec<Vec<f32>> = rows.iter().map(|r| g.gemv(&w, mat, r)).collect();
+                        let (mut mb, mut mr, mut mb1, mut mr1) = (0f32, 0f32, 0f32, 0f32);
+                        for i in 0..38 {
+                            mb = mb.max(mx(&yg[i], &yc[i]));
+                            mr = mr.max(rel(&yg[i], &yc[i]));
+                            mb1 = mb1.max(mx(&y1[i], &yc[i]));
+                            mr1 = mr1.max(rel(&y1[i], &yc[i]));
+                        }
+                        emit(serde_json::json!({
+                            "stage": "selftest", "control": "gemm", "mat": mat.tensor(), "b": 38, "k": k,
+                            "batch_vs_cpu_max_abs": mb, "batch_vs_cpu_rel_rms": mr,
+                            "single_vs_cpu_max_abs": mb1, "single_vs_cpu_rel_rms": mr1,
+                        }));
+                    }
+                }
                 let mut c4 = forward::ZayaCache::new(&w.cfg, cap);
                 let gh = forward::forward(&w, &mut g, &mut c4, &ids);
+                // the same prompt on the device, token at a time (the single-row path only)
+                let mut c6 = forward::ZayaCache::new(&w.cfg, cap);
+                let mut gstep = Vec::new();
+                for &t in &ids {
+                    gstep = forward::forward(&w, &mut g, &mut c6, &[t]);
+                }
+                emit(serde_json::json!({
+                    "stage": "selftest", "control": "gpu batch vs gpu stepwise",
+                    "prompt_tokens": ids.len(), "max_abs": mx(&gh, &gstep), "rel_rms": rel(&gh, &gstep),
+                    "argmax_batch": forward::argmax(&forward::logits(&w, &mut g, &gh)),
+                    "argmax_stepwise": forward::argmax(&forward::logits(&w, &mut g, &gstep)),
+                }));
                 let gl = forward::logits(&w, &mut g, &gh);
                 // one decode step, from the same token the CPU side took
                 let nt = forward::argmax(&lg_whole);
