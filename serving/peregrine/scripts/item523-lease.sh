@@ -7,13 +7,13 @@
 # job ids and their caps (one job at a time, always; the lease is the item's existing bench
 # lock file, so nothing of this item can run beside anything else of this item):
 #
-#   job-id         MemAvailable admission / stop floor (MiB)   cores   nice   wall    address-space cap
-#   build          12000 / 8000                                   0-5     10     45 m    64 GiB (runaway guard)
-#   convert-shard  11500 / 8000                                   0-5     10     30 m    4 GiB (the ingest is streaming)
-#   selftest-cpu   13500 / 7500                                   0-7      5     20 m    16 GiB
-#   selftest-gpu    9500 / 7500 (+ VRAM free >= artifact+656)   0-7      5     20 m    —
-#   bench-cpu      13500 / 7500                                   0-7      5     60 m    16 GiB
-#   bench-gpu       9500 / 7500 (+ VRAM free >= artifact+656)   0-7      5     60 m    —
+#   job-id         MemAvailable admission / stop floor (MiB)   cores   nice   wall
+#   build          12000 / 8000                                   0-5     10     45 m
+#   convert-shard  11500 / 8000                                   0-5     10     30 m
+#   selftest-cpu   13500 / 7500                                   0-7      5     20 m
+#   selftest-gpu    9500 / 7500 (+ VRAM free >= artifact+656)   0-7      5     20 m
+#   bench-cpu      13500 / 7500                                   0-7      5     60 m
+#   bench-gpu       9500 / 7500 (+ VRAM free >= artifact+656)   0-7      5     60 m
 #
 # root must be >= 6,200 MiB (the 6,000 floor plus headroom). The floor is sampled every 5 s for
 # the whole job; a breach stops ONLY this job's process group (setsid), never by name. Every job
@@ -38,11 +38,11 @@ space() { df -Pm -- "$1" | awk 'NR==2 {print $4}'; }
 vfree() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -1; }
 ADM=0; FLOOR=0; CORES=""; NICE=0; WALL=""; AS=""; VRAM=0
 case "$JOB" in
-  build)          ADM=12000; FLOOR=8000; CORES=0-5; NICE=10; WALL=45m; AS=64GiB ;;
-  convert-shard)  ADM=11500; FLOOR=8000; CORES=0-5; NICE=10; WALL=30m; AS=4GiB ;;
-  selftest-cpu)   ADM=13500; FLOOR=7500; CORES=0-7; NICE=5;  WALL=20m; AS=16GiB ;;
+  build)          ADM=12000; FLOOR=8000; CORES=0-5; NICE=10; WALL=45m ;;
+  convert-shard)  ADM=11500; FLOOR=8000; CORES=0-5; NICE=10; WALL=30m ;;
+  selftest-cpu)   ADM=13500; FLOOR=7500; CORES=0-7; NICE=5;  WALL=20m ;;
   selftest-gpu)   ADM=9500;  FLOOR=7500; CORES=0-7; NICE=5;  WALL=20m; VRAM=1 ;;
-  bench-cpu)      ADM=13500; FLOOR=7500; CORES=0-7; NICE=5;  WALL=60m; AS=16GiB ;;
+  bench-cpu)      ADM=13500; FLOOR=7500; CORES=0-7; NICE=5;  WALL=60m ;;
   bench-gpu)      ADM=9500;  FLOOR=7500; CORES=0-7; NICE=5;  WALL=60m; VRAM=1 ;;
   *) echo "unknown job id '$JOB'" >&2; exit 64 ;;
 esac
@@ -66,9 +66,9 @@ printf '{"job":"%s","start":"%s","lease":"%s","admit_mem_mib":%s,"floor_mem_mib"
   "$JOB" "$(at)" "$LEASE" "$ADM" "$FLOOR" "$A" "$D" "$V" "$CORES" "$NICE" "$WALL" "${AS:-none}" "$CMD" > "$REC"
 export ITEM523_LEASE=1 ITEM523_JOB=$JOB
 echo "== $(at) lease taken by $JOB (mem $A, root $D, vram $V): $CMD"
-RLIMIT=()
-[ -n "$AS" ] && RLIMIT=(prlimit "--as=$AS")
-setsid nice -n "$NICE" taskset -c "$CORES" "${RLIMIT[@]}" timeout --kill-after=15s "$WALL" bash -o pipefail -c "$CMD" &
+# No address-space rlimit: on this VM (VM 100, bash 5.2.21) 'prlimit --as=64GiB bash -c "echo"'
+# segfaults (measured 2026-12-14 02:28Z), so the floor sampler below is the only guard.
+setsid nice -n "$NICE" taskset -c "$CORES" timeout --kill-after=15s "$WALL" bash -o pipefail -c "$CMD" &
 PID=$!
 PGID=$(ps -o pgid= -p "$PID" 2>/dev/null | tr -d ' ')
 MIN=$A; STOPPED=0

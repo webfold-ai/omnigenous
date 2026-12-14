@@ -72,17 +72,19 @@ lines, LightOnOCR PID 45082 intact at 1,764 MiB, 6,063 MiB VRAM free); the route
 `scripts/item523-lease.sh <job-id> -- <command>` takes the item's bench lock exclusively,
 records a JSON job record under `~/.cache/item523-models/zaya-native/jobs/`, admits on
 MemAvailable / root / (device jobs) free VRAM, pins the job to a CPU set with `nice` and a wall
-clock (and an address-space runaway guard where the driver allows one), samples the floor every
-5 s, and on a breach stops only that job's process group. Inner scripts skip their own lock when
+clock (), samples the floor every
+5 s, and on a breach stops only that job's process group. (An address-space rlimit was tried and
+removed: `prlimit --as=64GiB bash -c "echo"` segfaults bash 5.2 on VM 100.) Inner scripts skip
+their own lock when
 `ITEM523_LEASE=1`.
 
 | job-id | admission / floor (MiB) | cores | nice | wall | extra |
 |---|---|---|---|---|---|
-| `build` | 12000 / 8000 | 0-5 | 10 | 45 m | `prlimit --as=48GiB` |
-| `convert-shard` | 11500 / 8000 | 0-5 | 10 | 30 m | `prlimit --as=4GiB` |
-| `selftest-cpu` | 13500 / 7500 | 0-7 | 5 | 20 m | `prlimit --as=16GiB` |
+| `build` | 12000 / 8000 | 0-5 | 10 | 45 m | — |
+| `convert-shard` | 11500 / 8000 | 0-5 | 10 | 30 m | — |
+| `selftest-cpu` | 13500 / 7500 | 0-7 | 5 | 20 m | — |
 | `selftest-gpu` | 9500 / 7500 | 0-7 | 5 | 20 m | VRAM free ≥ artifact + 656 |
-| `bench-cpu` | 13500 / 7500 | 0-7 | 5 | 60 m | `prlimit --as=16GiB` |
+| `bench-cpu` | 13500 / 7500 | 0-7 | 5 | 60 m | — |
 | `bench-gpu` | 9500 / 7500 | 0-7 | 5 | 60 m | VRAM free ≥ artifact + 656 |
 
 The RAM figures follow from the artifact's residency: the tmpfs file is ~5.05 GiB of RAM, the CPU
