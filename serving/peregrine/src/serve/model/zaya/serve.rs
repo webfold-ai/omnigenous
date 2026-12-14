@@ -71,7 +71,7 @@ pub enum Backend {
 enum Exec {
     Cpu(CpuExec),
     #[cfg(feature = "gpu")]
-    Gpu(ZayaGpu),
+    Gpu(Box<ZayaGpu>),
 }
 
 impl Projections for Exec {
@@ -291,7 +291,7 @@ fn open_slot(
                     g.device_bytes as f64 / 1048576.0,
                     g.device_name()
                 ));
-                Exec::Gpu(g)
+                Exec::Gpu(Box::new(g))
             }
             #[cfg(not(feature = "gpu"))]
             {
