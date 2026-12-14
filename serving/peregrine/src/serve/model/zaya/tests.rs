@@ -237,7 +237,8 @@ fn rs(rng: &mut Lcg, n: usize) -> ResidualScale {
 /// reference reads it the way PyTorch does.
 struct Tiny {
     w: ZayaWeights,
-    grouped_torch: Vec<Vec<Vec<f32>>>,
+    /// per layer: `[out][in][tap]` as the checkpoint stores it.
+    grouped_torch: Vec<Vec<Vec<Vec<f32>>>>,
 }
 
 /// The converter's relayout, restated: `[out][in][2]` → `[out][in·2]` with tap 0 on the older frame.
@@ -354,7 +355,7 @@ fn lin(rows: &[Vec<f64>], x: &[f64]) -> Vec<f64> {
 fn rms(x: &[f64], g: &[f32], eps: f32) -> Vec<f64> {
     let var = x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64;
     let inv = 1.0 / (var + eps as f64).sqrt();
-    x.iter().zip(g).map(|(v, gv)| v * inv * gv as f64).collect()
+    x.iter().zip(g).map(|(v, gv)| v * inv * (*gv as f64)).collect()
 }
 
 fn softmax(s: &mut [f64]) {
@@ -521,13 +522,13 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
         for tt in 0..n {
             let z = rms(&r[tt], &lw.router_norm, cfg.eps);
             let a: Vec<f64> = (0..rh)
-                .map(|i| gelu64(lw.fc1[i * rh..(i + 1) * rh].iter().zip(&z).map(|(p, q)| p as f64 * q).sum::<f64>() + lw.fc1_b[i] as f64))
+                .map(|i| gelu64(lw.fc1[i * rh..(i + 1) * rh].iter().zip(&z).map(|(p, q)| (*p as f64) * q).sum::<f64>() + lw.fc1_b[i] as f64))
                 .collect();
             let b: Vec<f64> = (0..rh)
-                .map(|i| gelu64(lw.fc2[i * rh..(i + 1) * rh].iter().zip(&a).map(|(p, q)| p as f64 * q).sum::<f64>() + lw.fc2_b[i] as f64))
+                .map(|i| gelu64(lw.fc2[i * rh..(i + 1) * rh].iter().zip(&a).map(|(p, q)| (*p as f64) * q).sum::<f64>() + lw.fc2_b[i] as f64))
                 .collect();
             let mut lg: Vec<f64> = (0..cfg.router_classes())
-                .map(|i| lw.out_proj[i * rh..(i + 1) * rh].iter().zip(&b).map(|(p, q)| p as f64 * q).sum())
+                .map(|i| lw.out_proj[i * rh..(i + 1) * rh].iter().zip(&b).map(|(p, q)| (*p as f64) * q).sum())
                 .collect();
             softmax(&mut lg);
             let mut sel = 0;
