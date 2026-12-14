@@ -226,6 +226,7 @@ fn main() {
             "decode_step_ms_max": step_ms.iter().cloned().fold(0.0, f64::max).round(),
             "stopped_eos": eos.map(|e| out.last() == Some(&e)).unwrap_or(false),
             "answer_visible": vis,
+            "out_text_full": text,
             "strict_pass": strict,
             "strict_diag": diag,
             "out_ids": format!("{out:?}"),
@@ -239,7 +240,7 @@ fn main() {
         let r2 = run(fx.name, &prompt, ng, Some(&fx.expect));
         let det = r1["out_ids"] == r2["out_ids"];
         emit(serde_json::json!({"kind": "determinism", "name": fx.name, "identical_ids": det}));
-        parity_out.push(serde_json::json!({"name": fx.name, "prompt": prompt, "out_ids": r1["out_ids"], "answer_visible": r1["answer_visible"], "strict_pass": r1["strict_pass"]}));
+        parity_out.push(serde_json::json!({"name": fx.name, "prompt": prompt, "out_ids": r1["out_ids"], "out_text_full": r1["out_text_full"], "answer_visible": r1["answer_visible"], "strict_pass": r1["strict_pass"]}));
         emit(r1);
         emit(r2);
     }
@@ -267,7 +268,7 @@ fn main() {
             emit(serde_json::json!({"repeat": rep, "row": r}));
         }
         if let Some(f) = first {
-            parity_out.push(serde_json::json!({"name": format!("ctx{np}"), "prompt": prompt, "prompt_tokens": ptoks, "out_ids": f["out_ids"]}));
+            parity_out.push(serde_json::json!({"name": format!("ctx{np}"), "prompt": prompt, "prompt_tokens": ptoks, "out_ids": f["out_ids"], "out_text_full": f["out_text_full"]}));
         }
     }
     let (rss2, hwm2) = rss_kib();

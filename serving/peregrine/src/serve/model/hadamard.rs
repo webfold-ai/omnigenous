@@ -145,10 +145,10 @@ impl HadamardFold {
         if !self.folds(name) {
             return Err(format!("prism.hadamard: {name} is not a folded tensor"));
         }
-        if k == 0 || w.len() % k != 0 {
+        if k == 0 || !w.len().is_multiple_of(k) {
             return Err(format!("prism.hadamard: {name}: {} values are not whole rows of {k}", w.len()));
         }
-        if k % self.block != 0 {
+        if !k.is_multiple_of(self.block) {
             return Err(format!("prism.hadamard: {name}: block {} does not tile input width {k}", self.block));
         }
         let s = self.signs_for(k)?;
