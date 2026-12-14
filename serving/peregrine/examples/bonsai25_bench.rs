@@ -12,7 +12,9 @@
 //! decode is selected the way every peregrine example selects it (`SERVEFOLD_GPU=1`, and
 //! `DEC_SPLITK=65536` at this size); `--info` reports the bytes the device path would upload at
 //! this carrier — per role, with the CPU face beside it — and nothing is claimed about fit
-//! until those bytes are read against free VRAM.
+//! until those bytes are read against free VRAM. The loader builds the device face (`words`/`dm`)
+//! only under a GPU flag: run `--info` with `SERVEFOLD_GPU_FACE=1` (the face is built and counted,
+//! no device context is), otherwise the device column reads 0 and only the CPU face is real.
 //!
 //! The PrismML fold (`prism.hadamard.*`) is un-applied at load by the loader
 //! (`model::hadamard`), so every carrier here holds primal weights. The reference-runtime

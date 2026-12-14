@@ -59,8 +59,8 @@ unset SERVEFOLD_GPU SERVEFOLD_GPU_PREFILL SERVEFOLD_VRAM_POOL SERVEFOLD_MOE_TIER
 # ── gpu: the load accounting first (a CPU load reads the device bytes off the Model), then the
 #    fit decision; cpu: ONE load serves the load row and every row (a load is minutes at this size)
 if [ "$MODE" = gpu ]; then
-  say "== info at $CARRIER"
-  nice -n 5 "$BIN" "$GGUF" "$CARRIER" 0 0 "$CTX" --info > "$TAG.info.jsonl" 2> "$TAG.info.err"
+  say "== info at $CARRIER (SERVEFOLD_GPU_FACE=1: the device face is built and counted, no context is)"
+  SERVEFOLD_GPU_FACE=1 nice -n 5 "$BIN" "$GGUF" "$CARRIER" 0 0 "$CTX" --info > "$TAG.info.jsonl" 2> "$TAG.info.err"
   rc=$?; say "info rc=$rc"; [ $rc -eq 0 ] || { tail -5 "$TAG.info.err"; exit $rc; }
   cat "$TAG.info.jsonl"
   DEV=$(grep -m1 '"kind":"load"' "$TAG.info.jsonl" | sed -n 's/.*"device_face_mib":\([0-9.]*\).*/\1/p')
