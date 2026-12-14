@@ -41,7 +41,7 @@ row() { # row <mode> <name> [extra runtime args...]
   for rep in $(seq 1 "$REPEAT"); do
     out="$TAG/$name.$mode.$rep"
     t0=$(date +%s.%N)
-    "$ITEM523_PRISM/llama-completion" -m "$GGUF" -f "$TAG/$name.prompt" -n 128 --temp 0 -c "$CTX" --fit-ctx 2304 -t 8 "$@" > "$out.txt" 2> "$out.err"
+    "$ITEM523_PRISM/llama-completion" -m "$GGUF" -f "$TAG/$name.prompt" -n 128 --temp 0 -no-cnv -c "$CTX" --fit-ctx 2304 -t 8 "$@" > "$out.txt" 2> "$out.err"
     rc=$?
     t1=$(date +%s.%N)
     # the runtime's own timing lines (nats of stderr): prompt eval / eval / speculative accepts
