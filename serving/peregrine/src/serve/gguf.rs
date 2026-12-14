@@ -16,10 +16,12 @@
 //! w = (q - 1) * d                      // q ∈ {0,1,2} → w ∈ {-d, 0, +d}: native ternary
 //! ```
 //!
-//! The code order inside a block follows ggml's `dequantize_row_tq2_0`: four planes of 32, plane
-//! `l` taking bits `2l..2l+2` of `qs[m]`. That interleave is a permutation of the block, so every
-//! statistic this module reports (code histogram, zero fraction, scales, byte arithmetic) is
-//! invariant to it; only a forward pass against the fork can settle the permutation itself.
+//! The code order inside a block is `Q2_0`'s: weight `4m + l` takes bits `2l..2l+2` of `qs[m]`. (It
+//! was first read in ggml's `dequantize_row_tq2_0` plane order, `l*32 + m`; that permutation is a
+//! bijection of the truth, so every statistic this module reports — code histogram, zero fraction,
+//! scales, byte arithmetic — was invariant to it, and on the real 27B file it scored 20.09 bits per
+//! token where the reference runtime's own dequantization scores 3.07. [`pq2_0_codes`] carries the
+//! measurement that settled it: a vote against a reference-dequantized copy over 20,000 blocks.)
 
 use apeiron::map::hashtrinity::Table;
 use rayon::prelude::*;
@@ -853,14 +855,23 @@ pub fn pq2_0_scale(raw: &[u8], b: usize) -> f32 {
     crate::serve::model::f16_to_f32(u16::from_le_bytes([raw[o], raw[o + 1]]))
 }
 
-/// The 2-bit codes of PQ2_0 block `b`, in the TQ2_0 plane order (`l` in 0..4, `m` in 0..32).
-/// Values are the raw `q`; the weight is `(q - 1) * scale`.
+/// The 2-bit codes of PQ2_0 block `b`, in `Q2_0` order: weight `4m + l` takes bits `2l..2l+2` of
+/// byte `qs[m]`. Values are the raw `q`; the weight is `(q - 1) * scale`.
+///
+/// **MEASURED, not assumed.** This reader first took upstream `TQ2_0`'s PLANE order (`l*32 + m`),
+/// and every statistic it reports is a bijection of the truth, so nothing in the reader could
+/// see the difference. On the real 27B file the native path scored 20.09 bits per token of prose
+/// (worse than a uniform model); on the reference runtime's own Q8_0 re-expression of the same
+/// weights it scored 3.07. Voting each position against that ground truth over 20,000 blocks of
+/// three tensors (`examples/pq2_perm`) returned one bijection, `4m + l`, at every one of the 128
+/// positions — which is also what apeiron's own `dequant_pq2_0_row` reads. TQ2_0 (256 weights,
+/// scale last) keeps the plane order; PQ2_0 does not.
 pub fn pq2_0_codes(raw: &[u8], b: usize, out: &mut [u8; PQ2_0_QK]) {
     let o = b * PQ2_0_BLOCK_BYTES + 2;
     let qs = &raw[o..o + 32];
-    for l in 0..4 {
-        for m in 0..32 {
-            out[l * 32 + m] = (qs[m] >> (2 * l)) & 3;
+    for (m, &byte) in qs.iter().enumerate() {
+        for l in 0..4 {
+            out[m * 4 + l] = (byte >> (2 * l)) & 3;
         }
     }
 }
@@ -1710,7 +1721,8 @@ pub fn gguf_main(args: &[String]) {
     println!(
         "\n  SCOPE: this gates the READER — header, KV, directory, block arithmetic, dequant alphabet.\n  \
          It does NOT show the model runs: the code permutation inside a block is a bijection these\n  \
-         statistics cannot see, and only a forward pass against the fork settles it."
+         statistics cannot see. That one was settled separately, by a vote against the reference\n  \
+         runtime's own dequantization (see `pq2_0_codes`)."
     );
 }
 
@@ -1760,6 +1772,27 @@ mod tests {
     use super::*;
 
     /// The block identity, on synthetic bytes: 34 B → 128 weights, `w = (q-1)*d`.
+    #[test]
+    /// **The PQ2_0 code order is `Q2_0`'s — weight `4m + l` takes bits `2l..2l+2` of byte `m` —
+    /// pinned by measurement** against the reference runtime's own dequantization of the real 27B
+    /// file (20,000 blocks of three tensors, one bijection at every position). The plane order this
+    /// reader first took is TQ2_0's, a different block.
+    #[test]
+    fn pq2_0_codes_are_q2_0_ordered() {
+        let mut raw = vec![0u8; PQ2_0_BLOCK_BYTES];
+        raw[0..2].copy_from_slice(&crate::serve::model::f32_to_f16(1.0).to_le_bytes()); // 0x3C00
+        raw[2] = 0b11_10_01_00; // weights 0..3 → codes 0, 1, 2, 3
+        raw[2 + 31] = 0b01_00_11_10; // weights 124..127 → codes 2, 3, 0, 1
+        let mut out = [0u8; PQ2_0_QK];
+        pq2_0_codes(&raw, 0, &mut out);
+        assert_eq!(&out[..4], &[0, 1, 2, 3]);
+        assert_eq!(&out[124..128], &[2, 3, 0, 1]);
+        assert_eq!(out[4..124].iter().filter(|&&c| c == 1).count(), 120);
+        let w = dequant_pq2_0(&raw, PQ2_0_QK);
+        let head: Vec<i32> = w[..4].iter().map(|v| *v as i32).collect();
+        assert_eq!(head, vec![-1, 0, 1, 2]);
+    }
+
     #[test]
     fn pq2_0_block_is_ternary() {
         let d = 0.25f32;

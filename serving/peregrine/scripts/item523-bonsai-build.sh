@@ -20,7 +20,7 @@ exec >>"$LOG" 2>&1
 cd "$SRC" || exit 1
 echo "start=$(date -u +%FT%TZ) source_sha=${ITEM523_SHA:-unknown} mem_mib=$(awk "/MemAvailable:/ {print int(\$2/1024)}" /proc/meminfo)"
 F='^warning: patch\|^  |\|^  =\|^help:\|^      \|^warning: unused\|^   Compiling\|^    Finished\|^warning: `peregrine`\|^$'
-FILES="serving/peregrine/src/serve/model/hadamard.rs serving/peregrine/src/serve/model/loaders.rs serving/peregrine/examples/bonsai25_bench.rs serving/peregrine/examples/pq2_perm.rs"
+FILES="serving/peregrine/src/serve/model/hadamard.rs serving/peregrine/src/serve/model/loaders.rs serving/peregrine/src/serve/gguf.rs serving/peregrine/examples/bonsai25_bench.rs serving/peregrine/examples/pq2_perm.rs"
 rustfmt --edition 2021 $FILES   # format in place on the box; the worktree pulls the files back
 rustfmt --edition 2021 --check $FILES > "$RUN/bonsai-fmt-check.diff" 2>&1
 echo "fmt_check_rc=$? lines=$(wc -l < "$RUN/bonsai-fmt-check.diff")"
@@ -30,7 +30,7 @@ grep -B3 -A16 "^error" "$RUN/bonsai-clippy.txt" | grep -v "^--$" | cut -c1-200 |
 if [ "${LINT_ONLY:-0}" = 1 ]; then echo "lint-only end $(date -u +%FT%TZ)"; exit 0; fi
 nice -n 10 cargo build --release -p peregrine --features gpu --example bonsai25_bench --example pq2_perm -j 3 2>&1 | grep -v "$F"
 rc=${PIPESTATUS[0]}; echo "build-example rc=$rc $(date -u +%FT%TZ)"; [ "$rc" -eq 0 ] || exit "$rc"
-nice -n 10 cargo test --release -p peregrine --lib hadamard -j 3 -- --nocapture --test-threads=1 2>&1 | grep -v "$F" | tail -30
+nice -n 10 cargo test --release -p peregrine --lib -j 3 -- --nocapture --test-threads=1 hadamard pq2_0 2>&1 | grep -v "$F" | tail -30
 echo "tests rc=${PIPESTATUS[0]} $(date -u +%FT%TZ)"
 ls -la -- "$CARGO_TARGET_DIR/release/examples/bonsai25_bench" | cut -c1-120
 echo "end mem_mib=$(awk "/MemAvailable:/ {print int(\$2/1024)}" /proc/meminfo)"

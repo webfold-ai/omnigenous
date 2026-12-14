@@ -57,6 +57,7 @@ fn main() {
     let nblocks = n / PQ2_0_QK;
     // the vote: M[i][j] = blocks in which peregrine's code at i equals the reference's code at j
     let mut m = vec![0u32; PQ2_0_QK * PQ2_0_QK];
+    let mut nz = [0u64; PQ2_0_QK]; // blocks in which peregrine's code at i is nonzero (votes cast)
     let mut hist = [0u64; 3];
     let mut ref_hist = [0u64; 3];
     for blk in 0..nblocks {
@@ -70,6 +71,7 @@ fn main() {
             if cp == 0 {
                 continue; // a zero votes for nothing: every zero position would agree
             }
+            nz[i] += 1;
             for j in 0..PQ2_0_QK {
                 if code(wb[blk * PQ2_0_QK + j], d) == cp {
                     m[i * PQ2_0_QK + j] += 1;
@@ -88,15 +90,15 @@ fn main() {
             }
         }
         perm[i] = bj;
-        if u64::from(best * 10) < hist[0] + hist[2] {
+        if u64::from(best * 10) < nz[i] * 9 {
             weak += 1;
         }
     }
-    let nonz = (hist[0] + hist[2]) as f64;
+    let _ = hist;
     let agree: Vec<f64> = perm
         .iter()
         .enumerate()
-        .map(|(i, &j)| if j == usize::MAX { 0.0 } else { m[i * PQ2_0_QK + j] as f64 / nonz })
+        .map(|(i, &j)| if j == usize::MAX || nz[i] == 0 { 0.0 } else { m[i * PQ2_0_QK + j] as f64 / nz[i] as f64 })
         .collect();
     let min_agree = agree.iter().cloned().fold(f64::MAX, f64::min);
     let mut is_identity = true;
