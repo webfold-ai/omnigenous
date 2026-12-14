@@ -504,7 +504,7 @@ fn main() {
                 ctx,
                 max_new,
                 chunk,
-                &|s: &str| note(s),
+                std::sync::Arc::new(|s: &str| note(s)),
             )
             .unwrap_or_else(|e| {
                 note(&format!("serve: {e}"));

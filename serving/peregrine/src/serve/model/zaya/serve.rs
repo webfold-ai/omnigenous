@@ -152,7 +152,8 @@ pub struct ZayaServer {
 
 impl ZayaServer {
     /// Open the container on the slot thread, hash it, upload it when `backend` is
-    /// [`Backend::Gpu`], and return once the slot is ready. `progress` sees the load/upload lines.
+    /// [`Backend::Gpu`], and return once the slot is ready. `progress` sees the load/upload
+    /// lines (it moves to the slot thread).
     pub fn open(
         path: &Path,
         backend: Backend,
@@ -160,24 +161,24 @@ impl ZayaServer {
         context_tokens: usize,
         default_max: usize,
         prefill_chunk: usize,
-        progress: &(dyn Fn(&str) + Send + Sync),
+        progress: Arc<dyn Fn(&str) + Send + Sync>,
     ) -> Result<ZayaServer, String> {
         let (meta_tx, meta_rx) = std::sync::mpsc::sync_channel(1);
         let (tx, rx) = std::sync::mpsc::sync_channel(0);
         let busy = Arc::new(AtomicBool::new(false));
         let busy_w = busy.clone();
         let path = path.to_path_buf();
-        let tok_dir = tok_dir.to_path_buf();
+        let tok_dir_w = tok_dir.to_path_buf();
         std::thread::Builder::new()
             .name("zaya1-slot".into())
             .spawn(move || {
                 match open_slot(
                     &path,
                     backend,
-                    &tok_dir,
+                    &tok_dir_w,
                     context_tokens,
                     prefill_chunk,
-                    progress,
+                    &progress,
                 ) {
                     Ok((meta, slot)) => {
                         let _ = meta_tx.send(Ok(meta));
@@ -253,8 +254,9 @@ fn open_slot(
     tok_dir: &Path,
     context_tokens: usize,
     chunk: usize,
-    progress: &(dyn Fn(&str) + Send + Sync),
+    progress: &Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Result<(Meta, Slot), String> {
+    let progress: &dyn Fn(&str) = progress.as_ref();
     let base_rev = "67d34da515b30409ee8daa67c3605c4402d03f6f";
     let t0 = Instant::now();
     let artifact_sha256 = sha256_file(path)?;
