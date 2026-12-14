@@ -88,7 +88,7 @@ fn main() {
             }
         }
         perm[i] = bj;
-        if best * 10 < hist[0] + hist[2] {
+        if u64::from(best * 10) < hist[0] + hist[2] {
             weak += 1;
         }
     }
