@@ -7,8 +7,9 @@
 # disk (cat), shards 2 and 3 come straight from the pinned URL — so no shard is ever staged on
 # disk or in tmpfs. The converter hashes each stream as it passes, verifies the pinned sha256
 # BEFORE committing the shard, reads whole-layer windows of <= 512 MiB, and streams the 1.07 GB
-# embedding row chunk by row chunk. The artifact (~5.05 GiB) is written to the model tmpfs: root
-# has no room for it and the 6,000 MiB root floor is kept.
+# embedding row chunk by row chunk. The artifact (~5.05 GiB) is written under the item's own cache
+# on the box root disk (page-cache backed, mmap'd by every reader); the 6,000 MiB root floor is
+# kept. The checkpoint disk carries only receipts (it has ~5 GB free).
 #
 # Guards: one item523 job at a time (the existing bench lock); MemAvailable >= 7,500 MiB and
 # root >= 6,000 MiB before every step AND sampled every 5 s while a step runs (breach = stop).
@@ -18,9 +19,9 @@ umask 077
 REV=67d34da515b30409ee8daa67c3605c4402d03f6f
 SRC=$HOME/.cache/item523-models/zaya-bf16-r1/checkpoint
 RUN=$HOME/factory/item523-zaya-run
-OUTDIR=/mnt/rammodel/item523-zaya
+OUTDIR=$HOME/.cache/item523-models/zaya-native/artifact
 OUT=$OUTDIR/zaya1-8B-$REV-q4.zq4
-BIN=${BIN:-/mnt/rammodel/item523-zaya-target/release/examples/zaya1}
+BIN=${BIN:-$HOME/factory/item523-zaya-target/release/examples/zaya1}
 SRCREV=${SRCREV:-UNKNOWN}
 URL=https://huggingface.co/Zyphra/ZAYA1-8B/resolve/$REV
 NAMES=(model-00001-of-00004.safetensors model-00002-of-00004.safetensors model-00003-of-00004.safetensors model-00004-of-00004.safetensors)
@@ -32,7 +33,7 @@ exec >>"$LOG" 2>&1
 at() { date -u +%FT%TZ; }
 avail() { awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo; }
 space() { df -Pm -- "$1" | awk 'NR==2 {print $4}'; }
-state() { echo "$(at) mem_mib=$(avail) root_mib=$(space /) tmpfs_mib=$(space /mnt/rammodel) load=$(cut -d' ' -f1-3 /proc/loadavg)"; }
+state() { echo "$(at) mem_mib=$(avail) root_mib=$(space /) artifact_dir_mib=$(space "$OUTDIR") load=$(cut -d' ' -f1-3 /proc/loadavg)"; }
 guard() {
   local a d; a=$(avail); d=$(space /)
   if [ "$a" -lt 7500 ] || [ "$d" -lt 6000 ]; then echo "$(at) GUARD-STOP mem=$a root=$d"; exit 70; fi

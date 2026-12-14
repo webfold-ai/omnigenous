@@ -12,10 +12,11 @@
 set -u
 umask 077
 REV=67d34da515b30409ee8daa67c3605c4402d03f6f
-OUT=/mnt/rammodel/item523-zaya/zaya1-8B-$REV-q4.zq4
-BIN=${BIN:-/mnt/rammodel/item523-zaya-target/release/examples/zaya1}
+OUT=$HOME/.cache/item523-models/zaya-native/artifact/zaya1-8B-$REV-q4.zq4
+BIN=${BIN:-$HOME/factory/item523-zaya-target/release/examples/zaya1}
 RUN=$HOME/factory/item523-zaya-run
 RECEIPTS=$HOME/.cache/item523-models/zaya-native
+DURABLE=${ITEM523_DURABLE:-/mnt/item523-checkpoint/data/verified-item523/zaya-receipts}
 TOK=$HOME/.cache/item523-models/zaya-bf16-r1/checkpoint
 MODE=${1:-gpu}; REPEATS=${2:-3}; CTX=${3:-256,2048}; MAXNEW=${4:-128}
 mkdir -p "$RECEIPTS"
@@ -43,10 +44,10 @@ else
   [ "$(avail)" -ge $(( ART / 1048576 + 7600 )) ] || { echo "MEM-REFUSED for the cpu face: $(avail) MiB"; exit 73; }
 fi
 ( while true; do echo "$(at) $(nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu,power.draw,clocks.current.sm,clocks_throttle_reasons.active --format=csv,noheader)"; sleep 1; done ) > "$TAG.vram" & SP1=$!
-( while true; do echo "$(at) mem_mib=$(avail) root_mib=$(space /) tmp_mib=$(space /mnt/rammodel) load=$(cut -d' ' -f1 /proc/loadavg)"; sleep 2; done ) > "$TAG.mem" & SP2=$!
+( while true; do echo "$(at) mem_mib=$(avail) root_mib=$(space /) load=$(cut -d' ' -f1 /proc/loadavg)"; sleep 2; done ) > "$TAG.mem" & SP2=$!
 { uptime; echo; nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv; echo; nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv; echo; "$BIN" info "$OUT"; } > "$TAG.host" 2>&1
 export ZAYA_TOKENIZER_DIR=$TOK
-cleanup() { kill $SP1 $SP2 2>/dev/null; wait $SP1 $SP2 2>/dev/null; cp -- "$TAG".* "$RECEIPTS/" 2>/dev/null; echo "##### $(at) end: receipts $RECEIPTS/$(basename "$TAG").*"; }
+cleanup() { kill $SP1 $SP2 2>/dev/null; wait $SP1 $SP2 2>/dev/null; cp -- "$TAG".* "$RECEIPTS/" 2>/dev/null; mkdir -p "$DURABLE" 2>/dev/null && cp -- "$TAG".* "$DURABLE/" 2>/dev/null; rm -f -- "$DURABLE"/*.ref 2>/dev/null; echo "##### $(at) end: receipts $RECEIPTS/$(basename "$TAG").* (copied to $DURABLE)"; }
 trap cleanup EXIT
 if [ "$MODE" = gpu ]; then
   echo "== $(at) selftest cpu (reference)"; nice -n 5 "$BIN" selftest "$OUT" --ref "$TAG.ref" > "$TAG.selftest-cpu.jsonl" 2> "$TAG.selftest-cpu.err"; echo "rc=$?"

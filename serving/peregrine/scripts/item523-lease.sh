@@ -8,7 +8,7 @@
 # lock file, so nothing of this item can run beside anything else of this item):
 #
 #   job-id         MemAvailable admission / stop floor (MiB)   cores   nice   wall    address-space cap
-#   build          12000 / 8000                                   0-5     10     45 m    48 GiB (runaway guard)
+#   build          12000 / 8000                                   0-5     10     45 m    64 GiB (runaway guard)
 #   convert-shard  11500 / 8000                                   0-5     10     30 m    4 GiB (the ingest is streaming)
 #   selftest-cpu   13500 / 7500                                   0-7      5     20 m    16 GiB
 #   selftest-gpu    9500 / 7500 (+ VRAM free >= artifact+656)   0-7      5     20 m    —
@@ -28,7 +28,7 @@ if [ -z "$JOB" ] || [ "${2:-}" != "--" ]; then
 fi
 shift 2
 CMD="$*"
-ART=${ITEM523_ARTIFACT:-/mnt/rammodel/item523-zaya/zaya1-8B-67d34da515b30409ee8daa67c3605c4402d03f6f-q4.zq4}
+ART=${ITEM523_ARTIFACT:-$HOME/.cache/item523-models/zaya-native/artifact/zaya1-8B-67d34da515b30409ee8daa67c3605c4402d03f6f-q4.zq4}
 LEASE=$HOME/.cache/item523-models/item523-bench.lock
 JOBDIR=$HOME/.cache/item523-models/zaya-native/jobs
 mkdir -p "$JOBDIR"
@@ -38,7 +38,7 @@ space() { df -Pm -- "$1" | awk 'NR==2 {print $4}'; }
 vfree() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -1; }
 ADM=0; FLOOR=0; CORES=""; NICE=0; WALL=""; AS=""; VRAM=0
 case "$JOB" in
-  build)          ADM=12000; FLOOR=8000; CORES=0-5; NICE=10; WALL=45m; AS=48GiB ;;
+  build)          ADM=12000; FLOOR=8000; CORES=0-5; NICE=10; WALL=45m; AS=64GiB ;;
   convert-shard)  ADM=11500; FLOOR=8000; CORES=0-5; NICE=10; WALL=30m; AS=4GiB ;;
   selftest-cpu)   ADM=13500; FLOOR=7500; CORES=0-7; NICE=5;  WALL=20m; AS=16GiB ;;
   selftest-gpu)   ADM=9500;  FLOOR=7500; CORES=0-7; NICE=5;  WALL=20m; VRAM=1 ;;

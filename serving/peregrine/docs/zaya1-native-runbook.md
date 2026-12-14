@@ -114,3 +114,23 @@ covers the 5,268 MiB of charts plus the 256 MiB staging window plus 400 MiB of m
 - Native prompt token count vs HF (33 + 2 explained, 3 open).
 - The conversion has not yet passed a whole shard; the GPU upload, the device differential, the
   VRAM fit and every throughput number are unmeasured.
+
+## Layout after the 2026-12-14 01:35Z restart (VM 100)
+
+- Artifact: `~/.cache/item523-models/zaya-native/artifact/zaya1-8B-<rev>-q4.zq4` on the box root
+  disk (page-cache backed; 30.9 GB free at 02:24Z). The checkpoint disk
+  (`/mnt/item523-checkpoint`, ext4 f42473c1…) has ~5.3 GB free and carries receipts only; the
+  invalid 469 MB partial of the first attempt sits in its `item523-zaya/` as a record.
+- Build dir: `~/factory/item523-zaya-target` (disk). Receipts: `~/.cache/item523-models/zaya-native/`
+  and `~/factory/item523-zaya-run/`, copied to the checkpoint disk's `zaya-receipts/`.
+- LightOnOCR is not running on the box by owner ruling and is not to be restarted; the GPU is idle
+  (7,839 MiB free). Nothing here depends on its absence or presence.
+
+## Dependency-migration row (recorded, not re-pinned here)
+
+`iotadb` at rev `9ecdbfcb…`, which the workspace `.cargo/config.toml` patches in for bedrock's
+renamed `memoryfold`/`sangdb`, cannot be fetched from a clean checkout any more (`upload-pack:
+not our ref` after the upstream history rewrite); it resolves only out of the box's cargo git
+cache (`~/.cargo/git/checkouts/iotadb-70a350a173ffc0a4`). A container build (CT 101) works only
+with that cache carried in. The patch is unused in peregrine's own crate graph (cargo says so on
+ every build), so it bites a full-workspace resolution, not the `zaya1` example or its tests.

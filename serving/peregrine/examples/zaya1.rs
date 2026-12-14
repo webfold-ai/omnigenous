@@ -330,6 +330,16 @@ fn main() {
                 }));
             }
         }
+        "tokens" => {
+            // The native template + tokenizer, id by id — for a token-by-token diff against
+            // the reference tokenizer (the parity check behind the 38/35 counts).
+            let tok = tokenizer(&args);
+            let p = flag(&args, "--prompt").unwrap_or_else(|| template::ARITHMETIC_USER.into());
+            let s = template::render_chat(&p, has(&args, "--thinking"));
+            let ids = tok.encode(&s);
+            let pieces: Vec<String> = ids.iter().map(|&i| tok.decode(&[i])).collect();
+            emit(serde_json::json!({"count": ids.len(), "prompt": s, "ids": ids, "pieces": pieces}));
+        }
         "gen" | "bench" => {
             let f = file.expect("FILE");
             let backend = flag(&args, "--backend").unwrap_or_else(|| "cpu".into());
