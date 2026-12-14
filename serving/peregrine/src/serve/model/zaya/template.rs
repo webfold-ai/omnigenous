@@ -209,7 +209,8 @@ pub fn long_prompt(tok: &crate::serve::Tokenizer, target: usize, question: &str)
         .collect::<String>();
     user.push_str("\n\n");
     user.push_str(question);
-    // Pad one word at a time, from the start of the filler, before the question.
+    // Pad one word at a time, from the start of the filler, before the question; stop BEFORE a
+    // word would pass the target (a word can be two tokens).
     let words: Vec<&str> = FILLER.split_whitespace().collect();
     let mut wi = 0usize;
     loop {
@@ -217,9 +218,12 @@ pub fn long_prompt(tok: &crate::serve::Tokenizer, target: usize, question: &str)
         if n >= target || wi >= words.len() {
             return (user, n);
         }
-        // append a word to the last filler sentence (before the question)
         let cut = user.rfind("\n\n").unwrap_or(user.len());
-        user.insert_str(cut, &format!(" {}", words[wi]));
+        let cand = format!("{} {}{}", &user[..cut], words[wi], &user[cut..]);
+        if count(&cand) > target {
+            return (user, n);
+        }
+        user = cand;
         wi += 1;
     }
 }
