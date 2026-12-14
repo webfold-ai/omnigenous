@@ -35,5 +35,5 @@ grep -E "n_ctx|load_tensors|type +[a-z0-9_]+: +[0-9]+ tensors|print_info: vocab 
 jq -n --argjson rc "$rc" --arg nll "${NLL:-null}" --arg ppl "${PPL:-null}" --arg build "$($ITEM523_PRISM/llama-cli --version 2>&1 | sed -n 2p)" \
   '{kind: "reference_nll", runtime: $build, rc: $rc, nll_nats_per_token: ($nll | if . == "null" then null else tonumber end), ppl: ($ppl | if . == "null" then null else tonumber end), bits_per_token: ($nll | if . == "null" then null else (. / 0.6931471805599453) end)}' > "$TAG/refnll.json"
 cat "$TAG/refnll.json"
-cp -- "$TAG"/* "$ITEM523_WORK/bonsai-native/" 2>/dev/null
+cp -r "$TAG" "$ITEM523_WORK/bonsai-native/" 2>/dev/null
 say "##### done: $TAG"

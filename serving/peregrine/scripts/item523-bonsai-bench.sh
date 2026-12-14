@@ -80,5 +80,6 @@ ARGS=(--repeat "$REPEAT" --parity "$TAG.parity.json")
 nice -n 5 "$BIN" "$GGUF" "$CARRIER" "$NP" "$NG" "$CTX" "${ARGS[@]}" > "$TAG.rows.jsonl" 2> "$TAG.rows.err"
 say "rows rc=$?"
 grep -E '"kind":"(load|nll|determinism|end)"' "$TAG.rows.jsonl" | cut -c1-400
-grep -E '"name":"ctx' "$TAG.rows.jsonl" | jq -c '{repeat, n: .row.name, pt: .row.prompt_tokens, out: .row.out_tokens, ttft_ms: .row.ttft_ms, dec: .row.decode_tok_s}' 2>/dev/null
-grep -E '"kind":"row"' "$TAG.rows.jsonl" | jq -c '{name, out_tokens, ttft_ms, decode_tok_s, strict_pass, answer: (.answer_visible|.[0:80])}' 2>/dev/null
+# plain rows are the scored prompts; the ~N fixtures ride inside their repeat wrappers
+jq -c 'select(.kind == "row") | {name, pt: .prompt_tokens, out: .out_tokens, ttft_ms, decode_tok_s, strict_pass, answer: (.answer_visible|.[0:80])}' "$TAG.rows.jsonl" 2>/dev/null
+jq -c 'select(.row != null) | {repeat, n: .row.name, pt: .row.prompt_tokens, out: .row.out_tokens, ttft_ms: .row.ttft_ms, prefill_tok_s: .row.prefill_tok_s, dec: .row.decode_tok_s, step_med: .row.decode_step_ms_median}' "$TAG.rows.jsonl" 2>/dev/null

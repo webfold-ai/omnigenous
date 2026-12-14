@@ -63,7 +63,6 @@ fn main() {
     let mut hist = [0u64; 3];
     let mut ref_hist = [0u64; 3];
     for blk in 0..nblocks {
-        let o = blk * 34;
         let d = peregrine::serve::gguf::pq2_0_scale(&raw_a, blk);
         for i in 0..PQ2_0_QK {
             let cp = code(wa[blk * PQ2_0_QK + i], d);
@@ -111,13 +110,13 @@ fn main() {
     let min_agree = agree.iter().cloned().fold(f64::MAX, f64::min);
     let mut is_identity = true;
     let mut plane_to_byte_major = true;
-    for i in 0..PQ2_0_QK {
-        if perm[i] != i {
+    for (i, &p) in perm.iter().enumerate() {
+        if p != i {
             is_identity = false;
         }
         // peregrine reads weight l*32+m from byte m, bits 2l; the byte-major order would be m*4+l
         let (l, mm) = (i / 32, i % 32);
-        if perm[i] != mm * 4 + l {
+        if p != mm * 4 + l {
             plane_to_byte_major = false;
         }
     }
@@ -132,7 +131,7 @@ fn main() {
     println!("first 40 images: {:?}", &perm[..40]);
     println!("images 32..72: {:?}", &perm[32..72]);
     // a sortedness check: a true permutation is a bijection
-    let mut seen = vec![false; PQ2_0_QK];
+    let mut seen = [false; PQ2_0_QK];
     for &j in &perm {
         if j != usize::MAX {
             seen[j] = true;

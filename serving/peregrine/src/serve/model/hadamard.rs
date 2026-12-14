@@ -53,6 +53,23 @@ impl HadamardFold {
         if v != 1 && v != 2 {
             return Err(bad("version is not 1 or 2"));
         }
+        // the fork: version 2 IS the tied output, version 1 forbids it; a tied head is the latent
+        // embedding itself and this loader serves an untied `output.weight` only
+        let tied_output = g
+            .meta("prism.hadamard.tied_output")
+            .and_then(GVal::as_i64)
+            .unwrap_or(0)
+            != 0;
+        if (v == 2) != tied_output {
+            return Err(bad(
+                "version 2 requires tied_output=true; version 1 forbids it",
+            ));
+        }
+        if tied_output {
+            return Err(bad(
+                "tied_output: the output head is the latent embedding (version 2); this loader serves an untied head only",
+            ));
+        }
         let block = g
             .meta_i64("prism.hadamard.block_size")
             .ok_or_else(|| bad("block_size missing"))?;
@@ -76,8 +93,29 @@ impl HadamardFold {
         if names.is_empty() {
             return Err(bad("weight_names is empty"));
         }
+        let mut seen = std::collections::HashSet::new();
+        for n in &names {
+            if !is_foldable_weight(n) {
+                return Err(bad(&format!(
+                    "weight '{n}' is not on the fork's Hadamard-aware matmul path"
+                )));
+            }
+            if !seen.insert(n.as_str()) {
+                return Err(bad(&format!("duplicate weight '{n}'")));
+            }
+        }
         let inverse_names =
             string_array(g, "prism.hadamard.inverse_weight_names").unwrap_or_default();
+        for n in &inverse_names {
+            if n != "token_embd.weight" {
+                return Err(bad(&format!(
+                    "'{n}' is not a verified inverse-after-lookup table"
+                )));
+            }
+            if seen.contains(n.as_str()) {
+                return Err(bad(&format!("'{n}' is both folded and inverse")));
+            }
+        }
         let gdn_v_grouped = g
             .meta("prism.hadamard.gdn_v_grouped")
             .and_then(GVal::as_i64)
@@ -98,10 +136,17 @@ impl HadamardFold {
                     .collect();
                 let mut out = Vec::with_capacity(widths.len());
                 let mut off = 0usize;
+                let mut widths_seen: Vec<usize> = Vec::new();
                 for &w in &widths {
-                    if w == 0 || off + w > values.len() {
-                        return Err(bad("sign widths do not tile sign_values"));
+                    if w == 0 || !w.is_multiple_of(block as usize) || off + w > values.len() {
+                        return Err(bad(
+                            "a sign width is not a positive multiple of block_size, or the widths do not tile sign_values",
+                        ));
                     }
+                    if widths_seen.contains(&w) {
+                        return Err(bad(&format!("duplicate sign width {w}")));
+                    }
+                    widths_seen.push(w);
                     for &x in &values[off..off + w] {
                         if x != 1 && x != -1 {
                             return Err(bad("sign values must be ±1"));
@@ -218,6 +263,48 @@ impl HadamardFold {
             }
         }
     }
+}
+
+/// The fork's own `is_foldable_weight`: `output.weight`, or `blk.<n>.<kind>.weight` for a kind the
+/// graph builds through its Hadamard-aware matmul. Anything else is refused by name, as upstream
+/// refuses it (`llama-model.cpp`, `load_hparams_hadamard`).
+fn is_foldable_weight(name: &str) -> bool {
+    const KINDS: [&str; 17] = [
+        "attn_q",
+        "attn_k",
+        "attn_v",
+        "attn_qkv",
+        "attn_gate",
+        "attn_output",
+        "ffn_gate",
+        "ffn_up",
+        "ffn_down",
+        "ffn_gate_exps",
+        "ffn_up_exps",
+        "ffn_down_exps",
+        "ffn_gate_up_exps",
+        "ffn_gate_shexp",
+        "ffn_up_shexp",
+        "ffn_down_shexp",
+        "ssm_out",
+    ];
+    if name == "output.weight" {
+        return true;
+    }
+    let Some(rest) = name.strip_prefix("blk.") else {
+        return false;
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return false;
+    }
+    let Some(after) = rest.get(digits..) else {
+        return false;
+    };
+    let Some(kind) = after.strip_prefix('.') else {
+        return false;
+    };
+    KINDS.iter().any(|k| kind == format!("{k}.weight"))
 }
 
 fn string_array(g: &Gguf, key: &str) -> Option<Vec<String>> {
@@ -452,5 +539,31 @@ mod tests {
         assert!(fold
             .unfold(name, &mut vec![0f32; k], k, Some((hd, nk, rep + 1)))
             .is_err());
+    }
+
+    /// The foldable-name rule is the fork's: the output head and the block projections it builds
+    /// through its Hadamard-aware matmul; never a norm, the embedding, or a malformed name.
+    #[test]
+    fn foldable_names_follow_the_fork() {
+        for yes in [
+            "output.weight",
+            "blk.0.attn_qkv.weight",
+            "blk.63.ssm_out.weight",
+            "blk.7.ffn_gate.weight",
+            "blk.7.ffn_down.weight",
+        ] {
+            assert!(is_foldable_weight(yes), "{yes}");
+        }
+        for no in [
+            "token_embd.weight",
+            "blk.0.attn_norm.weight",
+            "blk.0.attn_q.bias",
+            "blk.x.attn_q.weight",
+            "blk.0.attn_q",
+            "output.norm.weight",
+            "",
+        ] {
+            assert!(!is_foldable_weight(no), "{no}");
+        }
     }
 }

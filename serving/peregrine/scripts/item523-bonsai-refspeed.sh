@@ -5,9 +5,10 @@
 # --parity file, a fresh process per request (no prompt reuse), 128-token cap, the runtime's own
 # fit choosing the layers, MTP OFF and MTP ON (--spec-type draft-mtp, where the build accepts it)
 # as separate rows. Timings are the runtime's own "prompt eval" / "eval" lines.
-# (`llama-server` is not used: on this box a host-side agent terminates a listening llama-server
-# about four seconds after start — exit 143, CPU or GPU — and that is not this job's to work
-# around; the completion tool runs like its perplexity and quantize tools do.)
+# (`llama-server` is not used: on the benchmark host a listening llama-server of this build exits
+# about four seconds after start with status 143 (SIGTERM), on CPU or GPU, in or out of the item
+# lease; the cause was not established and is not worked around. The completion tool runs like its
+# perplexity and quantize tools do.)
 #   item523-bonsai-refspeed.sh <parity-256.json> <parity-2048.json> [repeats=2] [ctx=2560]
 # Environment: ITEM523_PRISM (required), ITEM523_SOURCE (required), ITEM523_VARIANT, ITEM523_RUN,
 # ITEM523_WORK (receipts).
@@ -69,9 +70,9 @@ if row mtp-on ctx256 --spec-type draft-mtp; then :; fi
 if grep -q '"rc": 0' <(grep '"mode":"mtp-on"' "$TAG/rows.jsonl"); then
   row mtp-on ctx2048 --spec-type draft-mtp
 else
-  say "MTP ON: llama-completion in this build did not accept --spec-type draft-mtp (see the row's stderr); the speculative row exists on the reference runtime only through its server, which this box terminates"
+  say "MTP ON: llama-completion in this build did not accept --spec-type draft-mtp (see the row's stderr); the speculative row exists on the reference runtime only through its server, which exits about four seconds after start on this host (status 143)"
 fi
 kill $VS 2>/dev/null; wait $VS 2>/dev/null
 say "vram during the rows: peak used $(awk '{if ($2+0 > m) m = $2+0} END {print m}' "$TAG/vram.txt") MiB, min free $(awk 'NR==1 || $3+0 < m {m = $3+0} END {print m}' "$TAG/vram.txt") MiB, max temp $(awk '{if ($4+0 > m) m = $4+0} END {print m}' "$TAG/vram.txt") C ($(wc -l < "$TAG/vram.txt") samples)"
-cp -- "$TAG"/* "$ITEM523_WORK/bonsai-native/" 2>/dev/null
+cp -r "$TAG" "$ITEM523_WORK/bonsai-native/" 2>/dev/null
 say "##### done: $TAG"

@@ -49,10 +49,11 @@ for i in $(seq 0 $((NRUNS - 1))); do
   jq -r ".runs[$i].out_text_full // .runs[$i].answer_visible // \"\"" "$PARITY" > "$TAG/$name.native.txt"
   NATIVE=$(cat "$TAG/$name.native.txt")
   NATIVE_N=$(jq -r "(.runs[$i].out_ids | if type == \"string\" then fromjson else . end) | length" "$PARITY" 2>/dev/null || echo 0)
-  "$ITEM523_PRISM/llama-tokenize" -m "$GGUF" -f "$TAG/$name.prompt" --ids > "$TAG/$name.tok" 2> "$TAG/$name.tok.err"
-  TOKN=$(tr -s ' \n' '\n' < "$TAG/$name.tok" | grep -c '^[0-9][0-9]*$')
   "$ITEM523_PRISM/llama-completion" -m "$GGUF" -f "$TAG/$name.prompt" -n "$N" --temp 0 -no-cnv -sp -c "$CTX" --fit-ctx 256 -t 8 > "$TAG/$name.ref.raw" 2> "$TAG/$name.ref.err"
   rc=$?
+  # the reference's own prompt token count, from its timing line (its tokenizing tool prints no
+  # ids in this build; the count it evaluated is the count that matters)
+  TOKN=$(grep -o -E "prompt eval time += +[0-9.]+ ms / +[0-9]+ tokens" "$TAG/$name.ref.err" | tail -1 | grep -o -E "[0-9]+ tokens" | grep -o -E "^[0-9]+")
   extract "$TAG/$name.ref.raw" "$TAG/$name.prompt" > "$TAG/$name.ref.txt"
   REF=$(cat "$TAG/$name.ref.txt")
   EV=$(grep -o -E "eval time += +[0-9.]+ ms / +[0-9]+ runs" "$TAG/$name.ref.err" | tail -1 | grep -o -E "[0-9]+ runs")
@@ -64,5 +65,6 @@ for i in $(seq 0 $((NRUNS - 1))); do
      '{name: $name, native_ids: $native_n, native_prompt_tokens: $native_pt, reference_prompt_tokens: $tokn, reference_rc: $rc, reference_runs: $ev, common_prefix_chars: $common, equal_text: $eq, native_text: $native, reference_text: $ref}' >> "$TAG/parity.jsonl"
 done
 jq -c '{name, native_ids, reference_prompt_tokens, native_prompt_tokens, reference_rc, reference_runs, common_prefix_chars, equal_text}' "$TAG/parity.jsonl"
-cp -- "$TAG"/* "$ITEM523_WORK/bonsai-native/" 2>/dev/null
+# every run keeps its own directory: a later run must not overwrite an earlier receipt
+cp -r "$TAG" "$ITEM523_WORK/bonsai-native/" 2>/dev/null
 say "##### done: $TAG"

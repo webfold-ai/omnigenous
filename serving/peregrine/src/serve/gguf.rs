@@ -1771,8 +1771,6 @@ pub fn tokenizer_for(path: &str) -> crate::serve::Tokenizer {
 mod tests {
     use super::*;
 
-    /// The block identity, on synthetic bytes: 34 B → 128 weights, `w = (q-1)*d`.
-    #[test]
     /// **The PQ2_0 code order is `Q2_0`'s — weight `4m + l` takes bits `2l..2l+2` of byte `m` —
     /// pinned by measurement** against the reference runtime's own dequantization of the real 27B
     /// file (20,000 blocks of three tensors, one bijection at every position). The plane order this
@@ -1793,6 +1791,7 @@ mod tests {
         assert_eq!(head, vec![-1, 0, 1, 2]);
     }
 
+    /// The block identity, on synthetic bytes: 34 B → 128 weights, `w = (q-1)*d`.
     #[test]
     fn pq2_0_block_is_ternary() {
         let d = 0.25f32;
