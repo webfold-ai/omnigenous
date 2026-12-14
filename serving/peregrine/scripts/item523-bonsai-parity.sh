@@ -32,14 +32,13 @@ say "native carrier $(jq -r .carrier "$PARITY"); runs: $(jq '.runs | length' "$P
 extract() { python3 - "$1" "$2" <<'PY'
 import sys
 out = open(sys.argv[1], encoding='utf-8', errors='replace').read()
-prompt = open(sys.argv[2], encoding='utf-8', errors='replace').read()
-gen = out[len(prompt):] if out.startswith(prompt) else None
-if gen is None:
-    tail = prompt.rstrip()[-40:]
-    i = out.rfind(tail)
-    gen = out[i + len(tail):] if i >= 0 else out
-for mark in ('<|im_end|>', '[end of text]'):
-    gen = gen.replace(mark, '')
+# the generation is what follows the generation prompt and precedes the end-of-turn token
+marker = '<|im_start|>assistant\n<think>\n\n</think>\n\n'
+i = out.find(marker)
+gen = out[i + len(marker):] if i >= 0 else ''
+j = gen.find('<|im_end|>')
+if j >= 0:
+    gen = gen[:j]
 sys.stdout.write(gen.rstrip('\n'))
 PY
 }
@@ -49,7 +48,7 @@ for i in $(seq 0 $((NRUNS - 1))); do
   jq -r ".runs[$i].prompt" "$PARITY" > "$TAG/$name.prompt"
   jq -r ".runs[$i].out_text_full // .runs[$i].answer_visible // \"\"" "$PARITY" > "$TAG/$name.native.txt"
   NATIVE=$(cat "$TAG/$name.native.txt")
-  NATIVE_N=$(jq -r ".runs[$i].out_ids | length" "$PARITY" 2>/dev/null || echo 0)
+  NATIVE_N=$(jq -r "(.runs[$i].out_ids | if type == \"string\" then fromjson else . end) | length" "$PARITY" 2>/dev/null || echo 0)
   "$ITEM523_PRISM/llama-tokenize" -m "$GGUF" -f "$TAG/$name.prompt" --ids > "$TAG/$name.tok" 2> "$TAG/$name.tok.err"
   TOKN=$(tr -s ' \n' '\n' < "$TAG/$name.tok" | grep -c '^[0-9][0-9]*$')
   "$ITEM523_PRISM/llama-completion" -m "$GGUF" -f "$TAG/$name.prompt" -n "$N" --temp 0 -no-cnv -sp -c "$CTX" --fit-ctx 256 -t 8 > "$TAG/$name.ref.raw" 2> "$TAG/$name.ref.err"
