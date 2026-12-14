@@ -1,0 +1,1427 @@
+//! **THE QSA SUMMARY-FIELD HARNESS** — a measuring instrument for the Qwen4 sparse-attention
+//! (QSA) layers, not part of the serving path.
+//!
+//! It captures, per QSA layer and position, the query (pre- and post-RoPE), the key (pre- and
+//! post-RoPE), the value, the attention output and the native indexer query/keys, then scores
+//! three bounded readouts against the exact softmax:
+//!
+//! * `full`   — softmax over every captured key (the ground truth);
+//! * `field`  — an exact window plus mass-weighted centroid wells built pre-RoPE, each attended
+//!              with the additive bias `log M` and rotated to one fixed frame position, plus
+//!              indexer-retrieved exact spill pairs for the tokens a gate flags;
+//! * `linear` — the exact window plus a decayed linear state readout `S_t q_t`,
+//!              `S_t = sum_i gamma^(t-i) v_i k_i^T`, injected with the mass term `log sum gamma^(t-i)`.
+//!
+//! Nothing here is trained, merged or served. The hook is one relaxed atomic load when the
+//! harness is off, so the serving path is unchanged.
+
+use super::*;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// ── the capture hooks ─────────────────────────────────────────────────────────────────────────
+
+static CAPTURE_ON: AtomicBool = AtomicBool::new(false);
+
+/// True while a capture is open. One relaxed load per attention layer when off.
+#[inline]
+pub fn capture_on() -> bool {
+    CAPTURE_ON.load(Ordering::Relaxed)
+}
+
+/// One attention layer's per-position record.
+#[derive(Clone, Debug)]
+pub struct AttnObs {
+    pub layer: usize,
+    pub pos: usize,
+    /// `nh * hd`, pre-RoPE (after the per-head q norm).
+    pub q_pre: Vec<f64>,
+    /// `nh * hd`, post-RoPE as the model sees it.
+    pub q: Vec<f64>,
+    /// `nkv * hd`, pre-RoPE (after the per-head k norm).
+    pub k_pre: Vec<f64>,
+    /// `nkv * hd`, post-RoPE.
+    pub k: Vec<f64>,
+    /// `nkv * hd`.
+    pub v: Vec<f64>,
+    /// `nh * hd`, the raw output-gate logits (empty when the model has no attention gate).
+    pub gate: Vec<f64>,
+    /// `nh * hd`, the attention readout BEFORE the output gate and BEFORE `o_proj`.
+    pub out: Vec<f64>,
+    /// The native indexer's selected cache positions, ascending (`None` for a dense layer).
+    pub sel: Option<Vec<usize>>,
+}
+
+/// The native indexer's own query and raw keys at one position.
+#[derive(Clone, Debug)]
+pub struct IdxObs {
+    pub layer: usize,
+    pub pos: usize,
+    /// `idx_heads * idx_dim`, post-RoPE.
+    pub q: Vec<f64>,
+    /// `(pos + 1) * idx_dim`, the raw key cache INCLUDING this token.
+    pub k_raw: Vec<f64>,
+    pub kept_pools: Vec<usize>,
+    pub sel: Vec<usize>,
+}
+
+thread_local! {
+    static ATTN: RefCell<Vec<AttnObs>> = const { RefCell::new(Vec::new()) };
+    static IDX: RefCell<Vec<IdxObs>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Start collecting this decode step's records.
+pub fn begin_capture() {
+    ATTN.with(|v| v.borrow_mut().clear());
+    IDX.with(|v| v.borrow_mut().clear());
+    CAPTURE_ON.store(true, Ordering::Relaxed);
+}
+
+/// Stop collecting and return this step's records.
+pub fn end_capture() -> (Vec<AttnObs>, Vec<IdxObs>) {
+    CAPTURE_ON.store(false, Ordering::Relaxed);
+    (
+        ATTN.with(|v| std::mem::take(&mut *v.borrow_mut())),
+        IDX.with(|v| std::mem::take(&mut *v.borrow_mut())),
+    )
+}
+
+/// Called by [`attn_step`] after the attention readout, before the output gate and `o_proj`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn observe_attn(
+    layer: usize,
+    pos: usize,
+    q_pre: &[f64],
+    q: &[f64],
+    k_pre: &[f64],
+    k: &[f64],
+    v: &[f64],
+    gate: &[f64],
+    out: &[f64],
+    sel: Option<&[usize]>,
+) {
+    if !capture_on() {
+        return;
+    }
+    ATTN.with(|c| {
+        c.borrow_mut().push(AttnObs {
+            layer,
+            pos,
+            q_pre: q_pre.to_vec(),
+            q: q.to_vec(),
+            k_pre: k_pre.to_vec(),
+            k: k.to_vec(),
+            v: v.to_vec(),
+            gate: gate.to_vec(),
+            out: out.to_vec(),
+            sel: sel.map(|s| s.to_vec()),
+        })
+    });
+}
+
+/// Called by the qwen4 forward after the indexer selection: the indexer query is recomputed from
+/// the same block input with the same walk [`qsa_select_pools`] uses (documented mirror).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn observe_idx(
+    layer: usize,
+    pos: usize,
+    mixed: &[f64],
+    idx_k: &[f64],
+    ix: &IdxW,
+    c: &Config,
+    kept_pools: &[usize],
+    sel: &[usize],
+) {
+    if !capture_on() {
+        return;
+    }
+    let d = ix.k_norm.len();
+    let mut q = super::matvec::cpu_matvec(&ix.q, mixed);
+    for qh in q.chunks_mut(d) {
+        let ss: f64 = qh.iter().map(|v| v * v).sum();
+        let inv = 1.0 / (ss / d as f64 + c.eps as f64).sqrt();
+        for (v, g) in qh.iter_mut().zip(&ix.q_norm) {
+            *v *= inv * *g as f64;
+        }
+        super::hybrid::rope_partial(qh, c.rope_dims, c.theta, pos);
+    }
+    IDX.with(|v| {
+        v.borrow_mut().push(IdxObs {
+            layer,
+            pos,
+            q,
+            k_raw: idx_k.to_vec(),
+            kept_pools: kept_pools.to_vec(),
+            sel: sel.to_vec(),
+        })
+    });
+}
+
+// ── the manifest ─────────────────────────────────────────────────────────────────────────────
+
+fn d_window() -> usize {
+    2048
+}
+fn d_budgets() -> Vec<usize> {
+    vec![64, 256]
+}
+fn d_gammas() -> Vec<f64> {
+    vec![1.0, 0.999]
+}
+fn d_gates() -> Vec<String> {
+    vec![
+        "none".into(),
+        "residual".into(),
+        "surprisal".into(),
+        "random".into(),
+    ]
+}
+fn d_seed() -> u64 {
+    0x5157_0000_0000_0001
+}
+fn d_depths() -> Vec<f64> {
+    vec![0.15, 0.35, 0.55, 0.75, 0.9]
+}
+fn d_needles() -> usize {
+    3
+}
+fn d_stride() -> usize {
+    64
+}
+fn d_spill() -> f64 {
+    0.01
+}
+fn d_rank() -> usize {
+    64
+}
+fn d_len() -> Vec<usize> {
+    vec![8192, 16384, 32768]
+}
+
+/// The frozen experiment definition. Every field that changes a number is hashed into the
+/// manifest digest written beside the rows.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Manifest {
+    /// The Qwen4 GGUF to read.
+    pub model: String,
+    /// A UTF-8 corpus slice. `None` builds a synthetic token stream (the QSA fixture smoke run).
+    #[serde(default)]
+    pub corpus: Option<String>,
+    #[serde(default = "d_len")]
+    pub lengths: Vec<usize>,
+    #[serde(default = "d_window")]
+    pub window: usize,
+    #[serde(default = "d_budgets")]
+    pub well_budgets: Vec<usize>,
+    #[serde(default = "d_gammas")]
+    pub gammas: Vec<f64>,
+    #[serde(default = "d_gates")]
+    pub spill_gates: Vec<String>,
+    #[serde(default = "d_seed")]
+    pub seed: u64,
+    #[serde(default = "d_depths")]
+    pub depths: Vec<f64>,
+    #[serde(default = "d_needles")]
+    pub needles_per_class: usize,
+    /// Measure every `measure_stride` positions (plus the last).
+    #[serde(default = "d_stride")]
+    pub measure_stride: usize,
+    /// Fraction of the pre-window positions a spill gate flags.
+    #[serde(default = "d_spill")]
+    pub spill_rate: f64,
+    /// Rank of the residual gate's truncated key second-moment projector.
+    #[serde(default = "d_rank")]
+    pub residual_rank: usize,
+    /// Run the end-to-end needle/aggregation questions (needs a tokenizer-bearing checkpoint).
+    #[serde(default)]
+    pub end_to_end: bool,
+    /// Run the model on its dense attention path. The `full` arm is then the model's own readout
+    /// and `full_vs_model` is the capture-precision check; on the QSA path it measures the
+    /// sparse-vs-dense gap instead.
+    #[serde(default)]
+    pub dense_attn: bool,
+    /// Cap on decoded tokens (the smoke run).
+    #[serde(default)]
+    pub max_tokens: Option<usize>,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+// ── deterministic RNG and hashing ────────────────────────────────────────────────────────────
+
+#[derive(Clone)]
+struct Rng(u64);
+
+impl Rng {
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        if n == 0 {
+            0
+        } else {
+            (self.next_u64() % n as u64) as usize
+        }
+    }
+    fn f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+fn hash_tokens(t: &[usize]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &x in t {
+        for b in (x as u64).to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+// ── small dense math ────────────────────────────────────────────────────────────────────────
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn softmax(logits: &[f64]) -> Vec<f64> {
+    let mut mx = f64::NEG_INFINITY;
+    for &x in logits {
+        if x > mx {
+            mx = x;
+        }
+    }
+    let mut e: Vec<f64> = logits.iter().map(|x| (x - mx).exp()).collect();
+    let z: f64 = e.iter().sum();
+    if z > 0.0 {
+        for x in e.iter_mut() {
+            *x /= z;
+        }
+    }
+    e
+}
+
+fn log_softmax_at(logits: &[f64], t: usize) -> f64 {
+    let mx = logits.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let z: f64 = logits.iter().map(|x| (x - mx).exp()).sum();
+    logits[t] - mx - z.ln()
+}
+
+fn cosine(a: &[f64], b: &[f64]) -> f64 {
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for (x, y) in a.iter().zip(b) {
+        ab += x * y;
+        aa += x * x;
+        bb += y * y;
+    }
+    if aa == 0.0 || bb == 0.0 {
+        return if aa == bb { 1.0 } else { 0.0 };
+    }
+    ab / (aa.sqrt() * bb.sqrt())
+}
+
+fn rms_diff(a: &[f64], b: &[f64]) -> f64 {
+    if a.is_empty() {
+        return 0.0;
+    }
+    (a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum::<f64>() / a.len() as f64).sqrt()
+}
+
+fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
+}
+
+/// Symmetric Jacobi eigen-decomposition. Returns `(eigenvalues, eigenvectors)` with the
+/// eigenvectors as columns. Small `n` (the head width) only.
+fn sym_eig(input: &[f64], n: usize) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let mut a = input.to_vec();
+    let mut v = vec![0.0; n * n];
+    for i in 0..n {
+        v[i * n + i] = 1.0;
+    }
+    for _sweep in 0..64 {
+        let mut off = 0.0;
+        for p in 0..n {
+            for q in p + 1..n {
+                off += a[p * n + q] * a[p * n + q];
+            }
+        }
+        if off < 1e-24 {
+            break;
+        }
+        for p in 0..n {
+            for q in p + 1..n {
+                let apq = a[p * n + q];
+                if apq.abs() < 1e-18 {
+                    continue;
+                }
+                let (app, aqq) = (a[p * n + p], a[q * n + q]);
+                let phi = 0.5 * (aqq - app) / apq;
+                let t = if phi >= 0.0 {
+                    1.0 / (phi + (1.0 + phi * phi).sqrt())
+                } else {
+                    -1.0 / (-phi + (1.0 + phi * phi).sqrt())
+                };
+                let c = 1.0 / (1.0 + t * t).sqrt();
+                let s = t * c;
+                for k in 0..n {
+                    let (akp, akq) = (a[k * n + p], a[k * n + q]);
+                    a[k * n + p] = c * akp - s * akq;
+                    a[k * n + q] = s * akp + c * akq;
+                }
+                for k in 0..n {
+                    let (apk, aqk) = (a[p * n + k], a[q * n + k]);
+                    a[p * n + k] = c * apk - s * aqk;
+                    a[q * n + k] = s * apk + c * aqk;
+                }
+                for k in 0..n {
+                    let (vkp, vkq) = (v[k * n + p], v[k * n + q]);
+                    v[k * n + p] = c * vkp - s * vkq;
+                    v[k * n + q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+    let vals = (0..n).map(|i| a[i * n + i]).collect();
+    let vecs = (0..n)
+        .map(|j| (0..n).map(|i| v[i * n + j]).collect())
+        .collect();
+    (vals, vecs)
+}
+
+// ── the per-layer history ───────────────────────────────────────────────────────────────────
+
+#[derive(Default)]
+struct Hist {
+    /// post-RoPE keys, `[pos][nkv * hd]`
+    k: Vec<Vec<f64>>,
+    /// pre-RoPE keys, `[pos][nkv * hd]`
+    kp: Vec<Vec<f64>>,
+    /// values, `[pos][nkv * hd]`
+    v: Vec<Vec<f64>>,
+}
+
+/// One output row. Every length is its own row; nothing is averaged across needle classes.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Row {
+    pub length: usize,
+    pub layer: usize,
+    pub arm: String,
+    pub wells: usize,
+    pub gate: String,
+    pub gamma: f64,
+    pub positions: usize,
+    /// Mean over measured positions and query heads of `1 - cos(arm, full)`.
+    pub cos_div: f64,
+    /// Mean over measured positions and query heads of the RMS difference.
+    pub rms_div: f64,
+    /// Max |full - the model's own readout| over the same set (the ground-truth check).
+    pub full_vs_model: f64,
+    pub window_bytes: u64,
+    pub well_bytes: u64,
+    pub state_bytes: u64,
+    /// The spill store, counted separately and never folded into the resident bytes.
+    pub spill_bytes: u64,
+}
+
+struct Acc {
+    cos: f64,
+    rms: f64,
+    n: usize,
+    full_model: f64,
+    spill: u64,
+}
+
+impl Acc {
+    fn new() -> Acc {
+        Acc {
+            cos: 0.0,
+            rms: 0.0,
+            n: 0,
+            full_model: 0.0,
+            spill: 0,
+        }
+    }
+    fn add(&mut self, a: &[f64], b: &[f64], model: &[f64]) {
+        self.cos += 1.0 - cosine(a, b);
+        self.rms += rms_diff(a, b);
+        self.full_model = self.full_model.max(max_abs_diff(b, model));
+        self.n += 1;
+    }
+    fn row(
+        &self,
+        length: usize,
+        layer: usize,
+        arm: &str,
+        wells: usize,
+        gate: &str,
+        gamma: f64,
+        mem: (u64, u64, u64),
+    ) -> Row {
+        let n = self.n.max(1) as f64;
+        Row {
+            length,
+            layer,
+            arm: arm.into(),
+            wells,
+            gate: gate.into(),
+            gamma,
+            positions: self.n,
+            cos_div: self.cos / n,
+            rms_div: self.rms / n,
+            full_vs_model: self.full_model,
+            window_bytes: mem.0,
+            well_bytes: mem.1,
+            state_bytes: mem.2,
+            spill_bytes: self.spill,
+        }
+    }
+}
+
+// ── the arms ────────────────────────────────────────────────────────────────────────────────
+
+/// The decayed linear state for one (layer, kv head, gamma): `S = sum gamma^(t-i) v_i k_i^T`
+/// and the mass `sum gamma^(t-i)`.
+struct LinState {
+    s: Vec<f64>,
+    mass: f64,
+}
+
+impl LinState {
+    fn new(hd: usize) -> LinState {
+        LinState {
+            s: vec![0.0; hd * hd],
+            mass: 0.0,
+        }
+    }
+    fn update(&mut self, gamma: f64, kp: &[f64], v: &[f64]) {
+        let hd = kp.len();
+        for j in 0..hd {
+            let row = &mut self.s[j * hd..(j + 1) * hd];
+            for i in 0..hd {
+                row[i] = gamma * row[i] + v[j] * kp[i];
+            }
+        }
+        self.mass = gamma * self.mass + 1.0;
+    }
+    /// `S q` for a pre-RoPE query.
+    fn read(&self, q: &[f64]) -> Vec<f64> {
+        let hd = q.len();
+        let mut r = vec![0.0; hd];
+        for j in 0..hd {
+            r[j] = dot(&self.s[j * hd..(j + 1) * hd], q);
+        }
+        r
+    }
+}
+
+#[derive(Default)]
+struct Agg {
+    cos: f64,
+    rms: f64,
+    n: usize,
+    full_model: f64,
+    spill: u64,
+    window: u64,
+    well: u64,
+    state: u64,
+}
+
+impl Agg {
+    #[allow(clippy::too_many_arguments)]
+    fn add(&mut self, arm: &[f64], full: &[f64], model: &[f64], spill: u64, mem: (u64, u64, u64)) {
+        self.cos += 1.0 - cosine(arm, full);
+        self.rms += rms_diff(arm, full);
+        self.full_model = self.full_model.max(max_abs_diff(full, model));
+        self.n += 1;
+        self.spill = self.spill.max(spill);
+        self.window = mem.0;
+        self.well = mem.1;
+        self.state = mem.2;
+    }
+    fn row(
+        &self,
+        length: usize,
+        layer: usize,
+        arm: &str,
+        wells: usize,
+        gate: &str,
+        gamma: f64,
+    ) -> Row {
+        let n = self.n.max(1) as f64;
+        Row {
+            length,
+            layer,
+            arm: arm.into(),
+            wells,
+            gate: gate.into(),
+            gamma,
+            positions: self.n,
+            cos_div: self.cos / n,
+            rms_div: self.rms / n,
+            full_vs_model: self.full_model,
+            window_bytes: self.window,
+            well_bytes: self.well,
+            state_bytes: self.state,
+            spill_bytes: self.spill,
+        }
+    }
+}
+
+type AggKey = (String, usize, String, u64);
+
+fn well_centroids(
+    hist: &Hist,
+    mass: &[f64],
+    old: &[usize],
+    exclude: &[usize],
+    budget: usize,
+    kvh: usize,
+    hd: usize,
+) -> Vec<(Vec<f64>, Vec<f64>, f64)> {
+    let total: f64 = old
+        .iter()
+        .filter(|t| !exclude.contains(t))
+        .map(|&t| mass[t])
+        .sum();
+    if old.is_empty() || total <= 0.0 || budget == 0 {
+        return Vec::new();
+    }
+    let target = total / budget as f64;
+    let mut wells = Vec::with_capacity(budget);
+    let (mut ck, mut cv, mut cm) = (vec![0.0; hd], vec![0.0; hd], 0.0);
+    let mut b = 0usize;
+    for &t in old {
+        if exclude.contains(&t) {
+            continue;
+        }
+        let w = mass[t];
+        if w <= 0.0 {
+            continue;
+        }
+        for j in 0..hd {
+            ck[j] += w * hist.kp[t][kvh * hd + j];
+            cv[j] += w * hist.v[t][kvh * hd + j];
+        }
+        cm += w;
+        // close this bucket at the next equal-mass boundary
+        if cm >= target * (b + 1) as f64 && b + 1 < budget {
+            for x in ck.iter_mut() {
+                *x /= cm;
+            }
+            for x in cv.iter_mut() {
+                *x /= cm;
+            }
+            wells.push((std::mem::take(&mut ck), std::mem::take(&mut cv), cm));
+            ck = vec![0.0; hd];
+            cv = vec![0.0; hd];
+            cm = 0.0;
+            b += 1;
+        }
+    }
+    if cm > 0.0 {
+        for x in ck.iter_mut() {
+            *x /= cm;
+        }
+        for x in cv.iter_mut() {
+            *x /= cm;
+        }
+        wells.push((ck, cv, cm));
+    }
+    wells
+}
+
+/// Score one measured position on one QSA layer into the aggregate map.
+#[allow(clippy::too_many_arguments)]
+fn score_position(
+    c: &Config,
+    mf: &Manifest,
+    l: usize,
+    p: usize,
+    obs: &AttnObs,
+    _idx: Option<&IdxObs>,
+    hist: &Hist,
+    logprobs: &[f64],
+    lin: &[LinState],
+    aggs: &mut std::collections::BTreeMap<AggKey, Agg>,
+) {
+    let (nh, nkv, hd) = (c.nh, c.nkv, c.hd);
+    let scale = 1.0 / (hd as f64).sqrt();
+    let n = p + 1;
+    let wstart = n.saturating_sub(mf.window);
+    let old: Vec<usize> = (0..wstart).collect();
+    let win: Vec<usize> = (wstart..n).collect();
+    let frame = p.saturating_sub(mf.window);
+
+    // exact softmax per query head, and the group mass used to build the wells
+    let mut wfull: Vec<Vec<f64>> = Vec::with_capacity(nh);
+    let mut gmass: Vec<Vec<f64>> = vec![vec![0.0f64; n]; nkv];
+    for h in 0..nh {
+        let kvh = h * nkv / nh;
+        let qh = &obs.q[h * hd..(h + 1) * hd];
+        let logits: Vec<f64> = (0..n)
+            .map(|t| dot(qh, &hist.k[t][kvh * hd..(kvh + 1) * hd]) * scale)
+            .collect();
+        let w = softmax(&logits);
+        let share = 1.0 / (nh / nkv) as f64;
+        for t in 0..n {
+            gmass[kvh][t] += w[t] * share;
+        }
+        wfull.push(w);
+    }
+
+    let key = |arm: &str, wells: usize, gate: &str, gamma: f64| -> AggKey {
+        (arm.into(), wells, gate.into(), gamma.to_bits())
+    };
+
+    // ── full ──
+    for h in 0..nh {
+        let kvh = h * nkv / nh;
+        let mut o = vec![0.0; hd];
+        for t in 0..n {
+            let w = wfull[h][t];
+            for j in 0..hd {
+                o[j] += w * hist.v[t][kvh * hd + j];
+            }
+        }
+        let model = &obs.out[h * hd..(h + 1) * hd];
+        aggs.entry(key("full", 0, "-", 1.0)).or_default().add(
+            &o,
+            &o,
+            model,
+            0,
+            (n as u64 * nkv as u64 * hd as u64 * 2 * 8, 0, 0),
+        );
+    }
+
+    // gate flags per kv head, computed once
+    let mut flags: std::collections::BTreeMap<(String, usize), Vec<usize>> = Default::default();
+    let kflag = ((mf.spill_rate * old.len() as f64).round() as usize).min(old.len());
+    for kvh in 0..nkv {
+        // residual: rank-r truncated key second moment
+        if old.len() > 1 {
+            let mut cm = vec![0.0; hd * hd];
+            for &t in &old {
+                let w = gmass[kvh][t].max(1e-12);
+                let kt = &hist.kp[t][kvh * hd..(kvh + 1) * hd];
+                for i in 0..hd {
+                    for j in 0..hd {
+                        cm[i * hd + j] += w * kt[i] * kt[j];
+                    }
+                }
+            }
+            let (vals, vecs) = sym_eig(&cm, hd);
+            let mut order: Vec<usize> = (0..hd).collect();
+            order.sort_by(|&a, &b| vals[b].total_cmp(&vals[a]));
+            let r = mf.residual_rank.min(hd);
+            let mut resid: Vec<(f64, usize)> = old
+                .iter()
+                .map(|&t| {
+                    let kt = &hist.kp[t][kvh * hd..(kvh + 1) * hd];
+                    let mut proj = vec![0.0; hd];
+                    for &e in order.iter().take(r) {
+                        let ve = &vecs[e];
+                        let coef = dot(ve, kt);
+                        for i in 0..hd {
+                            proj[i] += coef * ve[i];
+                        }
+                    }
+                    let r2: f64 = (0..hd).map(|i| (kt[i] - proj[i]).powi(2)).sum();
+                    (r2.sqrt(), t)
+                })
+                .collect();
+            resid.sort_by(|a, b| b.0.total_cmp(&a.0));
+            flags.insert(
+                ("residual".into(), kvh),
+                resid.iter().take(kflag).map(|x| x.1).collect(),
+            );
+        }
+        // surprisal: the least likely observed next token first
+        let mut sur: Vec<(f64, usize)> = old
+            .iter()
+            .map(|&t| (logprobs.get(t).copied().unwrap_or(0.0), t))
+            .collect();
+        sur.sort_by(|a, b| a.0.total_cmp(&b.0));
+        flags.insert(
+            ("surprisal".into(), kvh),
+            sur.iter().take(kflag).map(|x| x.1).collect(),
+        );
+        // random, same rate
+        let mut rng = Rng(mf.seed ^ ((p as u64) << 32) ^ ((l as u64) << 16) ^ kvh as u64);
+        let mut pool = old.clone();
+        for i in (1..pool.len()).rev() {
+            let j = rng.below(i + 1);
+            pool.swap(i, j);
+        }
+        flags.insert(
+            ("random".into(), kvh),
+            pool.into_iter().take(kflag).collect(),
+        );
+        flags.insert(("none".into(), kvh), Vec::new());
+    }
+
+    let sel: Vec<usize> = obs.sel.clone().unwrap_or_else(|| (0..n).collect());
+    let sel_set: std::collections::BTreeSet<usize> = sel.iter().copied().collect();
+
+    // ── field ──
+    for &budget in &mf.well_budgets {
+        for gate in &mf.spill_gates {
+            for h in 0..nh {
+                let kvh = h * nkv / nh;
+                let qh = &obs.q[h * hd..(h + 1) * hd];
+                let flagged = flags.get(&(gate.clone(), kvh)).cloned().unwrap_or_default();
+                let spill: Vec<usize> = flagged
+                    .into_iter()
+                    .filter(|t| sel_set.contains(t) && t < &wstart)
+                    .collect();
+                let wells = well_centroids(hist, &gmass[kvh], &old, &spill, budget, kvh, hd);
+                let mut logits = Vec::with_capacity(win.len() + wells.len() + spill.len());
+                let mut vals: Vec<&[f64]> = Vec::with_capacity(logits.capacity());
+                for &t in &win {
+                    logits.push(dot(qh, &hist.k[t][kvh * hd..(kvh + 1) * hd]) * scale);
+                    vals.push(&hist.v[t][kvh * hd..(kvh + 1) * hd]);
+                }
+                for (ck, cv, cm) in &wells {
+                    let mut rk = ck.clone();
+                    super::hybrid::rope_partial(&mut rk, c.rope_dims, c.theta, frame);
+                    logits.push(dot(qh, &rk) * scale + cm.ln());
+                    vals.push(cv);
+                }
+                for &t in &spill {
+                    logits.push(dot(qh, &hist.k[t][kvh * hd..(kvh + 1) * hd]) * scale);
+                    vals.push(&hist.v[t][kvh * hd..(kvh + 1) * hd]);
+                }
+                let w = softmax(&logits);
+                let mut o = vec![0.0; hd];
+                for (i, vv) in vals.iter().enumerate() {
+                    for j in 0..hd {
+                        o[j] += w[i] * vv[j];
+                    }
+                }
+                let full = {
+                    let mut f = vec![0.0; hd];
+                    for t in 0..n {
+                        let wt = wfull[h][t];
+                        for j in 0..hd {
+                            f[j] += wt * hist.v[t][kvh * hd + j];
+                        }
+                    }
+                    f
+                };
+                let model = &obs.out[h * hd..(h + 1) * hd];
+                let mem = (
+                    win.len() as u64 * nkv as u64 * hd as u64 * 2 * 8,
+                    budget as u64 * nkv as u64 * (hd as u64 * 2 * 8 + 8),
+                    0,
+                );
+                aggs.entry(key("field", budget, gate, 1.0))
+                    .or_default()
+                    .add(
+                        &o,
+                        &full,
+                        model,
+                        spill.len() as u64 * nkv as u64 * hd as u64 * 2 * 8,
+                        mem,
+                    );
+            }
+        }
+    }
+
+    // ── linear ──
+    for (gi, &gamma) in mf.gammas.iter().enumerate() {
+        for h in 0..nh {
+            let kvh = h * nkv / nh;
+            let st = &lin[gi * nkv + kvh];
+            let qh = &obs.q_pre[h * hd..(h + 1) * hd];
+            let r = st.read(qh);
+            let mass = st.mass.max(1e-12);
+            let mut logits: Vec<f64> = win
+                .iter()
+                .map(|&t| {
+                    dot(
+                        &obs.q[h * hd..(h + 1) * hd],
+                        &hist.k[t][kvh * hd..(kvh + 1) * hd],
+                    ) * scale
+                })
+                .collect();
+            logits.push(mass.ln());
+            let w = softmax(&logits);
+            let mut o = vec![0.0; hd];
+            for (i, &t) in win.iter().enumerate() {
+                for j in 0..hd {
+                    o[j] += w[i] * hist.v[t][kvh * hd + j];
+                }
+            }
+            for j in 0..hd {
+                o[j] += w[win.len()] * r[j] / mass;
+            }
+            let full = {
+                let mut f = vec![0.0; hd];
+                for t in 0..n {
+                    let wt = wfull[h][t];
+                    for j in 0..hd {
+                        f[j] += wt * hist.v[t][kvh * hd + j];
+                    }
+                }
+                f
+            };
+            let model = &obs.out[h * hd..(h + 1) * hd];
+            let mem = (
+                win.len() as u64 * nkv as u64 * hd as u64 * 2 * 8,
+                0,
+                nkv as u64 * hd as u64 * hd as u64 * 8 + 8,
+            );
+            aggs.entry(key("linear", 0, "-", gamma))
+                .or_default()
+                .add(&o, &full, model, 0, mem);
+        }
+    }
+}
+
+// ── the document generator ──────────────────────────────────────────────────────────────────
+
+/// One end-to-end question with the exact string its answer must contain.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Question {
+    /// `K`, `S` or `agg`.
+    pub class: String,
+    pub text: String,
+    pub answer: String,
+}
+
+#[derive(Clone, Debug)]
+struct Doc {
+    tokens: Vec<usize>,
+    questions: Vec<Question>,
+}
+
+fn corpus_text(path: &str, max_bytes: usize) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("corpus {path}: {e}"))?;
+    let take = bytes.len().min(max_bytes);
+    Ok(String::from_utf8_lossy(&bytes[..take]).into_owned())
+}
+
+/// Deterministic synthetic stream over the checkpoint's vocabulary (the smoke run).
+fn synthetic_tokens(mf: &Manifest, vocab: usize, length: usize) -> Vec<usize> {
+    let n = mf.max_tokens.unwrap_or(length).min(length);
+    let mut rng = Rng(mf.seed ^ length as u64);
+    (0..n).map(|_| rng.below(vocab.max(1))).collect()
+}
+
+/// The corpus document with planted needles at the frozen depths.
+///
+/// Class `K` inserts one fresh high-entropy identifier statement per depth.
+/// Class `S` inserts a first statement at its depth and a second one, the SAME key phrase and a
+/// DIFFERENT value, a little later: the later key direction is already spanned by the earlier.
+/// The aggregation probe plants one word a known number of times.
+fn corpus_document(mf: &Manifest, m: &Model, length: usize) -> Result<Doc, String> {
+    let path = mf.corpus.as_ref().unwrap();
+    let text = corpus_text(path, length.saturating_mul(8).max(1 << 20))?;
+    let tk = crate::serve::gguf::tokenizer_for(&mf.model);
+    let base = tk.encode(&text);
+    if base.is_empty() {
+        return Err("corpus tokenised to nothing".into());
+    }
+    let mut toks: Vec<usize> = base.iter().copied().take(length).collect();
+    while toks.len() < length {
+        let take = (length - toks.len()).min(base.len());
+        toks.extend_from_slice(&base[..take]);
+    }
+
+    let mut rng = Rng(mf.seed ^ length as u64);
+    let mut questions = Vec::new();
+    let projects = ["ORION", "VEGA", "LYRA", "CYGNUS", "DRACO", "ATLAS"];
+    let words = ["falcon", "harbor", "lantern", "meadow", "quartz", "river"];
+    let insert = |toks: &mut Vec<usize>, at: usize, txt: &str, tk: &crate::serve::Tokenizer| {
+        let nt = tk.encode(txt);
+        let at = at.min(toks.len().saturating_sub(nt.len()));
+        toks[at..at + nt.len()].copy_from_slice(&nt);
+    };
+
+    for d in &mf.depths {
+        let at = ((*d * length as f64) as usize).min(length.saturating_sub(8));
+        for _ in 0..mf.needles_per_class {
+            let pr = projects[rng.below(projects.len())];
+            let code: u32 = rng.below(9000) as u32 + 1000;
+            insert(
+                &mut toks,
+                at,
+                &format!(" The vault passphrase for {pr} is {code}. "),
+                &tk,
+            );
+            questions.push(Question {
+                class: "K".into(),
+                text: format!(" What is the vault passphrase for {pr}? Answer:"),
+                answer: code.to_string(),
+            });
+
+            let pr2 = projects[rng.below(projects.len())];
+            let c1: u32 = rng.below(9000) as u32 + 1000;
+            let c2 = (c1 + 1 + rng.below(9000) as u32) % 10000;
+            insert(
+                &mut toks,
+                at.saturating_sub(4),
+                &format!(" The access code for {pr2} is {c1}. "),
+                &tk,
+            );
+            insert(
+                &mut toks,
+                at,
+                &format!(" The access code for {pr2} is {c2}. "),
+                &tk,
+            );
+            questions.push(Question {
+                class: "S".into(),
+                text: format!(" What is the access code for {pr2}? Answer:"),
+                answer: c2.to_string(),
+            });
+        }
+    }
+    // the aggregation probe: one word, planted a known number of times
+    let word = words[rng.below(words.len())];
+    let planted = 3 + rng.below(5);
+    for _ in 0..planted {
+        let at = rng.below(length.saturating_sub(4));
+        insert(&mut toks, at, &format!(" {word} "), &tk);
+    }
+    let wt = tk.encode(&format!(" {word} "));
+    let mut count = 0usize;
+    if wt.len() > 0 {
+        count = toks
+            .windows(wt.len())
+            .filter(|w| *w == wt.as_slice())
+            .count();
+    }
+    questions.push(Question {
+        class: "agg".into(),
+        text: format!(
+            " How many times does the word {word} appear in the text above? Answer with a number:"
+        ),
+        answer: count.to_string(),
+    });
+
+    let _ = m;
+    Ok(Doc {
+        tokens: toks,
+        questions,
+    })
+}
+
+fn build_document(mf: &Manifest, m: &Model, length: usize) -> Result<Doc, String> {
+    if mf.corpus.is_some() {
+        corpus_document(mf, m, length)
+    } else {
+        Ok(Doc {
+            tokens: synthetic_tokens(mf, m.cfg.vocab, length),
+            questions: Vec::new(),
+        })
+    }
+}
+
+// ── the driver ─────────────────────────────────────────────────────────────────────────────
+
+/// What one run wrote.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Report {
+    pub label: String,
+    pub model: String,
+    pub lengths: Vec<usize>,
+    pub qsa_layers: Vec<usize>,
+    pub tensors: Vec<String>,
+    pub token_hashes: Vec<(usize, u64)>,
+    pub manifest_digest: u64,
+    pub rows: Vec<Row>,
+    pub verdicts: Vec<Verdict>,
+    pub peak_rss_kb: u64,
+    pub wall_s: f64,
+    pub end_to_end: Vec<serde_json::Value>,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Verdict {
+    pub id: String,
+    pub statement: String,
+    pub verdict: String,
+    pub evidence: String,
+}
+
+fn peak_rss_kb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))
+                .and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse().ok()))
+        })
+        .unwrap_or(0)
+}
+
+/// Run the frozen manifest and write `manifest.json`, `rows.csv`, `rows.json`, `summary.json`
+/// and `results.md` into `out_dir`.
+pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
+    let t0 = std::time::Instant::now();
+    let raw = std::fs::read_to_string(manifest_path)
+        .map_err(|e| format!("manifest {manifest_path}: {e}"))?;
+    let mf: Manifest = serde_json::from_str(&raw).map_err(|e| format!("manifest parse: {e}"))?;
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("out dir {out_dir}: {e}"))?;
+
+    let m = load_model_qwen4exp_gguf(&mf.model, modelfold::simt::Carrier::F32, true);
+    let c = m.cfg.clone();
+    let qsa_layers: Vec<usize> = (0..c.layers)
+        .filter(|&l| m.layers[l].idx.is_some() && c.compress.get(l).copied().unwrap_or(0) > 0)
+        .collect();
+    let mut tensors = Vec::new();
+    for &l in &qsa_layers {
+        for t in [
+            "indexer.q_proj.weight",
+            "indexer.k_proj.weight",
+            "indexer.q_norm.weight",
+            "indexer.k_norm.weight",
+        ] {
+            tensors.push(format!("blk.{l}.{t}"));
+        }
+    }
+
+    let label = mf.label.clone().unwrap_or_else(|| "qsa-field".into());
+    let mut all_rows: Vec<Row> = Vec::new();
+    let mut token_hashes = Vec::new();
+    let mut e2e: Vec<serde_json::Value> = Vec::new();
+    let gammas = mf.gammas.clone();
+    let nkv = c.nkv;
+
+    for &length in &mf.lengths {
+        let doc = build_document(&mf, &m, length)?;
+        let tokens = doc.tokens;
+        if tokens.is_empty() {
+            continue;
+        }
+        token_hashes.push((length, hash_tokens(&tokens)));
+        let mut st = Qwen4State::new(&m.cfg);
+        st.dense_attn = mf.dense_attn;
+        let mut hist: Vec<Hist> = (0..c.layers).map(|_| Hist::default()).collect();
+        let mut lin: Vec<Vec<LinState>> = (0..c.layers)
+            .map(|_| {
+                (0..gammas.len() * nkv)
+                    .map(|_| LinState::new(c.hd))
+                    .collect()
+            })
+            .collect();
+        let mut logprobs = vec![f64::NAN; tokens.len()];
+        let mut layer_aggs: std::collections::BTreeMap<
+            usize,
+            std::collections::BTreeMap<AggKey, Agg>,
+        > = Default::default();
+
+        for p in 0..tokens.len() {
+            begin_capture();
+            let logits = cpu_step_qwen4exp(&m, &mut st, tokens[p]);
+            let (atts, idxs) = end_capture();
+            if p + 1 < tokens.len() {
+                logprobs[p] = log_softmax_at(&logits, tokens[p + 1]);
+            }
+            for o in &atts {
+                hist[o.layer].k.push(o.k.clone());
+                hist[o.layer].kp.push(o.k_pre.clone());
+                hist[o.layer].v.push(o.v.clone());
+                for (gi, &gamma) in gammas.iter().enumerate() {
+                    for kvh in 0..nkv {
+                        let kp = &o.k_pre[kvh * c.hd..(kvh + 1) * c.hd];
+                        let v = &o.v[kvh * c.hd..(kvh + 1) * c.hd];
+                        lin[o.layer][gi * nkv + kvh].update(gamma, kp, v);
+                    }
+                }
+            }
+            let measured = p >= 1 && (p % mf.measure_stride == 0 || p + 1 == tokens.len());
+            if measured {
+                for o in &atts {
+                    let ix = idxs.iter().find(|x| x.layer == o.layer && x.pos == p);
+                    let aggs = layer_aggs.entry(o.layer).or_default();
+                    score_position(
+                        &c,
+                        &mf,
+                        o.layer,
+                        p,
+                        o,
+                        ix,
+                        &hist[o.layer],
+                        &logprobs,
+                        &lin[o.layer],
+                        aggs,
+                    );
+                }
+            }
+        }
+        for (layer, aggs) in layer_aggs {
+            for ((arm, wells, gate, gbits), a) in aggs {
+                all_rows.push(a.row(length, layer, &arm, wells, &gate, f64::from_bits(gbits)));
+            }
+        }
+
+        if mf.end_to_end && !doc.questions.is_empty() {
+            let tk = crate::serve::gguf::tokenizer_for(&mf.model);
+            e2e.extend(run_questions(&m, &tokens, &doc.questions, &tk));
+        }
+    }
+
+    // ── verdicts ──
+    let mut verdicts = Vec::new();
+    let field_none = |wells: usize| -> Vec<&Row> {
+        all_rows
+            .iter()
+            .filter(|r| r.arm == "field" && r.wells == wells && r.gate == "none")
+            .collect()
+    };
+    let recall = |class: &str| -> Option<(f64, usize)> {
+        let xs: Vec<&serde_json::Value> = e2e.iter().filter(|v| v["class"] == class).collect();
+        if xs.is_empty() {
+            return None;
+        }
+        let hit = xs.iter().filter(|v| v["correct"] == true).count();
+        Some((hit as f64 / xs.len() as f64, xs.len()))
+    };
+    let (k_rec, s_rec) = (recall("K"), recall("S"));
+    match (k_rec, s_rec) {
+        (Some((k, kn)), Some((s, sn))) => {
+            let yes = s < k - 1e-9;
+            verdicts.push(Verdict {
+                id: "a".into(),
+                statement: "class S recall under field (no spill) is materially below class K"
+                    .into(),
+                verdict: if yes {
+                    "confirmed".into()
+                } else {
+                    "refuted".into()
+                },
+                evidence: format!("K {k:.3} ({kn}), S {s:.3} ({sn})"),
+            });
+        }
+        _ => verdicts.push(Verdict {
+            id: "a".into(),
+            statement: "class S recall under field (no spill) is materially below class K".into(),
+            verdict: "undecided".into(),
+            evidence:
+                "end-to-end recall not measured (no tokenizer-bearing Qwen4 checkpoint in this run)"
+                    .into(),
+        }),
+    }
+    verdicts.push(Verdict {
+        id: "b".into(),
+        statement:
+            "the residual gate recovers class K better than class S; surprisal narrows the gap"
+                .into(),
+        verdict: "undecided".into(),
+        evidence: if e2e.is_empty() {
+            "end-to-end recall not measured".into()
+        } else {
+            "recorded in summary.json (per-gate class recall)".into()
+        },
+    });
+    let mut c_conf = true;
+    let mut c_pairs = 0usize;
+    let mut c_evidence = String::new();
+    for &w in &mf.well_budgets {
+        let fields = field_none(w);
+        for f in &fields {
+            if let Some(linr) = all_rows
+                .iter()
+                .find(|r| r.arm == "linear" && r.layer == f.layer && r.length == f.length)
+            {
+                c_pairs += 1;
+                if !(linr.cos_div > f.cos_div) {
+                    c_conf = false;
+                    c_evidence.push_str(&format!(
+                        "L{}@{} linear {:.4} <= field {:.4}; ",
+                        f.layer, f.length, linr.cos_div, f.cos_div
+                    ));
+                }
+            }
+        }
+    }
+    verdicts.push(Verdict {
+        id: "c".into(),
+        statement: "linear diverges more than field at every layer".into(),
+        verdict: if c_pairs == 0 {
+            "undecided".into()
+        } else if c_conf {
+            "confirmed".into()
+        } else {
+            "refuted".into()
+        },
+        evidence: if c_pairs == 0 {
+            "no paired layers".into()
+        } else {
+            format!(
+                "{c_pairs} layer/length pairs; {}",
+                if c_conf {
+                    "linear > field on all".into()
+                } else {
+                    c_evidence
+                }
+            )
+        },
+    });
+
+    let manifest_digest = fnv1a(raw.as_bytes()) ^ token_hashes.iter().fold(0u64, |a, (_, h)| a ^ h);
+    let wall_s = t0.elapsed().as_secs_f64();
+    let note = if mf.corpus.is_none() {
+        "Synthetic token stream on a Qwen4-architecture checkpoint: this exercises the harness, not the 35B research question. Every number here is a fixture number."
+            .to_string()
+    } else {
+        "Corpus document with planted needles.".to_string()
+    };
+    let report = Report {
+        label,
+        model: mf.model.clone(),
+        lengths: mf.lengths.clone(),
+        qsa_layers,
+        tensors,
+        token_hashes,
+        manifest_digest,
+        rows: all_rows,
+        verdicts,
+        peak_rss_kb: peak_rss_kb(),
+        wall_s,
+        end_to_end: e2e,
+        note,
+    };
+    write_outputs(&mf, &report, out_dir)?;
+    Ok(report)
+}
+
+fn argmax(xs: &[f64]) -> usize {
+    let mut best = 0;
+    for (i, &x) in xs.iter().enumerate() {
+        if x > xs[best] {
+            best = i;
+        }
+    }
+    best
+}
+
+/// Greedy generation after the document, exact substring match on the expected answer.
+fn run_questions(
+    m: &Model,
+    doc: &[usize],
+    questions: &[Question],
+    tk: &crate::serve::Tokenizer,
+) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for q in questions {
+        let mut prompt = doc.to_vec();
+        prompt.extend_from_slice(&tk.encode(&q.text));
+        let mut st = Qwen4State::new(&m.cfg);
+        let mut logits = Vec::new();
+        for &t in &prompt {
+            logits = cpu_step_qwen4exp(m, &mut st, t);
+        }
+        let mut generated = Vec::new();
+        for _ in 0..12 {
+            let t = argmax(&logits);
+            if Some(t) == tk.eos_id() {
+                break;
+            }
+            generated.push(t);
+            logits = cpu_step_qwen4exp(m, &mut st, t);
+        }
+        let text = tk.decode(&generated);
+        out.push(serde_json::json!({
+            "class": q.class,
+            "question": q.text,
+            "expected": q.answer,
+            "generated": text,
+            "correct": text.contains(&q.answer),
+            "context_tokens": doc.len(),
+        }));
+    }
+    out
+}
+
+fn write_outputs(mf: &Manifest, r: &Report, out_dir: &str) -> Result<(), String> {
+    let w = |name: &str, s: &str| std::fs::write(std::path::Path::new(out_dir).join(name), s);
+    w("manifest.json", &serde_json::to_string_pretty(mf).unwrap()).map_err(|e| e.to_string())?;
+    w("rows.json", &serde_json::to_string_pretty(&r.rows).unwrap()).map_err(|e| e.to_string())?;
+    let mut csv = String::from("length,layer,arm,wells,gate,gamma,positions,cos_div,rms_div,full_vs_model,window_bytes,well_bytes,state_bytes,spill_bytes\n");
+    for x in &r.rows {
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{:.8},{:.8},{:.3e},{},{},{},{}\n",
+            x.length,
+            x.layer,
+            x.arm,
+            x.wells,
+            x.gate,
+            x.gamma,
+            x.positions,
+            x.cos_div,
+            x.rms_div,
+            x.full_vs_model,
+            x.window_bytes,
+            x.well_bytes,
+            x.state_bytes,
+            x.spill_bytes
+        ));
+    }
+    w("rows.csv", &csv).map_err(|e| e.to_string())?;
+    w("summary.json", &serde_json::to_string_pretty(r).unwrap()).map_err(|e| e.to_string())?;
+
+    let mut md = String::new();
+    md.push_str(&format!("# QSA summary-field run: {}\n\n", r.label));
+    md.push_str(&format!("- model: `{}`\n- QSA layers: {:?}\n- manifest digest: `{:016x}`\n- wall: {:.1} s, peak RSS: {} kB\n\n", r.model, r.qsa_layers, r.manifest_digest, r.wall_s, r.peak_rss_kb));
+    md.push_str(&format!("> {}\n\n", r.note));
+    md.push_str("Frozen token-stream hashes: ");
+    md.push_str(
+        &r.token_hashes
+            .iter()
+            .map(|(l, h)| format!("{l}:`{h:016x}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    md.push_str("\n\n## Per-layer divergence (mean over query heads and measured positions)\n\n");
+    md.push_str("| length | layer | arm | wells | gate | gamma | cos div | RMS div | full vs model | window B | well B | state B | spill B |\n");
+    md.push_str("|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    for x in &r.rows {
+        md.push_str(&format!(
+            "| {} | {} | {} | {} | {} | {} | {:.4} | {:.4} | {:.2e} | {} | {} | {} | {} |\n",
+            x.length,
+            x.layer,
+            x.arm,
+            x.wells,
+            x.gate,
+            x.gamma,
+            x.cos_div,
+            x.rms_div,
+            x.full_vs_model,
+            x.window_bytes,
+            x.well_bytes,
+            x.state_bytes,
+            x.spill_bytes
+        ));
+    }
+    md.push_str("\n## Verdicts\n\n");
+    for v in &r.verdicts {
+        md.push_str(&format!(
+            "- **({}) {}** — {}, {}\n",
+            v.id, v.statement, v.verdict, v.evidence
+        ));
+    }
+    w("results.md", &md).map_err(|e| e.to_string())?;
+    Ok(())
+}

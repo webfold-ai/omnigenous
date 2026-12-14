@@ -1,0 +1,18 @@
+{
+  "model": "<path to Qwen4-35B-A3B-UD-Q4_K_M>",
+  "corpus": "<path to a held-out public-corpus slice>",
+  "lengths": [8192, 16384, 32768],
+  "window": 2048,
+  "well_budgets": [64, 256],
+  "gammas": [1.0, 0.999],
+  "spill_gates": ["none", "residual", "surprisal", "random"],
+  "seed": 5945630047515602945,
+  "depths": [0.15, 0.35, 0.55, 0.75, 0.9],
+  "needles_per_class": 3,
+  "measure_stride": 64,
+  "spill_rate": 0.01,
+  "residual_rank": 64,
+  "end_to_end": true,
+  "dense_attn": false,
+  "label": "qwen4-35b-a3b-qsa-field"
+}

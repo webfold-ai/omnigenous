@@ -1,0 +1,55 @@
+{
+ "checkpoint": "tiny-qwen4 fixture (repository test fixture), not Qwen4-35B-A3B",
+ "qsa_layers": [
+  3
+ ],
+ "tensors": [
+  "blk.3.indexer.q_proj.weight",
+  "blk.3.indexer.k_proj.weight",
+  "blk.3.indexer.q_norm.weight",
+  "blk.3.indexer.k_norm.weight"
+ ],
+ "frozen": {
+  "manifest_digest_qsa": 5610758476327671321,
+  "manifest_digest_dense": 12398119257828377898,
+  "token_hashes": [
+   [
+    96,
+    9128618410087071917
+   ]
+  ]
+ },
+ "runs": {
+  "qsa_path": {
+   "peak_rss_kb": 20116,
+   "wall_s": 0.188568789,
+   "full_vs_model": "the sparse-vs-dense gap (the model attends its indexer selection, full attends every key)"
+  },
+  "dense_path": {
+   "peak_rss_kb": 20056,
+   "wall_s": 0.186719936,
+   "full_vs_model": "0 exactly: the full arm reproduces the model readout"
+  }
+ },
+ "verdicts": [
+  {
+   "id": "a",
+   "statement": "class S recall under field (no spill) is materially below class K",
+   "verdict": "undecided",
+   "evidence": "end-to-end recall not measured (no tokenizer-bearing Qwen4 checkpoint in this run)"
+  },
+  {
+   "id": "b",
+   "statement": "the residual gate recovers class K better than class S; surprisal narrows the gap",
+   "verdict": "undecided",
+   "evidence": "end-to-end recall not measured"
+  },
+  {
+   "id": "c",
+   "statement": "linear diverges more than field at every layer",
+   "verdict": "confirmed",
+   "evidence": "2 layer/length pairs; linear > field on all"
+  }
+ ],
+ "note": "Synthetic token stream on a Qwen4-architecture checkpoint: this exercises the harness, not the 35B research question. Every number here is a fixture number."
+}

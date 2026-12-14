@@ -757,6 +757,7 @@ pub(crate) fn cpu_step_qwen4exp_layers(
                             base.pos,
                         );
                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+                        super::qsa_field::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
                         sel = Some(sel_pos);
                     }
                 }
@@ -1062,6 +1063,7 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize], chunk: us
                                 c.compress[l],
                                 &kept,
                             );
+                            super::qsa_field::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
                             sel = Some(sel_pos);
                         }
                     }

@@ -34,6 +34,7 @@ mod pack;
 mod q1;
 mod quant;
 mod qwen4;
+pub mod qsa_field;
 mod rowdot;
 mod shards;
 mod spine;
