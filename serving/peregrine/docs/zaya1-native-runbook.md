@@ -17,6 +17,7 @@ item's private directories are recorded in the item's private receipts, not here
 | native chat template + scored prompts + length fixtures | `zaya/template.rs` | modelfold `Tokenizer::from_file` (Gemma-3 shape) |
 | greedy generation with prefill/decode/TTFT/first-visible timing | `zaya/generate.rs` | — |
 | CLI | `examples/zaya1.rs` | — |
+| the OpenAI-compatible loopback arm (one slot) | `zaya/serve.rs` | `serve::server`'s `pub(super)` HTTP/JSON plumbing |
 
 Weights: every matrix ≥ 0.5 M parameters is the Omnigenous `Carrier::Q4` chart (per-32 asymmetric
 affine, f16 `(d, lo)`, 5.0 bits/weight): fused `q|k|v_cur|v_del`, `o_proj`, router `down_proj`, all
@@ -53,6 +54,7 @@ convert, build and bench runners honour it; every host path they use comes from 
 | `selftest-gpu` | 9500 / 7500 | 0-7 | 5 | 20 m | VRAM free ≥ artifact + 656 |
 | `bench-cpu` | 13500 / 7500 | 0-7 | 5 | 60 m | — |
 | `bench-gpu` | 9500 / 7500 | 0-7 | 5 | 60 m | VRAM free ≥ artifact + 656 |
+| `serve` | 9500 / 7500 | 0-7 | 5 | 30 m | VRAM free ≥ artifact + 656 (the server process is the job) |
 
 The RAM figures follow from the artifact's residency: the packed file is ~5.05 GiB wherever it is
 mapped, the CPU row face is a second ~5.05 GiB (so `*-cpu` jobs need 7,500 + 5,050 + headroom), the
@@ -138,6 +140,78 @@ lines, `zaya-native-summary.json`, `jobs/*.json`), copied to a durable volume wh
 `ITEM523_DURABLE` is set; the conversion log is `$ITEM523_RUN/convert.log`. The private receipt
 paths are recorded on the item.
 
+## Serving — the OpenAI-compatible arm (`serve::zaya::serve`)
+
+`serve::server` is bound to `Engine::load` → `Model`/`CpuState` and has no ZAYA arm, so the arm was
+added beside it, additively: `src/serve/model/zaya/serve.rs` reuses the server's `pub(super)`
+HTTP/JSON plumbing (`read_request`, `respond`, `esc`, `field`, `jstr`, `jnum`, `jbool`,
+`CAPABILITIES`) and changes none of it. What it is:
+
+- Endpoints: `GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/completions`
+  (raw prompt, no template). Multi-turn chat renders the checkpoint template's reduction (a real
+  system message replaces the empty one; an assistant turn carries an empty think block and is
+  trimmed; a user turn is verbatim) and equals the bench's `render_chat` for one user message.
+- **Loopback only**: `serve_zaya` refuses any address that does not resolve to loopback before a
+  socket exists (pinned by a unit test).
+- **One slot**: the weights, executor, cache and the slot's own tokenizer live on ONE worker
+  thread (the device executor holds raw pointers and cannot cross a thread boundary); request
+  threads hand jobs to it through a zero-capacity channel, so a request is only accepted while the
+  slot is waiting. A second concurrent request is `503`, never queued.
+- **Greedy only**: `temperature` ≠ 0, `top_p` ≠ 1, `n` ≠ 1, `max_tokens` outside `1..=cap`,
+  `stream`, `tools`, image content parts and the `tool` role are each refused by name (`400`).
+- **Identity**: the artifact is hashed at open (17.8 s for 5.6 GB); the served id is
+  `zaya1-8B-<base rev 12>-q4-<sha256 12>` and `system_fingerprint` carries the whole digest, so a
+  client can attribute an answer to the bytes that produced it.
+- **Two real stop mechanisms**, named in every response (`x_item523.mechanism`): OpenAI `stop`
+  (the content EXCLUDES the sequence) and `response_format: {"type":"json_object"}` (the content IS
+  the first complete JSON value; one leading code-fence line is skipped). Neither edits a prompt or
+  an expectation. The bench's `greedy` row is unchanged (`Stop::Eos`).
+
+`zaya1 serve FILE --backend cpu|gpu --addr 127.0.0.1:PORT` runs it; `zaya1 mkreq` builds the
+scored fixtures' request bodies verbatim; `zaya1 score --dir DIR` scores saved chat-completion
+bodies with the SAME expected outputs the bench uses; `scripts/item523-zaya-endpoint.sh cpu|gpu`
+drives the proof with the server as the leased `serve` job.
+
+### Endpoint receipts (2026-12-14 04:42–04:44Z, both backends, one run each)
+
+Open: CPU 21.6 s (hash 17.8 s + row face 2.6 s, 5,257.7 MiB); GPU 21.0 s (hash 17.8 s, load
+0.1 s, upload 2.0 s, 5,257.7 MiB on the device). Identity line (GPU): `zaya1 serving
+zaya1-8B-67d34da515b3-q4-00647f3c88cb (artifact sha256 00647f3c…3deb, backend gpu (modelfold
+Vulkan: Q4 charts on device, gemv_dp4a / gemv_dp4a_batch)) on http://127.0.0.1:8423 — one slot,
+loopback only`.
+
+| probe | result (both backends unless noted) |
+|---|---|
+| listening ports before | 24 listeners, none on the port |
+| `GET /health` | `{"status":"ok","model":"zaya1-8B-67d34da515b3-q4-00647f3c88cb","system_fingerprint":"00647f3c…","backend":…,"slot":"idle","context_tokens":1024,"artifact_bytes":5595688192}` |
+| `GET /v1/models` | OpenAI list; the id, `system_fingerprint`, the capability block (`input_modalities` text, `max_images` 0, `tools` false) |
+| `GET /nope` | `404` `no such route` |
+| chat, the three scored prompts, EOS | GPU 1.19 / 1.71 / 3.51 s wall; CPU 29–30 decode tok/s, GPU 34–36 |
+| chat, `stop: "\n```"` | 3 bodies; finish `stop` where the sequence appeared, else `length` |
+| chat, `response_format: json_object` | 3 bodies; `hit: "json_value"`, finish `stop`, where a value completed |
+| strict-JSON request (`json_object` + a system turn) | `{"answer": 42}`, 10 completion tokens, exact |
+| `POST /v1/completions` raw prompt | `"Paris, and its currency is the Euro. …"`, finish `length` |
+| `stream: true` / `temperature: 0.7` / an image part / `max_tokens: 4096` / `tools` | `400` each, by name: `stream is not implemented on the ZAYA arm`, `serves greedy only; temperature 0.7 was asked for`, `content part type 'image_url' is refused`, `max_tokens 4096 is not an integer in 1..=128`, `tools are not implemented` |
+| a second request while one computes | `503` `the one slot is busy; retry` (5 ms), the first completed normally |
+| `/health` after | `slot: idle` |
+| listening while up | `127.0.0.1:8423` only; no wildcard bind |
+| stop | SIGTERM to the server pid only; lease job `rc=143`, released, `floor_breach=0`, min MemAvailable 60,498 MiB |
+| listening ports after | 24 listeners, none on the port — identical to before |
+
+### Strict single-object JSON, base rows and LABELLED alternate rows (via the endpoint)
+
+Expected outputs unchanged; one request per cell (`max_tokens` 128).
+
+| mechanism (label) | CPU | GPU |
+|---|---|---|
+| EOS — the base row | **0/3** (arithmetic: object then a fence and a repeat; format: object then prose; coding: fence-first, runs to 128) | **0/3** (same classes; format is the wrong permutations) |
+| `stop: "\n```"` (sequence excluded) | 1/3 — arithmetic `{"answer": 42}` | 1/3 — arithmetic `{"answer": 42}` |
+| `response_format: json_object` (first complete value, fence trimmed) | **2/3** — arithmetic `{"answer": 42}` (10 tokens), format `{"answer": "CBA"}` (11); coding: the model degenerates after the docstring into a run of quotes, the value never closes, `length` | **2/3** — arithmetic `{"answer": 42}`, coding `{"code": "def add(a, b): … return a + b …"}` (37 tokens); format: a wrong answer (a list of permutations) |
+
+So a real stop mechanism moves the strict score from 0 to 2/3 on each backend without touching a
+prompt or an expectation; what remains is base-model behaviour (the CPU coding degeneration, the
+GPU format answer), not the surface.
+
 ## Dependency-migration row (recorded, not re-pinned here)
 
 `iotadb` at rev `9ecdbfcb…`, which the workspace `.cargo/config.toml` patches in for bedrock's
@@ -149,9 +223,12 @@ resolution, not the `zaya1` example or its tests.
 
 ## Open checks
 
-- The strict single-object JSON score is 0/9 on both backends (base-model behaviour; values right).
+- The strict single-object JSON score is 0/9 on both backends (base-model behaviour; values right);
+  with `response_format: json_object` through the endpoint it is 2/3 on each (one request per
+  prompt) — the CPU coding degeneration and the GPU format answer remain.
 - Prefill at 2K is 32 s TTFT on both backends (per-expert round trips); not optimized in this slice.
 - Device and CPU trajectories differ through top-1 routing sensitivity (1e-3 in-situ projection
   differences); the CPU path is the one checked against the f64 reference transcription.
-- The OpenAI-compatible server (`serve::server`) is bound to `Engine::load` → `Model`/`CpuState`
-  and has no ZAYA arm; serving this artifact needs an additive arm — see the serve slice.
+- The arm is greedy, non-streaming, text-only, one slot; a carried multi-turn session (the base
+  server's delta prefill) and sampling are not implemented.
+- The Bonsai and Qwen rows are untouched by this slice.

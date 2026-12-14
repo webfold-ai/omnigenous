@@ -91,7 +91,11 @@ pub fn render_conversation(msgs: &[ChatMessage], thinking: bool) -> Result<Strin
         }
     }
     s.push_str("<|im_start|>assistant\n");
-    s.push_str(if thinking { "<think>\n" } else { "<think>\n</think>\n\n" });
+    s.push_str(if thinking {
+        "<think>\n"
+    } else {
+        "<think>\n</think>\n\n"
+    });
     Ok(s)
 }
 

@@ -538,7 +538,8 @@ fn main() {
             if let Some(s) = flag(&args, "--system") {
                 msgs.insert(0, serde_json::json!({"role": "system", "content": s}));
             }
-            let mut req = serde_json::json!({"messages": msgs, "max_tokens": flagu(&args, "--max", 128)});
+            let mut req =
+                serde_json::json!({"messages": msgs, "max_tokens": flagu(&args, "--max", 128)});
             let stops: Vec<String> = args
                 .iter()
                 .enumerate()
@@ -570,7 +571,11 @@ fn main() {
             paths.sort();
             let fixtures = template::scored_prompts();
             for p in paths {
-                let stem = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                let stem = p
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
                 let name = stem.rsplit('-').next().unwrap_or("").to_string();
                 let Some(fx) = fixtures.iter().find(|f| f.name == name) else {
                     note(&format!("{}: no fixture '{name}'", p.display()));

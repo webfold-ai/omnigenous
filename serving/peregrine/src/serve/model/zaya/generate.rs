@@ -90,7 +90,18 @@ pub fn greedy(
     on_token: TokenSink<'_>,
 ) -> Generation {
     let mut on_token = on_token;
-    greedy_impl(w, ex, cache, prompt, max_new, prefill_chunk, tok, &Stop::Eos, &mut on_token).gen
+    greedy_impl(
+        w,
+        ex,
+        cache,
+        prompt,
+        max_new,
+        prefill_chunk,
+        tok,
+        &Stop::Eos,
+        &mut on_token,
+    )
+    .gen
 }
 
 /// [`greedy`] under a stop policy: the text is re-read after every token, so a stop sequence
@@ -108,7 +119,17 @@ pub fn greedy_until(
     on_token: TokenSink<'_>,
 ) -> Served {
     let mut on_token = on_token;
-    greedy_impl(w, ex, cache, prompt, max_new, prefill_chunk, Some(tok), stop, &mut on_token)
+    greedy_impl(
+        w,
+        ex,
+        cache,
+        prompt,
+        max_new,
+        prefill_chunk,
+        Some(tok),
+        stop,
+        &mut on_token,
+    )
 }
 
 /// The one decode loop behind both: the range is what the stop policy KEEPS of the text.
@@ -155,8 +176,9 @@ fn greedy_impl(
                 }
                 best.map(|(p, s)| (0..p, s))
             }
-            Stop::JsonValue => template::first_json_value(&tk.decode(out))
-                .map(|r| (r, "json_value".to_string())),
+            Stop::JsonValue => {
+                template::first_json_value(&tk.decode(out)).map(|r| (r, "json_value".to_string()))
+            }
         }
     };
     if next != w.cfg.eos {
@@ -206,7 +228,11 @@ fn greedy_impl(
         prefill_chunk,
     };
     let (kept, finish, hit) = match (&cut, tok) {
-        (Some((r, s)), _) => (gen.text[r.clone()].to_string(), Finish::Stop, Some(s.clone())),
+        (Some((r, s)), _) => (
+            gen.text[r.clone()].to_string(),
+            Finish::Stop,
+            Some(s.clone()),
+        ),
         (None, Some(tk)) if stopped_eos => (
             tk.decode(&gen.out_tokens[..gen.out_tokens.len() - 1]),
             Finish::Stop,

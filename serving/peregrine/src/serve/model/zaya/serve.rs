@@ -20,9 +20,9 @@ use std::net::TcpListener;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::SyncSender;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -37,8 +37,8 @@ use super::generate::Finish;
 use super::generate::Stop;
 #[cfg(feature = "gpu")]
 use super::gpu::ZayaGpu;
-use super::template::ChatMessage;
 use super::template;
+use super::template::ChatMessage;
 use super::Face;
 use super::Mat;
 use super::ZayaWeights;
@@ -316,7 +316,13 @@ fn open_slot(
             artifact_bytes,
             context_tokens,
         },
-        Slot { w, exec, cache, tok, chunk: chunk.max(1) },
+        Slot {
+            w,
+            exec,
+            cache,
+            tok,
+            chunk: chunk.max(1),
+        },
     ))
 }
 
@@ -712,9 +718,9 @@ fn messages(req: &SyntaxTerm) -> Result<Vec<ChatMessage>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::generate;
     use super::super::template::first_json_value;
+    use super::*;
 
     fn json(s: &str) -> SyntaxTerm {
         parse_surface(Surface::Json, s).expect("json")
@@ -790,7 +796,8 @@ mod tests {
     /// not a hit, an array is a value.
     #[test]
     fn first_json_value_scan() {
-        let t = "```json\n{\"code\": \"def f():\\n    return '{'\", \"n\": [1, {\"k\": 2}]}\n```\nmore";
+        let t =
+            "```json\n{\"code\": \"def f():\\n    return '{'\", \"n\": [1, {\"k\": 2}]}\n```\nmore";
         let r = template::first_json_value(t).unwrap();
         assert_eq!(
             &t[r.clone()],
@@ -877,7 +884,11 @@ mod tests {
             (r#"{"prompt":"x","max_tokens":0}"#, false, "max_tokens"),
             (r#"{"prompt":"x","max_tokens":1000}"#, false, "cap"),
             (r#"{"prompt":"x","stop":[1]}"#, false, "stop"),
-            (r#"{"messages":[{"role":"tool","content":"x"}]}"#, true, "'tool'"),
+            (
+                r#"{"messages":[{"role":"tool","content":"x"}]}"#,
+                true,
+                "'tool'",
+            ),
             (
                 r#"{"prompt":"x","response_format":{"type":"grammar"}}"#,
                 false,
