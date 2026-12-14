@@ -352,7 +352,7 @@ fn main() {
                         let yc = ex.gemm(&w, mat, &refs);
                         let yg = g.gemm(&w, mat, &refs);
                         let y1: Vec<Vec<f32>> = rows.iter().map(|r| g.gemv(&w, mat, r)).collect();
-                        let (mut mb, mut mr, mut mb1, mut mr1) = (0f32, 0f32, 0f32, 0f32);
+                        let (mut mb, mut mr, mut mb1, mut mr1) = (0f32, 0f64, 0f32, 0f64);
                         for i in 0..38 {
                             mb = mb.max(mx(&yg[i], &yc[i]));
                             mr = mr.max(rel(&yg[i], &yc[i]));
