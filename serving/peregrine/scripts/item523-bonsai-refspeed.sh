@@ -34,6 +34,8 @@ jq -r '.runs[] | select(.name=="ctx256") | .prompt' "$P256" > "$TAG/ctx256.promp
 jq -r '.runs[] | select(.name=="ctx2048") | .prompt' "$P2048" > "$TAG/ctx2048.prompt"
 say "prompts: ctx256 $(wc -c < "$TAG/ctx256.prompt") bytes, ctx2048 $(wc -c < "$TAG/ctx2048.prompt") bytes"
 : > "$TAG/rows.jsonl"
+( while true; do echo "$(date -u +%T) $(nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu --format=csv,noheader)"; sleep 0.5; done ) > "$TAG/vram.txt" & VS=$!
+trap 'kill $VS 2>/dev/null' EXIT
 
 row() { # row <mode> <name> [extra runtime args...]
   local mode=$1 name=$2; shift 2
@@ -41,14 +43,14 @@ row() { # row <mode> <name> [extra runtime args...]
   for rep in $(seq 1 "$REPEAT"); do
     out="$TAG/$name.$mode.$rep"
     t0=$(date +%s.%N)
-    "$ITEM523_PRISM/llama-completion" -m "$GGUF" -f "$TAG/$name.prompt" -n 128 --temp 0 -no-cnv -c "$CTX" --fit-ctx 2304 -t 8 "$@" > "$out.txt" 2> "$out.err"
+    "$ITEM523_PRISM/llama-completion" -m "$GGUF" -f "$TAG/$name.prompt" -n 128 --temp 0 -no-cnv -c "$CTX" --fit-ctx 2304 -t 8 -lv 4 "$@" > "$out.txt" 2> "$out.err"
     rc=$?
     t1=$(date +%s.%N)
     # the runtime's own timing lines (nats of stderr): prompt eval / eval / speculative accepts
     pe=$(grep -o -E "prompt eval time += +[0-9.]+ ms / +[0-9]+ tokens.*" "$out.err" | tail -1)
     ev=$(grep -o -E "eval time += +[0-9.]+ ms / +[0-9]+ runs.*" "$out.err" | tail -1)
     acc=$(grep -o -E "n_draft, n_predict, n_drafted, n_accept, accept *=.*" "$out.err" | tail -1)
-    off=$(grep -m1 -o -E "offloaded +[0-9]+/[0-9]+ layers" "$out.err" | tr -s ' ')
+    off=$(grep -m1 -o -i -E "offload(ed|ing)? +[0-9]+(/| repeating)?[^|]*layers to GPU|offloaded +[0-9]+/[0-9]+ layers" "$out.err" | tr -s ' ')
     jq -n --arg mode "$mode" --arg name "$name" --argjson rep "$rep" --argjson rc "$rc" \
       --argjson wall "$(awk -v a=$t0 -v b=$t1 'BEGIN{printf "%.1f", b-a}')" --arg offload "$off" --arg prompt_eval "$pe" --arg eval "$ev" --arg accepts "$acc" \
       --argjson out_bytes "$(wc -c < "$out.txt")" \
@@ -69,6 +71,7 @@ if grep -q '"rc": 0' <(grep '"mode":"mtp-on"' "$TAG/rows.jsonl"); then
 else
   say "MTP ON: llama-completion in this build did not accept --spec-type draft-mtp (see the row's stderr); the speculative row exists on the reference runtime only through its server, which this box terminates"
 fi
-nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader | head -1
+kill $VS 2>/dev/null; wait $VS 2>/dev/null
+say "vram during the rows: peak used $(awk '{if ($2+0 > m) m = $2+0} END {print m}' "$TAG/vram.txt") MiB, min free $(awk 'NR==1 || $3+0 < m {m = $3+0} END {print m}' "$TAG/vram.txt") MiB, max temp $(awk '{if ($4+0 > m) m = $4+0} END {print m}' "$TAG/vram.txt") C ($(wc -l < "$TAG/vram.txt") samples)"
 cp -- "$TAG"/* "$ITEM523_WORK/bonsai-native/" 2>/dev/null
 say "##### done: $TAG"
