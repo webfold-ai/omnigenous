@@ -87,7 +87,7 @@ fn main() {
     let (Some(path), Some(carrier), Some(np), Some(ng), Some(ctx)) = (
         args.first().cloned(),
         args.get(1).cloned(),
-        args.get(2).map(|v| v.clone()),
+        args.get(2).cloned(),
         args.get(3).and_then(|v| v.parse::<usize>().ok()),
         args.get(4).and_then(|v| v.parse::<usize>().ok()),
     ) else {
