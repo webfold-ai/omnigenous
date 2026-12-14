@@ -6,10 +6,10 @@
 
 use std::time::Instant;
 
-use crate::serve::Tokenizer;
 use super::forward::{argmax, forward, logits, Projections, ZayaCache};
 use super::template;
 use super::ZayaWeights;
+use crate::serve::Tokenizer;
 
 pub struct Generation {
     pub prompt_tokens: usize,
@@ -39,6 +39,9 @@ impl Generation {
     }
 }
 
+/// A per-token observer for [`greedy`]: `on_token(index, out_tokens_so_far)`.
+pub type TokenSink<'a> = Option<&'a mut dyn FnMut(usize, &[usize])>;
+
 /// Greedy, one slot, no speculation, a fresh cache. `stop at eos`.
 #[allow(clippy::too_many_arguments)]
 pub fn greedy(
@@ -49,7 +52,7 @@ pub fn greedy(
     max_new: usize,
     prefill_chunk: usize,
     tok: Option<&Tokenizer>,
-    mut on_token: Option<&mut dyn FnMut(usize, &[usize])>,
+    mut on_token: TokenSink<'_>,
 ) -> Generation {
     cache.reset();
     let t0 = Instant::now();

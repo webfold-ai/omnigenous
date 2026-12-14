@@ -65,7 +65,8 @@ pub const ARITHMETIC_USER: &str =
 pub const FORMAT_USER: &str =
     "Reverse the three letters ABC. Return only one JSON object with one string field answer.";
 /// The coding prompt: one strict single-object JSON answer carrying a function.
-pub const CODING_USER: &str = "Write a Python function `add(a, b)` that returns the sum of `a` and \
+pub const CODING_USER: &str =
+    "Write a Python function `add(a, b)` that returns the sum of `a` and \
 `b`. Return only one JSON object with one string field `code` holding the function's source text.";
 
 pub fn scored_prompts() -> Vec<Scored> {
@@ -122,7 +123,9 @@ pub fn score(answer_visible: &str, expect: &Expect) -> (bool, String) {
         Expect::AddFunction => match serde_json::from_str::<serde_json::Value>(answer_visible) {
             Ok(serde_json::Value::Object(m)) if m.len() == 1 && m.contains_key("code") => {
                 match m["code"].as_str() {
-                    Some(code) if is_add_function(code) => (true, "one object with a correct add(a, b)".into()),
+                    Some(code) if is_add_function(code) => {
+                        (true, "one object with a correct add(a, b)".into())
+                    }
                     Some(code) => (false, format!("one object, code is not add(a, b): {code}")),
                     None => (false, "one object, `code` is not a string".into()),
                 }
@@ -138,7 +141,8 @@ pub fn score(answer_visible: &str, expect: &Expect) -> (bool, String) {
 pub fn lenient_json(answer_visible: &str) -> Option<serde_json::Value> {
     let starts = answer_visible.match_indices(['{', '[']).map(|(i, _)| i);
     for i in starts {
-        let mut dec = serde_json::Deserializer::from_str(&answer_visible[i..]).into_iter::<serde_json::Value>();
+        let mut dec = serde_json::Deserializer::from_str(&answer_visible[i..])
+            .into_iter::<serde_json::Value>();
         if let Some(Ok(v)) = dec.next() {
             return Some(v);
         }
@@ -188,14 +192,27 @@ positions.";
 /// A user message of roughly `target` prompt tokens (post-template) ending in `question`: the
 /// filler is cut at sentence boundaries and then padded one word at a time until the next word
 /// would pass the target. Returns the message and its exact prompt-token count.
-pub fn long_prompt(tok: &crate::serve::Tokenizer, target: usize, question: &str) -> (String, usize) {
-    let sentences: Vec<&str> = FILLER.split('.').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+pub fn long_prompt(
+    tok: &crate::serve::Tokenizer,
+    target: usize,
+    question: &str,
+) -> (String, usize) {
+    let sentences: Vec<&str> = FILLER
+        .split('.')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
     let count = |user: &str| tok.encode(&render_chat(user, false)).len();
     // Whole sentences until the next one would pass the target.
     let mut used: Vec<&str> = Vec::new();
     loop {
         let cand_len = used.len() + 1;
-        let user = sentences.iter().cycle().take(cand_len).map(|s| format!("{s}.")).collect::<String>()
+        let user = sentences
+            .iter()
+            .cycle()
+            .take(cand_len)
+            .map(|s| format!("{s}."))
+            .collect::<String>()
             + "\n\n"
             + question;
         if count(&user) > target || cand_len > 400 {
@@ -203,10 +220,7 @@ pub fn long_prompt(tok: &crate::serve::Tokenizer, target: usize, question: &str)
         }
         used.push(sentences[(cand_len - 1) % sentences.len()]);
     }
-    let mut user = used
-        .iter()
-        .map(|s| format!("{s}."))
-        .collect::<String>();
+    let mut user = used.iter().map(|s| format!("{s}.")).collect::<String>();
     user.push_str("\n\n");
     user.push_str(question);
     // Pad one word at a time, from the start of the filler, before the question; stop BEFORE a

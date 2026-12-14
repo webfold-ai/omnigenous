@@ -29,8 +29,8 @@
 
 use apeiron::map::hashtrinity::par::{Pool, SendPtr};
 
-use super::{Mat, ZayaConfig, ZayaLayer, ZayaWeights};
 use super::super::{cpu_matmat_f32, cpu_matvec_f32};
+use super::{Mat, ZayaConfig, ZayaLayer, ZayaWeights};
 
 /// `torch.finfo(bfloat16).eps` — the reference's `clamp_min` on the q/k norms (the tensors are
 /// bf16 there); it only matters for an all-zero head.
@@ -63,7 +63,10 @@ impl Projections for CpuExec {
         if xs.len() == 1 {
             return vec![self.gemv(w, mat, xs[0])];
         }
-        let xd: Vec<Vec<f64>> = xs.iter().map(|r| r.iter().map(|&v| v as f64).collect()).collect();
+        let xd: Vec<Vec<f64>> = xs
+            .iter()
+            .map(|r| r.iter().map(|&v| v as f64).collect())
+            .collect();
         let refs: Vec<&[f64]> = xd.iter().map(|v| v.as_slice()).collect();
         cpu_matmat_f32(w.proj(mat), &refs)
     }
@@ -214,7 +217,9 @@ impl ZayaCache {
         let mut sin = vec![0f32; cap * half];
         for p in 0..cap {
             for j in 0..half {
-                let f = cfg.rope_theta.powf(-(2.0 * j as f64) / cfg.rope_dims as f64);
+                let f = cfg
+                    .rope_theta
+                    .powf(-(2.0 * j as f64) / cfg.rope_dims as f64);
                 let a = p as f64 * f;
                 cos[p * half + j] = a.cos() as f32;
                 sin[p * half + j] = a.sin() as f32;
@@ -248,7 +253,12 @@ impl ZayaCache {
     /// Bytes held.
     pub fn bytes(&self) -> usize {
         let per = |v: &Vec<Vec<f32>>| v.iter().map(|r| r.len() * 4).sum::<usize>();
-        per(&self.k) + per(&self.v) + per(&self.s1) + per(&self.s2) + per(&self.vdel) + (self.cos.len() + self.sin.len()) * 4
+        per(&self.k)
+            + per(&self.v)
+            + per(&self.s1)
+            + per(&self.s2)
+            + per(&self.vdel)
+            + (self.cos.len() + self.sin.len()) * 4
     }
 }
 
@@ -329,10 +339,18 @@ fn attention_block(
     let (s1, s2, vdel) = (c.s1[l].clone(), c.s2[l].clone(), c.vdel[l].clone());
 
     // ── the depthwise 2-tap: the two frames the grouped conv dots ──────────────────────────────
-    let (dprev, dnew, conv) = (&mut scratch.dprev[..n * cc], &mut scratch.dnew[..n * cc], &mut scratch.conv[..n * cc]);
+    let (dprev, dnew, conv) = (
+        &mut scratch.dprev[..n * cc],
+        &mut scratch.dnew[..n * cc],
+        &mut scratch.conv[..n * cc],
+    );
     for i in 0..n {
         let s_i = &raw[i * qr..i * qr + cc];
-        let sp1: &[f32] = if i >= 1 { &raw[(i - 1) * qr..(i - 1) * qr + cc] } else { &s1 };
+        let sp1: &[f32] = if i >= 1 {
+            &raw[(i - 1) * qr..(i - 1) * qr + cc]
+        } else {
+            &s1
+        };
         let sp2: &[f32] = if i >= 2 {
             &raw[(i - 2) * qr..(i - 2) * qr + cc]
         } else if i == 1 {
@@ -355,10 +373,10 @@ fn attention_block(
         let dp = &dprev[i * cc + b * hd..i * cc + b * hd + hd];
         let dn = &dnew[i * cc + b * hd..i * cc + b * hd + hd];
         let out = unsafe { std::slice::from_raw_parts_mut(cp.add(i * cc + b * hd), hd) };
-        for j in 0..hd {
+        for (j, o) in out.iter_mut().enumerate() {
             let cch = b * hd + j;
             let row = &gg[cch * 2 * hd..cch * 2 * hd + 2 * hd];
-            out[j] = dot(&row[..hd], dp) + dot(&row[hd..], dn) + gb[cch];
+            *o = dot(&row[..hd], dp) + dot(&row[hd..], dn) + gb[cch];
         }
     });
 
@@ -411,17 +429,34 @@ fn attention_block(
         }
         // rope
         for h in 0..nh {
-            rope_head(&mut q[i * q_rows + h * hd..i * q_rows + h * hd + hd], hd, p, cos, sin, cfg.rope_dims);
+            rope_head(
+                &mut q[i * q_rows + h * hd..i * q_rows + h * hd + hd],
+                hd,
+                p,
+                cos,
+                sin,
+                cfg.rope_dims,
+            );
         }
         for g in 0..nkv {
-            rope_head(&mut k[i * kv_rows + g * hd..i * kv_rows + g * hd + hd], hd, p, cos, sin, cfg.rope_dims);
+            rope_head(
+                &mut k[i * kv_rows + g * hd..i * kv_rows + g * hd + hd],
+                hd,
+                p,
+                cos,
+                sin,
+                cfg.rope_dims,
+            );
         }
         // K / V store: value head 0 = current, head 1 = the previous position's delayed projection
         c.k[l][p * stride..(p + 1) * stride].copy_from_slice(&k[i * kv_rows..(i + 1) * kv_rows]);
         let cv = &mut c.v[l][p * stride..(p + 1) * stride];
         cv[..vh].copy_from_slice(&raw[i * qr + q_rows + kv_rows..i * qr + q_rows + kv_rows + vh]);
         if i >= 1 {
-            cv[vh..].copy_from_slice(&raw[(i - 1) * qr + q_rows + kv_rows + vh..(i - 1) * qr + q_rows + kv_rows + 2 * vh]);
+            cv[vh..].copy_from_slice(
+                &raw[(i - 1) * qr + q_rows + kv_rows + vh
+                    ..(i - 1) * qr + q_rows + kv_rows + 2 * vh],
+            );
         } else {
             cv[vh..].copy_from_slice(&vdel);
         }
@@ -435,7 +470,17 @@ fn attention_block(
         let g = h / rep;
         let upto = pos0 + i + 1;
         let out = unsafe { std::slice::from_raw_parts_mut(ap.add(i * q_rows + h * hd), hd) };
-        attend(ck, cvd, stride, upto, g, hd, &q[i * q_rows + h * hd..i * q_rows + h * hd + hd], scale, out);
+        attend(
+            ck,
+            cvd,
+            stride,
+            upto,
+            g,
+            hd,
+            &q[i * q_rows + h * hd..i * q_rows + h * hd + hd],
+            scale,
+            out,
+        );
     });
     // ── the recurrent state for the next chunk ────────────────────────────────────────────────
     if n >= 2 {
@@ -444,7 +489,9 @@ fn attention_block(
         c.s2[l].copy_from_slice(&s1);
     }
     c.s1[l].copy_from_slice(&raw[(n - 1) * qr..(n - 1) * qr + cc]);
-    c.vdel[l].copy_from_slice(&raw[(n - 1) * qr + q_rows + kv_rows + vh..(n - 1) * qr + q_rows + kv_rows + 2 * vh]);
+    c.vdel[l].copy_from_slice(
+        &raw[(n - 1) * qr + q_rows + kv_rows + vh..(n - 1) * qr + q_rows + kv_rows + 2 * vh],
+    );
     c.len = pos0 + n;
 }
 
@@ -476,23 +523,25 @@ pub fn router_route(lw: &ZayaLayer, cfg: &ZayaConfig, r: &[f32]) -> (usize, f32)
     let mut z = vec![0f32; rh];
     rmsnorm(r, &lw.router_norm, cfg.eps, &mut z);
     let mut a = vec![0f32; rh];
-    for i in 0..rh {
-        a[i] = gelu(dot(&lw.fc1[i * rh..(i + 1) * rh], &z) + lw.fc1_b[i]);
+    for (ai, (row, &bias)) in a.iter_mut().zip(lw.fc1.chunks_exact(rh).zip(&lw.fc1_b)) {
+        *ai = gelu(dot(row, &z) + bias);
     }
     let mut b = vec![0f32; rh];
-    for i in 0..rh {
-        b[i] = gelu(dot(&lw.fc2[i * rh..(i + 1) * rh], &a) + lw.fc2_b[i]);
+    for (bi, (row, &bias)) in b.iter_mut().zip(lw.fc2.chunks_exact(rh).zip(&lw.fc2_b)) {
+        *bi = gelu(dot(row, &a) + bias);
     }
     let classes = cfg.router_classes();
-    let mut logits = vec![0f32; classes];
-    for i in 0..classes {
-        logits[i] = dot(&lw.out_proj[i * rh..(i + 1) * rh], &b);
-    }
+    let mut logits: Vec<f32> = lw
+        .out_proj
+        .chunks_exact(rh)
+        .map(|row| dot(row, &b))
+        .collect();
+    debug_assert_eq!(logits.len(), classes, "out_proj rows vs router classes");
     softmax_inplace(&mut logits);
     let mut sel = 0usize;
     let mut best = f32::NEG_INFINITY;
-    for i in 0..classes {
-        let v = logits[i] + lw.balancing_biases[i];
+    for (i, (&lg, &bias)) in logits.iter().zip(&lw.balancing_biases).enumerate() {
+        let v = lg + bias;
         if v > best {
             best = v;
             sel = i;
@@ -518,6 +567,9 @@ pub fn forward(
     forward_with_hook(w, ex, c, toks, None)
 }
 
+/// A per-stage hook for [`forward_with_hook`]: `hook(stage, residual_stream)`.
+pub type LayerHook<'a> = Option<&'a mut dyn FnMut(usize, &[f32])>;
+
 /// [`forward`] with a per-stage hook: `hook(0, h)` after the embeddings, `hook(l + 1, h)`
 /// after decoder layer `l` — `h` being the whole residual stream of the chunk. The device/CPU
 /// differential reads it to name the layer where two backends part.
@@ -526,13 +578,19 @@ pub fn forward_with_hook(
     ex: &mut dyn Projections,
     c: &mut ZayaCache,
     toks: &[usize],
-    mut hook: Option<&mut dyn FnMut(usize, &[f32])>,
+    mut hook: LayerHook<'_>,
 ) -> Vec<f32> {
     let cfg = &w.cfg;
     let n = toks.len();
     let pos0 = c.len;
     assert!(n > 0, "forward: empty chunk");
-    assert!(pos0 + n <= c.cap, "forward: {} + {} positions past the cache cap {}", pos0, n, c.cap);
+    assert!(
+        pos0 + n <= c.cap,
+        "forward: {} + {} positions past the cache cap {}",
+        pos0,
+        n,
+        c.cap
+    );
     let (hidden, nh, hd) = (cfg.hidden, cfg.nh, cfg.hd);
     let q_rows = nh * hd;
     let qr = cfg.qkvd_rows();
@@ -572,11 +630,28 @@ pub fn forward_with_hook(
         for i in 0..n {
             raw[i * qr..(i + 1) * qr].copy_from_slice(&raw_rows[i]);
         }
-        attention_block(lw, cfg, c, &raw, l, pos0, n, &mut q, &mut attn, &mut scratch);
-        let arows: Vec<&[f32]> = (0..n).map(|i| &attn[i * q_rows..(i + 1) * q_rows]).collect();
+        attention_block(
+            lw,
+            cfg,
+            c,
+            &raw,
+            l,
+            pos0,
+            n,
+            &mut q,
+            &mut attn,
+            &mut scratch,
+        );
+        let arows: Vec<&[f32]> = (0..n)
+            .map(|i| &attn[i * q_rows..(i + 1) * q_rows])
+            .collect();
         let att = ex.gemm(w, Mat::O(l), &arows);
         for i in 0..n {
-            lw.rs_attn.apply(&att[i], &h[i * hidden..(i + 1) * hidden], &mut x2[i * hidden..(i + 1) * hidden]);
+            lw.rs_attn.apply(
+                &att[i],
+                &h[i * hidden..(i + 1) * hidden],
+                &mut x2[i * hidden..(i + 1) * hidden],
+            );
         }
         for (dst, src) in h.chunks_exact_mut(hidden).zip(x2.chunks_exact(hidden)) {
             dst.copy_from_slice(src);
@@ -590,13 +665,13 @@ pub fn forward_with_hook(
         for i in 0..n {
             let ri = &mut r[i * rh..(i + 1) * rh];
             ri.copy_from_slice(&rd[i]);
-            for cidx in 0..rh {
-                ri[cidx] += lw.router_down_b[cidx];
+            for (v, &bias) in ri.iter_mut().zip(&lw.router_down_b) {
+                *v += bias;
             }
             if let (Some(s), Some(sc)) = (rstate.as_ref(), lw.router_states_scale.as_ref()) {
                 let sp = &s[i * rh..(i + 1) * rh];
-                for cidx in 0..rh {
-                    ri[cidx] += sp[cidx] * sc[cidx];
+                for (v, (&sv, &scv)) in ri.iter_mut().zip(sp.iter().zip(sc)) {
+                    *v += sv * scv;
                 }
             }
             let (s, p) = router_route(lw, cfg, ri);
@@ -618,7 +693,10 @@ pub fn forward_with_hook(
             if idx.is_empty() {
                 continue;
             }
-            let xs: Vec<&[f32]> = idx.iter().map(|&i| &x2[i * hidden..(i + 1) * hidden]).collect();
+            let xs: Vec<&[f32]> = idx
+                .iter()
+                .map(|&i| &x2[i * hidden..(i + 1) * hidden])
+                .collect();
             let gu = ex.gemm(w, Mat::ExpertGu(l, e), &xs);
             let mut act = vec![0f32; idx.len() * dff];
             for (j, row) in gu.iter().enumerate() {
@@ -637,7 +715,11 @@ pub fn forward_with_hook(
             }
         }
         for i in 0..n {
-            lw.rs_mlp.apply(&mlp[i * hidden..(i + 1) * hidden], &h[i * hidden..(i + 1) * hidden], &mut x2[i * hidden..(i + 1) * hidden]);
+            lw.rs_mlp.apply(
+                &mlp[i * hidden..(i + 1) * hidden],
+                &h[i * hidden..(i + 1) * hidden],
+                &mut x2[i * hidden..(i + 1) * hidden],
+            );
         }
         for (dst, src) in h.chunks_exact_mut(hidden).zip(x2.chunks_exact(hidden)) {
             dst.copy_from_slice(src);
@@ -647,7 +729,12 @@ pub fn forward_with_hook(
         }
     }
     let mut hn = vec![0f32; hidden];
-    rmsnorm(&h[(n - 1) * hidden..n * hidden], &w.final_norm, cfg.eps, &mut hn);
+    rmsnorm(
+        &h[(n - 1) * hidden..n * hidden],
+        &w.final_norm,
+        cfg.eps,
+        &mut hn,
+    );
     hn
 }
 

@@ -139,8 +139,20 @@ impl ZayaGpu {
         let mut p_bat = HashMap::new();
         for &(m, k) in &shapes {
             let (mu, ku) = (m as u32, k as u32);
-            p_dec.insert((m, k), g.pipeline(&gemv_dp4a_dyn_bytes(mu, ku, LOCAL, 1, Carrier::Q4), GEMV_BINDS));
-            p_bat.insert((m, k), g.pipeline(&gemv_dp4a_batch_bytes(mu, ku, LOCAL, Carrier::Q4, BT), GEMV_BINDS));
+            p_dec.insert(
+                (m, k),
+                g.pipeline(
+                    &gemv_dp4a_dyn_bytes(mu, ku, LOCAL, 1, Carrier::Q4),
+                    GEMV_BINDS,
+                ),
+            );
+            p_bat.insert(
+                (m, k),
+                g.pipeline(
+                    &gemv_dp4a_batch_bytes(mu, ku, LOCAL, Carrier::Q4, BT),
+                    GEMV_BINDS,
+                ),
+            );
         }
         let out_n = (BMAX * 2 * cfg.moe_dff).max(cfg.vocab);
         let (out, out_ptr) = g.host_read_buffer(out_n * 4);
@@ -158,7 +170,7 @@ impl ZayaGpu {
         };
         let device_bytes = std::cell::Cell::new(0usize);
         let n_charts = std::cell::Cell::new(0usize);
-        let mut mk = |name: &str| -> Result<Chart, String> {
+        let mk = |name: &str| -> Result<Chart, String> {
             let (words, dm, m, k) = w.q4(name);
             let wb = g.upload(words);
             let dmb = g.upload(dm);
@@ -312,7 +324,10 @@ impl Projections for ZayaGpu {
         let b = xs.len();
         let audit_on = std::env::var_os("ZAYA_GEMV_AUDIT").is_some();
         let bp = b.div_ceil(BT as usize) * BT as usize;
-        assert!(bp <= BMAX, "prefill batch {b} (padded {bp}) over BMAX {BMAX}");
+        assert!(
+            bp <= BMAX,
+            "prefill batch {b} (padded {bp}) over BMAX {BMAX}"
+        );
         let mut buf = vec![0f32; bp * k];
         for (i, r) in xs.iter().enumerate() {
             assert_eq!(r.len(), k);

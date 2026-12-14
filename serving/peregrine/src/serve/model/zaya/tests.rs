@@ -14,10 +14,15 @@ use super::{names, Manifest, ResidualScale, ZayaConfig, ZayaLayer, ZayaWeights};
 struct Lcg(u64);
 impl Lcg {
     fn new(seed: u64) -> Lcg {
-        Lcg(seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407))
+        Lcg(seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407))
     }
     fn next_u32(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 33) as u32
     }
     /// uniform in `[-a, a]`
@@ -27,7 +32,9 @@ impl Lcg {
 }
 
 fn rand_rows(rng: &mut Lcg, m: usize, k: usize, a: f32) -> Vec<Vec<f32>> {
-    (0..m).map(|_| (0..k).map(|_| rng.sym(a)).collect()).collect()
+    (0..m)
+        .map(|_| (0..k).map(|_| rng.sym(a)).collect())
+        .collect()
 }
 
 /// Assemble the column-major chart from row chunks — the way the converter writes them.
@@ -92,7 +99,11 @@ fn layout_error_is_within_the_block_bound() {
             (0..k)
                 .map(|j| {
                     let v = rng.sym(1.0) * if j % 7 == 0 { 30.0 } else { 0.01 };
-                    if j % 50 == 0 { v + 40.0 } else { v }
+                    if j % 50 == 0 {
+                        v + 40.0
+                    } else {
+                        v
+                    }
                 })
                 .collect()
         })
@@ -118,7 +129,9 @@ fn layout_error_is_within_the_block_bound() {
 #[test]
 fn streaming_sha256_matches_apeiron() {
     let mut rng = Lcg::new(23);
-    for n in [0usize, 1, 3, 55, 56, 57, 63, 64, 65, 119, 120, 121, 1000, 70_001] {
+    for n in [
+        0usize, 1, 3, 55, 56, 57, 63, 64, 65, 119, 120, 121, 1000, 70_001,
+    ] {
         let data: Vec<u8> = (0..n).map(|_| rng.next_u32() as u8).collect();
         let mut h = super::convert::Sha256::new();
         // fed in deliberately awkward pieces
@@ -203,13 +216,14 @@ fn numerics_known_values() {
 /// transformers 5.15.0, dumped on the box at 02:41Z): `<bos>`, the empty system turn, the user
 /// turn, the generation prompt with `<think>`/`</think>` as single added tokens (262145/262146).
 const KNOWN_ARITHMETIC_IDS: [usize; 38] = [
-    2, 105, 9731, 107, 106, 107, 105, 2364, 107, 3689, 563, 236743, 236770, 236832, 2915, 236743, 236778, 236810,
-    236881, 9657, 1186, 886, 10434, 2495, 607, 11995, 2135, 3890, 236761, 106, 107, 105, 111457, 107, 262145, 107,
-    262146, 108,
+    2, 105, 9731, 107, 106, 107, 105, 2364, 107, 3689, 563, 236743, 236770, 236832, 2915, 236743,
+    236778, 236810, 236881, 9657, 1186, 886, 10434, 2495, 607, 11995, 2135, 3890, 236761, 106, 107,
+    105, 111457, 107, 262145, 107, 262146, 108,
 ];
 const KNOWN_FORMAT_IDS: [usize; 35] = [
-    2, 105, 9731, 107, 106, 107, 105, 2364, 107, 88994, 506, 1806, 11739, 21593, 236761, 9657, 1186, 886, 10434, 2495,
-    607, 886, 2483, 2135, 3890, 236761, 106, 107, 105, 111457, 107, 262145, 107, 262146, 108,
+    2, 105, 9731, 107, 106, 107, 105, 2364, 107, 88994, 506, 1806, 11739, 21593, 236761, 9657,
+    1186, 886, 10434, 2495, 607, 886, 2483, 2135, 3890, 236761, 106, 107, 105, 111457, 107, 262145,
+    107, 262146, 108,
 ];
 
 #[test]
@@ -224,8 +238,17 @@ fn chat_template_reproduces_the_known_token_counts() {
     let tok = super::super::super::Tokenizer::from_file(&format!("{dir}/tokenizer.json"));
     for p in super::template::scored_prompts() {
         let ids = tok.encode(&super::template::render_chat(&p.user, false));
-        let known = super::template::KNOWN_PROMPT_TOKENS.iter().find(|(n, _)| *n == p.name);
-        eprintln!("{}: {} prompt tokens{}", p.name, ids.len(), known.map(|(_, k)| format!(" (known {k})")).unwrap_or_default());
+        let known = super::template::KNOWN_PROMPT_TOKENS
+            .iter()
+            .find(|(n, _)| *n == p.name);
+        eprintln!(
+            "{}: {} prompt tokens{}",
+            p.name,
+            ids.len(),
+            known
+                .map(|(_, k)| format!(" (known {k})"))
+                .unwrap_or_default()
+        );
         if let Some((_, k)) = known {
             assert_eq!(ids.len(), *k, "{}: native template+tokenizer count", p.name);
         }
@@ -314,13 +337,23 @@ fn relayout(g: &[Vec<Vec<f32>>]) -> Vec<f32> {
 fn tiny(seed: u64) -> Tiny {
     let cfg = tiny_cfg();
     let mut rng = Lcg::new(seed);
-    let (h, nh, nkv, hd, dff, rh, e) = (cfg.hidden, cfg.nh, cfg.nkv, cfg.hd, cfg.moe_dff, cfg.router_hidden, cfg.experts);
+    let (h, nh, nkv, hd, dff, rh, e) = (
+        cfg.hidden,
+        cfg.nh,
+        cfg.nkv,
+        cfg.hd,
+        cfg.moe_dff,
+        cfg.router_hidden,
+        cfg.experts,
+    );
     let cc = cfg.conv_ch();
     let cin = hd;
     let mut layers = Vec::new();
     let mut all_grouped = Vec::new();
     for l in 0..cfg.layers {
-        let grouped_torch: Vec<Vec<Vec<f32>>> = (0..cc).map(|_| (0..cin).map(|_| vec![rng.sym(0.3); 2]).collect()).collect();
+        let grouped_torch: Vec<Vec<Vec<f32>>> = (0..cc)
+            .map(|_| (0..cin).map(|_| vec![rng.sym(0.3); 2]).collect())
+            .collect();
         all_grouped.push(grouped_torch.clone());
         let experts = (0..e)
             .map(|_| ExpertW {
@@ -342,14 +375,20 @@ fn tiny(seed: u64) -> Tiny {
             rs_mlp: rs(&mut rng, h),
             router_down: proj(&mut rng, rh, h, 0.3),
             router_down_b: (0..rh).map(|_| rng.sym(0.1)).collect(),
-            router_states_scale: if l == 0 { None } else { Some((0..rh).map(|_| 1.0 + rng.sym(0.1)).collect()) },
+            router_states_scale: if l == 0 {
+                None
+            } else {
+                Some((0..rh).map(|_| 1.0 + rng.sym(0.1)).collect())
+            },
             router_norm: (0..rh).map(|_| 1.0 + rng.sym(0.2)).collect(),
             fc1: (0..rh * rh).map(|_| rng.sym(0.3)).collect(),
             fc1_b: (0..rh).map(|_| rng.sym(0.1)).collect(),
             fc2: (0..rh * rh).map(|_| rng.sym(0.3)).collect(),
             fc2_b: (0..rh).map(|_| rng.sym(0.1)).collect(),
             out_proj: (0..(e + 1) * rh).map(|_| rng.sym(0.5)).collect(),
-            balancing_biases: (0..=e).map(|i| if i == e { -1.0 } else { rng.sym(0.05) }).collect(),
+            balancing_biases: (0..=e)
+                .map(|i| if i == e { -1.0 } else { rng.sym(0.05) })
+                .collect(),
             experts,
         });
         let _ = names::qkvd(l);
@@ -411,7 +450,10 @@ fn lin(rows: &[Vec<f64>], x: &[f64]) -> Vec<f64> {
 fn rms(x: &[f64], g: &[f32], eps: f32) -> Vec<f64> {
     let var = x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64;
     let inv = 1.0 / (var + eps as f64).sqrt();
-    x.iter().zip(g).map(|(v, gv)| v * inv * (*gv as f64)).collect()
+    x.iter()
+        .zip(g)
+        .map(|(v, gv)| v * inv * (*gv as f64))
+        .collect()
 }
 
 fn softmax(s: &mut [f64]) {
@@ -456,7 +498,9 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
         .iter()
         .map(|&tk| {
             let row = prow(&w.embed, tk);
-            (0..h).map(|c| (row[c] + w.in_bias[c] as f64) * w.in_scale[c] as f64).collect()
+            (0..h)
+                .map(|c| (row[c] + w.in_bias[c] as f64) * w.in_scale[c] as f64)
+                .collect()
         })
         .collect();
     let mut rstate: Option<Vec<Vec<f64>>> = None;
@@ -470,7 +514,9 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
             for ch in 0..cc {
                 let a = if j >= 2 { raw[j - 2][ch] } else { 0.0 };
                 let b = if j >= 1 { raw[j - 1][ch] } else { 0.0 };
-                d[j][ch] = lw.conv_dw[ch * 2] as f64 * a + lw.conv_dw[ch * 2 + 1] as f64 * b + lw.conv_dw_b[ch] as f64;
+                d[j][ch] = lw.conv_dw[ch * 2] as f64 * a
+                    + lw.conv_dw[ch * 2 + 1] as f64 * b
+                    + lw.conv_dw_b[ch] as f64;
             }
         }
         // grouped conv, kernel 2, groups = nh + nkv, on d: n frames
@@ -481,7 +527,8 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
                 let blk = (c / cin) * cin;
                 let mut s = lw.conv_g_b[c] as f64;
                 for i in 0..cin {
-                    s += gt[c][i][0] as f64 * d[tt][blk + i] + gt[c][i][1] as f64 * d[tt + 1][blk + i];
+                    s += gt[c][i][0] as f64 * d[tt][blk + i]
+                        + gt[c][i][1] as f64 * d[tt + 1][blk + i];
                 }
                 g[tt][c] = s;
             }
@@ -492,13 +539,17 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
             let mut qres = vec![0f64; q_rows];
             for hh in 0..nh {
                 for dd in 0..hd {
-                    qres[hh * hd + dd] = (raw[tt][hh * hd + dd] + raw[tt][q_rows + (hh / rep) * hd + dd]) * 0.5;
+                    qres[hh * hd + dd] =
+                        (raw[tt][hh * hd + dd] + raw[tt][q_rows + (hh / rep) * hd + dd]) * 0.5;
                 }
             }
             let mut kres = vec![0f64; kv_rows];
             for gg in 0..nkv {
                 for dd in 0..hd {
-                    kres[gg * hd + dd] = (0..rep).map(|j| qres[(gg * rep + j) * hd + dd]).sum::<f64>() / rep as f64;
+                    kres[gg * hd + dd] = (0..rep)
+                        .map(|j| qres[(gg * rep + j) * hd + dd])
+                        .sum::<f64>()
+                        / rep as f64;
                 }
             }
             for hh in 0..nh {
@@ -512,15 +563,24 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
                 }
             }
             for hh in 0..nh {
-                let nrm = qs[tt][hh * hd..hh * hd + hd].iter().map(|v| v * v).sum::<f64>().sqrt();
+                let nrm = qs[tt][hh * hd..hh * hd + hd]
+                    .iter()
+                    .map(|v| v * v)
+                    .sum::<f64>()
+                    .sqrt();
                 for v in qs[tt][hh * hd..hh * hd + hd].iter_mut() {
                     *v *= norm_scale / nrm.max(super::forward::QK_NORM_EPS as f64);
                 }
             }
             for gg in 0..nkv {
-                let nrm = ks[tt][gg * hd..gg * hd + hd].iter().map(|v| v * v).sum::<f64>().sqrt();
+                let nrm = ks[tt][gg * hd..gg * hd + hd]
+                    .iter()
+                    .map(|v| v * v)
+                    .sum::<f64>()
+                    .sqrt();
                 for v in ks[tt][gg * hd..gg * hd + hd].iter_mut() {
-                    *v *= norm_scale / nrm.max(super::forward::QK_NORM_EPS as f64) * lw.qk_temp[gg] as f64;
+                    *v *= norm_scale / nrm.max(super::forward::QK_NORM_EPS as f64)
+                        * lw.qk_temp[gg] as f64;
                 }
             }
             rope64(&mut qs[tt], nh, hd, tt, cfg.rope_theta, cfg.rope_dims);
@@ -543,7 +603,12 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
             for hh in 0..nh {
                 let gg = hh / rep;
                 let mut sc: Vec<f64> = (0..=tt)
-                    .map(|u| (0..hd).map(|dd| qs[tt][hh * hd + dd] * ks[u][gg * hd + dd]).sum::<f64>() * (hd as f64).powf(-0.5))
+                    .map(|u| {
+                        (0..hd)
+                            .map(|dd| qs[tt][hh * hd + dd] * ks[u][gg * hd + dd])
+                            .sum::<f64>()
+                            * (hd as f64).powf(-0.5)
+                    })
                     .collect();
                 softmax(&mut sc);
                 for dd in 0..hd {
@@ -556,7 +621,8 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
         for tt in 0..n {
             for c in 0..h {
                 let a = (att[tt][c] + lw.rs_attn.hs_bias[c] as f64) * lw.rs_attn.hs_scale[c] as f64;
-                let b = (hs[tt][c] + lw.rs_attn.res_bias[c] as f64) * lw.rs_attn.res_scale[c] as f64;
+                let b =
+                    (hs[tt][c] + lw.rs_attn.res_bias[c] as f64) * lw.rs_attn.res_scale[c] as f64;
                 hs[tt][c] = a + b;
             }
         }
@@ -578,13 +644,37 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
         for tt in 0..n {
             let z = rms(&r[tt], &lw.router_norm, cfg.eps);
             let a: Vec<f64> = (0..rh)
-                .map(|i| gelu64(lw.fc1[i * rh..(i + 1) * rh].iter().zip(&z).map(|(p, q)| (*p as f64) * q).sum::<f64>() + lw.fc1_b[i] as f64))
+                .map(|i| {
+                    gelu64(
+                        lw.fc1[i * rh..(i + 1) * rh]
+                            .iter()
+                            .zip(&z)
+                            .map(|(p, q)| (*p as f64) * q)
+                            .sum::<f64>()
+                            + lw.fc1_b[i] as f64,
+                    )
+                })
                 .collect();
             let b: Vec<f64> = (0..rh)
-                .map(|i| gelu64(lw.fc2[i * rh..(i + 1) * rh].iter().zip(&a).map(|(p, q)| (*p as f64) * q).sum::<f64>() + lw.fc2_b[i] as f64))
+                .map(|i| {
+                    gelu64(
+                        lw.fc2[i * rh..(i + 1) * rh]
+                            .iter()
+                            .zip(&a)
+                            .map(|(p, q)| (*p as f64) * q)
+                            .sum::<f64>()
+                            + lw.fc2_b[i] as f64,
+                    )
+                })
                 .collect();
             let mut lg: Vec<f64> = (0..cfg.router_classes())
-                .map(|i| lw.out_proj[i * rh..(i + 1) * rh].iter().zip(&b).map(|(p, q)| (*p as f64) * q).sum())
+                .map(|i| {
+                    lw.out_proj[i * rh..(i + 1) * rh]
+                        .iter()
+                        .zip(&b)
+                        .map(|(p, q)| (*p as f64) * q)
+                        .sum()
+                })
                 .collect();
             softmax(&mut lg);
             let mut sel = 0;
@@ -597,11 +687,15 @@ fn reference(t: &Tiny, toks: &[usize]) -> Vec<f64> {
                 }
             }
             if sel < cfg.experts {
-                let wgu: Vec<Vec<f64>> = (0..2 * cfg.moe_dff).map(|rr| prow(&lw.experts[sel].gateup, rr)).collect();
+                let wgu: Vec<Vec<f64>> = (0..2 * cfg.moe_dff)
+                    .map(|rr| prow(&lw.experts[sel].gateup, rr))
+                    .collect();
                 let wdn: Vec<Vec<f64>> = (0..h).map(|rr| prow(&lw.experts[sel].down, rr)).collect();
                 let gu = lin(&wgu, &x2[tt]);
                 let dff = cfg.moe_dff;
-                let act: Vec<f64> = (0..dff).map(|i| gu[i] / (1.0 + (-gu[i]).exp()) * gu[dff + i]).collect();
+                let act: Vec<f64> = (0..dff)
+                    .map(|i| gu[i] / (1.0 + (-gu[i]).exp()) * gu[dff + i])
+                    .collect();
                 let out = lin(&wdn, &act);
                 for c in 0..h {
                     mlp[tt][c] = lg[sel] * out[c];
@@ -641,7 +735,10 @@ fn forward_matches_the_reference_transcription() {
     let lg = logits(&t.w, &mut ex, &got);
     let wr: Vec<Vec<f64>> = (0..t.w.cfg.vocab).map(|r| prow(&t.w.embed, r)).collect();
     let want_lg = lin(&wr, &want);
-    assert_eq!(argmax(&lg), argmax(&want_lg.iter().map(|&v| v as f32).collect::<Vec<_>>()));
+    assert_eq!(
+        argmax(&lg),
+        argmax(&want_lg.iter().map(|&v| v as f32).collect::<Vec<_>>())
+    );
 }
 
 #[test]
@@ -666,13 +763,26 @@ fn streaming_cache_matches_whole_sequence_prefill() {
     }
     let scale = whole.iter().fold(0f32, |a, &v| a.max(v.abs()));
     for (name, other) in [("token-at-a-time", &step), ("mixed chunks", &mixed)] {
-        let md = whole.iter().zip(other.iter()).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        let md = whole
+            .iter()
+            .zip(other.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
         eprintln!("{name}: max |Δhidden| = {md:.3e} (scale {scale:.3})");
-        assert!(md < 2e-3 * scale.max(1.0), "{name}: cache control failed ({md})");
+        assert!(
+            md < 2e-3 * scale.max(1.0),
+            "{name}: cache control failed ({md})"
+        );
     }
     // and the state the cache carries really is used: a fresh cache gives a different answer
     let mut c4 = ZayaCache::new(&t.w.cfg, 32);
     let fresh = forward(&t.w, &mut ex, &mut c4, &toks[toks.len() - 1..]);
-    let same = whole.iter().zip(fresh.iter()).all(|(a, b)| (a - b).abs() < 1e-6);
-    assert!(!same, "the cache state must change the answer of the last token");
+    let same = whole
+        .iter()
+        .zip(fresh.iter())
+        .all(|(a, b)| (a - b).abs() < 1e-6);
+    assert!(
+        !same,
+        "the cache state must change the answer of the last token"
+    );
 }

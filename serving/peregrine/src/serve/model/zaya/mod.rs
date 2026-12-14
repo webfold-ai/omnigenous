@@ -33,9 +33,9 @@ pub mod chart;
 pub mod convert;
 pub mod forward;
 pub mod generate;
-pub mod template;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+pub mod template;
 #[cfg(test)]
 mod tests;
 
@@ -178,9 +178,14 @@ impl ZayaConfig {
             ("lm_head_bias", false),
             ("tie_word_embeddings", true),
         ] {
-            let got = v.get(k).and_then(|x| x.as_bool()).ok_or(format!("config.json: missing bool `{k}`"))?;
+            let got = v
+                .get(k)
+                .and_then(|x| x.as_bool())
+                .ok_or(format!("config.json: missing bool `{k}`"))?;
             if got != want {
-                return Err(format!("config.json: {k} = {got}, this graph implements {want}"));
+                return Err(format!(
+                    "config.json: {k} = {got}, this graph implements {want}"
+                ));
             }
         }
         let types = v
@@ -235,17 +240,21 @@ impl ZayaConfig {
         if cfg.top_k != 1 {
             return Err("ZAYA top-k must be 1 (the reference's own constraint)".into());
         }
-        if cfg.nh % cfg.nkv != 0 || cfg.nkv != 2 {
-            return Err(format!("ZAYA: 2 KV heads (current/delayed) are implemented, got {nkv}"));
+        if !cfg.nh.is_multiple_of(cfg.nkv) || cfg.nkv != 2 {
+            return Err(format!(
+                "ZAYA: 2 KV heads (current/delayed) are implemented, got {nkv}"
+            ));
         }
-        if cfg.hd % 2 != 0 || cfg.rope_dims % 2 != 0 || cfg.rope_dims > cfg.hd {
+        if !cfg.hd.is_multiple_of(2) || !cfg.rope_dims.is_multiple_of(2) || cfg.rope_dims > cfg.hd {
             return Err("ZAYA: head_dim and rotary dims must be even".into());
         }
-        if (cfg.nh + cfg.nkv) * cfg.hd % 128 != 0 || cfg.nkv * cfg.hd / 2 != 128 {
+        if !((cfg.nh + cfg.nkv) * cfg.hd).is_multiple_of(128) || cfg.nkv * cfg.hd / 2 != 128 {
             return Err("ZAYA: the conv head block must be 128 channels (head_dim 128)".into());
         }
         if cfg.cca_time0 != 2 || cfg.cca_time1 != 2 {
-            return Err("ZAYA: the 2-tap depthwise + 2-tap grouped CCA conv is what is implemented".into());
+            return Err(
+                "ZAYA: the 2-tap depthwise + 2-tap grouped CCA conv is what is implemented".into(),
+            );
         }
         for (name, k) in [
             ("hidden", cfg.hidden),
@@ -254,7 +263,9 @@ impl ZayaConfig {
             ("expert down", cfg.moe_dff),
         ] {
             if !k.is_multiple_of(32) {
-                return Err(format!("ZAYA: {name} width {k} is not a whole number of 32-weight blocks"));
+                return Err(format!(
+                    "ZAYA: {name} width {k} is not a whole number of 32-weight blocks"
+                ));
             }
         }
         Ok(cfg)
@@ -306,9 +317,12 @@ impl Default for QuantSpec {
             dm_layout: "u32 dm[b*m + r] = f16(d16) | f16(lo16) << 16, one per (32-block, row)"
                 .into(),
             cpu_face: "row-major rowq[r*k/2 + b*16 + j] = q(b*32+j) | q(b*32+16+j)<<4 with the \
- same two f16 as dfr/lofr (row_chart_of), served by row_dot_q4_avx2".into(),
-            activation: "int8 per 32-block, dynamic scale absmax/127 (apeiron chart_native ActPlan \
- on the CPU kernels; quantize_vec/quantize_batch on the device)".into(),
+ same two f16 as dfr/lofr (row_chart_of), served by row_dot_q4_avx2"
+                .into(),
+            activation:
+                "int8 per 32-block, dynamic scale absmax/127 (apeiron chart_native ActPlan \
+ on the CPU kernels; quantize_vec/quantize_batch on the device)"
+                    .into(),
         }
     }
 }
@@ -418,12 +432,7 @@ pub struct ResidualScale {
 impl ResidualScale {
     #[inline]
     pub fn apply(&self, h: &[f32], res: &[f32], out: &mut [f32]) {
-        for (((o, &hv), &rv), i) in out
-            .iter_mut()
-            .zip(h)
-            .zip(res)
-            .zip(0..self.hs_scale.len())
-        {
+        for (((o, &hv), &rv), i) in out.iter_mut().zip(h).zip(res).zip(0..self.hs_scale.len()) {
             let hs = (hv + self.hs_bias[i]) * self.hs_scale[i];
             let rs = (rv + self.res_bias[i]) * self.res_scale[i];
             *o = hs + rs;
@@ -614,7 +623,7 @@ pub mod names {
 ///
 /// # Safety
 /// `off + 4·count` must lie inside `bytes` — the open() length check guarantees it for every record.
-unsafe fn view4<'a, T>(bytes: &'a [u8], off: u64, count: usize) -> &'a [T] {
+unsafe fn view4<T>(bytes: &[u8], off: u64, count: usize) -> &[T] {
     let ptr = bytes.as_ptr().add(off as usize);
     std::slice::from_raw_parts(ptr.cast::<T>(), count)
 }
@@ -634,10 +643,7 @@ impl ZayaWeights {
     pub fn open(path: &Path, face: Face) -> Result<ZayaWeights, String> {
         use std::io::Read;
         let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let flen = file
-            .metadata()
-            .map_err(|e| e.to_string())?
-            .len();
+        let flen = file.metadata().map_err(|e| e.to_string())?.len();
         let mut head = [0u8; HEADER_FIXED];
         file.read_exact(&mut head)
             .map_err(|e| format!("{}: header: {e}", path.display()))?;
@@ -658,7 +664,10 @@ impl ZayaWeights {
         let mlen = u64::from_le_bytes(head[12..20].try_into().unwrap());
         let mhash = &head[20..52];
         if mlen > 64 << 20 {
-            return Err(format!("{}: manifest length {mlen} is not sane", path.display()));
+            return Err(format!(
+                "{}: manifest length {mlen} is not sane",
+                path.display()
+            ));
         }
         let mut mbuf = vec![0u8; mlen as usize];
         file.read_exact(&mut mbuf)
@@ -690,7 +699,8 @@ impl ZayaWeights {
                 path.display()
             ));
         }
-        let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| format!("{}: mmap: {e}", path.display()))?;
+        let map = unsafe { memmap2::Mmap::map(&file) }
+            .map_err(|e| format!("{}: mmap: {e}", path.display()))?;
         if (map.len() as u64) < flen {
             return Err(format!("{}: map shorter than the file", path.display()));
         }
@@ -743,7 +753,11 @@ impl ZayaWeights {
             let conv_ch = cfg.conv_ch();
             let gw = w.f32(&names::conv_g_w(l)).to_vec();
             if gw.len() != conv_ch * 2 * 128 {
-                return Err(format!("{}: grouped conv has {} weights", names::conv_g_w(l), gw.len()));
+                return Err(format!(
+                    "{}: grouped conv has {} weights",
+                    names::conv_g_w(l),
+                    gw.len()
+                ));
             }
             let rss = if l == 0 {
                 if w.index.contains_key(&names::router_states_scale(l)) {
@@ -757,7 +771,10 @@ impl ZayaWeights {
             for e in 0..cfg.experts {
                 let gu = w.proj_of(&names::expert_gu(l, e), 2 * cfg.moe_dff, cfg.hidden);
                 let dn = w.proj_of(&names::expert_down(l, e), cfg.hidden, cfg.moe_dff);
-                experts.push(ExpertW { gateup: gu, down: dn });
+                experts.push(ExpertW {
+                    gateup: gu,
+                    down: dn,
+                });
             }
             let rs_attn = residual(&w, |f| names::rs_attn(l, f));
             let rs_mlp = residual(&w, |f| names::rs_mlp(l, f));
@@ -827,7 +844,11 @@ impl ZayaWeights {
         ck("final_norm", self.final_norm.len(), c.hidden)?;
         for (l, lw) in self.layers.iter().enumerate() {
             let tag = format!("layer {l}");
-            ck(&format!("{tag} qkvd rows"), lw.qkvd.m * lw.qkvd.k, c.qkvd_rows() * c.hidden)?;
+            ck(
+                &format!("{tag} qkvd rows"),
+                lw.qkvd.m * lw.qkvd.k,
+                c.qkvd_rows() * c.hidden,
+            )?;
             ck(&format!("{tag} o"), lw.o.m * lw.o.k, c.hidden * c.nh * c.hd)?;
             ck(&format!("{tag} conv_dw"), lw.conv_dw.len(), c.conv_ch() * 2)?;
             ck(&format!("{tag} conv_dw_b"), lw.conv_dw_b.len(), c.conv_ch())?;
@@ -840,22 +861,62 @@ impl ZayaWeights {
                     ck(&format!("{tag} residual scale"), v.len(), c.hidden)?;
                 }
             }
-            ck(&format!("{tag} router_down"), lw.router_down.m * lw.router_down.k, c.router_hidden * c.hidden)?;
-            ck(&format!("{tag} router_down_b"), lw.router_down_b.len(), c.router_hidden)?;
+            ck(
+                &format!("{tag} router_down"),
+                lw.router_down.m * lw.router_down.k,
+                c.router_hidden * c.hidden,
+            )?;
+            ck(
+                &format!("{tag} router_down_b"),
+                lw.router_down_b.len(),
+                c.router_hidden,
+            )?;
             if let Some(s) = &lw.router_states_scale {
-                ck(&format!("{tag} router_states_scale"), s.len(), c.router_hidden)?;
+                ck(
+                    &format!("{tag} router_states_scale"),
+                    s.len(),
+                    c.router_hidden,
+                )?;
             }
-            ck(&format!("{tag} router_norm"), lw.router_norm.len(), c.router_hidden)?;
-            ck(&format!("{tag} fc1"), lw.fc1.len(), c.router_hidden * c.router_hidden)?;
-            ck(&format!("{tag} fc2"), lw.fc2.len(), c.router_hidden * c.router_hidden)?;
+            ck(
+                &format!("{tag} router_norm"),
+                lw.router_norm.len(),
+                c.router_hidden,
+            )?;
+            ck(
+                &format!("{tag} fc1"),
+                lw.fc1.len(),
+                c.router_hidden * c.router_hidden,
+            )?;
+            ck(
+                &format!("{tag} fc2"),
+                lw.fc2.len(),
+                c.router_hidden * c.router_hidden,
+            )?;
             ck(&format!("{tag} fc1_b"), lw.fc1_b.len(), c.router_hidden)?;
             ck(&format!("{tag} fc2_b"), lw.fc2_b.len(), c.router_hidden)?;
-            ck(&format!("{tag} out_proj"), lw.out_proj.len(), c.router_classes() * c.router_hidden)?;
-            ck(&format!("{tag} balancing"), lw.balancing_biases.len(), c.router_classes())?;
+            ck(
+                &format!("{tag} out_proj"),
+                lw.out_proj.len(),
+                c.router_classes() * c.router_hidden,
+            )?;
+            ck(
+                &format!("{tag} balancing"),
+                lw.balancing_biases.len(),
+                c.router_classes(),
+            )?;
             ck(&format!("{tag} experts"), lw.experts.len(), c.experts)?;
             for e in &lw.experts {
-                ck(&format!("{tag} gateup"), e.gateup.m * e.gateup.k, 2 * c.moe_dff * c.hidden)?;
-                ck(&format!("{tag} down"), e.down.m * e.down.k, c.hidden * c.moe_dff)?;
+                ck(
+                    &format!("{tag} gateup"),
+                    e.gateup.m * e.gateup.k,
+                    2 * c.moe_dff * c.hidden,
+                )?;
+                ck(
+                    &format!("{tag} down"),
+                    e.down.m * e.down.k,
+                    c.hidden * c.moe_dff,
+                )?;
             }
         }
         Ok(())
@@ -887,7 +948,11 @@ impl ZayaWeights {
         unsafe {
             (
                 view4::<u32>(bytes, r.off, r.len as usize / 4),
-                view4::<u32>(bytes, r.dm_off.expect("q4 dm"), r.dm_len.unwrap() as usize / 4),
+                view4::<u32>(
+                    bytes,
+                    r.dm_off.expect("q4 dm"),
+                    r.dm_len.unwrap() as usize / 4,
+                ),
                 m,
                 k,
             )

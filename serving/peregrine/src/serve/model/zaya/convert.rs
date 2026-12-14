@@ -25,9 +25,9 @@ use serde_json::Value;
 
 use super::chart::{self, BLOCK, PACK};
 use super::{
-    BasePin, ConverterPin, Manifest, QuantSpec, ShardPin, TensorCheck, TensorRec, Totals, ZayaConfig,
-    ALIGN, BASE_REPO, BASE_REVISION, BASE_SHARDS, CONTAINER_MAGIC, CONTAINER_VERSION, FORMAT,
-    HEADER_FIXED, MANIFEST_ROOM,
+    BasePin, ConverterPin, Manifest, QuantSpec, ShardPin, TensorCheck, TensorRec, Totals,
+    ZayaConfig, ALIGN, BASE_REPO, BASE_REVISION, BASE_SHARDS, CONTAINER_MAGIC, CONTAINER_VERSION,
+    FORMAT, HEADER_FIXED, MANIFEST_ROOM,
 };
 
 /// The apeiron and modelfold revisions the kernels that serve this chart are pinned at.
@@ -150,7 +150,8 @@ pub fn write_header(f: &mut std::fs::File, m: &Manifest) -> Result<String, Strin
     head.extend_from_slice(&(mbuf.len() as u64).to_le_bytes());
     head.extend_from_slice(&h);
     f.write_all_at(&head, 0).map_err(|e| e.to_string())?;
-    f.write_all_at(&mbuf, HEADER_FIXED as u64).map_err(|e| e.to_string())?;
+    f.write_all_at(&mbuf, HEADER_FIXED as u64)
+        .map_err(|e| e.to_string())?;
     Ok(hex(&h))
 }
 
@@ -160,10 +161,15 @@ pub fn start(src_dir: &Path, out: &Path, opts: &ConvertOpts) -> Result<ConvertSt
         .map_err(|e| format!("{}: config.json: {e}", src_dir.display()))?;
     let cfg = ZayaConfig::from_config_json(&cfg_text)?;
     if cfg != ZayaConfig::zaya1_8b() {
-        return Err(format!("config.json describes {cfg:?}, not the pinned ZAYA1-8B geometry"));
+        return Err(format!(
+            "config.json describes {cfg:?}, not the pinned ZAYA1-8B geometry"
+        ));
     }
     if out.exists() {
-        return Err(format!("{} exists — remove it to start over", out.display()));
+        return Err(format!(
+            "{} exists — remove it to start over",
+            out.display()
+        ));
     }
     let base = BasePin {
         repo: BASE_REPO.into(),
@@ -220,8 +226,11 @@ pub fn state_path(out: &Path) -> PathBuf {
 
 pub fn save_state(out: &Path, st: &ConvertState) -> Result<(), String> {
     let p = state_path(out);
-    std::fs::write(&p, serde_json::to_vec_pretty(st).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("{}: {e}", p.display()))
+    std::fs::write(
+        &p,
+        serde_json::to_vec_pretty(st).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("{}: {e}", p.display()))
 }
 
 pub fn load_state(out: &Path) -> Result<ConvertState, String> {
@@ -248,7 +257,8 @@ pub fn read_manifest(path: &Path) -> Result<(Manifest, String), String> {
     if got.as_slice() != &head[20..52] {
         return Err(format!("{}: manifest sha256 mismatch", path.display()));
     }
-    let m: Manifest = serde_json::from_slice(&mbuf).map_err(|e| format!("{}: manifest: {e}", path.display()))?;
+    let m: Manifest =
+        serde_json::from_slice(&mbuf).map_err(|e| format!("{}: manifest: {e}", path.display()))?;
     Ok((m, hex(&got)))
 }
 
@@ -267,19 +277,32 @@ fn read_index(src_dir: &Path) -> Result<BTreeMap<String, String>, String> {
 }
 
 /// Open and verify one pinned shard: size, then sha256 over the mapping.
-fn open_shard(src_dir: &Path, shard: usize, progress: &mut dyn FnMut(&str)) -> Result<Shard, String> {
+fn open_shard(
+    src_dir: &Path,
+    shard: usize,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Shard, String> {
     let (name, bytes, sha) = BASE_SHARDS[shard];
     let p = src_dir.join(name);
     let f = std::fs::File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let flen = f.metadata().map_err(|e| e.to_string())?.len();
     if flen != bytes {
-        return Err(format!("{}: {flen} bytes, the pinned shard is {bytes}", p.display()));
+        return Err(format!(
+            "{}: {flen} bytes, the pinned shard is {bytes}",
+            p.display()
+        ));
     }
-    let map = unsafe { memmap2::Mmap::map(&f) }.map_err(|e| format!("{}: mmap: {e}", p.display()))?;
-    progress(&format!("verifying {name} ({bytes} bytes, sha256 pinned {sha})"));
+    let map =
+        unsafe { memmap2::Mmap::map(&f) }.map_err(|e| format!("{}: mmap: {e}", p.display()))?;
+    progress(&format!(
+        "verifying {name} ({bytes} bytes, sha256 pinned {sha})"
+    ));
     let got = hex(&apeiron::crypto::sha256::sha256(&map));
     if got != sha {
-        return Err(format!("{}: sha256 {got} is not the pinned {sha}", p.display()));
+        return Err(format!(
+            "{}: sha256 {got} is not the pinned {sha}",
+            p.display()
+        ));
     }
     let hlen = u64::from_le_bytes(map[0..8].try_into().unwrap()) as usize;
     Ok(Shard {
@@ -328,10 +351,17 @@ fn shard_tensors(sh: &Shard) -> Result<BTreeMap<String, Src>, String> {
         let n: usize = shape.iter().product();
         let elem = match dtype.as_str() {
             "BF16" => 2,
-            _ => return Err(format!("{name}: dtype {dtype} is not read by this converter")),
+            _ => {
+                return Err(format!(
+                    "{name}: dtype {dtype} is not read by this converter"
+                ))
+            }
         };
         if offs[1] - offs[0] != n * elem {
-            return Err(format!("{name}: {} bytes for {n} × {dtype}", offs[1] - offs[0]));
+            return Err(format!(
+                "{name}: {} bytes for {n} × {dtype}",
+                offs[1] - offs[0]
+            ));
         }
         out.insert(
             name.clone(),
@@ -378,7 +408,13 @@ impl Check {
             flat: 0,
         }
     }
-    fn absorb(&mut self, c: &chart::Q4Chunk, k: usize, r0: usize, row: &(dyn Fn(usize, &mut [f32]) + Sync)) {
+    fn absorb(
+        &mut self,
+        c: &chart::Q4Chunk,
+        k: usize,
+        r0: usize,
+        row: &(dyn Fn(usize, &mut [f32]) + Sync),
+    ) {
         if self.rows == 0 {
             return;
         }
@@ -507,7 +543,7 @@ impl Writer<'_> {
         k: usize,
         sources: Vec<String>,
         opts: &ConvertOpts,
-        feed: &mut dyn FnMut(usize, usize, &mut Vec<u8>) -> Result<(), String>,
+        feed: RowFeed<'_>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<TensorRec, String> {
         let words_off = align(self.pos);
@@ -629,6 +665,10 @@ impl Writer<'_> {
 /// A whole-layer window may not exceed this (the peak transient besides the row chunk).
 pub const MAX_WINDOW: usize = 512 << 20;
 
+/// The row source of a streamed chart: `feed(r0, n, buf)` fills `buf` with the `n·k·2` BF16
+/// bytes of rows `r0..r0+n`.
+pub type RowFeed<'a> = &'a mut dyn FnMut(usize, usize, &mut Vec<u8>) -> Result<(), String>;
+
 /// Incremental SHA-256 (FIPS 180-4), so a shard can be hashed as it streams past and verified
 /// against its pin before any of its bytes are committed to the artifact.
 #[derive(Clone)]
@@ -672,7 +712,12 @@ impl Sha256 {
     fn compress(h: &mut [u32; 8], block: &[u8]) {
         let mut w = [0u32; 64];
         for (i, ws) in w.iter_mut().enumerate().take(16) {
-            *ws = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+            *ws = u32::from_be_bytes([
+                block[4 * i],
+                block[4 * i + 1],
+                block[4 * i + 2],
+                block[4 * i + 3],
+            ]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -755,8 +800,14 @@ impl Sha256 {
 fn windows(tensors: &BTreeMap<String, Src>) -> Result<Vec<Vec<(String, Src)>>, String> {
     let mut groups: BTreeMap<String, Vec<(String, Src)>> = BTreeMap::new();
     for (n, s) in tensors {
-        let key = match n.strip_prefix("model.layers.").and_then(|r| r.split('.').next()) {
-            Some(l) => format!("L{:06}", l.parse::<usize>().map_err(|_| format!("{n}: bad layer"))?),
+        let key = match n
+            .strip_prefix("model.layers.")
+            .and_then(|r| r.split('.').next())
+        {
+            Some(l) => format!(
+                "L{:06}",
+                l.parse::<usize>().map_err(|_| format!("{n}: bad layer"))?
+            ),
             None => n.clone(),
         };
         groups.entry(key).or_default().push((n.clone(), s.clone()));
@@ -845,93 +896,101 @@ pub fn convert_shard_stream(
         .map_err(|e| format!("{}: {e}", out.display()))?;
     let committed = st.data_end;
     f.set_len(committed).map_err(|e| e.to_string())?;
-    let mut w = Writer { f: &mut f, pos: committed };
     let mut consumed: HashSet<String> = HashSet::new();
     let data_file = 8 + hlen;
     let mut cursor = data_file;
     let mut discard = vec![0u8; 1 << 20];
-    for g in &groups {
-        let gmin = g.iter().map(|t| t.1.a).min().unwrap();
-        let gmax = g.iter().map(|t| t.1.b).max().unwrap();
-        let mut gap = data_file + gmin - cursor;
-        while gap > 0 {
-            let n = gap.min(discard.len());
-            r.read_exact(&mut discard[..n])
-                .map_err(|e| format!("{name}: the stream ended early at {total} bytes ({e})"))?;
-            hasher.update(&discard[..n]);
-            total += n;
-            gap -= n;
-        }
-        if g.len() == 1 && g[0].1.shape.len() == 2 && gmax - gmin > MAX_WINDOW {
-            let (tname, src) = &g[0];
-            let (m, k) = (src.shape[0], src.shape[1]);
-            let mut fed = 0usize;
-            let mut feed = |r0: usize, n: usize, buf: &mut Vec<u8>| -> Result<(), String> {
-                buf.clear();
-                buf.resize(n * k * 2, 0);
-                r.read_exact(buf)
-                    .map_err(|e| format!("{name}: rows {r0}..{}: {e}", r0 + n))?;
-                hasher.update(buf);
-                fed += buf.len();
-                Ok(())
-            };
-            let rec = w.q4_streamed(tname, m, k, vec![tname.clone()], opts, &mut feed, progress)?;
-            total += fed;
-            cursor = data_file + gmax;
-            consumed.insert(tname.clone());
-            st.manifest.tensors.push(rec);
-            continue;
-        }
-        let mut buf = vec![0u8; gmax - gmin];
-        r.read_exact(&mut buf)
-            .map_err(|e| format!("{name}: window {}: {e}", g[0].0))?;
-        hasher.update(&buf);
-        total += buf.len();
-        cursor = data_file + gmax;
-        sh.backing = Backing::Owned(buf);
-        sh.win0 = data_file + gmin;
-        let mut nwin = 0usize;
-        for (tname, src) in g {
-            if consumed.contains(tname) {
+    let end = {
+        let mut w = Writer {
+            f: &mut f,
+            pos: committed,
+        };
+        for g in &groups {
+            let gmin = g.iter().map(|t| t.1.a).min().unwrap();
+            let gmax = g.iter().map(|t| t.1.b).max().unwrap();
+            let mut gap = data_file + gmin - cursor;
+            while gap > 0 {
+                let n = gap.min(discard.len());
+                r.read_exact(&mut discard[..n]).map_err(|e| {
+                    format!("{name}: the stream ended early at {total} bytes ({e})")
+                })?;
+                hasher.update(&discard[..n]);
+                total += n;
+                gap -= n;
+            }
+            if g.len() == 1 && g[0].1.shape.len() == 2 && gmax - gmin > MAX_WINDOW {
+                let (tname, src) = &g[0];
+                let (m, k) = (src.shape[0], src.shape[1]);
+                let mut fed = 0usize;
+                let mut feed = |r0: usize, n: usize, buf: &mut Vec<u8>| -> Result<(), String> {
+                    buf.clear();
+                    buf.resize(n * k * 2, 0);
+                    r.read_exact(buf)
+                        .map_err(|e| format!("{name}: rows {r0}..{}: {e}", r0 + n))?;
+                    hasher.update(buf);
+                    fed += buf.len();
+                    Ok(())
+                };
+                let rec =
+                    w.q4_streamed(tname, m, k, vec![tname.clone()], opts, &mut feed, progress)?;
+                total += fed;
+                cursor = data_file + gmax;
+                consumed.insert(tname.clone());
+                st.manifest.tensors.push(rec);
                 continue;
             }
-            let recs = plan(
-                tname,
-                src,
-                &sh,
-                &tensors,
-                &index,
-                &cfg,
-                &mut w,
-                opts,
-                progress,
-                &mut consumed,
-            )?;
-            st.manifest.tensors.extend(recs);
-            nwin += 1;
-        }
-        for (t, _) in g {
-            if !consumed.contains(t) {
-                return Err(format!("{name}: tensor {t} was not converted — an unsupported layout"));
+            let mut buf = vec![0u8; gmax - gmin];
+            r.read_exact(&mut buf)
+                .map_err(|e| format!("{name}: window {}: {e}", g[0].0))?;
+            hasher.update(&buf);
+            total += buf.len();
+            cursor = data_file + gmax;
+            sh.backing = Backing::Owned(buf);
+            sh.win0 = data_file + gmin;
+            let mut nwin = 0usize;
+            for (tname, src) in g {
+                if consumed.contains(tname) {
+                    continue;
+                }
+                let recs = plan(
+                    tname,
+                    src,
+                    &sh,
+                    &tensors,
+                    &index,
+                    &cfg,
+                    &mut w,
+                    opts,
+                    progress,
+                    &mut consumed,
+                )?;
+                st.manifest.tensors.extend(recs);
+                nwin += 1;
             }
+            for (t, _) in g {
+                if !consumed.contains(t) {
+                    return Err(format!(
+                        "{name}: tensor {t} was not converted — an unsupported layout"
+                    ));
+                }
+            }
+            progress(&format!(
+                "{name}: window {} done ({nwin} source tensors, {total} bytes so far)",
+                g[0].0
+            ));
         }
-        progress(&format!(
-            "{name}: window {} done ({nwin} source tensors, {total} bytes so far)",
-            g[0].0
-        ));
-    }
-    loop {
-        let n = r
-            .read(&mut discard)
-            .map_err(|e| format!("{name}: trailing bytes: {e}"))?;
-        if n == 0 {
-            break;
+        loop {
+            let n = r
+                .read(&mut discard)
+                .map_err(|e| format!("{name}: trailing bytes: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&discard[..n]);
+            total += n;
         }
-        hasher.update(&discard[..n]);
-        total += n;
-    }
-    let end = align(w.pos);
-    drop(w);
+        align(w.pos)
+    };
     let got = hex(&hasher.finish());
     if got != sha || total != bytes_pin as usize {
         f.set_len(committed).map_err(|e| e.to_string())?;
@@ -975,25 +1034,42 @@ pub fn convert_shard(
         .write(true)
         .open(out)
         .map_err(|e| format!("{}: {e}", out.display()))?;
-    let mut w = Writer { f: &mut f, pos: st.data_end };
     let mut consumed: HashSet<String> = HashSet::new();
     let mut nconv = 0usize;
-    for (tname, src) in &tensors {
-        if consumed.contains(tname) {
-            continue;
+    let end = {
+        let mut w = Writer {
+            f: &mut f,
+            pos: st.data_end,
+        };
+        for (tname, src) in &tensors {
+            if consumed.contains(tname) {
+                continue;
+            }
+            let recs = plan(
+                tname,
+                src,
+                &sh,
+                &tensors,
+                &index,
+                &cfg,
+                &mut w,
+                opts,
+                progress,
+                &mut consumed,
+            )?;
+            st.manifest.tensors.extend(recs);
+            nconv += 1;
         }
-        let recs = plan(tname, src, &sh, &tensors, &index, &cfg, &mut w, opts, progress, &mut consumed)?;
-        st.manifest.tensors.extend(recs);
-        nconv += 1;
-    }
-    // Nothing in the shard may be left unaccounted for.
-    for t in tensors.keys() {
-        if !consumed.contains(t) {
-            return Err(format!("{name}: tensor {t} was not converted — an unsupported layout"));
+        // Nothing in the shard may be left unaccounted for.
+        for t in tensors.keys() {
+            if !consumed.contains(t) {
+                return Err(format!(
+                    "{name}: tensor {t} was not converted — an unsupported layout"
+                ));
+            }
         }
-    }
-    let end = align(w.pos);
-    drop(w);
+        align(w.pos)
+    };
     f.sync_all().map_err(|e| e.to_string())?;
     st.data_end = end;
     st.done.push(name.into());
@@ -1008,7 +1084,11 @@ pub fn convert_shard(
 
 /// Finish: hash every blob, fill the totals, write the final header. Returns the manifest's
 /// sha256 (the artifact's content identity; every blob hash is inside it).
-pub fn finish(st: &mut ConvertState, out: &Path, progress: &mut dyn FnMut(&str)) -> Result<String, String> {
+pub fn finish(
+    st: &mut ConvertState,
+    out: &Path,
+    progress: &mut dyn FnMut(&str),
+) -> Result<String, String> {
     if st.done.len() != BASE_SHARDS.len() {
         return Err(format!(
             "{} of {} shards converted",
@@ -1016,7 +1096,9 @@ pub fn finish(st: &mut ConvertState, out: &Path, progress: &mut dyn FnMut(&str))
             BASE_SHARDS.len()
         ));
     }
-    let flen = std::fs::metadata(out).map_err(|e| format!("{}: {e}", out.display()))?.len();
+    let flen = std::fs::metadata(out)
+        .map_err(|e| format!("{}: {e}", out.display()))?
+        .len();
     if flen != st.data_end {
         return Err(format!("file is {flen} bytes, state says {}", st.data_end));
     }
@@ -1065,18 +1147,32 @@ pub fn verify(path: &Path, progress: &mut dyn FnMut(&str)) -> Result<(Manifest, 
         let end = r.off + r.len;
         let end = r.dm_off.map_or(end, |d| d + r.dm_len.unwrap_or(0)).max(end);
         if end > map.len() as u64 {
-            return Err(format!("{}: tensor {} runs past the file", path.display(), r.name));
+            return Err(format!(
+                "{}: tensor {} runs past the file",
+                path.display(),
+                r.name
+            ));
         }
-        if hex(&apeiron::crypto::sha256::sha256(&map[r.off as usize..(r.off + r.len) as usize]))
-            != r.sha256.as_deref().unwrap_or("")
+        if hex(&apeiron::crypto::sha256::sha256(
+            &map[r.off as usize..(r.off + r.len) as usize],
+        )) != r.sha256.as_deref().unwrap_or("")
         {
-            return Err(format!("{}: tensor {} hash mismatch", path.display(), r.name));
+            return Err(format!(
+                "{}: tensor {} hash mismatch",
+                path.display(),
+                r.name
+            ));
         }
         if let (Some(d), Some(dl)) = (r.dm_off, r.dm_len) {
-            if hex(&apeiron::crypto::sha256::sha256(&map[d as usize..(d + dl) as usize]))
-                != r.dm_sha256.as_deref().unwrap_or("")
+            if hex(&apeiron::crypto::sha256::sha256(
+                &map[d as usize..(d + dl) as usize],
+            )) != r.dm_sha256.as_deref().unwrap_or("")
             {
-                return Err(format!("{}: tensor {} dm hash mismatch", path.display(), r.name));
+                return Err(format!(
+                    "{}: tensor {} dm hash mismatch",
+                    path.display(),
+                    r.name
+                ));
             }
         }
         n += 1;
@@ -1234,7 +1330,8 @@ fn plan(
             expect(&src.shape, &[cfg.experts, 2 * cfg.moe_dff, hidden])?;
             consumed.insert(tname.into());
             for e in 0..cfg.experts {
-                let row = |r: usize, o: &mut [f32]| sh.row_f32(src, e * 2 * cfg.moe_dff + r, hidden, o);
+                let row =
+                    |r: usize, o: &mut [f32]| sh.row_f32(src, e * 2 * cfg.moe_dff + r, hidden, o);
                 let rec = w.q4(
                     &names::expert_gu(l, e),
                     2 * cfg.moe_dff,
@@ -1278,7 +1375,15 @@ fn plan(
         if tname == names::router_down(l) {
             expect(&src.shape, &[cfg.router_hidden, hidden])?;
             consumed.insert(tname.into());
-            out.push(q4_single(w, sh, src, &names::router_down(l), tname, opts, progress)?);
+            out.push(q4_single(
+                w,
+                sh,
+                src,
+                &names::router_down(l),
+                tname,
+                opts,
+                progress,
+            )?);
             return Ok(out);
         }
     }
@@ -1291,7 +1396,11 @@ fn plan(
 
     // ── f32 tensors, widened from BF16 exactly ────────────────────────────────────────────────
     let conv_ch = cfg.conv_ch();
-    let mut rec_of = |w: &mut Writer, name: &str, shape: [usize; 2], relayout: Option<Vec<f32>>, layout: Option<String>| {
+    let mut rec_of = |w: &mut Writer,
+                      name: &str,
+                      shape: [usize; 2],
+                      relayout: Option<Vec<f32>>,
+                      layout: Option<String>| {
         consumed.insert(tname.into());
         f32_tensor(w, sh, src, name, tname, shape, relayout, layout, progress)
     };
@@ -1371,7 +1480,9 @@ fn plan(
         }
         if tname == names::router_states_scale(l) {
             if l == 0 {
-                return Err("layer 0 carries router_states_scale — the reference has no EDA there".into());
+                return Err(
+                    "layer 0 carries router_states_scale — the reference has no EDA there".into(),
+                );
             }
             out.push(rec_of(w, tname, exact(cfg.router_hidden)?, None, None)?);
             return Ok(out);
@@ -1397,7 +1508,10 @@ fn plan(
         names::IN_SCALE | names::IN_BIAS | names::FINAL_NORM => {
             let s2 = shape2(&src.shape)?;
             if s2[0] * s2[1] != hidden {
-                return Err(format!("{tname}: {} values, expected {hidden}", s2[0] * s2[1]));
+                return Err(format!(
+                    "{tname}: {} values, expected {hidden}",
+                    s2[0] * s2[1]
+                ));
             }
             out.push(rec_of(w, tname, s2, None, None)?);
             return Ok(out);

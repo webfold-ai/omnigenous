@@ -23,6 +23,9 @@ use peregrine::serve::zaya::{convert, forward, generate, template};
 use peregrine::serve::zaya::{Face, Mat, ZayaWeights};
 use peregrine::serve::Tokenizer;
 
+/// The CPU reference of the selftest: (final hidden, logits, one decode step's hidden, its logits).
+type CpuRef = (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>);
+
 fn note(s: &str) {
     let mut o = std::io::stderr().lock();
     let _ = writeln!(o, "# {s}");
@@ -54,7 +57,9 @@ fn tok_dir(args: &[String]) -> Result<PathBuf, String> {
     flag(args, "--tok")
         .map(PathBuf::from)
         .or_else(|| std::env::var("ZAYA_TOKENIZER_DIR").ok().map(PathBuf::from))
-        .ok_or_else(|| "name the tokenizer directory with --tok DIR or ZAYA_TOKENIZER_DIR".to_string())
+        .ok_or_else(|| {
+            "name the tokenizer directory with --tok DIR or ZAYA_TOKENIZER_DIR".to_string()
+        })
 }
 
 fn tokenizer(args: &[String]) -> Tokenizer {
@@ -141,7 +146,7 @@ fn main() {
             let f = file.expect("FILE");
             let mut prog = |s: &str| note(s);
             let (m, mh) = convert::read_manifest(&f).unwrap_or_else(|e| {
-                note(&format!("{e}"));
+                note(&e);
                 std::process::exit(1);
             });
             if cmd == "verify" {
@@ -205,14 +210,23 @@ fn main() {
             let ids = tok.encode(&prompt);
             note(&format!("{} prompt tokens", ids.len()));
             let cap = ids.len() + 8;
-            let mx = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
+            let mx = |a: &[f32], b: &[f32]| {
+                a.iter()
+                    .zip(b)
+                    .map(|(x, y)| (x - y).abs())
+                    .fold(0f32, f32::max)
+            };
             let rel = |a: &[f32], b: &[f32]| {
-                let se: f64 = a.iter().zip(b).map(|(x, y)| (*x as f64 - *y as f64).powi(2)).sum();
+                let se: f64 = a
+                    .iter()
+                    .zip(b)
+                    .map(|(x, y)| (*x as f64 - *y as f64).powi(2))
+                    .sum();
                 let sv: f64 = b.iter().map(|y| (*y as f64).powi(2)).sum();
                 (se / sv.max(1e-30)).sqrt()
             };
             // (1) cache control on the real weights — only when a CPU face is loaded
-            let mut cpu_ref: Option<(Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)> = None;
+            let mut cpu_ref: Option<CpuRef> = None;
             if face != Face::Device {
                 let mut ex = forward::CpuExec;
                 let mut c1 = forward::ZayaCache::new(&w.cfg, cap);
@@ -254,10 +268,16 @@ fn main() {
                         note(&format!("write ref: {e}"));
                         std::process::exit(1);
                     });
-                    note(&format!("wrote the CPU reference ({} bytes) to {}", blob.len(), path));
+                    note(&format!(
+                        "wrote the CPU reference ({} bytes) to {}",
+                        blob.len(),
+                        path
+                    ));
                 }
                 let (rss_kib, hwm_kib) = rss();
-                emit(serde_json::json!({"stage": "selftest", "backend": "cpu", "rss_kib": rss_kib, "hwm_kib": hwm_kib}));
+                emit(
+                    serde_json::json!({"stage": "selftest", "backend": "cpu", "rss_kib": rss_kib, "hwm_kib": hwm_kib}),
+                );
                 if !want_gpu {
                     return;
                 }
@@ -273,11 +293,16 @@ fn main() {
                         std::process::exit(2);
                     }
                 };
-                note(&format!("device upload took {:.1}s", t0.elapsed().as_secs_f64()));
+                note(&format!(
+                    "device upload took {:.1}s",
+                    t0.elapsed().as_secs_f64()
+                ));
                 let (whole, lg_whole, c5h, l5h) = match &cpu_ref {
                     Some(r) => r.clone(),
                     None => {
-                        let path = ref_file.as_ref().expect("--ref FILE with --gpu on a device-only load");
+                        let path = ref_file
+                            .as_ref()
+                            .expect("--ref FILE with --gpu on a device-only load");
                         let blob = std::fs::read(path).unwrap_or_else(|e| {
                             note(&format!("read ref: {e}"));
                             std::process::exit(1);
@@ -309,7 +334,7 @@ fn main() {
                 // and how large, is the device/CPU gap
                 if cpu_ref.is_some() {
                     let mut ex = forward::CpuExec;
-                    let mut seed = 0x12345_6789u64;
+                    let mut seed = 0x1234_5678_9abc_u64;
                     let mut rnd = || {
                         seed = seed
                             .wrapping_mul(6364136223846793005)
@@ -347,9 +372,17 @@ fn main() {
                     };
                     let mut ex = forward::CpuExec;
                     // the BATCHED path (prefill): 38 rows at once, against the same rows one at a time
-                    for mat in [Mat::Qkvd(0), Mat::O(0), Mat::RouterDown(0), Mat::ExpertGu(0, 0), Mat::ExpertDown(0, 0), Mat::Qkvd(39)] {
+                    for mat in [
+                        Mat::Qkvd(0),
+                        Mat::O(0),
+                        Mat::RouterDown(0),
+                        Mat::ExpertGu(0, 0),
+                        Mat::ExpertDown(0, 0),
+                        Mat::Qkvd(39),
+                    ] {
                         let (_, k) = mat.shape(&w.cfg);
-                        let rows: Vec<Vec<f32>> = (0..38).map(|_| (0..k).map(|_| rnd()).collect()).collect();
+                        let rows: Vec<Vec<f32>> =
+                            (0..38).map(|_| (0..k).map(|_| rnd()).collect()).collect();
                         let refs: Vec<&[f32]> = rows.iter().map(|r| r.as_slice()).collect();
                         let yc = ex.gemm(&w, mat, &refs);
                         let yg = g.gemm(&w, mat, &refs);
@@ -371,21 +404,37 @@ fn main() {
                 let mut c4 = forward::ZayaCache::new(&w.cfg, cap);
                 let hidden = w.cfg.hidden;
                 let mut hg: Vec<Vec<f32>> = Vec::new();
-                let gh = forward::forward_with_hook(&w, &mut g, &mut c4, &ids, Some(&mut |_, h| {
-                    hg.push(h[h.len() - hidden..].to_vec());
-                }));
+                let gh = forward::forward_with_hook(
+                    &w,
+                    &mut g,
+                    &mut c4,
+                    &ids,
+                    Some(&mut |_, h| {
+                        hg.push(h[h.len() - hidden..].to_vec());
+                    }),
+                );
                 // layer by layer, the same prompt on the CPU face: where do the backends part?
                 if cpu_ref.is_some() {
                     let mut ex = forward::CpuExec;
                     let mut c7 = forward::ZayaCache::new(&w.cfg, cap);
                     let mut hc: Vec<Vec<f32>> = Vec::new();
-                    forward::forward_with_hook(&w, &mut ex, &mut c7, &ids, Some(&mut |_, h| {
-                        hc.push(h[h.len() - hidden..].to_vec());
-                    }));
+                    forward::forward_with_hook(
+                        &w,
+                        &mut ex,
+                        &mut c7,
+                        &ids,
+                        Some(&mut |_, h| {
+                            hc.push(h[h.len() - hidden..].to_vec());
+                        }),
+                    );
                     let layer_rel: Vec<f64> = hc.iter().zip(&hg).map(|(a, b)| rel(b, a)).collect();
                     let layer_rms: Vec<f64> = hc
                         .iter()
-                        .map(|a| (a.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / a.len() as f64).sqrt())
+                        .map(|a| {
+                            (a.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>()
+                                / a.len() as f64)
+                                .sqrt()
+                        })
                         .collect();
                     emit(serde_json::json!({
                         "stage": "selftest", "control": "gpu vs cpu per layer",
@@ -438,7 +487,9 @@ fn main() {
             let s = template::render_chat(&p, has(&args, "--thinking"));
             let ids = tok.encode(&s);
             let pieces: Vec<String> = ids.iter().map(|&i| tok.decode(&[i])).collect();
-            emit(serde_json::json!({"count": ids.len(), "prompt": s, "ids": ids, "pieces": pieces}));
+            emit(
+                serde_json::json!({"count": ids.len(), "prompt": s, "ids": ids, "pieces": pieces}),
+            );
         }
         "gen" | "bench" => {
             let f = file.expect("FILE");
@@ -495,17 +546,26 @@ fn main() {
                 _ => Box::new(ProxyCpu(&mut ex_cpu)),
             };
             let backend_name = ex.name().to_string();
-            let cap = 64 + if cmd == "gen" {
-                flag(&args, "--prompt")
-                    .map(|p| tok.encode(&template::render_chat(&p, has(&args, "--thinking"))).len())
-                    .unwrap_or(0)
-                    + max_new
-            } else {
-                flag(&args, "--ctx")
-                    .map(|c| c.split(',').filter_map(|v| v.parse::<usize>().ok()).max().unwrap_or(256))
-                    .unwrap_or(256)
-                    + max_new
-            };
+            let cap = 64
+                + if cmd == "gen" {
+                    flag(&args, "--prompt")
+                        .map(|p| {
+                            tok.encode(&template::render_chat(&p, has(&args, "--thinking")))
+                                .len()
+                        })
+                        .unwrap_or(0)
+                        + max_new
+                } else {
+                    flag(&args, "--ctx")
+                        .map(|c| {
+                            c.split(',')
+                                .filter_map(|v| v.parse::<usize>().ok())
+                                .max()
+                                .unwrap_or(256)
+                        })
+                        .unwrap_or(256)
+                        + max_new
+                };
             let mut cache = forward::ZayaCache::new(&w.cfg, cap.max(64));
             let row = |g: &generate::Generation,
                        kind: &str,
@@ -532,19 +592,41 @@ fn main() {
             if cmd == "gen" {
                 let p = flag(&args, "--prompt").unwrap_or_else(|| template::ARITHMETIC_USER.into());
                 let ids = tok.encode(&template::render_chat(&p, has(&args, "--thinking")));
-                let g = generate::greedy(&w, ex.as_mut(), &mut cache, &ids, max_new, chunk, Some(&tok), None);
+                let g = generate::greedy(
+                    &w,
+                    ex.as_mut(),
+                    &mut cache,
+                    &ids,
+                    max_new,
+                    chunk,
+                    Some(&tok),
+                    None,
+                );
                 let vis = template::visible(&g.text);
                 let sc = template::scored_prompts().into_iter().find(|s| s.user == p);
                 let strict = sc.as_ref().map(|s| template::score(&vis, &s.expect));
-                row(&g, "gen", "prompt", strict, template::lenient_json(&vis).map(|v| v.to_string()), 0);
+                row(
+                    &g,
+                    "gen",
+                    "prompt",
+                    strict,
+                    template::lenient_json(&vis).map(|v| v.to_string()),
+                    0,
+                );
                 let (rss_kib, hwm_kib) = rss();
-                emit(serde_json::json!({"stage": "done", "backend": backend_name, "rss_kib": rss_kib, "hwm_kib": hwm_kib,
-                    "cpu_face_bytes": w.cpu_face_bytes(), "cache_bytes": cache.bytes()}));
+                emit(
+                    serde_json::json!({"stage": "done", "backend": backend_name, "rss_kib": rss_kib, "hwm_kib": hwm_kib,
+                    "cpu_face_bytes": w.cpu_face_bytes(), "cache_bytes": cache.bytes()}),
+                );
                 return;
             }
             let repeats = flagu(&args, "--repeats", 3);
             let ctxs: Vec<usize> = flag(&args, "--ctx")
-                .map(|c| c.split(',').filter_map(|v| v.parse::<usize>().ok()).collect())
+                .map(|c| {
+                    c.split(',')
+                        .filter_map(|v| v.parse::<usize>().ok())
+                        .collect()
+                })
                 .unwrap_or_else(|| vec![256, 2048]);
             let scored = template::scored_prompts();
             let mut longs = Vec::new();
@@ -558,27 +640,61 @@ fn main() {
             for r in 0..repeats {
                 for (i, s) in scored.iter().enumerate() {
                     let ids = tok.encode(&template::render_chat(&s.user, false));
-                    let g = generate::greedy(&w, ex.as_mut(), &mut cache, &ids, max_new, chunk, Some(&tok), None);
+                    let g = generate::greedy(
+                        &w,
+                        ex.as_mut(),
+                        &mut cache,
+                        &ids,
+                        max_new,
+                        chunk,
+                        Some(&tok),
+                        None,
+                    );
                     let vis = template::visible(&g.text);
                     let strict = template::score(&vis, &s.expect);
                     if strict.0 {
                         passes[i] += 1;
                     }
-                    row(&g, "scored", s.name, Some(strict), template::lenient_json(&vis).map(|v| v.to_string()), r);
+                    row(
+                        &g,
+                        "scored",
+                        s.name,
+                        Some(strict),
+                        template::lenient_json(&vis).map(|v| v.to_string()),
+                        r,
+                    );
                 }
                 for (c, ids) in &longs {
-                    let g = generate::greedy(&w, ex.as_mut(), &mut cache, ids, max_new, chunk, Some(&tok), None);
+                    let g = generate::greedy(
+                        &w,
+                        ex.as_mut(),
+                        &mut cache,
+                        ids,
+                        max_new,
+                        chunk,
+                        Some(&tok),
+                        None,
+                    );
                     let vis = template::visible(&g.text);
                     let strict = template::score(&vis, &scored[0].expect);
-                    row(&g, "length", &format!("ctx{c}"), Some(strict), template::lenient_json(&vis).map(|v| v.to_string()), r);
+                    row(
+                        &g,
+                        "length",
+                        &format!("ctx{c}"),
+                        Some(strict),
+                        template::lenient_json(&vis).map(|v| v.to_string()),
+                        r,
+                    );
                 }
             }
             let (rss_kib, hwm_kib) = rss();
-            emit(serde_json::json!({"stage": "done", "backend": backend_name, "repeats": repeats,
+            emit(
+                serde_json::json!({"stage": "done", "backend": backend_name, "repeats": repeats,
                 "strict_passes": scored.iter().enumerate().map(|(i, s)| (s.name, passes[i])).collect::<std::collections::BTreeMap<_, _>>(),
                 "cpu_face_bytes": w.cpu_face_bytes(), "cache_bytes": cache.bytes(),
                 "max_new": max_new, "chunk": chunk, "rss_kib": rss_kib, "hwm_kib": hwm_kib,
-                "round_trips_total": ex.round_trips()}));
+                "round_trips_total": ex.round_trips()}),
+            );
         }
         _ => {
             eprintln!("zaya1 convert start|shard|finish | info | verify | selftest | gen | bench — see the file header");

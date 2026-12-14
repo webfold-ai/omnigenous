@@ -48,7 +48,11 @@ pub fn block_params(vals: &[f32]) -> (u32, f32, f32) {
         d16 = F16_MIN_STEP;
     }
     let lo16 = f16_to_f32(f32_to_f16(lo));
-    ((f32_to_f16(d16) as u32) | ((f32_to_f16(lo16) as u32) << 16), lo, d)
+    (
+        (f32_to_f16(d16) as u32) | ((f32_to_f16(lo16) as u32) << 16),
+        lo,
+        d,
+    )
 }
 
 /// One packed code for a weight against the unrounded `(lo, d)`.
@@ -92,7 +96,10 @@ pub fn pack_chunk(
     n: usize,
     row: &(dyn Fn(usize, &mut [f32]) + Sync),
 ) -> Q4Chunk {
-    assert!(k.is_multiple_of(BLOCK), "Q4 chart needs k % 32 == 0 (k={k})");
+    assert!(
+        k.is_multiple_of(BLOCK),
+        "Q4 chart needs k % 32 == 0 (k={k})"
+    );
     assert!(r0 + n <= m, "chunk {r0}..{} past {m} rows", r0 + n);
     let blocks = k / BLOCK;
     let mut words = vec![0u32; (k / PACK) * n];
@@ -110,9 +117,9 @@ pub fn pack_chunk(
                     let vals = &buf[b * BLOCK..b * BLOCK + BLOCK];
                     let (dmw, lo, d) = block_params(vals);
                     drow[b] = dmw;
-                    for j in 0..BLOCK {
+                    for (j, &v) in vals.iter().enumerate() {
                         let kk = b * BLOCK + j;
-                        let q = code_of(vals[j], lo, d);
+                        let q = code_of(v, lo, d);
                         wrow[kk / PACK] |= q << ((kk % PACK) * 4);
                     }
                 }
@@ -181,8 +188,7 @@ pub fn cpu_face(words: &[u32], dm: &[u32], m: usize, k: usize) -> Proj {
     let mut dfr = vec![0u16; m * blocks];
     let mut lofr = vec![0u16; m * blocks];
     use rayon::prelude::*;
-    rowq
-        .par_chunks_mut(k / 2)
+    rowq.par_chunks_mut(k / 2)
         .zip(dfr.par_chunks_mut(blocks))
         .zip(lofr.par_chunks_mut(blocks))
         .enumerate()
@@ -212,7 +218,10 @@ pub fn cpu_face(words: &[u32], dm: &[u32], m: usize, k: usize) -> Proj {
 pub fn dequant_row_cpu(p: &Proj, r: usize, out: &mut [f32]) {
     let k = p.k;
     assert_eq!(out.len(), k, "dequant_row_cpu: out must be one row of k");
-    assert!(!p.rowq.is_empty() && p.dfr.len() == p.lofr.len(), "no CPU row face");
+    assert!(
+        !p.rowq.is_empty() && p.dfr.len() == p.lofr.len(),
+        "no CPU row face"
+    );
     let blocks = k / BLOCK;
     let half = k / 2;
     for b in 0..blocks {
