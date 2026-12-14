@@ -805,6 +805,8 @@ pub fn convert_shard_stream(
         .map_err(|e| format!("{name}: header: {e}"))?;
     hasher.update(&head);
     hasher.update(&hdr[8..]);
+    // every byte of the stream counts, the header included
+    let mut total = 8 + hlen;
     let mut sh = Shard {
         name: name.into(),
         backing: Backing::Owned(hdr),
@@ -831,7 +833,6 @@ pub fn convert_shard_stream(
     let data_file = 8 + hlen;
     let mut cursor = data_file;
     let mut discard = vec![0u8; 1 << 20];
-    let mut total = 0usize;
     for g in &groups {
         let gmin = g.iter().map(|t| t.1.a).min().unwrap();
         let gmax = g.iter().map(|t| t.1.b).max().unwrap();

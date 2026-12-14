@@ -80,7 +80,7 @@ for i in 0 1 2 3; do
       ok=1; break
     fi
     # a refusal is deterministic (layout, name, shape, hash): retrying cannot change it
-    if tail -n +"$((L0 + 1))" "$LOG" | grep -q -E "refusing|not a ZAYA1 tensor|layout check failed|unsupported layout|expected|interleave|over MAX_WINDOW|is not the pinned"; then
+    if tail -n +"$((L0 + 1))" "$LOG" | grep -q -E "refusing|not a ZAYA1 tensor|layout check failed|unsupported layout|expected|interleave|over MAX_WINDOW|is not the pinned|the pin is"; then
       echo "$(at) shard $((i+1)): deterministic refusal on attempt $attempt — not retrying"
       break
     fi
