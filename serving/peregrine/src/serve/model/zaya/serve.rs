@@ -16,7 +16,6 @@
 //! leading code fence dropped). Neither edits a prompt or an expectation.
 
 use std::io::Read;
-use std::io::Write;
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
@@ -161,7 +160,7 @@ impl ZayaServer {
         context_tokens: usize,
         default_max: usize,
         prefill_chunk: usize,
-        progress: &(dyn Fn(&str) + Send),
+        progress: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<ZayaServer, String> {
         let (meta_tx, meta_rx) = std::sync::mpsc::sync_channel(1);
         let (tx, rx) = std::sync::mpsc::sync_channel(0);
@@ -254,7 +253,7 @@ fn open_slot(
     tok_dir: &Path,
     context_tokens: usize,
     chunk: usize,
-    progress: &(dyn Fn(&str) + Send),
+    progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Meta, Slot), String> {
     let base_rev = "67d34da515b30409ee8daa67c3605c4402d03f6f";
     let t0 = Instant::now();
@@ -533,8 +532,7 @@ fn complete(
     let ids = reply
         .out_ids
         .iter()
-        .map(|i| *i as u64)
-        .map(ToString::to_string)
+        .map(|i| (*i as u64).to_string())
         .collect::<Vec<_>>()
         .join(",");
     let extra = format!(
@@ -637,7 +635,7 @@ fn parse_request(body: &str, chat: bool, default_max: usize) -> Result<Request, 
 /// `stop`: a string or an array of strings (OpenAI caps at 4).
 fn parse_stop(req: &SyntaxTerm) -> Result<(Stop, &'static str), String> {
     match field(req, "stop") {
-        None | Some(SyntaxTerm::B(Atom::Null)) => Ok((Stop::Eos, "eos")),
+        None | Some(SyntaxTerm::Nb) => Ok((Stop::Eos, "eos")),
         Some(SyntaxTerm::B(Atom::Str(s))) => Ok((Stop::Sequences(vec![s.clone()]), "stop")),
         Some(SyntaxTerm::Fourth(list)) => {
             let mut seqs = Vec::new();
@@ -663,7 +661,7 @@ fn parse_stop(req: &SyntaxTerm) -> Result<(Stop, &'static str), String> {
 fn response_format(req: &SyntaxTerm) -> Result<Option<bool>, String> {
     match field(req, "response_format") {
         None => Ok(None),
-        Some(SyntaxTerm::B(Atom::Null)) => Ok(None),
+        Some(SyntaxTerm::Nb) => Ok(None),
         Some(fmt) => match jstr(fmt, "type").as_deref() {
             Some("json_object") => Ok(Some(true)),
             Some("text") => Ok(Some(false)),
@@ -855,6 +853,16 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("image_url"), "{err}");
+
+        // JSON null (the parser's Nb) is the absent field
+        let r = parse_request(
+            r#"{"prompt":"x","stop":null,"response_format":null}"#,
+            false,
+            8,
+        )
+        .unwrap();
+        assert_eq!(r.mechanism, "eos");
+        assert!(matches!(r.stop, Stop::Eos));
 
         // each refusal names what was asked
         for (body, chat, needle) in [
