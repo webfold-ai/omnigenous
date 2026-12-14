@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """item523 — summarize the ZAYA1 native bench receipts (JSONL rows + samplers) into one JSON.
-Operately benchmark-qwen4-gsq-rco-2-GHqEBlVnjBQifCMXRHEP5Y (Orca item 523). Read-only."""
+Operately benchmark-qwen4-gsq-rco-2-GHqEBlVnjBQifCMXRHEP5Y (Orca item 523). Read-only except for
+the summary it writes next to the receipts. ITEM523_WORK names the private work directory."""
 import glob, json, os, statistics, sys
 
-R = os.path.expanduser("~/.cache/item523-models/zaya-native")
+if not os.environ.get("ITEM523_WORK"):
+    sys.exit("ITEM523_WORK must name the private work directory")
+R = os.path.join(os.environ["ITEM523_WORK"], "zaya-native")
 out = {"operately": "benchmark-qwen4-gsq-rco-2-GHqEBlVnjBQifCMXRHEP5Y", "runs": {}}
 for mode in ("gpu", "cpu"):
     jl = [f for f in sorted(glob.glob(f"{R}/bench-{mode}-2*.jsonl")) if "selftest" not in f]
@@ -69,10 +72,10 @@ for mode in ("gpu", "cpu"):
             pass
     out["runs"][mode] = run
 # the artifact
-st = json.load(open(glob.glob(os.path.expanduser("~/.cache/item523-models/zaya-native/artifact/*.state.json"))[0]))
+st = json.load(open(glob.glob(os.path.join(R, "artifact", "*.state.json"))[0]))
 m = st["manifest"]
 out["artifact"] = {
-    "path": os.path.expanduser("~/.cache/item523-models/zaya-native/artifact/zaya1-8B-67d34da515b30409ee8daa67c3605c4402d03f6f-q4.zq4"),
+    "path": os.path.join(R, "artifact", "zaya1-8B-67d34da515b30409ee8daa67c3605c4402d03f6f-q4.zq4"),
     "sha256_file": "00647f3c88cbbe5c9d06a7ee41270c615731f474f75f957c672fde1c981a3deb",
     "bytes": st["data_end"], "base": f'{m["base"]["repo"]}@{m["base"]["revision"]}',
     "converter": m["converter"], "totals": m["totals"],

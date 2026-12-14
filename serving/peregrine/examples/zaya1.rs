@@ -48,18 +48,20 @@ fn has(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
 }
 
-fn tok_dir(args: &[String]) -> PathBuf {
+/// The checkpoint (tokenizer) directory: --tok, else ZAYA_TOKENIZER_DIR. There is no default
+/// path: the directory is a property of the machine, not of the checkout.
+fn tok_dir(args: &[String]) -> Result<PathBuf, String> {
     flag(args, "--tok")
         .map(PathBuf::from)
         .or_else(|| std::env::var("ZAYA_TOKENIZER_DIR").ok().map(PathBuf::from))
-        .unwrap_or_else(|| {
-            PathBuf::from(&std::env::var("HOME").unwrap_or_default())
-                .join(".cache/item523-models/zaya-bf16-r1/checkpoint")
-        })
+        .ok_or_else(|| "name the tokenizer directory with --tok DIR or ZAYA_TOKENIZER_DIR".to_string())
 }
 
 fn tokenizer(args: &[String]) -> Tokenizer {
-    let d = tok_dir(args);
+    let d = tok_dir(args).unwrap_or_else(|e| {
+        note(&e);
+        std::process::exit(64);
+    });
     let t0 = Instant::now();
     let t = Tokenizer::from_file(&d.join("tokenizer.json").to_string_lossy());
     note(&format!(
