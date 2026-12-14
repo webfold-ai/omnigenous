@@ -367,7 +367,29 @@ fn main() {
                     }
                 }
                 let mut c4 = forward::ZayaCache::new(&w.cfg, cap);
-                let gh = forward::forward(&w, &mut g, &mut c4, &ids);
+                let hidden = w.cfg.hidden;
+                let mut hg: Vec<Vec<f32>> = Vec::new();
+                let gh = forward::forward_with_hook(&w, &mut g, &mut c4, &ids, Some(&mut |_, h| {
+                    hg.push(h[h.len() - hidden..].to_vec());
+                }));
+                // layer by layer, the same prompt on the CPU face: where do the backends part?
+                if cpu_ref.is_some() {
+                    let mut ex = forward::CpuExec;
+                    let mut c7 = forward::ZayaCache::new(&w.cfg, cap);
+                    let mut hc: Vec<Vec<f32>> = Vec::new();
+                    forward::forward_with_hook(&w, &mut ex, &mut c7, &ids, Some(&mut |_, h| {
+                        hc.push(h[h.len() - hidden..].to_vec());
+                    }));
+                    let layer_rel: Vec<f64> = hc.iter().zip(&hg).map(|(a, b)| rel(b, a)).collect();
+                    let layer_rms: Vec<f64> = hc
+                        .iter()
+                        .map(|a| (a.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / a.len() as f64).sqrt())
+                        .collect();
+                    emit(serde_json::json!({
+                        "stage": "selftest", "control": "gpu vs cpu per layer",
+                        "layer_rel_rms": layer_rel, "cpu_layer_rms": layer_rms,
+                    }));
+                }
                 // the same prompt on the device, token at a time (the single-row path only)
                 let mut c6 = forward::ZayaCache::new(&w.cfg, cap);
                 let mut gstep = Vec::new();

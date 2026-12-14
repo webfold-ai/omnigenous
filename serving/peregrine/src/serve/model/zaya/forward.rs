@@ -515,6 +515,19 @@ pub fn forward(
     c: &mut ZayaCache,
     toks: &[usize],
 ) -> Vec<f32> {
+    forward_with_hook(w, ex, c, toks, None)
+}
+
+/// [`forward`] with a per-stage hook: `hook(0, h)` after the embeddings, `hook(l + 1, h)`
+/// after decoder layer `l` — `h` being the whole residual stream of the chunk. The device/CPU
+/// differential reads it to name the layer where two backends part.
+pub fn forward_with_hook(
+    w: &ZayaWeights,
+    ex: &mut dyn Projections,
+    c: &mut ZayaCache,
+    toks: &[usize],
+    mut hook: Option<&mut dyn FnMut(usize, &[f32])>,
+) -> Vec<f32> {
     let cfg = &w.cfg;
     let n = toks.len();
     let pos0 = c.len;
@@ -548,6 +561,9 @@ pub fn forward(
     let mut mlp = vec![0f32; n * hidden];
     let mut rstate: Option<Vec<f32>> = None;
     let mut by_e: Vec<Vec<usize>> = vec![Vec::new(); cfg.experts];
+    if let Some(hk) = hook.as_deref_mut() {
+        hk(0, &h);
+    }
 
     for (l, lw) in w.layers.iter().enumerate() {
         rmsnorm_rows(&h, &lw.ln1, cfg.eps, &mut x);
@@ -625,6 +641,9 @@ pub fn forward(
         }
         for (dst, src) in h.chunks_exact_mut(hidden).zip(x2.chunks_exact(hidden)) {
             dst.copy_from_slice(src);
+        }
+        if let Some(hk) = hook.as_deref_mut() {
+            hk(l + 1, &h);
         }
     }
     let mut hn = vec![0f32; hidden];
