@@ -37,6 +37,37 @@ const DPW: u32 = 2;
 const GEMV_BINDS: u32 = 6;
 const QUANT_BINDS: u32 = 4;
 
+/// `ZAYA_GEMV_AUDIT=1`: recompute every projection this executor returns on the CPU row
+/// kernels (the load must hold a CPU face) and log the per-call error — the in-situ differential
+/// that named the layer where the two backends part. Off by default; costs nothing when off.
+fn audit(w: &ZayaWeights, mat: Mat, x: &[f32], yg: &[f32], tag: &str) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("ZAYA_GEMV_AUDIT").is_some()) {
+        return;
+    }
+    let p = w.proj(mat);
+    if p.rowq.is_empty() {
+        return;
+    }
+    let xd: Vec<f64> = x.iter().map(|&v| v as f64).collect();
+    let yc = crate::serve::model::cpu_matvec_f32(p, &xd);
+    let mut mx = 0f32;
+    let (mut se, mut sv) = (0f64, 0f64);
+    for (a, b) in yg.iter().zip(&yc) {
+        let e = *a as f64 - *b as f64;
+        mx = mx.max(e.abs() as f32);
+        se += e * e;
+        sv += (*b as f64) * (*b as f64);
+    }
+    let rel = (se / sv.max(1e-30)).sqrt();
+    eprintln!(
+        "zaya-audit {tag} {} m={} |x|max={:.3e} max_abs={mx:.3e} rel_rms={rel:.3e}",
+        mat.tensor(),
+        yg.len(),
+        x.iter().fold(0f32, |m, &v| m.max(v.abs()))
+    );
+}
+
 fn bytes_of<T>(s: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(s.as_ptr().cast::<u8>(), std::mem::size_of_val(s)) }
 }
@@ -244,7 +275,7 @@ impl ZayaGpu {
 }
 
 impl Projections for ZayaGpu {
-    fn gemv(&mut self, _w: &ZayaWeights, mat: Mat, x: &[f32]) -> Vec<f32> {
+    fn gemv(&mut self, w: &ZayaWeights, mat: Mat, x: &[f32]) -> Vec<f32> {
         let (a, ch) = self.locate(mat);
         let (m, k) = (ch.m, ch.k);
         assert_eq!(x.len(), k, "{}: activation width", mat.tensor());
@@ -267,7 +298,9 @@ impl Projections for ZayaGpu {
         self.round_trips += 1;
         self.bytes_up += (k * 4) as u64;
         self.bytes_down += (m * 4) as u64;
-        self.read(0, m)
+        let y = self.read(0, m);
+        audit(w, mat, x, &y, "gemv");
+        y
     }
 
     fn gemm(&mut self, w: &ZayaWeights, mat: Mat, xs: &[&[f32]]) -> Vec<Vec<f32>> {
@@ -277,6 +310,7 @@ impl Projections for ZayaGpu {
         let (a, ch) = self.locate(mat);
         let (m, k) = (ch.m, ch.k);
         let b = xs.len();
+        let audit_on = std::env::var_os("ZAYA_GEMV_AUDIT").is_some();
         let bp = b.div_ceil(BT as usize) * BT as usize;
         assert!(bp <= BMAX, "prefill batch {b} (padded {bp}) over BMAX {BMAX}");
         let mut buf = vec![0f32; bp * k];
@@ -303,7 +337,13 @@ impl Projections for ZayaGpu {
         self.round_trips += 1;
         self.bytes_up += (buf.len() * 4) as u64;
         self.bytes_down += (b * m * 4) as u64;
-        (0..b).map(|i| self.read(i * m, m)).collect()
+        let out: Vec<Vec<f32>> = (0..b).map(|i| self.read(i * m, m)).collect();
+        if audit_on {
+            for (i, (y, x)) in out.iter().zip(xs).enumerate() {
+                audit(w, mat, x, y, &format!("gemm[{i}/{b}]"));
+            }
+        }
+        out
     }
 
     fn name(&self) -> &'static str {
