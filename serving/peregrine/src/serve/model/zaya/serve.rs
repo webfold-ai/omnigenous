@@ -800,7 +800,7 @@ mod tests {
             first_json_value("  {\"answer\": 42} and } trailing").map(|r| r.len()),
             Some(14)
         );
-        assert_eq!(first_json_value("[1,2,3]"), Some(0..9));
+        assert_eq!(first_json_value("[1,2,3]"), Some(0..7));
         assert!(first_json_value("{\"a\": {\"b\": 1}").is_none());
         assert!(first_json_value("no json here").is_none());
         assert!(first_json_value("```json\n{").is_none());
