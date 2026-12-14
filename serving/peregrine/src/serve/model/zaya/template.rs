@@ -8,14 +8,14 @@
 
 /// The rendered prompt for one user message, exactly as the template renders it.
 ///
-/// The `<|im_end|>\n` right after `<bos>` is not a typo in this transcription: the Jinja sets
-/// `system_message = ""` in its no-system `else` branch, Jinja2 `if` blocks do not scope, and
-/// the later `{%- if system_message is defined %}{{- '<|im_end|>\n' }}` therefore fires for a
-/// system-less chat too. (That quirk was why the native count first came out two tokens short.)
+/// With no system message the Jinja still defines `system_message = ""` (Jinja2 `if` blocks
+/// do not scope), so it emits an EMPTY system turn — `<|im_start|>system\n<|im_end|>\n` —
+/// between `<bos>` and the user turn. Verified id-for-id against the reference tokenizer at
+/// 02:33Z: this render is 38 tokens for the arithmetic prompt and the native ids equal HF's.
 pub fn render_chat(user: &str, enable_thinking: bool) -> String {
-    let mut s = String::with_capacity(user.len() + 112);
+    let mut s = String::with_capacity(user.len() + 128);
     s.push_str("<bos>");
-    s.push_str("<|im_end|>\n");
+    s.push_str("<|im_start|>system\n<|im_end|>\n");
     s.push_str("<|im_start|>user\n");
     s.push_str(user);
     s.push_str("<|im_end|>\n");

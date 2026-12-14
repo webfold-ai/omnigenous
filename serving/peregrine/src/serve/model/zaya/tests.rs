@@ -167,6 +167,15 @@ fn numerics_known_values() {
     assert_eq!(dot(&a, &b), 39.0);
 }
 
+/// The 38 ids `apply_chat_template` produces for the arithmetic prompt (reference tokenizer,
+/// transformers 5.15.0, dumped on the box at 02:33Z): `<bos>`, the empty system turn, the user
+/// turn, the generation prompt with `<think>`/`</think>` as single added tokens (262145/262146).
+const KNOWN_ARITHMETIC_IDS: [usize; 38] = [
+    2, 105, 111457, 107, 106, 107, 105, 2364, 107, 3689, 563, 236743, 236770, 236832, 2915, 236743, 236778, 236810,
+    236881, 9657, 1186, 886, 10434, 2495, 607, 11995, 2135, 3890, 236761, 106, 107, 105, 111457, 107, 262145, 107,
+    262146, 108,
+];
+
 #[test]
 fn chat_template_reproduces_the_known_token_counts() {
     let dir = match std::env::var("ZAYA_TOKENIZER_DIR") {
@@ -183,6 +192,12 @@ fn chat_template_reproduces_the_known_token_counts() {
         eprintln!("{}: {} prompt tokens{}", p.name, ids.len(), known.map(|(_, k)| format!(" (known {k})")).unwrap_or_default());
         if let Some((_, k)) = known {
             assert_eq!(ids.len(), *k, "{}: native template+tokenizer count", p.name);
+        }
+        if p.name == "arithmetic" {
+            assert_eq!(
+                ids, KNOWN_ARITHMETIC_IDS,
+                "arithmetic: native ids vs the reference tokenizer's"
+            );
         }
         assert_eq!(ids[0], 2, "the template's <bos> is id 2");
         assert!(ids.contains(&106), "the turn ends in <|im_end|> (106)");
