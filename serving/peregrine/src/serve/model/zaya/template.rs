@@ -41,6 +41,112 @@ pub fn visible(answer: &str) -> String {
     a.trim().to_string()
 }
 
+/// One chat message as the endpoint reads it (role + text; no parts, no tools).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+/// The rendered prompt for a whole conversation, under the same reduction of the template: an
+/// optional leading system message — or, when there is none, the template's EMPTY system turn —
+/// then the turns in order (an assistant turn whose content carries no `<think>` markers gets an
+/// empty think block, and is trimmed, as the Jinja does; a user turn is verbatim), then the
+/// generation prompt. Refused by name: an empty conversation, a `tool` turn, any other role.
+/// A single user message renders exactly as [`render_chat`].
+pub fn render_conversation(msgs: &[ChatMessage], thinking: bool) -> Result<String, String> {
+    let Some((first, rest)) = msgs.split_first() else {
+        return Err("the conversation is empty".into());
+    };
+    let mut s = String::with_capacity(256 + msgs.iter().map(|m| m.content.len()).sum::<usize>());
+    s.push_str("<bos>");
+    let rest = if first.role == "system" {
+        s.push_str("<|im_start|>system\n");
+        s.push_str(&first.content);
+        s.push_str("<|im_end|>\n");
+        rest
+    } else {
+        s.push_str("<|im_start|>system\n<|im_end|>\n");
+        msgs
+    };
+    for m in rest {
+        match m.role.as_str() {
+            "user" | "system" => {
+                s.push_str("<|im_start|>");
+                s.push_str(&m.role);
+                s.push('\n');
+                s.push_str(&m.content);
+                s.push_str("<|im_end|>\n");
+            }
+            "assistant" => {
+                s.push_str("<|im_start|>assistant\n");
+                let c = m.content.trim();
+                if !c.contains("<think>") && !c.contains("</think>") {
+                    s.push_str("<think>\n</think>\n\n");
+                }
+                s.push_str(c);
+                s.push_str("<|im_end|>\n");
+            }
+            other => return Err(format!("role '{other}' is not in this template reduction")),
+        }
+    }
+    s.push_str("<|im_start|>assistant\n");
+    s.push_str(if thinking { "<think>\n" } else { "<think>\n</think>\n\n" });
+    Ok(s)
+}
+
+/// The byte range of the FIRST complete JSON value in `text`, as the endpoint's JSON mode reads
+/// it: leading whitespace and ONE leading code-fence line (```json …) are skipped, then from the
+/// first `{` or `[` the brackets are balanced outside string literals (backslash escapes
+/// honoured). `None` while no value is complete.
+pub fn first_json_value(text: &str) -> Option<std::ops::Range<usize>> {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if text[i..].starts_with("```") {
+        let nl = text[i..].find('\n')?;
+        i += nl + 1;
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+    }
+    let (open, close) = match b.get(i)? {
+        b'{' => (b'{', b'}'),
+        b'[' => (b'[', b']'),
+        _ => return None,
+    };
+    let start = i;
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    while i < b.len() {
+        let c = b[i];
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+        } else {
+            match c {
+                b'"' => in_str = true,
+                o if o == open => depth += 1,
+                cl if cl == close => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(start..i + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 /// What a scored prompt expects.
 #[derive(Clone, Debug)]
 pub enum Expect {

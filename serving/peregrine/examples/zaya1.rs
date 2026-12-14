@@ -12,6 +12,9 @@
 //! zaya1 selftest FILE [--gpu] [--tok DIR]
 //! zaya1 gen FILE --backend cpu|gpu --prompt TEXT [--max-new N] [--thinking] [--tok DIR] [--chunk N]
 //! zaya1 bench FILE --backend cpu|gpu [--repeats 3] [--ctx 256,2048] [--max-new 128] [--tok DIR] [--chunk N]
+//! zaya1 serve FILE --backend cpu|gpu [--addr 127.0.0.1:8423] [--ctx 4096] [--max 128] [--tok DIR] [--chunk N]
+//! zaya1 mkreq --name arithmetic|format|coding [--stop S]... [--json-mode] [--max N] [--system TEXT]
+//! zaya1 score --dir DIR        (chat-completion bodies DIR/<backend>-<mechanism>-<fixture>.{json,resp})
 //! ```
 
 use std::io::Write;
@@ -19,7 +22,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use peregrine::serve::zaya::forward::Projections;
-use peregrine::serve::zaya::{convert, forward, generate, template};
+use peregrine::serve::zaya::serve::{Backend, ZayaServer};
+use peregrine::serve::zaya::{convert, forward, generate, serve, template};
 use peregrine::serve::zaya::{Face, Mat, ZayaWeights};
 use peregrine::serve::Tokenizer;
 
@@ -476,6 +480,126 @@ fn main() {
                     "decode_step_argmax_cpu": forward::argmax(&l5h), "decode_step_argmax_gpu": forward::argmax(&l5g),
                     "round_trips": g.round_trips, "bytes_up": g.bytes_up, "bytes_down": g.bytes_down,
                     "rss_kib": rss().0, "hwm_kib": rss().1,
+                }));
+            }
+        }
+        "serve" => {
+            // The loopback, one-slot OpenAI-compatible arm. The artifact is hashed before it is
+            // served, and the digest rides every response (system_fingerprint) and the identity line.
+            let f = file.expect("FILE");
+            let backend = flag(&args, "--backend").unwrap_or_else(|| "cpu".into());
+            let gpu = backend == "gpu";
+            let addr = flag(&args, "--addr").unwrap_or_else(|| "127.0.0.1:8423".into());
+            let max_new = flagu(&args, "--max", 128);
+            let chunk = flagu(&args, "--chunk", if gpu { 128 } else { 512 });
+            let ctx = flagu(&args, "--ctx", 4096);
+            let t0 = Instant::now();
+            let srv = ZayaServer::open(
+                &f,
+                if gpu { Backend::Gpu } else { Backend::Cpu },
+                &tok_dir(&args).unwrap_or_else(|e| {
+                    note(&e);
+                    std::process::exit(64);
+                }),
+                ctx,
+                max_new,
+                chunk,
+                &mut |s| note(s),
+            )
+            .unwrap_or_else(|e| {
+                note(&format!("serve: {e}"));
+                std::process::exit(1);
+            });
+            note(&format!(
+                "opened in {:.1}s: {} on {}, context {} tokens, default max_tokens {max_new}",
+                t0.elapsed().as_secs_f64(),
+                srv.model_id,
+                srv.backend,
+                srv.context_tokens
+            ));
+            if let Err(e) = serve::serve_zaya(std::sync::Arc::new(srv), &addr) {
+                note(&format!("serve: {e}"));
+                std::process::exit(1);
+            }
+        }
+        "mkreq" => {
+            // An OpenAI chat-completion request body for a scored fixture, with the fixture's
+            // prompt verbatim: --name arithmetic|format|coding [--stop S]... [--json-mode] [--max N]
+            // [--system TEXT] [--raw]. The endpoint script sends these bodies with curl.
+            let name = flag(&args, "--name").expect("--name arithmetic|format|coding");
+            let fx = template::scored_prompts()
+                .into_iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| {
+                    note(&format!("no fixture '{name}'"));
+                    std::process::exit(64);
+                });
+            let mut msgs = vec![serde_json::json!({"role": "user", "content": fx.user})];
+            if let Some(s) = flag(&args, "--system") {
+                msgs.insert(0, serde_json::json!({"role": "system", "content": s}));
+            }
+            let mut req = serde_json::json!({"messages": msgs, "max_tokens": flagu(&args, "--max", 128)});
+            let stops: Vec<String> = args
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| *a == "--stop")
+                .filter_map(|(i, _)| args.get(i + 1).cloned())
+                .collect();
+            match stops.len() {
+                0 => {}
+                1 => req["stop"] = serde_json::Value::String(stops[0].clone()),
+                _ => req["stop"] = serde_json::json!(stops),
+            }
+            if has(&args, "--json-mode") {
+                req["response_format"] = serde_json::json!({"type": "json_object"});
+            }
+            println!("{req}");
+        }
+        "score" => {
+            // Score saved chat-completion bodies with the SAME expected outputs the bench uses.
+            // DIR/<backend>-<mechanism>-<fixture>.json, one body per file.
+            let dir = flag(&args, "--dir").expect("--dir DIR");
+            let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+                .unwrap_or_else(|e| {
+                    note(&format!("--dir {dir}: {e}"));
+                    std::process::exit(66);
+                })
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "json" || x == "resp"))
+                .collect();
+            paths.sort();
+            let fixtures = template::scored_prompts();
+            for p in paths {
+                let stem = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                let name = stem.rsplit('-').next().unwrap_or("").to_string();
+                let Some(fx) = fixtures.iter().find(|f| f.name == name) else {
+                    note(&format!("{}: no fixture '{name}'", p.display()));
+                    continue;
+                };
+                let body = std::fs::read_to_string(&p).unwrap_or_default();
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) else {
+                    note(&format!("{}: not a JSON body (skipped)", p.display()));
+                    continue;
+                };
+                let content = v
+                    .pointer("/choices/0/message/content")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("");
+                let (pass, diag) = template::score(content.trim(), &fx.expect);
+                emit(serde_json::json!({
+                    "kind": "served",
+                    "file": stem,
+                    "name": fx.name,
+                    "backend": v.pointer("/x_item523/backend"),
+                    "mechanism": v.pointer("/x_item523/mechanism"),
+                    "finish_reason": v.pointer("/choices/0/finish_reason"),
+                    "strict_pass": pass,
+                    "strict_diag": diag,
+                    "content": content,
+                    "usage": v.get("usage"),
+                    "ttft_ms": v.pointer("/x_item523/ttft_ms"),
+                    "decode_tok_s": v.pointer("/x_item523/decode_tok_s"),
+                    "system_fingerprint": v.get("system_fingerprint"),
                 }));
             }
         }

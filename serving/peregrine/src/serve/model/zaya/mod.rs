@@ -35,6 +35,7 @@ pub mod forward;
 pub mod generate;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+pub mod serve;
 pub mod template;
 #[cfg(test)]
 mod tests;
