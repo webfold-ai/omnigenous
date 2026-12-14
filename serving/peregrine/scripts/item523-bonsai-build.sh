@@ -21,6 +21,7 @@ cd "$SRC" || exit 1
 echo "start=$(date -u +%FT%TZ) source_sha=${ITEM523_SHA:-unknown} mem_mib=$(awk "/MemAvailable:/ {print int(\$2/1024)}" /proc/meminfo)"
 F='^warning: patch\|^  |\|^  =\|^help:\|^      \|^warning: unused\|^   Compiling\|^    Finished\|^warning: `peregrine`\|^$'
 FILES="serving/peregrine/src/serve/model/hadamard.rs serving/peregrine/src/serve/model/loaders.rs serving/peregrine/examples/bonsai25_bench.rs"
+rustfmt --edition 2021 $FILES   # format in place on the box; the worktree pulls the files back
 rustfmt --edition 2021 --check $FILES > "$RUN/bonsai-fmt-check.diff" 2>&1
 echo "fmt_check_rc=$? lines=$(wc -l < "$RUN/bonsai-fmt-check.diff")"
 nice -n 10 cargo clippy --release -p peregrine --features gpu --lib --example bonsai25_bench -j 3 -- -D warnings > "$RUN/bonsai-clippy.txt" 2>&1

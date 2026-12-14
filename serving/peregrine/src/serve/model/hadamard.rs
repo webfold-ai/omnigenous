@@ -26,7 +26,7 @@ pub const HADAMARD_TRANSFORM: &str = "normalized-sylvester-walsh-hadamard";
 pub const HADAMARD_AXIS: &str = "input-last-dimension";
 
 /// A validated `prism.hadamard.*` contract.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HadamardFold {
     pub version: u32,
     /// The rotation block width, a power of two.
@@ -159,13 +159,11 @@ impl HadamardFold {
                 ));
             }
         }
-        let m = w.len() / k;
         // A scratch row per thread: f64 through the butterflies, f32 back.
         let block = self.block;
-        (0..m).into_par_iter().for_each_init(
+        w.par_chunks_mut(k).for_each_init(
             || vec![0f64; block],
-            |buf, r| {
-                let row = &mut w[r * k..(r + 1) * k];
+            |buf, row| {
                 if let Some((hd, nk, rep)) = grouped {
                     // The row is STORED in the grouped order; un-fold it there, then scatter
                     // to the tiled order the forward reads: w_tiled[d + hd·k_i + hd·nk·r_i] =
@@ -267,11 +265,7 @@ mod tests {
                 (0..n)
                     .map(|c| {
                         let pc = (r & c).count_ones() as i32;
-                        if pc % 2 == 0 {
-                            1.0
-                        } else {
-                            -1.0
-                        } / (n as f64).sqrt()
+                        (if pc % 2 == 0 { 1.0 } else { -1.0 }) / (n as f64).sqrt()
                     })
                     .collect()
             })
