@@ -35,7 +35,8 @@ jq -r '.runs[] | select(.name=="ctx2048") | .prompt' "$P2048" > "$TAG/ctx2048.pr
 say "prompts: ctx256 $(wc -c < "$TAG/ctx256.prompt") bytes, ctx2048 $(wc -c < "$TAG/ctx2048.prompt") bytes"
 
 row() { # row <mode> <name>
-  local mode=$1 name=$2 f="$TAG/$name.prompt" rep
+  local mode=$1 name=$2 rep
+  local f="$TAG/$name.prompt"
   for rep in $(seq 1 "$REPEAT"); do
     jq -n --rawfile p "$f" --argjson n 128 '{prompt: $p, n_predict: $n, temperature: 0, cache_prompt: false, special: true, stream: false}' > "$TAG/$name.$mode.$rep.req"
     curl -s --max-time 1800 -o "$TAG/$name.$mode.$rep.resp" -w '%{http_code} %{time_total}' -X POST -H 'Content-Type: application/json' --data-binary "@$TAG/$name.$mode.$rep.req" "http://127.0.0.1:$PORT/completion" > "$TAG/$name.$mode.$rep.status" 2>/dev/null
@@ -51,14 +52,15 @@ row() { # row <mode> <name>
 
 start_server() { # start_server <mode> [extra args...]
   local mode=$1; shift
+  local t0=$SECONDS
   "$ITEM523_PRISM/llama-server" -m "$GGUF" -ngl 99 -c "$CTX" --host 127.0.0.1 --port "$PORT" -t 8 "$@" > "$TAG/server-$mode.log" 2>&1 &
   SRV=$!
-  for _ in $(seq 1 240); do
-    curl -s --max-time 3 -o "$TAG/health-$mode.json" "http://127.0.0.1:$PORT/health" 2>/dev/null && break
+  for _ in $(seq 1 300); do
+    if curl -s --max-time 3 -o "$TAG/health-$mode.json" "http://127.0.0.1:$PORT/health" 2>/dev/null && jq -e '.status == "ok"' "$TAG/health-$mode.json" >/dev/null 2>&1; then break; fi
     kill -0 "$SRV" 2>/dev/null || break
     sleep 2
   done
-  say "server[$mode] pid $SRV up after wait: $(jq -c '.status' "$TAG/health-$mode.json" 2>/dev/null)"
+  say "server[$mode] pid $SRV up after $((SECONDS - t0))s: $(jq -c '.status' "$TAG/health-$mode.json" 2>/dev/null)"
   grep -E "offloaded .* layers|offloading .* layers|CUDA0 model buffer|CPU model buffer|KV self size|compute buffer|speculative decoding enabled|n_ctx *=|load time" "$TAG/server-$mode.log" | cut -c1-150 | head -10
   ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2 > "$TAG/server-$mode.pid"
   nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader | head -1
