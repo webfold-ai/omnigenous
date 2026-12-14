@@ -19,6 +19,11 @@ modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "729d436808
 modalities = { git = "https://github.com/Ptyktos/ptyktos-experiments", rev = "5b029a506bbb626781738fe1b0031678094785d5", package = "modalities" }
 rayon = "1.12"
 libc = "0.2"
+# The ZAYA1 packed container (serving/peregrine/src/serve/model/zaya): its manifest is a typed
+# record and the file is mapped, never copied. Both are already workspace-pinned.
+serde = { workspace = true }
+serde_json = { workspace = true }
+memmap2 = { workspace = true }
 
 [features]
 default = []

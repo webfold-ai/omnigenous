@@ -46,6 +46,9 @@ mod tiers_gguf;
 mod types;
 mod vram_pool;
 
+/// ZAYA1 (`ZayaForCausalLM`) served in its own graph over the shared Q4 chart: see the module.
+pub mod zaya;
+
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // MERGED FROM github/main (Clay's lane) — vision encoders, GLM/MLA forwards, tern3 (de)serialization.
 //
