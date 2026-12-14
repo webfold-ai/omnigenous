@@ -1787,7 +1787,7 @@ mod tests {
         pq2_0_codes(&raw, 0, &mut out);
         assert_eq!(&out[..4], &[0, 1, 2, 3]);
         assert_eq!(&out[124..128], &[2, 3, 0, 1]);
-        assert_eq!(out[4..124].iter().filter(|&&c| c == 1).count(), 120);
+        assert_eq!(out[4..124].iter().filter(|&&c| c == 0).count(), 120);
         let w = dequant_pq2_0(&raw, PQ2_0_QK);
         let head: Vec<i32> = w[..4].iter().map(|v| *v as i32).collect();
         assert_eq!(head, vec![-1, 0, 1, 2]);
@@ -1798,15 +1798,15 @@ mod tests {
         let d = 0.25f32;
         let mut raw = vec![0u8; PQ2_0_BLOCK_BYTES];
         raw[0..2].copy_from_slice(&crate::serve::model::f32_to_f16(d).to_le_bytes());
-        // qs[0] = 0b11_10_01_00 → planes 0..3 read codes 0,1,2,3 out of element m = 0
+        // qs[0] = 0b11_10_01_00 → the four codes of byte 0 land on elements 0..3 in order
         raw[2] = 0b1110_0100;
         let w = dequant_pq2_0(&raw, PQ2_0_QK);
         assert_eq!(w.len(), PQ2_0_QK);
         assert_eq!(w[0], -d); // q = 0
-        assert_eq!(w[32], 0.0); // q = 1
-        assert_eq!(w[64], d); // q = 2
-        assert_eq!(w[96], 2.0 * d); // q = 3 — never occurs in this checkpoint
-        assert_eq!(w[1], -d); // qs[1] = 0 ⇒ q = 0
+        assert_eq!(w[1], 0.0); // q = 1
+        assert_eq!(w[2], d); // q = 2
+        assert_eq!(w[3], 2.0 * d); // q = 3 — never occurs in this checkpoint
+        assert_eq!(w[4], -d); // qs[1] = 0 ⇒ q = 0
     }
 
     /// 34 bytes per 128 weights is exactly 2.125 bits/weight.
