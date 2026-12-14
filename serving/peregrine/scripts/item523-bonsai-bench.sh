@@ -74,10 +74,11 @@ if [ "$MODE" = gpu ]; then
   fi
   export SERVEFOLD_GPU=1 DEC_SPLITK=65536
 fi
-say "== rows: ctx $NP, max_new $NG, repeat $REPEAT, gpu_asked=${SERVEFOLD_GPU:-unset}"
-nice -n 5 "$BIN" "$GGUF" "$CARRIER" "$NP" "$NG" "$CTX" --repeat "$REPEAT" --parity "$TAG.parity.json" > "$TAG.rows.jsonl" 2> "$TAG.rows.err"
+say "== rows: ctx $NP, max_new $NG, repeat $REPEAT, gpu_asked=${SERVEFOLD_GPU:-unset}${ITEM523_NLL:+, nll text set}"
+ARGS=(--repeat "$REPEAT" --parity "$TAG.parity.json")
+[ -n "${ITEM523_NLL:-}" ] && ARGS+=(--nll "$ITEM523_NLL")
+nice -n 5 "$BIN" "$GGUF" "$CARRIER" "$NP" "$NG" "$CTX" "${ARGS[@]}" > "$TAG.rows.jsonl" 2> "$TAG.rows.err"
 say "rows rc=$?"
-grep -E '"kind":"(determinism|end)"' "$TAG.rows.jsonl" | cut -c1-300
-grep -E '"kind":"load"' "$TAG.rows.jsonl" | jq -c '{load_s, rss_hwm_mib, device_face_mib, cpu_face_mib}' 2>/dev/null
+grep -E '"kind":"(load|nll|determinism|end)"' "$TAG.rows.jsonl" | cut -c1-400
 grep -E '"name":"ctx' "$TAG.rows.jsonl" | jq -c '{repeat, n: .row.name, pt: .row.prompt_tokens, out: .row.out_tokens, ttft_ms: .row.ttft_ms, dec: .row.decode_tok_s}' 2>/dev/null
 grep -E '"kind":"row"' "$TAG.rows.jsonl" | jq -c '{name, out_tokens, ttft_ms, decode_tok_s, strict_pass, answer: (.answer_visible|.[0:80])}' 2>/dev/null

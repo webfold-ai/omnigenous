@@ -5,7 +5,7 @@
 //! decoding is not wired natively).
 //!
 //! ```text
-//! bonsai25_bench <model.gguf> <q2|q4|q8|f16> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE]
+//! bonsai25_bench <model.gguf> <q2|q4|q8|f16> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE] [--nll FILE]
 //! ```
 //!
 //! Every line on stdout is one JSON object; one load serves every `n_prompt` target; progress goes to stderr, prefixed `#`. The device
@@ -191,6 +191,27 @@ fn main() {
     let eos = tok.eos_id();
     note(&format!("tokenizer: {} ids, eos {:?}", tok.vocab_size(), eos));
     let mut parity_out: Vec<serde_json::Value> = Vec::new();
+
+    // --nll FILE: the teacher-forced control. The mean bits per token of a fixed text under the
+    // loaded model, to be read beside the reference runtime's perplexity on the SAME text: a
+    // coherent model sits near the reference, a broken load does not, and this needs no
+    // generation to tell them apart.
+    if let Some(f) = flag(&args, "--nll") {
+        let text = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("--nll {f}: {e}"));
+        let ids = tok.encode(&text);
+        let t = Instant::now();
+        let bits = engine.bits_per_token(&ids);
+        emit(serde_json::json!({
+            "kind": "nll",
+            "text_file": f,
+            "carrier": format!("{prec:?}"),
+            "tokens": ids.len(),
+            "bits_per_token": (bits * 1e4).round() / 1e4,
+            "ppl": (2f64.powf(bits) * 100.0).round() / 100.0,
+            "nats_per_token": (bits * std::f64::consts::LN_2 * 1e4).round() / 1e4,
+            "s": (t.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+        }));
+    }
 
     // one request: fresh state per call (Engine::generate), timestamps per token
     let run = |name: &str, prompt: &str, max: usize, expect: Option<&peregrine::serve::zaya::template::Expect>| -> serde_json::Value {
