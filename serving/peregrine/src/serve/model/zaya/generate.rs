@@ -11,6 +11,7 @@ use super::template;
 use super::ZayaWeights;
 use crate::serve::Tokenizer;
 
+#[derive(Debug)]
 pub struct Generation {
     pub prompt_tokens: usize,
     pub out_tokens: Vec<usize>,

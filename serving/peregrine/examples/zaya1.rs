@@ -504,7 +504,7 @@ fn main() {
                 ctx,
                 max_new,
                 chunk,
-                &mut |s| note(s),
+                &|s: &str| note(s),
             )
             .unwrap_or_else(|e| {
                 note(&format!("serve: {e}"));

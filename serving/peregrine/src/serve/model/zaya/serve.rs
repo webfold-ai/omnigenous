@@ -21,8 +21,10 @@ use std::net::TcpListener;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::path::Path;
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::SyncSender;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -31,6 +33,7 @@ use super::convert::Sha256;
 use super::forward::CpuExec;
 use super::forward::Projections;
 use super::forward::ZayaCache;
+use super::generate;
 use super::generate::Finish;
 use super::generate::Stop;
 #[cfg(feature = "gpu")]
@@ -103,11 +106,31 @@ impl Projections for Exec {
     }
 }
 
-/// The one slot: weights, executor and cache, taken for a whole request.
+/// The one slot, owned by ONE worker thread that opens it and never lets it cross a thread
+/// boundary (the device executor holds raw pointers): weights, executor, cache, tokenizer.
 struct Slot {
     w: ZayaWeights,
     exec: Exec,
     cache: ZayaCache,
+    tok: Tokenizer,
+    chunk: usize,
+}
+
+/// One request on its way to the slot.
+struct Job {
+    ids: Vec<usize>,
+    max_tokens: usize,
+    stop: Stop,
+    reply: SyncSender<Result<Reply, String>>,
+}
+
+/// What the worker reports once the slot is open.
+struct Meta {
+    model_id: String,
+    artifact_sha256: String,
+    backend: &'static str,
+    artifact_bytes: u64,
+    context_tokens: usize,
 }
 
 /// A served ZAYA1 container.
@@ -120,15 +143,17 @@ pub struct ZayaServer {
     pub artifact_bytes: u64,
     /// The context this slot was opened with (prompt + output tokens); a longer request is refused.
     pub context_tokens: usize,
+    /// The request threads' tokenizer (the slot has its own).
     tok: Tokenizer,
-    slot: Mutex<Slot>,
+    /// Capacity 0: `try_send` succeeds only while the worker is waiting for a job — the slot.
+    tx: SyncSender<Job>,
+    busy: Arc<AtomicBool>,
     default_max: usize,
-    prefill_chunk: usize,
 }
 
 impl ZayaServer {
-    /// Open the container, hash it, upload it when `backend` is [`Backend::Gpu`], and take the
-    /// tokenizer from `tok_dir`. `progress` sees the load/upload lines.
+    /// Open the container on the slot thread, hash it, upload it when `backend` is
+    /// [`Backend::Gpu`], and return once the slot is ready. `progress` sees the load/upload lines.
     pub fn open(
         path: &Path,
         backend: Backend,
@@ -136,73 +161,61 @@ impl ZayaServer {
         context_tokens: usize,
         default_max: usize,
         prefill_chunk: usize,
-        progress: &mut dyn FnMut(&str),
+        progress: &(dyn Fn(&str) + Send),
     ) -> Result<ZayaServer, String> {
-        let base_rev = "67d34da515b30409ee8daa67c3605c4402d03f6f";
-        let t0 = Instant::now();
-        let artifact_sha256 = sha256_file(path)?;
-        let artifact_bytes = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
-        progress(&format!(
-            "artifact {} bytes, sha256 {artifact_sha256} ({:.1}s)",
-            path.display(),
-            t0.elapsed().as_secs_f64()
-        ));
-        let face = match backend {
-            Backend::Cpu => Face::Cpu,
-            Backend::Gpu => Face::Device,
-        };
-        let t0 = Instant::now();
-        let w = ZayaWeights::open(path, face)?;
-        progress(&format!(
-            "loaded {face:?} in {:.1}s; cpu face {:.1} MiB",
-            t0.elapsed().as_secs_f64(),
-            w.cpu_face_bytes() as f64 / 1048576.0
-        ));
-        let exec = match backend {
-            Backend::Cpu => Exec::Cpu(CpuExec),
-            Backend::Gpu => {
-                #[cfg(feature = "gpu")]
-                {
-                    let t0 = Instant::now();
-                    let g = ZayaGpu::new(&w, progress)?;
-                    progress(&format!(
-                        "device upload {:.1}s, {:.1} MiB on {}",
-                        t0.elapsed().as_secs_f64(),
-                        g.device_bytes as f64 / 1048576.0,
-                        g.device_name()
-                    ));
-                    Exec::Gpu(g)
+        let (meta_tx, meta_rx) = std::sync::mpsc::sync_channel(1);
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        let busy = Arc::new(AtomicBool::new(false));
+        let busy_w = busy.clone();
+        let path = path.to_path_buf();
+        let tok_dir = tok_dir.to_path_buf();
+        std::thread::Builder::new()
+            .name("zaya1-slot".into())
+            .spawn(move || {
+                match open_slot(
+                    &path,
+                    backend,
+                    &tok_dir,
+                    context_tokens,
+                    prefill_chunk,
+                    progress,
+                ) {
+                    Ok((meta, slot)) => {
+                        let _ = meta_tx.send(Ok(meta));
+                        serve_jobs(rx, busy_w, slot)
+                    }
+                    Err(e) => {
+                        let _ = meta_tx.send(Err(e));
+                    }
                 }
-                #[cfg(not(feature = "gpu"))]
-                {
-                    let _ = t0;
-                    return Err("Backend::Gpu needs the `gpu` feature".into());
-                }
-            }
-        };
-        let backend_name = exec.name();
+            })
+            .map_err(|e| format!("spawn the slot thread: {e}"))?;
+        let Meta {
+            model_id,
+            artifact_sha256,
+            backend,
+            artifact_bytes,
+            context_tokens,
+        } = meta_rx
+            .recv()
+            .map_err(|_| "the slot thread exited before opening".to_string())??;
         let tok = Tokenizer::from_file(&tok_dir.join("tokenizer.json").to_string_lossy());
-        let cache = ZayaCache::new(&w.cfg, context_tokens.max(64));
-        let model_id = format!(
-            "zaya1-8B-{}-q4-{}",
-            &base_rev[..12],
-            artifact_sha256.get(..12).unwrap_or("unknown")
-        );
         Ok(ZayaServer {
             model_id,
             artifact_sha256,
-            backend: backend_name,
+            backend,
             artifact_bytes,
-            context_tokens: cache.cap,
+            context_tokens,
             tok,
-            slot: Mutex::new(Slot { w, exec, cache }),
+            tx,
+            busy,
             default_max,
-            prefill_chunk: prefill_chunk.max(1),
         })
     }
 
     /// Answer one request under the slot. `prompt` is the rendered prompt (chat) or the raw
-    /// text (completions); `max_tokens` is the cap; `stop` is the policy.
+    /// text (completions); `max_tokens` is the cap; `stop` is the policy. A slot that is
+    /// computing is [`Refused::Busy`] — nothing is queued.
     pub fn generate(&self, prompt: &str, max_tokens: usize, stop: &Stop) -> Result<Reply, Refused> {
         let ids = self.tok.encode(prompt);
         if ids.len() + max_tokens > self.context_tokens {
@@ -212,34 +225,140 @@ impl ZayaServer {
                 self.context_tokens
             )));
         }
-        let mut slot = self.slot.try_lock().map_err(|_| Refused::Busy)?;
-        let s = generate::greedy_until(
-            &slot.w,
-            &mut slot.exec,
-            &mut slot.cache,
-            &ids,
-            max_tokens,
-            self.prefill_chunk,
-            &self.tok,
-            stop,
-            None,
-        );
-        Ok(Reply {
-            content: template::visible(&s.text),
-            finish: s.finish,
-            hit: s.hit,
-            prompt_tokens: s.gen.prompt_tokens,
-            completion_tokens: s.gen.out_tokens.len(),
-            stopped_eos: s.gen.stopped_eos,
-            ttft_ms: s.gen.ttft_s * 1e3,
-            prefill_ms: s.gen.prefill_s * 1e3,
-            decode_tok_s: s.gen.decode_tok_s(),
-            out_ids: s.gen.out_tokens.clone(),
-        })
+        let (reply, rx) = std::sync::mpsc::sync_channel(1);
+        self.tx
+            .try_send(Job {
+                ids,
+                max_tokens,
+                stop: stop.clone(),
+                reply,
+            })
+            .map_err(|_| Refused::Busy)?;
+        match rx.recv() {
+            Ok(Ok(r)) => Ok(r),
+            Ok(Err(m)) => Err(Refused::BadRequest(m)),
+            Err(_) => Err(Refused::BadRequest("the slot thread is gone".into())),
+        }
     }
 
     fn busy(&self) -> bool {
-        self.slot.try_lock().is_err()
+        self.busy.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// Open the slot ON THE SLOT THREAD: hash the artifact, open the weights, upload on `Gpu`, build
+/// the cache and the slot's own tokenizer. Every step is reported through `progress`.
+fn open_slot(
+    path: &Path,
+    backend: Backend,
+    tok_dir: &Path,
+    context_tokens: usize,
+    chunk: usize,
+    progress: &(dyn Fn(&str) + Send),
+) -> Result<(Meta, Slot), String> {
+    let base_rev = "67d34da515b30409ee8daa67c3605c4402d03f6f";
+    let t0 = Instant::now();
+    let artifact_sha256 = sha256_file(path)?;
+    let artifact_bytes = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    progress(&format!(
+        "artifact {} bytes, sha256 {artifact_sha256} ({:.1}s)",
+        path.display(),
+        t0.elapsed().as_secs_f64()
+    ));
+    let face = match backend {
+        Backend::Cpu => Face::Cpu,
+        Backend::Gpu => Face::Device,
+    };
+    let t0 = Instant::now();
+    let w = ZayaWeights::open(path, face)?;
+    progress(&format!(
+        "loaded {face:?} in {:.1}s; cpu face {:.1} MiB",
+        t0.elapsed().as_secs_f64(),
+        w.cpu_face_bytes() as f64 / 1048576.0
+    ));
+    let exec = match backend {
+        Backend::Cpu => Exec::Cpu(CpuExec),
+        Backend::Gpu => {
+            #[cfg(feature = "gpu")]
+            {
+                let t0 = Instant::now();
+                let mut report = |s: &str| progress(s);
+                let g = ZayaGpu::new(&w, &mut report)?;
+                progress(&format!(
+                    "device upload {:.1}s, {:.1} MiB on {}",
+                    t0.elapsed().as_secs_f64(),
+                    g.device_bytes as f64 / 1048576.0,
+                    g.device_name()
+                ));
+                Exec::Gpu(g)
+            }
+            #[cfg(not(feature = "gpu"))]
+            {
+                return Err("Backend::Gpu needs the `gpu` feature".into());
+            }
+        }
+    };
+    let backend_name = exec.name();
+    let cache = ZayaCache::new(&w.cfg, context_tokens.max(64));
+    let context_tokens = cache.cap;
+    let tok = Tokenizer::from_file(&tok_dir.join("tokenizer.json").to_string_lossy());
+    let model_id = format!(
+        "zaya1-8B-{}-q4-{}",
+        &base_rev[..12],
+        artifact_sha256.get(..12).unwrap_or("unknown")
+    );
+    Ok((
+        Meta {
+            model_id,
+            artifact_sha256,
+            backend: backend_name,
+            artifact_bytes,
+            context_tokens,
+        },
+        Slot { w, exec, cache, tok, chunk: chunk.max(1) },
+    ))
+}
+
+/// The slot thread's loop: one job at a time, for as long as jobs arrive.
+fn serve_jobs(rx: Receiver<Job>, busy: Arc<AtomicBool>, mut slot: Slot) {
+    while let Ok(job) = rx.recv() {
+        busy.store(true, std::sync::atomic::Ordering::Relaxed);
+        let r = (|| {
+            let slot = &mut slot;
+            if job.ids.len() + job.max_tokens > slot.cache.cap {
+                return Err(format!(
+                    "prompt of {} tokens + max_tokens {} over this slot's context of {}",
+                    job.ids.len(),
+                    job.max_tokens,
+                    slot.cache.cap
+                ));
+            }
+            let g = generate::greedy_until(
+                &slot.w,
+                &mut slot.exec,
+                &mut slot.cache,
+                &job.ids,
+                job.max_tokens,
+                slot.chunk,
+                &slot.tok,
+                &job.stop,
+                None,
+            );
+            Ok(Reply {
+                content: template::visible(&g.text),
+                finish: g.finish,
+                hit: g.hit,
+                prompt_tokens: g.gen.prompt_tokens,
+                completion_tokens: g.gen.out_tokens.len(),
+                stopped_eos: g.gen.stopped_eos,
+                ttft_ms: g.gen.ttft_s * 1e3,
+                prefill_ms: g.gen.prefill_s * 1e3,
+                decode_tok_s: g.gen.decode_tok_s(),
+                out_ids: g.gen.out_tokens.clone(),
+            })
+        })();
+        busy.store(false, std::sync::atomic::Ordering::Relaxed);
+        let _ = job.reply.send(r);
     }
 }
 
@@ -414,7 +533,7 @@ fn complete(
     let ids = reply
         .out_ids
         .iter()
-        .map(u64::from)
+        .map(|i| *i as u64)
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(",");
