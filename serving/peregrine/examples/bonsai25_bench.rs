@@ -228,7 +228,9 @@ fn main() {
         let n = out.len();
         let decode_s = stamps.last().map(|l| l - ttft).unwrap_or(0.0);
         let decode_tok_s = if n >= 2 { (n - 1) as f64 / decode_s } else { f64::NAN };
-        let text = tok.decode(&out);
+        let stopped_eos = eos.map(|e| out.last() == Some(&e)).unwrap_or(false);
+        // the end-of-turn token is a stop, not text: decode the answer without it
+        let text = if stopped_eos && n > 0 { tok.decode(&out[..n - 1]) } else { tok.decode(&out) };
         let vis = visible(&text);
         let (strict, diag) = expect.map(|e| score(&vis, e)).unzip();
         let step_ms: Vec<f64> = stamps.windows(2).map(|w| (w[1] - w[0]) * 1e3).collect();
@@ -252,7 +254,7 @@ fn main() {
             "decode_tok_s": if decode_tok_s.is_nan() { serde_json::Value::Null } else { serde_json::json!((decode_tok_s * 10.0).round() / 10.0) },
             "decode_step_ms_median": sorted.get(sorted.len() / 2).map(|v| (v * 10.0).round() / 10.0),
             "decode_step_ms_max": step_ms.iter().cloned().fold(0.0, f64::max).round(),
-            "stopped_eos": eos.map(|e| out.last() == Some(&e)).unwrap_or(false),
+            "stopped_eos": stopped_eos,
             "answer_visible": vis,
             "out_text_full": text,
             "strict_pass": strict,
