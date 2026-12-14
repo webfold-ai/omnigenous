@@ -345,7 +345,7 @@ fn main() {
                     };
                     let mut ex = forward::CpuExec;
                     // the BATCHED path (prefill): 38 rows at once, against the same rows one at a time
-                    for mat in [Mat::Qkvd(0), Mat::O(0), Mat::RouterDown(0), Mat::ExpertGu(0, 0), Mat::Embed] {
+                    for mat in [Mat::Qkvd(0), Mat::O(0), Mat::RouterDown(0), Mat::ExpertGu(0, 0), Mat::ExpertDown(0, 0), Mat::Qkvd(39)] {
                         let (_, k) = mat.shape(&w.cfg);
                         let rows: Vec<Vec<f32>> = (0..38).map(|_| (0..k).map(|_| rnd()).collect()).collect();
                         let refs: Vec<&[f32]> = rows.iter().map(|r| r.as_slice()).collect();
