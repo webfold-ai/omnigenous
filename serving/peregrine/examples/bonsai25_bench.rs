@@ -38,7 +38,9 @@ fn emit(row: serde_json::Value) {
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
 }
 
 fn has(args: &[String], name: &str) -> bool {
@@ -105,7 +107,9 @@ fn main() {
         .split(',')
         .filter_map(|v| v.trim().parse::<usize>().ok())
         .collect();
-    let repeat: usize = flag(&args, "--repeat").and_then(|v| v.parse().ok()).unwrap_or(1);
+    let repeat: usize = flag(&args, "--repeat")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
     let parity = flag(&args, "--parity");
     if ctx > 0 {
         peregrine::serve::set_kv_cap(ctx);
@@ -114,7 +118,9 @@ fn main() {
     note(&format!(
         "loading {path} at {prec:?} (ctx {ctx}, SERVEFOLD_GPU={}{}), vram free {} MiB",
         if gpu_asked { "set" } else { "unset" },
-        std::env::var("DEC_SPLITK").map(|v| format!(", DEC_SPLITK={v}")).unwrap_or_default(),
+        std::env::var("DEC_SPLITK")
+            .map(|v| format!(", DEC_SPLITK={v}"))
+            .unwrap_or_default(),
         vram_free_mib().unwrap_or(0)
     ));
     let t0 = Instant::now();
@@ -135,7 +141,11 @@ fn main() {
     // ── the bytes, per role ──────────────────────────────────────────────────────────────────
     type RoleBytes = std::collections::BTreeMap<&'static str, (u64, u64, u64)>;
     let mut by_role: RoleBytes = Default::default();
-    fn add(role: &'static str, p: &peregrine::serve::Proj, by_role: &mut std::collections::BTreeMap<&'static str, (u64, u64, u64)>) {
+    fn add(
+        role: &'static str,
+        p: &peregrine::serve::Proj,
+        by_role: &mut std::collections::BTreeMap<&'static str, (u64, u64, u64)>,
+    ) {
         let (d, c) = proj_bytes(p);
         let e = by_role.entry(role).or_default();
         e.0 += d;
@@ -160,7 +170,10 @@ fn main() {
     if let Some(lm) = &m.lm {
         add("lm", lm, &mut by_role);
     }
-    let (dev_total, cpu_total): (u64, u64) = by_role.values().map(|v| (v.0, v.1)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let (dev_total, cpu_total): (u64, u64) = by_role
+        .values()
+        .map(|v| (v.0, v.1))
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     let roles: Vec<serde_json::Value> = by_role
         .iter()
         .map(|(k, (d, c, n))| serde_json::json!({"role": k, "n": n, "device_mib": (*d as f64 / 1048576.0 * 10.0).round() / 10.0, "cpu_mib": (*c as f64 / 1048576.0 * 10.0).round() / 10.0}))
@@ -189,7 +202,11 @@ fn main() {
     // ── generation ──────────────────────────────────────────────────────────────────────────
     let tok = tokenizer_for(&path);
     let eos = tok.eos_id();
-    note(&format!("tokenizer: {} ids, eos {:?}", tok.vocab_size(), eos));
+    note(&format!(
+        "tokenizer: {} ids, eos {:?}",
+        tok.vocab_size(),
+        eos
+    ));
     let mut parity_out: Vec<serde_json::Value> = Vec::new();
 
     // --nll FILE: the teacher-forced control. The mean bits per token of a fixed text under the
@@ -214,9 +231,17 @@ fn main() {
     }
 
     // one request: fresh state per call (Engine::generate), timestamps per token
-    let run = |name: &str, prompt: &str, max: usize, expect: Option<&peregrine::serve::zaya::template::Expect>| -> serde_json::Value {
+    let run = |name: &str,
+               prompt: &str,
+               max: usize,
+               expect: Option<&peregrine::serve::zaya::template::Expect>|
+     -> serde_json::Value {
         let ids = tok.encode(prompt);
-        let p = GenParams { max_tokens: max, eos, ..GenParams::default() };
+        let p = GenParams {
+            max_tokens: max,
+            eos,
+            ..GenParams::default()
+        };
         let t0 = Instant::now();
         let mut stamps = Vec::new();
         let out = engine.generate_stream(&ids, &p, |_| {
@@ -227,10 +252,18 @@ fn main() {
         let ttft = stamps.first().copied().unwrap_or(wall);
         let n = out.len();
         let decode_s = stamps.last().map(|l| l - ttft).unwrap_or(0.0);
-        let decode_tok_s = if n >= 2 { (n - 1) as f64 / decode_s } else { f64::NAN };
+        let decode_tok_s = if n >= 2 {
+            (n - 1) as f64 / decode_s
+        } else {
+            f64::NAN
+        };
         let stopped_eos = eos.map(|e| out.last() == Some(&e)).unwrap_or(false);
         // the end-of-turn token is a stop, not text: decode the answer without it
-        let text = if stopped_eos && n > 0 { tok.decode(&out[..n - 1]) } else { tok.decode(&out) };
+        let text = if stopped_eos && n > 0 {
+            tok.decode(&out[..n - 1])
+        } else {
+            tok.decode(&out)
+        };
         let vis = visible(&text);
         let (strict, diag) = expect.map(|e| score(&vis, e)).unzip();
         let step_ms: Vec<f64> = stamps.windows(2).map(|w| (w[1] - w[0]) * 1e3).collect();
@@ -313,7 +346,11 @@ fn main() {
     }));
     if let Some(file) = parity {
         let mut f = std::fs::File::create(&file).expect("parity file");
-        let _ = writeln!(f, "{}", serde_json::json!({"gguf": path, "carrier": format!("{prec:?}"), "runs": parity_out}));
+        let _ = writeln!(
+            f,
+            "{}",
+            serde_json::json!({"gguf": path, "carrier": format!("{prec:?}"), "runs": parity_out})
+        );
         note(&format!("parity written to {file}"));
     }
     let _ = std::io::stdout().flush();

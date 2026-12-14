@@ -34,13 +34,13 @@ fn main() {
             .expect("a PQ2_0 matrix")
     });
     let max_blocks: usize = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(20_000);
-    let (ta, tb) = (a.tensor(&name).expect("tensor in original"), b.tensor(&name).expect("tensor in requantized"));
+    let (ta, tb) = (
+        a.tensor(&name).expect("tensor in original"),
+        b.tensor(&name).expect("tensor in requantized"),
+    );
     println!(
         "tensor {name}: original type {} {:?}, reference type {} {:?}",
-        ta.ggml_type,
-        ta.dims,
-        tb.ggml_type,
-        tb.dims
+        ta.ggml_type, ta.dims, tb.ggml_type, tb.dims
     );
     assert_eq!(ta.dims, tb.dims, "the two files disagree on the shape");
     let k = ta.dims[0] as usize;
@@ -49,7 +49,9 @@ fn main() {
     let rows = (max_blocks / (k / PQ2_0_QK)).max(1);
     let n = (rows * k).min(ta.n_elements() as usize);
     let wa = a.dequant_prefix(&name, n).expect("dequant original prefix");
-    let wb = b.dequant_prefix(&name, n).expect("dequant reference prefix");
+    let wb = b
+        .dequant_prefix(&name, n)
+        .expect("dequant reference prefix");
     assert_eq!(wa.len(), wb.len());
     let raw_a = a
         .tensor_bytes_prefix(ta, (n / PQ2_0_QK * 34) as u64)
@@ -98,7 +100,13 @@ fn main() {
     let agree: Vec<f64> = perm
         .iter()
         .enumerate()
-        .map(|(i, &j)| if j == usize::MAX || nz[i] == 0 { 0.0 } else { m[i * PQ2_0_QK + j] as f64 / nz[i] as f64 })
+        .map(|(i, &j)| {
+            if j == usize::MAX || nz[i] == 0 {
+                0.0
+            } else {
+                m[i * PQ2_0_QK + j] as f64 / nz[i] as f64
+            }
+        })
         .collect();
     let min_agree = agree.iter().cloned().fold(f64::MAX, f64::min);
     let mut is_identity = true;
