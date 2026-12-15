@@ -300,12 +300,14 @@ impl HadamardFold {
             }
             x.copy_from_slice(&g);
         }
-        let block = self.block;
-        for (bi, chunk) in x.chunks_mut(block).enumerate() {
-            for (j, v) in chunk.iter_mut().enumerate() {
-                *v *= s[bi * block + j];
-            }
-            fwht_f32(chunk);
+        // apeiron's exact integer rotation over the whole row: the signs, the integer
+        // Walsh-Hadamard per block, the `C[k]` normalization with the round-to-nearest `>> 32`
+        // (an exact isometry at even k) — the Q32.32 image of the activation in and out
+        let signs: Vec<i8> = s.iter().map(|v| *v as i8).collect();
+        let mut fixed: Vec<i64> = x.iter().map(|v| to_fixed(*v)).collect::<Result<_, _>>()?;
+        fwht_fixed_row(&mut fixed, &signs, self.block)?;
+        for (v, q) in x.iter_mut().zip(&fixed) {
+            *v = from_fixed(*q);
         }
         Ok(())
     }
@@ -373,25 +375,28 @@ impl HadamardFold {
             ));
         }
         let mut acc = vec![0f64; k];
-        let mut chi = vec![0f64; block];
+        // the signed indicator of one sub-block's codes, exact in the integers; apeiron's
+        // `fwht_fixed` (no signs here: they come after the sum) rotates it per block
+        let mut chi = vec![0i64; block];
         let mut codes = [0u8; PQ2_0_QK];
         for b in 0..kb {
             let d = f64::from(pq2_0_scale(raw, b));
             pq2_0_codes(raw, b, &mut codes);
             let (blk, sub) = ((b * PQ2_0_QK) / block, (b * PQ2_0_QK) % block);
-            chi.fill(0.0);
+            chi.fill(0);
             for (i, &q) in codes.iter().enumerate() {
+                // the signed indicator in Q32.32: −1, +1, +2 as whole units
                 chi[sub + i] = match q {
-                    0 => -1.0,
-                    2 => 1.0,
-                    3 => 2.0,
-                    _ => 0.0,
+                    0 => -4294967296,
+                    2 => 4294967296,
+                    3 => 2 * 4294967296,
+                    _ => 0,
                 };
             }
-            fwht_f64(&mut chi);
+            fwht_fixed_row(&mut chi, &[], block)?;
             let o = blk * block;
             for j in 0..block {
-                acc[o + j] += d * chi[j];
+                acc[o + j] += d * from_fixed_f64(chi[j]);
             }
         }
         for (bi, chunk) in e.chunks_mut(block).enumerate() {
@@ -522,6 +527,35 @@ pub fn fwht_blocks_f64(x: &mut [f64], block: usize) {
     for c in x.chunks_mut(block.max(1)) {
         fwht_f64(c);
     }
+}
+
+/// The Q32.32 image of an f32 activation, round-to-nearest at `2^-32` — apeiron's
+/// `f32_to_fixed` law for the load boundary (the `F32` boundary type itself is crate-private in
+/// apeiron at the pinned revision, so the rounding is restated here to the same rule). A
+/// non-finite activation is refused, as apeiron's conversion refuses it.
+fn to_fixed(v: f32) -> Result<i64, String> {
+    if !v.is_finite() {
+        return Err(format!("prism.hadamard: non-finite activation {v}"));
+    }
+    Ok((f64::from(v) * 4294967296.0).round() as i64)
+}
+
+/// The f32 of a Q32.32 word.
+fn from_fixed(q: i64) -> f32 {
+    from_fixed_f64(q) as f32
+}
+
+/// The f64 of a Q32.32 word.
+fn from_fixed_f64(q: i64) -> f64 {
+    q as f64 / 4294967296.0
+}
+
+/// The serving-side rotation: apeiron's `engine::fwht_fixed` over a row (`x.len() / block`
+/// blocks), the signs applied by it. Nothing of the transform is re-implemented here.
+fn fwht_fixed_row(x: &mut [i64], signs: &[i8], block: usize) -> Result<(), String> {
+    let signs = if signs.is_empty() { None } else { Some(signs) };
+    apeiron::engine::fwht_fixed(x, signs, block)
+        .map_err(|e| format!("apeiron::engine::fwht_fixed: {e:?}"))
 }
 
 /// [`fwht_f64`] in `f32`: the serving-side transform applied to activations and to looked-up
