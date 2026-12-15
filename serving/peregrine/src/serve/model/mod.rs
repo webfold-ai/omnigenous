@@ -47,6 +47,7 @@ mod types;
 mod vram_pool;
 
 /// ZAYA1 (`ZayaForCausalLM`) served in its own graph over the shared Q4 chart: see the module.
+pub mod hadamard;
 pub mod zaya;
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -83,6 +84,7 @@ pub use fold_profile::*;
 pub use fold_prune::*;
 pub use forward::*;
 pub use glm::*;
+pub use hadamard::*;
 pub use hybrid::*;
 pub use instrument::*;
 pub use loaders::*;
