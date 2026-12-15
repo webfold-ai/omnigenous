@@ -1,15 +1,19 @@
-//! The `prism.hadamard.*` fold of the PrismML GGUFs, un-applied at LOAD time.
+//! The `prism.hadamard.*` fold of the PrismML GGUFs: the contract, the fold on the ACTIVATION
+//! (the serving path), the inverse-after-lookup on the stored embedding row (the serving path),
+//! and the un-fold of a dequantized tensor (test-only, the parity oracle).
 //!
-//! Bonsai's ternary weights are stored in a ROTATED basis. A folded matmul is
-//! `y = W'·(H·(s ⊙ x))` — `H` the normalized Sylvester–Hadamard of `block` inputs, `s` an explicit
-//! ±1 sign vector keyed by the tensor's INPUT width — and the embedding lookup is
-//! `e = s ⊙ (H·e')`. Under `gdn_v_grouped` the `ssm_out` fold lives in the grouped
-//! `[head_dim, rep, n_k]` order of the GDN value heads rather than the tiled one the forward
-//! reads. Because `H` is a symmetric involution and `s² = 1`, the fold composes into the WEIGHT:
-//! `w = s ⊙ (H·w')` per block (signs AFTER the transform), and for `ssm_out` that is applied in
-//! the stored (grouped) order and then scattered to the tiled order. The cost is paid once, at
-//! load, on either backend: the carrier then packs PRIMAL weights and no Hadamard kernel runs at
-//! inference.
+//! Bonsai's ternary weights are stored in a ROTATED basis and served AS STORED (Orca items 523,
+//! 557): a folded matmul is `y = W'·(H·(s ⊙ x))` — `H` the normalized Sylvester–Hadamard of
+//! `block` inputs, `s` an explicit ±1 sign vector keyed by the tensor's INPUT width — so the
+//! forward applies [`HadamardFold::fold_activation`] to the activation before the as-stored kernel
+//! ([`crate::serve::model::ternary_gemv`]) reads the stored row, and the embedding lookup is
+//! `e = s ⊙ (H·e')` on the looked-up row ([`HadamardFold::inverse_lookup_stored`]). Under
+//! `gdn_v_grouped` the `ssm_out` fold lives in the grouped `[head_dim, rep, n_k]` order of the GDN
+//! value heads rather than the tiled one the forward reads, so that tensor's activation fold gathers
+//! first. Because `H` is a symmetric involution and `s² = 1` the fold ALSO composes into a
+//! DEQUANTIZED weight (`w = s ⊙ (H·w')` per block, grouped then scattered for `ssm_out`) — that is
+//! [`HadamardFold::unfold`], `#[cfg(test)]`: the oracle the as-stored path is checked against,
+//! never a load step.
 //!
 //! Reference: llama.cpp PR #29600 (the converter keys) and PR #29077 (`build_lora_mm` /
 //! `build_inp_embd`), as transcribed in the item's 12 December report. The laws below pin the
@@ -296,18 +300,23 @@ impl HadamardFold {
             }
             x.copy_from_slice(&g);
         }
-        let block = self.block;
-        for (bi, chunk) in x.chunks_mut(block).enumerate() {
-            for (j, v) in chunk.iter_mut().enumerate() {
-                *v *= s[bi * block + j];
-            }
-            fwht_f32(chunk);
+        // apeiron's exact integer rotation over the whole row: the signs, the integer
+        // Walsh-Hadamard per block, the `C[k]` normalization with the round-to-nearest `>> 32`
+        // (an exact isometry at even k) — the Q32.32 image of the activation in and out
+        let signs: Vec<i8> = s.iter().map(|v| *v as i8).collect();
+        let mut fixed: Vec<i64> = x.iter().map(|v| to_fixed(*v)).collect::<Result<_, _>>()?;
+        fwht_fixed_row(&mut fixed, &signs, self.block)?;
+        for (v, q) in x.iter_mut().zip(&fixed) {
+            *v = from_fixed(*q);
         }
         Ok(())
     }
 
-    /// The inverse-after-lookup on a looked-up stored row (the embedding): `e = s ⊙ (H · e')`,
-    /// the FWHT first and the signs after, on the vector. No weight is touched.
+    /// The inverse-after-lookup on a looked-up row (the embedding), in the FLOAT transform —
+    /// `e = s ⊙ (H · e')`, the FWHT first and the signs after: the test oracle's twin of
+    /// [`Self::inverse_lookup_stored`] (the serving path, on apeiron's `fwht_fixed`), never a
+    /// serving step. No weight is touched.
+    #[cfg(test)]
     pub fn inverse_lookup(&self, name: &str, k: usize, e: &mut [f32]) -> Result<(), String> {
         if !self.inverse_names.iter().any(|n| n == name) {
             return Err(format!(
@@ -321,6 +330,81 @@ impl HadamardFold {
             fwht_f32(chunk);
             for (j, v) in chunk.iter_mut().enumerate() {
                 *v *= s[bi * block + j];
+            }
+        }
+        Ok(())
+    }
+
+    /// The inverse-after-lookup on a LOOKED-UP STORED row — the embedding as the file stores it,
+    /// PQ2_0 blocks in the rotated basis — evaluated as the SIGNED FOLD, never as a weight value
+    /// (Orca item 523: `e = s ⊙ (H·e')`, with `e'` read off the 34-byte blocks and no `(q−1)·d`
+    /// formed anywhere).
+    ///
+    /// For one rotation block of the row and one of its 128-weight sub-blocks, what the sub-block
+    /// adds to `e[j]` is `d · (Σ_{q=2} H[j][i] − Σ_{q=0} H[j][i])`: the block scale applied once to
+    /// the sub-block's signed partial sum of the TRANSFORM's rows — the projection kernel's law
+    /// ([`crate::serve::model::ternary_gemv`]) with the activation `x = H[j][·]`. By linearity, all
+    /// `j` of the block at once are `d · FWHT(χ)`, `χ` the signed indicator of the sub-block's
+    /// codes (`+1` where `q = 2`, `−1` where `q = 0`, `+2` where `q = 3`, as the kernel honours
+    /// it), so the row's inverse is `s ⊙ Σ_sub d_sub · FWHT(χ_sub)` per rotation block: `k / 128`
+    /// transforms of width `block`, f64 between them. `raw` is the row's `k / 128` blocks, verbatim.
+    /// Refused by name exactly as [`Self::inverse_lookup`] is.
+    pub fn inverse_lookup_stored(
+        &self,
+        name: &str,
+        k: usize,
+        raw: &[u8],
+        e: &mut [f32],
+    ) -> Result<(), String> {
+        use crate::serve::gguf::{pq2_0_codes, pq2_0_scale, PQ2_0_BLOCK_BYTES, PQ2_0_QK};
+        if !self.inverse_names.iter().any(|n| n == name) {
+            return Err(format!(
+                "prism.hadamard: {name} is not an inverse-listed tensor"
+            ));
+        }
+        self.check(name, k, e.len(), None)?;
+        let block = self.block;
+        if !block.is_multiple_of(PQ2_0_QK) {
+            return Err(format!(
+                "prism.hadamard: block {block} is not a multiple of the {PQ2_0_QK}-weight PQ2_0 block"
+            ));
+        }
+        let s = self.signs_for(k)?;
+        let kb = k / PQ2_0_QK;
+        if raw.len() != kb * PQ2_0_BLOCK_BYTES {
+            return Err(format!(
+                "prism.hadamard: {name}: {} bytes are not {kb} PQ2_0 blocks of a {k}-wide row",
+                raw.len()
+            ));
+        }
+        let mut acc = vec![0f64; k];
+        // the signed indicator of one sub-block's codes, exact in the integers; apeiron's
+        // `fwht_fixed` (no signs here: they come after the sum) rotates it per block
+        let mut chi = vec![0i64; block];
+        let mut codes = [0u8; PQ2_0_QK];
+        for b in 0..kb {
+            let d = f64::from(pq2_0_scale(raw, b));
+            pq2_0_codes(raw, b, &mut codes);
+            let (blk, sub) = ((b * PQ2_0_QK) / block, (b * PQ2_0_QK) % block);
+            chi.fill(0);
+            for (i, &q) in codes.iter().enumerate() {
+                // the signed indicator in Q32.32: −1, +1, +2 as whole units
+                chi[sub + i] = match q {
+                    0 => -4294967296,
+                    2 => 4294967296,
+                    3 => 2 * 4294967296,
+                    _ => 0,
+                };
+            }
+            fwht_fixed_row(&mut chi, &[], block)?;
+            let o = blk * block;
+            for j in 0..block {
+                acc[o + j] += d * from_fixed_f64(chi[j]);
+            }
+        }
+        for (bi, chunk) in e.chunks_mut(block).enumerate() {
+            for (j, v) in chunk.iter_mut().enumerate() {
+                *v = (acc[bi * block + j] * f64::from(s[bi * block + j])) as f32;
             }
         }
         Ok(())
@@ -418,7 +502,11 @@ fn int_array(g: &Gguf, key: &str) -> Option<Vec<i64>> {
 }
 
 /// The in-place normalized fast Walsh–Hadamard transform over `block`-sized segments of `x`:
-/// `x' = H·x` with `H[r][c] = (−1)^popcount(r & c) / √block`. Its own inverse.
+/// `x' = H·x` with `H[r][c] = (−1)^popcount(r & c) / √block`. Its own inverse. The TEST ORACLE's
+/// float transform (the un-fold and the float inverse); the serving path rotates through
+/// apeiron's integer `engine::fwht_fixed` ([`fwht_fixed_row`]) and the release build carries no
+/// float transform.
+#[cfg(test)]
 pub fn fwht_f64(x: &mut [f64]) {
     let n = x.len();
     debug_assert!(n.is_power_of_two());
@@ -441,15 +529,53 @@ pub fn fwht_f64(x: &mut [f64]) {
     }
 }
 
-/// `fwht_f64` over every `block`-sized segment of `x`.
+/// [`fwht_f64`] over every `block`-sized segment of `x` (the test oracle's).
+#[cfg(test)]
 pub fn fwht_blocks_f64(x: &mut [f64], block: usize) {
     for c in x.chunks_mut(block.max(1)) {
         fwht_f64(c);
     }
 }
 
-/// [`fwht_f64`] in `f32`: the serving-side transform applied to activations and to looked-up
-/// rows. Its own inverse.
+/// The Q32.32 image of an f32 activation, round-to-nearest at `2^-32` — apeiron's
+/// `f32_to_fixed` law for the load boundary (the `F32` boundary type itself is crate-private in
+/// apeiron at the pinned revision, so the conversion is restated here to the same rule). A
+/// non-finite activation, or one whose Q32.32 image leaves `i64`, is REFUSED, as apeiron's
+/// conversion refuses it: an out-of-range activation is a defect to surface, never to clamp.
+fn to_fixed(v: f32) -> Result<i64, String> {
+    if !v.is_finite() {
+        return Err(format!("prism.hadamard: non-finite activation {v}"));
+    }
+    let q = f64::from(v) * 4294967296.0;
+    // 2^63 in f64 is exact; anything at or beyond it has no i64 image
+    if q.abs() >= 9223372036854775808.0 {
+        return Err(format!(
+            "prism.hadamard: activation {v} has no Q32.32 image (|{q:e}| ≥ 2^63)"
+        ));
+    }
+    Ok(q.round() as i64)
+}
+
+/// The f32 of a Q32.32 word.
+fn from_fixed(q: i64) -> f32 {
+    from_fixed_f64(q) as f32
+}
+
+/// The f64 of a Q32.32 word.
+fn from_fixed_f64(q: i64) -> f64 {
+    q as f64 / 4294967296.0
+}
+
+/// The serving-side rotation: apeiron's `engine::fwht_fixed` over a row (`x.len() / block`
+/// blocks), the signs applied by it. Nothing of the transform is re-implemented here.
+fn fwht_fixed_row(x: &mut [i64], signs: &[i8], block: usize) -> Result<(), String> {
+    let signs = if signs.is_empty() { None } else { Some(signs) };
+    apeiron::engine::fwht_fixed(x, signs, block)
+        .map_err(|e| format!("apeiron::engine::fwht_fixed: {e:?}"))
+}
+
+/// [`fwht_f64`] in `f32` — the test oracle's float inverse on a looked-up row. Its own inverse.
+#[cfg(test)]
 pub fn fwht_f32(x: &mut [f32]) {
     let n = x.len();
     debug_assert!(n.is_power_of_two());
@@ -782,5 +908,70 @@ mod tests {
         ] {
             assert!(!is_foldable_weight(no), "{no}");
         }
+    }
+
+    /// The stored-row inverse IS the float-row inverse: on a synthetic PQ2_0 row (codes in
+    /// {0,1,2}, scales in (0,1)), `inverse_lookup_stored` on the blocks equals `inverse_lookup` on
+    /// the dequantized row — the test-only dequantizer is the oracle — to f32 rounding, and the
+    /// activation fold undoes it on the same row. Refused by name like its float twin.
+    #[test]
+    fn inverse_lookup_stored_is_the_float_inverse() {
+        use crate::serve::gguf::{dequant_pq2_0, PQ2_0_BLOCK_BYTES, PQ2_0_QK};
+        let block = 128;
+        let k = 512;
+        let fold = fold_test(
+            block,
+            &[k],
+            &(0..k)
+                .map(|i| if i % 3 == 0 { -1 } else { 1 })
+                .collect::<Vec<i8>>(),
+            false,
+        );
+        let mut r = rng(41);
+        let kb = k / PQ2_0_QK;
+        let mut raw = vec![0u8; kb * PQ2_0_BLOCK_BYTES];
+        let mut o = 0;
+        for _ in 0..kb {
+            let d = (0.25 + 0.5 * (r() + 1.0) / 2.0) as f32;
+            raw[o..o + 2].copy_from_slice(&crate::serve::model::f32_to_f16(d).to_le_bytes());
+            for m in 0..32 {
+                let mut byte = 0u8;
+                for l in 0..4 {
+                    byte |= (((r() * 1.5 + 1.5) as u8) & 3) << (2 * l);
+                }
+                raw[o + 2 + m] = byte;
+            }
+            o += PQ2_0_BLOCK_BYTES;
+        }
+        let name = "token_embd.weight";
+        // the oracle: the row's values, formed in the TEST, then the float inverse
+        let mut e_oracle = dequant_pq2_0(&raw, k);
+        fold.inverse_lookup(name, k, &mut e_oracle).unwrap();
+        // the serving path: the blocks, never a weight value
+        let mut e = vec![0f32; k];
+        fold.inverse_lookup_stored(name, k, &raw, &mut e).unwrap();
+        let max = e
+            .iter()
+            .zip(&e_oracle)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        eprintln!("stored-row inverse vs float-row inverse: max_abs_diff {max:e}");
+        assert!(max < 1e-6, "max_abs_diff {max:e}");
+        // and the activation fold on the same row undoes it, as for the float form
+        fold.fold_activation(name, k, &mut e, None).unwrap();
+        let back = dequant_pq2_0(&raw, k);
+        let max2 = e
+            .iter()
+            .zip(&back)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert!(max2 < 1e-6, "fold ∘ inverse: max_abs_diff {max2:e}");
+        // a width the blocks do not make, or a name outside the list, is refused
+        assert!(fold
+            .inverse_lookup_stored(name, k, &raw[..PQ2_0_BLOCK_BYTES], &mut e)
+            .is_err());
+        assert!(fold
+            .inverse_lookup_stored("blk.0.attn_q.weight", k, &raw, &mut e)
+            .is_err());
     }
 }

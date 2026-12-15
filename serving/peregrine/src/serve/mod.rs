@@ -118,6 +118,10 @@ pub enum Precision {
     Ternary,
     /// GPTQ error-feedback quantization calibrated on `n` tokens.
     Gptq(usize),
+    /// **A PrismML-folded GGUF served AS STORED** (Orca item 523): the ternary PQ2_0 blocks in
+    /// the rotated basis, the fold applied to the activation — no carrier is built, the file's
+    /// bytes are the weights. Valid only for a folded `qwen35` GGUF (`prism.hadamard.*`).
+    AsStored,
 }
 
 impl Precision {
@@ -130,6 +134,7 @@ impl Precision {
             "q2" => Precision::Q2,
             "tern3" => Precision::Tern3,
             "ternary" => Precision::Ternary,
+            "as-stored" | "pq2" => Precision::AsStored,
             _ if s.starts_with("gptq") => Precision::Gptq(match s.strip_prefix("gptq:") {
                 None => 64,
                 Some(n) => n.parse().unwrap_or_else(|_| {
@@ -152,7 +157,7 @@ impl Precision {
     pub fn require(s: &str) -> Precision {
         Precision::parse(s).unwrap_or_else(|| {
             panic!(
-                "unknown carrier {s:?} — valid: f16, q8, q4, q2, tern3, ternary, gptq[:N]. \
+                "unknown carrier {s:?} — valid: f16, q8, q4, q2, as-stored, tern3, ternary, gptq[:N]. \
 Refusing rather than falling back to tern3 and reporting it as {s:?}."
             )
         })

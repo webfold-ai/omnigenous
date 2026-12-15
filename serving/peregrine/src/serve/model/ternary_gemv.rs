@@ -21,11 +21,20 @@
 //! the stored row `w'` is used exactly as stored: `unfold(w') · x == w' · fold_activation(x)`.
 //! This is the CPU reference of the kernel family; the device kernel reads the same bytes with
 //! the same code order and must pass the same parity test.
+//!
+//! ITS ROLE ON THE SERVING PATH (Orca item 523, the owner's third-pass order e14693): `pq2_gemv`
+//! IS the serving matmul of the as-stored CPU path (`cpu_matvec` dispatches to it), pending item
+//! 562's export of apeiron's CPU Q2 chart fold — `engine::num::dequant_lowbit::pq2_0_block` and
+//! `engine::chart::matvec_q8act` are private in apeiron at the pinned revision, so the fold runs
+//! on apeiron's `engine::fwht_fixed` while the matmul waits for that export; the interim is the
+//! owner's to accept.
 
 use rayon::prelude::*;
+use std::sync::Arc;
 
-use crate::serve::gguf::{PQ2_0_BLOCK_BYTES, PQ2_0_QK};
+use crate::serve::gguf::{Gguf, GGML_TYPE_PQ2_0, PQ2_0_BLOCK_BYTES, PQ2_0_QK};
 use crate::serve::model::f16_to_f32;
+use crate::serve::model::hadamard::HadamardFold;
 
 /// The raw 2-bit code of weight `i` (`i < 128`) in one block's 32 code bytes.
 #[inline(always)]
@@ -33,24 +42,40 @@ pub fn pq2_code(qs: &[u8], i: usize) -> u8 {
     (qs[i >> 2] >> (2 * (i & 3))) & 3
 }
 
-/// One block's signed partial sum of activations, `Σ_plus x − Σ_minus x`. No weight is formed.
+/// The sign of every 2-bit code, per byte value and lane: `SIGN[b][l] = ((b >> 2l) & 3) − 1`,
+/// the multiplier the kernel applies to the ACTIVATION at weight `4m + l` of byte `m` (`−1`,
+/// `0`, `+1`, and `2` for the unused `q = 3`, honoured as the block identity needs). A table of
+/// code signs, not of weights: no scale enters it.
+static SIGN: [[f32; 4]; 256] = sign_table();
+
+const fn sign_table() -> [[f32; 4]; 256] {
+    let mut t = [[0f32; 4]; 256];
+    let mut b = 0usize;
+    while b < 256 {
+        let mut l = 0usize;
+        while l < 4 {
+            t[b][l] = ((b >> (2 * l)) & 3) as f32 - 1.0;
+            l += 1;
+        }
+        b += 1;
+    }
+    t
+}
+
+/// One block's signed partial sum of activations, `Σ_plus x − Σ_minus x`. No weight is formed:
+/// the code's sign multiplies the activation, lane by lane (four lanes so the compiler keeps four
+/// dependent chains and vectorizes the lane), and the block scale is applied by the caller.
 #[inline]
 fn block_partial(qs: &[u8], x: &[f32]) -> f32 {
-    let mut acc = 0f32;
+    let mut a = [0f32; 4];
     for m in 0..32 {
-        let byte = qs[m];
-        let base = m * 4;
+        let s = &SIGN[qs[m] as usize];
+        let xb = &x[m * 4..m * 4 + 4];
         for l in 0..4 {
-            let xi = x[base + l];
-            acc += match (byte >> (2 * l)) & 3 {
-                0 => -xi,
-                2 => xi,
-                3 => 2.0 * xi,
-                _ => 0.0,
-            };
+            a[l] += s[l] * xb[l];
         }
     }
-    acc
+    (a[0] + a[1]) + (a[2] + a[3])
 }
 
 /// Blocks per row for an input width `k`; `k` must be a multiple of 128.
@@ -96,6 +121,145 @@ pub fn pq2_gemv(y: &mut [f32], x: &[f32], weights: &[u8], k: usize) {
     y.par_iter_mut()
         .zip(weights.par_chunks_exact(row_bytes))
         .for_each(|(yr, row)| *yr = pq2_row_dot(row, x, k) as f32);
+}
+
+// ── the face a projection carries when it serves the rotated basis (Orca item 523) ──────────────
+//
+// The qwen35 forward's every projection is a `cpu_matvec(&Proj, x)`; this is the `Proj` face that
+// makes one of them the as-stored path: the fold on the ACTIVATION, then the kernel over the file's
+// own blocks. The forward does not change shape — `fold_activation` runs inside the projection.
+
+/// One folded PQ2_0 tensor AS STORED, the serving face of a projection in the rotated basis.
+///
+/// `raw` is the GGUF tensor's block bytes VERBATIM, row-major: `m` rows of `k / 128` blocks of
+/// 34 bytes. A fused projection (`ffn_gate` ++ `ffn_up`, `attn_q` ++ `attn_k` ++ `attn_v`) holds
+/// its constituents' bytes back to back, each a whole number of rows, and `names` lists them in
+/// that order — every one a folded tensor of the same input width, so one activation fold serves
+/// the whole face. `grouped` is the grouped-GDN gather `(head_dim, n_k, rep)` of an `ssm_out` under
+/// `prism.hadamard.gdn_v_grouped`, `None` for every other tensor. Nothing here is dequantized,
+/// requantized or un-rotated: the device kernel reads the same `raw` with the same code order.
+#[derive(Clone, Debug)]
+pub struct Pq2AsStored {
+    pub raw: Vec<u8>,
+    /// The GGUF tensor names whose rows sit in `raw`, in row order.
+    pub names: Vec<String>,
+    /// The file's `prism.hadamard.*` contract, shared across the model.
+    pub fold: Arc<HadamardFold>,
+    pub grouped: Option<(usize, usize, usize)>,
+    /// Rows (`m`) and input width (`k`); `k` is a multiple of 128.
+    pub m: usize,
+    pub k: usize,
+}
+
+impl Pq2AsStored {
+    /// Read `names` (one or more folded tensors of the SAME input width, in row order) off `g`
+    /// and lay them back to back. Refused by name: a tensor that is not PQ2_0, not rank two, whose
+    /// input width is not a multiple of 128, that is not in the fold's lists, or whose width
+    /// differs from the first's. `grouped` is recorded, validated by the fold at every use.
+    pub fn from_gguf(
+        g: &Gguf,
+        fold: Arc<HadamardFold>,
+        names: &[&str],
+        grouped: Option<(usize, usize, usize)>,
+    ) -> Result<Pq2AsStored, String> {
+        assert!(!names.is_empty(), "Pq2AsStored: no tensors");
+        let mut k = None;
+        let mut m = 0usize;
+        let mut raw: Vec<u8> = Vec::new();
+        for n in names {
+            if !fold.folds(n) {
+                return Err(format!(
+                    "{n}: not in the prism.hadamard lists — the as-stored face serves folded tensors only"
+                ));
+            }
+            let t = g.tensor(n).ok_or_else(|| format!("{n}: no such tensor"))?;
+            if t.ggml_type != GGML_TYPE_PQ2_0 {
+                return Err(format!(
+                    "{n}: ggml type {} is not PQ2_0 ({GGML_TYPE_PQ2_0}) — the as-stored face reads the ternary blocks",
+                    t.ggml_type
+                ));
+            }
+            if t.dims.len() != 2 {
+                return Err(format!(
+                    "{n}: rank {} — the as-stored face reads matrices",
+                    t.dims.len()
+                ));
+            }
+            let (tk, tm) = (t.dims[0] as usize, t.dims[1] as usize);
+            if !tk.is_multiple_of(PQ2_0_QK) {
+                return Err(format!(
+                    "{n}: input width {tk} is not a multiple of {PQ2_0_QK}"
+                ));
+            }
+            match k {
+                None => k = Some(tk),
+                Some(k0) if k0 != tk => {
+                    return Err(format!(
+                        "{n}: input width {tk} differs from the face's {k0} — one activation fold serves one width"
+                    ));
+                }
+                Some(_) => {}
+            }
+            let bytes = g.tensor_bytes(t)?;
+            assert_eq!(
+                bytes.len(),
+                tm * pq2_blocks_per_row(tk) * PQ2_0_BLOCK_BYTES,
+                "{n}: block bytes"
+            );
+            raw.extend_from_slice(&bytes);
+            m += tm;
+        }
+        let k = k.expect("one width");
+        Ok(Pq2AsStored {
+            raw,
+            names: names.iter().map(|s| s.to_string()).collect(),
+            fold,
+            grouped,
+            m,
+            k,
+        })
+    }
+
+    /// Bytes per row (`k / 128` blocks of 34).
+    pub fn row_bytes(&self) -> usize {
+        pq2_blocks_per_row(self.k) * PQ2_0_BLOCK_BYTES
+    }
+
+    /// The fold on the ACTIVATION (`HadamardFold::fold_activation`, the grouped form for an
+    /// `ssm_out`), in place on `x[..k]`.
+    pub fn fold_activation(&self, x: &mut [f32]) {
+        self.fold
+            .fold_activation(&self.names[0], self.k, x, self.grouped)
+            .unwrap_or_else(|e| panic!("{}: {e}", self.names[0]));
+    }
+}
+
+/// The as-stored projection: the fold on `x[..k]` (a copy — the caller's activation is not
+/// touched, it feeds sibling projections), then [`pq2_gemv`] over the stored blocks.
+pub fn pq2_matvec(pq: &Pq2AsStored, x: &[f32]) -> Vec<f32> {
+    let mut xf = x[..pq.k].to_vec();
+    pq.fold_activation(&mut xf);
+    let mut y = vec![0f32; pq.m];
+    pq2_gemv(&mut y, &xf, &pq.raw, pq.k);
+    y
+}
+
+/// [`pq2_matvec`] restricted to `rows` of the projection, each the identical
+/// [`pq2_row_dot`] the full kernel runs on that row.
+pub fn pq2_rows(pq: &Pq2AsStored, x: &[f32], rows: &[usize]) -> Vec<f32> {
+    let mut xf = x[..pq.k].to_vec();
+    pq.fold_activation(&mut xf);
+    let rb = pq.row_bytes();
+    rows.iter()
+        .map(|&r| {
+            assert!(
+                r < pq.m,
+                "row {r} out of range for a {}-row projection",
+                pq.m
+            );
+            pq2_row_dot(&pq.raw[r * rb..(r + 1) * rb], &xf, pq.k) as f32
+        })
+        .collect()
 }
 
 #[cfg(test)]

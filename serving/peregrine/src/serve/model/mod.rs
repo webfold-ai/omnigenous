@@ -110,6 +110,8 @@ pub use types::*;
 pub use vision::*;
 pub use vram_pool::*;
 
+#[cfg(test)]
+mod asstored_tests;
 #[cfg(all(test, not(feature = "gpu")))]
 mod chunk_prefill_tests;
 #[cfg(test)]

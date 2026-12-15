@@ -3,6 +3,7 @@
 
 use super::deltanet::{DeltaNetCfg, DeltaNetW};
 use super::moe::MoeScoring;
+use super::ternary_gemv::Pq2AsStored;
 use super::tiers::TierTable;
 use std::sync::Arc;
 
@@ -247,6 +248,13 @@ pub struct Proj {
     /// 3-trit basis: three Q2 plane charts `(words, dm)` at place values {1,3,9}. Empty otherwise;
     /// the GPU matmul runs these three ternary gemvs and sums (`dot_plane_sum`).
     pub planes: Vec<(Vec<u32>, Vec<u32>)>,
+    /// **PQ2_0 AS STORED — the rotated-basis face** (Orca item 523; [`Pq2AsStored`]). A PrismML
+    /// GGUF's folded ternary tensor held as its own 34-byte blocks, with the fold's contract: the
+    /// dispatch applies the fold to the ACTIVATION and runs the direct ternary kernel over the
+    /// bytes ([`crate::serve::model::ternary_gemv::pq2_matvec`]). Nothing dequantized, requantized
+    /// or un-rotated; every other face of such a `Proj` is empty, and the release build has no
+    /// dequantizer that could fill one. `None` on every other carrier.
+    pub pq2: Option<Box<Pq2AsStored>>,
 }
 
 impl Proj {
@@ -322,7 +330,18 @@ impl Proj {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
+    }
+
+    /// A projection whose ONLY face is a folded PQ2_0 tensor as stored: `m` rows of `k` weights
+    /// read off the file's blocks, the fold applied to the activation by the dispatch.
+    pub fn pq2_as_stored(face: Pq2AsStored) -> Proj {
+        let mut p = Proj::empty();
+        p.m = face.m;
+        p.k = face.k;
+        p.pq2 = Some(Box::new(face));
+        p
     }
 
     /// **Which stream `cpu_matvec_f32` will actually walk** — the dispatch order at
@@ -344,7 +363,9 @@ impl Proj {
     /// `SERVEFOLD_CODEBOOK_BITS`) — sits FIRST: the fit releases every chart face it replaces,
     /// so a non-empty `cb` is the whole serving face and no chart can compete with it.
     pub fn cpu_face(&self) -> &'static str {
-        if !self.cb.is_empty() {
+        if self.pq2.is_some() {
+            "pq2-as-stored"
+        } else if !self.cb.is_empty() {
             "codebook"
         } else if !self.rowh.is_empty() {
             "rowh"
@@ -368,6 +389,9 @@ impl Proj {
     /// with this name in the error, and the matvec refuses it instead of indexing an empty
     /// stream — the failure names the face kind at the boundary, never inside a worker.
     pub fn served_cpu_face(&self) -> Option<&'static str> {
+        if let Some(pq) = &self.pq2 {
+            return (!pq.raw.is_empty()).then_some("pq2-as-stored");
+        }
         if !self.cb.is_empty() {
             (!self.cbc.is_empty() && (!self.cbs.is_empty() || !self.cbs32.is_empty()))
                 .then_some("codebook")
@@ -395,7 +419,7 @@ impl Proj {
     /// budget (`ROADMAP`'s 4–6 GB beside a game). Every `Vec` in the struct is named exactly once, so
     /// the sum is the whole `Proj`; a new carrier field that is not added here shows up as a gap
     /// between this total and RSS rather than being silently uncounted.
-    pub fn face_bytes(&self) -> [(&'static str, usize); 17] {
+    pub fn face_bytes(&self) -> [(&'static str, usize); 18] {
         let sz = |n: usize, w: usize| n * w;
         [
             ("words", sz(self.words.len(), 4)),
@@ -420,6 +444,10 @@ impl Proj {
                     .iter()
                     .map(|(w, d)| (w.len() + d.len()) * 4)
                     .sum(),
+            ),
+            (
+                "pq2-as-stored",
+                self.pq2.as_ref().map_or(0, |p| p.raw.len()),
             ),
         ]
     }
@@ -815,6 +843,10 @@ impl Proj {
     /// counting it makes every carrier look like 32 bits/weight, which is how a sweep once reported
     /// Q4 at 37 bits/weight — *wider than F32*, the tell that the wrong thing was being measured.
     pub fn served_bytes(&self) -> usize {
+        if let Some(pq) = &self.pq2 {
+            // the as-stored face: the file's own blocks ARE the whole face (2.125 bits/weight)
+            return pq.raw.len();
+        }
         if !self.cb.is_empty() {
             // the codebook face: `2^bits` Q32.32 words + the packed codes + one scale per
             // (row, weight block) — f16 (2 B) or f32 (4 B), exactly one arm filled. The fit
@@ -849,6 +881,31 @@ impl Proj {
 }
 
 impl Model {
+    /// **The looked-up embedding row of `tok`, as the model stores it.** The plain path gathers
+    /// `embed.cpu`; the as-stored path (a PrismML GGUF whose `token_embd` is PQ2_0 in the rotated
+    /// basis) reads the token's blocks and applies the fold's inverse AFTER the lookup — the signed
+    /// fold of [`super::hadamard::HadamardFold::inverse_lookup_stored`], no weight value formed — and the qwen4exp
+    /// path dequantizes one raw row ([`RawRows::row_into`]). One function, so no forward has to
+    /// know which; `out.len() == cfg.hidden`.
+    pub fn embed_row(&self, tok: usize) -> Vec<f64> {
+        let h = self.cfg.hidden;
+        if let Some(pq) = &self.embed.pq2 {
+            let rb = pq.row_bytes();
+            assert!(tok < pq.m, "token {tok} past the embedding's {} rows", pq.m);
+            let mut e = vec![0f32; h];
+            pq.fold
+                .inverse_lookup_stored(&pq.names[0], h, &pq.raw[tok * rb..(tok + 1) * rb], &mut e)
+                .unwrap_or_else(|err| panic!("{}: {err}", pq.names[0]));
+            return e.into_iter().map(f64::from).collect();
+        }
+        if let Some(raw) = &self.embed_raw {
+            let mut e = vec![0f32; h];
+            raw.row_into(tok, &mut e);
+            return e.into_iter().map(f64::from).collect();
+        }
+        (0..h).map(|i| self.embed.cpu[tok * h + i] as f64).collect()
+    }
+
     /// `(served bytes, weight count)` over every projection — the numerator and denominator of
     /// bits/weight, and the numerator of `tok/s ≈ mem_bw ÷ model_bytes`.
     ///

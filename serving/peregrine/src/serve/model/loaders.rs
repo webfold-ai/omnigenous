@@ -2,6 +2,7 @@
 //! shedder and the one predicate that says whether the GPU weight face is read at all.
 
 use super::*;
+use crate::serve::gguf::Gguf;
 use modelfold::simt::Carrier;
 
 pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
@@ -1394,6 +1395,7 @@ pub fn load_model_bonsai(dir: &str) -> Model {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
     };
     let t0 = std::time::Instant::now();
@@ -1823,39 +1825,10 @@ pub fn load_model_qwen35(dir: &str, carrier: Carrier, mirror: bool) -> Model {
     }
 }
 
-/// **Load a Qwen3.5/3.8 hybrid model from a GGUF.**
-///
-/// The point is to reuse llama.cpp's / unsloth's quantisation rather than re-deriving it: their
-/// mixed per-tensor recipes are measurably better than ours below ~5 bpw
-/// (`results/qwen35-carriers.md`), and the weights are already on disk.
-///
-/// **Three conventions differ from the HF checkpoint, and all three are silent if missed.** They
-/// are the same three `load_model_qwen35` documents from the other side:
-///
-/// * **norm gains already carry the `+1`** — the GGUF converter baked it in, so applying
-///   `norm_plus_one` here would double it. `ssm_norm` is the exception on BOTH sides: no `+1`
-///   anywhere.
-/// * **`ssm_a` is already `−exp(A_log)`** — negating/exponentiating again flips the decay.
-/// * **`ssm_conv1d` is TAP-major** `[d_conv, conv_dim]` where HF is channel-major
-///   `[conv_dim, 1, d_conv]`. `DeltaNetW::conv1d` is canonically channel-major, so this transposes.
-///
-/// Shapes are `[ne0, ne1] = [k, m]`, reversed from HF's `[m, k]` — but the MEMORY order is the
-/// same, so a dequantised block feeds the packer directly.
-pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Model {
-    use crate::serve::gguf::Gguf;
-    let g = Gguf::open(path).expect("gguf open");
-    let a = g.arch().to_string();
-    assert!(
-        a == "qwen35" || a == "qwen35moe",
-        "load_model_qwen35_gguf on arch {a}"
-    );
-    // Before a single tensor is read: a mirror carrier at 27 B is 109 GB and takes the machine
-    // down, not just the load. See `assert_mirror_fits`.
-    assert_mirror_fits(
-        carrier,
-        g.tensors.iter().map(|t| t.n_elements()).sum::<u64>(),
-        path,
-    );
+/// The `Config` a `qwen35`/`qwen35moe` GGUF describes, read off its metadata keys exactly as
+/// [`load_model_qwen35_gguf`] does — shared by the plain loader, the as-stored loader and the
+/// forward's own control. `vocab` is 0 here; each loader fills it from the embedding's rows.
+pub(crate) fn qwen35_gguf_config(g: &Gguf, a: &str) -> Config {
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
     let hidden = mi("embedding_length").unwrap() as usize;
     let nh = mi("attention.head_count").unwrap() as usize;
@@ -1876,7 +1849,7 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         gate_sigmoid: false,
     };
 
-    let cfg = Config {
+    Config {
         q_lora: 0,
         kv_lora: 0,
         qk_rope: 0,
@@ -1887,7 +1860,7 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         nkv: mi("attention.head_count_kv").unwrap() as usize,
         hd,
         dff: mi("feed_forward_length").unwrap() as usize,
-        vocab: 0, // filled from the embedding's own row count below
+        vocab: 0, // filled from the embedding's own row count by each loader
         eps: dncfg.eps,
         theta: g.meta_f64(&format!("{a}.rope.freq_base")).unwrap_or(1e7) as f32,
         has_bias: false,
@@ -1910,8 +1883,65 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         idx_top_k: 0,
         compress: Vec::new(),
         ple: None,
-    };
-    let mut cfg = cfg;
+    }
+}
+
+/// **Load a Qwen3.5/3.8 hybrid model from a GGUF.**
+///
+/// The point is to reuse llama.cpp's / unsloth's quantisation rather than re-deriving it: their
+/// mixed per-tensor recipes are measurably better than ours below ~5 bpw
+/// (`results/qwen35-carriers.md`), and the weights are already on disk.
+///
+/// **Three conventions differ from the HF checkpoint, and all three are silent if missed.** They
+/// are the same three `load_model_qwen35` documents from the other side:
+///
+/// * **norm gains already carry the `+1`** — the GGUF converter baked it in, so applying
+///   `norm_plus_one` here would double it. `ssm_norm` is the exception on BOTH sides: no `+1`
+///   anywhere.
+/// * **`ssm_a` is already `−exp(A_log)`** — negating/exponentiating again flips the decay.
+/// * **`ssm_conv1d` is TAP-major** `[d_conv, conv_dim]` where HF is channel-major
+///   `[conv_dim, 1, d_conv]`. `DeltaNetW::conv1d` is canonically channel-major, so this transposes.
+///
+/// Shapes are `[ne0, ne1] = [k, m]`, reversed from HF's `[m, k]` — but the MEMORY order is the
+/// same, so a dequantised block feeds the packer directly.
+pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Model {
+    let g = Gguf::open(path).expect("gguf open");
+    let a = g.arch().to_string();
+    assert!(
+        a == "qwen35" || a == "qwen35moe",
+        "load_model_qwen35_gguf on arch {a}"
+    );
+    // THE PRISMFOLD (Bonsai), Orca items 523 and 557: the PrismML GGUFs store most weights in a
+    // rotated basis (`prism.hadamard.*`) as ternary PQ2_0 blocks. They are served AS STORED: every
+    // folded tensor is kept as its own 34-byte blocks with the fold's contract (`Pq2AsStored`),
+    // the dispatch applies the fold to the ACTIVATION (`HadamardFold::fold_activation`, on
+    // apeiron's integer `fwht_fixed`, grouped for `ssm_out`) and the kernel reads the 2-bit codes
+    // directly (`ternary_gemv`); the embedding row's inverse is the signed fold after the lookup.
+    // No un-fold at load (it is test-only, the parity oracle), no requantization, no dense chart;
+    // `carrier` is not consulted — the file's bytes ARE the carrier. That load is selected BY
+    // NAME, through [`load_model_qwen35_as_stored_gguf`] (the `as-stored` carrier); this plain
+    // loader refuses a folded file rather than serving it under another carrier silently — and
+    // refuses it before any carrier arithmetic. An unrotated GGUF (no `prism.hadamard.version`)
+    // takes the path it always did below.
+    if let Some(fold) = HadamardFold::from_gguf(&g).unwrap_or_else(|e| panic!("{path}: {e}")) {
+        panic!(
+            "load_model_qwen35_gguf: {path} is a PrismML-folded GGUF (prism.hadamard {}): it is served as stored under the `as-stored` carrier, never as {carrier:?}",
+            fold.version
+        );
+    }
+    // Before a single tensor is read: a mirror carrier at 27 B is 109 GB and takes the machine
+    // down, not just the load. See `assert_mirror_fits`.
+    assert_mirror_fits(
+        carrier,
+        g.tensors.iter().map(|t| t.n_elements()).sum::<u64>(),
+        path,
+    );
+    let mut cfg = qwen35_gguf_config(&g, &a);
+    let hidden = cfg.hidden;
+    let nh = cfg.nh;
+    let hd = cfg.hd;
+    let layers = cfg.layers;
+    let dncfg = cfg.dn.expect("qwen35 is a hybrid architecture");
 
     // A dequantised GGUF block is f32, and it goes into the packer AS f32 (`pack_proj_f32`). The
     // owed entry point, now built: this used to round to bf16 first — 7 explicit mantissa bits
@@ -1922,20 +1952,8 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
     // way), because f16's 10 mantissa bits are the binding constraint two roundings later. At
     // `Carrier::F32` it is the WHOLE error: the pack is now the exact `Q8_0` dequant.
     // `results/qwen35-f32-carrier.md`.
-    //
-    // THE PRISMFOLD (Bonsai), Orca item 557: the PrismML GGUFs store most weights in a rotated
-    // basis (`prism.hadamard.*`) as ternary PQ2_0 blocks. They are served AS STORED: the fold is
-    // applied to the ACTIVATION (`serve::model::hadamard::HadamardFold::fold_activation`) and the
-    // kernel reads the 2-bit codes directly (`serve::model::ternary_gemv`). Until this forward
-    // runs that path, a folded file is REFUSED here, loudly: no un-fold at load (it is test-only,
-    // the parity oracle), no requantization, no dense chart. An unrotated GGUF (no
-    // `prism.hadamard.version`) takes the byte-identical path it always did: `fold` is `None`.
-    let fold = HadamardFold::from_gguf(&g).unwrap_or_else(|e| panic!("{path}: {e}"));
-    if fold.is_some() {
-        panic!(
-            "{path}: a PrismML-folded GGUF (prism.hadamard.*) is served only by the as-stored ternary path, which this forward does not run yet; refusing to serve it by conversion (Orca item 557)"
-        );
-    }
+    // A PrismML-folded file never reaches here: refused by name above (served as stored under
+    // the `as-stored` carrier).
     let deq =
         |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
 
@@ -2063,9 +2081,199 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
     }
 }
 
+/// **A folded (PrismML) qwen35 GGUF, served AS STORED** (Orca item 523; the compile-time lock is
+/// PR #84's, Orca item 557).
+///
+/// **The as-stored load, selected BY NAME** (the `as-stored` carrier, Orca item 523): opens the
+/// file, requires the PrismML fold contract (`prism.hadamard.*`) — a GGUF without it is refused
+/// with its name and the reason, never served under another carrier — and requires every folded
+/// tensor to be PQ2_0 ([`Pq2AsStored::from_gguf`] refuses any other type by name). The carrier
+/// argument of the plain loaders does not reach here: the file's bytes ARE the carrier.
+pub fn load_model_qwen35_as_stored_gguf(path: &str) -> Model {
+    let g = Gguf::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let a = g.arch().to_string();
+    assert!(
+        a == "qwen35" || a == "qwen35moe",
+        "load_model_qwen35_as_stored_gguf on arch {a}"
+    );
+    let fold = HadamardFold::from_gguf(&g)
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .unwrap_or_else(|| {
+            panic!(
+                "carrier `as-stored` serves a PrismML-folded qwen35 GGUF (prism.hadamard.*) only: {path} carries no prism.hadamard contract"
+            )
+        });
+    let cfg = qwen35_gguf_config(&g, &a);
+    load_model_qwen35_as_stored(&g, &a, cfg, std::sync::Arc::new(fold), None)
+}
+
+/// Every projection the file folds (`prism.hadamard.weight_names`) is a [`Pq2AsStored`] face:
+/// the tensor's own 34-byte blocks, verbatim, with the fold's contract. The forward is unchanged
+/// — `cpu_matvec` on such a `Proj` folds the ACTIVATION and runs the direct ternary kernel — so
+/// the fused projections the forward reads are the constituents' bytes back to back: `gateup` is
+/// `ffn_gate` ++ `ffn_up`, an attention layer's `qkv` is `attn_q` ++ `attn_k` ++ `attn_v`. The GDN
+/// `ssm_out` carries the grouped gather `(head_dim, n_k, rep)` of `prism.hadamard.gdn_v_grouped`.
+/// `token_embd` is the inverse-listed tensor: its stored row's inverse is applied after the lookup
+/// ([`Model::embed_row`]). The small float tensors — norms, the GDN's conv taps, decay, dt bias,
+/// the F32 `ssm_beta`/`ssm_alpha` projections (not folded, not ternary) — are read as the plain
+/// loader reads them; nothing else is dequantized, and `g.dequant` refuses a PQ2_0 tensor by name in
+/// a release build anyway. Refused by name through [`Pq2AsStored::from_gguf`]: a folded tensor
+/// that is not PQ2_0, not rank two, not a multiple of 128 wide.
+///
+/// `only` is the forward's own control (`cfg(test)`): load just those block indices (the config
+/// still describes the whole file, so a `HybridState` sizes as it would for the full model). The
+/// serving loader passes `None`.
+pub(crate) fn load_model_qwen35_as_stored(
+    g: &Gguf,
+    a: &str,
+    mut cfg: Config,
+    fold: std::sync::Arc<HadamardFold>,
+    only: Option<&[usize]>,
+) -> Model {
+    use crate::serve::gguf::GGML_TYPE_F32;
+    use crate::serve::model::ternary_gemv::Pq2AsStored;
+    let f32t = |n: &str| -> Vec<f32> {
+        let t = g.tensor(n).unwrap_or_else(|| panic!("{n}: no such tensor"));
+        assert_eq!(
+            t.ggml_type, GGML_TYPE_F32,
+            "{n}: ggml type {} is not F32 — the as-stored loader reads the small float tensors as stored",
+            t.ggml_type
+        );
+        g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}"))
+    };
+    // a folded projection, or several of one input width back to back, as the serving face
+    let pq = |names: &[&str], grouped: Option<(usize, usize, usize)>| -> Proj {
+        Proj::pq2_as_stored(
+            Pq2AsStored::from_gguf(g, fold.clone(), names, grouped)
+                .unwrap_or_else(|e| panic!("{a}: {e}")),
+        )
+    };
+    // an F32 tensor that is NOT folded, kept on the f32 mirror (its only face): the GDN's beta
+    // and alpha projections, `[hidden, n_v_heads]`
+    let f32proj = |n: &str, k: usize| -> Proj {
+        let w = f32t(n);
+        assert!(
+            !fold.folds(n),
+            "{n}: a folded tensor may not take the f32 mirror"
+        );
+        let mut p = Proj::empty();
+        p.k = k;
+        p.m = w.len() / k;
+        p.cpu = w;
+        p
+    };
+    let dncfg = cfg.dn.expect("qwen35 is hybrid");
+    let grouped =
+        (fold.gdn_v_grouped && dncfg.n_v_heads.is_multiple_of(dncfg.n_k_heads)).then(|| {
+            (
+                dncfg.head_dim,
+                dncfg.n_k_heads,
+                dncfg.n_v_heads / dncfg.n_k_heads,
+            )
+        });
+    let (hidden, dff) = (cfg.hidden, cfg.dff);
+    let which: Vec<usize> = only.map_or_else(|| (0..cfg.layers).collect(), <[usize]>::to_vec);
+    let mut lws = Vec::with_capacity(which.len());
+    for &l in &which {
+        let p = format!("blk.{l}.");
+        let recurrent = g.tensor(&format!("{p}ssm_out.weight")).is_some();
+        let (mut qkv, mut o) = (Proj::empty(), Proj::empty());
+        let (mut q_norm, mut k_norm) = (None, None);
+        let mut dn = None;
+        if recurrent {
+            dn = Some(DeltaNetW {
+                qkv: pq(&[&format!("{p}attn_qkv.weight")], None),
+                z: pq(&[&format!("{p}attn_gate.weight")], None),
+                beta: f32proj(&format!("{p}ssm_beta.weight"), hidden),
+                alpha: f32proj(&format!("{p}ssm_alpha.weight"), hidden),
+                out: pq(&[&format!("{p}ssm_out.weight")], grouped),
+                conv1d: f32t(&format!("{p}ssm_conv1d.weight")),
+                dt_bias: f32t(&format!("{p}ssm_dt.bias")),
+                // already -exp(A_log): use as stored
+                a: f32t(&format!("{p}ssm_a")),
+                norm: f32t(&format!("{p}ssm_norm.weight")),
+            });
+        } else {
+            qkv = pq(
+                &[
+                    &format!("{p}attn_q.weight"),
+                    &format!("{p}attn_k.weight"),
+                    &format!("{p}attn_v.weight"),
+                ],
+                None,
+            );
+            o = pq(&[&format!("{p}attn_output.weight")], None);
+            // GGUF norms already carry the +1
+            q_norm = Some(f32t(&format!("{p}attn_q_norm.weight")));
+            k_norm = Some(f32t(&format!("{p}attn_k_norm.weight")));
+        }
+        let gateup = pq(
+            &[&format!("{p}ffn_gate.weight"), &format!("{p}ffn_up.weight")],
+            None,
+        );
+        let down = pq(&[&format!("{p}ffn_down.weight")], None);
+        lws.push(LayerW {
+            qa: Proj::empty(),
+            qb: Proj::empty(),
+            kva: Proj::empty(),
+            kvb: Proj::empty(),
+            qa_ln: vec![],
+            kva_ln: vec![],
+            dff,
+            qkv,
+            qkv_bias: None,
+            o,
+            gateup,
+            down,
+            router: Proj::empty(),
+            experts: vec![],
+            tiers: None,
+            shared: None,
+            shared_gate: Proj::empty(),
+            router_bias: None,
+            dn,
+            hc: None,
+            idx: None,
+            ple: None,
+            ln1: f32t(&format!("{p}attn_norm.weight")),
+            ln2: f32t(&format!("{p}post_attention_norm.weight")),
+            q_norm,
+            k_norm,
+        });
+        if l % 4 == 0 {
+            eprintln!(
+                "[gguf-load] layer {l}/{} ({}, as stored)",
+                cfg.layers,
+                if recurrent { "delta-net" } else { "attention" }
+            );
+        }
+    }
+    let embed = Proj::pq2_as_stored(
+        Pq2AsStored::from_gguf(g, fold.clone(), &["token_embd.weight"], None)
+            .unwrap_or_else(|e| panic!("{a}: {e}")),
+    );
+    cfg.vocab = embed.m;
+    assert_eq!(embed.k, hidden, "token_embd.weight width");
+    // the untied head (version 1; the fold's loader refuses the tied one by name)
+    let lm = g
+        .tensor("output.weight")
+        .map(|_| pq(&["output.weight"], None));
+    let final_norm = f32t("output_norm.weight");
+    Model {
+        cfg,
+        layers: lws,
+        embed,
+        lm,
+        final_norm,
+        head_hc: None,
+        ple_table: None,
+        embed_raw: None,
+    }
+}
+
 // ── QWEN4 (qwen4exp) ─────────────────────────────────────────────────────────────────────────────
 //
-// Reference: llama.cpp `src/models/qwen4exp.cpp` (read at 100.85.87.213:/opt/llama.cpp). The
+// Reference: llama.cpp `src/models/qwen4exp.cpp`. The
 // architecture is DeepSeek-V4-shaped: hyper-connections (4 parallel residual streams) instead of
 // per-layer norms, a gated delta-net on every block but one in four, QSA (a pooled sparse indexer)
 // on the attention quarter, MoE everywhere, one PLE n-gram hash block, and an MTP block.
@@ -2119,6 +2327,14 @@ pub fn load_model_qwen4exp_gguf_with_profile(
     let g = Gguf::open(path)?;
     let a = g.arch().to_string();
     assert!(a == "qwen4exp", "load_model_qwen4exp_gguf on arch {a}");
+    // a refusal by name, never a silent carrier: a PrismML-folded file has no as-stored loader
+    // for this architecture, and no other carrier may serve its rotated blocks
+    if let Some(fold) = HadamardFold::from_gguf(&g)? {
+        return Err(format!(
+            "load_model_qwen4exp_gguf: {path} is a PrismML-folded GGUF (prism.hadamard {}): no as-stored loader exists for qwen4exp, and {carrier:?} cannot serve rotated blocks",
+            fold.version
+        ));
+    }
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
 
     // ── shapes ───────────────────────────────────────────────────────────────────────────────
@@ -2412,6 +2628,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                     m: total / k,
                     k,
                     planes: vec![],
+                    pq2: None,
                 };
             }
             let total: usize = parts.iter().map(|p| p.2.len()).sum();
@@ -3116,6 +3333,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                 m: rows,
                 k: hidden,
                 planes: vec![],
+                pq2: None,
             }
         } else if !cpu.is_empty() {
             assert!(
@@ -3150,6 +3368,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                 m: rows,
                 k: hidden,
                 planes: vec![],
+                pq2: None,
             }
         } else if rowh.is_empty() {
             Proj {
@@ -3175,6 +3394,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                 rown: vec![],
                 rown_ty: 0,
                 planes: vec![],
+                pq2: None,
             }
         } else {
             assert!(
@@ -3208,6 +3428,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                 rown: vec![],
                 rown_ty: 0,
                 planes: vec![],
+                pq2: None,
             }
         }
     });
