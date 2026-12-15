@@ -69,7 +69,10 @@ pub fn pq2_row_dot(row: &[u8], x: &[f32], k: usize) -> f64 {
     let mut acc = 0f64;
     for (b, blk) in row.chunks_exact(PQ2_0_BLOCK_BYTES).enumerate() {
         let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
-        let partial = block_partial(&blk[2..PQ2_0_BLOCK_BYTES], &x[b * PQ2_0_QK..(b + 1) * PQ2_0_QK]);
+        let partial = block_partial(
+            &blk[2..PQ2_0_BLOCK_BYTES],
+            &x[b * PQ2_0_QK..(b + 1) * PQ2_0_QK],
+        );
         acc += f64::from(d) * f64::from(partial);
     }
     acc
@@ -85,7 +88,11 @@ pub fn pq2_gemv(y: &mut [f32], x: &[f32], weights: &[u8], k: usize) {
         weights.len(),
         y.len()
     );
-    assert!(x.len() >= k, "PQ2_0: {} activations for an input width of {k}", x.len());
+    assert!(
+        x.len() >= k,
+        "PQ2_0: {} activations for an input width of {k}",
+        x.len()
+    );
     y.par_iter_mut()
         .zip(weights.par_chunks_exact(row_bytes))
         .for_each(|(yr, row)| *yr = pq2_row_dot(row, x, k) as f32);
@@ -141,7 +148,9 @@ mod tests {
         pq2_gemv(&mut y, &x, &raw, k);
         let mut max = 0f64;
         for row in 0..rows {
-            let want: f64 = (0..k).map(|i| f64::from(w[row * k + i]) * f64::from(x[i])).sum();
+            let want: f64 = (0..k)
+                .map(|i| f64::from(w[row * k + i]) * f64::from(x[i]))
+                .sum();
             max = max.max((f64::from(y[row]) - want).abs());
         }
         eprintln!("synthetic PQ2_0 GEMV: max_abs_diff vs (q-1)*d reference = {max:e}");
@@ -179,10 +188,15 @@ mod tests {
         let candidates: Vec<(String, u32, Vec<u64>)> = fold
             .names
             .iter()
-            .filter_map(|n| g.tensor(n).map(|t| (n.clone(), t.ggml_type, t.dims.clone())))
+            .filter_map(|n| {
+                g.tensor(n)
+                    .map(|t| (n.clone(), t.ggml_type, t.dims.clone()))
+            })
             .collect();
-        let pq2: Vec<&(String, u32, Vec<u64>)> =
-            candidates.iter().filter(|(_, ty, _)| *ty == GGML_TYPE_PQ2_0).collect();
+        let pq2: Vec<&(String, u32, Vec<u64>)> = candidates
+            .iter()
+            .filter(|(_, ty, _)| *ty == GGML_TYPE_PQ2_0)
+            .collect();
         let (name, t) = fold
             .names
             .iter()
@@ -210,11 +224,16 @@ mod tests {
         assert_eq!(raw.len(), m * pq2_blocks_per_row(k) * PQ2_0_BLOCK_BYTES);
         // the oracle: dequant (test-only) then un-fold (test-only), both f32 as the old path ran
         let mut w = g.dequant(name).expect("test-only dequant");
-        fold.unfold(name, &mut w, k, None).expect("test-only un-fold");
+        fold.unfold(name, &mut w, k, None)
+            .expect("test-only un-fold");
         let mut r = rng(2026);
         let x: Vec<f32> = (0..k).map(|_| r() as f32).collect();
         let y_oracle: Vec<f64> = (0..m)
-            .map(|row| (0..k).map(|i| f64::from(w[row * k + i]) * f64::from(x[i])).sum())
+            .map(|row| {
+                (0..k)
+                    .map(|i| f64::from(w[row * k + i]) * f64::from(x[i]))
+                    .sum()
+            })
             .collect();
         // the direct path: the fold on the ACTIVATION, then the as-stored kernel
         let mut xf = x.clone();

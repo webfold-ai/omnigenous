@@ -310,7 +310,9 @@ impl HadamardFold {
     /// the FWHT first and the signs after, on the vector. No weight is touched.
     pub fn inverse_lookup(&self, name: &str, k: usize, e: &mut [f32]) -> Result<(), String> {
         if !self.inverse_names.iter().any(|n| n == name) {
-            return Err(format!("prism.hadamard: {name} is not an inverse-listed tensor"));
+            return Err(format!(
+                "prism.hadamard: {name} is not an inverse-listed tensor"
+            ));
         }
         self.check(name, k, e.len(), None)?;
         let s = self.signs_for(k)?;
@@ -668,7 +670,10 @@ mod tests {
         let fold = fold_test(
             block,
             &[k],
-            &[1, -1, 1, 1, -1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1, 1, -1, -1, 1, 1, 1, -1, -1, -1, 1, -1, -1, 1, 1, -1, 1],
+            &[
+                1, -1, 1, 1, -1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1, 1, -1, -1, 1, 1, 1, -1, -1,
+                -1, 1, -1, -1, 1, 1, -1, 1,
+            ],
             true,
         );
         let mut r = rng(23);
@@ -679,9 +684,20 @@ mod tests {
             let x: Vec<f32> = (0..k).map(|_| r() as f32).collect();
             let mut xf = x.clone();
             fold.fold_activation("w", k, &mut xf, None).unwrap();
-            let lhs: f64 = primal.iter().zip(&x).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
-            let rhs: f64 = stored.iter().zip(&xf).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
-            assert!((lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0), "{lhs} vs {rhs}");
+            let lhs: f64 = primal
+                .iter()
+                .zip(&x)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            let rhs: f64 = stored
+                .iter()
+                .zip(&xf)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            assert!(
+                (lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0),
+                "{lhs} vs {rhs}"
+            );
         }
         // grouped
         let (hd, nk, rep, block) = (4usize, 2usize, 2usize, 4usize);
@@ -696,26 +712,50 @@ mod tests {
         for _ in 0..8 {
             let stored: Vec<f32> = (0..k).map(|_| r() as f32).collect();
             let mut primal = stored.clone();
-            fold.unfold(name, &mut primal, k, Some((hd, nk, rep))).unwrap();
+            fold.unfold(name, &mut primal, k, Some((hd, nk, rep)))
+                .unwrap();
             let x: Vec<f32> = (0..k).map(|_| r() as f32).collect();
             let mut xf = x.clone();
-            fold.fold_activation(name, k, &mut xf, Some((hd, nk, rep))).unwrap();
-            let lhs: f64 = primal.iter().zip(&x).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
-            let rhs: f64 = stored.iter().zip(&xf).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
-            assert!((lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0), "{lhs} vs {rhs}");
+            fold.fold_activation(name, k, &mut xf, Some((hd, nk, rep)))
+                .unwrap();
+            let lhs: f64 = primal
+                .iter()
+                .zip(&x)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            let rhs: f64 = stored
+                .iter()
+                .zip(&xf)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            assert!(
+                (lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0),
+                "{lhs} vs {rhs}"
+            );
         }
         // the inverse lookup is undone by the activation fold on the same row: lookup then fold restores it
-        let fold = fold_test(8, &[16], &[1, -1, 1, 1, -1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1], false);
+        let fold = fold_test(
+            8,
+            &[16],
+            &[1, -1, 1, 1, -1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1],
+            false,
+        );
         let e: Vec<f32> = (0..16).map(|_| r() as f32).collect();
         let mut e2 = e.clone();
-        fold.inverse_lookup("token_embd.weight", 16, &mut e2).unwrap();
-        fold.fold_activation("token_embd.weight", 16, &mut e2, None).unwrap();
+        fold.inverse_lookup("token_embd.weight", 16, &mut e2)
+            .unwrap();
+        fold.fold_activation("token_embd.weight", 16, &mut e2, None)
+            .unwrap();
         for i in 0..16 {
             assert!((e2[i] - e[i]).abs() < 1e-5, "i={i}: {} vs {}", e2[i], e[i]);
         }
         // refusals mirror the un-fold's
-        assert!(fold.fold_activation("blk.0.attn_q.weight", 16, &mut vec![0f32; 16], None).is_err());
-        assert!(fold.fold_activation("w", 24, &mut vec![0f32; 24], None).is_err());
+        assert!(fold
+            .fold_activation("blk.0.attn_q.weight", 16, &mut vec![0f32; 16], None)
+            .is_err());
+        assert!(fold
+            .fold_activation("w", 24, &mut vec![0f32; 24], None)
+            .is_err());
     }
 
     /// The foldable-name rule is the fork's: the output head and the block projections it builds

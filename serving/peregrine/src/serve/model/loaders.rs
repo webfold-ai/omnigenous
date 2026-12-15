@@ -1936,7 +1936,8 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
             "{path}: a PrismML-folded GGUF (prism.hadamard.*) is served only by the as-stored ternary path, which this forward does not run yet; refusing to serve it by conversion (Orca item 557)"
         );
     }
-    let deq = |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
+    let deq =
+        |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
 
     let keep = q2_keep_set();
     let mut lws = Vec::with_capacity(layers);
