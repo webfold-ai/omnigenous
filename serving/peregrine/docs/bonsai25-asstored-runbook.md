@@ -18,7 +18,9 @@ ACTIVATIONS, `y[r] = Σ_b d_b·(Σ_plus x − Σ_minus x)`; the PrismML rotation
 vector, FWHT-1024) is applied to the activation vector before the kernel; the embedding inverse
 is applied to the looked-up stored row. Un-fold, the float transforms and dequantization exist
 only under `cfg(test)` as the oracle the parity controls run against; the release build carries
-none of them.
+none of them. One script re-expressed PQ2_0 as Q8_0 with the reference quantizer —
+`scripts/item523-bonsai-requant.sh` — for the single A/B that isolated the reader bug (the native
+runbook's step 2); it is retired by owner order e14423 and runs no more.
 
 ## The dependency
 
@@ -75,7 +77,7 @@ Controls: `as_stored_refuses_a_hybrid_directory_by_name`,
 | the stored-row inverse (`inverse_lookup_stored_is_the_float_inverse`) | `inverse_lookup_stored` == the float-row inverse on the dequantized row | 1.19e-7 |
 | the end-to-end control (`bonsai25_bench <official.gguf> as-stored 0 128 2560 --parity …`, then the PrismML reference runtime's completion tool, greedy, MTP off) | the scored prompts' text against the reference runtime | identical text on 3 of 3 prompts (arithmetic, format, coding) |
 
-Whole lib suite with `BONSAI_GGUF` set: 280 passed / 3 failed / 3 ignored at the reviewed head, the
+Whole lib suite with `BONSAI_GGUF` set: 283 passed / 3 failed / 3 ignored at the merged head, the
 three the pre-existing countlm artifact-load test and the two server chat-template tests.
 
 ## The device chain (status — on the stacked branch, not here)
