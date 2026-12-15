@@ -46,6 +46,11 @@ mod tiers_gguf;
 mod types;
 mod vram_pool;
 
+/// The as-stored Bonsai 2.5-27B DEVICE path (Orca item 523): [`bonsai::chart`] lays a PrismML
+/// PQ2_0 tensor out for the device gemvs straight off the file's bytes, [`bonsai::stored`] reads
+/// everything else, [`bonsai::gpu`] (feature `gpu`) is the chain. The CPU as-stored path is the
+/// qwen35 forward itself (`Proj::pq2`, `ternary_gemv`, `hadamard`).
+pub mod bonsai;
 /// ZAYA1 (`ZayaForCausalLM`) served in its own graph over the shared Q4 chart: see the module.
 pub mod hadamard;
 pub mod ternary_gemv;
@@ -110,6 +115,8 @@ pub use types::*;
 pub use vision::*;
 pub use vram_pool::*;
 
+#[cfg(all(test, feature = "gpu"))]
+mod asstored_device_tests;
 #[cfg(test)]
 mod asstored_tests;
 #[cfg(all(test, not(feature = "gpu")))]

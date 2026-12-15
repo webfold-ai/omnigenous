@@ -50,7 +50,53 @@ pub fn gemv_dp4a_module_dyn(
     carrier: Carrier,
     dyn_sx: bool,
 ) -> Vec<u32> {
-    gemv_dp4a_module_moe(m, k, local, segments, carrier, dyn_sx, None)
+    gemv_dp4a_module_moe(m, k, local, segments, carrier, dyn_sx, None, 1)
+}
+
+/// **The as-stored PQ2_0 gemv** — a PrismML GGUF's 2-bit ternary block read the way the FILE stores
+/// it. It is the `Q2` code path (16 codes per k-packed word, four 2-bit phases, DP4A) with ONE
+/// f16-packed `(d, lo)` word per **128** weights — binding 3 indexed `(b / 4)·M + r` for 32-block
+/// `b` — and `lo = −d`, so `d·q + lo = d·(q − 1)` is the ternary value. The caller lays the code
+/// words as a pure permutation of the file's code bytes (`W[c·M + r]` = bytes `4c..4c+4` of row
+/// `r`'s code stream: weight `4m + l` sits at bits `2l..2l+2` of byte `m`), which makes the chart
+/// the file's own 2 bits of codes + its own 2-byte f16 scale per 128 weights = 2.125 bpw, nothing
+/// dequantized: the scale face is two f16 scales per word (block `b` in half `b & 1` of word
+/// `b >> 1`) and the kernel forms the offset `−d` itself. The dynamic activation scale is on
+/// (`binding 5 = sx`). Every other caller passes `scale_group = 1` and its module stays
+/// byte-identical.
+///
+/// **This is the signed fold over the ACTIVATION, in DP4A's clothing** (owner rule e14429: no
+/// dequantizing step anywhere on the serving path). The codes stay packed — four 2-bit codes per
+/// byte, masked and shifted per phase, never a weight value — and the block epilogue is
+/// `d·(Σ q·xq) − d·(Σ xq) = d·(Σ (q − 1)·xq)`: the block scale applied once to the block's signed
+/// partial sum (the plus class minus the minus class of the int8 activation), accumulated across
+/// blocks. No code path forms `w = (q − 1)·d` for any weight; the int8 activation quantizer is a
+/// vector-side operation on the activation, not a step on the weights.
+pub fn gemv_dp4a_pq2_module(m: u32, k: u32, local: u32, segments: u32) -> Vec<u32> {
+    assert!(
+        k % 128 == 0,
+        "PQ2_0: one scale word per 128 weights needs k % 128 == 0 (k = {k})"
+    );
+    gemv_dp4a_module_moe_sc(
+        m,
+        k,
+        local,
+        segments,
+        Carrier::Q2,
+        true,
+        None,
+        false,
+        4,
+        true,
+    )
+}
+
+/// [`gemv_dp4a_pq2_module`] as bytes.
+pub fn gemv_dp4a_pq2_bytes(m: u32, k: u32, local: u32, segments: u32) -> Vec<u8> {
+    gemv_dp4a_pq2_module(m, k, local, segments)
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect()
 }
 
 /// **The MoE DP4A gemv — the served decode kernel, with the expert chosen per slot by a buffer.**
@@ -110,6 +156,7 @@ pub fn gemv_dp4a_moe_bytes(
         carrier,
         true,
         Some((words_per_expert, dm_per_expert, weighted, x_slot)),
+        1,
     )
     .iter()
     .flat_map(|w| w.to_le_bytes())
@@ -124,8 +171,20 @@ fn gemv_dp4a_module_moe(
     carrier: Carrier,
     dyn_sx: bool,
     moe: Option<(u32, u32, bool, bool)>,
+    scale_group: u32,
 ) -> Vec<u32> {
-    gemv_dp4a_module_moe_sc(m, k, local, segments, carrier, dyn_sx, moe, false)
+    gemv_dp4a_module_moe_sc(
+        m,
+        k,
+        local,
+        segments,
+        carrier,
+        dyn_sx,
+        moe,
+        false,
+        scale_group,
+        false,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -138,8 +197,18 @@ fn gemv_dp4a_module_moe_sc(
     dyn_sx: bool,
     moe: Option<(u32, u32, bool, bool)>,
     two_level: bool,
+    scale_group: u32,
+    packed16: bool,
 ) -> Vec<u32> {
     assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
+    assert!(
+        scale_group.is_power_of_two(),
+        "scale_group (32-blocks per scale word) must be a power of two, got {scale_group}"
+    );
+    assert!(
+        scale_group == 1 || k % (32 * scale_group) == 0,
+        "k = {k} is not a whole number of {scale_group}-block scale groups"
+    );
     // **The two-level scale face has no expert stride.** An expert's chart is a contiguous run of
     // `dm_per_expert` scale words; the two-level layout is `[sub][sup]` per PROJECTION, so a routed
     // read would index `sup` as though it were the next expert's `sub`. That is a plausible-logits
@@ -340,6 +409,21 @@ contiguous run and `[sub][sup]` per projection has no per-expert stride"
     const D8F: u32 = 287;
     const L8F: u32 = 288;
     const TL_BOUND: u32 = 289;
+    // the scale-group shift: ONE more constant, only on a module that asks for a group > 1
+    const C_SGSHIFT: u32 = 290;
+    const SG_BOUND: u32 = 291;
+    // ── the PACKED-F16 scale face (the file's own 2-byte scales, two blocks per word, the
+    // offset `−d` formed in the kernel), ids 340..344 — above every face this module carries ──
+    const BBS: u32 = 340; //      BB >> sg_shift: the file's 128-weight block index
+    const SH: u32 = 341; //       which half of the word: (block & 1) · 16
+    const DMW2: u32 = 342; //     the word shifted down
+    const W16: u32 = 343; //      the f16 bits of this block's d
+    const C_FFFF: u32 = 344; //   0xffff
+    const SHH: u32 = 345; //      the half selector as a bit count
+    const C_P16SH: u32 = 346; //   4 (its own constant: C_U4 exists only on the two-level face)
+    const DM1B: u32 = 347; //      the scale word's row-strided index (the group forms' second step)
+    const P16_BOUND: u32 = 348;
+    const OP_FNEGATE: u32 = 127; // OpFNegate (126 is OpSNegate: a signed-integer negate on a float is an invalid module)
 
     // ── Carrier::Q3's TWO-PLANE decode, ids 289..332 ───────────────────────────────────────────
     // Plane A rides Q2's phase loop untouched; plane B contributes one high bit per code. Its
@@ -377,6 +461,16 @@ it 4.0 and pointless"
         TL_BOUND
     } else {
         BOUND
+    };
+    let bound = if scale_group > 1 && bound < SG_BOUND {
+        SG_BOUND
+    } else {
+        bound
+    };
+    let bound = if (packed16 || scale_group > 1) && bound < P16_BOUND {
+        P16_BOUND
+    } else {
+        bound
     };
     let mut w = vec![SPV_MAGIC, SPV_VERSION_1_3, 0, bound, 0];
     // capabilities → extensions → imports → memory model (the spec's logical-layout order)
@@ -568,6 +662,13 @@ it 4.0 and pointless"
             (C_NEG80, 0xffff_ff80),
         ]);
     }
+    if scale_group > 1 {
+        consts.push((C_SGSHIFT, scale_group.trailing_zeros()));
+    }
+    if packed16 {
+        consts.push((C_FFFF, 0xffff));
+        consts.push((C_P16SH, 4));
+    }
     for (id, v) in consts {
         w.extend([(4 << 16) | OP_CONSTANT, UINT, id, v]);
     }
@@ -654,8 +755,26 @@ it 4.0 and pointless"
     w.extend([(2 << 16) | OP_LABEL, B_OBODY]);
     w.extend([(4 << 16) | OP_LOAD, UINT, BB, CVAR]);
     // block prelude: fused (d', m) — dyn: ONE f16-packed word; bench: two f32 slots — and Σx
-    w.extend([(5 << 16) | OP_IMUL, UINT, DM1, BB, C_M]);
-    w.extend([(5 << 16) | OP_IADD, UINT, DM2, DM1, R]);
+    // the scale word: one per 32-block, or — on the PQ2_0 form — one per `scale_group` blocks
+    // (the file's 128-weight block), shared by every sub-block inside it
+    if packed16 {
+        // two f16 scales per word: block b's sits in half b & 1 of word b >> 1. SSA: each id is
+        // defined ONCE, so the second step of the index takes its own id (spirv-val: "Id 66 is
+        // defined more than once" — and the driver refuses the module with VK_ERROR_UNKNOWN)
+        w.extend([(5 << 16) | OP_SHIFT_RIGHT_LOGICAL, UINT, BBS, BB, C_SGSHIFT]);
+        w.extend([(5 << 16) | OP_SHIFT_RIGHT_LOGICAL, UINT, DM1, BBS, C_U1]);
+        w.extend([(5 << 16) | OP_IMUL, UINT, DM1B, DM1, C_M]);
+        w.extend([(5 << 16) | OP_BITWISE_AND, UINT, SH, BBS, C_U1]);
+        w.extend([(5 << 16) | OP_SHIFT_LEFT_LOGICAL, UINT, SHH, SH, C_P16SH]);
+        w.extend([(5 << 16) | OP_IADD, UINT, DM2, DM1B, R]);
+    } else if scale_group > 1 {
+        w.extend([(5 << 16) | OP_SHIFT_RIGHT_LOGICAL, UINT, DM1, BB, C_SGSHIFT]);
+        w.extend([(5 << 16) | OP_IMUL, UINT, DM1B, DM1, C_M]);
+        w.extend([(5 << 16) | OP_IADD, UINT, DM2, DM1B, R]);
+    } else {
+        w.extend([(5 << 16) | OP_IMUL, UINT, DM1, BB, C_M]);
+        w.extend([(5 << 16) | OP_IADD, UINT, DM2, DM1, R]);
+    }
     if two_level {
         // **THE TWO-LEVEL FACE** — `d = d8·dsup` with d8 UNSIGNED 0..255, `lo = i8(l8)·losup` with
         // l8 SIGNED, reproducing `fold_scales_two_level` exactly. Half the scale metadata of the
@@ -704,9 +823,18 @@ it 4.0 and pointless"
             if moe.is_some() { DMIDX2 } else { DM2 },
         ]);
         w.extend([(4 << 16) | OP_LOAD, UINT, DMW, PD]);
-        w.extend([(6 << 16) | OP_EXT_INST, VEC2F, DMUNP, GLSL, 62, DMW]); // UnpackHalf2x16 → (d, lo)
-        w.extend([(5 << 16) | OP_COMPOSITE_EXTRACT, FLOAT, DV, DMUNP, 0]);
-        w.extend([(5 << 16) | OP_COMPOSITE_EXTRACT, FLOAT, MV, DMUNP, 1]);
+        if packed16 {
+            // the file's own f16 d, from its half of the word; the offset is its negation
+            w.extend([(5 << 16) | OP_SHIFT_RIGHT_LOGICAL, UINT, DMW2, DMW, SHH]);
+            w.extend([(5 << 16) | OP_BITWISE_AND, UINT, W16, DMW2, C_FFFF]);
+            w.extend([(6 << 16) | OP_EXT_INST, VEC2F, DMUNP, GLSL, 62, W16]);
+            w.extend([(5 << 16) | OP_COMPOSITE_EXTRACT, FLOAT, DV, DMUNP, 0]);
+            w.extend([(4 << 16) | OP_FNEGATE, FLOAT, MV, DV]); // OpFNegate: type, result, operand
+        } else {
+            w.extend([(6 << 16) | OP_EXT_INST, VEC2F, DMUNP, GLSL, 62, DMW]); // UnpackHalf2x16 → (d, lo)
+            w.extend([(5 << 16) | OP_COMPOSITE_EXTRACT, FLOAT, DV, DMUNP, 0]);
+            w.extend([(5 << 16) | OP_COMPOSITE_EXTRACT, FLOAT, MV, DMUNP, 1]);
+        }
     } else {
         if moe.is_some() {
             w.extend([(5 << 16) | OP_IADD, UINT, DMIDX2, DM2, DM2]);
@@ -926,10 +1054,12 @@ pub fn gemv_dp4a_dyn_bytes_sc(
     carrier: Carrier,
     two_level: bool,
 ) -> Vec<u8> {
-    gemv_dp4a_module_moe_sc(m, k, local, segments, carrier, true, None, two_level)
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect()
+    gemv_dp4a_module_moe_sc(
+        m, k, local, segments, carrier, true, None, two_level, 1, false,
+    )
+    .iter()
+    .flat_map(|w| w.to_le_bytes())
+    .collect()
 }
 
 /// **The batch-tiled integer-dot GEMM — PREFILL's kernel.** `OUT[i·M + r] = Σ_k W[r,k]·X[i,k]` for a
@@ -958,7 +1088,40 @@ pub fn gemv_dp4a_dyn_bytes_sc(
 /// folds to zero, so the padded OUT rows are discardable. No split-K: at prefill the batch already
 /// fills the machine, and split-K would need a `bt`-wide partial buffer.
 pub fn gemv_dp4a_batch_module(m: u32, k: u32, local: u32, carrier: Carrier, bt: u32) -> Vec<u32> {
+    gemv_dp4a_batch_module_sg(m, k, local, carrier, bt, 1)
+}
+
+/// **The as-stored PQ2_0 batch gemm** — prefill's kernel on the PrismML file's own block: the `Q2`
+/// code path with one f16-packed `(d, lo)` word (`lo = −d`) per 128 weights, binding 3 indexed
+/// `(b / 4)·M + r` for 32-block `b`. See [`gemv_dp4a_pq2_module`] for the layout; every other
+/// caller's batch module is byte-identical (`scale_group = 1`).
+pub fn gemv_dp4a_batch_pq2_module(m: u32, k: u32, local: u32, bt: u32) -> Vec<u32> {
+    assert!(
+        k % 128 == 0,
+        "PQ2_0: one scale word per 128 weights needs k % 128 == 0 (k = {k})"
+    );
+    gemv_dp4a_batch_module_sg(m, k, local, Carrier::Q2, bt, 4)
+}
+
+/// [`gemv_dp4a_batch_pq2_module`] as bytes.
+pub fn gemv_dp4a_batch_pq2_bytes(m: u32, k: u32, local: u32, bt: u32) -> Vec<u8> {
+    gemv_dp4a_batch_pq2_module(m, k, local, bt)
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect()
+}
+
+fn gemv_dp4a_batch_module_sg(
+    m: u32,
+    k: u32,
+    local: u32,
+    carrier: Carrier,
+    bt: u32,
+    scale_group: u32,
+) -> Vec<u32> {
     assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
+    assert!(scale_group.is_power_of_two());
+    assert!(scale_group == 1 || k % (32 * scale_group) == 0);
     assert!(carrier.is_chart(), "DP4A is a chart carrier (Q8/Q4/Q2)");
     assert!(bt >= 1, "batch tile must be >= 1");
     let codes_per_word = carrier.pack(); //   Q8 → 4, Q4 → 8, Q2 → 16
@@ -1031,6 +1194,13 @@ pub fn gemv_dp4a_batch_module(m: u32, k: u32, local: u32, carrier: Carrier, bt: 
     let c_bt = uconst(bt);
     let shifts: Vec<u32> = (1..dots_per_word).map(|l| uconst(wbits * l)).collect();
     let c_jf: Vec<u32> = (0..bt).map(|j| uconst(j)).collect();
+    // the scale-group shift (PQ2_0: one scale word per 128 = four 32-blocks); a group of 1 never
+    // emits the shift, so existing modules do not grow a constant
+    let c_sgshift = if scale_group > 1 {
+        uconst(scale_group.trailing_zeros())
+    } else {
+        c_u0
+    };
     let f32_0 = id!();
     const_words.extend([(4 << 16) | OP_CONSTANT, float, f32_0, 0f32.to_bits()]);
     let sint_0 = id!();
@@ -1131,7 +1301,12 @@ pub fn gemv_dp4a_batch_module(m: u32, k: u32, local: u32, carrier: Carrier, bt: 
     let dmunp = id!();
     let dv = id!();
     let mv = id!();
-    e!((5 << 16) | OP_IMUL, uint, dm1, bb, c_m);
+    if scale_group > 1 {
+        e!((5 << 16) | OP_SHIFT_RIGHT_LOGICAL, uint, dm1, bb, c_sgshift);
+        e!((5 << 16) | OP_IMUL, uint, dm1, dm1, c_m);
+    } else {
+        e!((5 << 16) | OP_IMUL, uint, dm1, bb, c_m);
+    }
     e!((5 << 16) | OP_IADD, uint, dm2, dm1, r);
     e!((6 << 16) | OP_ACCESS_CHAIN, ptr_sb_u, pd, v_dm, c_u0, dm2);
     e!((4 << 16) | OP_LOAD, uint, dmw, pd);

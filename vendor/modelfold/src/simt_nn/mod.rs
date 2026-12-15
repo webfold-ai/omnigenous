@@ -42,9 +42,11 @@ mod coop;
 mod deltanet;
 mod glue;
 mod gridsync;
+mod hadamard;
 mod moe;
 mod norm;
 mod pool;
+mod pq2;
 mod prefill;
 mod sparse;
 
@@ -53,9 +55,11 @@ pub use coop::*;
 pub use deltanet::*;
 pub use glue::*;
 pub use gridsync::*;
+pub use hadamard::*;
 pub use moe::*;
 pub use norm::*;
 pub use pool::*;
+pub use pq2::*;
 pub use prefill::*;
 pub use sparse::*;
 

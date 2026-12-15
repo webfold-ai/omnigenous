@@ -38,7 +38,7 @@ impl Kb {
     /// The `WorkgroupId.x` builtin, lazily made. The row a workgroup owns is a function of WHICH
     /// workgroup it is, which `GlobalInvocationId` can only recover by dividing out the local
     /// size.
-    fn wg_index(&mut self) -> u32 {
+    pub(super) fn wg_index(&mut self) -> u32 {
         if self.wgid == 0 {
             let ptr_in_v3 = self.id();
             let uv3 = self.uvec3;
@@ -64,7 +64,7 @@ impl Kb {
     /// barrier. This is what llama.cpp's CUDA `mmvq` gets for free by giving each WARP a whole row
     /// (`mmvq.cu:462`, `rows_per_cuda_block = nwarps` under its `small_k` heuristic): the reduce
     /// is a warp shuffle, not a tree.
-    fn sg_fadd(&mut self, v: u32) -> u32 {
+    pub(super) fn sg_fadd(&mut self, v: u32) -> u32 {
         self.sg_arith = true;
         let f = self.float;
         let (sc, op) = (self.cu(SCOPE_SUBGROUP), GROUP_OP_REDUCE);

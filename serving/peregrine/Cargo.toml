@@ -30,6 +30,10 @@ default = []
 # The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve).
 # Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
 gpu = ["modelfold/gpu"]
+# The ORACLE: the host-side reference that forms a projection's weights in the model's basis,
+# per weight, exactly from the stored blocks — for the transform laws and the per-projection
+# parity under test, never a step the bench or the server takes (owner rule e14429).
+oracle = []
 
 # The device-chain benches import the gpu modules outright: without the feature they are not
 # buildable, so keep them out of a featureless --all-targets run.
@@ -49,4 +53,23 @@ required-features = ["gpu"]
 name = "qwen4_seamfloor"
 required-features = ["gpu"]
 
+# The as-stored Bonsai device path (Orca item 523): the chain's bench and the two kernel
+# self-tests. The PQ2_0 gemv self-test forms the kernel-arithmetic reference, so it needs the
+# oracle feature as well.
+[[example]]
+name = "bonsai25_device"
+required-features = ["gpu"]
 
+[[example]]
+name = "fwht_selftest"
+required-features = ["gpu"]
+
+[[example]]
+name = "pq2_gpu_selftest"
+required-features = ["gpu", "oracle"]
+
+
+
+[[example]]
+name = "pq2_f32_selftest"
+required-features = ["gpu"]
