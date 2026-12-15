@@ -39,7 +39,7 @@ fn three_forms(k: usize, m: usize, local: u32) {
         let d = 0.01 + 0.02 * next();
         raw[b * 34..b * 34 + 2].copy_from_slice(&f32_to_f16(d).to_le_bytes());
         for j in 0..32 {
-            raw[b * 34 + 2 + j] = (next() * 256.0) as u8 & 0b1111_1111;
+            raw[b * 34 + 2 + j] = (next() * 256.0) as u8;
             // ternary: no q = 3
             if j % 4 == 3 {
                 raw[b * 34 + 2 + j] &= 0b11_11_11_11;
@@ -313,15 +313,13 @@ fn qr_test(k: usize, probe: u32) {
             .map(|j| blk[j] - sc * (q[j] as i8 as u8) as f32)
             .collect();
         let (_scu, qu, _smu) = quant(&ru);
-        for j in 0..32 {
-            let i = b * 32 + j;
-            lo_bad_u += (code_at(&xq2_d, i) != qu[j]) as usize;
+        for (j, &q) in qu.iter().enumerate() {
+            lo_bad_u += (code_at(&xq2_d, b * 32 + j) != q) as usize;
         }
         let rz: Vec<f32> = (0..32).map(|j| blk[j]).collect();
         let (_scz, qz, _smz) = quant(&rz);
-        for j in 0..32 {
-            let i = b * 32 + j;
-            lo_bad_z += (code_at(&xq2_d, i) != qz[j]) as usize;
+        for (j, &q) in qz.iter().enumerate() {
+            lo_bad_z += (code_at(&xq2_d, b * 32 + j) != q) as usize;
         }
         worst = worst.max((sc2 - sx2_d[b]).abs() / sc2.max(1e-9));
         for j in 0..32 {
