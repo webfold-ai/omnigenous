@@ -3,10 +3,10 @@
 //! Every kernel is apeiron's, by dependency at the pinned revision: the norms, the activation
 //! quantizer, the SiLU·up and the residual add from apeiron::gpu::nn, the GDN recurrence
 //! (conv+SiLU, the L2 norms, the per-head scalars, the delta rule, the gated norm) from
-//! apeiron::gpu::nn::deltanet, and the integer-dot chart gemv from
-//! apeiron::gpu::simt::dp4a::gemv_dp4a_module at Carrier::Q2 (its dynamic-activation-scale
-//! form) — the chart fold in its native form, d·(Σ q·x) + lo·(Σ x) per 32-block over the file's
-//! own blocks (super::chart). Nothing here emits SPIR-V.
+//! apeiron::gpu::nn::deltanet, and the integer-dot gemv over the file's own 128-weight scale
+//! group from apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module — the chart fold in its native form,
+//! d·(Σ q·x) − d·(Σ x) per group, the chart laid out by apeiron::engine::pq2_0_chart_layout
+//! (super::chart): 2.125 bpw, the chart that fits the 8 GB card. Nothing here emits SPIR-V.
 //!
 //! The fold is apeiron's too, and it runs on the HOST: apeiron carries no device
 //! Walsh-Hadamard at the pinned revision, so each normed activation is rotated through the CPU
@@ -32,7 +32,7 @@ use apeiron::gpu::nn::deltanet_rule_bytes;
 use apeiron::gpu::nn::quantize_vec_bytes;
 use apeiron::gpu::nn::rmsnorm_add_seg_bytes;
 use apeiron::gpu::nn::silu_mul_bytes;
-use apeiron::gpu::simt::gemv_dp4a_dyn_bytes;
+use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
 use apeiron::gpu::simt::rmsnorm_bytes;
 use apeiron::gpu::simt::Carrier;
 use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
@@ -295,12 +295,10 @@ fn gemv_pipe(gpu: &Gpu, p: &mut Pipes, m: usize, k: usize) -> Pipeline {
     if let Some(x) = p.gemv.get(&(m, k)) {
         return *x;
     }
-    // apeiron's chart fold at Q2 with the dynamic activation scale: bindings W, XQ, OUT, DM
-    // (f16-packed (d, lo) per 32-block), XS, SX
-    let np = gpu.pipeline(
-        &gemv_dp4a_dyn_bytes(m as u32, k as u32, LOCAL, 1, Carrier::Q2),
-        6,
-    );
+    // apeiron's PQ2_0 integer-dot gemv over the file's own 128-weight scale group: bindings W
+    // (k-packed codes), XQ (the int8 activation chart), OUT, DM (one f16 d per group and row,
+    // two rows per word), XS and SX (the per-32 sub-block sums and scales)
+    let np = gpu.pipeline(&gemv_dp4a_pq2_bytes(m as u32, k as u32, LOCAL), 6);
     p.gemv.insert((m, k), np);
     np
 }

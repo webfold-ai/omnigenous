@@ -1,25 +1,25 @@
-//! The as-stored PQ2_0 chart: a PrismML GGUF tensor's 2-bit ternary blocks laid out for apeiron's
-//! DP4A chart gemv (`apeiron::gpu::simt::dp4a::gemv_dp4a_module` at `Carrier::Q2`, the dynamic
-//! activation-scale form) WITHOUT being dequantized.
+//! The as-stored PQ2_0 chart for apeiron's per-128-scale-group DP4A gemv
+//! (`apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module`), laid out by apeiron itself
+//! (`apeiron::engine::pq2_0_chart_layout`) straight off the file's bytes, nothing dequantized.
 //!
 //! The file stores each row as `k / 128` blocks of 34 bytes — an fp16 scale `d`, then 32 code
 //! bytes, weight `4m + l` at bits `2l..2l+2` of byte `m` (`Q2_0`'s order; the measured one, see
-//! [`crate::serve::gguf::pq2_0_codes`]). The kernel's layout is k-packed: `W[c·M + r]` holds the
-//! 16 consecutive codes of row `r` at `k = 16c..16c+15`, which is exactly four consecutive code
-//! bytes of that row read little-endian — so the code face is a pure PERMUTATION of the file's
-//! bytes. The scale face is apeiron's: one f16-packed `(d, lo)` word per 32-BLOCK and row, the
-//! kernel's `d·(Σ q·x) + lo·(Σ x)` with `lo = −d` the sign flip of the file's own f16 bits, so
-//! `d·q + lo = d·(q − 1)` is the ternary value — the one scale per 128 weights repeated for its
-//! four 32-blocks. 2 bits of codes and 2 bytes of scale per 32 weights: 2.5 bpw (apeiron's Q2
-//! density), the whole 27B trunk at ≈ 7.6 GB.
+//! [`crate::serve::gguf::pq2_0_codes`]). The chart is the pure permutation apeiron's kernel
+//! reads: codes k-packed, `W[c·M + r]` the 16 consecutive codes of row `r` at `k = 16c..16c+15`
+//! (four file bytes, little-endian), and ONE f16 `d` per (128-weight group, row), two rows per
+//! u32 word, byte-copied — `lo = −d` is formed in the kernel, so no second scale word exists and
+//! the file's `d` is never requantized. 2.125 bpw: the file's bytes permuted, nothing else; the
+//! 27B trunk at ≈ 6.5 GB, the chart that fits an 8 GB card.
 //!
 //! The reference dots here are the parity control's: [`AsStored::dot_f32`] is the exact float
 //! product (ternary weights × float x) and [`AsStored::dot_kernel`] is the arithmetic the kernel
-//! performs once the activations are quantized per 32 (int8 codes, a per-block scale, and the
-//! block's true float sum for the `lo` term) — the difference between the two is the activation
-//! quantization's, and the difference between the kernel and the second is the kernel's.
+//! performs once the activations are quantized per 32 (int8 codes, a per-sub-block scale, and
+//! the sub-block's true float sum for the `lo` term) — the difference between the two is the
+//! activation quantization's, and the difference between the kernel and the second is the kernel's.
 
 use rayon::prelude::*;
+
+use apeiron::engine::pq2_0_chart_layout;
 
 use crate::serve::gguf::Gguf;
 use crate::serve::gguf::GGML_TYPE_PQ2_0;
@@ -33,7 +33,7 @@ pub const BLOCK_BYTES: usize = 34;
 pub struct AsStored {
     /// `W[c·M + r]`: 16 codes of row `r` at `k = 16c..16c+15` (the file's bytes, permuted).
     pub words: Vec<u32>,
-    /// `DM[t·M + r]`: `f16(d) | f16(−d) << 16` for 32-block `t` of row `r` (apeiron's chart form).
+    /// `DM[g·⌈M/2⌉ + r/2]`: the file's f16 `d` of 128-group `g` of row `r` (two rows per word).
     pub dm: Vec<u32>,
     pub m: usize,
     pub k: usize,
@@ -84,42 +84,19 @@ pub struct Layout {
     pub bytes: usize,
 }
 
-/// The device layout of a row-major PQ2_0 tensor (`m` rows of `k` weights, `kb = k/128` blocks
-/// of 34 bytes each), exactly as apeiron's `Carrier::Q2` gemv indexes them:
+/// The device layout of a row-major PQ2_0 tensor (`m` rows of `k` weights, `kb = k/128` groups
+/// of 34 bytes each): apeiron's `engine::pq2_0_chart_layout(raw, m, kb)`, verbatim —
 ///
-/// - code words, WORD-MAJOR: `words[(b·8 + c)·m + r]` = the file's code bytes `4c..4c+4` of
-///   row `r`'s block `b` (16 weights; weight `4m + l` at bits `2l` of byte `m`) — the kernel reads
-///   `W[c·M + r]` so that a warp's rows are contiguous;
-/// - scale words: `dm[(4b + j)·m + r]` = the file's f16 `d` of block `b` in the low half and its
-///   sign flip `−d` in the high half, for each of the block's four 32-blocks `j` — apeiron's
-///   `f16(d) | f16(lo) << 16` per (block, row). 2.5 bpw in all: the file's bytes permuted, one
-///   sign bit flipped per scale, nothing else.
+/// - code words, WORD-MAJOR: `words[c·m + r]` = the file's code bytes `4(c mod 8)..+4` of row
+///   `r`'s group `c / 8` (16 weights; weight `4m + l` at bits `2l` of byte `m`) — the kernel
+///   reads `W[c·M + r]`;
+/// - scale words: `dm[g·⌈m/2⌉ + r/2]` = the file's two f16 scale bytes of group `g`, row `r` in
+///   the low (even row) or high (odd row) half — the kernel forms `−d`.
+///
+/// Nothing is recomputed: every byte of the file lands in exactly one word (the odd row's empty
+/// half is zero).
 pub fn layout(raw: &[u8], m: usize, k: usize) -> (Vec<u32>, Vec<u32>) {
-    let kb = k / PQ2_0_QK;
-    let mut words = vec![0u32; (k / 16) * m];
-    let mut dm = vec![0u32; kb * 4 * m];
-    let row_bytes = kb * BLOCK_BYTES;
-    words
-        .par_chunks_exact_mut(m)
-        .enumerate()
-        .for_each(|(c, wchunk)| {
-            let (b, cc) = (c / 8, c % 8);
-            for (r, w) in wchunk.iter_mut().enumerate() {
-                let o = r * row_bytes + b * BLOCK_BYTES + 2 + cc * 4;
-                *w = u32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
-            }
-        });
-    dm.par_chunks_exact_mut(m)
-        .enumerate()
-        .for_each(|(t, dchunk)| {
-            let b = t / 4;
-            for (r, w) in dchunk.iter_mut().enumerate() {
-                let o = r * row_bytes + b * BLOCK_BYTES;
-                let d = u32::from(u16::from_le_bytes([raw[o], raw[o + 1]]));
-                *w = d | (d ^ 0x8000) << 16;
-            }
-        });
-    (words, dm)
+    pq2_0_chart_layout(raw, m, k / PQ2_0_QK).unwrap_or_else(|e| panic!("pq2_0_chart_layout: {e:?}"))
 }
 
 impl AsStored {
@@ -320,15 +297,12 @@ mod tests {
         for r in 0..m {
             for b in 0..kb {
                 let o = (r * kb + b) * BLOCK_BYTES;
-                // the file's own f16 d in the low half, its sign flip in the high half, for each
-                // of the block's four 32-blocks
-                for j in 0..4 {
-                    let word = dm[(4 * b + j) * m + r];
-                    let dbits = u16::from_le_bytes([raw[o], raw[o + 1]]);
-                    assert_eq!((word & 0xffff) as u16, dbits);
-                    assert_eq!((word >> 16) as u16, dbits ^ 0x8000);
-                    assert_eq!(crate::serve::f16_to_f32(dbits), d[r * kb + b]);
-                }
+                // the file's own f16 d, two rows per word (even row low, odd row high), one per group
+                let word = dm[b * ((m + 1) / 2) + r / 2];
+                let half = (word >> (16 * (r as u32 & 1))) as u16;
+                let dbits = u16::from_le_bytes([raw[o], raw[o + 1]]);
+                assert_eq!(half, dbits);
+                assert_eq!(crate::serve::f16_to_f32(dbits), d[r * kb + b]);
                 for c in 0..8 {
                     // the word the kernel loads for (row r, 32-block j = 2b.., chunk c) is the
                     // file's four code bytes 4c..4c+4 of this block, and nothing else

@@ -281,8 +281,9 @@ fn main() {
     for t in &g.tensors {
         if t.ggml_type == peregrine::serve::gguf::GGML_TYPE_PQ2_0 && t.name != "token_embd.weight" {
             let n = t.n_elements();
-            // apeiron's Q2 chart: 2 bits of codes + one f16-packed (d, lo) word per 32-block
-            chart_bytes += n / 4 + n / 32 * 4;
+            // apeiron's PQ2_0 chart: 2 bits of codes + one f16 d per 128-weight group, two
+            // rows per word (the row count is per tensor; n/128/2 words is its lower bound)
+            chart_bytes += n / 4 + (n / 128).div_ceil(2) * 4;
             n_proj += 1;
         }
     }
@@ -309,7 +310,7 @@ fn main() {
         note(&e);
         std::process::exit(65);
     });
-    note("kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_module (Carrier::Q2, dyn sx) + apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host");
+    note("kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host");
     let mut chain = DeviceChain::load(b, &g, gpu).unwrap_or_else(|e| {
         note(&e);
         std::process::exit(65);

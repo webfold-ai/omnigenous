@@ -567,11 +567,35 @@ fn from_fixed_f64(q: i64) -> f64 {
 }
 
 /// The serving-side rotation: apeiron's `engine::fwht_fixed` over a row (`x.len() / block`
-/// blocks), the signs applied by it. Nothing of the transform is re-implemented here.
+/// blocks), the signs applied by it — one call per block, the blocks across the thread pool
+/// (apeiron's function transforms each block on its own: the sign multiply, the butterflies and
+/// the one normalization never cross a block). Nothing of the transform is re-implemented here.
 fn fwht_fixed_row(x: &mut [i64], signs: &[i8], block: usize) -> Result<(), String> {
-    let signs = if signs.is_empty() { None } else { Some(signs) };
-    apeiron::engine::fwht_fixed(x, signs, block)
-        .map_err(|e| format!("apeiron::engine::fwht_fixed: {e:?}"))
+    use rayon::prelude::*;
+    assert!(
+        x.len().is_multiple_of(block),
+        "fwht_fixed_row: {block} ∤ {}",
+        x.len()
+    );
+    let unsigned = signs.is_empty();
+    assert!(
+        unsigned || signs.len() == x.len(),
+        "fwht_fixed_row: {} signs for {} words",
+        signs.len(),
+        x.len()
+    );
+    x.par_chunks_exact_mut(block)
+        .enumerate()
+        .map(|(bi, chunk)| {
+            let sg = if unsigned {
+                None
+            } else {
+                Some(&signs[bi * block..(bi + 1) * block])
+            };
+            apeiron::engine::fwht_fixed(chunk, sg, block)
+                .map_err(|e| format!("apeiron::engine::fwht_fixed (block {bi}): {e:?}"))
+        })
+        .collect::<Result<(), String>>()
 }
 
 /// [`fwht_f64`] in `f32` — the test oracle's float inverse on a looked-up row. Its own inverse.

@@ -42,7 +42,7 @@ fn device_parity_on_the_official_file() {
     use super::ternary_gemv::{pq2_rows, Pq2AsStored};
     use crate::serve::bonsai::chart;
     use apeiron::gpu::nn::quantize_vec_bytes;
-    use apeiron::gpu::simt::gemv_dp4a_dyn_bytes;
+    use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
     use apeiron::gpu::simt::Carrier;
     use modelfold::gpu::{Dispatch, Gpu};
     const LOCAL: u32 = 128;
@@ -84,7 +84,7 @@ fn device_parity_on_the_official_file() {
     ];
     let gpu = Gpu::new().expect("vulkan device");
     eprintln!("# device {}", gpu.device_name());
-    eprintln!("# kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_module (Carrier::Q2, dyn sx), apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host");
+    eprintln!("# kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host");
     let rows = 256usize;
     let mut r = rng(20261216);
     let mut worst_cpu = 0f64;
@@ -130,10 +130,7 @@ fn device_parity_on_the_official_file() {
         let (y, y_ptr) = gpu.host_read_buffer(m * 4);
         let pq = gpu.pipeline(&quantize_vec_bytes(k as u32, DPW), 4);
         let dq = gpu.bind(&pq, &[&xbuf, &xq, &sx, &xs]);
-        let pg = gpu.pipeline(
-            &gemv_dp4a_dyn_bytes(m as u32, k as u32, LOCAL, 1, Carrier::Q2),
-            6,
-        );
+        let pg = gpu.pipeline(&gemv_dp4a_pq2_bytes(m as u32, k as u32, LOCAL), 6);
         let dg = gpu.bind(&pg, &[&wb, &xq, &y, &dmb, &xs, &sx]);
         gpu.run(&[
             Dispatch {
