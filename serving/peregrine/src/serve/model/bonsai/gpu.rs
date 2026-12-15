@@ -1,0 +1,1018 @@
+//! The Bonsai 2.5-27B as-stored path on the DEVICE, on apeiron's kernels (Orca item 523).
+//!
+//! Every kernel is apeiron's, by dependency at the pinned revision: the norms, the activation
+//! quantizer, the SiLU·up and the residual add from apeiron::gpu::nn, the GDN recurrence
+//! (conv+SiLU, the L2 norms, the per-head scalars, the delta rule, the gated norm) from
+//! apeiron::gpu::nn::deltanet, and the integer-dot chart gemv from
+//! apeiron::gpu::simt::dp4a::gemv_dp4a_module at Carrier::Q2 (its dynamic-activation-scale
+//! form) — the chart fold in its native form, d·(Σ q·x) + lo·(Σ x) per 32-block over the file's
+//! own blocks (super::chart). Nothing here emits SPIR-V.
+//!
+//! The fold is apeiron's too, and it runs on the HOST: apeiron carries no device
+//! Walsh-Hadamard at the pinned revision, so each normed activation is rotated through the CPU
+//! path's own HadamardFold::fold_activation (apeiron's exact integer engine::fwht_fixed) in the
+//! host-visible buffer the norm wrote, and the folded activation is what the device's int8 chart
+//! is cut from. The GDN's two small F32 projections (ssm_beta, ssm_alpha, 48 rows each, not
+//! folded) are the host's dot products on the same normed activation. The cost of those host
+//! passes is measured and reported with the rows. The laws hold throughout: the rotation is
+//! applied to the activation, the kernel is the signed fold over the stored codes, and no code
+//! on this path forms a weight value.
+//!
+//! One decode step is a sequence of submits per block; the attention block's read (QK norms,
+//! RoPE, the softmax over the host K/V cache) stays on the host, as in the first chain.
+
+use std::collections::HashMap;
+
+use apeiron::gpu::nn::add_inplace_bytes;
+use apeiron::gpu::nn::deltanet_conv_silu_bytes;
+use apeiron::gpu::nn::deltanet_gate_norm_bytes;
+use apeiron::gpu::nn::deltanet_gk_bytes;
+use apeiron::gpu::nn::deltanet_l2_heads_bytes;
+use apeiron::gpu::nn::deltanet_rule_bytes;
+use apeiron::gpu::nn::quantize_vec_bytes;
+use apeiron::gpu::nn::rmsnorm_add_seg_bytes;
+use apeiron::gpu::nn::silu_mul_bytes;
+use apeiron::gpu::simt::gemv_dp4a_dyn_bytes;
+use apeiron::gpu::simt::rmsnorm_bytes;
+use apeiron::gpu::simt::Carrier;
+use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
+use rayon::prelude::*;
+
+use super::chart;
+use super::stored::AsStoredModel;
+use super::stored::DnShape;
+use crate::serve::gguf::Gguf;
+use crate::serve::HadamardFold;
+
+const LOCAL: u32 = 128;
+const SILU_LOCAL: u32 = 256;
+const NEG_BIG: f64 = -1.0e30;
+/// The Q2 chart's weight words per 32-block, the quantizer's dpw.
+const DPW: u32 = Carrier::Q2.pack() / 4;
+
+/// One projection on the device: the chart's two faces and its shape.
+#[derive(Clone, Copy)]
+struct Proj {
+    w: Buffer,
+    dm: Buffer,
+    m: usize,
+    k: usize,
+}
+
+/// One input width's int8 activation chart: the packed codes, the per-32 scales and sums.
+#[derive(Clone, Copy)]
+struct Chart {
+    xq: Buffer,
+    sx: Buffer,
+    xs: Buffer,
+}
+
+/// Where a fold lives: the host-visible, normed activation (one row of width k), the fold's
+/// contract for it (a folded tensor name of that width, the grouped shape).
+#[derive(Clone, Copy)]
+struct FoldSite {
+    ptr: *mut u8,
+    k: usize,
+    grouped: Option<(usize, usize, usize)>,
+    name: &'static str,
+}
+
+/// A quantize site: the host rotates the activation in place, then the device cuts its chart
+/// (one workgroup).
+#[derive(Clone, Copy)]
+struct Quant {
+    pipe: Pipeline,
+    dset: DescriptorSet,
+    fold: FoldSite,
+}
+
+impl Quant {
+    /// The host fold (apeiron's fwht_fixed through the CPU path), then the quantize dispatch.
+    fn push(self, list: &mut Vec<Dispatch>, fold: &HadamardFold) -> Result<f64, String> {
+        let t0 = std::time::Instant::now();
+        let site = self.fold;
+        let x = unsafe { std::slice::from_raw_parts_mut(site.ptr.cast::<f32>(), site.k) };
+        fold.fold_activation(site.name, site.k, x, site.grouped)?;
+        let us = t0.elapsed().as_secs_f64() * 1e6;
+        list.push(Dispatch {
+            pipe: self.pipe,
+            dset: self.dset,
+            groups: (1, 1),
+        });
+        Ok(us)
+    }
+}
+
+/// A projection's gemv site: apeiron's Q2 chart gemv over the activation chart.
+#[derive(Clone, Copy)]
+struct Gemv {
+    pipe: Pipeline,
+    dset: DescriptorSet,
+    groups: (u32, u32),
+}
+
+impl Gemv {
+    fn push(self, list: &mut Vec<Dispatch>) {
+        list.push(Dispatch {
+            pipe: self.pipe,
+            dset: self.dset,
+            groups: self.groups,
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FfnG {
+    gate: Proj,
+    up: Proj,
+    down: Proj,
+    ln2: Buffer,
+}
+
+/// Per-FFN dispatch sites: the pipelines are shared, the sets bind this layer's buffers.
+#[derive(Clone, Copy)]
+struct FfnSets {
+    n2: DescriptorSet,
+    gate: Gemv,
+    up: Gemv,
+    down: Gemv,
+}
+
+#[derive(Clone, Copy)]
+struct GdnG {
+    /// ssm_beta and ssm_alpha as the file holds them, [n_embd, n_v_heads] k-major: the host's
+    /// two small projections
+    beta: &'static [f32],
+    alpha: &'static [f32],
+    convw: Buffer,
+    convst: Buffer,
+    recur: Buffer,
+    dtb: Buffer,
+    av: Buffer,
+    ng: Buffer,
+    ffn: FfnG,
+    s: GdnSets,
+}
+
+#[derive(Clone, Copy)]
+struct GdnSets {
+    n1_first: DescriptorSet,
+    n1: DescriptorSet,
+    qkv: Gemv,
+    z: Gemv,
+    conv: DescriptorSet,
+    l2q: DescriptorSet,
+    l2k: DescriptorSet,
+    gk: DescriptorSet,
+    rule: DescriptorSet,
+    gn: DescriptorSet,
+    out: Gemv,
+}
+
+#[derive(Clone, Copy)]
+struct AttnG {
+    ffn: FfnG,
+    s: AttnSets,
+}
+
+#[derive(Clone, Copy)]
+struct AttnSets {
+    n1_first: DescriptorSet,
+    n1: DescriptorSet,
+    q: Gemv,
+    k: Gemv,
+    v: Gemv,
+    o: Gemv,
+}
+
+/// Pipelines are shared, the sets bind this layer's buffers.
+struct Pipes {
+    gemv: HashMap<(usize, usize), Pipeline>,
+    q: HashMap<usize, Pipeline>,
+    norm: Pipeline,
+    norm0: Pipeline,
+    silu: Pipeline,
+    conv: Pipeline,
+    l2q: Pipeline,
+    l2k: Pipeline,
+    gk: Pipeline,
+    rule: Pipeline,
+    gn: Pipeline,
+    /// res += d, in place
+    add: Pipeline,
+}
+
+/// The host's K/V cache for one attention block (v1: the read is on the host).
+struct HostKv {
+    k: Vec<f32>,
+    v: Vec<f32>,
+}
+
+/// The whole forward on the device: the stored charts, the per-layer sites, the scratch, the
+/// host K/V caches.
+pub struct DeviceChain {
+    gpu: Gpu,
+    b: AsStoredModel,
+    dn: DnShape,
+    p: Pipes,
+    kv: Vec<HostKv>,
+    gdn: Vec<GdnG>,
+    attn: Vec<AttnG>,
+    gdn_at: Vec<Option<usize>>,
+    attn_at: Vec<Option<usize>>,
+    /// the residual stream (device)
+    res: Buffer,
+    /// the normed, then FOLDED activation (host-visible: the host rotates it in place between
+    /// the norm's submit and the quantize's)
+    x: Buffer,
+    x_ptr: *mut u8,
+    dny: Buffer,
+    dnz: Buffer,
+    /// the GDN readout, host-visible for the grouped fold on the host
+    dno: Buffer,
+    dno_ptr: *mut u8,
+    /// the GDN's small projections' outputs (written by the host, read by the gk kernel)
+    dnb: Buffer,
+    dngv: Buffer,
+    o: Buffer,
+    g: Buffer,
+    u: Buffer,
+    /// the SiLU·up output, host-visible for the host fold
+    gu: Buffer,
+    gu_ptr: *mut u8,
+    d: Buffer,
+    /// the attention block's output, host-visible: the host writes it, folds it, the device
+    /// quantizes it
+    attn_out: Buffer,
+    attn_ptr: *mut u8,
+    q_out: Buffer,
+    q_ptr: *mut u8,
+    k_out: Buffer,
+    k_ptr: *mut u8,
+    v_out: Buffer,
+    v_ptr: *mut u8,
+    logits: Buffer,
+    logits_ptr: *mut u8,
+    qa: Chart,
+    qc: Chart,
+    qd: Chart,
+    s_qa: Quant,
+    s_qc: Quant,
+    s_qc_attn: Quant,
+    s_qd: Quant,
+    s_silu: DescriptorSet,
+    s_addres: DescriptorSet,
+    s_final: DescriptorSet,
+    s_head: Gemv,
+    s_ffn: Vec<FfnSets>,
+    /// run only the first n blocks, then the final norm and the head — the layer bisect
+    /// against the CPU forward's HYBRID_LAYERS=n (diagnostic, None = the whole stack)
+    pub limit: Option<usize>,
+    /// per-stage device timing (one step with every dispatch timed alone), off by default
+    profile: bool,
+    prof: Vec<(&'static str, u32, f64)>,
+    labels: HashMap<u64, &'static str>,
+    device_bytes: usize,
+    pub submits_last_step: usize,
+    pub dispatches_last_step: usize,
+    /// host microseconds of the last step: the folds and the two small projections
+    pub host_us_last_step: f64,
+}
+
+fn bytes_of<T>(s: &[T]) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(s.as_ptr().cast::<u8>(), std::mem::size_of_val(s)) }
+}
+
+fn read_f32(ptr: *mut u8, n: usize) -> Vec<f32> {
+    unsafe { std::slice::from_raw_parts(ptr.cast::<f32>(), n) }.to_vec()
+}
+
+fn groups(m: usize, local: u32) -> (u32, u32) {
+    ((m as u32).div_ceil(local), 1)
+}
+
+fn gemv_pipe(gpu: &Gpu, p: &mut Pipes, m: usize, k: usize) -> Pipeline {
+    if let Some(x) = p.gemv.get(&(m, k)) {
+        return *x;
+    }
+    // apeiron's chart fold at Q2 with the dynamic activation scale: bindings W, XQ, OUT, DM
+    // (f16-packed (d, lo) per 32-block), XS, SX
+    let np = gpu.pipeline(
+        &gemv_dp4a_dyn_bytes(m as u32, k as u32, LOCAL, 1, Carrier::Q2),
+        6,
+    );
+    p.gemv.insert((m, k), np);
+    np
+}
+
+fn q_pipe(gpu: &Gpu, p: &mut Pipes, k: usize) -> Pipeline {
+    if let Some(x) = p.q.get(&k) {
+        return *x;
+    }
+    let np = gpu.pipeline(&quantize_vec_bytes(k as u32, DPW), 4);
+    p.q.insert(k, np);
+    np
+}
+
+/// Bind a quantize site on the host-visible, normed activation at ptr (width k): the host folds
+/// it under name (grouped when the GDN's ssm_out contract says so), the device cuts the chart c.
+#[allow(clippy::too_many_arguments)]
+fn quant_site(
+    gpu: &Gpu,
+    p: &mut Pipes,
+    src: &Buffer,
+    ptr: *mut u8,
+    k: usize,
+    grouped: Option<(usize, usize, usize)>,
+    name: &'static str,
+    c: &Chart,
+) -> Quant {
+    let pipe = q_pipe(gpu, p, k);
+    Quant {
+        pipe,
+        dset: gpu.bind(&pipe, &[src, &c.xq, &c.sx, &c.xs]),
+        fold: FoldSite {
+            ptr,
+            k,
+            grouped,
+            name,
+        },
+    }
+}
+
+fn gemv_site(gpu: &Gpu, p: &mut Pipes, pr: &Proj, c: &Chart, y: &Buffer) -> Gemv {
+    let pipe = gemv_pipe(gpu, p, pr.m, pr.k);
+    Gemv {
+        pipe,
+        dset: gpu.bind(&pipe, &[&pr.w, &c.xq, y, &pr.dm, &c.xs, &c.sx]),
+        groups: groups(pr.m, LOCAL),
+    }
+}
+
+/// The GDN's two small projections on the host: ssm_beta and ssm_alpha (k-major, 48 rows each)
+/// against the normed activation — the 96 dot products across the thread pool.
+fn small_projections(beta: &[f32], alpha: &[f32], x: &[f32], nv: usize) -> (Vec<f32>, Vec<f32>) {
+    let k = x.len();
+    let dot = |w: &[f32], r: usize| -> f32 {
+        let row = &w[r..];
+        let mut s = 0f32;
+        for c in 0..k {
+            s += row[c * nv] * x[c];
+        }
+        s
+    };
+    let b: Vec<f32> = (0..nv).into_par_iter().map(|r| dot(beta, r)).collect();
+    let a: Vec<f32> = (0..nv).into_par_iter().map(|r| dot(alpha, r)).collect();
+    (b, a)
+}
+
+impl DeviceChain {
+    /// Upload the model as stored, every projection read by apeiron's Q2 chart gemv. The
+    /// chain's device_bytes() is what the device holds for it; the caller decides fit BEFORE
+    /// calling (the fit test compares it against free VRAM).
+    pub fn load(b: AsStoredModel, g: &Gguf, gpu: Gpu) -> Result<DeviceChain, String> {
+        let mut device_bytes = 0usize;
+        let dn = b.dn.ok_or("no GDN shape in the checkpoint")?;
+        let (hidden, dff, nh, nkv, hd) = (b.hidden, b.dff, b.nh, b.nkv, b.hd);
+        let (qnn, knn, vd, cd, kd) = (
+            nh * hd,
+            nkv * hd,
+            dn.value_dim(),
+            dn.conv_dim(),
+            dn.key_dim(),
+        );
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let mut proj = |name: &str| -> Result<Proj, String> {
+            let l = chart::from_gguf_layout(g, name)?;
+            let w = gpu.upload(&l.words);
+            let dmb = gpu.upload(&l.dm);
+            device_bytes += l.bytes;
+            Ok(Proj {
+                w,
+                dm: dmb,
+                m: l.m,
+                k: l.k,
+            })
+        };
+        let mut p = Pipes {
+            gemv: HashMap::new(),
+            q: HashMap::new(),
+            norm: gpu.pipeline(&rmsnorm_add_seg_bytes(hidden as u32, b.eps, 1), 4),
+            norm0: gpu.pipeline(&rmsnorm_bytes(hidden as u32, b.eps), 3),
+            silu: gpu.pipeline(&silu_mul_bytes(dff as u32, SILU_LOCAL, 0), 3),
+            conv: gpu.pipeline(&deltanet_conv_silu_bytes(cd as u32, dn.d_conv as u32), 4),
+            l2q: gpu.pipeline(
+                &deltanet_l2_heads_bytes(dn.n_k_heads as u32, dn.head_dim as u32, b.eps, 0),
+                1,
+            ),
+            l2k: gpu.pipeline(
+                &deltanet_l2_heads_bytes(dn.n_k_heads as u32, dn.head_dim as u32, b.eps, kd as u32),
+                1,
+            ),
+            gk: gpu.pipeline(&deltanet_gk_bytes(dn.n_v_heads as u32), 4),
+            rule: gpu.pipeline(
+                &deltanet_rule_bytes(
+                    dn.head_dim as u32,
+                    dn.n_v_heads as u32,
+                    dn.n_k_heads as u32,
+                    (0, kd as u32, 2 * kd as u32),
+                ),
+                7,
+            ),
+            gn: gpu.pipeline(
+                &deltanet_gate_norm_bytes(dn.head_dim as u32, dn.n_v_heads as u32, b.eps),
+                3,
+            ),
+            add: gpu.pipeline(&add_inplace_bytes(hidden as u32, LOCAL), 2),
+        };
+        // ── scratch ─────────────────────────────────────────────────────────────
+        let dev = |n: usize| gpu.device_buffer(n * 4);
+        let res = dev(hidden);
+        let (x, x_ptr) = gpu.host_buffer(hidden * 4);
+        let dny = dev(cd);
+        let dnz = dev(vd);
+        let (dno, dno_ptr) = gpu.host_buffer(vd * 4);
+        let dnb = dev(dn.n_v_heads);
+        let dngv = dev(dn.n_v_heads);
+        let o = dev(hidden);
+        let g = dev(dff);
+        let u = dev(dff);
+        let (gu, gu_ptr) = gpu.host_buffer(dff * 4);
+        let d = dev(hidden);
+        let (attn_out, attn_ptr) = gpu.host_buffer(vd * 4);
+        // attn_q emits [q(hd), gate(hd)] INTERLEAVED per head (attn_gate): 2·nh·hd wide
+        let (q_out, q_ptr) = gpu.host_read_buffer(2 * qnn * 4);
+        let (k_out, k_ptr) = gpu.host_read_buffer(knn * 4);
+        let (v_out, v_ptr) = gpu.host_read_buffer(knn * 4);
+        let (logits, logits_ptr) = gpu.host_read_buffer(b.vocab * 4);
+        let chart = |k: usize| Chart {
+            xq: dev(k),
+            sx: dev(k / 32 * 4),
+            xs: dev(k / 32 * 4),
+        };
+        let (qa, qc, qd) = (chart(hidden), chart(vd), chart(dff));
+        // ── shared dispatch sites ────────────────────────────────────────────────
+        // the fold's contract per width: a folded tensor name of that width (the sign vector is
+        // keyed by width; the grouped shape travels with the site)
+        let n_hidden = leak("blk.0.attn_qkv.weight".to_string());
+        let n_vd_attn = leak("blk.3.attn_output.weight".to_string());
+        let n_vd_gdn = leak("blk.0.ssm_out.weight".to_string());
+        let n_dff = leak("blk.0.ffn_down.weight".to_string());
+        let s_qa = quant_site(&gpu, &mut p, &x, x_ptr, hidden, None, n_hidden, &qa);
+        let s_qc = quant_site(&gpu, &mut p, &dno, dno_ptr, vd, dn.grouped(), n_vd_gdn, &qc);
+        let s_qc_attn = quant_site(&gpu, &mut p, &attn_out, attn_ptr, vd, None, n_vd_attn, &qc);
+        let s_qd = quant_site(&gpu, &mut p, &gu, gu_ptr, dff, None, n_dff, &qd);
+        let s_silu = gpu.bind(&p.silu, &[&g, &u, &gu]);
+        let s_addres = gpu.bind(&p.add, &[&res, &d]);
+        let head = proj("output.weight")?;
+        let out_norm = gpu.upload(&b.out_norm);
+        let s_final = gpu.bind(&p.norm0, &[&res, &out_norm, &x]);
+        let s_head = gemv_site(&gpu, &mut p, &head, &qa, &logits);
+        // ── the trunk ───────────────────────────────────────────────────────────
+        let mut gdn = Vec::new();
+        let mut attn = Vec::new();
+        let mut gdn_at = Vec::new();
+        let mut attn_at = Vec::new();
+        let mut s_ffn = Vec::new();
+        for (i, l) in b.layers.iter().enumerate() {
+            let pfx = format!("blk.{i}.");
+            let ln1 = gpu.upload(&l.ln1);
+            let ln2 = gpu.upload(&l.ln2);
+            let ffn = FfnG {
+                gate: proj(&format!("{pfx}ffn_gate.weight"))?,
+                up: proj(&format!("{pfx}ffn_up.weight"))?,
+                down: proj(&format!("{pfx}ffn_down.weight"))?,
+                ln2,
+            };
+            s_ffn.push(FfnSets {
+                n2: gpu.bind(&p.norm, &[&res, &ln2, &o, &x]),
+                gate: gemv_site(&gpu, &mut p, &ffn.gate, &qa, &g),
+                up: gemv_site(&gpu, &mut p, &ffn.up, &qa, &u),
+                down: gemv_site(&gpu, &mut p, &ffn.down, &qd, &d),
+            });
+            if l.gdn {
+                let convw = gpu.upload(l.conv1d.as_ref().expect("gdn conv"));
+                let convst = gpu.upload(&vec![0f32; dn.conv_len()]);
+                let recur = gpu.upload(&vec![0f32; dn.state_len()]);
+                let dtb = gpu.upload(l.dt_bias.as_ref().expect("gdn dt"));
+                let av = gpu.upload(l.a.as_ref().expect("gdn a"));
+                let ng = gpu.upload(l.gdn_norm.as_ref().expect("gdn norm"));
+                let qkv = proj(&format!("{pfx}attn_qkv.weight"))?;
+                let z = proj(&format!("{pfx}attn_gate.weight"))?;
+                let out = proj(&format!("{pfx}ssm_out.weight"))?;
+                let s = GdnSets {
+                    n1_first: gpu.bind(&p.norm0, &[&res, &ln1, &x]),
+                    n1: gpu.bind(&p.norm, &[&res, &ln1, &d, &x]),
+                    qkv: gemv_site(&gpu, &mut p, &qkv, &qa, &dny),
+                    z: gemv_site(&gpu, &mut p, &z, &qa, &dnz),
+                    conv: gpu.bind(&p.conv, &[&dny, &convw, &convst, &dny]),
+                    l2q: gpu.bind(&p.l2q, &[&dny]),
+                    l2k: gpu.bind(&p.l2k, &[&dny]),
+                    gk: gpu.bind(&p.gk, &[&dnb, &dngv, &dtb, &av]),
+                    rule: gpu.bind(&p.rule, &[&recur, &dny, &dny, &dny, &dngv, &dnb, &dno]),
+                    gn: gpu.bind(&p.gn, &[&dno, &dnz, &ng]),
+                    out: gemv_site(&gpu, &mut p, &out, &qc, &o),
+                };
+                gdn_at.push(Some(gdn.len()));
+                attn_at.push(None);
+                gdn.push(GdnG {
+                    beta: Box::leak(
+                        l.beta
+                            .as_ref()
+                            .expect("gdn beta")
+                            .clone()
+                            .into_boxed_slice(),
+                    ),
+                    alpha: Box::leak(
+                        l.alpha
+                            .as_ref()
+                            .expect("gdn alpha")
+                            .clone()
+                            .into_boxed_slice(),
+                    ),
+                    convw,
+                    convst,
+                    recur,
+                    dtb,
+                    av,
+                    ng,
+                    ffn,
+                    s,
+                });
+            } else {
+                let q = proj(&format!("{pfx}attn_q.weight"))?;
+                let k = proj(&format!("{pfx}attn_k.weight"))?;
+                let v = proj(&format!("{pfx}attn_v.weight"))?;
+                let o_ = proj(&format!("{pfx}attn_output.weight"))?;
+                let s = AttnSets {
+                    n1_first: gpu.bind(&p.norm0, &[&res, &ln1, &x]),
+                    n1: gpu.bind(&p.norm, &[&res, &ln1, &d, &x]),
+                    q: gemv_site(&gpu, &mut p, &q, &qa, &q_out),
+                    k: gemv_site(&gpu, &mut p, &k, &qa, &k_out),
+                    v: gemv_site(&gpu, &mut p, &v, &qa, &v_out),
+                    o: gemv_site(&gpu, &mut p, &o_, &qc, &o),
+                };
+                gdn_at.push(None);
+                attn_at.push(Some(attn.len()));
+                attn.push(AttnG { ffn, s });
+            }
+        }
+        let labels: HashMap<u64, &'static str> = p
+            .gemv
+            .values()
+            .map(|pl| (pl.pipe, "gemv (DP4A Q2 chart)"))
+            .chain(p.q.values().map(|pl| (pl.pipe, "quantize (int8 chart)")))
+            .chain([
+                (p.norm.pipe, "rmsnorm (+residual)"),
+                (p.norm0.pipe, "rmsnorm"),
+                (p.silu.pipe, "silu·up"),
+                (p.conv.pipe, "gdn conv+silu"),
+                (p.l2q.pipe, "gdn l2 norm"),
+                (p.l2k.pipe, "gdn l2 norm"),
+                (p.gk.pipe, "gdn gk"),
+                (p.rule.pipe, "gdn delta rule"),
+                (p.gn.pipe, "gdn gated norm"),
+                (p.add.pipe, "add (residual)"),
+            ])
+            .collect();
+        Ok(DeviceChain {
+            gpu,
+            b,
+            dn,
+            p,
+            kv: (0..attn.len())
+                .map(|_| HostKv {
+                    k: Vec::new(),
+                    v: Vec::new(),
+                })
+                .collect(),
+            gdn,
+            attn,
+            gdn_at,
+            attn_at,
+            res,
+            x,
+            x_ptr,
+            dny,
+            dnz,
+            dno,
+            dno_ptr,
+            dnb,
+            dngv,
+            o,
+            g,
+            u,
+            gu,
+            gu_ptr,
+            d,
+            attn_out,
+            attn_ptr,
+            q_out,
+            q_ptr,
+            k_out,
+            k_ptr,
+            v_out,
+            v_ptr,
+            logits,
+            logits_ptr,
+            qa,
+            qc,
+            qd,
+            s_qa,
+            s_qc,
+            s_qc_attn,
+            s_qd,
+            s_silu,
+            s_addres,
+            s_final,
+            s_head,
+            s_ffn,
+            limit: None,
+            profile: false,
+            prof: Vec::new(),
+            labels,
+            device_bytes,
+            submits_last_step: 0,
+            dispatches_last_step: 0,
+            host_us_last_step: 0.0,
+        })
+    }
+
+    /// The bytes the device holds for the charts.
+    pub fn device_bytes(&self) -> usize {
+        self.device_bytes
+    }
+
+    /// The device, for the per-projection controls that run beside the chain.
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
+
+    /// Reset every sequence state: the conv histories, the recurrent states, the K/V caches.
+    pub fn reset(&mut self) {
+        let zeros_conv = vec![0f32; self.dn.conv_len()];
+        let zeros_state = vec![0f32; self.dn.state_len()];
+        let mut ups: Vec<(&Buffer, &[u8])> = Vec::new();
+        for gg in &self.gdn {
+            ups.push((&gg.convst, bytes_of(&zeros_conv)));
+            ups.push((&gg.recur, bytes_of(&zeros_state)));
+        }
+        self.gpu.staged_dispatch(&ups, &[]);
+        for c in &mut self.kv {
+            c.k.clear();
+            c.v.clear();
+        }
+    }
+
+    /// Profile the next step: every dispatch alone under device timestamps.
+    pub fn set_profile(&mut self, on: bool) {
+        self.profile = on;
+    }
+
+    /// The last profiled step's stages: `(label, dispatches, device µs)`, by descending time.
+    pub fn take_profile(&mut self) -> Vec<(&'static str, u32, f64)> {
+        let mut v = std::mem::take(&mut self.prof);
+        v.sort_by(|a, b| b.2.total_cmp(&a.2));
+        v
+    }
+}
+
+impl DeviceChain {
+    /// One decode step: token at `pos` in, logits out (read back through the host-cached buffer).
+    /// Every kernel is apeiron's; the folds and the two small projections run on the host between
+    /// the submits (their microseconds are kept in `host_us_last_step`).
+    pub fn step(&mut self, token: usize, pos: usize) -> Result<Vec<f32>, String> {
+        let hidden = self.b.hidden;
+        let (nh, nkv, hd) = (self.b.nh, self.b.nkv, self.b.hd);
+        let (qnn, knn) = (nh * hd, nkv * hd);
+        let mut e = vec![0f32; hidden];
+        self.b.embed_row(token, &mut e)?;
+        let dq = |pipe, dset| Dispatch {
+            pipe,
+            dset,
+            groups: (1, 1),
+        };
+        let (mut submits, mut dispatches) = (0usize, 0usize);
+        let mut list: Vec<Dispatch> = Vec::with_capacity(48);
+        let Self {
+            gpu,
+            b,
+            dn,
+            p,
+            kv,
+            gdn,
+            attn,
+            gdn_at,
+            attn_at,
+            res,
+            dnb,
+            dngv,
+            s_qa,
+            s_qc,
+            s_qc_attn,
+            s_qd,
+            s_silu,
+            s_addres,
+            s_final,
+            s_head,
+            s_ffn,
+            ..
+        } = self;
+        let (s_qa, s_qc, s_qc_attn, s_qd, s_head) = (*s_qa, *s_qc, *s_qc_attn, *s_qd, *s_head);
+        let (s_silu, s_addres, s_final) = (*s_silu, *s_addres, *s_final);
+        let x_ptr = self.x_ptr;
+        let attn_ptr = self.attn_ptr;
+        let (q_ptr, k_ptr, v_ptr, logits_ptr) =
+            (self.q_ptr, self.k_ptr, self.v_ptr, self.logits_ptr);
+        let profile = self.profile;
+        let mut prof: Vec<(&'static str, u32, f64)> = Vec::new();
+        let labels = if profile {
+            self.labels.clone()
+        } else {
+            HashMap::new()
+        };
+        let mut submit = |gpu: &Gpu, ups: &[(&Buffer, &[u8])], list: &[Dispatch]| {
+            if !profile {
+                gpu.staged_dispatch(ups, list);
+                return;
+            }
+            if !ups.is_empty() {
+                gpu.staged_dispatch(ups, &[]);
+            }
+            for dd in list {
+                let us = gpu.time(std::slice::from_ref(dd));
+                let label = labels.get(&dd.pipe.pipe).copied().unwrap_or("?");
+                match prof.iter_mut().find(|entry| entry.0 == label) {
+                    Some(entry) => {
+                        entry.1 += 1;
+                        entry.2 += us;
+                    }
+                    None => prof.push((label, 1, us)),
+                }
+            }
+        };
+        let embedding: Vec<(&Buffer, &[u8])> = vec![(res, bytes_of(&e))];
+        let no_uploads: Vec<(&Buffer, &[u8])> = Vec::new();
+        let (vd, cd, nv) = (dn.value_dim(), dn.conv_dim(), dn.n_v_heads);
+        let mut host_us = 0f64;
+        let nl = self.limit.unwrap_or(b.layers.len()).min(b.layers.len());
+        for li in 0..nl {
+            let first = li == 0;
+            let f = s_ffn[li];
+            if let Some(gi) = gdn_at[li] {
+                let gg = &gdn[gi];
+                let s = &gg.s;
+                // ── norm 1 (the stream takes the previous block's FFN output) ────────
+                list.push(if first {
+                    dq(p.norm0, s.n1_first)
+                } else {
+                    dq(p.norm, s.n1)
+                });
+                dispatches += list.len();
+                submit(gpu, if first { &embedding } else { &no_uploads }, &list);
+                submits += 1;
+                list.clear();
+                // ── host: the two small projections on the normed activation, then the fold ──
+                let t0 = std::time::Instant::now();
+                let xrow = unsafe { std::slice::from_raw_parts(x_ptr.cast::<f32>(), hidden) };
+                let (beta, alpha) = small_projections(gg.beta, gg.alpha, xrow, nv);
+                host_us += t0.elapsed().as_secs_f64() * 1e6;
+                host_us += s_qa.push(&mut list, &b.fold)?;
+                s.qkv.push(&mut list);
+                s.z.push(&mut list);
+                list.push(Dispatch {
+                    pipe: p.conv,
+                    dset: s.conv,
+                    groups: (cd as u32 / 64, 1),
+                });
+                list.push(Dispatch {
+                    pipe: p.l2q,
+                    dset: s.l2q,
+                    groups: (dn.n_k_heads as u32, 1),
+                });
+                list.push(Dispatch {
+                    pipe: p.l2k,
+                    dset: s.l2k,
+                    groups: (dn.n_k_heads as u32, 1),
+                });
+                list.push(Dispatch {
+                    pipe: p.gk,
+                    dset: s.gk,
+                    groups: (nv as u32, 1),
+                });
+                // apeiron's rule kernel takes one workgroup per v-head along y
+                list.push(Dispatch {
+                    pipe: p.rule,
+                    dset: s.rule,
+                    groups: (1, nv as u32),
+                });
+                list.push(Dispatch {
+                    pipe: p.gn,
+                    dset: s.gn,
+                    groups: (nv as u32, 1),
+                });
+                dispatches += list.len();
+                submit(
+                    gpu,
+                    &[(dnb, bytes_of(&beta)), (dngv, bytes_of(&alpha))],
+                    &list,
+                );
+                submits += 1;
+                list.clear();
+                // ── host: the grouped fold of the readout; the out projection; norm 2 ──
+                host_us += s_qc.push(&mut list, &b.fold)?;
+                s.out.push(&mut list);
+                list.push(dq(p.norm, f.n2));
+                dispatches += list.len();
+                submit(gpu, &no_uploads, &list);
+                submits += 1;
+                list.clear();
+            } else {
+                let ai = attn_at[li].expect("attention layer without an entry");
+                let s = &attn[ai].s;
+                list.push(if first {
+                    dq(p.norm0, s.n1_first)
+                } else {
+                    dq(p.norm, s.n1)
+                });
+                dispatches += list.len();
+                submit(gpu, if first { &embedding } else { &no_uploads }, &list);
+                submits += 1;
+                list.clear();
+                // ── host: the fold; the device: the chart and q, k, v ─────────────
+                host_us += s_qa.push(&mut list, &b.fold)?;
+                s.q.push(&mut list);
+                s.k.push(&mut list);
+                s.v.push(&mut list);
+                dispatches += list.len();
+                submit(gpu, &no_uploads, &list);
+                submits += 1;
+                list.clear();
+                // ── host: QK norms, RoPE, the read over this block's K/V, the gate ────
+                let t0 = std::time::Instant::now();
+                let qg = read_f32(q_ptr, 2 * qnn);
+                let mut q = vec![0f32; qnn];
+                let mut gate = vec![0f32; qnn];
+                for hh in 0..nh {
+                    q[hh * hd..(hh + 1) * hd].copy_from_slice(&qg[hh * 2 * hd..hh * 2 * hd + hd]);
+                    gate[hh * hd..(hh + 1) * hd]
+                        .copy_from_slice(&qg[hh * 2 * hd + hd..(hh + 1) * 2 * hd]);
+                }
+                let mut k = read_f32(k_ptr, knn);
+                let v = read_f32(v_ptr, knn);
+                let l = &b.layers[li];
+                rms_heads(&mut q, nh, hd, l.q_norm.as_deref().expect("q norm"), b.eps);
+                rms_heads(&mut k, nkv, hd, l.k_norm.as_deref().expect("k norm"), b.eps);
+                rope(&mut q, nh, hd, b.rope_dims, pos, b.theta);
+                rope(&mut k, nkv, hd, b.rope_dims, pos, b.theta);
+                let cache = &mut kv[ai];
+                cache.k.extend_from_slice(&k);
+                cache.v.extend_from_slice(&v);
+                let mut out = host_attention(cache, &q, nh, nkv, hd, pos);
+                // the gate multiplies the attention output BEFORE the o-projection (sigmoid)
+                for (oc, gt) in out.chunks_exact_mut(hd).zip(gate.chunks_exact(hd)) {
+                    for (v, gt) in oc.iter_mut().zip(gt) {
+                        *v *= 1.0 / (1.0 + (-*gt).exp());
+                    }
+                }
+                let dst = unsafe { std::slice::from_raw_parts_mut(attn_ptr.cast::<f32>(), vd) };
+                dst.copy_from_slice(&out);
+                host_us += t0.elapsed().as_secs_f64() * 1e6;
+                // ── host: the fold of the attention output; the device: o, norm 2 ──
+                host_us += s_qc_attn.push(&mut list, &b.fold)?;
+                s.o.push(&mut list);
+                list.push(dq(p.norm, f.n2));
+                dispatches += list.len();
+                submit(gpu, &no_uploads, &list);
+                submits += 1;
+                list.clear();
+            }
+            // ── the FFN: host fold of the normed activation; the device: chart, gate, up,
+            // SiLU·up ──────────────────────────────────────────────────────────────────────
+            host_us += s_qa.push(&mut list, &b.fold)?;
+            f.gate.push(&mut list);
+            f.up.push(&mut list);
+            list.push(Dispatch {
+                pipe: p.silu,
+                dset: s_silu,
+                groups: groups(b.dff, SILU_LOCAL),
+            });
+            dispatches += list.len();
+            submit(gpu, &no_uploads, &list);
+            submits += 1;
+            list.clear();
+            // ── host: the fold of the SwiGLU output; the device: chart, down ─────────
+            host_us += s_qd.push(&mut list, &b.fold)?;
+            f.down.push(&mut list);
+            dispatches += list.len();
+            submit(gpu, &no_uploads, &list);
+            submits += 1;
+            list.clear();
+        }
+        // ── the last block's FFN output joins the stream, the final norm, the head ──────
+        if nl > 0 {
+            list.push(Dispatch {
+                pipe: p.add,
+                dset: s_addres,
+                groups: groups(hidden, LOCAL),
+            });
+        }
+        list.push(dq(p.norm0, s_final));
+        dispatches += list.len();
+        submit(gpu, &no_uploads, &list);
+        submits += 1;
+        list.clear();
+        host_us += s_qa.push(&mut list, &b.fold)?;
+        s_head.push(&mut list);
+        dispatches += list.len();
+        submit(gpu, &no_uploads, &list);
+        submits += 1;
+        if profile {
+            self.prof = prof;
+        }
+        self.submits_last_step = submits;
+        self.dispatches_last_step = dispatches;
+        self.host_us_last_step = host_us;
+        Ok(read_f32(logits_ptr, b.vocab))
+    }
+}
+
+/// Per-head RMSNorm on the host (QK norms), `g` of length `hd` (per head) or the whole.
+fn rms_heads(v: &mut [f32], heads: usize, hd: usize, g: &[f32], eps: f32) {
+    if g.len() == hd {
+        for h in 0..heads {
+            rms_span(v, h * hd, hd, g, eps);
+        }
+    } else {
+        rms_span(v, 0, heads * hd, g, eps);
+    }
+}
+
+fn rms_span(x: &mut [f32], off: usize, n: usize, g: &[f32], eps: f32) {
+    let ms = (0..n)
+        .map(|i| x[off + i] as f64 * x[off + i] as f64)
+        .sum::<f64>()
+        / n as f64;
+    let inv = 1.0 / (ms + eps as f64).sqrt();
+    for i in 0..n {
+        x[off + i] = (x[off + i] as f64 * inv * g[i] as f64) as f32;
+    }
+}
+
+/// Partial rotary, NeoX pairing (`j` with `j + dims/2`) over the FIRST `dims` of each head — the
+/// CPU forward's rope_partial; a `dims == 0` model rotates nothing.
+fn rope(x: &mut [f32], heads: usize, hd: usize, dims: usize, pos: usize, theta: f32) {
+    let d2 = dims / 2;
+    for h in 0..heads {
+        let b = h * hd;
+        for j in 0..d2 {
+            let invf = ((-2.0 * j as f32 / dims as f32) * theta.ln()).exp() as f64;
+            let ang = pos as f64 * invf;
+            let (c, s) = (ang.cos(), ang.sin());
+            let (x0, x1) = (x[b + j] as f64, x[b + j + d2] as f64);
+            x[b + j] = (x0 * c - x1 * s) as f32;
+            x[b + j + d2] = (x1 * c + x0 * s) as f32;
+        }
+    }
+}
+
+/// The attention read for one position over the host K/V cache (which already holds this
+/// position's key): scores in f64 against the cached keys, a global max, a global sum, keys
+/// ascending — the CPU forward's reduction order; heads across the thread pool.
+fn host_attention(
+    kv: &HostKv,
+    q: &[f32],
+    nh: usize,
+    nkv: usize,
+    hd: usize,
+    pos: usize,
+) -> Vec<f32> {
+    let scale = 1.0 / (hd as f64).sqrt();
+    let group = nh / nkv;
+    let n = pos + 1;
+    let mut out = vec![0f32; nh * hd];
+    out.par_chunks_exact_mut(hd)
+        .enumerate()
+        .for_each(|(h, oh)| {
+            let kvh = h / group;
+            let qh = &q[h * hd..(h + 1) * hd];
+            let mut scores = vec![0f64; n];
+            let mut mx = NEG_BIG;
+            for (pp, sc) in scores.iter_mut().enumerate() {
+                let kp = &kv.k[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
+                let s = (0..hd).map(|i| qh[i] as f64 * kp[i] as f64).sum::<f64>() * scale;
+                *sc = s;
+                mx = mx.max(s);
+            }
+            let ex: Vec<f64> = scores.iter().map(|s| (s - mx).exp()).collect();
+            let z: f64 = ex.iter().sum();
+            for (pp, &ee) in ex.iter().enumerate() {
+                let vp = &kv.v[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
+                let a = (ee / z) as f32;
+                for i in 0..hd {
+                    oh[i] += a * vp[i];
+                }
+            }
+        });
+    out
+}
