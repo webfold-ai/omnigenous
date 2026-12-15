@@ -1923,7 +1923,7 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
     let nh = cfg.nh;
     let hd = cfg.hd;
     let layers = cfg.layers;
-    let dncfg = cfg.dn.clone().expect("qwen35 is a hybrid architecture");
+    let dncfg = cfg.dn.expect("qwen35 is a hybrid architecture");
 
     // A dequantised GGUF block is f32, and it goes into the packer AS f32 (`pack_proj_f32`). The
     // owed entry point, now built: this used to round to bf16 first — 7 explicit mantissa bits
@@ -2133,7 +2133,7 @@ pub(crate) fn load_model_qwen35_as_stored(
         p.cpu = w;
         p
     };
-    let dncfg = cfg.dn.clone().expect("qwen35 is hybrid");
+    let dncfg = cfg.dn.expect("qwen35 is hybrid");
     let grouped =
         (fold.gdn_v_grouped && dncfg.n_v_heads.is_multiple_of(dncfg.n_k_heads)).then(|| {
             (
