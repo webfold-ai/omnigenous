@@ -1,4 +1,6 @@
-//! GGUF reader + the PQ2_0 ternary dequantizer.
+//! GGUF reader. PQ2_0 is read AS STORED (34-byte blocks: fp16 scale + 32 bytes of 2-bit codes);
+//! its dequantizer is `#[cfg(test)]`, so no release build can turn a ternary weight into a
+//! value (Orca item 557).
 //!
 //! GGUF is the binary twin of the safetensors header that [`crate::serve::model::parse_safetensors`]
 //! already lifts: a fixed header, a typed key→value table, a tensor directory, then an aligned
@@ -837,7 +839,14 @@ pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<V
             .map(|c| crate::serve::model::bf16_to_f32(u16::from_le_bytes(c.try_into().unwrap())))
             .collect()),
         GGML_TYPE_Q8_0 => Ok(dequant_q8_0(raw, n)),
+        // PQ2_0 is served as stored (serve::model::ternary_gemv); only the tests may dequantize it,
+        // as the oracle for the parity check. A release build refuses by name.
+        #[cfg(test)]
         GGML_TYPE_PQ2_0 => Ok(dequant_pq2_0(raw, n)),
+        #[cfg(not(test))]
+        GGML_TYPE_PQ2_0 => Err(format!(
+            "{name}: PQ2_0 is served AS STORED; this build has no dequantizer for it"
+        )),
         GGML_TYPE_IQ4_NL => Ok(dequant_iq4_nl(raw, n)),
         t if super_block_bytes(t).is_some() => Ok(dequant_super_block(t, raw, n)),
         other => Err(format!(
@@ -901,6 +910,9 @@ pub fn dequant_q8_0(raw: &[u8], n: usize) -> Vec<f32> {
 
 /// Dequantize `n` PQ2_0 weights from `raw`: `w = (q - 1) * fp16_scale`, 128 weights per 34-byte
 /// block, so the values land on `{-d, 0, +d}` — native ternary, no lookup table.
+/// Test-only (Orca item 557): the reference `(q - 1) * d` for the parity oracle. The serving
+/// path never calls this; it reads the codes directly.
+#[cfg(test)]
 pub fn dequant_pq2_0(raw: &[u8], n: usize) -> Vec<f32> {
     let nb = n.div_ceil(PQ2_0_QK);
     assert!(
@@ -1688,33 +1700,46 @@ pub fn gguf_main(args: &[String]) {
         ssum / nb as f64
     );
 
-    let w = dequant_pq2_0(&raw, n);
+    // Statistics streamed straight from the codes and scales, block by block: no dequantized copy
+    // exists in this build (the dequantizer is test-only, Orca item 557).
     let (mut wmin, mut wmax, mut nz, mut absum) = (f32::INFINITY, f32::NEG_INFINITY, 0u64, 0f64);
-    for &x in &w {
-        wmin = wmin.min(x);
-        wmax = wmax.max(x);
-        if x != 0.0 {
-            nz += 1;
-            absum += f64::from(x.abs());
+    let mut first16: Vec<String> = Vec::new();
+    let row0 = t.dims.first().map(|&d0| d0 as usize).unwrap_or(0);
+    let mut row0_nz = 0usize;
+    let mut codes = [0u8; PQ2_0_QK];
+    for b in 0..n.div_ceil(PQ2_0_QK) {
+        let d = pq2_0_scale(&raw, b);
+        pq2_0_codes(&raw, b, &mut codes);
+        for (j, &q) in codes.iter().enumerate() {
+            let idx = b * PQ2_0_QK + j;
+            if idx >= n {
+                break;
+            }
+            let x = (i32::from(q) - 1) as f32 * d;
+            wmin = wmin.min(x);
+            wmax = wmax.max(x);
+            if x != 0.0 {
+                nz += 1;
+                absum += f64::from(x.abs());
+                if idx < row0 {
+                    row0_nz += 1;
+                }
+            }
+            if idx < 16 {
+                first16.push(format!("{x:+.5}"));
+            }
         }
     }
     println!(
-        "  dequantized: min {wmin:.6} max {wmax:.6} | nonzero {nz} ({:.4}%) | mean |w| over nonzero {:.6}",
+        "  dequantized (streamed from codes): min {wmin:.6} max {wmax:.6} | nonzero {nz} ({:.4}%) | mean |w| over nonzero {:.6}",
         100.0 * nz as f64 / n as f64,
         absum / nz.max(1) as f64
     );
-    println!(
-        "  first 16 weights: {:?}",
-        w[..16.min(n)]
-            .iter()
-            .map(|x| format!("{x:+.5}"))
-            .collect::<Vec<_>>()
-    );
-    if let Some(&d0) = t.dims.first() {
-        let row0_nz = w[..d0 as usize].iter().filter(|x| **x != 0.0).count();
+    println!("  first 16 weights: {first16:?}");
+    if row0 > 0 {
         println!(
-            "  row 0 ({d0} elems): {row0_nz} nonzero ({:.2}%)",
-            100.0 * row0_nz as f64 / d0 as f64
+            "  row 0 ({row0} elems): {row0_nz} nonzero ({:.2}%)",
+            100.0 * row0_nz as f64 / row0 as f64
         );
     }
 

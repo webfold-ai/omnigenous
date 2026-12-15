@@ -1923,29 +1923,21 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
     // `Carrier::F32` it is the WHOLE error: the pack is now the exact `Q8_0` dequant.
     // `results/qwen35-f32-carrier.md`.
     //
-    // THE PRISMFOLD (Bonsai): the PrismML GGUFs store most weights in a rotated basis
-    // (`prism.hadamard.*`); each folded tensor is un-rotated right after its dequant and before the
-    // carrier packs it, so the carrier holds PRIMAL weights and no Hadamard runs at inference. An
-    // unrotated GGUF (no `prism.hadamard.version`) takes the byte-identical path: `fold` is `None`.
+    // THE PRISMFOLD (Bonsai), Orca item 557: the PrismML GGUFs store most weights in a rotated
+    // basis (`prism.hadamard.*`) as ternary PQ2_0 blocks. They are served AS STORED: the fold is
+    // applied to the ACTIVATION (`serve::model::hadamard::HadamardFold::fold_activation`) and the
+    // kernel reads the 2-bit codes directly (`serve::model::ternary_gemv`). Until this forward
+    // runs that path, a folded file is REFUSED here, loudly: no un-fold at load (it is test-only,
+    // the parity oracle), no requantization, no dense chart. An unrotated GGUF (no
+    // `prism.hadamard.version`) takes the byte-identical path it always did: `fold` is `None`.
     let fold = HadamardFold::from_gguf(&g).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let deq = |g: &Gguf, n: &str| -> Vec<f32> {
-        let mut w = g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}"));
-        if let Some(f) = &fold {
-            if f.folds(n) {
-                let k = g.tensor(n).map(|t| t.dims[0] as usize).unwrap_or(0);
-                let grouped = (n.contains(".ssm_out.") && f.gdn_v_grouped).then(|| {
-                    (
-                        dncfg.head_dim,
-                        dncfg.n_k_heads,
-                        dncfg.value_dim() / (dncfg.head_dim * dncfg.n_k_heads),
-                    )
-                });
-                f.unfold(n, &mut w, k, grouped)
-                    .unwrap_or_else(|e| panic!("{n}: {e}"));
-            }
-        }
-        w
-    };
+    if fold.is_some() {
+        panic!(
+            "{path}: a PrismML-folded GGUF (prism.hadamard.*) is served only by the as-stored ternary path, which this forward does not run yet; refusing to serve it by conversion (Orca item 557)"
+        );
+    }
+    let deq =
+        |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
 
     let keep = q2_keep_set();
     let mut lws = Vec::with_capacity(layers);

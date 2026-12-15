@@ -17,6 +17,7 @@
 //! linear-functional identity, Parseval); the real-model parity against the reference runtime is
 //! the bench's control, not this module's.
 
+#[cfg(test)]
 use rayon::prelude::*;
 
 use crate::serve::gguf::{GVal, Gguf};
@@ -194,6 +195,9 @@ impl HadamardFold {
     /// input width). `grouped` is `Some((head_dim, n_k, rep))` for a grouped-GDN `ssm_out` and
     /// `None` for every other tensor; it must tile `k`. Refused by name: a tensor that is not
     /// folded, a width without a sign vector, a block that does not tile the width.
+    /// Test-only: the release build has no un-fold. The serving path applies the fold to the
+    /// ACTIVATION ([`Self::fold_activation`]) and reads the stored row as stored.
+    #[cfg(test)]
     pub fn unfold(
         &self,
         name: &str,
@@ -251,6 +255,7 @@ impl HadamardFold {
         Ok(())
     }
 
+    #[cfg(test)]
     fn unfold_row(&self, row: &mut [f32], s: &[f32], buf: &mut [f64]) {
         let block = self.block;
         for (bi, chunk) in row.chunks_mut(block).enumerate() {
@@ -262,6 +267,97 @@ impl HadamardFold {
                 *x = (s[bi * block + j] as f64 * buf[j]) as f32;
             }
         }
+    }
+
+    /// The fold applied to the ACTIVATION vector: the adjoint of the un-fold, so that for every
+    /// stored row `w'` and every input `x`, `unfold(w') · x == w' · fold_activation(x)`. No weight
+    /// is touched. Non-grouped: per block, the sign vector, then the FWHT (`z = H (s ⊙ x)`).
+    /// Grouped `ssm_out` (`grouped = Some((head_dim, n_k, rep))`): first gather `x` from the
+    /// tiled order the forward reads into the stored grouped order (the adjoint of the un-fold's
+    /// scatter), then the same per-block law. Refused by name, width, block tiling and shape,
+    /// exactly as the un-fold is.
+    pub fn fold_activation(
+        &self,
+        name: &str,
+        k: usize,
+        x: &mut [f32],
+        grouped: Option<(usize, usize, usize)>,
+    ) -> Result<(), String> {
+        self.check(name, k, x.len(), grouped)?;
+        let s = self.signs_for(k)?;
+        if let Some((hd, nk, rep)) = grouped {
+            let mut g = vec![0f32; k];
+            for d in 0..hd {
+                for ki in 0..nk {
+                    for ri in 0..rep {
+                        g[d + hd * ri + hd * rep * ki] = x[d + hd * ki + hd * nk * ri];
+                    }
+                }
+            }
+            x.copy_from_slice(&g);
+        }
+        let block = self.block;
+        for (bi, chunk) in x.chunks_mut(block).enumerate() {
+            for (j, v) in chunk.iter_mut().enumerate() {
+                *v *= s[bi * block + j];
+            }
+            fwht_f32(chunk);
+        }
+        Ok(())
+    }
+
+    /// The inverse-after-lookup on a looked-up stored row (the embedding): `e = s ⊙ (H · e')`,
+    /// the FWHT first and the signs after, on the vector. No weight is touched.
+    pub fn inverse_lookup(&self, name: &str, k: usize, e: &mut [f32]) -> Result<(), String> {
+        if !self.inverse_names.iter().any(|n| n == name) {
+            return Err(format!(
+                "prism.hadamard: {name} is not an inverse-listed tensor"
+            ));
+        }
+        self.check(name, k, e.len(), None)?;
+        let s = self.signs_for(k)?;
+        let block = self.block;
+        for (bi, chunk) in e.chunks_mut(block).enumerate() {
+            fwht_f32(chunk);
+            for (j, v) in chunk.iter_mut().enumerate() {
+                *v *= s[bi * block + j];
+            }
+        }
+        Ok(())
+    }
+
+    /// The refusals the un-fold and the activation fold share: a tensor that is not folded, a
+    /// width without a sign vector, a block that does not tile the width, a grouped shape that is
+    /// not the width, a buffer that is not one row.
+    fn check(
+        &self,
+        name: &str,
+        k: usize,
+        len: usize,
+        grouped: Option<(usize, usize, usize)>,
+    ) -> Result<(), String> {
+        if !self.folds(name) {
+            return Err(format!("prism.hadamard: {name} is not a folded tensor"));
+        }
+        if k == 0 || !len.is_multiple_of(k) {
+            return Err(format!(
+                "prism.hadamard: {name}: {len} values are not whole rows of {k}"
+            ));
+        }
+        if !k.is_multiple_of(self.block) {
+            return Err(format!(
+                "prism.hadamard: {name}: block {} does not tile input width {k}",
+                self.block
+            ));
+        }
+        if let Some((hd, nk, rep)) = grouped {
+            if hd * nk * rep != k {
+                return Err(format!(
+                    "prism.hadamard: {name}: grouped shape {hd}×{nk}×{rep} is not the input width {k}"
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -349,6 +445,30 @@ pub fn fwht_f64(x: &mut [f64]) {
 pub fn fwht_blocks_f64(x: &mut [f64], block: usize) {
     for c in x.chunks_mut(block.max(1)) {
         fwht_f64(c);
+    }
+}
+
+/// [`fwht_f64`] in `f32`: the serving-side transform applied to activations and to looked-up
+/// rows. Its own inverse.
+pub fn fwht_f32(x: &mut [f32]) {
+    let n = x.len();
+    debug_assert!(n.is_power_of_two());
+    let mut len = 1;
+    while len < n {
+        let mut i = 0;
+        while i < n {
+            for j in i..i + len {
+                let (a, b) = (x[j], x[j + len]);
+                x[j] = a + b;
+                x[j + len] = a - b;
+            }
+            i += 2 * len;
+        }
+        len *= 2;
+    }
+    let s = 1.0 / (n as f32).sqrt();
+    for v in x.iter_mut() {
+        *v *= s;
     }
 }
 
@@ -538,6 +658,103 @@ mod tests {
         // a grouped shape that is not the width is refused
         assert!(fold
             .unfold(name, &mut vec![0f32; k], k, Some((hd, nk, rep + 1)))
+            .is_err());
+    }
+
+    /// The serving-side law: for a folded row stored as `w'`, `unfold(w') · x` equals
+    /// `w' · fold_activation(x)` to f32 rounding, for a plain tensor and for the grouped one.
+    #[test]
+    fn fold_activation_is_the_adjoint_of_unfold() {
+        // plain
+        let (block, k) = (8usize, 32usize);
+        let fold = fold_test(
+            block,
+            &[k],
+            &[
+                1, -1, 1, 1, -1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1, 1, -1, -1, 1, 1, 1, -1, -1,
+                -1, 1, -1, -1, 1, 1, -1, 1,
+            ],
+            true,
+        );
+        let mut r = rng(23);
+        for _ in 0..8 {
+            let stored: Vec<f32> = (0..k).map(|_| r() as f32).collect();
+            let mut primal = stored.clone();
+            fold.unfold("w", &mut primal, k, None).unwrap();
+            let x: Vec<f32> = (0..k).map(|_| r() as f32).collect();
+            let mut xf = x.clone();
+            fold.fold_activation("w", k, &mut xf, None).unwrap();
+            let lhs: f64 = primal
+                .iter()
+                .zip(&x)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            let rhs: f64 = stored
+                .iter()
+                .zip(&xf)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            assert!(
+                (lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0),
+                "{lhs} vs {rhs}"
+            );
+        }
+        // grouped
+        let (hd, nk, rep, block) = (4usize, 2usize, 2usize, 4usize);
+        let k = hd * nk * rep;
+        let fold = fold_test(
+            block,
+            &[k],
+            &[1, -1, 1, -1, -1, 1, -1, 1, 1, 1, -1, -1, 1, -1, 1, -1],
+            true,
+        );
+        let name = "blk.0.ssm_out.weight";
+        for _ in 0..8 {
+            let stored: Vec<f32> = (0..k).map(|_| r() as f32).collect();
+            let mut primal = stored.clone();
+            fold.unfold(name, &mut primal, k, Some((hd, nk, rep)))
+                .unwrap();
+            let x: Vec<f32> = (0..k).map(|_| r() as f32).collect();
+            let mut xf = x.clone();
+            fold.fold_activation(name, k, &mut xf, Some((hd, nk, rep)))
+                .unwrap();
+            let lhs: f64 = primal
+                .iter()
+                .zip(&x)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            let rhs: f64 = stored
+                .iter()
+                .zip(&xf)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            assert!(
+                (lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0),
+                "{lhs} vs {rhs}"
+            );
+        }
+        // the inverse lookup is undone by the activation fold on the same row: lookup then fold restores it
+        let fold = fold_test(
+            8,
+            &[16],
+            &[1, -1, 1, 1, -1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1],
+            false,
+        );
+        let e: Vec<f32> = (0..16).map(|_| r() as f32).collect();
+        let mut e2 = e.clone();
+        fold.inverse_lookup("token_embd.weight", 16, &mut e2)
+            .unwrap();
+        fold.fold_activation("token_embd.weight", 16, &mut e2, None)
+            .unwrap();
+        for i in 0..16 {
+            assert!((e2[i] - e[i]).abs() < 1e-5, "i={i}: {} vs {}", e2[i], e[i]);
+        }
+        // refusals mirror the un-fold's
+        assert!(fold
+            .fold_activation("blk.0.attn_q.weight", 16, &mut vec![0f32; 16], None)
+            .is_err());
+        assert!(fold
+            .fold_activation("w", 24, &mut vec![0f32; 24], None)
             .is_err());
     }
 
