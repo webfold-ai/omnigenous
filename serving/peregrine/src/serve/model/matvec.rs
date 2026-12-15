@@ -461,9 +461,11 @@ pub fn cpu_matvec_f32_rows_with(
         assert!(r < m, "row {r} out of range for a {m}-row projection");
     }
     // ── PQ2_0 AS STORED (the rotated-basis face): the fold on the activation, then the direct
-    // ternary kernel on the requested rows — the identical `pq2_row_dot` the full projection runs.
+    // chart fold on the requested rows — the identical group terms the full projection sums.
     if let Some(pq) = &w.pq2 {
-        return ternary_gemv::pq2_rows(pq, &xf, rows);
+        return pq
+            .chart_fold_rows(&xf, rows)
+            .unwrap_or_else(|e| panic!("{e}"));
     }
     // ── FULL-PRECISION row chart (`rowh`) ──
     if !w.rowh.is_empty() {
@@ -732,13 +734,14 @@ pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> 
     let xf: Vec<f32> = x.iter().map(|&v| v as f32).collect();
     let (m, k) = (w.m, w.k);
     // **PQ2_0 AS STORED — the rotated-basis face** (`Proj::pq2`, Orca item 523): the fold on the
-    // ACTIVATION (`HadamardFold::fold_activation`, grouped for an `ssm_out`), then the direct
-    // ternary kernel over the file's own 34-byte blocks (`ternary_gemv::pq2_gemv`). First, as the
-    // codebook face is: the face is the whole projection, no chart can compete with it, and the
-    // release build has no dequantizer that could fill one. `force_portable` has no meaning here
-    // — there is one kernel.
+    // ACTIVATION (`HadamardFold::fold_activation`, apeiron's `fwht_fixed`, grouped for an
+    // `ssm_out`), then apeiron's chart fold over the file's own 34-byte blocks
+    // (`Pq2AsStored::chart_fold_matvec`: `engine::chart_fold_pq2_row` per 128-weight scale
+    // group, `engine::pq2_0_block`'s blocks). First, as the codebook face is: the face is the
+    // whole projection, no chart can compete with it, and the release build has no dequantizer
+    // that could fill one. `force_portable` has no meaning here — there is one kernel.
     if let Some(pq) = &w.pq2 {
-        return ternary_gemv::pq2_matvec(pq, &xf);
+        return pq.chart_fold_matvec(&xf).unwrap_or_else(|e| panic!("{e}"));
     }
     // **CODEBOOK face** — the Lloyd carrier (`Proj::cb`/`Proj::cbc`/scales, fit at load behind
     // `SERVEFOLD_CODEBOOK_BITS`): quantize the activation the same way the packed charts do,
