@@ -30,6 +30,15 @@ default = []
 # The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve).
 # Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
 gpu = ["modelfold/gpu"]
+# The ORACLE: the host-side reference that forms a projection's weights in the model's basis,
+# per weight, exactly from the stored blocks — for the per-projection parity under test, never a
+# step the bench or the server takes (owner rule e14429).
+oracle = []
+
+# The as-stored Bonsai device path (Orca item 523): the chain's bench and bisect harness.
+[[example]]
+name = "bonsai25_device"
+required-features = ["gpu"]
 
 # The device-chain benches import the gpu modules outright: without the feature they are not
 # buildable, so keep them out of a featureless --all-targets run.
