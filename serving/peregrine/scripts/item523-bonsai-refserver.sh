@@ -31,6 +31,13 @@ command -v perl >/dev/null || { echo "perl is needed (Time::HiRes timestamps)"; 
 BIN=$RUN/bin/llama-prism-ref-server
 mkdir -p "$(dirname "$BIN")"
 cp -f "$ITEM523_PRISM/llama-server" "$BIN"
+# ggml loads its backends (libggml-cuda, the libggml-cpu variants) from the EXECUTABLE's
+# directory unless GGML_BACKEND_PATH says otherwise: the copy would otherwise come up with
+# "no backends are loaded" and exit before listening (measured). Point it at the pinned build.
+export GGML_BACKEND_PATH=$ITEM523_PRISM
+for so in "$ITEM523_PRISM"/libggml-*.so "$ITEM523_PRISM"/libllama-*.so; do
+  ln -sf "$so" "$RUN/bin/"
+done
 TAG=$RUN/refserver-$(date -u +%Y%m%dT%H%M%SZ)-$SPEC
 mkdir -p "$TAG" "$ITEM523_WORK/bonsai-native"
 LOG=$TAG/refserver.log
@@ -45,10 +52,12 @@ SRV=$!
 say "server pid $SRV"
 t0=$(date +%s.%N)
 for _ in $(seq 1 240); do
-  curl -s -o /dev/null -m 2 "http://127.0.0.1:$PORT/health" && break
   kill -0 "$SRV" 2>/dev/null || { say "server exited early: $(tail -3 "$TAG/server.log" | tr '\n' ' ' | cut -c1-300)"; kill "$VS" 2>/dev/null; exit 70; }
+  rc=$(curl -s -o /dev/null -w '%{http_code}' -m 2 "http://127.0.0.1:$PORT/health")
+  [ "$rc" = 200 ] && break
   sleep 0.5
 done
+[ "$rc" = 200 ] || { say "server never answered /health with 200 (last http $rc): $(tail -3 "$TAG/server.log" | tr '\n' ' ' | cut -c1-300)"; kill "$SRV" "$VS" 2>/dev/null; exit 70; }
 say "listening after $(awk -v a=$t0 -v b="$(date +%s.%N)" 'BEGIN{printf "%.1f", b-a}')s; rss $(awk '/VmRSS/ {print int($2/1024)}' /proc/"$SRV"/status 2>/dev/null) MiB"
 grep -E "spec|draft|mtp|n_ctx|offloaded|CUDA0 model buffer" "$TAG/server.log" | cut -c1-160 | head -8
 # per-token arrival times come from a stream timestamped at read time
