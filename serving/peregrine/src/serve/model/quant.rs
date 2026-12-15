@@ -34,6 +34,7 @@ pub fn ternary_pack(w: &[f32], m: usize, k: usize, gram: &[f64], levels: u32) ->
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -99,6 +100,7 @@ pub fn gptq_pack(
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
     }
 }
@@ -179,6 +181,7 @@ fn q4_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
     }
 }
@@ -307,6 +310,7 @@ fn q2_chart(codes: &[u8], d: &[f32], lo: &[f32], m: usize, k: usize) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -770,6 +774,7 @@ fn q2sb_chart(codes: &[u8], s: &[f32], m: usize, k: usize) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -924,6 +929,7 @@ pub fn f16_row_proj(w: &[f32], m: usize, k: usize, mirror: bool) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -1120,6 +1126,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -1218,6 +1225,7 @@ pub fn q4k_passthrough_raw(name: &str, raw: Vec<u8>, k: usize) -> Result<Proj, S
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     })
 }
 
@@ -1289,6 +1297,7 @@ pub fn native_face_proj(
         m,
         k,
         planes: vec![],
+        pq2: None,
     })
 }
 

@@ -16,10 +16,11 @@
 //! only under a GPU flag: run `--info` with `SERVEFOLD_GPU_FACE=1` (the face is built and counted,
 //! no device context is), otherwise the device column reads 0 and only the CPU face is real.
 //!
-//! The PrismML fold (`prism.hadamard.*`) is un-applied at load by the loader
-//! (`model::hadamard`), so every carrier here holds primal weights. The reference-runtime
-//! parity is the bench's control: `--parity FILE` writes the exact prompt text, the generated ids
-//! and the text of the scored runs for the comparison.
+//! The carrier `as-stored` is the PrismML fold served AS STORED (Orca item 523): every folded
+//! tensor is the file's own PQ2_0 blocks, the fold is applied to the activation by the forward's
+//! projection dispatch and the direct ternary kernel reads the codes — no un-fold, no carrier.
+//! The reference-runtime parity is the bench's control: `--parity FILE` writes the exact prompt
+//! text, the generated ids and the text of the scored runs for the comparison.
 
 use std::io::Write;
 use std::time::Instant;
@@ -73,7 +74,8 @@ fn proj_bytes(p: &peregrine::serve::Proj) -> (u64, u64) {
     let dev = (p.words.len() + p.dm.len()) as u64 * 4;
     let cpu = (p.rowq.len() + p.rowq2.len() + p.rowq2s.len() + p.rown.len()) as u64
         + (p.dsb.len() + p.rowh.len() + p.dfr.len() + p.lofr.len()) as u64 * 2
-        + (p.dmf.len() + p.cpu.len()) as u64 * 4;
+        + (p.dmf.len() + p.cpu.len()) as u64 * 4
+        + p.pq2.as_ref().map_or(0, |f| f.raw.len() as u64);
     (dev, cpu)
 }
 
@@ -95,7 +97,7 @@ fn main() {
         args.get(3).and_then(|v| v.parse::<usize>().ok()),
         args.get(4).and_then(|v| v.parse::<usize>().ok()),
     ) else {
-        note("usage: bonsai25_bench <model.gguf> <q2|q4|q8|f16> <n_prompt> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE]");
+        note("usage: bonsai25_bench <model.gguf> <as-stored|q2|q4|q8|f16> <n_prompt> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE]");
         std::process::exit(64);
     };
     let prec = Precision::parse(&carrier).unwrap_or_else(|| {

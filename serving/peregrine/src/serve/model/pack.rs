@@ -570,6 +570,7 @@ pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         };
     }
 
@@ -669,6 +670,7 @@ pub(crate) fn q4_row_chart_direct(src: Src, m: usize, k: usize) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -770,6 +772,7 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         };
     }
     if carrier == Carrier::F16 {
@@ -811,6 +814,7 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         };
     }
     // ── THE COLUMN-MAJOR INTERMEDIATE IS DEAD WORK WHEN NOTHING UPLOADS IT ───────────────────────
@@ -892,6 +896,7 @@ pub(crate) fn pack_proj_for(carrier: Carrier, src: Src, k: usize, mirror: bool) 
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
     }
 }

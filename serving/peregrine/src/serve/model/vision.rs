@@ -336,6 +336,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 rown: vec![],
                 rown_ty: 0,
                 planes: vec![],
+                pq2: None,
             };
             layer_weights.push(LayerW {
                 hc: None,
@@ -364,6 +365,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 qkv_bias: if ln1_b.len() >= hidden {
                     Some(ln1_b[..hidden].to_vec())
@@ -393,6 +395,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 gateup: Proj {
                     cb: Vec::new(),
@@ -417,6 +420,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 down: Proj {
                     cb: Vec::new(),
@@ -441,6 +445,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 ln1: if ln1_g.len() >= hidden {
                     ln1_g
@@ -523,6 +528,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                 rown: vec![],
                 rown_ty: 0,
                 planes: vec![],
+                pq2: None,
             };
             layer_weights.push(LayerW {
                 hc: None,
@@ -551,6 +557,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 qkv_bias: None,
                 o: Proj {
@@ -576,6 +583,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 gateup: Proj {
                     cb: Vec::new(),
@@ -600,6 +608,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 down: Proj {
                     cb: Vec::new(),
@@ -624,6 +633,7 @@ pub fn load_vision_model(dir: &str) -> (Vec<LayerW>, Config, Vec<f32>, Vec<f32>)
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 ln1,
                 ln2,

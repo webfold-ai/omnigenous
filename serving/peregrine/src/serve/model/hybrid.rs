@@ -251,9 +251,7 @@ pub fn cpu_step_qwen35(m: &Model, st: &mut HybridState, tok: usize) -> Vec<f64> 
     let c = &m.cfg;
     let dnc = c.dn.expect("hybrid forward on a non-hybrid model");
 
-    let mut x: Vec<f64> = (0..c.hidden)
-        .map(|i| m.embed.cpu[tok * c.hidden + i] as f64)
-        .collect();
+    let mut x: Vec<f64> = m.embed_row(tok);
 
     let trace = std::env::var_os("HYBRID_TRACE").is_some();
     // **`HYBRID_LAYERS=n` runs the first `n` blocks and heads the result.** Wrong output by
@@ -392,14 +390,7 @@ fn hybrid_chunk_forward(m: &Model, st: &mut HybridState, toks: &[usize]) -> Vec<
     let n = toks.len();
     let base_pos = st.pos;
 
-    let mut x: Vec<Vec<f64>> = toks
-        .iter()
-        .map(|&t| {
-            (0..c.hidden)
-                .map(|i| m.embed.cpu[t * c.hidden + i] as f64)
-                .collect()
-        })
-        .collect();
+    let mut x: Vec<Vec<f64>> = toks.iter().map(|&t| m.embed_row(t)).collect();
 
     for (l, lw) in m.layers.iter().enumerate() {
         match &lw.dn {
@@ -623,9 +614,7 @@ pub fn cpu_step_qwen35_cold(m: &Model, st: &mut HybridCold, tok: usize) -> Vec<f
     let dnc = c.dn.expect("hybrid cold forward on a non-hybrid model");
     let pos = st.pos;
 
-    let mut x: Vec<f64> = (0..c.hidden)
-        .map(|i| m.embed.cpu[tok * c.hidden + i] as f64)
-        .collect();
+    let mut x: Vec<f64> = m.embed_row(tok);
 
     for (l, lw) in m.layers.iter().enumerate() {
         let h = cpu_rms(&x, &lw.ln1, c.eps);
@@ -689,14 +678,7 @@ pub(crate) fn cpu_prefill_qwen35_cold_chunked_with(
         let n = sub.len();
         let base_pos = st.pos;
 
-        let mut x: Vec<Vec<f64>> = sub
-            .iter()
-            .map(|&t| {
-                (0..c.hidden)
-                    .map(|i| m.embed.cpu[t * c.hidden + i] as f64)
-                    .collect()
-            })
-            .collect();
+        let mut x: Vec<Vec<f64>> = sub.iter().map(|&t| m.embed_row(t)).collect();
 
         for (l, lw) in m.layers.iter().enumerate() {
             match &lw.dn {

@@ -251,9 +251,15 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
             // No f32 mirror, for the reason the MoE arm gives and more so: at Qwen3.8-27B it is
             // 109 GB against 62 GB of RAM, and `assert_mirror_fits` refuses the carriers that would
             // build one before a tensor is read.
-            Precision::F16 | Precision::Q8 | Precision::Q4 | Precision::Q2
+            Precision::F16
+            | Precision::Q8
+            | Precision::Q4
+            | Precision::Q2
+            | Precision::AsStored
                 if model::is_hybrid_checkpoint(dir) =>
             {
+                // AsStored builds no carrier: the folded GGUF's own blocks are the weights and
+                // `load_model_qwen35_gguf` reads them without consulting this (the lock, PR #84)
                 let c = match prec {
                     Precision::F16 => Carrier::F16,
                     Precision::Q8 => Carrier::Q8,
@@ -340,6 +346,13 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                 }
             }
             Precision::Gptq(n) => model::load_model_gptq(dir, Carrier::Q4, n, true),
+            // The as-stored face exists only for a folded qwen35 GGUF (the hybrid arm above); on
+            // anything else it is a refusal by name, never a silent carrier.
+            Precision::AsStored => {
+                panic!(
+                    "carrier `as-stored` serves a PrismML-folded qwen35 GGUF (prism.hadamard.*) only: {dir} is not a hybrid checkpoint"
+                )
+            }
             // Two native-ternary checkpoint formats exist and they are NOT interchangeable, so
             // dispatch on what the file declares rather than on the flag. `load_model_ternary`
             // wants PACKED codes (U8, 4 trits/byte, per-tensor scale) — BitNet's shape. Bonsai
@@ -533,6 +546,7 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
             Precision::Q8 => Carrier::Q8,
             Precision::Q2 => Carrier::Q2,
             Precision::Q4 => Carrier::Q4,
+            Precision::AsStored => Carrier::Q4,
             other => {
                 return Err(format!(
                     "load_qwen4_with_profile: unsupported precision {other:?}"

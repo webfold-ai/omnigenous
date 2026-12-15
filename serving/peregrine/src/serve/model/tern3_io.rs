@@ -269,6 +269,7 @@ fn rd_proj(r: &mut PackRd) -> Proj {
         rown: vec![],
         rown_ty: 0,
         planes,
+        pq2: None,
     }
 }
 
@@ -643,6 +644,7 @@ pub fn load_tern3_saved(path: &str) -> Model {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
     };
     let nlayers = rd_u64(&mut p) as usize;
@@ -697,6 +699,7 @@ pub fn load_tern3_saved(path: &str) -> Model {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         };
         layers.push(LayerW {
             qkv,
@@ -990,6 +993,7 @@ pub fn ternary_to_q4chart(
         rown: vec![],
         rown_ty: 0,
         planes: vec![],
+        pq2: None,
     }
 }
 
@@ -1248,6 +1252,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
             rown: vec![],
             rown_ty: 0,
             planes: vec![],
+            pq2: None,
         }
     }
 
@@ -1354,6 +1359,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
                     rown: vec![],
                     rown_ty: 0,
                     planes: vec![],
+                    pq2: None,
                 },
                 qkv_bias: None,
                 o,
@@ -1468,6 +1474,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 rown: vec![],
                 rown_ty: 0,
                 planes: vec![],
+                pq2: None,
             };
 
             layers.push(LayerW {
