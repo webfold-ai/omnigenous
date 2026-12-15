@@ -4,7 +4,9 @@
 //! tensor out for the DP4A gemv straight off the file's bytes (a permutation, no arithmetic);
 //! [`stored`] reads everything else; [`gpu`] is the chain.
 
+#[cfg(feature = "gpu")]
 pub mod chart;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+#[cfg(feature = "gpu")]
 pub mod stored;

@@ -1006,11 +1006,6 @@ impl DeviceChain {
             dset,
             groups: (1, 1),
         };
-        let dd = |pipe, dset, m: usize| Dispatch {
-            pipe,
-            dset,
-            groups: groups(m, LOCAL),
-        };
         let (mut submits, mut dispatches) = (0usize, 0usize);
         let mut list: Vec<Dispatch> = Vec::with_capacity(48);
         let Self {

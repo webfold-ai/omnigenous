@@ -218,7 +218,7 @@ fn qr_test(k: usize, probe: u32) {
     let xbuf = gpu.device_buffer(k * 4);
     let (xq, xq_p) = gpu.host_read_buffer(k);
     let (sx, sx_p) = gpu.host_read_buffer(k / 32 * 4);
-    let (xs, xs_p) = gpu.host_read_buffer(k / 32 * 4);
+    let (xs, _xs_p) = gpu.host_read_buffer(k / 32 * 4);
     let (xq2, xq2_p) = gpu.host_read_buffer(k);
     let (sx2, sx2_p) = gpu.host_read_buffer(k * 4);
     let (xs2, xs2_p) = gpu.host_read_buffer(k / 32 * 4);
@@ -252,7 +252,6 @@ fn qr_test(k: usize, probe: u32) {
     let rd_u =
         |p: *mut u8, n: usize| unsafe { std::slice::from_raw_parts(p.cast::<u8>(), n) }.to_vec();
     let sx_d = rd(sx_p, k / 32);
-    let xs_d = rd(xs_p, k / 32);
     let sx2_d = rd(sx2_p, if probe == 0 { k / 32 } else { k });
     let xs2_d = rd(xs2_p, k / 32);
     let xq_d = rd_u(xq_p, k);

@@ -502,7 +502,6 @@ pub fn gemv_f32rows_module(m: u32, k: u32, local: u32) -> Vec<u32> {
     let x = k_.ssbo_f(1);
     let y = k_.ssbo_f(2);
     let u = k_.uint;
-    let f = k_.float;
     let c0 = k_.cu(0);
     let c5 = k_.cu(5);
     let c31 = k_.cu(31);
