@@ -258,22 +258,37 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
             | Precision::AsStored
                 if model::is_hybrid_checkpoint(dir) =>
             {
-                // AsStored builds no carrier: the folded GGUF's own blocks are the weights and
-                // `load_model_qwen35_gguf` reads them without consulting this (the lock, PR #84)
-                let c = match prec {
-                    Precision::F16 => Carrier::F16,
-                    Precision::Q8 => Carrier::Q8,
-                    Precision::Q2 => Carrier::Q2,
-                    _ => Carrier::Q4,
-                };
-                // Qwen4 (architecture `qwen4exp`): hyper-connections, an attention indexer and
-                // per-layer embeddings on top of the hybrid stack; its own GGUF reader.
-                if dir.ends_with(".gguf") && model::is_qwen4exp_gguf(dir) {
-                    model::load_model_qwen4exp_gguf(dir, c, false)
-                } else if dir.ends_with(".gguf") {
-                    model::load_model_qwen35_gguf(dir, c, false)
+                // AsStored builds no carrier: the folded GGUF's own blocks are the weights. It is
+                // served BY NAME — `load_model_qwen35_as_stored_gguf` requires the fold contract
+                // and PQ2_0 folded tensors and refuses anything else with the file's name — and
+                // the plain loaders below refuse a folded file under any other carrier (the lock,
+                // PR #84, kept from both sides).
+                if prec == Precision::AsStored {
+                    assert!(
+                        dir.ends_with(".gguf"),
+                        "carrier `as-stored` serves a PrismML-folded qwen35 GGUF (prism.hadamard.*) only: {dir} is a hybrid directory, not a GGUF"
+                    );
+                    assert!(
+                        !model::is_qwen4exp_gguf(dir),
+                        "carrier `as-stored` serves a PrismML-folded qwen35 GGUF (prism.hadamard.*) only: {dir} is a qwen4exp GGUF"
+                    );
+                    model::load_model_qwen35_as_stored_gguf(dir)
                 } else {
-                    model::load_model_qwen35(dir, c, false)
+                    let c = match prec {
+                        Precision::F16 => Carrier::F16,
+                        Precision::Q8 => Carrier::Q8,
+                        Precision::Q2 => Carrier::Q2,
+                        _ => Carrier::Q4,
+                    };
+                    // Qwen4 (architecture `qwen4exp`): hyper-connections, an attention indexer
+                    // and per-layer embeddings on top of the hybrid stack; its own GGUF reader.
+                    if dir.ends_with(".gguf") && model::is_qwen4exp_gguf(dir) {
+                        model::load_model_qwen4exp_gguf(dir, c, false)
+                    } else if dir.ends_with(".gguf") {
+                        model::load_model_qwen35_gguf(dir, c, false)
+                    } else {
+                        model::load_model_qwen35(dir, c, false)
+                    }
                 }
             }
             Precision::F16 | Precision::Q8 | Precision::Q4 | Precision::Q2
@@ -546,7 +561,6 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
             Precision::Q8 => Carrier::Q8,
             Precision::Q2 => Carrier::Q2,
             Precision::Q4 => Carrier::Q4,
-            Precision::AsStored => Carrier::Q4,
             other => {
                 return Err(format!(
                     "load_qwen4_with_profile: unsupported precision {other:?}"

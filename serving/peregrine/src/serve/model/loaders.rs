@@ -1911,6 +1911,24 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
         a == "qwen35" || a == "qwen35moe",
         "load_model_qwen35_gguf on arch {a}"
     );
+    // THE PRISMFOLD (Bonsai), Orca items 523 and 557: the PrismML GGUFs store most weights in a
+    // rotated basis (`prism.hadamard.*`) as ternary PQ2_0 blocks. They are served AS STORED: every
+    // folded tensor is kept as its own 34-byte blocks with the fold's contract (`Pq2AsStored`),
+    // the dispatch applies the fold to the ACTIVATION (`HadamardFold::fold_activation`, on
+    // apeiron's integer `fwht_fixed`, grouped for `ssm_out`) and the kernel reads the 2-bit codes
+    // directly (`ternary_gemv`); the embedding row's inverse is the signed fold after the lookup.
+    // No un-fold at load (it is test-only, the parity oracle), no requantization, no dense chart;
+    // `carrier` is not consulted — the file's bytes ARE the carrier. That load is selected BY
+    // NAME, through [`load_model_qwen35_as_stored_gguf`] (the `as-stored` carrier); this plain
+    // loader refuses a folded file rather than serving it under another carrier silently — and
+    // refuses it before any carrier arithmetic. An unrotated GGUF (no `prism.hadamard.version`)
+    // takes the path it always did below.
+    if let Some(fold) = HadamardFold::from_gguf(&g).unwrap_or_else(|e| panic!("{path}: {e}")) {
+        panic!(
+            "load_model_qwen35_gguf: {path} is a PrismML-folded GGUF (prism.hadamard {}): it is served as stored under the `as-stored` carrier, never as {carrier:?}",
+            fold.version
+        );
+    }
     // Before a single tensor is read: a mirror carrier at 27 B is 109 GB and takes the machine
     // down, not just the load. See `assert_mirror_fits`.
     assert_mirror_fits(
@@ -1934,20 +1952,8 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
     // way), because f16's 10 mantissa bits are the binding constraint two roundings later. At
     // `Carrier::F32` it is the WHOLE error: the pack is now the exact `Q8_0` dequant.
     // `results/qwen35-f32-carrier.md`.
-    //
-    // THE PRISMFOLD (Bonsai), Orca items 523 and 557: the PrismML GGUFs store most weights in a
-    // rotated basis (`prism.hadamard.*`) as ternary PQ2_0 blocks. They are served AS STORED: every
-    // folded tensor is kept as its own 34-byte blocks with the fold's contract (`Pq2AsStored`),
-    // the dispatch applies the fold to the ACTIVATION (`HadamardFold::fold_activation`, grouped
-    // for `ssm_out`) and the kernel reads the 2-bit codes directly (`ternary_gemv`); the embedding
-    // row's inverse is the signed fold after the lookup. No un-fold at load (it is test-only, the
-    // parity oracle), no requantization, no dense chart; `carrier` is not consulted — the file's
-    // bytes ARE the carrier. An unrotated GGUF (no `prism.hadamard.version`) takes the path it
-    // always did below: `fold` is `None`.
-    let fold = HadamardFold::from_gguf(&g).unwrap_or_else(|e| panic!("{path}: {e}"));
-    if let Some(fold) = fold {
-        return load_model_qwen35_as_stored(&g, &a, cfg, std::sync::Arc::new(fold), None);
-    }
+    // A PrismML-folded file never reaches here: refused by name above (served as stored under
+    // the `as-stored` carrier).
     let deq =
         |g: &Gguf, n: &str| -> Vec<f32> { g.dequant(n).unwrap_or_else(|e| panic!("{n}: {e}")) };
 
@@ -2078,6 +2084,29 @@ pub fn load_model_qwen35_gguf(path: &str, carrier: Carrier, mirror: bool) -> Mod
 /// **A folded (PrismML) qwen35 GGUF, served AS STORED** (Orca item 523; the compile-time lock is
 /// PR #84's, Orca item 557).
 ///
+/// **The as-stored load, selected BY NAME** (the `as-stored` carrier, Orca item 523): opens the
+/// file, requires the PrismML fold contract (`prism.hadamard.*`) — a GGUF without it is refused
+/// with its name and the reason, never served under another carrier — and requires every folded
+/// tensor to be PQ2_0 ([`Pq2AsStored::from_gguf`] refuses any other type by name). The carrier
+/// argument of the plain loaders does not reach here: the file's bytes ARE the carrier.
+pub fn load_model_qwen35_as_stored_gguf(path: &str) -> Model {
+    let g = Gguf::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let a = g.arch().to_string();
+    assert!(
+        a == "qwen35" || a == "qwen35moe",
+        "load_model_qwen35_as_stored_gguf on arch {a}"
+    );
+    let fold = HadamardFold::from_gguf(&g)
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .unwrap_or_else(|| {
+            panic!(
+                "carrier `as-stored` serves a PrismML-folded qwen35 GGUF (prism.hadamard.*) only: {path} carries no prism.hadamard contract"
+            )
+        });
+    let cfg = qwen35_gguf_config(&g, &a);
+    load_model_qwen35_as_stored(&g, &a, cfg, std::sync::Arc::new(fold), None)
+}
+
 /// Every projection the file folds (`prism.hadamard.weight_names`) is a [`Pq2AsStored`] face:
 /// the tensor's own 34-byte blocks, verbatim, with the fold's contract. The forward is unchanged
 /// — `cpu_matvec` on such a `Proj` folds the ACTIVATION and runs the direct ternary kernel — so
@@ -2244,7 +2273,7 @@ pub(crate) fn load_model_qwen35_as_stored(
 
 // ── QWEN4 (qwen4exp) ─────────────────────────────────────────────────────────────────────────────
 //
-// Reference: llama.cpp `src/models/qwen4exp.cpp` (read at 100.85.87.213:/opt/llama.cpp). The
+// Reference: llama.cpp `src/models/qwen4exp.cpp`. The
 // architecture is DeepSeek-V4-shaped: hyper-connections (4 parallel residual streams) instead of
 // per-layer norms, a gated delta-net on every block but one in four, QSA (a pooled sparse indexer)
 // on the attention quarter, MoE everywhere, one PLE n-gram hash block, and an MTP block.
@@ -2298,6 +2327,14 @@ pub fn load_model_qwen4exp_gguf_with_profile(
     let g = Gguf::open(path)?;
     let a = g.arch().to_string();
     assert!(a == "qwen4exp", "load_model_qwen4exp_gguf on arch {a}");
+    // a refusal by name, never a silent carrier: a PrismML-folded file has no as-stored loader
+    // for this architecture, and no other carrier may serve its rotated blocks
+    if let Some(fold) = HadamardFold::from_gguf(&g)? {
+        return Err(format!(
+            "load_model_qwen4exp_gguf: {path} is a PrismML-folded GGUF (prism.hadamard {}): no as-stored loader exists for qwen4exp, and {carrier:?} cannot serve rotated blocks",
+            fold.version
+        ));
+    }
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
 
     // ── shapes ───────────────────────────────────────────────────────────────────────────────

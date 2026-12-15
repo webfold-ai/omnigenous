@@ -21,6 +21,13 @@
 //! the stored row `w'` is used exactly as stored: `unfold(w') · x == w' · fold_activation(x)`.
 //! This is the CPU reference of the kernel family; the device kernel reads the same bytes with
 //! the same code order and must pass the same parity test.
+//!
+//! ITS ROLE ON THE SERVING PATH (Orca item 523, the owner's third-pass order e14693): `pq2_gemv`
+//! IS the serving matmul of the as-stored CPU path (`cpu_matvec` dispatches to it), pending item
+//! 562's export of apeiron's CPU Q2 chart fold — `engine::num::dequant_lowbit::pq2_0_block` and
+//! `engine::chart::matvec_q8act` are private in apeiron at the pinned revision, so the fold runs
+//! on apeiron's `engine::fwht_fixed` while the matmul waits for that export; the interim is the
+//! owner's to accept.
 
 use rayon::prelude::*;
 use std::sync::Arc;

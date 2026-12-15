@@ -491,4 +491,116 @@ fn forward_control_against_the_unfold_oracle() {
         argmax_ok,
         "the as-stored forward's argmax must agree with the oracle's at every step"
     );
+    // the logits too: the fold's Q32.32 rounding and the kernel's f32 block sums against the
+    // oracle's f64 — measured 3.624e-5 at the re-base (11 tokens, two blocks); 1e-4 is the bound
+    // (2.8× the measurement, 1 % of PR #84's single-layer bound), stated here so a regression
+    // past it fails rather than prints
+    assert!(
+        worst_l < 1e-4,
+        "the as-stored forward's logits must stay within 1e-4 of the oracle's over the vocab (worst {worst_l:.3e})"
+    );
+}
+
+// ── the as-stored carrier refuses BY NAME ───────────────────────────────────────────────────
+//
+// `as-stored` serves a PrismML-folded qwen35 GGUF whose folded tensors are PQ2_0, and nothing
+// else: an unrotated GGUF, a qwen4exp file, a hybrid directory are refused with the file's name
+// and the reason at every site the carrier can be selected (engine.rs's hybrid arm, the plain
+// loaders); and the mirror image holds — a folded file is refused under every other carrier
+// (the compile-time lock of PR #84, from both sides).
+
+/// A minimal GGUF: version 3, one KV (`general.architecture = "qwen35"`), no tensors.
+fn write_unrotated_qwen35_gguf(path: &std::path::Path) {
+    let mut b: Vec<u8> = Vec::new();
+    b.extend_from_slice(b"GGUF");
+    b.extend_from_slice(&3u32.to_le_bytes());
+    b.extend_from_slice(&0u64.to_le_bytes()); // n_tensors
+    b.extend_from_slice(&1u64.to_le_bytes()); // n_kv
+    let key = b"general.architecture";
+    b.extend_from_slice(&(key.len() as u64).to_le_bytes());
+    b.extend_from_slice(key);
+    b.extend_from_slice(&8u32.to_le_bytes()); // string
+    let val = b"qwen35";
+    b.extend_from_slice(&(val.len() as u64).to_le_bytes());
+    b.extend_from_slice(val);
+    std::fs::write(path, b).expect("write the fixture");
+}
+
+/// The refusal: the load must have panicked; its text is returned.
+fn refusal(r: Result<crate::serve::Engine, Box<dyn std::any::Any + Send>>, why: &str) -> String {
+    let e = match r {
+        Ok(_) => panic!("{why}"),
+        Err(e) => e,
+    };
+    if let Some(s) = e.downcast_ref::<String>() {
+        return s.clone();
+    }
+    e.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
+
+#[test]
+fn as_stored_refuses_a_hybrid_directory_by_name() {
+    let dir =
+        std::env::temp_dir().join(format!("item523-as-stored-refusal-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("config.json"),
+        r#"{"hidden_size": 8, "linear_key_head_dim": 4}"#,
+    )
+    .expect("config");
+    let r = std::panic::catch_unwind(|| {
+        crate::serve::Engine::load(dir.to_str().unwrap(), crate::serve::Precision::AsStored, 0)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    let msg = refusal(
+        r,
+        "a hybrid directory must be refused under `as-stored`, never served as Q4",
+    );
+    assert!(
+        msg.contains("carrier `as-stored` serves a PrismML-folded qwen35 GGUF")
+            && msg.contains("is a hybrid directory"),
+        "the refusal must be by name and name the reason: {msg}"
+    );
+}
+
+#[test]
+fn as_stored_refuses_an_unrotated_qwen35_gguf_by_name() {
+    let path = std::env::temp_dir().join(format!("item523-unrotated-{}.gguf", std::process::id()));
+    write_unrotated_qwen35_gguf(&path);
+    let r = std::panic::catch_unwind(|| {
+        crate::serve::Engine::load(path.to_str().unwrap(), crate::serve::Precision::AsStored, 0)
+    });
+    let _ = std::fs::remove_file(&path);
+    let msg = refusal(
+        r,
+        "an unrotated qwen35 GGUF must be refused under `as-stored`, never served as Q4",
+    );
+    assert!(
+        msg.contains("as-stored")
+            && msg.contains("carries no prism.hadamard contract")
+            && msg.contains("item523-unrotated-"),
+        "the refusal must be by name and name the file: {msg}"
+    );
+}
+
+#[test]
+fn a_folded_gguf_is_refused_under_every_other_carrier_by_name() {
+    let Some(path) = official() else {
+        eprintln!("BONSAI_GGUF unset: folded-file refusal under Q4 skipped");
+        return;
+    };
+    // the refusal comes before a single tensor is read and before any carrier arithmetic
+    let r = std::panic::catch_unwind(|| {
+        crate::serve::Engine::load(&path, crate::serve::Precision::Q4, 0)
+    });
+    let msg = refusal(
+        r,
+        "a folded GGUF must be refused under the Q4 carrier by name, never served as stored silently",
+    );
+    assert!(
+        msg.contains("is a PrismML-folded GGUF") && msg.contains("as-stored") && msg.contains("Q4"),
+        "the refusal must be by name and name the carrier: {msg}"
+    );
 }

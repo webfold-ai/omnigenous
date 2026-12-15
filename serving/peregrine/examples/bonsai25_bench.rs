@@ -5,7 +5,7 @@
 //! decoding is not wired natively).
 //!
 //! ```text
-//! bonsai25_bench <model.gguf> <q2|q4|q8|f16> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE] [--nll FILE]
+//! bonsai25_bench <model.gguf> <as-stored|q2|q4|q8|f16> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--info] [--repeat N] [--parity FILE] [--nll FILE]
 //! ```
 //!
 //! Every line on stdout is one JSON object; one load serves every `n_prompt` target; progress goes to stderr, prefixed `#`. The device
@@ -16,9 +16,11 @@
 //! only under a GPU flag: run `--info` with `SERVEFOLD_GPU_FACE=1` (the face is built and counted,
 //! no device context is), otherwise the device column reads 0 and only the CPU face is real.
 //!
-//! The carrier `as-stored` is the PrismML fold served AS STORED (Orca item 523): every folded
-//! tensor is the file's own PQ2_0 blocks, the fold is applied to the activation by the forward's
-//! projection dispatch and the direct ternary kernel reads the codes — no un-fold, no carrier.
+//! The carrier `as-stored` is the PrismML fold served AS STORED (Orca item 523), and the only
+//! carrier a folded GGUF loads under (anything else is refused by name): every folded tensor is
+//! the file's own PQ2_0 blocks, the fold is applied to the activation by the forward's projection
+//! dispatch — on apeiron's integer `engine::fwht_fixed` — and the direct ternary kernel reads the
+//! codes — no un-fold, no carrier built.
 //! The reference-runtime parity is the bench's control: `--parity FILE` writes the exact prompt
 //! text, the generated ids and the text of the scored runs for the comparison.
 

@@ -312,8 +312,11 @@ impl HadamardFold {
         Ok(())
     }
 
-    /// The inverse-after-lookup on a looked-up row (the embedding): `e = s ⊙ (H · e')`,
-    /// the FWHT first and the signs after, on the vector. No weight is touched.
+    /// The inverse-after-lookup on a looked-up row (the embedding), in the FLOAT transform —
+    /// `e = s ⊙ (H · e')`, the FWHT first and the signs after: the test oracle's twin of
+    /// [`Self::inverse_lookup_stored`] (the serving path, on apeiron's `fwht_fixed`), never a
+    /// serving step. No weight is touched.
+    #[cfg(test)]
     pub fn inverse_lookup(&self, name: &str, k: usize, e: &mut [f32]) -> Result<(), String> {
         if !self.inverse_names.iter().any(|n| n == name) {
             return Err(format!(
@@ -499,7 +502,11 @@ fn int_array(g: &Gguf, key: &str) -> Option<Vec<i64>> {
 }
 
 /// The in-place normalized fast Walsh–Hadamard transform over `block`-sized segments of `x`:
-/// `x' = H·x` with `H[r][c] = (−1)^popcount(r & c) / √block`. Its own inverse.
+/// `x' = H·x` with `H[r][c] = (−1)^popcount(r & c) / √block`. Its own inverse. The TEST ORACLE's
+/// float transform (the un-fold and the float inverse); the serving path rotates through
+/// apeiron's integer `engine::fwht_fixed` ([`fwht_fixed_row`]) and the release build carries no
+/// float transform.
+#[cfg(test)]
 pub fn fwht_f64(x: &mut [f64]) {
     let n = x.len();
     debug_assert!(n.is_power_of_two());
@@ -522,7 +529,8 @@ pub fn fwht_f64(x: &mut [f64]) {
     }
 }
 
-/// `fwht_f64` over every `block`-sized segment of `x`.
+/// [`fwht_f64`] over every `block`-sized segment of `x` (the test oracle's).
+#[cfg(test)]
 pub fn fwht_blocks_f64(x: &mut [f64], block: usize) {
     for c in x.chunks_mut(block.max(1)) {
         fwht_f64(c);
@@ -531,13 +539,21 @@ pub fn fwht_blocks_f64(x: &mut [f64], block: usize) {
 
 /// The Q32.32 image of an f32 activation, round-to-nearest at `2^-32` — apeiron's
 /// `f32_to_fixed` law for the load boundary (the `F32` boundary type itself is crate-private in
-/// apeiron at the pinned revision, so the rounding is restated here to the same rule). A
-/// non-finite activation is refused, as apeiron's conversion refuses it.
+/// apeiron at the pinned revision, so the conversion is restated here to the same rule). A
+/// non-finite activation, or one whose Q32.32 image leaves `i64`, is REFUSED, as apeiron's
+/// conversion refuses it: an out-of-range activation is a defect to surface, never to clamp.
 fn to_fixed(v: f32) -> Result<i64, String> {
     if !v.is_finite() {
         return Err(format!("prism.hadamard: non-finite activation {v}"));
     }
-    Ok((f64::from(v) * 4294967296.0).round() as i64)
+    let q = f64::from(v) * 4294967296.0;
+    // 2^63 in f64 is exact; anything at or beyond it has no i64 image
+    if q.abs() >= 9223372036854775808.0 {
+        return Err(format!(
+            "prism.hadamard: activation {v} has no Q32.32 image (|{q:e}| ≥ 2^63)"
+        ));
+    }
+    Ok(q.round() as i64)
 }
 
 /// The f32 of a Q32.32 word.
@@ -558,8 +574,8 @@ fn fwht_fixed_row(x: &mut [i64], signs: &[i8], block: usize) -> Result<(), Strin
         .map_err(|e| format!("apeiron::engine::fwht_fixed: {e:?}"))
 }
 
-/// [`fwht_f64`] in `f32`: the serving-side transform applied to activations and to looked-up
-/// rows. Its own inverse.
+/// [`fwht_f64`] in `f32` — the test oracle's float inverse on a looked-up row. Its own inverse.
+#[cfg(test)]
 pub fn fwht_f32(x: &mut [f32]) {
     let n = x.len();
     debug_assert!(n.is_power_of_two());
