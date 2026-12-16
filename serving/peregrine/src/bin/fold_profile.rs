@@ -6,7 +6,7 @@
 //! uses (the naive usage-count statistic) and, on the same rows, the exact REAP saliency; the
 //! 25/50/75% pruning table then contrasts what the two statistics keep.
 
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use peregrine::countlm::Reader;
 use peregrine::serve::gguf::tokenizer_for;
 use peregrine::serve::model as pm;

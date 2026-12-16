@@ -2,7 +2,7 @@
 
 use super::*;
 use apeiron::engine::PlannerError;
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 
 /// A deterministic f64 stream in `[-1, 1)` — no rand dependency, and the same draws every run.
 fn lcg(seed: u64, n: usize) -> Vec<f64> {

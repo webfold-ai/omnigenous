@@ -45,8 +45,8 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use apeiron::engine::chart_native::{act_plan_admitted, build_act_plan};
+use apeiron::gpu::simt::Carrier;
 use apeiron::map::hashtrinity::par::Pool;
-use modelfold::simt::Carrier;
 use peregrine::serve::gguf::{dequant_raw, ggml_type_name, Gguf, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K};
 use peregrine::serve::model::{
     cpu_matvec_f32_forced, f16_row_proj, f16_to_f32, native_face_proj, pack_proj_f32,

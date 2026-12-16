@@ -12,11 +12,16 @@
 //! boundary read of the last chunk's logits) and `total`.
 //!
 //! `peak_MiB` is the process's resident high-water mark (`VmHWM` from `/proc/self/status`) read at
-//! the end of the stage, so each line carries the peak up to and including that stage. `--device`
-//! also samples the card's used memory (`nvidia-smi`) at each boundary and prints `dev_peak_MiB`
-//! on the same line; that is the card's total, not this process's share, and the chunked read
-//! this driver calls is the CPU one, so it moves only when the build routes the prompt to the
-//! device (or another process holds the card) — the field is a sample, and this doc says so.
+//! the end of the stage, so each line carries the peak up to and including that stage.
+//!
+//! `--device` (Orca item 578 / item 580's device receipt; the `gpu` feature) routes the prompt
+//! through the qwen4exp DEVICE chain: `SERVEFOLD_GPU=1` selects it, each chunk goes through
+//! `Engine::prefill_qwen4_device_chunked_state`, and `dev_peak_MiB` is THIS process's share of
+//! the card — the runtime's allocation high-water mark (apeiron `Vk::allocation_peak_bytes`),
+//! re-armed at each stage boundary — beside `card_MiB`, the card's total from `nvidia-smi`, kept
+//! as the sample it always was. With `SERVEFOLD_STAGE_LINES=1` the chain also prints one
+//! `[stage]` line per kernel boundary inside each chunk. Without the `gpu` feature the flag
+//! refuses by name.
 //!
 //! The prompt is `--context` tokens of a fixed pattern (`(i·13 + 5) % vocab`), or the ids in
 //! `--prompt-file` (whitespace-separated). The stack must be the qwen4exp one (the item-523
@@ -126,7 +131,33 @@ fn main() {
 
     let t = Instant::now();
     let engine = Engine::load(&gguf, Precision::Q4, 0);
-    stage("load", t, device.then_some(gpu));
+    #[cfg(feature = "gpu")]
+    let on_device = device;
+    #[cfg(not(feature = "gpu"))]
+    {
+        assert!(
+            !device,
+            "--device needs the gpu feature (cargo build --features gpu)"
+        );
+    }
+    #[cfg(not(feature = "gpu"))]
+    let on_device = false;
+    #[cfg(feature = "gpu")]
+    let mut host: Option<peregrine::serve::gpu::Qwen4Host> = None;
+    #[cfg(feature = "gpu")]
+    if on_device {
+        // the device context was built at load (SERVEFOLD_GPU): the mark after it is the faces
+        engine.device_reset_allocation_peak();
+    }
+    stage_dev("load", t, gpu, on_device, &engine);
+    #[cfg(feature = "gpu")]
+    if on_device {
+        host = Some(
+            engine
+                .qwen4_device_host()
+                .expect("--device without a device context (SERVEFOLD_GPU=1)"),
+        );
+    }
     let c = engine.config();
     assert!(
         c.hc > 0,
@@ -153,6 +184,14 @@ fn main() {
     for (n, sub) in toks.chunks(chunk).enumerate() {
         let lo = n * chunk;
         let t = Instant::now();
+        #[cfg(feature = "gpu")]
+        if let Some(h) = host.as_mut() {
+            engine.device_reset_allocation_peak();
+            last = engine.prefill_qwen4_device_chunked_state(h, sub, chunk);
+            let name = format!("prefill[{lo}..{}]", lo + sub.len());
+            stage_dev(&name, t, gpu, true, &engine);
+            continue;
+        }
         last = engine.prefill_qwen4_chunked_state(&mut st, sub, chunk, chunk);
         let name = format!("prefill[{lo}..{}]", lo + sub.len());
         stage(&name, t, device.then_some(gpu));
@@ -166,5 +205,26 @@ fn main() {
         .unwrap_or(0);
     stage("head", t_head, device.then_some(gpu));
     eprintln!("[prompt] {} tokens, greedy next {argmax}", toks.len());
-    stage("total", t, device.then_some(gpu));
+    stage_dev("total", t, gpu, on_device, &engine);
+}
+
+/// One `[stage]` line on the device chain: the wall time, VmHWM, the allocator's mark (this
+/// process's share of the card, re-armed at the stage's start) and the card's total as a sample.
+fn stage_dev(name: &str, t0: Instant, gpu: u32, on_device: bool, engine: &Engine) {
+    let peak = vm_hwm_bytes() >> 20;
+    if !on_device {
+        stage(name, t0, Some(gpu));
+        return;
+    }
+    let dev = engine.device_allocation_peak_mib().unwrap_or(0);
+    match dev_used_mib(gpu) {
+        Some(card) => eprintln!(
+            "[stage] {name} wall_ms={} peak_MiB={peak} dev_peak_MiB={dev} card_MiB={card}",
+            t0.elapsed().as_millis()
+        ),
+        None => eprintln!(
+            "[stage] {name} wall_ms={} peak_MiB={peak} dev_peak_MiB={dev}",
+            t0.elapsed().as_millis()
+        ),
+    }
 }

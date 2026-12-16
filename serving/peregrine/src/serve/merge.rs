@@ -33,7 +33,7 @@
 
 use crate::serve::model::{bf16_to_f32, Config, DiagGrams};
 use crate::serve::{calibrate_diag, load_model, Shards};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::io::Write;
 
 /// One checkpoint in the merge, at a stage weight (`gram_replicate`: weight = repetition).

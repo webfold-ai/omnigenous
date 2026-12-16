@@ -47,7 +47,7 @@ use super::*;
 use crate::serve::gguf::GGML_TYPE_F32;
 #[cfg(not(feature = "gpu"))]
 use crate::serve::{DecodeState, Engine, Precision};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;

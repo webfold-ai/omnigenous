@@ -5,7 +5,7 @@
 
 use super::*;
 use apeiron::engine::PlannerError;
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;

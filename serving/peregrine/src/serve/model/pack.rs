@@ -2,7 +2,7 @@
 //! the col-major -> row-major chart repack the AVX2 row kernels read.
 
 use super::*;
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 
 /// **The CPU serving face every carrier is DECLARED to dispatch on** — the one table that says
 /// whether a `"f32-mirror"` reading is the design or a packer defect, checked against
@@ -87,6 +87,10 @@ pub fn declared_cpu_face(c: Carrier) -> &'static str {
     match c {
         Carrier::F32 | Carrier::F16 | Carrier::Q8 => "f32-mirror",
         Carrier::Q4 => "rowq",
+        // Q5/Q6 are apeiron's two-plane chart carriers: the serving crate packs NO chart for
+        // them (their tensors serve from the native face), so the declared CPU face is `rown` —
+        // a pack that claimed one would fail the gate below by name.
+        Carrier::Q5 | Carrier::Q6 => "rown",
         // The DECLARATION follows the routing, or the gate below fires on a correct pack:
         // `Proj::cpu_face` reports `rowq2s` ahead of `rowq2`, so under `SERVEFOLD_Q2SB` a Q2 pack
         // legitimately serves on the superblock face and a fixed "rowq2" here would call it a
@@ -453,7 +457,7 @@ pub fn first_nonfinite(p: &Proj, carrier: Carrier) -> Option<(&'static str, usiz
             .iter()
             .position(|&w| w & 0x7c00 == 0x7c00 || (w >> 16) & 0x7c00 == 0x7c00)
             .map(|i| ("words", i, f16_to_f32((p.words[i] & 0xffff) as u16))),
-        Carrier::Q8 | Carrier::Q4 | Carrier::Q2 | Carrier::Q3 => None,
+        Carrier::Q8 | Carrier::Q4 | Carrier::Q2 | Carrier::Q3 | Carrier::Q5 | Carrier::Q6 => None,
     }
 }
 

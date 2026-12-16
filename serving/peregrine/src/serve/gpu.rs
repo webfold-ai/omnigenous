@@ -12,9 +12,9 @@
 //! the identical dispatch sequence — which is what lets the example stay the AC4 measurement
 //! instrument while the server reuses it.
 
-use modelfold::gpu::*;
-use modelfold::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
-use modelfold::simt_nn::*;
+use apeiron::gpu::nn::*;
+use apeiron::gpu::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
+use apeiron::gpu::*;
 use std::sync::OnceLock;
 
 use crate::serve::{chart_bytes, chart_bytes_tl};
@@ -398,7 +398,7 @@ faces at {m}x{k} — they are different layouts on the same binding"
         };
     }
     let (l1, d1, pipe) = if sb {
-        let spv = modelfold::simt::gemv_dp4a_sb_bytes(m, k, local_wg(), 1, 1, 1, s);
+        let spv = apeiron::gpu::simt::gemv_dp4a_sb_bytes(m, k, local_wg(), 1, 1, 1, s, Carrier::Q2);
         let (l1, d1) =
             g.vk.ssbo_set_checked(&spv, &[w, x, out1, dm, xs_sx.0, xs_sx.1], "gemv_sb");
         // bt = 1 is REQUIRED under split-K (the kernel asserts the `WorkgroupId.y` claim is the
@@ -480,7 +480,7 @@ pub unsafe fn make_moe_gemv(
     if weighted {
         bufs.push(swt);
     }
-    let spv = modelfold::simt::gemv_dp4a_moe_bytes(
+    let spv = apeiron::gpu::simt::gemv_dp4a_moe_bytes(
         m,
         k,
         local_wg(),
@@ -872,10 +872,10 @@ use crate::serve::model::{Model, Proj, ProjOffload};
 /// carriers stay in the benchmark driver until this is measured; that is a deliberate narrow first
 /// cut, not an oversight.
 pub struct GpuDecode {
-    vk: Vk,
+    pub(crate) vk: Vk,
     cb: CommandBuffer,
-    logits_map: *mut f32,
-    params_map: *mut u32,
+    pub(crate) logits_map: *mut f32,
+    pub(crate) params_map: *mut u32,
     /// The FINAL NORMALIZED HIDDEN, read back alongside the logits. Without this the whole AC3 side
     /// is dead on the GPU path: `SessionRidge::learn` needs `(hidden, next)`, so a `None` hidden
     /// silently disables the per-session weight carry — measured as `[ttl] ledger observations
@@ -884,7 +884,7 @@ pub struct GpuDecode {
     hidden_map: *mut f32,
     /// the DEVICE-computed greedy token for the step just run (`[DEC-ARGMAX]`)
     argmax_map: *const u32,
-    vocab: usize,
+    pub(crate) vocab: usize,
     hidden: usize,
     hout: Vec<f64>,
     /// **The delta-net's carried state, so it can be CLEARED between sequences.**
@@ -904,7 +904,7 @@ pub struct GpuDecode {
     /// **The qwen4 (hc) chain** — per-stage segments and their host seam windows. `None` on the
     /// dense/hybrid chain, whose one command buffer `step` replays; `Some` when `new` dispatched
     /// to [`GpuDecode::new_qwen4`], and then `step_qwen4` is the only valid step entry.
-    q4: Option<Qwen4Chain>,
+    pub(crate) q4: Option<Qwen4Chain>,
     /// max positions the K/V caches were sized for
     pub tmax: u32,
     /// **Dispatches recorded into the one replayed command buffer** — the per-token dispatch count,
@@ -1260,9 +1260,13 @@ SERVEFOLD_Q2_KEEP) — dispatching the routed gemv at the EXPERTS' pack width.",
                     g.charts.set(g.charts.get() + 1);
                     if tl {
                         g.tl_taken.set(g.tl_taken.get() + 1);
-                        let (sub, sup) =
-                            modelfold::simt::q4_sub8_gpu_chart(&lm.qsub, &lm.qsup, lm.m, lm.k / 32);
-                        let buf = modelfold::simt_nn::two_level_chart_buffer(&sub, &sup);
+                        let (sub, sup) = apeiron::gpu::simt::q4_sub8_gpu_chart(
+                            &lm.qsub,
+                            &lm.qsup,
+                            lm.m,
+                            lm.k / 32,
+                        );
+                        let buf = apeiron::gpu::nn::two_level_chart_buffer(&sub, &sup);
                         (g.up_u32(&lm.words), g.up_u32(&buf), true)
                     } else {
                         (
@@ -1616,7 +1620,7 @@ resident, evictable to SSD under pressure",
                     // `q2sb_gpu_chart` is a TRANSPOSE of `rowq2s`/`dsb` so lane `r` and `r+1` read
                     // adjacent words — a permutation of storage, no value changes. The dispatch that
                     // reads it must be the superblock kernel; `*_sb` above carries that.
-                    let (w, d) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+                    let (w, d) = apeiron::gpu::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
                     return (g.up_u32(&w), g.up_u32(&d));
                 }
                 // **THE TWO-LEVEL FACE** — `qsub`/`qsup` in place of `dm`, half the scale metadata
@@ -1629,8 +1633,8 @@ resident, evictable to SSD under pressure",
                 if tl_face(p) {
                     g.tl_taken.set(g.tl_taken.get() + 1);
                     let (sub, sup) =
-                        modelfold::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
-                    let buf = modelfold::simt_nn::two_level_chart_buffer(&sub, &sup);
+                        apeiron::gpu::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
+                    let buf = apeiron::gpu::nn::two_level_chart_buffer(&sub, &sup);
                     return (g.up_u32(&p.words), g.up_u32(&buf));
                 }
                 assert!(
@@ -1653,7 +1657,8 @@ tok/s while emitting one token forever. Refusing.",
                 for e in es {
                     let p = if gu { &e.gateup } else { &e.down };
                     if sb_face(p) {
-                        let (ew, ed) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+                        let (ew, ed) =
+                            apeiron::gpu::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
                         w.extend_from_slice(&ew);
                         d.extend_from_slice(&ed);
                     } else {
@@ -2340,7 +2345,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     // 3. the causal depthwise conv + SiLU, and the conv history's shift
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32, 1),
+                        &deltanet_conv_silu_fold_bytes(cd, dc.d_conv as u32, 1),
                         &[dny, dw.conv, dw.cst, dny],
                         cd.div_ceil(64),
                         1,
@@ -2361,7 +2366,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     //    per v-head at local size 1 — the group count IS the head count.
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_gk_bytes(hv, 1),
+                        &deltanet_gk_fold_bytes(hv, 1),
                         &[dnb, dngv, dw.dtb, dw.av],
                         hv,
                         1,
@@ -2371,7 +2376,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     //    2*key_dim — so the fused conv output needs no copy stage.
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
+                        &deltanet_rule_rb_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
                         &[dw.recur, dny, dny, dny, dngv, dnb, dno],
                         deltanet_rule_row_blocks(hdv),
                         hv,
@@ -2381,7 +2386,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                     // (`gate_sigmoid` false; the qwen4exp chain passes its own flag)
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, false, 1),
+                        &deltanet_gate_norm_fold_bytes(hdv, hv, c.eps, false, 1),
                         &[dno, dnz, dw.ng],
                         hv,
                         1,
@@ -2536,7 +2541,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                         if let (Some(split), Some(gbuf)) = (qkv_split, attn_gatebuf) {
                             nodes.push(Node::Step(make_step_named(
                                 &g,
-                                &attn_qgate_split_bytes(nh, nkv, hd, 1),
+                                &attn_qgate_split_fold_bytes(nh, nkv, hd, 1),
                                 &[qkv, split, gbuf],
                                 qkv_m.div_ceil(256),
                                 1,
@@ -2755,7 +2760,7 @@ positions. Lower kv_cap, or raise DEC_FLASH_SHARED_CAP if this device really has
                             // had outgrown: `pool_fill` decodes `kvh = wg / NPART` and needs
                             // `nkv·NPART`. At nkv 2 that is 32, and 8-16 were dispatched — every
                             // one on kv-head 0, so kv-head 1's pool was never written.
-                            modelfold::simt_nn::pool_fill_groups(nkv),
+                            apeiron::gpu::nn::pool_fill_groups(nkv),
                             1,
                             "pool_fill",
                         )));
@@ -3015,7 +3020,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                     // 5. SwiGLU + quantise per slot, one workgroup each (gid.y = slot).
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_slot_bytes(mdff, dpw, 1),
+                        &silu_mul_q_slot_fold_bytes(mdff, dpw, 1),
                         &[megu, megu, mxq, msx, mxs],
                         1,
                         nx,
@@ -3105,7 +3110,7 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 } else {
                     nodes.push(Node::Step(make_step_named(
                         &g,
-                        &silu_mul_q_bytes(dff, dff, dpw, 1),
+                        &silu_mul_q_fold_bytes(dff, dff, dpw, 1),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
@@ -3857,11 +3862,11 @@ pub fn cloze_gpu_on() -> bool {
 // GpuPrefill — the PROJECTIONS of a batched prefill chunk, on the device
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 
-use apeiron::map::hashtrinity::Table;
-use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
-use modelfold::simt::{
+use apeiron::gpu::simt::{
     gemv_dp4a_batch_bytes, gemv_dp4a_batch_rt_bytes, gemv_dp4a_sb_bytes, gemv_dp4a_sb_pb_bytes,
 };
+use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
+use apeiron::map::hashtrinity::Table;
 
 /// Batch tile for the prefill GEMM (`SERVEFOLD_PREFILL_BT`) — activation columns folded per weight
 /// load. Measured standalone (`modelfold --example prefill_dp4a`, qwen2.5-0.5B shapes, b = 640,
@@ -4405,8 +4410,8 @@ use crate::serve::model::{kv_cap, CpuState};
 /// One staged mirror block: the compacted f32 data and its regions.
 type MirrorHold = (Vec<f32>, Vec<(u64, u64, u64)>);
 /// One `(buffer, bytes, regions)` staging triple of a mirror upload.
-type MirrorGroups<'a> = (&'a modelfold::gpu::Buffer, &'a [u8], &'a [(u64, u64, u64)]);
-use modelfold::simt_nn::{
+type MirrorGroups<'a> = (&'a apeiron::gpu::Buffer, &'a [u8], &'a [(u64, u64, u64)]);
+use apeiron::gpu::nn::{
     attn_prefill_bytes, attn_prefill_tiled_bytes, attn_tile_shape, last_row_gather_sb_bytes,
     qkv_rope_batch_bytes, quantize_batch_bytes, quantize_batch_sb_bytes, rmsnorm_batch_q_bytes,
     rmsnorm_batch_qsb_bytes, swiglu_batch_bytes, ATTN_TILE_CT, ATTN_TILE_FUSE, ATTN_TILE_ROWS,
@@ -4774,7 +4779,7 @@ impl GpuPrefillStack {
         // warp instead of 32 scattered ones). No value changes; the dot is the same chart's dot.
         let chart = |p: &Proj, vram: &mut usize| -> (Buffer, Buffer) {
             if sb_face(p) {
-                let (w, d) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+                let (w, d) = apeiron::gpu::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
                 *vram += (w.len() + d.len()) * 4;
                 return (gpu.upload(&w), gpu.upload(&d));
             }
@@ -4895,7 +4900,7 @@ impl GpuPrefillStack {
             if sb {
                 rmsnorm_batch_qsb_bytes(hidden as u32, eps, res)
             } else {
-                rmsnorm_batch_q_bytes(hidden as u32, eps, dpw, res)
+                rmsnorm_batch_q_bytes(hidden as u32, eps, dpw, res, 1)
             }
         };
         let p_rms0 = gpu.pipeline(&rms_bytes(false), 7);
@@ -4903,7 +4908,7 @@ impl GpuPrefillStack {
         // the FINAL norm feeds the head, so on a mixed stack it emits the head's face, not the body's
         let p_rms_final = if mixed {
             gpu.pipeline(
-                &rmsnorm_batch_q_bytes(hidden as u32, eps, hcarrier.pack() / 4, true),
+                &rmsnorm_batch_q_bytes(hidden as u32, eps, hcarrier.pack() / 4, true, 1),
                 7,
             )
         } else {
@@ -4920,6 +4925,8 @@ impl GpuPrefillStack {
                 eps,
                 bias,
                 qknorm,
+                1,
+                1,
             ),
             13,
         );
@@ -4929,7 +4936,7 @@ impl GpuPrefillStack {
         // different tile is a silently different dispatch shape, and the whole point of the rewrite
         // is that the answer does not move.
         let tile = attn_tile().filter(|&(rows, rts, ct, _)| {
-            let (tsz, shared) = attn_tile_shape(hd as u32, rows, rts, ct);
+            let (tsz, shared) = attn_tile_shape(hd as u32, rows, rts, ct, 1);
             let ok = rows as usize <= PREFILL_BT_MAX
                 && rows % rts == 0
                 && (hd as u32).is_multiple_of(ct)
@@ -5003,7 +5010,7 @@ impl GpuPrefillStack {
                 if pbf {
                     return (
                         gpu.pipeline(
-                            &gemv_dp4a_sb_pb_bytes(m as u32, k as u32, lw, bt, rt, uu, 1),
+                            &gemv_dp4a_sb_pb_bytes(m as u32, k as u32, lw, bt, rt, uu, 1, cr),
                             1,
                         ),
                         bt,
@@ -5011,7 +5018,7 @@ impl GpuPrefillStack {
                 }
                 return (
                     gpu.pipeline(
-                        &gemv_dp4a_sb_bytes(m as u32, k as u32, lw, bt, rt, uu, 1),
+                        &gemv_dp4a_sb_bytes(m as u32, k as u32, lw, bt, rt, uu, 1, cr),
                         6,
                     ),
                     bt,
@@ -5679,7 +5686,7 @@ impl GpuPrefillStack {
     /// (`sem_absorb` → gather states → the decode mirror), so `rp`'s 8B walk cell paid **35 calls /
     /// 8.4 s of a 41.8 s cell** re-laying KV the device had held moments before (2026-08-07, this
     /// worktree's probe2). Now the compacted `[lo, pos0)` slice of each row is staged once and
-    /// scattered as region copies ([`modelfold::gpu::Gpu::scatter`]) — the same shape
+    /// scattered as region copies ([`apeiron::gpu::Gpu::scatter`]) — the same shape
     /// [`GpuDecode::seed_kv`] already had. Positions outside `[lo, pos0+n)` hold stale bytes and
     /// that is EXACT, not approximate: `attn_prefill_module` computes `len = pos0 + i + 1` and
     /// reads keys `s < len` only, the same argument the rewind path above states.
@@ -5757,7 +5764,7 @@ impl GpuPrefillStack {
                         *hp.add(li * 4 + 3) = (st.vs[l][lo * nkv..pos0 * nkv].to_vec(), sreg);
                     }
                 });
-                let bufs: Vec<&modelfold::gpu::Buffer> = (l0..l1)
+                let bufs: Vec<&apeiron::gpu::Buffer> = (l0..l1)
                     .flat_map(|l| [&self.kc[l], &self.vc[l], &self.ks[l], &self.vs[l]])
                     .collect();
                 let groups: Vec<MirrorGroups> = hold
@@ -6016,8 +6023,8 @@ impl Qwen4Host {
 
 /// One recorded device segment: a command buffer replayed every step. What it leaves in the
 /// readback window is the step loop's own bookkeeping (`mix_rows`, the fixed `off_o`/`off_d`).
-struct QSeg {
-    cb: CommandBuffer,
+pub(crate) struct QSeg {
+    pub(crate) cb: CommandBuffer,
     /// **Profiling only** (`SERVEFOLD_GPU_DEBUG`): an attention mixer split at the QSA indexer
     /// into `[pre | indexer projections | score gemv | top-k cut]` — the same dispatches in the
     /// same order, recorded into four command buffers the step brackets with their own submits
@@ -6026,38 +6033,109 @@ struct QSeg {
     /// already carries its [`step_barrier`] and `submit_wait` serialises, so the replayed
     /// sequence is identical; only the timing windows differ. `None` records the mixer whole —
     /// the default, and the served shape when the flag is off.
-    idx_split: Option<(CommandBuffer, CommandBuffer, CommandBuffer, CommandBuffer)>,
+    pub(crate) idx_split: Option<(CommandBuffer, CommandBuffer, CommandBuffer, CommandBuffer)>,
 }
 
 /// **The qwen4 chain's device half** — the dense chain's recorded nodes, split per segment, plus
 /// the mapped windows the host seams write and read. Lives in [`GpuDecode::q4`]; `None` on the
 /// dense chain, whose one command buffer `step` replays.
-struct Qwen4Chain {
+/// **The delta-net faces a chunk step needs** (Orca item 578): the same uploaded handles the
+/// per-token segment binds, retained past `new_qwen4` so the chunk graph can build its batched
+/// projections over them. No bytes are uploaded twice.
+pub(crate) struct DnChunkDev {
+    pub(crate) qkv_w: Handle,
+    pub(crate) qkv_dm: Handle,
+    pub(crate) qkv_cr: Carrier,
+    pub(crate) z_w: Handle,
+    pub(crate) z_dm: Handle,
+    pub(crate) z_cr: Carrier,
+    pub(crate) b_w: Handle,
+    pub(crate) b_dm: Handle,
+    pub(crate) b_cr: Carrier,
+    pub(crate) a_w: Handle,
+    pub(crate) a_dm: Handle,
+    pub(crate) a_cr: Carrier,
+    pub(crate) out_w: Handle,
+    pub(crate) out_dm: Handle,
+    pub(crate) out_cr: Carrier,
+    pub(crate) conv: Handle,
+    pub(crate) dtb: Handle,
+    pub(crate) av: Handle,
+    pub(crate) ng: Handle,
+    pub(crate) recur: Handle,
+    pub(crate) cst: Handle,
+}
+
+/// The shared expert pair's faces a chunk step needs (Orca item 578).
+pub(crate) struct ShChunkDev {
+    pub(crate) gu_w: Handle,
+    pub(crate) gu_dm: Handle,
+    pub(crate) gu_cr: Carrier,
+    pub(crate) dn_w: Handle,
+    pub(crate) dn_dm: Handle,
+    pub(crate) dn_cr: Carrier,
+    pub(crate) sdff: u32,
+}
+
+/// The chain's shared scratch handles (one set for every layer), retained for the chunk graph.
+#[allow(
+    dead_code,
+    reason = "the handles back the per-token scratch the recorded segments bind; they are read through the mapped pointers beside them and must outlive the recordings"
+)]
+pub(crate) struct QScratch {
+    pub(crate) dny: Handle,
+    pub(crate) dnz: Handle,
+    pub(crate) dno: Handle,
+    pub(crate) dnb: Handle,
+    pub(crate) dngv: Handle,
+    pub(crate) o: Handle,
+    pub(crate) o_sum: Handle,
+    pub(crate) partials: Handle,
+    pub(crate) ones: Handle,
+    pub(crate) gu: Handle,
+    pub(crate) xq: Handle,
+    pub(crate) xs: Handle,
+    pub(crate) sxb: Handle,
+    pub(crate) dsh: Handle,
+    pub(crate) rb_buf: Handle,
+    pub(crate) o_rows_max: usize,
+}
+
+pub(crate) struct Qwen4Chain {
     /// the token-mixer segment per layer (attention or delta-net).
-    mixer: Vec<QSeg>,
+    pub(crate) mixer: Vec<QSeg>,
     /// the FFN segment per layer: the shared expert pair, on layers that carry one. `None` where
     /// the layer has neither a shared expert nor a dense FFN — the routed top-k is then entirely
     /// the host's seam work and the segment would record nothing.
-    ffn: Vec<Option<QSeg>>,
-    head: QSeg,
+    pub(crate) ffn: Vec<Option<QSeg>>,
+    pub(crate) head: QSeg,
     /// host-written activation streams the segments' gemvs fold: the packed words, the per-32 Σx
     /// and the per-32 scale. Written by [`quant_act`] before each submit.
-    mix_w: (Handle, *mut u8),
-    mix_sum: (Handle, *mut u8),
-    mix_scale: (Handle, *mut u8),
+    pub(crate) mix_w: (Handle, *mut u8),
+    pub(crate) mix_sum: (Handle, *mut u8),
+    pub(crate) mix_scale: (Handle, *mut u8),
     /// the HOST_CACHED readback mapping: `[vocab logits | argmax | mixer rows | one FFN row]`.
-    rb: *mut f32,
+    pub(crate) rb: *mut f32,
     /// element offset of the mixer-output window inside `rb`.
-    off_o: usize,
+    pub(crate) off_o: usize,
     /// element offset of the FFN-output row inside `rb`.
-    off_d: usize,
+    pub(crate) off_d: usize,
     /// rows the mixer left in `o`, per layer — the split-K partial count the host must sum.
-    mix_rows: Vec<u32>,
+    pub(crate) mix_rows: Vec<u32>,
     /// the activation deinterleave the built charts read (`pack()/4`), uniform across the chain's
     /// projections (asserted at build; a mixed pack would need per-projection host quantisers and
     /// this refuses instead of serving a stride bug).
-    dpw: u32,
-    hidden: usize,
+    pub(crate) dpw: u32,
+    pub(crate) hidden: usize,
+    /// the chunk step's retained faces and scratch (Orca item 578): built once here, read by
+    /// [`super::gpu_chunk`] when the dial asks for a chunked prefill
+    pub(crate) dn_dev: Vec<Option<DnChunkDev>>,
+    pub(crate) sh_dev: Vec<Option<ShChunkDev>>,
+    pub(crate) scratch: QScratch,
+    /// the chunk graph per width, built lazily at the first chunk of that width
+    pub(crate) chunk: Vec<(usize, Box<super::gpu_chunk::ChunkGraph>)>,
+    /// the last chunk step's `[chunk]` line (placement per stage), for the bench rows
+    pub(crate) last_chunk: Option<String>,
     /// the device tests' binding audit of every recorded step
     /// (`chain_steps_bind_their_modules`) — the Gemv nodes are audited where they are built
     /// ([`Vk::ssbo_set_checked`]); this walk covers the named glue dispatches
@@ -6242,7 +6320,7 @@ reads it back, and this decode refuses rather than serve a misread plane",
 /// The chain's mapped windows were sized for exactly this shape at build (words `hidden/4` u32 —
 /// the Q4-pack worst case — Σx and scale `hidden/32` f32 each), and the device reads them only in
 /// the submit that follows.
-unsafe fn quant_act(ch: &Qwen4Chain, v: &[f64]) {
+pub(crate) unsafe fn quant_act(ch: &Qwen4Chain, v: &[f64]) {
     let hidden = ch.hidden;
     assert_eq!(v.len(), hidden, "quant_act: width");
     let blocks = hidden / 32;
@@ -7091,7 +7169,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_conv_silu_bytes(cd, dc.d_conv as u32, s_qkv),
+                        &deltanet_conv_silu_fold_bytes(cd, dc.d_conv as u32, s_qkv),
                         &[dny, d.conv, d.cst, dny],
                         cd.div_ceil(64),
                         1,
@@ -7115,7 +7193,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_gk_bytes(hv, s_ba),
+                        &deltanet_gk_fold_bytes(hv, s_ba),
                         &[dnb, dngv, d.dtb, d.av],
                         hv,
                         1,
@@ -7126,7 +7204,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_rule_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
+                        &deltanet_rule_rb_bytes(hdv, hv, hk, (0, kd, 2 * kd)),
                         &[d.recur, dny, dny, dny, dngv, dnb, dno],
                         deltanet_rule_row_blocks(hdv),
                         hv,
@@ -7139,7 +7217,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &deltanet_gate_norm_bytes(hdv, hv, c.eps, dc.gate_sigmoid, s_z),
+                        &deltanet_gate_norm_fold_bytes(hdv, hv, c.eps, dc.gate_sigmoid, s_z),
                         &[dno, dnz, d.ng],
                         hv,
                         1,
@@ -7214,7 +7292,12 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &attn_qgate_split_bytes(nh, nkv, hd, if gated { s_qkv } else { 1 }),
+                            &attn_qgate_split_fold_bytes(
+                                nh,
+                                nkv,
+                                hd,
+                                if gated { s_qkv } else { 1 },
+                            ),
                             &[qkv, split, gbuf],
                             qkv_m.div_ceil(256),
                             1,
@@ -7292,7 +7375,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_key_append_bytes(a.idxd),
+                            &apeiron::gpu::nn::idx_key_append_bytes(a.idxd),
                             &[a.iplane, a.ikraw, params],
                             a.idxd.div_ceil(64).max(1),
                             1,
@@ -7320,7 +7403,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_pool_build_bytes(
+                            &apeiron::gpu::nn::idx_pool_build_bytes(
                                 a.idxd, a.kpool, c.eps, rope_dims, c.theta,
                             ),
                             &[a.iplane, a.ikn, a.ipooled, params],
@@ -7332,7 +7415,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_q_prepare_bytes(
+                            &apeiron::gpu::nn::idx_q_prepare_bytes(
                                 c.idx_heads as u32,
                                 a.idxd,
                                 c.eps,
@@ -7349,13 +7432,9 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_score_bytes(
-                                c.idx_heads as u32,
-                                a.idxd,
-                                a.kpool,
-                            ),
+                            &apeiron::gpu::nn::idx_score_bytes(c.idx_heads as u32, a.idxd, a.kpool),
                             &[a.iq, a.ipooled, params, a.iscores],
-                            modelfold::simt_nn::idx_score_groups(a.nb.max(1)),
+                            apeiron::gpu::nn::idx_score_groups(a.nb.max(1)),
                             1,
                             "idx_score",
                         )
@@ -7364,7 +7443,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_pair_scan_bytes(
+                            &apeiron::gpu::nn::idx_pair_scan_bytes(
                                 nh,
                                 a.nb,
                                 c.idx_top_k as u32 / a.kpool,
@@ -7379,7 +7458,7 @@ delta-net layers; charts built from the served faces at pack {})",
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
                             &g,
-                            &modelfold::simt_nn::idx_pair_fold_bytes(
+                            &apeiron::gpu::nn::idx_pair_fold_bytes(
                                 nh,
                                 a.nb,
                                 c.idx_top_k as u32 / a.kpool,
@@ -7552,7 +7631,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 ffn_nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &silu_mul_q_bytes(sh.sdff, sh.sdff, dpw, s_gu),
+                        &silu_mul_q_fold_bytes(sh.sdff, sh.sdff, dpw, s_gu),
                         &[gu, gu, xq, sxb, xs],
                         1,
                         1,
@@ -7663,6 +7742,67 @@ dispatches",
         // the recorded graphs must outlive every submit
         std::mem::forget(all_nodes);
 
+        // the chunk step's retained faces (Orca item 578): the same handles, no second upload
+        let dn_dev: Vec<Option<DnChunkDev>> = dns
+            .iter()
+            .map(|d| {
+                d.as_ref().map(|d| DnChunkDev {
+                    qkv_w: d.qkv_w,
+                    qkv_dm: d.qkv_dm,
+                    qkv_cr: d.qkv_cr,
+                    z_w: d.z_w,
+                    z_dm: d.z_dm,
+                    z_cr: d.z_cr,
+                    b_w: d.b_w,
+                    b_dm: d.b_dm,
+                    b_cr: d.b_cr,
+                    a_w: d.a_w,
+                    a_dm: d.a_dm,
+                    a_cr: d.a_cr,
+                    out_w: d.out_w,
+                    out_dm: d.out_dm,
+                    out_cr: d.out_cr,
+                    conv: d.conv,
+                    dtb: d.dtb,
+                    av: d.av,
+                    ng: d.ng,
+                    recur: d.recur,
+                    cst: d.cst,
+                })
+            })
+            .collect();
+        let sh_dev: Vec<Option<ShChunkDev>> = shs
+            .iter()
+            .map(|s| {
+                s.as_ref().map(|s| ShChunkDev {
+                    gu_w: s.gu_w,
+                    gu_dm: s.gu_dm,
+                    gu_cr: s.gu_cr,
+                    dn_w: s.dn_w,
+                    dn_dm: s.dn_dm,
+                    dn_cr: s.dn_cr,
+                    sdff: s.sdff,
+                })
+            })
+            .collect();
+        let scratch = QScratch {
+            dny: dny.unwrap_or(0),
+            dnz: dnz.unwrap_or(0),
+            dno: dno.unwrap_or(0),
+            dnb: dnb.unwrap_or(0),
+            dngv: dngv.unwrap_or(0),
+            o,
+            o_sum,
+            partials,
+            ones,
+            gu,
+            xq,
+            xs,
+            sxb,
+            dsh,
+            rb_buf,
+            o_rows_max: o_rows_max as usize,
+        };
         let seed_cb = unsafe { vk.command_buffer() };
         let stage_ptr_out = unsafe { vk.map(stage_mem) }.cast::<u8>();
         let chain = Qwen4Chain {
@@ -7683,6 +7823,11 @@ dispatches",
             hidden,
             walk,
             idx: idx_view,
+            dn_dev,
+            sh_dev,
+            scratch,
+            chunk: Vec::new(),
+            last_chunk: None,
         };
 
         Some(GpuDecode {
@@ -8323,7 +8468,7 @@ mod qwen4_device_tests {
         let scan = unsafe {
             make_step_named(
                 &g,
-                &modelfold::simt_nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
+                &apeiron::gpu::nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
                 &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
                 1,
                 1,
@@ -8333,7 +8478,7 @@ mod qwen4_device_tests {
         let fold = unsafe {
             make_step_named(
                 &g,
-                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &apeiron::gpu::nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
                 &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
                 1,
                 1,
@@ -8383,7 +8528,7 @@ mod qwen4_device_tests {
     }
 
     /// **THE CUT'S FOLD SCRATCH IS NEVER READ UNDEFINED OR STALE** — the sentinel kernel
-    /// ([`modelfold::simt_nn::idx_pair_sentinel_bytes`], the cut's own scratch shape, 64
+    /// ([`apeiron::gpu::nn::idx_pair_sentinel_bytes`], the cut's own scratch shape, 64
     /// lanes) fills the fold-handoff buffers with (f32::MAX, 0xFFFF_FFFF) IMMEDIATELY BEFORE
     /// the cut in the same command buffer, so any pair the cut's fold reads without the cut's
     /// scan having written it holds a value that beats every real score and a dead index: the
@@ -8456,7 +8601,7 @@ mod qwen4_device_tests {
         let sentinel = unsafe {
             make_step_named(
                 &g,
-                &modelfold::simt_nn::idx_pair_sentinel_bytes(64),
+                &apeiron::gpu::nn::idx_pair_sentinel_bytes(64),
                 &[pairf_h, pairu_h, scratch_h],
                 1,
                 1,
@@ -8466,7 +8611,7 @@ mod qwen4_device_tests {
         let scan = unsafe {
             make_step_named(
                 &g,
-                &modelfold::simt_nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
+                &apeiron::gpu::nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
                 &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
                 1,
                 1,
@@ -8476,7 +8621,7 @@ mod qwen4_device_tests {
         let fold = unsafe {
             make_step_named(
                 &g,
-                &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                &apeiron::gpu::nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
                 &[scores_h, params_h, kept_h, nk_h, pairf_h, pairu_h],
                 1,
                 1,
@@ -8593,7 +8738,7 @@ mod qwen4_device_tests {
             let serial = unsafe {
                 make_step_named(
                     &g,
-                    &modelfold::simt_nn::idx_topk_serial_bytes(nh, nb, top_pools, kpool),
+                    &apeiron::gpu::nn::idx_topk_serial_bytes(nh, nb, top_pools, kpool),
                     &[s_h, p_h, k_h, n_h],
                     1,
                     1,
@@ -8603,7 +8748,7 @@ mod qwen4_device_tests {
             let scan = unsafe {
                 make_step_named(
                     &g,
-                    &modelfold::simt_nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
+                    &apeiron::gpu::nn::idx_pair_scan_bytes(nh, nb, top_pools, kpool),
                     &[s_h, p_h, k_h, n_h, pf_h, pu_h],
                     1,
                     1,
@@ -8613,7 +8758,7 @@ mod qwen4_device_tests {
             let fold = unsafe {
                 make_step_named(
                     &g,
-                    &modelfold::simt_nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
+                    &apeiron::gpu::nn::idx_pair_fold_bytes(nh, nb, top_pools, kpool),
                     &[s_h, p_h, k_h, n_h, pf_h, pu_h],
                     1,
                     1,
@@ -8702,7 +8847,7 @@ mod qwen4_device_tests {
             // serial side) must pick the faster path at every printed size: the chosen
             // variant is the faster one, within the same 25% where the two forms tie
             let faster = serial_us.min(split_us);
-            let chosen = if (n_pool as u32) <= modelfold::simt_nn::IDX_SPLIT_MIN_POOLS {
+            let chosen = if (n_pool as u32) <= apeiron::gpu::nn::IDX_SPLIT_MIN_POOLS {
                 serial_us
             } else {
                 split_us
@@ -8712,7 +8857,7 @@ mod qwen4_device_tests {
                 "pos {pos}: the dispatched threshold must pick the faster path (serial \
                  {serial_us:.0}µs vs split {split_us:.0}µs at {n_pool} pools, chosen \
                  {chosen:.0}µs, threshold {})",
-                modelfold::simt_nn::IDX_SPLIT_MIN_POOLS,
+                apeiron::gpu::nn::IDX_SPLIT_MIN_POOLS,
             );
         }
     }

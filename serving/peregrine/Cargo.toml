@@ -10,7 +10,10 @@ name = "fold-profile"
 path = "src/bin/fold_profile.rs"
 
 [dependencies]
-apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.3.0" }
+# DEV PIN during Orca item 578 (the device chain on the basis): the branch of
+# https://github.com/webfold-ai/apeiron/pull/81 — the fork's kernel forms + the runtime's
+# allocation high-water mark. Replaced by the release tag before merge.
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "ea6d077a9a925239185a396d51525f3ea41e23fd" }
 wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["codec", "syntax", "derive", "validate"] }
 modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "729d4368088d9dab57c6bed709e2d7b81e1d266d" }
 # The image lift lives in the modality crate, not in the serving core: a decision workload that
@@ -30,9 +33,10 @@ default = []
 # The offline QSA summary-field instrument (src/serve/model/qsa_field.rs and the `qsa_field`
 # example). Off by default so the serving build carries none of it.
 bench = []
-# The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve).
-# Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
-gpu = ["modelfold/gpu"]
+# The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve):
+# the device surface stands on apeiron's `gpu` module — its runtime, its kernel builders (Orca item
+# 578; before, the vendored modelfold copy carried lane-written kernels beside the port). Off by default.
+gpu = ["apeiron/gpu"]
 # The ORACLE: the host-side reference that forms a projection's weights in the model's basis,
 # per weight, exactly from the stored blocks — for the per-projection parity under test, never a
 # step the bench or the server takes (owner rule e14429).
