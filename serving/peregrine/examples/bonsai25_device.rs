@@ -10,11 +10,19 @@
 //!   codes and its own 2-byte f16 scales, 2.125 bpw), the recurrent states and the scratch,
 //!   against free VRAM with a 650 MiB margin. Over the line: `FIT-REFUSED`, exit 73, nothing
 //!   uploaded.
-//! - The per-projection control (the device `[fold → (quantize) → as-stored gemv]`, both gemv
-//!   forms, against the un-folded oracle's f64 product on the official file, under PR #84's
-//!   `max_abs_diff < 1e-3`) is a test,
+//! - The per-projection control (the device `[fold → (quantize) → as-stored gemv]` against the
+//!   CPU path, the cfg(test) oracle and the kernel's own arithmetic) is a test,
 //!   `serve::model::asstored_device_tests::device_parity_on_the_official_file` (`--features
 //!   gpu`, `--ignored`) — never a step this bench takes.
+//!
+//! **The two rates a row prints, stated once.** `prefill_tok_s = prompt_tokens / prefill_s`,
+//! `prompt_tokens` the post-template ids the prompt step consumed (BOS included) and
+//! `prefill_s` the sum of the prompt steps' durations. `decode_tok_s = (out_tokens − 1) /
+//! decode_s`: the first output token is the argmax of the last prompt step's logits — it is the
+//! TTFT, not a decoded token — so `out_tokens − 1` decode steps produced tokens 2..n, and
+//! `decode_s` is the span from the first token's arrival (`ttft_s`) to the last's. (The same
+//! arithmetic as `inter_token_ms_median`: 138.9 ms is 7.2 tok/s.) The runbook's and the PR body's
+//! rows print these two fields as the example prints them.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

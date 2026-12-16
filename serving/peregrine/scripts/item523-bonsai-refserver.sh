@@ -1,11 +1,10 @@
 #!/bin/bash
 # Reference rows through the reference runtime's SERVER, for the speculative (MTP) and
 # non-speculative rows alike, from a RENAMED copy of the pinned build on a loopback non-default
-# port. Why a renamed copy: the benchmark host carries a system unit (lfm2-inference.service,
-# its model file gone) that fails 0.3 s after every start and re-arms every 5 s, and whose
-# ExecStartPre is `pkill -x llama-server` — it sends SIGTERM to every process NAMED llama-server
-# on the host, this job's included. The copy is made from the pinned build this item already
-# uses and lives in the item's scratch; nothing of the host's is touched.
+# port. Why a renamed copy: the benchmark host carries a host unit that kills every process
+# NAMED llama-server shortly after it starts (so this job's server would be signalled too). The
+# copy is made from the pinned build this item already uses and lives in the item's scratch;
+# nothing of the host's is touched.
 #
 # Per prompt: the templated prompt of the parity file (the bench's own), n_predict N, temperature
 # 0, streamed, so every token's arrival is timestamped (first visible token latency; inter-token

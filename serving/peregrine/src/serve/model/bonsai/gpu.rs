@@ -8,15 +8,16 @@
 //! d·(Σ q·x) − d·(Σ x) per group, the chart laid out by apeiron::engine::pq2_0_chart_layout
 //! (super::chart): 2.125 bpw, the chart that fits the 8 GB card. Nothing here emits SPIR-V.
 //!
-//! The fold is apeiron's too, and it runs on the HOST: apeiron carries no device
-//! Walsh-Hadamard at the pinned revision, so each normed activation is rotated through the CPU
-//! path's own HadamardFold::fold_activation (apeiron's exact integer engine::fwht_fixed) in the
-//! host-visible buffer the norm wrote, and the folded activation is what the device's int8 chart
-//! is cut from. The GDN's two small F32 projections (ssm_beta, ssm_alpha, 48 rows each, not
-//! folded) are the host's dot products on the same normed activation. The cost of those host
-//! passes is measured and reported with the rows. The laws hold throughout: the rotation is
-//! applied to the activation, the kernel is the signed fold over the stored codes, and no code
-//! on this path forms a weight value.
+//! The fold is apeiron's too, and it runs on the HOST: apeiron's device fold
+//! (`gpu::simt::hadamard::fwht_fixed_module`) works on i64 words and carries no f32→Q32.32 /
+//! Q32→f32 glue kernel at the pinned revision, so each normed activation is rotated through the
+//! CPU path's own HadamardFold::fold_activation (apeiron's exact integer engine::fwht_fixed) in
+//! the host-visible buffer the norm wrote, and the folded activation is what the device's int8
+//! chart is cut from (the two glue kernels are item 573's). The GDN's two small F32 projections
+//! (ssm_beta, ssm_alpha, 48 rows each, not folded) are the host's dot products on the same normed
+//! activation. The cost of those host passes is measured and reported with the rows. The laws
+//! hold throughout: the rotation is applied to the activation, the kernel is the signed fold over
+//! the stored codes, and no code on this path forms a weight value.
 //!
 //! One decode step is a sequence of submits per block; the attention block's read (QK norms,
 //! RoPE, the softmax over the host K/V cache) stays on the host, as in the first chain.

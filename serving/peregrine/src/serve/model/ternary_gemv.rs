@@ -245,9 +245,13 @@ impl Pq2AsStored {
     ///
     /// The activation's fixed-point is chosen per call so every group term is EXACT in apeiron's
     /// wrapping `i64`: with `s` fractional bits the term `d·Σ(q−1)·x` carries `32 + s` of them, and
-    /// `|d|·2·Σ|x|` over a group (the bound apeiron's fold can reach) must stay under `2^62`;
-    /// `s` is the largest in `8..=24` for which it does, and a face whose activation range leaves
-    /// no such `s` is refused by name (a defect to surface, never a silent wrap).
+    /// `2^(32+s)` times `|d|·2·Σ|x|` over a group (the bound apeiron's fold can reach) must stay
+    /// under `2^63`. The code takes `s = ⌊30 − log₂ worst⌋ − 1`, clamped to `8..=24` — one below
+    /// the largest `s` the bound allows, so the product sits at or under `2^62` and the fold's
+    /// rounding of the activation (each scaled code sum within 128 of the exact one: at most
+    /// `2^39·max_scale` after the Q32.32 scale) cannot carry a term over `2^63` either. A face
+    /// whose activation range leaves no `s` in `8..=24` is refused by name (a defect to surface,
+    /// never a silent wrap).
     pub fn chart_fold_rows(&self, x: &[f32], rows: &[usize]) -> Result<Vec<f32>, String> {
         use apeiron::engine::chart_fold_pq2_row;
         let k = self.k;

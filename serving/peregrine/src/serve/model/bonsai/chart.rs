@@ -103,10 +103,10 @@ pub fn layout(raw: &[u8], m: usize, k: usize) -> (Vec<u32>, Vec<u32>) {
 impl AsStored {
     /// Lay out tensor `name` of `g` as the device chart AND keep its bytes for the host
     /// references — the oracle's side of the parity control (owner rule e14429: per-weight
-    /// floats live only here, under test or the oracle feature).
+    /// floats live only here, under test or the oracle feature). Refused by name: a type other
+    /// than PQ2_0, a rank other than two, an input width that is not a multiple of 128, fewer
+    /// bytes than the tensor's blocks need.
     #[cfg(any(test, feature = "oracle"))]
-    /// Lay out tensor `name` of `g` as the device chart. Refused by name: a type other than
-    /// PQ2_0, a rank other than two, an input width that is not a multiple of 128.
     pub fn from_gguf(g: &Gguf, name: &str) -> Result<AsStored, String> {
         let t = g
             .tensor(name)

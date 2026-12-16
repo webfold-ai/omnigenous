@@ -1,7 +1,8 @@
 //! THE DEVICE parity for the as-stored path (Orca item 523), feature `gpu`: the device chain's
-//! `[fold → quantize(s) → gemv(s)]` per projection, in its three gemv forms, against the cfg(test)
-//! oracle on the official file — PR #84's single-layer bound, on the GPU. `#[ignore]`d: a Vulkan
-//! device and `BONSAI_GGUF`; run explicitly on the GPU host.
+//! `[fold → quantize(s) → gemv(s)]` per projection, in its one gemv form (apeiron's per-128
+//! DP4A kernel over the int8 activation chart), against the CPU path, PR #84's kernel harness,
+//! the cfg(test) oracle and the kernel's own arithmetic, on the official file. `#[ignore]`d: a
+//! Vulkan device and `BONSAI_GGUF`; run explicitly on the GPU host.
 
 use super::*;
 use crate::serve::gguf::Gguf;
@@ -28,14 +29,18 @@ fn rng(seed: u64) -> impl FnMut() -> f64 {
 }
 
 /// **THE device parity (Orca item 523): the device chain's one step per projection, on apeiron's
-/// kernels, against the CPU kernel and the oracle.** For every folded projection of block 0
+/// kernels, against the CPU path and the oracle.** For every folded projection of block 0
 /// (GDN), the first attention block and the head, the device path `[host fold (apeiron's
 /// fwht_fixed) → int8 chart (apeiron's quantizer) → apeiron's Q2 chart gemv]` over the file's
-/// bytes is compared twice: against the CPU as-stored kernel (`pq2_rows`, PR #84's, the harness)
-/// — the device kernel's parity to the CPU kernel — and against the cfg(test) oracle's f64 dot of
-/// the un-folded rows, where PR #84's 1e-3 bound is stated and the int8 activation chart's
-/// distance from it is reported, not loosened. `#[ignore]`d (a Vulkan device and `BONSAI_GGUF`),
-/// run explicitly on the GPU host.
+/// bytes is compared four ways: against the CPU path (`Pq2AsStored::chart_fold_rows`, the
+/// serving matmul: apeiron's chart fold) and against PR #84's `pq2_rows` kernel harness (the two
+/// agree to 2.729e-7 by the CPU controls); against the cfg(test) oracle's f64 dot of the
+/// un-folded rows, where PR #84's 1e-3 bound is stated and the int8 activation chart's distance
+/// from it is reported, not loosened; and against `chart::AsStored::dot_kernel`, the arithmetic
+/// the kernel performs on the quantized activations. ASSERTED: the device argmax equals the CPU
+/// path's on every projection, and the device is within PR #84's 1e-3 (relative to the oracle's
+/// rms) of its own arithmetic — so the whole distance to the oracle is the int8 chart's, by
+/// measurement. `#[ignore]`d (a Vulkan device and `BONSAI_GGUF`), run explicitly on the GPU host.
 #[test]
 #[ignore = "needs a Vulkan device and BONSAI_GGUF (the official GGUF)"]
 fn device_parity_on_the_official_file() {
@@ -47,6 +52,8 @@ fn device_parity_on_the_official_file() {
     use modelfold::gpu::{Dispatch, Gpu};
     const LOCAL: u32 = 128;
     const DPW: u32 = Carrier::Q2.pack() / 4;
+    // PR #84's single-layer bound, relative to the oracle's rms: the kernel-arithmetic reference.
+    const KERNEL_BOUND: f64 = 1e-3;
     let Some(path) = official() else {
         eprintln!("BONSAI_GGUF unset: device parity skipped");
         return;
@@ -109,7 +116,10 @@ fn device_parity_on_the_official_file() {
     let rows = 256usize;
     let mut r = rng(20261216);
     let mut worst_cpu = 0f64;
+    let mut worst_serving = 0f64;
+    let mut worst_kernel = 0f64;
     let mut worst_oracle = 0f64;
+    let mut agreed = 0usize;
     for (label, name, grp) in &cases {
         let t = g.tensor(name).expect("tensor");
         let (k, m_all) = (t.dims[0] as usize, t.dims[1] as usize);
@@ -118,14 +128,15 @@ fn device_parity_on_the_official_file() {
             .tensor_bytes_prefix(t, (m * k / 128 * 34) as u64)
             .expect("bytes");
         let x: Vec<f64> = (0..k).map(|_| r()).collect();
-        // the CPU kernel (the harness): PR #84's pq2_gemv over the same bytes, the fold applied
         let face = Pq2AsStored::from_gguf(&g, std::sync::Arc::new(fold.clone()), &[name], *grp)
             .expect("the CPU as-stored face");
-        let y_cpu: Vec<f32> = pq2_rows(
-            &face,
-            &x.iter().map(|v| *v as f32).collect::<Vec<_>>(),
-            &(0..m).collect::<Vec<_>>(),
-        );
+        let x_f32: Vec<f32> = x.iter().map(|v| *v as f32).collect();
+        // the CPU path (the serving matmul): the same host fold, then apeiron's chart fold
+        let y_serving: Vec<f32> = face
+            .chart_fold_rows(&x_f32, &(0..m).collect::<Vec<_>>())
+            .expect("the serving chart fold");
+        // PR #84's kernel, the harness (cfg(test))
+        let y_cpu: Vec<f32> = pq2_rows(&face, &x_f32, &(0..m).collect::<Vec<_>>());
         // the oracle: the un-folded rows, f64 dot
         let mut w = g.dequant_prefix(name, m * k).expect("test-only dequant");
         fold.unfold(name, &mut w, k, *grp)
@@ -139,6 +150,15 @@ fn device_parity_on_the_official_file() {
         fold.fold_activation(name, k, &mut xf, *grp)
             .expect("the activation fold");
         let (words, dm) = chart::layout(&raw, m, k);
+        // the kernel-arithmetic reference: the chart's dot_kernel over the same folded activation
+        let chart_ref = chart::AsStored {
+            words: words.clone(),
+            dm: dm.clone(),
+            m,
+            k,
+            raw: raw.clone(),
+        };
+        let y_kernel: Vec<f64> = (0..m).map(|rr| chart_ref.dot_kernel(rr, &xf)).collect();
         let wb = gpu.upload(&words);
         let dmb = gpu.upload(&dm);
         let (xbuf, x_ptr) = gpu.host_buffer(k * 4);
@@ -172,6 +192,16 @@ fn device_parity_on_the_official_file() {
             .zip(&y_cpu)
             .map(|(vd, vc)| (f64::from(*vd) - f64::from(*vc)).abs())
             .fold(0f64, f64::max);
+        let d_serving = y_dev
+            .iter()
+            .zip(&y_serving)
+            .map(|(vd, vc)| (f64::from(*vd) - f64::from(*vc)).abs())
+            .fold(0f64, f64::max);
+        let d_kernel = y_dev
+            .iter()
+            .zip(&y_kernel)
+            .map(|(vd, vk)| (f64::from(*vd) - vk).abs())
+            .fold(0f64, f64::max);
         let d_oracle = y_dev
             .iter()
             .zip(&y_oracle)
@@ -182,22 +212,35 @@ fn device_parity_on_the_official_file() {
             .enumerate()
             .max_by(|aa, bb| aa.1.total_cmp(bb.1))
             .unwrap();
-        let (am_c, _) = y_cpu
+        let (am_s, _) = y_serving
             .iter()
             .enumerate()
             .max_by(|aa, bb| aa.1.total_cmp(bb.1))
             .unwrap();
         worst_cpu = worst_cpu.max(d_cpu);
+        worst_serving = worst_serving.max(d_serving);
+        worst_kernel = worst_kernel.max(d_kernel);
         worst_oracle = worst_oracle.max(d_oracle);
+        agreed += (am_d == am_s) as usize;
         eprintln!(
-            "device parity {label} ({m} of {m_all} rows x {k}{}): vs CPU kernel max_abs_diff = {d_cpu:.3e} (rel {:.2e}); vs oracle max_abs_diff = {d_oracle:.3e} (bound 1e-3 {}), argmax {}",
+            "device parity {label} ({m} of {m_all} rows x {k}{}): vs CPU path (chart_fold_rows) max_abs_diff = {d_serving:.3e}; vs PR #84's kernel (the harness) {d_cpu:.3e}; vs its own arithmetic (dot_kernel) {d_kernel:.3e} ({:.2e} of rms; bound {KERNEL_BOUND:.0e}); vs oracle {d_oracle:.3e} ({:.2e} of rms; PR #84's 1e-3 bound {}), argmax {}",
             if grp.is_some() { ", grouped" } else { "" },
-            d_cpu / rms.max(1e-30),
+            d_kernel / rms.max(1e-30),
+            d_oracle / rms.max(1e-30),
             if d_oracle < 1e-3 { "met" } else { "NOT met (the int8 activation chart)" },
-            if am_d == am_c { "agrees" } else { "DIFFERS" },
+            if am_d == am_s { "agrees" } else { "DIFFERS" },
+        );
+        assert_eq!(
+            am_d, am_s,
+            "device parity {label}: the device argmax row differs from the CPU path's"
+        );
+        assert!(
+            d_kernel <= KERNEL_BOUND * rms,
+            "device parity {label}: the device kernel is farther than {KERNEL_BOUND:.0e} of the oracle's rms from its own arithmetic (dot_kernel): {d_kernel:.3e} vs rms {rms:.3e}"
         );
     }
     eprintln!(
-        "device parity on apeiron's kernels: worst vs CPU kernel {worst_cpu:.3e}; worst vs oracle {worst_oracle:.3e} (PR #84's 1e-3 bound, stated)"
+        "device parity on apeiron's kernels: argmax agrees with the CPU path on {agreed}/{} projections; worst vs CPU path {worst_serving:.3e}; vs PR #84's kernel {worst_cpu:.3e}; vs the kernel's own arithmetic (dot_kernel) {worst_kernel:.3e}; worst vs oracle {worst_oracle:.3e} (PR #84's 1e-3 bound, stated)",
+        cases.len()
     );
 }
