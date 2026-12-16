@@ -140,3 +140,6 @@ mod tests;
 mod tiers_gguf_tests;
 #[cfg(test)]
 mod tiers_tests;
+
+#[cfg(all(test, not(feature = "gpu")))]
+mod chunk_transient_tests;
