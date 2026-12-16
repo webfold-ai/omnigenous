@@ -971,6 +971,10 @@ impl GpuDecode {
                 if !lw.experts.is_empty() {
                     let rl = cpu_matvec(&lw.router, mx);
                     let sel = route_topk(cfg, &rl, lw.router_bias.as_deref());
+                    // the route tally (`SERVEFOLD_ROUTE_TALLY_FILE`), fed as the CPU chunk feeds it
+                    if sm::route_tally_armed() {
+                        sm::moe_tally_feed(cfg, li, &sel);
+                    }
                     if let Some(table) = &lw.tiers {
                         table.advance_token();
                     }

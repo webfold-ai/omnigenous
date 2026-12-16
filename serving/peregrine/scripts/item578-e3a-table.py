@@ -34,6 +34,14 @@ def med_iqr(xs):
     q = statistics.quantiles(s, n=4)
     return statistics.median(s), q[0], q[2]
 
+def pool_desc(loadrow):
+    p = loadrow.get("pool")
+    if not p:
+        return "off (every routed expert on the host)"
+    return (f"on, budget {p.get('bytes') or 'the policy default (8 GB)'}, upload share "
+            f"{p.get('upload_share') or 'the policy default (1 %)'}, static profile {p.get('profile') or 'none'}")
+
+
 def fmt(m, lo, hi, nd=1):
     if m is None:
         return "—"
@@ -142,13 +150,13 @@ def main():
     chains = sorted({r.get("chain", "cpu") for r in rows})
     chain_label = " + ".join(chains)
     out.append(f"# E3a — the prefill chunk dial on the as-stored qwen4exp path, {chain_label} chain (pass {os.path.basename(a.run)})\n")
-    out.append(f"Checkpoint: `{os.path.basename(loadrow.get('gguf', '?'))}` at carrier {loadrow.get('carrier')}, loaded in {loadrow.get('load_s')} s, resident {loadrow.get('rss_mib')} MiB (HWM {loadrow.get('rss_hwm_mib')} MiB); kv cap {loadrow.get('kv_cap')}.\n")
+    out.append(f"Checkpoint: `{os.path.basename(loadrow.get('gguf', '?'))}` at carrier {loadrow.get('carrier')}, loaded in {loadrow.get('load_s')} s, resident {loadrow.get('rss_mib')} MiB (HWM {loadrow.get('rss_hwm_mib')} MiB); kv cap {loadrow.get('kv_cap')}; VRAM expert pool: {pool_desc(loadrow)}.\n")
     out.append(f"Auto rule (written before the run): `{loadrow.get('auto_rule')}` → auto arm at C = {loadrow.get('auto_chunk_width')}.\n")
     if union:
         out.append("The pass ran BESIDE the other lanes (owner ruling: the build box is a dedicated test machine): " + ", ".join(f"{n} (peak RSS {r} MiB)" for n, r in sorted(union.items())) + " — the samplers (mem.log, others.log, vram.log in the run directory) hold the 1-15 s record.\n")
-    out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run.\n")
+    out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run; mem MiB = MemAvailable before the run, the floor it was admitted at in brackets (the CPU lane's 8,000, or ITEM578_FLOOR_MIB for a pass run beside other lanes; SwapFree at least 2,000 for every run).\n")
     out.append("## peregrine (ours)\n")
-    out.append("| prompt | chain | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB | placement | beside |")
+    out.append("| prompt | chain | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB (floor) | placement | beside |")
     out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     by = {}
     for r in rows:
@@ -164,7 +172,7 @@ def main():
             loads = ", ".join(f"{float(r['load1_before']):.2f}" for r in rs if r.get('load1_before') is not None)
             strict = sum(1 for r in rs if r.get("strict_pass"))
             placement = (rs[0].get("placement") or "—").replace("|", "/")
-            out.append(f"| {n} | {rs[0].get('chain', 'cpu')} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} | {placement} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
+            out.append(f"| {n} | {rs[0].get('chain', 'cpu')} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {placement} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
     out.append("")
     prow = [r for r in rows if r.get("at_start") and r.get("at_end")]
     if prow:

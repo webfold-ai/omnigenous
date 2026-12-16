@@ -458,7 +458,7 @@ static ROUTE_TALLY_FILE: std::sync::LazyLock<Option<String>> =
     });
 
 /// Whether the route tally is being kept for a dump ([`ROUTE_TALLY_FILE`]).
-fn route_tally_armed() -> bool {
+pub(crate) fn route_tally_armed() -> bool {
     ROUTE_TALLY_FILE.is_some()
 }
 
