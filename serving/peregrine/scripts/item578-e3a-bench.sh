@@ -63,9 +63,9 @@ ADM=30000
 if [ "$A" -lt "$ADM" ] || [ "$D" -lt 6200 ]; then say "ADMISSION-REFUSED: MemAvailable $A MiB (need $ADM), root $D MiB (need 6200)"; echo "ADMISSION-REFUSED mem=$A root=$D" > "$TAG/REFUSED"; exit 73; fi
 say "lease taken: mem $A MiB, root $D MiB, vram free $(vfree) MiB, load $(cut -d' ' -f1-3 /proc/loadavg)"
 # ── the samplers: memory and disk every 2 s, the card every 1 s ──────────────────────────────
-( while true; do echo "$(at) mem_mib=$(avail) root_mib=$(df -Pm / | awk 'NR==2 {print $4}') shm_mib=$(df -Pm /dev/shm | awk 'NR==2 {print $4}') load=$(cut -d' ' -f1-3 /proc/loadavg)"; sleep 2; done ) > "$TAG/mem.log" & SP2=$!
-( while true; do echo "$(at) $(nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu,power.draw --format=csv,noheader 2>/dev/null)"; sleep 1; done ) > "$TAG/vram.log" & SP1=$!
-( while true; do echo "$(at) $(others)"; sleep 15; done ) > "$TAG/others.log" & SP4=$!
+( while true; do echo "$(at) mem_mib=$(avail) root_mib=$(df -Pm / | awk 'NR==2 {print $4}') shm_mib=$(df -Pm /dev/shm | awk 'NR==2 {print $4}') load=$(cut -d' ' -f1-3 /proc/loadavg)"; sleep 2; done ) > "$TAG/mem.log" 9>&- & SP2=$!
+( while true; do echo "$(at) $(nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu,power.draw --format=csv,noheader 2>/dev/null)"; sleep 1; done ) > "$TAG/vram.log" 9>&- & SP1=$!
+( while true; do echo "$(at) $(others)"; sleep 15; done ) > "$TAG/others.log" 9>&- & SP4=$!
 # the memory guard: THIS job's bench is stopped alone under 4,000 MiB of MemAvailable (the box
 # would swap; the kernel's victim would be the largest resident set, this bench) — never another
 # lane's process, by name or otherwise
@@ -79,18 +79,19 @@ say "lease taken: mem $A MiB, root $D MiB, vram free $(vfree) MiB, load $(cut -d
       break
     fi
     sleep 5
-  done ) >> "$LOG" 2>&1 & SP5=$!
+  done ) >> "$LOG" 2>&1 9>&- & SP5=$!
 cleanup() {
   kill $SP1 $SP2 $SP4 $SP5 2>/dev/null; wait $SP1 $SP2 $SP4 $SP5 2>/dev/null
   [ -n "${SRVPID:-}" ] && kill "$SRVPID" 2>/dev/null && wait "$SRVPID" 2>/dev/null
+  flock -u 9 2>/dev/null
   say "##### pass end: mem $(avail) MiB, root $(df -Pm / | awk 'NR==2 {print $4}') MiB, vram used peak $(awk -F', ' '{gsub(/ MiB/,"",$1); if ($1+0 > m) m=$1+0} END {print m}' "$TAG/vram.log") MiB"
 }
 trap cleanup EXIT
 # ── ours: every arm from ONE load ───────────────────────────────────────────────────────────
 say "== peregrine: arms $ARMS, prompts $PROMPTS, np $NP, n_gen $NG, ctx $CTX, repeat $REPEAT"
 unset SERVEFOLD_CHUNKED_PREFILL SERVEFOLD_PREFILL_ROWS SERVEFOLD_GPU SERVEFOLD_GPU_PREFILL SERVEFOLD_VRAM_POOL SERVEFOLD_MOE_TIERS
-( while true; do echo "$(at) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$TAG/peregrine.load" & SP3=$!
-nice -n 5 "$ITEM578_BIN" "$ITEM578_GGUF" "$NP" "$NG" "$CTX" --arms "$ARMS" --repeat "$REPEAT" --prompts "$PROMPTS" --pin "$TAG/prompts.json" > "$TAG/peregrine.rows.jsonl" 2> "$TAG/peregrine.stderr"
+( while true; do echo "$(at) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$TAG/peregrine.load" 9>&- & SP3=$!
+nice -n 5 "$ITEM578_BIN" "$ITEM578_GGUF" "$NP" "$NG" "$CTX" --arms "$ARMS" --repeat "$REPEAT" --prompts "$PROMPTS" --pin "$TAG/prompts.json" > "$TAG/peregrine.rows.jsonl" 2> "$TAG/peregrine.stderr" 9>&-
 PRC=$?; kill $SP3 2>/dev/null; wait $SP3 2>/dev/null
 say "peregrine rc=$PRC rows=$(grep -c '"kind":"row"' "$TAG/peregrine.rows.jsonl") pins ok $(grep -o '"pins_ok":[0-9]*' "$TAG/peregrine.rows.jsonl" | tail -1) of $(grep -o '"pins_all":[0-9]*' "$TAG/peregrine.rows.jsonl" | tail -1)"
 grep '"kind":"load"' "$TAG/peregrine.rows.jsonl" | cut -c1-600
@@ -106,7 +107,10 @@ for arm in ${LLAMA//,/ }; do
   esac
   [ -n "$NGL" ] && ARGS+=(-ngl "$NGL")
   say "== llama.cpp $arm: ${ARGS[*]:-<defaults>} (ngl ${NGL:-auto}), port $PORT"
-  ( cd "$TAG" && "$SRV" -m "$ITEM578_GGUF" -c "$CTX" -np 1 --host 127.0.0.1 --port "$PORT" "${ARGS[@]}" > "$TAG/llama-$arm.server.log" 2>&1 ) &
+  # exec, so $! is the SERVER's pid (a bare subshell would leave an orphan when killed), and the
+  # lease's fd closed for it: a child that inherits the lock fd keeps the lease alive after this
+  # runner exits (the 77-minute self-inflicted hold of the first smoke, 05:55-07:29Z, was that)
+  ( cd "$TAG" && exec "$SRV" -m "$ITEM578_GGUF" -c "$CTX" -np 1 --host 127.0.0.1 --port "$PORT" "${ARGS[@]}" > "$TAG/llama-$arm.server.log" 2>&1 ) 9>&- &
   SRVPID=$!
   up=0
   # /health answers 503 with a JSON body while the model loads, so the gate is HTTP 200, not a reply
