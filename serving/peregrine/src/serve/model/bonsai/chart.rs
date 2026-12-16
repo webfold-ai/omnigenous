@@ -17,6 +17,7 @@
 //! the sub-block's true float sum for the `lo` term) — the difference between the two is the
 //! activation quantization's, and the difference between the kernel and the second is the kernel's.
 
+#[cfg(any(test, feature = "oracle"))]
 use rayon::prelude::*;
 
 use apeiron::engine::pq2_0_chart_layout;
@@ -160,6 +161,7 @@ impl AsStored {
     }
 
     /// Row `r`'s block `b`: `(d, the 32 code bytes)`.
+    #[cfg(any(test, feature = "oracle"))]
     fn block(&self, r: usize, b: usize) -> (f32, &[u8]) {
         let kb = self.blocks_per_row();
         let o = (r * kb + b) * BLOCK_BYTES;
@@ -168,6 +170,7 @@ impl AsStored {
     }
 
     /// The exact float product `W·x` for row `r`: ternary weights × float activations, f64 sums.
+    #[cfg(any(test, feature = "oracle"))]
     pub fn dot_f32(&self, r: usize, x: &[f32]) -> f64 {
         let mut acc = 0f64;
         for b in 0..self.blocks_per_row() {
@@ -188,6 +191,7 @@ impl AsStored {
 
     /// The arithmetic the kernel performs: per 32-block, int8 activation codes with a per-block
     /// scale `sx = max|x|/127` and the block's true float sum `xs`; `y += d·(sx·(Σ q·xq) − xs)`.
+    #[cfg(any(test, feature = "oracle"))]
     pub fn dot_kernel(&self, r: usize, x: &[f32]) -> f64 {
         self.dot_kernel_offset(r, x, 1.0)
     }
@@ -195,6 +199,7 @@ impl AsStored {
     /// [`Self::dot_kernel`] with the offset term scaled by `offset` (1 is the kernel's; 0 and 2
     /// are the two ways a scale-word pairing can be wrong — the self-test reports against all
     /// three so a mismatch names its own cause).
+    #[cfg(any(test, feature = "oracle"))]
     pub fn dot_kernel_offset(&self, r: usize, x: &[f32], offset: f64) -> f64 {
         let mut acc = 0f64;
         for b in 0..self.blocks_per_row() {
@@ -229,6 +234,7 @@ impl AsStored {
     }
 
     /// The whole product against one activation, both references: `(exact, kernel-arithmetic)`.
+    #[cfg(any(test, feature = "oracle"))]
     pub fn matvec_refs(&self, x: &[f32]) -> (Vec<f64>, Vec<f64>) {
         assert_eq!(x.len(), self.k, "activation width");
         let ex: Vec<f64> = (0..self.m)
@@ -298,7 +304,7 @@ mod tests {
             for b in 0..kb {
                 let o = (r * kb + b) * BLOCK_BYTES;
                 // the file's own f16 d, two rows per word (even row low, odd row high), one per group
-                let word = dm[b * ((m + 1) / 2) + r / 2];
+                let word = dm[b * m.div_ceil(2) + r / 2];
                 let half = (word >> (16 * (r as u32 & 1))) as u16;
                 let dbits = u16::from_le_bytes([raw[o], raw[o + 1]]);
                 assert_eq!(half, dbits);

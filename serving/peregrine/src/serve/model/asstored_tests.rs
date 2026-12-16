@@ -619,7 +619,7 @@ fn host_fold_cost_at_the_chain_widths() {
     let fold = HadamardFold::from_gguf(&g)
         .expect("prism.hadamard contract")
         .expect("a folded (PrismML) GGUF");
-    let grouped = grouped_of(&fold, &qwen35_gguf_config(&g, &g.arch().to_string()));
+    let grouped = grouped_of(&fold, &qwen35_gguf_config(&g, g.arch()));
     let mut r = rng(7);
     for (k, name, grp) in [
         (5120usize, "blk.0.attn_qkv.weight", None),

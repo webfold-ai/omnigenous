@@ -66,21 +66,42 @@ fn device_parity_on_the_official_file() {
                 .any(|n| n == &format!("blk.{l}.ssm_out.weight"))
         })
         .expect("an attention block");
-    let p0 = format!("blk.0.");
+    /// One parity case: its label, its tensor, the grouped shape of its activation fold.
+    type Case = (&'static str, String, Option<(usize, usize, usize)>);
     let p3 = format!("blk.{attn_block}.");
-    let cases: Vec<(&str, String, Option<(usize, usize, usize)>)> = vec![
-        ("blk.0.attn_qkv", format!("{p0}attn_qkv.weight"), None),
-        ("blk.0.attn_gate", format!("{p0}attn_gate.weight"), None),
-        ("blk.0.ssm_out", format!("{p0}ssm_out.weight"), grouped),
-        ("blk.0.ffn_gate", format!("{p0}ffn_gate.weight"), None),
-        ("blk.0.ffn_up", format!("{p0}ffn_up.weight"), None),
-        ("blk.0.ffn_down", format!("{p0}ffn_down.weight"), None),
+    let cases: Vec<Case> = vec![
+        (
+            "blk.0.attn_qkv",
+            String::from("blk.0.attn_qkv.weight"),
+            None,
+        ),
+        (
+            "blk.0.attn_gate",
+            String::from("blk.0.attn_gate.weight"),
+            None,
+        ),
+        (
+            "blk.0.ssm_out",
+            String::from("blk.0.ssm_out.weight"),
+            grouped,
+        ),
+        (
+            "blk.0.ffn_gate",
+            String::from("blk.0.ffn_gate.weight"),
+            None,
+        ),
+        ("blk.0.ffn_up", String::from("blk.0.ffn_up.weight"), None),
+        (
+            "blk.0.ffn_down",
+            String::from("blk.0.ffn_down.weight"),
+            None,
+        ),
         ("blk.3.attn_q", format!("{p3}attn_q.weight"), None),
         ("blk.3.attn_k", format!("{p3}attn_k.weight"), None),
         ("blk.3.attn_v", format!("{p3}attn_v.weight"), None),
         ("blk.3.attn_output", format!("{p3}attn_output.weight"), None),
         ("blk.3.ffn_down", format!("{p3}ffn_down.weight"), None),
-        ("output", "output.weight".to_string(), None),
+        ("output", String::from("output.weight"), None),
     ];
     let gpu = Gpu::new().expect("vulkan device");
     eprintln!("# device {}", gpu.device_name());
