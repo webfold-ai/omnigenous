@@ -46,7 +46,7 @@ say "gguf=$ITEM578_GGUF bin=$ITEM578_BIN runtime=$ITEM578_RUNTIME tag=$TAG"
 # ── beside the others (owner ruling: the build box is a dedicated test machine; lanes run beside
 #    each other): the other heavy jobs are RECORDED, never waited on — per row by the bench, and
 #    here every 15 s with the resident size, for the table's statement ──────────────────────
-others() { ps -eo pid,rss,args | grep -E "aeneas|qsa_field|prompt_stage_peaks|llama-server|bonsai25_bench|zaya1|qwen4_serve|cargo|rustc" | grep -v grep | awk '{printf "%s:%s:%dMiB ", $3, $1, $2/1024}'; }
+others() { ps -eo pid,rss,comm | grep -E "aeneas|qsa_field|prompt_stage_peaks|llama-server|bonsai25_bench|zaya1|qwen4_serve|cargo|rustc" | awk '{printf "%s:%s:%dMiB ", $3, $1, $2/1024}'; }
 OTHER=$(others)
 if [ -n "$OTHER" ]; then say "beside: $OTHER"; echo "$OTHER" > "$TAG/BESIDE"; fi
 [ -x "$ITEM578_BIN" ] || { say "no binary at $ITEM578_BIN"; exit 66; }

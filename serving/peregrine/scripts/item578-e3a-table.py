@@ -23,11 +23,15 @@ def load(path):
     return rows
 
 def med_iqr(xs):
+    """median and quartiles over the repeats; one repeat has no interval, two or three take
+    statistics.quantiles' inclusive cut points"""
     xs = [x for x in xs if x is not None]
     if not xs:
         return None, None, None
     s = sorted(xs)
-    q = statistics.quantiles(s, n=4) if len(s) >= 4 else [s[0], s[-1]]
+    if len(s) == 1:
+        return s[0], None, None
+    q = statistics.quantiles(s, n=4)
     return statistics.median(s), q[0], q[2]
 
 def fmt(m, lo, hi, nd=1):
