@@ -97,11 +97,15 @@ pub(crate) struct ChunkGraph {
     _keep: Vec<Step>,
 }
 
-/// The batch tile a projection of `m × k` rows takes at width `c`: the dense stack's own tile
-/// rule (`prefill_tile`), bounded by the width.
-fn bt_for(m: u32, k: u32, cr: Carrier, c: usize) -> u32 {
+/// The batch tile a projection of `m × k` rows takes: the dense stack's own tile rule
+/// (`prefill_tile`), 8 or 32 — NEVER bounded by the width. The kernel pads its batch to the tile
+/// (`cpad`), so a narrow chunk dispatches one tile over mostly zero rows. The first cut clamped
+/// the tile to the width, which built batch kernels at tiles 1..7 that no prefill in this tree
+/// ever dispatches, and the process died on a driver thread (a SIGSEGV anywhere in the host code
+/// after the build) at widths 3, 4, 6 and 14 — never at a width that took the standard tile.
+fn bt_for(m: u32, k: u32, cr: Carrier, _c: usize) -> u32 {
     let (bt, _rt) = super::gpu::prefill_tile(m, k, cr, super::gpu::local_wg());
-    bt.max(1).min(c as u32)
+    bt.max(1)
 }
 
 /// A device-local buffer of `n` f32 (STORAGE | TRANSFER src/dst).
@@ -236,6 +240,13 @@ unsafe fn transfer_to_host(vk: &Vk, cb: CommandBuffer) {
 /// # Safety
 /// Vulkan buffer, memory, pipeline and command-buffer creation on `vk`.
 pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Box<ChunkGraph> {
+    let tracing = trace();
+    let milestone = |what: &str| {
+        if tracing {
+            eprintln!("[trace] build width {c}: {what}");
+        }
+    };
+    milestone("start");
     let vk = &g.vk;
     let ch = g.q4.as_ref().expect("the qwen4 device chain");
     let hidden = m.cfg.hidden as u32;
@@ -258,7 +269,17 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
         .map(|d| bt_for(cd as u32, hidden, d.qkv_cr, c))
         .max()
         .unwrap_or(1) as usize;
-    let cpad = c.div_ceil(bt_max) * bt_max;
+    // EVERY batch pads its rows to a multiple of ITS tile, and the tiles differ per GEMM (a chart
+    // over 32 MB takes 32 columns, a smaller one 8; a width under the tile takes the width) — so
+    // the buffers are sized for the largest row count any tile can pad `c` to: the next multiple
+    // of the largest tile, and each GEMM dispatches `cpad / bt` tiles (rows beyond the last tile
+    // are zero rows nobody reads). Sizing by the delta-net tile alone put a 14-row chunk's
+    // 16-row gate/up GEMM two rows past its buffer.
+    let cpad = (c.div_ceil(8) * 8).max(c.div_ceil(bt_max) * bt_max);
+    assert!(
+        cpad.is_multiple_of(bt_max) && cpad.is_multiple_of(8),
+        "cpad {cpad} must be a multiple of every tile ({bt_max}, 8)"
+    );
     // the activation windows sized by the largest row count any tile pads to
     let w = mapped_window(vk, cpad * (hidden_n / 4) * 4, "activation words");
     let xs = mapped_window(vk, cpad * (hidden_n / 32) * 4, "activation sums");
@@ -291,6 +312,7 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
     let lw = super::gpu::local_wg();
     let sc = &ch.scratch;
     let mut keep: Vec<Step> = Vec::new();
+    milestone("buffers allocated");
     let mut dn_cb: Vec<Option<CommandBuffer>> = Vec::with_capacity(m.layers.len());
     let mut ffn_cb: Vec<Option<CommandBuffer>> = Vec::with_capacity(m.layers.len());
     for li in 0..m.layers.len() {
@@ -434,6 +456,7 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
             check((vk.end_cb)(cb), "vkEndCommandBuffer");
             std::mem::forget(nodes);
             std::mem::forget(tail);
+            milestone(&format!("dn command buffer recorded for layer {li}"));
             dn_cb.push(Some(cb));
         } else {
             dn_cb.push(None);
@@ -443,8 +466,7 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
             let sd = sh.sdff as usize;
             let bt_gu = bt_for(2 * sh.sdff, hidden, sh.gu_cr, c);
             let bt_dn = bt_for(hidden, sh.sdff, sh.dn_cr, c);
-            let cpad_gu = c.div_ceil(bt_gu as usize) * bt_gu as usize;
-            let cpad_dn = c.div_ceil(bt_dn as usize) * bt_dn as usize;
+            let (cpad_gu, cpad_dn) = (cpad, cpad);
             let gu_b = step(
                 &gcx,
                 &gemv_dp4a_batch_bytes(2 * sh.sdff, hidden, lw, sh.gu_cr, bt_gu),
@@ -513,12 +535,13 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
             keep.push(gu_b);
             keep.push(swi);
             keep.push(dn_b);
+            milestone(&format!("shared command buffer recorded for layer {li}"));
             ffn_cb.push(Some(cb));
         } else {
             ffn_cb.push(None);
         }
     }
-    Box::new(ChunkGraph {
+    let gr = Box::new(ChunkGraph {
         c,
         cpad,
         w: (w.0, w.1.cast::<u32>()),
@@ -538,7 +561,9 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
         dn_cb,
         ffn_cb,
         _keep: keep,
-    })
+    });
+    milestone("done");
+    gr
 }
 
 /// The host activation quantise for row `t` of the chunk window — `quant_act`'s arithmetic
@@ -584,9 +609,13 @@ unsafe fn zero_pad_rows(gr: &ChunkGraph, k: usize) {
     if pad == 0 {
         return;
     }
-    std::ptr::write_bytes(gr.w.1.add(gr.c * (k / 4)), 0, pad * (k / 4) * 4);
-    std::ptr::write_bytes(gr.xs.1.add(gr.c * (k / 32)), 0, pad * (k / 32) * 4);
-    std::ptr::write_bytes(gr.sx.1.add(gr.c * (k / 32)), 0, pad * (k / 32) * 4);
+    // `write_bytes` counts ELEMENTS of the pointer's type (u32 words, f32), not bytes: the first
+    // form passed a byte count and wrote each pad row sixteen times its width — past the end of
+    // the mapped window (a SIGSEGV on the main thread one page beyond `w` when the overflow
+    // crossed the mapping, silent corruption of the neighbouring windows when it did not)
+    std::ptr::write_bytes(gr.w.1.add(gr.c * (k / 4)), 0, pad * (k / 4));
+    std::ptr::write_bytes(gr.xs.1.add(gr.c * (k / 32)), 0, pad * (k / 32));
+    std::ptr::write_bytes(gr.sx.1.add(gr.c * (k / 32)), 0, pad * (k / 32));
 }
 
 /// The per-stage placement of a chunk step, one `[chunk]` line per chunk.
@@ -674,6 +703,10 @@ impl GpuDecode {
             self.tmax
         );
         let gr = unsafe { self.chunk_graph(m, c) };
+        if trace() {
+            let (cpad, w, xs, sx, rbo) = unsafe { ((*gr).cpad, (*gr).w.1, (*gr).xs.1, (*gr).sx.1, (*gr).rb_o.1) };
+            eprintln!("[trace] graph returned: c {c}, cpad {cpad}, w {w:p}, xs {xs:p}, sx {sx:p}, rb_o {rbo:p}");
+        }
         let gr = unsafe { &*gr };
         let t_wall = std::time::Instant::now();
         // ── the embedding: hc IDENTICAL streams of the raw row PER ROW; row 0 continues the
@@ -699,6 +732,9 @@ impl GpuDecode {
                 }
             }
             x.push(res);
+        }
+        if trace() {
+            eprintln!("[trace] rows built: {}", x.len());
         }
         let (mut n_dn, mut n_attn, mut n_shared, mut submits) = (0usize, 0usize, 0usize, 0usize);
         let (mut d_dev, mut h_host, mut h_ple) = (0f64, 0f64, 0f64);
@@ -734,6 +770,9 @@ impl GpuDecode {
                     ple_step(m, ple, pc, xt, &mut st.ple_hist, &ids);
                 }
                 h_ple += t0.elapsed().as_secs_f64() * 1e3;
+                if trace() {
+                    eprintln!("[trace] layer {li}: PLE done");
+                }
             }
             // ── the attn hc-mix per row; on a delta-net layer the quantise into the batch window ──
             let mut mixed: Vec<(Vec<f64>, Vec<f64>)> = Vec::with_capacity(c);
@@ -749,6 +788,9 @@ impl GpuDecode {
                         quant_row(ch, gr, mx, t, hidden);
                     }
                     zero_pad_rows(gr, hidden);
+                    if trace() {
+                        eprintln!("[trace] layer {li}: rows quantised into the window (c {c}, cpad {})", gr.cpad);
+                    }
                 }
             }
             h_host += t0.elapsed().as_secs_f64() * 1e3;
@@ -762,6 +804,9 @@ impl GpuDecode {
                 }
                 let t0 = std::time::Instant::now();
                 unsafe {
+                    if trace() {
+                        eprintln!("[trace] dn layer {li}: submit (rows {c})");
+                    }
                     self.vk
                         .submit_wait(gr.dn_cb[li].expect("a delta-net layer's chunk graph"));
                     if stage_lines() {
@@ -810,6 +855,9 @@ impl GpuDecode {
                             self.vk.submit_wait(*cb_score);
                             self.vk.submit_wait(*cb_cut);
                             submits += 4;
+                        }
+                        if trace() {
+                            eprintln!("[trace] attn layer {li} row {t}: submit mixer");
                         }
                         self.vk.submit_wait(ch.mixer[li].cb);
                         let rows = ch.mix_rows[li] as usize;
@@ -867,6 +915,9 @@ impl GpuDecode {
                     let t1 = std::time::Instant::now();
                     if stage_lines() {
                         self.vk.reset_allocation_peak();
+                    }
+                    if trace() {
+                        eprintln!("[trace] shared pair layer {li}: submit (rows {c})");
                     }
                     self.vk.submit_wait(cb);
                     if stage_lines() {
@@ -1031,6 +1082,14 @@ impl GpuDecode {
 /// share) and the resident high-water mark (`peak_MiB`, VmHWM).
 /// `SERVEFOLD_GPU_DEBUG=1`: the per-stage `[chunkdbg]` lines, the per-token step's `[gpudbg]`
 /// shape, so one token's two paths can be diffed layer by layer.
+/// `SERVEFOLD_CHUNK_TRACE=1`: one line before every submit of the chunk step and at the graph
+/// build's milestones, so a crash names its submit.
+fn trace() -> bool {
+    std::env::var("SERVEFOLD_CHUNK_TRACE")
+        .map(|v| v != "0")
+        .unwrap_or(false)
+}
+
 fn dbg() -> bool {
     std::env::var("SERVEFOLD_GPU_DEBUG")
         .map(|v| v != "0")
