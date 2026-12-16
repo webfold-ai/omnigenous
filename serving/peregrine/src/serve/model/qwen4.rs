@@ -817,8 +817,9 @@ pub(crate) fn cpu_step_qwen4exp_layers(
 
 // ── THE CHUNKED PREFILL (`SERVEFOLD_CHUNKED_PREFILL`) ────────────────────────────────────────────
 
-/// **The chunked qwen4exp prefill** — [`cpu_prefill_qwen4exp_chunked_with`] at the dial's width.
-/// Unset dial (`0`) returns the empty schedule; callers must fall back to the sequential loop.
+/// **The chunked qwen4exp prefill** — [`cpu_prefill_qwen4exp_chunked_with`] at the dial's width
+/// (`auto` sized against this model at the first read: [`super::chunk_auto`]). Unset dial (`0`)
+/// returns the empty schedule; callers must fall back to the sequential loop.
 /// ONE row: the head runs for the prompt's LAST token only (prefill needs the boundary read; a
 /// per-row head would add a vocab-wide matvec per prompt token). The consumer is
 /// `Engine::prefill`'s chunked block; the SESSION loop keeps its per-token loop, because its
@@ -830,7 +831,7 @@ pub(crate) fn cpu_prefill_qwen4exp_chunked(
     st: &mut Qwen4State,
     toks: &[usize],
 ) -> Vec<Vec<f64>> {
-    let chunk = chunked_prefill_chunk();
+    let chunk = chunked_prefill_chunk_for(m);
     if chunk == 0 {
         return Vec::new();
     }

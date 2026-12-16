@@ -65,6 +65,7 @@ pub mod zaya;
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 mod chart;
+pub mod chunk_auto;
 mod fastweight;
 mod glm;
 mod hybrid;
@@ -75,6 +76,11 @@ pub use attn::*;
 pub use batch::*;
 pub use calib::*;
 pub use chart::*;
+pub use chunk_auto::{
+    attention_layers, auto_chunk, auto_chunk_now, chunk_working_set_bytes, free_device_bytes,
+    free_host_bytes, resident_row_bytes, AutoChunk, CHUNK_AUTO, DEV_FLOOR_BYTES, HOST_FLOOR_BYTES,
+    PIN_PROMPT_CHUNKS,
+};
 pub use codebook::*;
 pub use cold::*;
 pub use cold_diag::*;

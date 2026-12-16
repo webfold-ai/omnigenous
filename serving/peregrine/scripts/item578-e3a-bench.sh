@@ -1,0 +1,144 @@
+#!/bin/bash
+# item578 — the E3a pass (Orca item 578): the peregrine bench (every arm from ONE load) and the
+# llama.cpp reference arms beside it on the same GGUF files, under the item lease, with the memory,
+# VRAM and load-average samplers beside every row. Operately
+# e3a-auto-sized-prefill-on-FwXqs1bfcWKmtYR6ZoGYpJ (Orca item 578).
+#
+#   item578-e3a-bench.sh <n_prompt[,n_prompt2]> <n_gen> <ctx> <repeat> [--arms seq,16,32,64,auto]
+#                                      [--prompts all|arithmetic,format,coding] [--llama L1,L2,L3|none]
+#
+# L1 = the runtime's own defaults (b 2048, ub 512, layers auto-fit); L2 = -b 512 -ub 512 (the
+# pre-registration's "default"); L3 = -b 8192 -ub 8192. The llama.cpp arms are a label, never a
+# row of ours: the client posts the SAME rendered prompts the peregrine bench wrote (--pin) as raw
+# completions, greedy, no prompt reuse. One server at a time, loopback only, SIGTERM at the end.
+# Runs beside the other lanes (owner ruling: the build box is a dedicated test machine): the other
+# heavy jobs present are recorded per row and in the samplers, never waited on; a load that would
+# not fit (MemAvailable under 30,000 MiB before it) waits for the lease and says so.
+# Environment: ITEM578_WORK (required), ITEM578_BIN (the bench binary), ITEM578_GGUF (part 1),
+# ITEM578_RUNTIME (the llama.cpp directory), ITEM578_LEASE (the item lease file), ITEM578_PORT
+# (default 18478), ITEM578_LLAMA_NGL (default: the runtime's auto-fit).
+set -u
+umask 077
+: "${ITEM578_WORK:?ITEM578_WORK must name the private work directory}"
+: "${ITEM578_BIN:?ITEM578_BIN must name the qwen4_e3a_bench binary}"
+: "${ITEM578_GGUF:?ITEM578_GGUF must name the first GGUF of the model}"
+: "${ITEM578_RUNTIME:?ITEM578_RUNTIME must name the llama.cpp directory}"
+: "${ITEM578_LEASE:?ITEM578_LEASE must name the item lease file}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+NP=${1:-2048,8192}; NG=${2:-128}; CTX=${3:-12288}; REPEAT=${4:-3}
+ARMS=seq,16,32,64,auto; PROMPTS=all; LLAMA=L1,L2,L3
+while [ $# -gt 4 ]; do a=$5; shift; case "$a" in
+  --arms) ARMS=$5; shift ;; --prompts) PROMPTS=$5; shift ;;
+  --llama) LLAMA=$5; shift ;; *) echo "unknown flag $a" >&2; exit 64 ;;
+esac; done
+PORT=${ITEM578_PORT:-18478}
+NGL=${ITEM578_LLAMA_NGL:-}
+TAG=$ITEM578_WORK/run/e3a-$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -p "$TAG"
+LOG=$TAG/pass.log
+exec >>"$LOG" 2>&1
+at() { date -u +%FT%TZ; }
+say() { echo "$(at) $*"; }
+avail() { awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo; }
+vfree() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -1; }
+say "##### E3a pass: np=$NP n_gen=$NG ctx=$CTX repeat=$REPEAT arms=$ARMS prompts=$PROMPTS llama=$LLAMA"
+say "gguf=$ITEM578_GGUF bin=$ITEM578_BIN runtime=$ITEM578_RUNTIME tag=$TAG"
+# ── beside the others (owner ruling: the build box is a dedicated test machine; lanes run beside
+#    each other): the other heavy jobs are RECORDED, never waited on — per row by the bench, and
+#    here every 15 s with the resident size, for the table's statement ──────────────────────
+others() { ps -eo pid,rss,comm | grep -E "aeneas|qsa_field|prompt_stage_peaks|llama-server|bonsai25_bench|zaya1|qwen4_serve|cargo|rustc" | awk '{printf "%s:%s:%dMiB ", $3, $1, $2/1024}'; }
+OTHER=$(others)
+if [ -n "$OTHER" ]; then say "beside: $OTHER"; echo "$OTHER" > "$TAG/BESIDE"; fi
+[ -x "$ITEM578_BIN" ] || { say "no binary at $ITEM578_BIN"; exit 66; }
+[ -e "$ITEM578_GGUF" ] || { say "no GGUF at $ITEM578_GGUF"; exit 66; }
+SRV=$ITEM578_RUNTIME/llama-server
+[ -x "$SRV" ] || { say "no llama-server in $ITEM578_RUNTIME"; exit 66; }
+exec 9>"$ITEM578_LEASE"
+if ! flock -n 9; then say "LEASE-BUSY: the item lease is held by another job — one job at a time"; echo "LEASE-BUSY" > "$TAG/REFUSED"; exit 75; fi
+A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
+# admission: the 35B load's measured peak RSS is 23.95 GiB (item 298) and 23.9 GiB on this bench's
+# first load, so MemAvailable must be 30,000 MiB before the load (the floor to spare), whatever
+# else is resident; root at the lease's 6,200 MiB
+ADM=30000
+if [ "$A" -lt "$ADM" ] || [ "$D" -lt 6200 ]; then say "ADMISSION-REFUSED: MemAvailable $A MiB (need $ADM), root $D MiB (need 6200)"; echo "ADMISSION-REFUSED mem=$A root=$D" > "$TAG/REFUSED"; exit 73; fi
+say "lease taken: mem $A MiB, root $D MiB, vram free $(vfree) MiB, load $(cut -d' ' -f1-3 /proc/loadavg)"
+# ── the samplers: memory and disk every 2 s, the card every 1 s ──────────────────────────────
+( while true; do echo "$(at) mem_mib=$(avail) root_mib=$(df -Pm / | awk 'NR==2 {print $4}') shm_mib=$(df -Pm /dev/shm | awk 'NR==2 {print $4}') load=$(cut -d' ' -f1-3 /proc/loadavg)"; sleep 2; done ) > "$TAG/mem.log" 9>&- & SP2=$!
+( while true; do echo "$(at) $(nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu,power.draw --format=csv,noheader 2>/dev/null)"; sleep 1; done ) > "$TAG/vram.log" 9>&- & SP1=$!
+( while true; do echo "$(at) $(others)"; sleep 15; done ) > "$TAG/others.log" 9>&- & SP4=$!
+# the memory guard: THIS job's bench is stopped alone under 4,000 MiB of MemAvailable (the box
+# would swap; the kernel's victim would be the largest resident set, this bench) — never another
+# lane's process, by name or otherwise
+( BENCH_PID=""; while true; do
+    m=$(avail)
+    if [ "$m" -lt 4000 ]; then
+      BENCH_PID=$(pgrep -f "$ITEM578_BIN" | head -1)
+      echo "$(at) FLOOR-GUARD: MemAvailable $m MiB under 4,000 — SIGTERM to the bench ${BENCH_PID:-none}"
+      [ -n "$BENCH_PID" ] && kill -TERM "$BENCH_PID"
+      echo "FLOOR-GUARD mem=$m" > "$TAG/FLOOR-GUARD"
+      break
+    fi
+    sleep 5
+  done ) >> "$LOG" 2>&1 9>&- & SP5=$!
+cleanup() {
+  kill $SP1 $SP2 $SP4 $SP5 2>/dev/null; wait $SP1 $SP2 $SP4 $SP5 2>/dev/null
+  [ -n "${SRVPID:-}" ] && kill "$SRVPID" 2>/dev/null && wait "$SRVPID" 2>/dev/null
+  flock -u 9 2>/dev/null
+  say "##### pass end: mem $(avail) MiB, root $(df -Pm / | awk 'NR==2 {print $4}') MiB, vram used peak $(awk -F', ' '{gsub(/ MiB/,"",$1); if ($1+0 > m) m=$1+0} END {print m}' "$TAG/vram.log") MiB"
+}
+trap cleanup EXIT
+# ── ours: every arm from ONE load ───────────────────────────────────────────────────────────
+say "== peregrine: arms $ARMS, prompts $PROMPTS, np $NP, n_gen $NG, ctx $CTX, repeat $REPEAT"
+unset SERVEFOLD_CHUNKED_PREFILL SERVEFOLD_PREFILL_ROWS SERVEFOLD_GPU SERVEFOLD_GPU_PREFILL SERVEFOLD_VRAM_POOL SERVEFOLD_MOE_TIERS
+( while true; do echo "$(at) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$TAG/peregrine.load" 9>&- & SP3=$!
+nice -n 5 "$ITEM578_BIN" "$ITEM578_GGUF" "$NP" "$NG" "$CTX" --arms "$ARMS" --repeat "$REPEAT" --prompts "$PROMPTS" --pin "$TAG/prompts.json" > "$TAG/peregrine.rows.jsonl" 2> "$TAG/peregrine.stderr" 9>&-
+PRC=$?; kill $SP3 2>/dev/null; wait $SP3 2>/dev/null
+say "peregrine rc=$PRC rows=$(grep -c '"kind":"row"' "$TAG/peregrine.rows.jsonl") pins ok $(grep -o '"pins_ok":[0-9]*' "$TAG/peregrine.rows.jsonl" | tail -1) of $(grep -o '"pins_all":[0-9]*' "$TAG/peregrine.rows.jsonl" | tail -1)"
+grep '"kind":"load"' "$TAG/peregrine.rows.jsonl" | cut -c1-600
+[ "$PRC" -eq 0 ] || say "peregrine bench did not finish (rc $PRC) — the rows it wrote are kept"
+# ── llama.cpp beside: the same prompts, raw completions, one server at a time ───────────────
+for arm in ${LLAMA//,/ }; do
+  case "$arm" in
+    L1) ARGS=() ;;
+    L2) ARGS=(-b 512 -ub 512) ;;
+    L3) ARGS=(-b 8192 -ub 8192) ;;
+    none) continue ;;
+    *) say "unknown llama arm $arm"; continue ;;
+  esac
+  [ -n "$NGL" ] && ARGS+=(-ngl "$NGL")
+  say "== llama.cpp $arm: ${ARGS[*]:-<defaults>} (ngl ${NGL:-auto}), port $PORT"
+  # exec, so $! is the SERVER's pid (a bare subshell would leave an orphan when killed), and the
+  # lease's fd closed for it: a child that inherits the lock fd keeps the lease alive after this
+  # runner exits (the 77-minute self-inflicted hold of the first smoke, 05:55-07:29Z, was that)
+  ( cd "$TAG" && exec "$SRV" -m "$ITEM578_GGUF" -c "$CTX" -np 1 --host 127.0.0.1 --port "$PORT" "${ARGS[@]}" > "$TAG/llama-$arm.server.log" 2>&1 ) 9>&- &
+  SRVPID=$!
+  up=0
+  # /health answers 503 with a JSON body while the model loads, so the gate is HTTP 200, not a reply
+  for _ in $(seq 1 900); do
+    code=$(curl -s --max-time 5 -o "$TAG/llama-$arm.health.json" -w "%{http_code}" "http://127.0.0.1:$PORT/health" 2>/dev/null)
+    if [ "$code" = "200" ]; then up=1; break; fi
+    kill -0 "$SRVPID" 2>/dev/null || break
+    sleep 2
+  done
+  if [ "$up" != 1 ]; then
+    say "llama.cpp $arm: server did not come up — kept the log"; tail -5 "$TAG/llama-$arm.server.log" | cut -c1-200
+  else
+    say "llama.cpp $arm: up (health $(cat "$TAG/llama-$arm.health.json" 2>/dev/null | cut -c1-80)), vram $(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | head -1) MiB used"
+    curl -s --max-time 20 "http://127.0.0.1:$PORT/props" > "$TAG/llama-$arm.props.json" 2>/dev/null
+    python3 "$HERE/item578-llamacpp-client.py" --port "$PORT" --prompts "$TAG/prompts.json" --repeat "$REPEAT" --n "$NG" --label "$arm" --out "$TAG/llama-$arm.rows.jsonl"
+    say "llama.cpp $arm: rows $(grep -c '"kind":"row"' "$TAG/llama-$arm.rows.jsonl") errors $(grep -c '"error"' "$TAG/llama-$arm.rows.jsonl")"
+    grep '"kind":"row"' "$TAG/llama-$arm.rows.jsonl" | python3 -c '
+import sys, json
+for l in sys.stdin:
+    r = json.loads(l)
+    if "error" in r: print("   ", r["name"], "rep", r["repeat"], "ERROR", r["error"][:100]); continue
+    print("   ", r["name"], "rep", r["repeat"], "prompt_n", r["prompt_tokens_server"], "ttft_ms", r["ttft_ms"], "prefill tok/s", r["prefill_tok_s"], "server pp", r["prompt_per_second_server"], "tg", r["predicted_per_second_server"], "out", r["out_tokens"], "stop", r["stop_type"], "load", r["load1_before"])
+'
+  fi
+  kill "$SRVPID" 2>/dev/null; wait "$SRVPID" 2>/dev/null; SRVPID=
+  say "llama.cpp $arm: server stopped rc=$?; vram free $(vfree) MiB"
+done
+say "== table"
+python3 "$HERE/item578-e3a-table.py" --run "$TAG" > "$TAG/TABLE.md" 2> "$TAG/table.err" || { say "table rc=$? — see table.err"; tail -5 "$TAG/table.err"; }
+cat "$TAG/TABLE.md" 2>/dev/null | head -80
+echo "$TAG" > "$ITEM578_WORK/run/LAST"
