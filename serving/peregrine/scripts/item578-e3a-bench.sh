@@ -11,7 +11,9 @@
 # pre-registration's "default"); L3 = -b 8192 -ub 8192. The llama.cpp arms are a label, never a
 # row of ours: the client posts the SAME rendered prompts the peregrine bench wrote (--pin) as raw
 # completions, greedy, no prompt reuse. One server at a time, loopback only, SIGTERM at the end.
-# Refuses to start while aeneas or qsa_field is on the box (the pass needs the box alone).
+# Runs beside the other lanes (owner ruling: the build box is a dedicated test machine): the other
+# heavy jobs present are recorded per row and in the samplers, never waited on; a load that would
+# not fit (MemAvailable under 30,000 MiB before it) waits for the lease and says so.
 # Environment: ITEM578_WORK (required), ITEM578_BIN (the bench binary), ITEM578_GGUF (part 1),
 # ITEM578_RUNTIME (the llama.cpp directory), ITEM578_LEASE (the item lease file), ITEM578_PORT
 # (default 18478), ITEM578_LLAMA_NGL (default: the runtime's auto-fit).
@@ -41,10 +43,12 @@ avail() { awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo; }
 vfree() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -1; }
 say "##### E3a pass: np=$NP n_gen=$NG ctx=$CTX repeat=$REPEAT arms=$ARMS prompts=$PROMPTS llama=$LLAMA"
 say "gguf=$ITEM578_GGUF bin=$ITEM578_BIN runtime=$ITEM578_RUNTIME tag=$TAG"
-# ── the box alone: the pass refuses beside another heavy job ────────────────────────────────
-OTHER=$(ps -eo pid,args | grep -E "aeneas|qsa_field" | grep -v grep | cut -c1-120)
-if [ -n "$OTHER" ] && [ "${ITEM578_SMOKE:-0}" != 1 ]; then say "REFUSED: another job is on the box:"; echo "$OTHER"; echo "REFUSED-OTHER-JOB" > "$TAG/REFUSED"; exit 75; fi
-if [ -n "$OTHER" ]; then say "SMOKE: another job is on the box (tolerated under ITEM578_SMOKE=1; the load average rides every row):"; echo "$OTHER"; echo "SMOKE-OTHER-JOB" > "$TAG/SMOKE"; fi
+# ── beside the others (owner ruling: the build box is a dedicated test machine; lanes run beside
+#    each other): the other heavy jobs are RECORDED, never waited on — per row by the bench, and
+#    here every 15 s with the resident size, for the table's statement ──────────────────────
+others() { ps -eo pid,rss,args | grep -E "aeneas|qsa_field|prompt_stage_peaks|llama-server|bonsai25_bench|zaya1|qwen4_serve|cargo|rustc" | grep -v grep | awk '{printf "%s:%s:%dMiB ", $3, $1, $2/1024}'; }
+OTHER=$(others)
+if [ -n "$OTHER" ]; then say "beside: $OTHER"; echo "$OTHER" > "$TAG/BESIDE"; fi
 [ -x "$ITEM578_BIN" ] || { say "no binary at $ITEM578_BIN"; exit 66; }
 [ -e "$ITEM578_GGUF" ] || { say "no GGUF at $ITEM578_GGUF"; exit 66; }
 SRV=$ITEM578_RUNTIME/llama-server
@@ -52,16 +56,32 @@ SRV=$ITEM578_RUNTIME/llama-server
 exec 9>"$ITEM578_LEASE"
 if ! flock -n 9; then say "LEASE-BUSY: the item lease is held by another job — one job at a time"; echo "LEASE-BUSY" > "$TAG/REFUSED"; exit 75; fi
 A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
-# admission: the lease's bench floor (13,500 MiB) on a quiet box; a smoke beside another job needs
-# the 35B load's measured 23.95 GiB peak RSS to fit with the floor to spare, so 30,000 MiB there
-ADM=13500; [ "${ITEM578_SMOKE:-0}" = 1 ] && ADM=30000
-if [ "$A" -lt "$ADM" ] || [ "$D" -lt 6200 ]; then say "ADMISSION-REFUSED: MemAvailable $A MiB (need $ADM), root $D MiB (need 6200)"; echo "ADMISSION-REFUSED" > "$TAG/REFUSED"; exit 73; fi
+# admission: the 35B load's measured peak RSS is 23.95 GiB (item 298) and 23.9 GiB on this bench's
+# first load, so MemAvailable must be 30,000 MiB before the load (the floor to spare), whatever
+# else is resident; root at the lease's 6,200 MiB
+ADM=30000
+if [ "$A" -lt "$ADM" ] || [ "$D" -lt 6200 ]; then say "ADMISSION-REFUSED: MemAvailable $A MiB (need $ADM), root $D MiB (need 6200)"; echo "ADMISSION-REFUSED mem=$A root=$D" > "$TAG/REFUSED"; exit 73; fi
 say "lease taken: mem $A MiB, root $D MiB, vram free $(vfree) MiB, load $(cut -d' ' -f1-3 /proc/loadavg)"
 # ── the samplers: memory and disk every 2 s, the card every 1 s ──────────────────────────────
 ( while true; do echo "$(at) mem_mib=$(avail) root_mib=$(df -Pm / | awk 'NR==2 {print $4}') shm_mib=$(df -Pm /dev/shm | awk 'NR==2 {print $4}') load=$(cut -d' ' -f1-3 /proc/loadavg)"; sleep 2; done ) > "$TAG/mem.log" & SP2=$!
 ( while true; do echo "$(at) $(nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu,power.draw --format=csv,noheader 2>/dev/null)"; sleep 1; done ) > "$TAG/vram.log" & SP1=$!
+( while true; do echo "$(at) $(others)"; sleep 15; done ) > "$TAG/others.log" & SP4=$!
+# the memory guard: THIS job's bench is stopped alone under 4,000 MiB of MemAvailable (the box
+# would swap; the kernel's victim would be the largest resident set, this bench) — never another
+# lane's process, by name or otherwise
+( BENCH_PID=""; while true; do
+    m=$(avail)
+    if [ "$m" -lt 4000 ]; then
+      BENCH_PID=$(pgrep -f "$ITEM578_BIN" | head -1)
+      echo "$(at) FLOOR-GUARD: MemAvailable $m MiB under 4,000 — SIGTERM to the bench ${BENCH_PID:-none}"
+      [ -n "$BENCH_PID" ] && kill -TERM "$BENCH_PID"
+      echo "FLOOR-GUARD mem=$m" > "$TAG/FLOOR-GUARD"
+      break
+    fi
+    sleep 5
+  done ) >> "$LOG" 2>&1 & SP5=$!
 cleanup() {
-  kill $SP1 $SP2 2>/dev/null; wait $SP1 $SP2 2>/dev/null
+  kill $SP1 $SP2 $SP4 $SP5 2>/dev/null; wait $SP1 $SP2 $SP4 $SP5 2>/dev/null
   [ -n "${SRVPID:-}" ] && kill "$SRVPID" 2>/dev/null && wait "$SRVPID" 2>/dev/null
   say "##### pass end: mem $(avail) MiB, root $(df -Pm / | awk 'NR==2 {print $4}') MiB, vram used peak $(awk -F', ' '{gsub(/ MiB/,"",$1); if ($1+0 > m) m=$1+0} END {print m}' "$TAG/vram.log") MiB"
 }
@@ -89,8 +109,10 @@ for arm in ${LLAMA//,/ }; do
   ( cd "$TAG" && "$SRV" -m "$ITEM578_GGUF" -c "$CTX" -np 1 --host 127.0.0.1 --port "$PORT" "${ARGS[@]}" > "$TAG/llama-$arm.server.log" 2>&1 ) &
   SRVPID=$!
   up=0
-  for _ in $(seq 1 360); do
-    if curl -s --max-time 5 -o "$TAG/llama-$arm.health.json" "http://127.0.0.1:$PORT/health" 2>/dev/null; then up=1; break; fi
+  # /health answers 503 with a JSON body while the model loads, so the gate is HTTP 200, not a reply
+  for _ in $(seq 1 900); do
+    code=$(curl -s --max-time 5 -o "$TAG/llama-$arm.health.json" -w "%{http_code}" "http://127.0.0.1:$PORT/health" 2>/dev/null)
+    if [ "$code" = "200" ]; then up=1; break; fi
     kill -0 "$SRVPID" 2>/dev/null || break
     sleep 2
   done

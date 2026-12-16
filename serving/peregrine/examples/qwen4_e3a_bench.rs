@@ -87,6 +87,62 @@ fn load1() -> f64 {
         .unwrap_or(f64::NAN)
 }
 
+/// The other jobs on the box beside a row (the owner's ruling: the build box is a dedicated test
+/// machine and lanes run beside each other, so every row names them): the heavy jobs by name
+/// with pid and resident MiB, from `ps`, this process excluded.
+fn others_beside() -> Vec<String> {
+    let me = std::process::id();
+    let out = std::process::Command::new("ps")
+        .args(["-eo", "pid=,rss=,args="])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let names = [
+        "aeneas",
+        "qsa_field",
+        "prompt_stage_peaks",
+        "llama-server",
+        "llama-completion",
+        "llama-cli",
+        "bonsai25_bench",
+        "zaya1",
+        "qwen4_serve",
+        "cargo",
+        "rustc",
+    ];
+    let mut found: Vec<String> = Vec::new();
+    for line in out.lines() {
+        let mut it = line.split_whitespace();
+        let (Some(pid), Some(rss), Some(args)) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
+        if pid == me {
+            continue;
+        }
+        let first = args.rsplit('/').next().unwrap_or(args);
+        if let Some(name) = names.iter().find(|n| first.starts_with(*n)) {
+            let rss_mib: u64 = rss.parse::<u64>().unwrap_or(0) / 1024;
+            let label = format!("{name}:{pid}:{rss_mib}MiB");
+            if !found.contains(&label) {
+                found.push(label);
+            }
+        }
+    }
+    found
+}
+
+/// The row's start and end as UNIX seconds, so the table can lay the samplers beside it.
+fn epoch_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 /// The chat prompt, thinking OFF, in the shape the item-523 bench renders: ChatML turns, then
 /// the generation prompt with an empty think block.
 fn render_chat(user: &str) -> String {
@@ -257,8 +313,10 @@ fn main() {
 
     // ── one run: fresh state, the prefill under the arm, the decode by the sequential step ──
     let run = |arm: &Arm, name: &str, ids: &[usize], expect: &Expect| -> serde_json::Value {
+        let at_start = epoch_s();
         let mem_before = mem_avail_mib();
         let load_before = load1();
+        let beside_before = others_beside();
         let mut st = sm::Qwen4State::new(&m.cfg);
         let t0 = Instant::now();
         let l = engine.prefill_qwen4_chunked_state(&mut st, ids, arm.chunk, 0);
@@ -322,6 +380,10 @@ fn main() {
             "out_ids": out,
             "load1_before": (load_before * 100.0).round() / 100.0,
             "load1_after": (load1() * 100.0).round() / 100.0,
+            "beside_before": beside_before,
+            "beside_after": others_beside(),
+            "at_start": at_start,
+            "at_end": epoch_s(),
             "mem_avail_mib_before": mem_before,
             "rss_hwm_mib": (hwm2 as f64 / 1024.0 * 10.0).round() / 10.0,
         })

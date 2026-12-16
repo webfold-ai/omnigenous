@@ -6,7 +6,7 @@ bench and the llama.cpp client wrote; writes markdown.
 
   item578-e3a-table.py --run <pass dir>
 """
-import argparse, json, os, statistics, sys
+import argparse, calendar, json, os, statistics, sys, time
 
 def load(path):
     rows = []
@@ -44,8 +44,7 @@ def main():
     per = load(os.path.join(a.run, "peregrine.rows.jsonl"))
     rows = [r for r in per if r.get("kind") == "row"]
     pins = [r for r in per if r.get("kind") == "pin"]
-    load = next((r for r in per if r.get("kind") == "load"), {})
-    end = next((r for r in per if r.get("kind") == "load" and False), None)
+    loadrow = next((r for r in per if r.get("kind") == "load"), {})
     llama = {}
     for fn in sorted(os.listdir(a.run)):
         if fn.startswith("llama-") and fn.endswith(".rows.jsonl"):
@@ -74,18 +73,56 @@ def main():
                 peak = used
         return peak
     names = sorted({r["name"] for r in rows}, key=lambda n: (int(n.split("~")[1]), n))
+
+    def beside_names(r):
+        out = []
+        for e in (r.get("beside_before") or []) + (r.get("beside_after") or []):
+            n = e.split(":")[0]
+            if n and n not in out:
+                out.append(n)
+        return ", ".join(out)
+
+    # the others.log the runner wrote: "<ts> name:pid:rssMiB ..." every 15 s
+    others_log = []
+    ol = os.path.join(a.run, "others.log")
+    if os.path.exists(ol):
+        for line in open(ol):
+            parts = line.split()
+            if not parts or not parts[0].startswith("20"):
+                continue
+            try:
+                t0 = time.strptime(parts[0][:19], "%Y-%m-%dT%H:%M:%S")
+                ts = time.mktime(time.gmtime(0)) + calendar.timegm(t0)
+            except ValueError:
+                continue
+            for e in parts[1:]:
+                f = e.split(":")
+                if len(f) == 3:
+                    others_log.append((ts, f[0], f[1], int(f[2].replace("MiB", "") or 0)))
+    def beside_in_window(a0, a1):
+        by = {}
+        for ts, n, pid, rss in others_log:
+            if a0 - 15 <= ts <= a1 + 15:
+                if rss > by.get(n, (None, 0))[1]:
+                    by[n] = (pid, rss)
+        return ", ".join(f"{n} (pid {p}, {r} MiB)" for n, (p, r) in sorted(by.items()))
+    union = {}
+    for ts, n, pid, rss in others_log:
+        union[n] = max(union.get(n, 0), rss)
     arms = []
     for r in rows:
         if r["arm"] not in arms:
             arms.append(r["arm"])
     out = []
     out.append(f"# E3a — the prefill chunk dial on the as-stored qwen4exp path (pass {os.path.basename(a.run)})\n")
-    out.append(f"Checkpoint: `{os.path.basename(load.get('gguf', '?'))}` at carrier {load.get('carrier')}, loaded in {load.get('load_s')} s, resident {load.get('rss_mib')} MiB (HWM {load.get('rss_hwm_mib')} MiB); kv cap {load.get('kv_cap')}.\n")
-    out.append(f"Auto rule (written before the run): `{load.get('auto_rule')}` → auto arm at C = {load.get('auto_chunk_width')}.\n")
+    out.append(f"Checkpoint: `{os.path.basename(loadrow.get('gguf', '?'))}` at carrier {loadrow.get('carrier')}, loaded in {loadrow.get('load_s')} s, resident {loadrow.get('rss_mib')} MiB (HWM {loadrow.get('rss_hwm_mib')} MiB); kv cap {loadrow.get('kv_cap')}.\n")
+    out.append(f"Auto rule (written before the run): `{loadrow.get('auto_rule')}` → auto arm at C = {loadrow.get('auto_chunk_width')}.\n")
+    if union:
+        out.append("The pass ran BESIDE the other lanes (owner ruling: the build box is a dedicated test machine): " + ", ".join(f"{n} (peak RSS {r} MiB)" for n, r in sorted(union.items())) + " — the samplers (mem.log, others.log, vram.log in the run directory) hold the 1-15 s record.\n")
     out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run.\n")
     out.append("## peregrine (ours)\n")
-    out.append("| prompt | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB |")
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("| prompt | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB | beside |")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     by = {}
     for r in rows:
         by.setdefault((r["name"], r["arm"]), []).append(r)
@@ -99,7 +136,7 @@ def main():
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
             loads = ", ".join(f"{r['load1_before']:.2f}" for r in rs)
             strict = sum(1 for r in rs if r.get("strict_pass"))
-            out.append(f"| {n} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} |")
+            out.append(f"| {n} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
     out.append("")
     out.append(f"Peak VRAM over the peregrine phase (nvidia-smi, 1 s): {vram_peak(os.path.join(a.run, 'vram.log'))} MiB used — the chunked read is a CPU path; the card is idle beside it.\n")
     # the pins
@@ -135,8 +172,8 @@ def main():
     # llama.cpp beside
     if llama:
         out.append("## llama.cpp beside (the reference runtime; same GGUF files, same rendered prompts, raw completions)\n")
-        out.append("| prompt | arm | n (server) | prefill tok/s (TTFT) | TTFT ms | server pp tok/s | server tg tok/s | out tok | stop | load |")
-        out.append("|---|---|---|---|---|---|---|---|---|---|")
+        out.append("| prompt | arm | n (server) | prefill tok/s (TTFT) | TTFT ms | server pp tok/s | server tg tok/s | out tok | stop | load | beside (sampler window) |")
+        out.append("|---|---|---|---|---|---|---|---|---|---|---|")
         for label, rs in llama.items():
             for n in names:
                 sub = [r for r in rs if r.get("name") == n and "error" not in r]
@@ -150,7 +187,8 @@ def main():
                 pp, _, _ = med_iqr([r.get("prompt_per_second_server") for r in sub])
                 tg, _, _ = med_iqr([r.get("predicted_per_second_server") for r in sub])
                 loads = ", ".join(f"{r['load1_before']:.2f}" for r in sub)
-                out.append(f"| {n} | {label} | {sub[0].get('prompt_tokens_server')} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(pp, None, None)} | {fmt(tg, None, None)} | {sub[0].get('out_tokens')} | {sub[0].get('stop_type')} | {loads} |")
+                wins = [beside_in_window(r.get("at_start", 0), r.get("at_end", 0)) for r in sub if r.get("at_start")]
+                out.append(f"| {n} | {label} | {sub[0].get('prompt_tokens_server')} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(pp, None, None)} | {fmt(tg, None, None)} | {sub[0].get('out_tokens')} | {sub[0].get('stop_type')} | {loads} | {' / '.join(sorted(set(w for w in wins if w))) or '—'} |")
         for label in llama:
             lp = os.path.join(a.run, f"llama-{label}.server.log")
             if os.path.exists(lp):

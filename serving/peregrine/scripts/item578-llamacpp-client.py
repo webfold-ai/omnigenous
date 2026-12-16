@@ -30,10 +30,17 @@ def main():
     prompts = spec["prompts"]
     loadavg = lambda: open("/proc/loadavg").read().split()[0]
     out = open(a.out, "a")
-    # the server's own count of each prompt, once
+    # the server's own count of each prompt, once; a server not ready is a recorded error, never a
+    # crash
     for p in prompts:
-        r = post(base + "/tokenize", {"content": p["text"]})
-        p["server_tokens"] = len(json.loads(r.read())["tokens"])
+        try:
+            r = post(base + "/tokenize", {"content": p["text"]})
+            p["server_tokens"] = len(json.loads(r.read())["tokens"])
+        except Exception as e:
+            p["server_tokens"] = None
+            p["tokenize_error"] = repr(e)
+            out.write(json.dumps({"kind": "row", "runtime": "llama.cpp", "label": a.label, "name": p["name"], "repeat": None, "error": repr(e), "at_start": int(time.time())}) + "\n")
+            out.flush()
     for rep in range(a.repeat):
         for p in prompts:
             body = {
@@ -47,6 +54,7 @@ def main():
                 "return_tokens": True,
             }
             l0 = loadavg()
+            at_start = int(time.time())
             t0 = time.perf_counter()
             first = None
             chunks = []
@@ -71,7 +79,8 @@ def main():
             except Exception as e:  # the failed run is kept as a row
                 t_end = time.perf_counter()
                 row = {"kind": "row", "runtime": "llama.cpp", "label": a.label, "name": p["name"], "repeat": rep,
-                       "error": repr(e), "wall_s": round(t_end - t0, 3), "load1_before": l0, "load1_after": loadavg()}
+                       "error": repr(e), "wall_s": round(t_end - t0, 3), "load1_before": l0, "load1_after": loadavg(),
+                       "at_start": at_start, "at_end": int(time.time())}
                 out.write(json.dumps(row) + "\n"); out.flush()
                 continue
             text = "".join(chunks)
@@ -97,6 +106,8 @@ def main():
                 "predicted_per_second_server": tim.get("predicted_per_second"),
                 "predicted_n_server": tim.get("predicted_n"),
                 "wall_s": round(t_end - t0, 3),
+                "at_start": at_start,
+                "at_end": int(time.time()),
                 "stopped_eos": (final or {}).get("stopped_eos"),
                 "stopped_word": (final or {}).get("stopped_word"),
                 "stop_type": (final or {}).get("stop_type"),
