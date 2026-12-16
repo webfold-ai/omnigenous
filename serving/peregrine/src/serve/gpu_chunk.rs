@@ -738,6 +738,7 @@ impl GpuDecode {
         }
         let (mut n_dn, mut n_attn, mut n_shared, mut submits) = (0usize, 0usize, 0usize, 0usize);
         let (mut d_dev, mut h_host, mut h_ple) = (0f64, 0f64, 0f64);
+        let (mut h_experts, mut h_router_ms, mut n_dev_rows) = (0f64, 0f64, 0usize);
         for li in 0..m.layers.len() {
             let lw = &m.layers[li];
             let hcw = lw.hc.as_ref().expect("qwen4 block without hc modules");
@@ -937,7 +938,23 @@ impl GpuDecode {
                 }
             }
             h_host += t0.elapsed().as_secs_f64() * 1e3;
+            // ── the FFN per row: the shared gate, the router, the layer-ahead prefetch; the routed
+            //    experts per EXPERT over the chunk (Orca item 578, step 1b): the rows the VRAM pool
+            //    serves keep the pool's device path (its kernels are per row); every other expert's
+            //    rows go through ONE weight pass — the gate/up and down projections batched over
+            //    the rows that routed to it (`cpu_matmat_f32`: each output bit-identical to the
+            //    per-row matvec by its gate), the weights fetched once per expert per chunk. A row's
+            //    sum keeps its routed order, so it is the per-row loop's sum bit for bit.
+            //    `SERVEFOLD_CHUNK_EXPERTS=perrow` runs the per-row loop instead (the before).
             let t0 = std::time::Instant::now();
+            let perrow = chunk_experts_perrow();
+            let mut sels: Vec<Vec<(usize, f64)>> = Vec::with_capacity(c);
+            let mut served = vec![false; c];
+            let mut routed_out: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
+            let mut ffn: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
+            let mut h_dev_rows = 0usize;
+            let mut h_router = 0f64;
+            let t_r = std::time::Instant::now();
             for (t, mx) in mixed2.iter().enumerate() {
                 let mut f = vec![0f64; hidden];
                 // the shared expert's own sigmoid gate, on the host, exactly as `cpu_ffn` reads it
@@ -950,6 +967,7 @@ impl GpuDecode {
                 for (fv, sv) in f.iter_mut().zip(&shared[t]) {
                     *fv = sv * g;
                 }
+                ffn[t] = f;
                 if !lw.experts.is_empty() {
                     let rl = cpu_matvec(&lw.router, mx);
                     let sel = route_topk(cfg, &rl, lw.router_bias.as_deref());
@@ -961,29 +979,128 @@ impl GpuDecode {
                             route_prefetch_issue(heads, li, &rl, nw);
                         }
                     }
-                    let mut out = vec![0f64; hidden];
-                    let routed =
-                        crate::serve::gpu_pool::vram_routed(cfg, lw, li, &sel, mx, &mut out, None);
-                    if !routed {
-                        for &(e, w) in &sel {
+                    if !perrow {
+                        // THE DISPATCH: the pool serves this row's experts on the device or not at all
+                        served[t] = crate::serve::gpu_pool::vram_routed(
+                            cfg,
+                            lw,
+                            li,
+                            &sel,
+                            mx,
+                            &mut routed_out[t],
+                            None,
+                        );
+                        if served[t] {
+                            h_dev_rows += 1;
+                        }
+                    }
+                    sels.push(sel);
+                } else {
+                    sels.push(Vec::new());
+                }
+            }
+            h_router = t_r.elapsed().as_secs_f64() * 1e3;
+            let t_e = std::time::Instant::now();
+            if !lw.experts.is_empty() {
+                if perrow {
+                    // the before: every row's experts one by one, fetched per row
+                    for (t, sel) in sels.iter().enumerate() {
+                        let mut out = vec![0f64; hidden];
+                        for &(e, w) in sel {
                             let ex = routed_expert_weights(lw, li, e);
-                            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, mx, cfg.moe_dff);
+                            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, &mixed2[t], cfg.moe_dff);
                             for (o, di) in out.iter_mut().zip(&d) {
                                 *o += w * di;
                             }
                         }
+                        for (fv, ov) in ffn[t].iter_mut().zip(&out) {
+                            *fv += *ov;
+                        }
                     }
-                    for (fv, ov) in f.iter_mut().zip(&out) {
-                        *fv += *ov;
+                } else {
+                    // the batched fastrow: the distinct experts of the chunk in first-seen order, fetched
+                    // together; each one's rows in one weight pass per projection
+                    let mut ids: Vec<usize> = Vec::new();
+                    for (t, sel) in sels.iter().enumerate() {
+                        if served[t] {
+                            continue;
+                        }
+                        for &(e, _) in sel {
+                            if !ids.contains(&e) {
+                                ids.push(e);
+                            }
+                        }
                     }
-                    if let Some(table) = &lw.tiers {
-                        table.settle_prefetch_wasted();
+                    let weights = sm::routed_experts_weights_parallel(lw, li, &ids);
+                    // per expert: the rows that routed to it (first-seen order), their positions in `ids`
+                    let mut rows_of: Vec<Vec<usize>> = vec![Vec::new(); ids.len()];
+                    for (t, sel) in sels.iter().enumerate() {
+                        if served[t] {
+                            continue;
+                        }
+                        for &(e, _) in sel {
+                            let k = ids.iter().position(|&i| i == e).expect("a routed expert");
+                            if !rows_of[k].contains(&t) {
+                                rows_of[k].push(t);
+                            }
+                        }
+                    }
+                    let mut d_of: Vec<Vec<Vec<f64>>> = Vec::with_capacity(ids.len());
+                    for (k, ex) in weights.iter().enumerate() {
+                        let rows = &rows_of[k];
+                        if rows.is_empty() {
+                            d_of.push(Vec::new());
+                            continue;
+                        }
+                        let xs: Vec<&[f64]> = rows.iter().map(|&t| mixed2[t].as_slice()).collect();
+                        let gu = sm::cpu_matmat_f32(&ex.gateup, &xs);
+                        let acts: Vec<Vec<f64>> = gu
+                            .iter()
+                            .map(|g| {
+                                (0..cfg.moe_dff)
+                                    .map(|i| {
+                                        let gi = f64::from(g[i]);
+                                        gi / (1.0 + (-gi).exp()) * f64::from(g[cfg.moe_dff + i])
+                                    })
+                                    .collect()
+                            })
+                            .collect();
+                        let ar: Vec<&[f64]> = acts.iter().map(Vec::as_slice).collect();
+                        let dn = sm::cpu_matmat_f32(&ex.down, &ar);
+                        d_of.push(
+                            dn.iter()
+                                .map(|d| d.iter().map(|&v| f64::from(v)).collect())
+                                .collect(),
+                        );
+                    }
+                    for (t, sel) in sels.iter().enumerate() {
+                        if served[t] {
+                            continue;
+                        }
+                        let mut out = vec![0f64; hidden];
+                        for &(e, w) in sel {
+                            let k = ids.iter().position(|&i| i == e).expect("a routed expert");
+                            let pos = rows_of[k].iter().position(|&r| r == t).expect("the row routes to it");
+                            let d = &d_of[k][pos];
+                            for (o, di) in out.iter_mut().zip(d) {
+                                *o += w * di;
+                            }
+                        }
+                        routed_out[t] = out;
                     }
                 }
-                x[t] = hc_combine(&x[t], &f, &inj_f[t]);
+            }
+            let h_exp = t_e.elapsed().as_secs_f64() * 1e3;
+            for (t, xt) in x.iter_mut().enumerate() {
+                if !perrow && !lw.experts.is_empty() {
+                    for (fv, ov) in ffn[t].iter_mut().zip(&routed_out[t]) {
+                        *fv += *ov;
+                    }
+                }
+                *xt = hc_combine(xt, &ffn[t], &inj_f[t]);
                 if dbg() {
-                    let (mx, nf) = dbg_stats(&x[t]);
-                    let (fm, _) = dbg_stats(&f);
+                    let (mx, nf) = dbg_stats(xt);
+                    let (fm, _) = dbg_stats(&ffn[t]);
                     let (sm, _) = dbg_stats(&shared[t]);
                     eprintln!(
                         "[chunkdbg] tok {} L{li} shared: max |v| {sm:.6e}; ffn out: max |v| {fm:.6e}; hc after ffn combine: max {mx:.6e} nonfinite {nf}",
@@ -992,6 +1109,9 @@ impl GpuDecode {
                 }
             }
             h_host += t0.elapsed().as_secs_f64() * 1e3;
+            h_experts += h_exp;
+            h_router_ms += h_router;
+            n_dev_rows += h_dev_rows;
         }
         // ── the state advance, exactly where the CPU path advances it ──
         st.pos = base_pos + c;
@@ -1021,12 +1141,16 @@ impl GpuDecode {
         };
         let line = format!(
             "pos {base_pos}..{} rows {c}: wall {:.1} ms, device submits {} ({:.1} ms), host seams \
-             {:.1} ms (PLE {:.1}); {place}",
+             {:.1} ms (routed experts {:.1} ms over {} rows on the device, router {:.1} ms, PLE \
+             {:.1}); {place}",
             base_pos + c,
             t_wall.elapsed().as_secs_f64() * 1e3,
             submits,
             d_dev,
             h_host,
+            h_experts,
+            n_dev_rows,
+            h_router_ms,
             h_ple,
         );
         eprintln!("[chunk] {line}");
@@ -1087,6 +1211,15 @@ impl GpuDecode {
 fn trace() -> bool {
     std::env::var("SERVEFOLD_CHUNK_TRACE")
         .map(|v| v != "0")
+        .unwrap_or(false)
+}
+
+/// `SERVEFOLD_CHUNK_EXPERTS=perrow`: the routed experts one row at a time (the before of step
+/// 1b); unset or `batched`: per expert over the chunk, the rows the VRAM pool serves on the
+/// device, the rest through one weight pass each.
+fn chunk_experts_perrow() -> bool {
+    std::env::var("SERVEFOLD_CHUNK_EXPERTS")
+        .map(|v| v == "perrow")
         .unwrap_or(false)
 }
 
