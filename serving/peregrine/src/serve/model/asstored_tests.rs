@@ -604,3 +604,43 @@ fn a_folded_gguf_is_refused_under_every_other_carrier_by_name() {
         "the refusal must be by name and name the carrier: {msg}"
     );
 }
+
+/// The host fold's cost, timed (the device chain's lever until the device fold lands — item
+/// 573): the activation fold at the three widths the chain folds, on the official file's
+/// contract. Ignored; prints microseconds per call.
+#[test]
+#[ignore = "needs BONSAI_GGUF (the fold contract); a timing, not a control"]
+fn host_fold_cost_at_the_chain_widths() {
+    let Some(path) = official() else {
+        eprintln!("BONSAI_GGUF unset: host fold cost skipped");
+        return;
+    };
+    let g = Gguf::open(&path).expect("open the GGUF");
+    let fold = HadamardFold::from_gguf(&g)
+        .expect("prism.hadamard contract")
+        .expect("a folded (PrismML) GGUF");
+    let grouped = grouped_of(&fold, &qwen35_gguf_config(&g, g.arch()));
+    let mut r = rng(7);
+    for (k, name, grp) in [
+        (5120usize, "blk.0.attn_qkv.weight", None),
+        (6144, "blk.0.ssm_out.weight", grouped),
+        (17408, "blk.0.ffn_down.weight", None),
+    ] {
+        let mut x: Vec<f32> = (0..k).map(|_| r() as f32).collect();
+        for _ in 0..3 {
+            fold.fold_activation(name, k, &mut x, grp).expect("fold");
+        }
+        let n = 40;
+        let t0 = std::time::Instant::now();
+        for _ in 0..n {
+            fold.fold_activation(name, k, &mut x, grp).expect("fold");
+        }
+        let us = t0.elapsed().as_secs_f64() * 1e6 / n as f64;
+        eprintln!(
+            "host fold {name} (k = {k}, {} blocks{}): {us:.0} us per call (rayon over blocks, {} threads)",
+            k / fold.block,
+            if grp.is_some() { ", grouped" } else { "" },
+            rayon::current_num_threads()
+        );
+    }
+}
