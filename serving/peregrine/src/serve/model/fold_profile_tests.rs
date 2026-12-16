@@ -10,7 +10,7 @@ use super::*;
 use crate::serve::{Engine, GenParams, Precision};
 use apeiron::crypto::sha256::sha256;
 use apeiron::engine::{gate_weights, route_topk as fixed_route_topk};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 

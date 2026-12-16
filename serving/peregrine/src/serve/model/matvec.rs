@@ -5,7 +5,7 @@ use super::*;
 use apeiron::engine::chart_native::{
     act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
 };
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 
 /// The matvec gate hook (examples/matvec_check.rs): pack `w` (row-major bf16) as the given
 /// chart and return (kernel-path, portable-path, f32-mirror) outputs for the same `x`.

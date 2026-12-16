@@ -27,9 +27,9 @@
 //! the instrument the qkv-fault fix was picked with (dn qkv m 6144 k 2048 s 4; z/out m 2048;
 //! the pool's gateup m 1024 and down m 2048 k 512).
 
-use modelfold::gpu::*;
-use modelfold::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
-use modelfold::simt_nn::{deltanet_rule_bytes, gemv_coop_bytes_sc, idx_score_bytes};
+use apeiron::gpu::nn::{deltanet_rule_rb_bytes, gemv_coop_bytes_sc, idx_score_bytes};
+use apeiron::gpu::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
+use apeiron::gpu::*;
 use peregrine::serve::gpu::{make_step_named, rec_step, GpuCtx, Step, STAGE_CAP};
 use std::cell::Cell;
 use std::time::Instant;
@@ -137,7 +137,7 @@ fn rule_bench(vk: &Vk, g: &GpuCtx, blocks: u32, reps: usize, hd: u32, hv: u32, h
     let step = unsafe {
         make_step_named(
             g,
-            &deltanet_rule_bytes(hd, hv, hk, (0, 0, 0)),
+            &deltanet_rule_rb_bytes(hd, hv, hk, (0, 0, 0)),
             &[mb, kb, qb, vb, gb, bb, ob],
             blocks,
             hv,

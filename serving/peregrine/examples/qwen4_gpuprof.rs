@@ -19,7 +19,7 @@
 //! enforce is worst |dev| ≤ 5% of the row scale; the summary line repeats it. (Timing runs
 //! leave it off: the CPU arm's host time would inflate the submit_wait brackets.)
 
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use peregrine::serve::gpu::{GpuDecode, Qwen4Host};
 use peregrine::serve::model::{cpu_step_qwen4exp, load_model_qwen4exp_gguf, Qwen4State};
 

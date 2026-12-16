@@ -49,7 +49,7 @@ fn device_parity_on_the_official_file() {
     use apeiron::gpu::nn::quantize_vec_bytes;
     use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
     use apeiron::gpu::simt::Carrier;
-    use modelfold::gpu::{Dispatch, Gpu};
+    use apeiron::gpu::{Dispatch, Gpu};
     const LOCAL: u32 = 128;
     const DPW: u32 = Carrier::Q2.pack() / 4;
     // PR #84's single-layer bound, relative to the oracle's rms: the kernel-arithmetic reference.

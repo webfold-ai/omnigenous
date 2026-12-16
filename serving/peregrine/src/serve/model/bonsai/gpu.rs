@@ -36,7 +36,7 @@ use apeiron::gpu::nn::silu_mul_bytes;
 use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
 use apeiron::gpu::simt::rmsnorm_bytes;
 use apeiron::gpu::simt::Carrier;
-use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
+use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 use rayon::prelude::*;
 
 use super::chart;

@@ -17,9 +17,9 @@
 
 use std::collections::HashMap;
 
-use modelfold::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
-use modelfold::simt::{gemv_dp4a_batch_bytes, gemv_dp4a_dyn_bytes, Carrier};
-use modelfold::simt_nn::{quantize_batch_bytes, quantize_vec_bytes};
+use apeiron::gpu::nn::{quantize_batch_bytes, quantize_vec_bytes};
+use apeiron::gpu::simt::{gemv_dp4a_batch_bytes, gemv_dp4a_dyn_bytes, Carrier};
+use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 
 use super::forward::Projections;
 use super::Mat;

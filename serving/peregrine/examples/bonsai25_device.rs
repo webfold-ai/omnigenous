@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use modelfold::gpu::Gpu;
+use apeiron::gpu::Gpu;
 
 use peregrine::serve::bonsai::gpu::DeviceChain;
 use peregrine::serve::bonsai::stored::AsStoredModel;

@@ -45,7 +45,7 @@
 
 use super::*;
 use apeiron::engine::{choose_format, tally_routes, PlannerError};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 
 /// How the router turns logits into weights. Softmax normalises across ALL experts before the
 /// top-k; sigmoid scores each expert independently, which is why the sigmoid family always

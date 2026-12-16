@@ -79,29 +79,58 @@ impl Engine {
         // `qwen4_prefill_tests::qwen4_dial_off_prefill_is_the_committed_sequential_path`; the
         // measured equivalence numbers live beside those tests, not in this comment.
         if crate::serve::model::chunked_prefill_chunk() > 0 {
-            let rows =
-                match st {
-                    DecodeState::Hybrid(s) => Some(
-                        crate::serve::model::cpu_prefill_qwen35_chunked(&self.model, s, toks),
-                    ),
-                    DecodeState::Qwen4(s) => {
-                        let rows =
-                            crate::serve::model::cpu_prefill_qwen4exp_chunked(&self.model, s, toks);
-                        // empty = the dial was read as 0 (the guard above should have caught it,
-                        // but the dial is read per call): fall back rather than return no rows.
-                        (!rows.is_empty()).then_some(rows)
+            let rows = match st {
+                DecodeState::Hybrid(s) => Some(crate::serve::model::cpu_prefill_qwen35_chunked(
+                    &self.model,
+                    s,
+                    toks,
+                )),
+                DecodeState::Qwen4(s) => {
+                    let rows =
+                        crate::serve::model::cpu_prefill_qwen4exp_chunked(&self.model, s, toks);
+                    // empty = the dial was read as 0 (the guard above should have caught it,
+                    // but the dial is read per call): fall back rather than return no rows.
+                    (!rows.is_empty()).then_some(rows)
+                }
+                DecodeState::HybridCold(s) => {
+                    crate::serve::model::set_pool_diag_armed(true);
+                    let _pool_disarm = PoolDisarm;
+                    Some(crate::serve::model::cpu_prefill_qwen35_cold_chunked(
+                        &self.model,
+                        s,
+                        toks,
+                    ))
+                }
+                // THE QWEN4 HC DEVICE CHAIN under the dial (Orca item 578): the prompt in
+                // chunks of the dial's width (auto sized for THIS chain), each through
+                // `step_qwen4_chunk`, the head for the last row only.
+                #[cfg(feature = "gpu")]
+                DecodeState::Gpu4(host) => {
+                    let chunk = crate::serve::model::chunk_auto::resolve_chunked_prefill_device(
+                        &self.model,
+                    );
+                    if chunk == 0 {
+                        None
+                    } else {
+                        let mut g = self
+                            .gpu
+                            .as_ref()
+                            .expect("gpu state without a context")
+                            .lock()
+                            .unwrap();
+                        let mut out: Vec<f64> = Vec::new();
+                        let n_chunks = toks.len().div_ceil(chunk);
+                        for (i, sub) in toks.chunks(chunk).enumerate() {
+                            let l = g.step_qwen4_chunk(&self.model, host, sub, i + 1 == n_chunks);
+                            if i + 1 == n_chunks {
+                                out = l.iter().map(|&v| f64::from(v)).collect();
+                            }
+                        }
+                        Some(vec![out])
                     }
-                    DecodeState::HybridCold(s) => {
-                        crate::serve::model::set_pool_diag_armed(true);
-                        let _pool_disarm = PoolDisarm;
-                        Some(crate::serve::model::cpu_prefill_qwen35_cold_chunked(
-                            &self.model,
-                            s,
-                            toks,
-                        ))
-                    }
-                    _ => None,
-                };
+                }
+                _ => None,
+            };
             if let Some(rows) = rows {
                 // the hybrid read returns LOGITS (its head ran inside the forward), like the
                 // fallback arm below — no hidden, so the ridge adapter does not apply here either.

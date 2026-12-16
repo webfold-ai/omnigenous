@@ -32,8 +32,8 @@
 //! builds during the run — minima over 2000 reps are reported for exactly that reason);
 //! they say nothing about the desktop's wall.
 
-use modelfold::gpu::*;
-use modelfold::simt_nn::argmax_finish_bytes;
+use apeiron::gpu::nn::argmax_finish_bytes;
+use apeiron::gpu::*;
 use peregrine::serve::gpu::{make_step_named, rec_step, GpuCtx, Step, AMAX_P, STAGE_CAP};
 use std::cell::Cell;
 use std::time::Instant;

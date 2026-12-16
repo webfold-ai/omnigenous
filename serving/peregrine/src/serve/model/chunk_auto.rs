@@ -226,6 +226,72 @@ pub fn auto_chunk(
     }
 }
 
+/// **The DEVICE chain's resident row** (Orca item 578): the bytes one prompt token leaves in the
+/// device state — per attention layer the int8 K cache (`kn` bytes), the f32 score scale (`4·nkv`),
+/// the f16 V cache (`2·kn`), the QSA indexer's raw key plane (`4·idx_dim`) and its pooled row
+/// (`4·idx_dim/kpool`, amortised) — plus nothing on the delta-net layers (their carry is
+/// context-independent). The host residual streams are a per-chunk transient, counted in the
+/// working set.
+pub fn device_resident_row_bytes(m: &Model) -> usize {
+    let c = &m.cfg;
+    let kn = c.nkv * c.hd;
+    let kpool = 4usize; // the QSA pool the chain's device kernels build (`kpool` at the context build)
+    let per_attn = kn + 4 * c.nkv + 2 * kn + 4 * c.idx_dim + (4 * c.idx_dim) / kpool;
+    attention_layers(m) * per_attn
+}
+
+/// **The device chunk's working set** at `rows` rows, one layer at a time (Orca item 578): the
+/// batch-strided activation chart the host writes (`hidden/4` words + two `hidden/32` f32 streams
+/// per row), the batched projections' outputs (`conv_dim + value_dim + 2·n_v_heads` on a delta-net
+/// layer, `2·shared_dff` gate/up and `hidden` down on the shared pair), the two `hidden` readback
+/// rows, the down GEMM's chart, and the host side the per-token step also holds per row (the
+/// `hidden·hc` residual stream, the two hc mixes with their injects, the routed sums) — bytes per
+/// chunk temporary = rows × width × element bytes, item 580's arithmetic.
+pub fn device_chunk_working_set_bytes(
+    m: &Model,
+    rows: usize,
+    prompt: usize,
+    attention_layers: usize,
+) -> usize {
+    let c = &m.cfg;
+    let dnc =
+        c.dn.as_ref()
+            .expect("the device chunk needs the delta-net shapes");
+    let (hidden, hcn) = (c.hidden, c.hc.max(1));
+    let (cd, vd, hv) = (dnc.conv_dim(), dnc.value_dim(), dnc.n_v_heads);
+    let sdff = c.shared_dff.max(32);
+    let f4 = std::mem::size_of::<f32>();
+    let f8 = std::mem::size_of::<f64>();
+    let mut w = 0usize;
+    w += rows * (hidden / 4) * 4 + 2 * rows * (hidden / 32) * f4; // the activation chart
+    w += rows * (cd + vd + 2 * hv) * f4; // the dn projections' batched outputs
+    w += rows * (2 * sdff + hidden) * f4; // the shared pair's outputs
+    w += rows * (sdff / 4) * 4 + 2 * rows * (sdff / 32) * f4; // the down GEMM's chart
+    w += 2 * rows * hidden * f4; // the readbacks (mixer rows, shared rows)
+    w += rows * hidden * hcn * f8; // the residual streams
+    w += 3 * rows * (hidden + hcn) * f8 + rows * hidden * f8; // mixes, injects, the routed sums
+    w += prompt * 3 * std::mem::size_of::<i64>() * attention_layers; // the attention walk (item 580's term)
+    w += c.vocab * f8; // the one logits row
+    w
+}
+
+/// The rule against the DEVICE chain's resident row and working set (Orca item 578): what the
+/// dial resolves `auto` to when the qwen4exp device chain asks.
+pub fn auto_chunk_now_device(m: &Model) -> AutoChunk {
+    let r = device_resident_row_bytes(m);
+    let n_attn = attention_layers(m);
+    let w = device_chunk_working_set_bytes(m, CHUNK_MAX, PIN_PROMPT_CHUNKS * CHUNK_MAX, n_attn);
+    auto_chunk(free_host_bytes(), free_device_bytes(), r, w)
+}
+
+/// The chain the dial sizes `auto` for: the CPU read (the default) or the qwen4exp device chain.
+static DEVICE_CHAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `true` once the device chain asked the dial to size `auto` for it.
+pub fn device_chain_owns_auto() -> bool {
+    DEVICE_CHAIN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The rule against a model and the box's free memory NOW — what the dial resolves `auto` to and
 /// what the E3a bench's auto arm runs.
 pub fn auto_chunk_now(m: &Model) -> AutoChunk {
@@ -285,7 +351,40 @@ static RESOLVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 
 /// Fix the dial at runtime (`super::hybrid::set_chunked_prefill`).
 pub(crate) fn set_resolved(n: usize) {
+    AUTO_FORCED.store(false, std::sync::atomic::Ordering::Relaxed);
     RESOLVED.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The dial's `auto` spelling, forced at runtime for the next (and every later) chunked read:
+/// what the E3a bench's `auto` arm runs on either chain — the DIAL answers, not the caller.
+static AUTO_FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn auto_forced() -> bool {
+    AUTO_FORCED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Fix the dial at runtime to `auto` (the third spelling) for the chain named by `device`: the
+/// next chunked read with the model in hand sizes it and prints the receipt.
+pub fn set_chunked_prefill_auto(device: bool) {
+    DEVICE_CHAIN.store(device, std::sync::atomic::Ordering::Relaxed);
+    RESOLVED.store(usize::MAX, std::sync::atomic::Ordering::Relaxed);
+    AUTO_FORCED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The dial as the qwen4exp DEVICE chain reads it (Orca item 578): the resolved width, or — when
+/// the spelling is `auto` and the chain has not sized it yet — the rule over the device chain's
+/// own resident row and working set.
+pub(crate) fn resolve_chunked_prefill_device(m: &Model) -> usize {
+    let v = RESOLVED.load(std::sync::atomic::Ordering::Relaxed);
+    if v != usize::MAX {
+        return v;
+    }
+    if std::env::var("SERVEFOLD_CHUNKED_PREFILL").is_ok_and(|s| s.trim() == CHUNK_AUTO)
+        || auto_forced()
+    {
+        DEVICE_CHAIN.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    resolve_chunked_prefill(Some(m))
 }
 
 /// Resolve `SERVEFOLD_CHUNKED_PREFILL`: a number, `auto`, or unset (`0`). Read once; the value is
@@ -299,15 +398,25 @@ pub(crate) fn resolve_chunked_prefill(m: Option<&Model>) -> usize {
         return v;
     }
     let e = match std::env::var("SERVEFOLD_CHUNKED_PREFILL") {
-        Err(_) => 0,
-        Ok(s) if s.trim() == CHUNK_AUTO => {
+        Err(_) if !auto_forced() => 0,
+        _ if auto_forced()
+            || std::env::var("SERVEFOLD_CHUNKED_PREFILL").is_ok_and(|s| s.trim() == CHUNK_AUTO) =>
+        {
             let Some(m) = m else {
                 return 1;
             };
-            let a = auto_chunk_now(m);
-            eprintln!("[auto-chunk] {a}");
+            let a = if DEVICE_CHAIN.load(std::sync::atomic::Ordering::Relaxed) {
+                let a = auto_chunk_now_device(m);
+                eprintln!("[auto-chunk] (device chain) {a}");
+                a
+            } else {
+                let a = auto_chunk_now(m);
+                eprintln!("[auto-chunk] {a}");
+                a
+            };
             a.chunk
         }
+        Err(_) => 0,
         Ok(s) => match s.trim().parse::<usize>() {
             Ok(n) => n,
             Err(_) => panic!(
@@ -342,6 +451,9 @@ mod tests {
         auto_chunk(HOST_FLOOR + budget, 0, FIXTURE_R, FIXTURE_W).chunk
     }
 
+    // the fixture model lives in a module gated `not(feature = "gpu")` (the CPU chunk tests): the
+    // two tests that read it are gated the same way, so the `--features gpu` test build compiles
+    #[cfg(not(feature = "gpu"))]
     #[test]
     fn the_rule_reproduces_the_pinned_multiple_on_the_item580_fixture() {
         let fx = super::super::chunk_prefill_tests::fixture_model();
@@ -448,6 +560,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "gpu"))]
     #[test]
     fn the_qwen4exp_stack_counts_its_own_rows_and_the_last_row_logits() {
         let fx = super::super::chunk_prefill_tests::fixture_model();

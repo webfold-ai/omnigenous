@@ -46,8 +46,8 @@
 //! version and every existing file, so the codebook face is re-fitted at load and never saved.
 
 use super::*;
+use apeiron::gpu::simt::Carrier;
 use apeiron::learn::code::lloyd::{self, LloydError};
-use modelfold::simt::Carrier;
 
 /// The iteration default, set from the measured sweep (`SERVEFOLD_CODEBOOK_ITERS` 8/16/32/64 on
 /// `layers.0.mlp.gate_proj` 3584×1024, block 128, fit time included — measured 2026-12-07):

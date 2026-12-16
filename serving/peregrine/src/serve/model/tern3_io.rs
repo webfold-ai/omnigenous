@@ -1142,7 +1142,7 @@ pub fn load_model_ternary(dir: &str) -> Model {
                 m * k
             );
             return crate::serve::model::pack::pack_proj(
-                modelfold::simt::Carrier::Q4,
+                apeiron::gpu::simt::Carrier::Q4,
                 &[&vals[..]],
                 k,
                 false,

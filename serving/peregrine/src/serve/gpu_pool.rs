@@ -45,9 +45,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use modelfold::gpu::*;
-use modelfold::simt::Carrier;
-use modelfold::simt_nn::{silu_mul_q_bytes, silu_mul_q_slot_bytes, two_level_chart_buffer};
+use apeiron::gpu::nn::{silu_mul_q_fold_bytes, silu_mul_q_slot_fold_bytes, two_level_chart_buffer};
+use apeiron::gpu::simt::Carrier;
+use apeiron::gpu::*;
 
 use crate::serve::gpu::{
     carrier_of, device_face, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs,
@@ -245,7 +245,7 @@ struct FreeBuf {
 /// One layer's shared-expert device set — the same three dispatches the device chain's FFN
 /// segment runs, recorded into the pool's hits chain when the layer rides. Charts converted by
 /// the CHAIN's [`device_face`] (which re-charts below-Q8 faces at Q8 exactly as the segment's
-/// gemvs were built), the silu the segment's exact shader (`silu_mul_q_bytes`), the down still
+/// gemvs were built), the silu the segment's exact shader (`silu_mul_q_fold_bytes`), the down still
 /// split+stage-2 into a mapped readback row: the row's arithmetic is the segment's, bit for
 /// bit; only the submit that produced it moved. The gemvs hold their own bindings; the mapped
 /// windows and device buffers stay alive under the pool's never-destroyed convention, so only
@@ -417,7 +417,7 @@ fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
                 p.m, p.k
             )
         })?;
-        let (words, dm) = modelfold::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+        let (words, dm) = apeiron::gpu::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
         return Ok(DevChart {
             words,
             dm,
@@ -431,7 +431,7 @@ fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
         // the two-level face: `sup` appended to `sub` in ONE buffer at the dm binding
         let carrier = carrier_of(p)
             .ok_or_else(|| format!("a {}x{} two-level projection declares no carrier", p.m, p.k))?;
-        let (sub, sup) = modelfold::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
+        let (sub, sup) = apeiron::gpu::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
         let dm = two_level_chart_buffer(&sub, &sup);
         return Ok(DevChart {
             words: p.words.clone(),
@@ -1034,7 +1034,7 @@ impl PoolGpu {
                 };
                 let silu = make_step_named(
                     &ctx,
-                    &silu_mul_q_slot_bytes(self.mdff as u32, conv.dn_dpw as u32, silu_s),
+                    &silu_mul_q_slot_fold_bytes(self.mdff as u32, conv.dn_dpw as u32, silu_s),
                     &[
                         y_gu,
                         y_gu,
@@ -1210,7 +1210,7 @@ impl PoolGpu {
                 let slot_sx = mapped_coherent(&self.vk, sdff / 8)?;
                 let slot_xs = mapped_coherent(&self.vk, sdff / 8)?;
                 // the shared gu runs fold=true (its ONE consumer is the silu below, the FFN
-                // segment's exact shader — `silu_mul_q_bytes(sdff, sdff, dpw, s_gu)`, the
+                // segment's exact shader — `silu_mul_q_fold_bytes(sdff, sdff, dpw, s_gu)`, the
                 // ascending-r fold the segment's fold-finalise runs); the down stays
                 // split+stage2 into the mapped row: its consumer is the HOST's f64 seam, and
                 // folding there would move the sum off the exactness design — the receipt's
@@ -1233,7 +1233,7 @@ impl PoolGpu {
                 );
                 let silu = make_step_named(
                     &ctx,
-                    &silu_mul_q_bytes(sdff as u32, sdff as u32, dn_cr.pack() / 4, s_gu),
+                    &silu_mul_q_fold_bytes(sdff as u32, sdff as u32, dn_cr.pack() / 4, s_gu),
                     &[y_gu, y_gu, slot_words.0, slot_sx.0, slot_xs.0],
                     1,
                     1,
@@ -2220,7 +2220,7 @@ mod gpu_pool_tests {
         // otherwise answer every later ask of the process (the tier plan's exclusion and the
         // pool tests' own placements): start clean, and clean up on every way out
         crate::serve::pool_profile_table_reset();
-        if unsafe { modelfold::gpu::Vk::load() }.is_err() {
+        if unsafe { apeiron::gpu::Vk::load() }.is_err() {
             eprintln!("vram-pool placement test: no Vulkan device — skipping");
             crate::serve::pool_profile_table_reset();
             return;
@@ -2232,7 +2232,7 @@ mod gpu_pool_tests {
             eprintln!("vram-pool placement test: fixture absent — skipping");
             return;
         }
-        use modelfold::simt::Carrier;
+        use apeiron::gpu::simt::Carrier;
         // THE TIERED LOAD: every expert OnDisk (1-byte tier budget, tier 0 off) — the home
         // the placement fetches from
         std::env::set_var("SERVEFOLD_MOE_TIERS", "1");

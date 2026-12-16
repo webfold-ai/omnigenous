@@ -3,7 +3,7 @@
 //! reads a loaded checkpoint offers (`forward`, `bits_per_token`, `fold_ridge`).
 
 use super::*;
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::sync::atomic::Ordering;
 
 /// Positions per batched-prefill chunk (`SERVEFOLD_PREFILL_BATCH`, `1` or `0` = the old one-token-at-
@@ -630,6 +630,110 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
         }
         set_prefill_rows(prefill_rows);
         cpu_prefill_qwen4exp_chunked_with(&self.model, st, toks, chunk)
+    }
+
+    // ── THE QWEN4EXP DEVICE CHAIN's chunked prefill (Orca item 578; feature `gpu`) ──────────────
+    /// A fresh host state for the qwen4exp DEVICE chain, the device's recurrent carry cleared the
+    /// way a fresh session clears it. `None` without a device context.
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_device_host(&self) -> Option<crate::serve::gpu::Qwen4Host> {
+        let g = self.gpu.as_ref()?;
+        g.lock().unwrap().reset_recurrent();
+        Some(crate::serve::gpu::Qwen4Host::new(&self.model.cfg))
+    }
+
+    /// Teacher-force `toks` through the qwen4exp DEVICE chain at the dial's width — the DIAL
+    /// answers (`SERVEFOLD_CHUNKED_PREFILL` as a number, `auto` sized for this chain, or unset =
+    /// the per-token step) — over a caller-carried host state; the last row's logits.
+    #[cfg(feature = "gpu")]
+    pub fn prefill_qwen4_device_state(
+        &self,
+        host: &mut crate::serve::gpu::Qwen4Host,
+        toks: &[usize],
+    ) -> Vec<f64> {
+        let chunk = crate::serve::model::chunk_auto::resolve_chunked_prefill_device(&self.model);
+        self.prefill_qwen4_device_chunked_state(host, toks, chunk)
+    }
+
+    /// [`Self::prefill_qwen4_device_state`] at an EXPLICIT width (`0` = the per-token step, the
+    /// sequential prefill; `1..=CHUNK_MAX` = chunks of that width through
+    /// `GpuDecode::step_qwen4_chunk`, the state carried chunk to chunk) — the E3a bench's arms.
+    #[cfg(feature = "gpu")]
+    pub fn prefill_qwen4_device_chunked_state(
+        &self,
+        host: &mut crate::serve::gpu::Qwen4Host,
+        toks: &[usize],
+        chunk: usize,
+    ) -> Vec<f64> {
+        if toks.is_empty() {
+            return Vec::new();
+        }
+        let mut g = self
+            .gpu
+            .as_ref()
+            .expect("qwen4 device prefill without a device context")
+            .lock()
+            .unwrap();
+        let mut out: Vec<f64> = Vec::new();
+        if chunk == 0 {
+            for (i, &t) in toks.iter().enumerate() {
+                let l = g.step_qwen4(&self.model, host, t, i + 1 == toks.len());
+                if i + 1 == toks.len() {
+                    out = l.iter().map(|&v| f64::from(v)).collect();
+                }
+            }
+            return out;
+        }
+        let n_chunks = toks.len().div_ceil(chunk);
+        for (i, sub) in toks.chunks(chunk).enumerate() {
+            let l = g.step_qwen4_chunk(&self.model, host, sub, i + 1 == n_chunks);
+            if i + 1 == n_chunks {
+                out = l.iter().map(|&v| f64::from(v)).collect();
+            }
+        }
+        out
+    }
+
+    /// The device chain's last `[chunk]` line — the placement per stage (Orca item 578) — for
+    /// a bench row; `None` until a chunk ran or without a device context.
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_device_last_chunk_line(&self) -> Option<String> {
+        self.gpu.as_ref()?.lock().unwrap().qwen4_last_chunk_line()
+    }
+
+    /// This process's share of the card in MiB — the runtime's allocation high-water mark (Orca
+    /// item 580's device receipt) — or `None` without a device context.
+    #[cfg(feature = "gpu")]
+    pub fn device_allocation_peak_mib(&self) -> Option<u64> {
+        self.gpu.as_ref()?.lock().unwrap().allocation_peak_mib()
+    }
+
+    /// Re-arm the allocation mark at the current level (a stage boundary; item 580).
+    #[cfg(feature = "gpu")]
+    pub fn device_reset_allocation_peak(&self) {
+        if let Some(g) = self.gpu.as_ref() {
+            g.lock().unwrap().reset_allocation_peak();
+        }
+    }
+
+    /// One decode step of the qwen4exp DEVICE chain over the caller-carried host state: the
+    /// per-token step (`GpuDecode::step_qwen4`), the same step the session loop runs.
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_device_step(
+        &self,
+        host: &mut crate::serve::gpu::Qwen4Host,
+        tok: usize,
+    ) -> Vec<f64> {
+        let mut g = self
+            .gpu
+            .as_ref()
+            .expect("qwen4 device step without a device context")
+            .lock()
+            .unwrap();
+        g.step_qwen4(&self.model, host, tok, true)
+            .iter()
+            .map(|&v| f64::from(v))
+            .collect()
     }
 
     /// Re-plan tiered MoE decode priorities right after prefill completes (`O(L * (E^2 + E*T))`).
