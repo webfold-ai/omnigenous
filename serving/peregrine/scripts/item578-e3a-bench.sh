@@ -61,7 +61,17 @@ A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
 # admission: the 35B load's measured peak RSS is 23.95 GiB (item 298) and 23.9 GiB on this bench's
 # first load, so MemAvailable must be 30,000 MiB before the load (the floor to spare), whatever
 # else is resident; root at the lease's 6,200 MiB
-ADM=30000
+# the admission follows the floor the bench will apply: the 35B load's measured peak (24,500 MiB)
+# plus the floor — 30,000 at the default floor (the CPU lane's figure), less under ITEM578_FLOOR_MIB
+FLOOR_MIB=${ITEM578_FLOOR_MIB:-8000}
+[ "$FLOOR_MIB" -ge 4000 ] 2>/dev/null || FLOOR_MIB=8000
+# the DEVICE chain's load is larger than the CPU chain's (the device faces are staged in host
+# memory at load: 28.0 GiB RSS, HWM 28.4, measured on the 35B) — its admission says so
+LOAD_PEAK_MIB=24500
+[ "${ITEM578_CHAIN:-cpu}" = device ] && LOAD_PEAK_MIB=28500
+ADM=$((LOAD_PEAK_MIB + FLOOR_MIB))
+export ITEM578_FLOOR_MIB="$FLOOR_MIB"
+say "floor ${FLOOR_MIB} MiB (admission ${ADM} MiB before the load)"
 if [ "$A" -lt "$ADM" ] || [ "$D" -lt 6200 ]; then say "ADMISSION-REFUSED: MemAvailable $A MiB (need $ADM), root $D MiB (need 6200)"; echo "ADMISSION-REFUSED mem=$A root=$D" > "$TAG/REFUSED"; exit 73; fi
 CHAIN=${ITEM578_CHAIN:-cpu}
 BENCH_ARGS=()

@@ -86,6 +86,7 @@ def main():
                     help="parse this saved stderr log as ONE run instead of running (the context is read from the driver's [prompt] line)")
     ap.add_argument("--from-log-run", type=int, default=0,
                     help="the run index the --from-log rows carry")
+    ap.add_argument("--save-logs", default="", help="keep each run's raw driver stderr here (one file per run)")
     ap.add_argument("--kernel-out", default="", help="also collect the kernel-boundary rows here")
     a = ap.parse_args()
 
@@ -107,6 +108,10 @@ def main():
                 if a.chunk:
                     cmd += ["--chunk", str(a.chunk)]
                 proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+                if a.save_logs:
+                    os.makedirs(a.save_logs, exist_ok=True)
+                    with open(os.path.join(a.save_logs, f"context{context}_run{run}.stderr"), "w") as f:
+                        f.write(proc.stderr)
                 runs.append((context, run, proc.returncode, proc.stderr))
     for context, run, returncode, stderr in runs:
         stages = [s for s in (parse(l, stage_rx) for l in stderr.splitlines()) if s]
@@ -143,16 +148,42 @@ def main():
           "row with the stage it reached.\n")
     print("| context | stage | runs | failed | wall ms | host peak MiB | device peak MiB | card MiB |")
     print("|---|---|---|---|---|---|---|---|")
-    keys = sorted({(r["context"], r["stage"]) for r in rows},
-                  key=lambda k: (k[0], k[1] if k[1] in ("load", "head", "total") else "prefill"))
-    for context, stage in keys:
-        cell = [r for r in rows if r["context"] == context and r["stage"] == stage]
-        fails = sum(r["failed"] for r in cell)
-        cols = []
-        for key in ("wall_ms", "peak_mib", "dev_peak_mib", "card_mib"):
-            vals = [r[key] for r in cell if r[key] != ""]
-            cols.append(f"{statistics.median(vals):.0f} [{iqr(vals):.0f}]" if vals else "—")
-        print(f"| {context} | {stage} | {len(cell)} | {fails} | " + " | ".join(cols) + " |")
+    # the prefill chunks of a context collapse to three rows — the FIRST chunk (the graph build:
+    # where the allocator's mark moves), the MEDIAN chunk, the LAST chunk — each a median over the
+    # runs of that per-run figure; load, head and total stand as they are
+    contexts = sorted({r["context"] for r in rows})
+    for context in contexts:
+        per_run = {}
+        for r in rows:
+            if r["context"] == context:
+                per_run.setdefault(r["run"], []).append(r)
+        groups = {name: [] for name in ("load", "head", "total", "prefill[first]",
+                                         "prefill[median]", "prefill[last]")}
+        n_chunks = 0
+        for run, rr in sorted(per_run.items()):
+            for name in ("load", "head", "total"):
+                groups[name] += [r for r in rr if r["stage"] == name]
+            chunks = [r for r in rr if r["stage"].startswith("prefill[")]
+            if chunks:
+                n_chunks = len(chunks)
+                groups["prefill[first]"].append(chunks[0])
+                groups["prefill[last]"].append(chunks[-1])
+                by_wall = sorted(chunks, key=lambda r: r["wall_ms"] if r["wall_ms"] != "" else 0)
+                groups["prefill[median]"].append(by_wall[len(by_wall) // 2])
+        for stage in ("load", "prefill[first]", "prefill[median]", "prefill[last]", "head", "total"):
+            cell = groups[stage]
+            if not cell:
+                continue
+            fails = sum(r["failed"] for r in cell)
+            cols = []
+            for key in ("wall_ms", "peak_mib", "dev_peak_mib", "card_mib"):
+                vals = [r[key] for r in cell if r[key] != ""]
+                cols.append(f"{statistics.median(vals):.0f} [{iqr(vals):.0f}]" if vals else "—")
+            label = f"{stage} ({n_chunks} chunks)" if stage.startswith("prefill[") else stage
+            print(f"| {context} | {label} | {len(cell)} | {fails} | " + " | ".join(cols) + " |")
+    print("")
+    print("A chunk's rows are its `[stage] prefill[i..j]` lines; the per-chunk rows and the kernel "
+          "boundaries inside them are in the CSVs (`--out`, `--kernel-out`).")
     if a.kernel_out:
         print(f"\nKernel boundaries inside the chunks: {len(kernel_rows)} rows in `{a.kernel_out}` "
               "(per layer and segment per chunk; the `[stage]` lines the chain prints under "
