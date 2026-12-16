@@ -67,7 +67,7 @@ fn ones(rng: &mut u64, n: usize, spread: f32) -> Vec<f32> {
 }
 
 /// The smallest hybrid stack the forward accepts: layer 0 delta-net, layer 1 attention.
-fn fixture_model() -> Model {
+pub(super) fn fixture_model() -> Model {
     let hidden = 16usize;
     let (nh, nkv, hd) = (2usize, 1usize, 4usize);
     let dff = 8usize;
