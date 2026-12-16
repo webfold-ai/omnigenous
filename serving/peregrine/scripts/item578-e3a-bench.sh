@@ -19,7 +19,7 @@ set -u
 umask 077
 : "${ITEM578_WORK:?ITEM578_WORK must name the private work directory}"
 : "${ITEM578_BIN:?ITEM578_BIN must name the qwen4_e3a_bench binary}"
-: "${ITEM578_GGUF:?ITEM578_GGUF must name the model's first GGUF}"
+: "${ITEM578_GGUF:?ITEM578_GGUF must name the first GGUF of the model}"
 : "${ITEM578_RUNTIME:?ITEM578_RUNTIME must name the llama.cpp directory}"
 : "${ITEM578_LEASE:?ITEM578_LEASE must name the item lease file}"
 HERE=$(cd "$(dirname "$0")" && pwd)
