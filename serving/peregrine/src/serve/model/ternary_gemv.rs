@@ -22,17 +22,19 @@
 //! This is the CPU reference of the kernel family; the device kernel reads the same bytes with
 //! the same code order and must pass the same parity test.
 //!
-//! ITS ROLE ON THE SERVING PATH (Orca item 523, the owner's third-pass order e14693): `pq2_gemv`
-//! IS the serving matmul of the as-stored CPU path (`cpu_matvec` dispatches to it), pending item
-//! 562's export of apeiron's CPU Q2 chart fold — `engine::num::dequant_lowbit::pq2_0_block` and
-//! `engine::chart::matvec_q8act` are private in apeiron at the pinned revision, so the fold runs
-//! on apeiron's `engine::fwht_fixed` while the matmul waits for that export; the interim is the
-//! owner's to accept.
+//! ITS ROLE (Orca item 523, the owner's orders e14693 and the apeiron re-base): the serving
+//! matmul of the as-stored CPU path is now apeiron's — `apeiron::engine::chart_fold_pq2_row` over
+//! the blocks `apeiron::engine::pq2_0_block` reads, one call per 128-weight scale group
+//! ([`Pq2AsStored::chart_fold_rows`]), with the activation in a per-call fixed-point chosen so
+//! the group term is exact in `i64` (apeiron's fold is a `ZMod (2^64)` identity; the host chooses
+//! the scaling and sums the group terms in `i128`). The kernel below (`pq2_gemv`, PR #84) is
+//! `#[cfg(test)]`: the single-layer parity control's harness, never a serving step.
 
 use rayon::prelude::*;
 use std::sync::Arc;
 
 use crate::serve::gguf::{Gguf, GGML_TYPE_PQ2_0, PQ2_0_BLOCK_BYTES, PQ2_0_QK};
+#[cfg(test)]
 use crate::serve::model::f16_to_f32;
 use crate::serve::model::hadamard::HadamardFold;
 
@@ -42,12 +44,15 @@ pub fn pq2_code(qs: &[u8], i: usize) -> u8 {
     (qs[i >> 2] >> (2 * (i & 3))) & 3
 }
 
+#[cfg(test)]
 /// The sign of every 2-bit code, per byte value and lane: `SIGN[b][l] = ((b >> 2l) & 3) − 1`,
 /// the multiplier the kernel applies to the ACTIVATION at weight `4m + l` of byte `m` (`−1`,
 /// `0`, `+1`, and `2` for the unused `q = 3`, honoured as the block identity needs). A table of
 /// code signs, not of weights: no scale enters it.
+#[cfg(test)]
 static SIGN: [[f32; 4]; 256] = sign_table();
 
+#[cfg(test)]
 const fn sign_table() -> [[f32; 4]; 256] {
     let mut t = [[0f32; 4]; 256];
     let mut b = 0usize;
@@ -66,6 +71,7 @@ const fn sign_table() -> [[f32; 4]; 256] {
 /// the code's sign multiplies the activation, lane by lane (four lanes so the compiler keeps four
 /// dependent chains and vectorizes the lane), and the block scale is applied by the caller.
 #[inline]
+#[cfg(test)]
 fn block_partial(qs: &[u8], x: &[f32]) -> f32 {
     let mut a = [0f32; 4];
     for m in 0..32 {
@@ -88,6 +94,7 @@ pub fn pq2_blocks_per_row(k: usize) -> usize {
 }
 
 /// One output row: `Σ_b d_b · partial_b(x)`, over the row's `k / 128` blocks, in f64.
+#[cfg(test)]
 pub fn pq2_row_dot(row: &[u8], x: &[f32], k: usize) -> f64 {
     let blocks = pq2_blocks_per_row(k);
     debug_assert_eq!(row.len(), blocks * PQ2_0_BLOCK_BYTES);
@@ -105,6 +112,7 @@ pub fn pq2_row_dot(row: &[u8], x: &[f32], k: usize) -> f64 {
 
 /// `y[r] = pq2_row_dot(weights row r, x, k)` for every row. `weights` holds the rows' blocks
 /// back to back, row-major: `y.len() * k / 128` blocks. The weights are read as stored.
+#[cfg(test)]
 pub fn pq2_gemv(y: &mut [f32], x: &[f32], weights: &[u8], k: usize) {
     let row_bytes = pq2_blocks_per_row(k) * PQ2_0_BLOCK_BYTES;
     assert!(
@@ -149,6 +157,9 @@ pub struct Pq2AsStored {
     /// Rows (`m`) and input width (`k`); `k` is a multiple of 128.
     pub m: usize,
     pub k: usize,
+    /// The largest `|d|` over the face's blocks (the file's f16 scales, read once at load — the
+    /// range check the chart fold's exact form needs; no weight value is formed).
+    pub max_scale: f32,
 }
 
 impl Pq2AsStored {
@@ -210,6 +221,11 @@ impl Pq2AsStored {
             m += tm;
         }
         let k = k.expect("one width");
+        let mut max_scale = 0f32;
+        for b in raw.chunks_exact(PQ2_0_BLOCK_BYTES) {
+            let d = crate::serve::f16_to_f32(u16::from_le_bytes([b[0], b[1]])).abs();
+            max_scale = max_scale.max(d);
+        }
         Ok(Pq2AsStored {
             raw,
             names: names.iter().map(|s| s.to_string()).collect(),
@@ -217,7 +233,98 @@ impl Pq2AsStored {
             grouped,
             m,
             k,
+            max_scale,
         })
+    }
+
+    /// **The serving matmul, apeiron's chart fold:** the fold on the ACTIVATION
+    /// ([`Self::fold_activation`], apeiron's `fwht_fixed`), then per 128-weight scale group
+    /// `apeiron::engine::chart_fold_pq2_row(group_bytes, x_group, 128)` — `pq2_0_block`'s scale
+    /// in Q32.32 times the signed code sum of the group's activations, no weight value formed —
+    /// with the group terms summed in `i128` and the result returned as f32.
+    ///
+    /// The activation's fixed-point is chosen per call so every group term is EXACT in apeiron's
+    /// wrapping `i64`: with `s` fractional bits the term `d·Σ(q−1)·x` carries `32 + s` of them, and
+    /// `2^(32+s)` times `|d|·2·Σ|x|` over a group (the bound apeiron's fold can reach) must stay
+    /// under `2^63`. The code takes `s = ⌊30 − log₂ worst⌋ − 1`, clamped to `8..=24` — one below
+    /// the largest `s` the bound allows, so the product sits at or under `2^62` and the fold's
+    /// rounding of the activation (each scaled code sum within 128 of the exact one: at most
+    /// `2^39·max_scale` after the Q32.32 scale) cannot carry a term over `2^63` either. A face
+    /// whose activation range leaves no `s` in `8..=24` is refused by name (a defect to surface,
+    /// never a silent wrap).
+    pub fn chart_fold_rows(&self, x: &[f32], rows: &[usize]) -> Result<Vec<f32>, String> {
+        use apeiron::engine::chart_fold_pq2_row;
+        let k = self.k;
+        assert!(
+            x.len() >= k,
+            "chart_fold_rows: activation shorter than the face's width"
+        );
+        let mut xf = x[..k].to_vec();
+        self.fold_activation(&mut xf);
+        if xf.iter().any(|v| !v.is_finite()) {
+            return Err(format!(
+                "{}: non-finite activation after the fold",
+                self.names[0]
+            ));
+        }
+        // the exact-range scaling: the widest term the groups can reach, in value
+        let groups = pq2_blocks_per_row(k);
+        let mut worst = 0f64;
+        for g in 0..groups {
+            let sum_abs: f64 = xf[g * PQ2_0_QK..(g + 1) * PQ2_0_QK]
+                .iter()
+                .map(|v| f64::from(v.abs()))
+                .sum();
+            worst = worst.max(f64::from(self.max_scale) * 2.0 * sum_abs);
+        }
+        // 2^(32+s) · worst < 2^62  ⇔  s < 30 − log2(worst)
+        let s = if worst > 0.0 {
+            let room = 30.0 - worst.log2().floor();
+            if room < 8.0 {
+                return Err(format!(
+                    "{}: activation range leaves no exact fixed-point for apeiron's chart fold (group term bound {worst:.3e})",
+                    self.names[0]
+                ));
+            }
+            (room as i32 - 1).clamp(8, 24) as u32
+        } else {
+            24
+        };
+        let scale = 2f64.powi(s as i32);
+        let xs: Vec<i64> = xf
+            .iter()
+            .map(|v| (f64::from(*v) * scale).round() as i64)
+            .collect();
+        let rb = self.row_bytes();
+        let frac = 32 + s;
+        let y: Vec<f32> = rows
+            .par_iter()
+            .map(|&r| {
+                assert!(
+                    r < self.m,
+                    "row {r} out of range for a {}-row projection",
+                    self.m
+                );
+                let row = &self.raw[r * rb..(r + 1) * rb];
+                let mut sum = 0i128;
+                for g in 0..groups {
+                    let term = chart_fold_pq2_row(
+                        &row[g * PQ2_0_BLOCK_BYTES..(g + 1) * PQ2_0_BLOCK_BYTES],
+                        &xs[g * PQ2_0_QK..(g + 1) * PQ2_0_QK],
+                        PQ2_0_QK,
+                    );
+                    sum += i128::from(term);
+                }
+                (sum as f64 / 2f64.powi(frac as i32)) as f32
+            })
+            .collect();
+        Ok(y)
+    }
+
+    /// [`Self::chart_fold_rows`] over every row of the projection.
+    pub fn chart_fold_matvec(&self, x: &[f32]) -> Result<Vec<f32>, String> {
+        let rows: Vec<usize> = (0..self.m).collect();
+        self.chart_fold_rows(x, &rows)
     }
 
     /// Bytes per row (`k / 128` blocks of 34).
@@ -234,8 +341,10 @@ impl Pq2AsStored {
     }
 }
 
-/// The as-stored projection: the fold on `x[..k]` (a copy — the caller's activation is not
-/// touched, it feeds sibling projections), then [`pq2_gemv`] over the stored blocks.
+/// The as-stored projection through PR #84's kernel: the fold on `x[..k]` (a copy — the
+/// caller's activation is not touched, it feeds sibling projections), then [`pq2_gemv`] over the
+/// stored blocks. The test harness; the serving matmul is [`Pq2AsStored::chart_fold_matvec`].
+#[cfg(test)]
 pub fn pq2_matvec(pq: &Pq2AsStored, x: &[f32]) -> Vec<f32> {
     let mut xf = x[..pq.k].to_vec();
     pq.fold_activation(&mut xf);
@@ -246,6 +355,7 @@ pub fn pq2_matvec(pq: &Pq2AsStored, x: &[f32]) -> Vec<f32> {
 
 /// [`pq2_matvec`] restricted to `rows` of the projection, each the identical
 /// [`pq2_row_dot`] the full kernel runs on that row.
+#[cfg(test)]
 pub fn pq2_rows(pq: &Pq2AsStored, x: &[f32], rows: &[usize]) -> Vec<f32> {
     let mut xf = x[..pq.k].to_vec();
     pq.fold_activation(&mut xf);

@@ -250,10 +250,11 @@ pub struct Proj {
     pub planes: Vec<(Vec<u32>, Vec<u32>)>,
     /// **PQ2_0 AS STORED — the rotated-basis face** (Orca item 523; [`Pq2AsStored`]). A PrismML
     /// GGUF's folded ternary tensor held as its own 34-byte blocks, with the fold's contract: the
-    /// dispatch applies the fold to the ACTIVATION and runs the direct ternary kernel over the
-    /// bytes ([`crate::serve::model::ternary_gemv::pq2_matvec`]). Nothing dequantized, requantized
-    /// or un-rotated; every other face of such a `Proj` is empty, and the release build has no
-    /// dequantizer that could fill one. `None` on every other carrier.
+    /// dispatch applies the fold to the ACTIVATION and runs apeiron's chart fold over the
+    /// stored blocks ([`Pq2AsStored::chart_fold_matvec`]; PR #84's per-weight kernel behind it is
+    /// `cfg(test)`). Nothing dequantized, requantized or un-rotated; every other face of such a
+    /// `Proj` is empty, and the release build has no dequantizer that could fill one. `None` on
+    /// every other carrier.
     pub pq2: Option<Box<Pq2AsStored>>,
 }
 
