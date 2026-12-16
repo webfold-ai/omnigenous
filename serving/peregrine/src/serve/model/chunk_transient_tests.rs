@@ -103,8 +103,6 @@ fn armed<F: FnOnce() -> T, T>(f: F) -> (usize, T) {
 
 // ── the multiple ──────────────────────────────────────────────────────────────────────────────
 
-const WORDS: usize = std::mem::size_of::<i64>();
-
 /// Bytes one prompt token leaves resident in the path: the KV rows and the raw indexer keys the
 /// hybrid state keeps for it, plus the one logits row the path returns for it. Measured from the
 /// state after the run, not assumed from the geometry.
@@ -122,8 +120,10 @@ fn attention_layers(st: &HybridState) -> usize {
     st.k.iter().filter(|k| !k.is_empty()).count().max(1)
 }
 
-/// The per-chunk working set in bytes: every C-wide buffer the chunked prefill holds at once, at
-/// `rows` = [`CHUNK_MAX`] rows and one layer at a time (the peak is one layer's).
+/// The per-chunk working set in bytes: item 580's arithmetic, now [`super::chunk_working_set_bytes`]
+/// (the auto-sized chunk's rule reads the same function — Orca item 578), at `rows` =
+/// [`CHUNK_MAX`] rows and one layer at a time (the peak is one layer's), on the hybrid stack
+/// (`qwen4exp = false`).
 ///
 /// The shape of every term is the item's arithmetic, bytes per chunk temporary =
 /// **rows per chunk × width × element bytes**:
@@ -137,29 +137,8 @@ fn attention_layers(st: &HybridState) -> usize {
 ///
 /// Against it, the resident per-token footprint is [`resident_row`]: the same element sizes, but
 /// one token's row instead of a chunk of them.
-fn chunk_working_set(c: &Config, rows: usize, prompt: usize, attention_layers: usize) -> usize {
-    let dnc =
-        c.dn.expect("the hybrid fixture carries the delta-net shapes");
-    let (hd, hv) = (dnc.head_dim, dnc.n_v_heads);
-    let (kd, vd, cd) = (dnc.key_dim(), dnc.value_dim(), dnc.conv_dim());
-    let q_out = c.nh * c.hd;
-    let kv_out = c.nkv * c.hd;
-    let n_attn = attention_layers;
-    let f8 = std::mem::size_of::<f64>();
-    let mut w = 0usize;
-    // the delta-net quarter
-    w += rows * (cd + vd + 2 * hv) * f8; // the four projection rows held for the chunk
-    w += rows * (2 * kd + vd + 2 * hv) * f8; // the per-token conv rows
-    w += rows * vd * f8; // the composed value output
-    w += 2 * rows * c.hidden * (1 + c.hc) * f8; // the residual rows and their normalised copy
-    w += 6 * rows * hd * WORDS + rows * WORDS; // one head: q, k, v, out, u, next_o, the gates
-    w += hd * hd * (4 * WORDS + 2 * WORDS); // the kernel's state copies and its i128 accumulator
-
-    // the attention quarter
-    w += rows * (2 * q_out + 2 * kv_out) * WORDS; // the prep panel [query | key | value | gate]
-    w += rows * q_out * WORDS; // the attention output rows
-    w += prompt * 3 * WORDS * n_attn; // per position: the score, exp and weight words
-    w
+fn chunk_working_set(fx: &Model, rows: usize, prompt: usize, attention_layers: usize) -> usize {
+    super::chunk_working_set_bytes(fx, rows, prompt, attention_layers, false)
 }
 
 fn tokens(n: usize) -> Vec<usize> {
@@ -183,7 +162,7 @@ fn chunk_transient_is_a_bounded_multiple_of_the_resident_row() {
         measured.push((n, peak, resident_row(c, &st, n), attention_layers(&st)));
     }
     let n_attn = measured.iter().map(|r| r.3).max().unwrap_or(1);
-    let working = chunk_working_set(c, CHUNK_MAX, long, n_attn);
+    let working = chunk_working_set(&fx, CHUNK_MAX, long, n_attn);
     let resident = measured[0].2;
     // THE MULTIPLE: the chunk working set over the resident row (K), and the same relative to a
     // full chunk of resident rows (M = CHUNK_MAX + K) — the number the item states.

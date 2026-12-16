@@ -298,36 +298,20 @@ pub fn cpu_step_qwen35(m: &Model, st: &mut HybridState, tok: usize) -> Vec<f64> 
 
 // ── THE CHUNKED PREFILL (`SERVEFOLD_CHUNKED_PREFILL`) ───────────────────────────────────────────
 
-/// Positions per chunked hybrid prefill chunk (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`, unset or `0`
-/// = the sequential prefill). Upper bound is apeiron's `CHUNK_MAX` — the composed kernel refuses
-/// anything longer, so a larger value must be a refusal, not a silent narrow. Read once.
+/// Positions per chunked hybrid prefill chunk (`SERVEFOLD_CHUNKED_PREFILL=<1..=64>`, `auto`,
+/// unset or `0` = the sequential prefill). Upper bound is apeiron's `CHUNK_MAX` — the composed
+/// kernel refuses anything longer, so a larger value must be a refusal, not a silent narrow. Read
+/// once. `auto` is the auto-sized chunk (Orca item 578): without the model at hand it answers `1`
+/// — the dial is ON — and the width is the rule's at the free memory of the first chunked read
+/// ([`chunked_prefill_chunk_for`], [`super::chunk_auto`]).
 pub(crate) fn chunked_prefill_chunk() -> usize {
-    let v = CHUNKED_PREFILL.load(std::sync::atomic::Ordering::Relaxed);
-    if v != usize::MAX {
-        return v;
-    }
-    let e = match std::env::var("SERVEFOLD_CHUNKED_PREFILL") {
-        Err(_) => 0,
-        Ok(s) => match s.trim().parse::<usize>() {
-            Ok(n) => n,
-            Err(_) => panic!(
-                "SERVEFOLD_CHUNKED_PREFILL={s:?} is not a number — refusing rather than silently \
-                 running the sequential prefill"
-            ),
-        },
-    };
-    assert!(
-        e <= CHUNK_MAX,
-        "SERVEFOLD_CHUNKED_PREFILL={e} is above CHUNK_MAX ({}) — the kernel composes at most that \
-         many steps per call",
-        CHUNK_MAX
-    );
-    CHUNKED_PREFILL.store(e, std::sync::atomic::Ordering::Relaxed);
-    e
+    super::chunk_auto::resolve_chunked_prefill(None)
 }
 
-static CHUNKED_PREFILL: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
+/// [`chunked_prefill_chunk`] with the model in hand: the one spelling that can size `auto`.
+pub(crate) fn chunked_prefill_chunk_for(m: &Model) -> usize {
+    super::chunk_auto::resolve_chunked_prefill(Some(m))
+}
 
 /// Set the chunked hybrid prefill chunk at runtime (`0` = the sequential prefill). Mirrors
 /// [`crate::serve::set_prefill_batch`]: the equivalence gate needs both settings inside ONE
@@ -338,7 +322,7 @@ pub fn set_chunked_prefill(n: usize) {
         "chunk {n} is above CHUNK_MAX ({})",
         CHUNK_MAX
     );
-    CHUNKED_PREFILL.store(n, std::sync::atomic::Ordering::Relaxed);
+    super::chunk_auto::set_resolved(n);
 }
 
 /// **The chunked hybrid prefill** — [`cpu_prefill_qwen35_chunked_with`] at the dial's width.
@@ -348,7 +332,7 @@ pub(crate) fn cpu_prefill_qwen35_chunked(
     st: &mut HybridState,
     toks: &[usize],
 ) -> Vec<Vec<f64>> {
-    let chunk = chunked_prefill_chunk();
+    let chunk = chunked_prefill_chunk_for(m);
     if chunk == 0 {
         return Vec::new();
     }
@@ -649,7 +633,7 @@ pub(crate) fn cpu_prefill_qwen35_cold_chunked(
     st: &mut HybridCold,
     toks: &[usize],
 ) -> Vec<Vec<f64>> {
-    let chunk = chunked_prefill_chunk();
+    let chunk = chunked_prefill_chunk_for(m);
     if chunk == 0 {
         return Vec::new();
     }
