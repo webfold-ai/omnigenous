@@ -25,13 +25,13 @@ runbook's step 2); it is retired by owner order e14423 and runs no more.
 
 ## The dependency
 
-apeiron at **PR #79's head `c070f6dba253274249eac471103452abf540a795** (development pin in
-`serving/peregrine/Cargo.toml` and `mlperf/apeiron_arm/Cargo.toml`; it carries PR #58 whole, so one
-ref holds both). The final pin is the tag caretaker cuts after PR #79's merge; this branch re-pins
-to it before the PR is marked ready. The tags before it: v0.1.0 (71bafb5), v0.2.0 (e98d525 =
-d2d6cf0e + the version bump), neither carrying PR #58.
+apeiron at **main `1560b88d7690d4157cfd048169bc96908d2194ea`** — PR #79 (Orca item 562) merged at
+00:43Z after its independent review; it carries PR #58 whole, so one ref holds both — in
+`serving/peregrine/Cargo.toml` and `mlperf/apeiron_arm/Cargo.toml`. The final pin is the semver tag
+caretaker cuts through Home ladder; this branch re-pins to it before it merges. The tags before
+it: v0.1.0 (71bafb5), v0.2.0 (e98d525 = d2d6cf0e + the version bump), neither carrying PR #58.
 
-| function | where in apeiron (at c070f6db) | used for |
+| function | where in apeiron (at 1560b88d) | used for |
 |---|---|---|
 | `engine::fwht_fixed(x: &mut [i64], signs: Option<&[i8]>, block)` | `src/engine/ops/hadamard.rs`, re-exported at the engine root | THE fold — the exact integer rotation (signs, integer Walsh-Hadamard per 1024-block, `C[10] = 2^27`, the documented round-to-nearest `>> 32`): on every activation of the CPU path, on the stored embedding row's inverse, and (on the host, per block across the thread pool) on the device chain's activations |
 | `engine::pq2_0_block(raw, block) -> (i64 scale Q32.32, [u8; 32] codes)` | `src/engine/num/dequant_lowbit.rs`, re-exported | the block reader, inside `chart_fold_pq2_row` |
@@ -81,11 +81,60 @@ The device chain FITS the 8 GB card on apeiron's per-128 chart: 6,799,564,800 B 
 the device, 1,134 MiB free after the load, load 18–24 s, host RSS ~1.08 GiB (the first re-base's
 per-32 `Carrier::Q2` chart was 9,154 MiB and was refused by the fit test).
 
-ROWS_TABLE
+One host (RTX 3060 8 GB), one file, greedy, the scored prompts and the two context fixtures;
+medians over the repeats (ours: ctx256 ×3, the others ×1; llama.cpp: every row ×3). Ours is
+`bonsai25_device --bench --profile --repeat 3 --ctx 256,2048 --n 128` — apeiron's per-128 DP4A
+gemv and chart, apeiron::gpu::nn for every other kernel, the folds on the host (apeiron's
+`fwht_fixed`, one call per block across the thread pool), a token-at-a-time prefill, MTP not
+wired. The reference is the pinned PrismML llama.cpp server through
+`scripts/item523-bonsai-refserver.sh` (a renamed copy of `llama-server` on a loopback port, the
+backends found through `GGML_BACKEND_PATH`), `-c 2560 -t 8`, MTP off and `draft-mtp` (depth 2).
+Measured on a quiet box (no other job; the 1-minute load during ours ran 1.5–5.5, our own host
+fold on 8 CPUs): receipt `rows-20261216T023052Z` (ours) and `refserver-20261216T024454Z-{off,draft-mtp}`
+under the item's run directory.
 
-PER_STAGE
+| row | prompt tok | out tok ours / ref | ours prefill tok/s | ours TTFT s | ours decode tok/s | llama.cpp MTP off: prefill tok/s | TTFT s | decode tok/s | llama.cpp MTP on: prefill tok/s | TTFT s | decode tok/s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| arithmetic | 31 | 8 / 9 | 7.2 | 4.327 | 8.2 | 86.0 | 0.713 | 22.3 | 49.1 | 0.992 | 23.0 |
+| format | 28 | 13 / 14 | 7.1 | 3.965 | 7.9 | 81.0 | 0.557 | 21.3 | 50.0 | 0.781 | 28.1 |
+| coding | 52 | 23 / 29 | 7.2 | 7.210 | 7.5 | 177.3 | 0.477 | 20.6 | 111.0 | 0.667 | 30.0 |
+| ctx256 | 263 | 8 / 13 | 7.1 | 37.012 | 7.9 | 387.9 | 0.865 | 21.2 | 285.9 | 1.109 | 33.7 |
+| ctx2048 | 2061 | 8 / 13 | 5.5 | 376.273 | 4.9 | 485.6 | 4.476 | 20.3 | 384.4 | 5.593 | 32.2 |
 
-WHAT_THE_ROWS_SAY
+Memory: ours VRAM peak 6,779 MiB (6,484.6 MiB of chart on the device), host RSS 1.76 GiB, load
+20.6 s; the server VRAM peak 6,929 / 6,939 MiB (MTP off / on). The scored answers are identical on
+every row (the server's continuations carry one leading newline token from its template). Prompt
+counts exclude BOS on both sides.
+
+Per-stage device time, one decode step, every dispatch timed alone under device timestamps (81
+submits would be the device-fold form; here 322 submits, 1,140 dispatches; device total 68.5 ms;
+the host fold 62.3 ms; the uninstrumented step 135–143 ms at ≤256 context, 236 ms at 2048):
+
+| stage | µs / step | share | dispatches × µs |
+|---|---|---|---|
+| gemv (apeiron's DP4A PQ2_0, per-128 group) | 48,594 | 70.9 % | 401 × 121 |
+| gdn delta rule | 8,804 | 12.9 % | 48 × 183 |
+| quantize (int8 chart) | 2,880 | 4.2 % | 257 × 11 |
+| gdn gated norm | 2,700 | 3.9 % | 48 × 56 |
+| rmsnorm (+residual) | 1,715 | 2.5 % | 127 × 14 |
+| gdn l2 norm | 1,601 | 2.3 % | 96 × 17 |
+| first/final rmsnorm | 1,390 | 2.0 % | 2 × 695 |
+| silu·up, conv+silu, gk, add | 814 | 1.2 % | 161 × 2–6 |
+
+The host side: 257 folds per step through apeiron's `fwht_fixed` (timed alone: 64 µs at 5120, 83 µs
+at 6144 grouped, 132 µs at 17408 — about 20 ms of arithmetic per step) plus the two small GDN
+projections per GDN block; 62 ms in all, 46 % of the step. (Before the fold's input rows moved to
+host-cached memory, reading an uncached mapping cost 615 ms per step — the 1.0 tok/s of the first
+clean pass — a measurement worth keeping.)
+
+What the rows say: against the owner's acceptance band (decode in the reference's 13–17 tok/s
+class, prefill in the hundreds, TTFT under a second at ~256) this chain decodes at 7.5–8.2 tok/s
+(the reference 20–22 MTP off, 23–34 on), prefills token-at-a-time at 7 tok/s (the reference
+81–486), and reaches TTFT 37 s at ~256 (the reference 0.87 s). The gemv is now in the lane's
+warp-per-row class (121 µs per projection); what is left on the step is the host fold (46 %,
+item 573's device fold), the gemv's remaining share, and the prefill form (batched prefill, the
+parked lever 2). Parity beside it: 1.826e-2 per projection, 5.18 full stack — the one-pass int8
+chart's distance, stated for the owner's acceptance.
 
 ## What is left (item 573, then the owner's acceptance band)
 

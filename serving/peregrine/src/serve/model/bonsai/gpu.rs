@@ -426,16 +426,19 @@ impl DeviceChain {
         // ── scratch ─────────────────────────────────────────────────────────────
         let dev = |n: usize| gpu.device_buffer(n * 4);
         let res = dev(hidden);
-        let (x, x_ptr) = gpu.host_buffer(hidden * 4);
+        // the rows the HOST reads back (the fold's inputs) live in host-visible CACHED memory:
+        // an uncached mapping made the fold's own reads 30x its arithmetic (measured 615 us per
+        // 20 KB row against 64 us for the whole fold)
+        let (x, x_ptr) = gpu.host_read_buffer(hidden * 4);
         let dny = dev(cd);
         let dnz = dev(vd);
-        let (dno, dno_ptr) = gpu.host_buffer(vd * 4);
+        let (dno, dno_ptr) = gpu.host_read_buffer(vd * 4);
         let dnb = dev(dn.n_v_heads);
         let dngv = dev(dn.n_v_heads);
         let o = dev(hidden);
         let g = dev(dff);
         let u = dev(dff);
-        let (gu, gu_ptr) = gpu.host_buffer(dff * 4);
+        let (gu, gu_ptr) = gpu.host_read_buffer(dff * 4);
         let d = dev(hidden);
         let (attn_out, attn_ptr) = gpu.host_buffer(vd * 4);
         // attn_q emits [q(hd), gate(hd)] INTERLEAVED per head (attn_gate): 2·nh·hd wide
