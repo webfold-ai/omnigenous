@@ -139,15 +139,17 @@ def main():
         if r["arm"] not in arms:
             arms.append(r["arm"])
     out = []
-    out.append(f"# E3a — the prefill chunk dial on the as-stored qwen4exp path (pass {os.path.basename(a.run)})\n")
+    chains = sorted({r.get("chain", "cpu") for r in rows})
+    chain_label = " + ".join(chains)
+    out.append(f"# E3a — the prefill chunk dial on the as-stored qwen4exp path, {chain_label} chain (pass {os.path.basename(a.run)})\n")
     out.append(f"Checkpoint: `{os.path.basename(loadrow.get('gguf', '?'))}` at carrier {loadrow.get('carrier')}, loaded in {loadrow.get('load_s')} s, resident {loadrow.get('rss_mib')} MiB (HWM {loadrow.get('rss_hwm_mib')} MiB); kv cap {loadrow.get('kv_cap')}.\n")
     out.append(f"Auto rule (written before the run): `{loadrow.get('auto_rule')}` → auto arm at C = {loadrow.get('auto_chunk_width')}.\n")
     if union:
         out.append("The pass ran BESIDE the other lanes (owner ruling: the build box is a dedicated test machine): " + ", ".join(f"{n} (peak RSS {r} MiB)" for n, r in sorted(union.items())) + " — the samplers (mem.log, others.log, vram.log in the run directory) hold the 1-15 s record.\n")
     out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run.\n")
     out.append("## peregrine (ours)\n")
-    out.append("| prompt | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB | beside |")
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("| prompt | chain | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB | placement | beside |")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     by = {}
     for r in rows:
         by.setdefault((r["name"], r["arm"]), []).append(r)
@@ -161,11 +163,16 @@ def main():
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
             loads = ", ".join(f"{float(r['load1_before']):.2f}" for r in rs if r.get('load1_before') is not None)
             strict = sum(1 for r in rs if r.get("strict_pass"))
-            out.append(f"| {n} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
+            placement = (rs[0].get("placement") or "—").replace("|", "/")
+            out.append(f"| {n} | {rs[0].get('chain', 'cpu')} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} | {placement} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
     out.append("")
     prow = [r for r in rows if r.get("at_start") and r.get("at_end")]
     if prow:
-        out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s): {vram_peak(min(r['at_start'] for r in prow), max(r['at_end'] for r in prow))} MiB used — the chunked read is a CPU path; what the card held was the other lanes'.\n")
+        vpk = vram_peak(min(r['at_start'] for r in prow), max(r['at_end'] for r in prow))
+        if chains == ["cpu"]:
+            out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s): {vpk} MiB used — the chunked read is a CPU path; what the card held was the other lanes'.\n")
+        else:
+            out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s, the card's total): {vpk} MiB used — the device chain's share is the allocator's mark (`[chunk]`/`[stage]` lines in peregrine.stderr). Peak host RSS (VmHWM) is in MiB.\n")
     # the pins
     out.append("## The equality pin (first 16 greedy tokens after a chunked prefill = the sequential ones)\n")
     poks = [p for p in pins if p.get("arm") != "seq"]
