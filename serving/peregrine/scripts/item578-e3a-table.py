@@ -48,6 +48,27 @@ def main():
     per = load(os.path.join(a.run, "peregrine.rows.jsonl"))
     rows = [r for r in per if r.get("kind") == "row"]
     pins = [r for r in per if r.get("kind") == "pin"]
+    out_note = ""
+    if not pins and rows:
+        # the bench writes its pin rows at the end; a pass stopped before that keeps its rows, so
+        # the pins are derived here from the same fields the bench compares
+        names_ = sorted({r["name"] for r in rows})
+        for n in names_:
+            seq = [r for r in rows if r["name"] == n and r["arm"] == "seq"]
+            if not seq:
+                continue
+            ref = seq[0]
+            pins.append({"kind": "pin", "name": n, "arm": "seq", "repeat": "all",
+                         "identical_first16_across_repeats": all(r["first16"] == ref["first16"] for r in seq),
+                         "reference_first16": ref["first16"], "derived": True})
+            for r in rows:
+                if r["name"] == n and r["arm"] != "seq":
+                    pins.append({"kind": "pin", "name": n, "arm": r["arm"], "chunk": r.get("chunk"),
+                                 "repeat": r.get("repeat"), "equal_first16": r["first16"] == ref["first16"],
+                                 "equal_all_ids": r["out_ids"] == ref["out_ids"],
+                                 "reference_first16": ref["first16"], "arm_first16": r["first16"], "derived": True})
+        if pins:
+            out_note = "(pins derived from the rows: the pass was stopped before the bench's own pin stage)"
     loadrow = next((r for r in per if r.get("kind") == "load"), {})
     llama = {}
     for fn in sorted(os.listdir(a.run)):
@@ -56,26 +77,26 @@ def main():
                 if r.get("kind") == "row":
                     llama.setdefault(r["label"], []).append(r)
     # the card: peak used over the peregrine phase and over each llama arm
-    def vram_peak(logpath, t0=None, t1=None):
+    def vram_series(logpath):
+        """(epoch s, MiB used) per nvidia-smi sample ('<ts> <used> MiB, <free> MiB, ...')"""
+        out = []
         if not os.path.exists(logpath):
-            return None
-        peak = 0
+            return out
         for line in open(logpath):
-            parts = [p.strip() for p in line.split(",")]
+            tok = line.split()
+            if len(tok) < 3 or not tok[0].startswith("20"):
+                continue
             try:
-                used = float(parts[1].split()[0]) if len(parts) > 1 and "MiB" in parts[1] else None
+                ts = calendar.timegm(time.strptime(tok[0][:19], "%Y-%m-%dT%H:%M:%S"))
+                used = float(tok[1])
             except ValueError:
-                used = None
-            if line.startswith("20") and used is None:
-                # format: <ts> <used> MiB, <free> MiB, ...
-                tok = line.split()
-                try:
-                    used = float(tok[1])
-                except (ValueError, IndexError):
-                    used = None
-            if used is not None and used > peak:
-                peak = used
-        return peak
+                continue
+            out.append((ts, used))
+        return out
+    vram = vram_series(os.path.join(a.run, "vram.log"))
+    def vram_peak(a0, a1):
+        xs = [u for ts, u in vram if a0 - 5 <= ts <= a1 + 5]
+        return max(xs) if xs else None
     names = sorted({r["name"] for r in rows}, key=lambda n: (int(n.split("~")[1]), n))
 
     def beside_names(r):
@@ -138,16 +159,18 @@ def main():
             p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
             t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
-            loads = ", ".join(f"{r['load1_before']:.2f}" for r in rs)
+            loads = ", ".join(f"{float(r['load1_before']):.2f}" for r in rs if r.get('load1_before') is not None)
             strict = sum(1 for r in rs if r.get("strict_pass"))
             out.append(f"| {n} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
     out.append("")
-    out.append(f"Peak VRAM over the peregrine phase (nvidia-smi, 1 s): {vram_peak(os.path.join(a.run, 'vram.log'))} MiB used — the chunked read is a CPU path; the card is idle beside it.\n")
+    prow = [r for r in rows if r.get("at_start") and r.get("at_end")]
+    if prow:
+        out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s): {vram_peak(min(r['at_start'] for r in prow), max(r['at_end'] for r in prow))} MiB used — the chunked read is a CPU path; what the card held was the other lanes'.\n")
     # the pins
     out.append("## The equality pin (first 16 greedy tokens after a chunked prefill = the sequential ones)\n")
     poks = [p for p in pins if p.get("arm") != "seq"]
     ok = sum(1 for p in poks if p.get("equal_first16"))
-    out.append(f"{ok}/{len(poks)} chunked runs hold the pin.")
+    out.append(f"{ok}/{len(poks)} chunked runs hold the pin." + (f" {out_note}" if pins and pins[0].get("derived") else ""))
     for n in names:
         seq = [p for p in pins if p.get("arm") == "seq" and p.get("name") == n]
         if seq:
@@ -157,22 +180,35 @@ def main():
                 out.append(f"  - {n} / {p['arm']} (C={p.get('chunk')}) rep {p.get('repeat')}: first16 {'EQUAL' if p.get('equal_first16') else 'DIFFERS'}; all ids {'equal' if p.get('equal_all_ids') else 'differ'}")
     # the adoption arithmetic at 8K for the auto arm
     out.append("## The pre-registered gate at 8K (auto vs sequential)\n")
-    auto_arm = "auto" if "auto" in arms else None
+    planned = [a["name"] for a in (loadrow.get("arms") or []) if isinstance(a, dict)] or arms
+    auto_arm = "auto" if "auto" in planned else None
     for n in names:
-        if "~8" not in n.split("~")[1][:1] and not n.endswith("~8192") and not n.split("~")[1].startswith("8"):
+        if not n.split("~")[1].startswith("8"):
             continue
-        s = by.get((n, "seq"), [])
-        z = by.get((n, auto_arm), []) if auto_arm else []
-        if not s or not z:
+        s_ = by.get((n, "seq"), [])
+        if not s_:
+            out.append(f"- {n}: no sequential row — the gate cannot be read")
             continue
-        sp, _, _ = med_iqr([r["prefill_tok_s"] for r in s]); zp, _, _ = med_iqr([r["prefill_tok_s"] for r in z])
-        st, _, _ = med_iqr([r["ttft_ms"] for r in s]); zt, _, _ = med_iqr([r["ttft_ms"] for r in z])
-        sd, _, _ = med_iqr([r["decode_tok_s"] for r in s]); zd, _, _ = med_iqr([r["decode_tok_s"] for r in z])
-        dp = (zp / sp - 1) * 100 if sp and zp else float("nan")
-        dt = (zt / st - 1) * 100 if st and zt else float("nan")
-        dd = (zd / sd - 1) * 100 if sd and zd else float("nan")
-        pin = all(p.get("equal_first16") for p in poks if p.get("name") == n and p.get("arm") == auto_arm)
-        out.append(f"- {n}: prefill {sp:.1f} → {zp:.1f} tok/s ({dp:+.1f} %; needs ≥ +15), TTFT {st:.0f} → {zt:.0f} ms ({dt:+.1f} %; needs ≤ −15), decode {sd:.1f} → {zd:.1f} tok/s ({dd:+.1f} %; needs ≥ −3), pin {'holds' if pin else 'FAILS'} → {'PASS' if (dp >= 15 and dt <= -15 and dd >= -3 and pin) else 'FAIL'}")
+        sp, _, _ = med_iqr([r["prefill_tok_s"] for r in s_]); st, _, _ = med_iqr([r["ttft_ms"] for r in s_]); sd, _, _ = med_iqr([r["decode_tok_s"] for r in s_])
+        pin_all = [p for p in poks if p.get("name") == n]
+        for arm in arms:
+            if arm == "seq":
+                continue
+            z = by.get((n, arm), [])
+            if not z:
+                continue
+            zp, _, _ = med_iqr([r["prefill_tok_s"] for r in z]); zt, _, _ = med_iqr([r["ttft_ms"] for r in z]); zd, _, _ = med_iqr([r["decode_tok_s"] for r in z])
+            dp = (zp / sp - 1) * 100; dt = (zt / st - 1) * 100; dd = (zd / sd - 1) * 100
+            pin = all(p.get("equal_first16") for p in pin_all if p.get("arm") == arm)
+            verdict = "PASS" if (dp >= 15 and dt <= -15 and dd >= -3 and pin) else "FAIL"
+            label = f"{arm}" + (" (= the auto rule's C on this box)" if arm == "64" and auto_arm == "auto" else "")
+            out.append(f"- {n} / {label}: prefill {sp:.1f} → {zp:.1f} tok/s ({dp:+.1f} %; needs ≥ +15), TTFT {st:.0f} → {zt:.0f} ms ({dt:+.1f} %; needs ≤ −15), decode {sd:.1f} → {zd:.1f} tok/s ({dd:+.1f} %; needs ≥ −3), pin {'holds' if pin else 'FAILS'} → {verdict}")
+        if auto_arm and not by.get((n, auto_arm)):
+            out.append(f"- {n} / auto: NOT RUN (the pass was stopped before the auto arm; the rule resolves to C = {loadrow.get('auto_chunk_width')} on this box, so its row would be the C = {loadrow.get('auto_chunk_width')} row's)")
+        if len([a for a in planned if a != "seq" and by.get((n, a))]) < len([a for a in planned if a != "seq"]):
+            missing = [a for a in planned if a != "seq" and not by.get((n, a))]
+            out.append(f"- {n}: arms without a row at this length: {', '.join(missing)} (the pass was stopped; the rows that exist are the record)")
+    out.append("")
     # llama.cpp beside
     if llama:
         out.append("## llama.cpp beside (the reference runtime; same GGUF files, same rendered prompts, raw completions)\n")
@@ -190,7 +226,7 @@ def main():
                 t, tlo, thi = med_iqr([r.get("ttft_ms") for r in sub])
                 pp, _, _ = med_iqr([r.get("prompt_per_second_server") for r in sub])
                 tg, _, _ = med_iqr([r.get("predicted_per_second_server") for r in sub])
-                loads = ", ".join(f"{r['load1_before']:.2f}" for r in sub)
+                loads = ", ".join(f"{float(r['load1_before']):.2f}" for r in sub if r.get('load1_before') is not None)
                 wins = [beside_in_window(r.get("at_start", 0), r.get("at_end", 0)) for r in sub if r.get("at_start")]
                 out.append(f"| {n} | {label} | {sub[0].get('prompt_tokens_server')} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(pp, None, None)} | {fmt(tg, None, None)} | {sub[0].get('out_tokens')} | {sub[0].get('stop_type')} | {loads} | {' / '.join(sorted(set(w for w in wins if w))) or '—'} |")
         for label in llama:

@@ -28,7 +28,7 @@ def main():
     base = f"http://{a.host}:{a.port}"
     spec = json.load(open(a.prompts))
     prompts = spec["prompts"]
-    loadavg = lambda: open("/proc/loadavg").read().split()[0]
+    loadavg = lambda: float(open("/proc/loadavg").read().split()[0])
     out = open(a.out, "a")
     # the server's own count of each prompt, once; a server not ready is a recorded error, never a
     # crash
