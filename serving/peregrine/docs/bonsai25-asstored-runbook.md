@@ -25,13 +25,17 @@ runbook's step 2); it is retired by owner order e14423 and runs no more.
 
 ## The dependency
 
-apeiron at **main `1560b88d7690d4157cfd048169bc96908d2194ea`** — PR #79 (Orca item 562) merged at
-00:43Z after its independent review; it carries PR #58 whole, so one ref holds both — in
-`serving/peregrine/Cargo.toml` and `mlperf/apeiron_arm/Cargo.toml`. The final pin is the semver tag
-caretaker cuts through Home ladder; this branch re-pins to it before it merges. The tags before
-it: v0.1.0 (71bafb5), v0.2.0 (e98d525 = d2d6cf0e + the version bump), neither carrying PR #58.
+apeiron at **the caretaker tag `v0.3.0`** — the annotated tag `ba6cf1d2`, dereferencing to
+`b111363732f3c5361dad07cfc26bf1057d14b68c`, the release commit on apeiron's main (`release(apeiron):
+bump 0.2.0 → 0.3.0`), which contains `1560b88d7690d4157cfd048169bc96908d2194ea` — PR #79 (Orca
+item 562), merged at 00:43Z after its independent review, carrying PR #58 whole — as its ancestor
+(PR #80 is not in it); crate version 0.3.0 — in `serving/peregrine/Cargo.toml` and
+`mlperf/apeiron_arm/Cargo.toml` as `tag = "v0.3.0"` (owner order e14696: consumption by semver tag,
+never a commit pin; the branch was developed at the `1560b88d` pin and re-pinned to the tag). The
+tags before it: v0.1.0 (71bafb5), v0.2.0 (e98d525 = d2d6cf0e + the version bump), neither carrying
+PR #58.
 
-| function | where in apeiron (at 1560b88d) | used for |
+| function | where in apeiron (at v0.3.0 = `b1113637`; the kernels are `1560b88d`'s — the bump commit touches `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and `evidence.jsonl`, nothing under `src/`) | used for |
 |---|---|---|
 | `engine::fwht_fixed(x: &mut [i64], signs: Option<&[i8]>, block)` | `src/engine/ops/hadamard.rs`, re-exported at the engine root | THE fold — the exact integer rotation (signs, integer Walsh-Hadamard per 1024-block, `C[10] = 2^27`, the documented round-to-nearest `>> 32`): on every activation of the CPU path, on the stored embedding row's inverse, and (on the host, per block across the thread pool) on the device chain's activations |
 | `engine::pq2_0_block(raw, block) -> (i64 scale Q32.32, [u8; 32] codes)` | `src/engine/num/dequant_lowbit.rs`, re-exported | the block reader, inside `chart_fold_pq2_row` |
