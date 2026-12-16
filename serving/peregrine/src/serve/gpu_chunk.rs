@@ -704,13 +704,13 @@ impl GpuDecode {
         );
         let gr = unsafe { self.chunk_graph(m, c) };
         if trace() {
-            let (cpad, w, xs, sx, rbo) = unsafe { ((*gr).cpad, (*gr).w.1, (*gr).xs.1, (*gr).sx.1, (*gr).rb_o.1) };
+            let (cpad, w, xs, sx, rbo) =
+                unsafe { ((*gr).cpad, (*gr).w.1, (*gr).xs.1, (*gr).sx.1, (*gr).rb_o.1) };
             eprintln!("[trace] graph returned: c {c}, cpad {cpad}, w {w:p}, xs {xs:p}, sx {sx:p}, rb_o {rbo:p}");
         }
         let gr = unsafe { &*gr };
         let t_wall = std::time::Instant::now();
-        // ── the embedding: hc IDENTICAL streams of the raw row PER ROW; row 0 continues the
-        //    carried stream when this is not the prompt's first chunk ──
+        // ── the embedding: hc IDENTICAL streams of the raw row, PER ROW ──
         let er = m
             .embed_raw
             .as_ref()
@@ -790,7 +790,10 @@ impl GpuDecode {
                     }
                     zero_pad_rows(gr, hidden);
                     if trace() {
-                        eprintln!("[trace] layer {li}: rows quantised into the window (c {c}, cpad {})", gr.cpad);
+                        eprintln!(
+                            "[trace] layer {li}: rows quantised into the window (c {c}, cpad {})",
+                            gr.cpad
+                        );
                     }
                 }
             }
@@ -1012,7 +1015,8 @@ impl GpuDecode {
                         let mut out = vec![0f64; hidden];
                         for &(e, w) in sel {
                             let ex = routed_expert_weights(lw, li, e);
-                            let d = cpu_expert_swiglu(&ex.gateup, &ex.down, &mixed2[t], cfg.moe_dff);
+                            let d =
+                                cpu_expert_swiglu(&ex.gateup, &ex.down, &mixed2[t], cfg.moe_dff);
                             for (o, di) in out.iter_mut().zip(&d) {
                                 *o += w * di;
                             }
@@ -1084,7 +1088,10 @@ impl GpuDecode {
                         let mut out = vec![0f64; hidden];
                         for &(e, w) in sel {
                             let k = ids.iter().position(|&i| i == e).expect("a routed expert");
-                            let pos = rows_of[k].iter().position(|&r| r == t).expect("the row routes to it");
+                            let pos = rows_of[k]
+                                .iter()
+                                .position(|&r| r == t)
+                                .expect("the row routes to it");
                             let d = &d_of[k][pos];
                             for (o, di) in out.iter_mut().zip(d) {
                                 *o += w * di;
