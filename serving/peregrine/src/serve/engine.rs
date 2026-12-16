@@ -602,19 +602,34 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
         chunk: usize,
         prefill_rows: usize,
     ) -> Vec<f64> {
+        let mut st = Qwen4State::new(&self.model.cfg);
+        self.prefill_qwen4_chunked_state(&mut st, toks, chunk, prefill_rows)
+    }
+
+    /// [`Engine::prefill_qwen4_chunked`] over a caller-carried state: the same body, with the
+    /// recurrent carry, the KV and the position kept between calls, so a driver can run the
+    /// prompt one chunk at a time and measure each chunk. `st` is a state of this engine's
+    /// stack; `chunk` is the delta-net composition width (`1..=CHUNK_MAX`) and `prefill_rows`
+    /// the super-chunk rows (`0` = the dial's width).
+    pub fn prefill_qwen4_chunked_state(
+        &self,
+        st: &mut Qwen4State,
+        toks: &[usize],
+        chunk: usize,
+        prefill_rows: usize,
+    ) -> Vec<f64> {
         if toks.is_empty() {
             return Vec::new();
         }
-        let mut st = model::Qwen4State::new(&self.model.cfg);
         if chunk == 0 {
             let mut out = Vec::new();
             for &t in toks {
-                out = model::cpu_step_qwen4exp(&self.model, &mut st, t);
+                out = cpu_step_qwen4exp(&self.model, st, t);
             }
             return out;
         }
-        model::set_prefill_rows(prefill_rows);
-        model::cpu_prefill_qwen4exp_chunked_with(&self.model, &mut st, toks, chunk)
+        set_prefill_rows(prefill_rows);
+        cpu_prefill_qwen4exp_chunked_with(&self.model, st, toks, chunk)
     }
 
     /// Re-plan tiered MoE decode priorities right after prefill completes (`O(L * (E^2 + E*T))`).
