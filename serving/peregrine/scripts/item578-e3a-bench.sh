@@ -103,6 +103,22 @@ trap cleanup EXIT
 # ── ours: every arm from ONE load ───────────────────────────────────────────────────────────
 say "== peregrine: arms $ARMS, prompts $PROMPTS, np $NP, n_gen $NG, ctx $CTX, repeat $REPEAT"
 unset SERVEFOLD_CHUNKED_PREFILL SERVEFOLD_PREFILL_ROWS SERVEFOLD_GPU_PREFILL SERVEFOLD_VRAM_POOL SERVEFOLD_MOE_TIERS
+unset SERVEFOLD_VRAM_POOL_BYTES SERVEFOLD_VRAM_POOL_UPLOAD_SHARE SERVEFOLD_VRAM_POOL_PROFILE SERVEFOLD_VRAM_POOL_REPORT SERVEFOLD_ROUTE_TALLY_FILE
+# THE TIERED CONFIGURATION (Orca item 578, step 1c): ITEM578_POOL=1 arms the VRAM hot-expert pool
+# beside the dense face with the dials the row names — ITEM578_POOL_BYTES (the byte budget; the
+# default is the policy's 8 GB, too much for this card beside the face), ITEM578_POOL_SHARE (the
+# upload share of misses, default the policy's 1 %), ITEM578_POOL_PROFILE (a route-tally file:
+# the profiled static placement), ITEM578_POOL_REPORT (the report cadence in layer-calls,
+# default 8192), ITEM578_TALLY_FILE (writes the route tally of the run there)
+if [ "${ITEM578_POOL:-0}" = 1 ]; then
+  export SERVEFOLD_VRAM_POOL=1 SERVEFOLD_VRAM_POOL_REPORT="${ITEM578_POOL_REPORT:-8192}"
+  [ -n "${ITEM578_POOL_BYTES:-}" ] && export SERVEFOLD_VRAM_POOL_BYTES="$ITEM578_POOL_BYTES"
+  [ -n "${ITEM578_POOL_SHARE:-}" ] && export SERVEFOLD_VRAM_POOL_UPLOAD_SHARE="$ITEM578_POOL_SHARE"
+  [ -n "${ITEM578_POOL_PROFILE:-}" ] && export SERVEFOLD_VRAM_POOL_PROFILE="$ITEM578_POOL_PROFILE"
+  say "pool: bytes=${ITEM578_POOL_BYTES:-default} share=${ITEM578_POOL_SHARE:-default} profile=${ITEM578_POOL_PROFILE:-none}"
+fi
+# the route tally of the run (any configuration), written where ITEM578_TALLY_FILE names
+[ -n "${ITEM578_TALLY_FILE:-}" ] && export SERVEFOLD_ROUTE_TALLY_FILE="$ITEM578_TALLY_FILE" && say "route tally -> $ITEM578_TALLY_FILE"
 # the device chain: SERVEFOLD_GPU selects it (fresh_decode_state); the bench sets the dial per arm
 if [ "$CHAIN" = device ]; then export SERVEFOLD_GPU=1; else unset SERVEFOLD_GPU; fi
 ( while true; do echo "$(at) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$TAG/peregrine.load" 9>&- & SP3=$!

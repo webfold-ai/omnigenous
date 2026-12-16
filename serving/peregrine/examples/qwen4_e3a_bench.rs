@@ -86,6 +86,49 @@ fn mem_avail_mib() -> u64 {
     sm::free_host_bytes() >> 20
 }
 
+/// The per-run floor on `MemAvailable`: `ITEM578_FLOOR_MIB`, default 8,000 (the CPU lane's margin,
+/// sized for a quiet box). A pass run beside other lanes states the floor it used on every row.
+fn floor_mib() -> u64 {
+    static F: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| {
+        std::env::var("ITEM578_FLOOR_MIB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&v| v >= 4_000)
+            .unwrap_or(8_000)
+    })
+}
+
+/// The VRAM hot-expert pool's dials as the row states them (`None` = the pool is off: every
+/// routed expert on the host).
+fn pool_settings() -> Option<serde_json::Value> {
+    if std::env::var("SERVEFOLD_VRAM_POOL").as_deref() != Ok("1") {
+        return None;
+    }
+    Some(serde_json::json!({
+        "bytes": std::env::var("SERVEFOLD_VRAM_POOL_BYTES").ok(),
+        "upload_share": std::env::var("SERVEFOLD_VRAM_POOL_UPLOAD_SHARE").ok(),
+        "profile": std::env::var("SERVEFOLD_VRAM_POOL_PROFILE").ok(),
+        "report": std::env::var("SERVEFOLD_VRAM_POOL_REPORT").ok(),
+    }))
+}
+
+/// `SwapFree` from `/proc/meminfo`, MiB.
+fn swap_free_mib() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines().find(|l| l.starts_with("SwapFree:")).and_then(|l| {
+                l.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok())
+            })
+        })
+        .map_or(0, |kb| kb >> 10)
+}
+
+/// The least swap the box must keep free for a run to start: under it the pass stops and records
+/// (the kernel's OOM victim would be the largest resident set — this bench).
+const SWAP_FREE_FLOOR_MIB: u64 = 2_000;
+
 /// `/proc/loadavg`'s one-minute figure, as the row's co-tenant record.
 fn load1() -> f64 {
     std::fs::read_to_string("/proc/loadavg")
@@ -276,6 +319,7 @@ fn main() {
         "vram_free_mib_after_load": vram_free_mib(),
         "load1_after_load": (load1() * 100.0).round() / 100.0,
         "auto_rule": auto.to_string(),
+        "pool": pool_settings(),
         "auto_chunk_width": auto.chunk,
         "arms": arms.iter().map(|a| serde_json::json!({"name": a.name, "chunk": a.chunk})).collect::<Vec<_>>(),
     }));
@@ -460,6 +504,8 @@ fn main() {
             "at_start": at_start,
             "at_end": epoch_s(),
             "mem_avail_mib_before": mem_before,
+            "floor_mib": floor_mib(),
+            "swap_free_mib_before": swap_free_mib(),
             "rss_hwm_mib": (hwm2 as f64 / 1024.0 * 10.0).round() / 10.0,
         })
     };
@@ -470,13 +516,15 @@ fn main() {
         for (name, _, ids, expect) in &prompts {
             for arm in &arms {
                 let mem = mem_avail_mib();
-                if mem < 8_000 {
+                let swap = swap_free_mib();
+                if mem < floor_mib() || swap < SWAP_FREE_FLOOR_MIB {
                     note(&format!(
-                        "FLOOR: MemAvailable {mem} MiB under 8,000 — stopping before {name} {} rep {rep}",
+                        "FLOOR: MemAvailable {mem} MiB (floor {}), SwapFree {swap} MiB (floor {SWAP_FREE_FLOOR_MIB}) — stopping before {name} {} rep {rep}",
+                        floor_mib(),
                         arm.name
                     ));
                     emit(
-                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "at": format!("{name} {} rep {rep}", arm.name)}),
+                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "floor_mib": floor_mib(), "swap_free_mib": swap, "at": format!("{name} {} rep {rep}", arm.name)}),
                     );
                     let _ = std::io::stdout().flush();
                     std::process::exit(73);
