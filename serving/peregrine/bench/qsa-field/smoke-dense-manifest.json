@@ -1,0 +1,34 @@
+{
+  "model": "<PEREGRINE_GGUF_FIXTURES>/tiny-qwen4-00001-of-00002.gguf",
+  "corpus": null,
+  "lengths": [
+    96
+  ],
+  "window": 8,
+  "well_budgets": [
+    2,
+    4
+  ],
+  "gammas": [
+    1.0,
+    0.999
+  ],
+  "spill_gates": [
+    "none",
+    "residual",
+    "surprisal",
+    "random"
+  ],
+  "seed": 123,
+  "depths": [
+    0.5
+  ],
+  "needles_per_class": 1,
+  "measure_stride": 8,
+  "spill_rate": 0.1,
+  "residual_rank": 4,
+  "end_to_end": false,
+  "max_tokens": 96,
+  "label": "smoke-dense-tiny-qwen4-fixture",
+  "dense_attn": true
+}

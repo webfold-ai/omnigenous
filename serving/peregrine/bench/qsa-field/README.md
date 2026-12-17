@@ -30,11 +30,22 @@ log-probability) and `random` at the same rate.
   aggregation probe, window `2048`, well budgets `[64, 256]`, gammas `[1.0, 0.999]`, residual rank
   `64`, gate span `4096`, spill rate `0.01`, measured every 1024 positions, lengths
   `[8192, 16384, 32768]`.
-- Token-stream hashes: 8K `782347376349191723`, 16K `10742321476249276571`, 32K
-  `2792550774579273614`. Canonical manifest digests: 8K `985514948261620671`, 16K
-  `3599999443046248625`, 32K `13110742178820250604`. The digest covers every field that changes
-  a number (plus the checkpoint sizes and hashes) and never the model or corpus path or the
-  label, so `manifest.example.json` with placeholders hashes the same as a real run.
+- Token-stream hashes of the first run: 8K `782347376349191723`, 16K `10742321476249276571`, 32K
+  `2792550774579273614`. Manifest digests of the first run: 8K `985514948261620671`, 16K
+  `3599999443046248625`, 32K `13110742178820250604`. A digest covers every manifest field that
+  changes a number (plus the checkpoint sizes and hashes) and never the model or corpus path or
+  the label, folded with the document's token hash, so it identifies a definition and its
+  document together: `manifest.example.json` with `lengths: [L]` and the recorded token hash of
+  `L` reproduces the three values above (a unit test pins this). The re-run's documents differ, so
+  its token hashes and digests differ; its manifest fields are the same three.
+- Needles (the planter of the re-run): at each depth the statements follow one another from the
+  depth's anchor, each followed by 8 untouched corpus tokens — per needle the class `K` statement
+  (a fresh key phrase and a fresh 4-digit code), then the class `S` first statement, then the
+  class `S` second statement with the same key phrase and a different code. Every key phrase and
+  every code is unique within a document, so each question has exactly one statement that answers
+  it; the aggregation word is planted 3 to 7 times clear of every statement and its answer is its
+  count in the decoded document. Every span is read back from the planted document before a run
+  starts and `summary.json` lists each span; a statement that does not read back refuses the run.
 
 ## Per-length results
 
@@ -115,8 +126,13 @@ binary verifies every checkpoint shard's size and sha256 against the manifest be
 refuses on a mismatch.
 
 `manifest.example.json` is the frozen definition. The tiny-fixture smoke run (one QSA layer, 96
-tokens) is the same command with a manifest pointed at the repository tiny Qwen4 fixture,
-`window: 8`, `well_budgets: [2, 4]`, `gate_span: 64`, `residual_rank: 4`, `measure_stride: 8`,
-`max_tokens: 96` and `end_to_end: false`. The run writes `manifest.json`, `rows.csv`,
-`rows.json`, `summary.json` and `results.md`. The per-length raw rows here are
-`qwen4-35b-a3b/rows-{8192,16384,32768}.csv` with `qwen4-35b-a3b/summary.json`.
+tokens) is `smoke-manifest.json` (QSA path) or `smoke-dense-manifest.json` (dense path), both
+committed as run: seed `123`, `lengths: [96]`, `window: 8`, `well_budgets: [2, 4]`,
+`measure_stride: 8`, `spill_rate: 0.1`, `residual_rank: 4`, `depths: [0.5]`,
+`needles_per_class: 1`, `max_tokens: 96`, `end_to_end: false` and no `gate_span` (the default
+`4096` applies); point `model` at the repository's tiny Qwen4 fixture
+(`$PEREGRINE_GGUF_FIXTURES/tiny-qwen4-00001-of-00002.gguf`). Both reproduce the committed
+`smoke-qsa-rows.csv` and `smoke-dense-rows.csv` byte for byte. The run writes `manifest.json`,
+`rows.csv`, `rows.json`, `summary.json` and `results.md`. The per-length raw rows of the first
+35B run are `qwen4-35b-a3b/rows-{8192,16384,32768}.csv` with `qwen4-35b-a3b/summary.json`; the
+planter-fixed re-run's are under `qwen4-35b-a3b/item617/`.
