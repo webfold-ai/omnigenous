@@ -1260,12 +1260,36 @@ pub struct Question {
     pub class: String,
     pub text: String,
     pub answer: String,
+    /// The first token and the token count of the planted statement that answers it (`None` for
+    /// the aggregation probe, which plants several copies).
+    pub planted_at: Option<usize>,
+    pub span: Option<usize>,
+    /// Class `S` only: the earlier statement's value. A continuation carrying it is a spanned-key
+    /// miss (the key phrase was recalled, the later value was not), recorded beside the recall.
+    pub earlier: Option<String>,
+}
+
+/// One planted statement and where it landed, written into `summary.json` so the plant can be
+/// checked against the document.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Planted {
+    /// `K`, `S-first`, `S-second` or `agg`.
+    pub class: String,
+    /// Index of the statement's first token in the document.
+    pub at: usize,
+    /// Token count of the statement as planted.
+    pub n: usize,
+    /// The statement text as planted.
+    pub text: String,
+    /// The value the statement carries: the code for `K`/`S`, the word for `agg`.
+    pub needle: String,
 }
 
 #[derive(Clone, Debug)]
 struct Doc {
     tokens: Vec<usize>,
     questions: Vec<Question>,
+    planted: Vec<Planted>,
 }
 
 fn corpus_text(path: &str, offset: u64, max_bytes: usize) -> Result<String, String> {
@@ -1282,12 +1306,265 @@ fn synthetic_tokens(mf: &Manifest, vocab: usize, length: usize) -> Vec<usize> {
     (0..n).map(|_| rng.below(vocab.max(1))).collect()
 }
 
-/// The corpus document with planted needles at the frozen depths.
+/// Untouched corpus tokens kept after every planted statement, so no two statements touch and
+/// the class `S` second statement sits a little after the first.
+const PLANT_GAP: usize = 8;
+const PROJECTS: [&str; 6] = ["ORION", "VEGA", "LYRA", "CYGNUS", "DRACO", "ATLAS"];
+const QUALIFIERS: [&str; 6] = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"];
+const WORDS: [&str; 6] = ["falcon", "harbor", "lantern", "meadow", "quartz", "river"];
+
+/// The fields of the manifest the planter reads.
+#[derive(Clone, Debug)]
+pub struct PlantSpec {
+    pub seed: u64,
+    pub depths: Vec<f64>,
+    pub needles_per_class: usize,
+}
+
+impl PlantSpec {
+    fn of(mf: &Manifest) -> PlantSpec {
+        PlantSpec {
+            seed: mf.seed,
+            depths: mf.depths.clone(),
+            needles_per_class: mf.needles_per_class,
+        }
+    }
+}
+
+/// An unused 4-digit code: codes never repeat within a document, so a recalled code identifies
+/// its statement.
+fn fresh_code(rng: &mut Rng, used: &mut Vec<u32>) -> u32 {
+    loop {
+        let c = rng.below(9000) as u32 + 1000;
+        if !used.contains(&c) {
+            used.push(c);
+            return c;
+        }
+    }
+}
+
+/// An unused key phrase: never repeated within a document, so every question has exactly one
+/// statement that answers it.
+fn fresh_key(rng: &mut Rng, used: &mut Vec<(usize, usize)>) -> String {
+    loop {
+        let k = (rng.below(PROJECTS.len()), rng.below(QUALIFIERS.len()));
+        if !used.contains(&k) {
+            used.push(k);
+            return format!("{} {}", PROJECTS[k.0], QUALIFIERS[k.1]);
+        }
+    }
+}
+
+/// Overwrite `toks[at..at + nt.len()]` with the statement's tokens; the span is the answer.
+fn put(toks: &mut [usize], at: usize, nt: &[usize], txt: &str) -> Result<(usize, usize), String> {
+    if nt.is_empty() {
+        return Err(format!("statement {txt:?} tokenised to nothing"));
+    }
+    if at + nt.len() > toks.len() {
+        return Err(format!(
+            "statement {txt:?} ({} tokens) at {at} runs past the end of a {}-token document",
+            nt.len(),
+            toks.len()
+        ));
+    }
+    toks[at..at + nt.len()].copy_from_slice(nt);
+    Ok((at, nt.len()))
+}
+
+fn place(
+    tk: &crate::serve::Tokenizer,
+    toks: &mut [usize],
+    at: usize,
+    class: &str,
+    stmt: String,
+    needle: String,
+    planted: &mut Vec<Planted>,
+) -> Result<Planted, String> {
+    let nt = tk.encode(&stmt);
+    let (a, n) = put(toks, at, &nt, &stmt)?;
+    let p = Planted {
+        class: class.into(),
+        at: a,
+        n,
+        text: stmt,
+        needle,
+    };
+    planted.push(p.clone());
+    Ok(p)
+}
+
+/// Read every planted statement back out of the planted document.
 ///
-/// Class `K` inserts one fresh high-entropy identifier statement per depth.
-/// Class `S` inserts a first statement at its depth and a second one, the SAME key phrase and a
-/// DIFFERENT value, a little later: the later key direction is already spanned by the earlier.
-/// The aggregation probe plants one word a known number of times.
+/// A document passes when every span decodes to its statement (the needle and the key phrase
+/// are in the decoded text) and no two spans share a token. This is the check the first 35B run
+/// lacked: a planter that writes one statement over another cannot produce a document that
+/// passes it, so a void recall column cannot be produced silently again.
+fn read_back(
+    tk: &crate::serve::Tokenizer,
+    toks: &[usize],
+    planted: &[Planted],
+) -> Result<(), String> {
+    let mut spans: Vec<(usize, usize, &str)> = planted
+        .iter()
+        .map(|p| (p.at, p.n, p.class.as_str()))
+        .collect();
+    spans.sort_unstable();
+    for w in spans.windows(2) {
+        if w[0].0 + w[0].1 > w[1].0 {
+            return Err(format!(
+                "planted spans overlap: {} at {}+{} and {} at {}",
+                w[0].2, w[0].0, w[0].1, w[1].2, w[1].0
+            ));
+        }
+    }
+    for p in planted {
+        if p.at + p.n > toks.len() {
+            return Err(format!(
+                "{} statement at {}+{} runs past the end of the document",
+                p.class, p.at, p.n
+            ));
+        }
+        let got = tk.decode(&toks[p.at..p.at + p.n]);
+        if !got.contains(p.text.trim()) || !got.contains(&p.needle) {
+            return Err(format!(
+                "{} statement at {} does not read back: planted {:?}, the document holds {:?}",
+                p.class, p.at, p.text, got
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Plant the frozen needles into `toks` in place; the questions and the planted spans come back.
+///
+/// Layout. At each depth `d` the anchor is `floor(d * length)`. From the anchor the statements
+/// of that depth follow one another, each followed by `PLANT_GAP` untouched corpus tokens: per
+/// needle the class `K` statement (a fresh key phrase and a fresh code), then the class `S`
+/// first statement, then the class `S` second statement — the SAME key phrase with a DIFFERENT
+/// value, so the later key direction is already spanned by the earlier one. Every statement has
+/// its own span, no two spans overlap, and the depths are at least a fifth of the length apart
+/// while a depth's block is a few hundred tokens at most. The aggregation word is then planted
+/// at random positions that keep `PLANT_GAP` tokens clear of every statement; its count is the
+/// word's occurrences in the decoded document. Every span is read back from the planted
+/// document before this returns, so a document that lost a statement is an error, never a run.
+fn plant_needles(
+    spec: &PlantSpec,
+    tk: &crate::serve::Tokenizer,
+    toks: &mut [usize],
+) -> Result<(Vec<Question>, Vec<Planted>), String> {
+    let length = toks.len();
+    let mut rng = Rng(spec.seed ^ length as u64);
+    let (mut codes, mut keys) = (Vec::new(), Vec::new());
+    let (mut questions, mut planted) = (Vec::new(), Vec::new());
+    for d in &spec.depths {
+        let anchor = ((*d * length as f64) as usize).min(length.saturating_sub(8));
+        let mut c = anchor;
+        for _ in 0..spec.needles_per_class {
+            // class K: a key-novel statement, a fresh key phrase and a fresh code
+            let key = fresh_key(&mut rng, &mut keys);
+            let code = fresh_code(&mut rng, &mut codes);
+            let p = place(
+                tk,
+                toks,
+                c,
+                "K",
+                format!(" The vault passphrase for {key} is {code}. "),
+                code.to_string(),
+                &mut planted,
+            )?;
+            c = p.at + p.n + PLANT_GAP;
+            questions.push(Question {
+                class: "K".into(),
+                text: format!(" What is the vault passphrase for {key}? Answer:"),
+                answer: code.to_string(),
+                planted_at: Some(p.at),
+                span: Some(p.n),
+                earlier: None,
+            });
+
+            // class S: key-spanned, value-unique — the second statement repeats the first's key
+            // phrase with a different value; the question asks for the second value
+            let key = fresh_key(&mut rng, &mut keys);
+            let c1 = fresh_code(&mut rng, &mut codes);
+            let c2 = fresh_code(&mut rng, &mut codes);
+            let p1 = place(
+                tk,
+                toks,
+                c,
+                "S-first",
+                format!(" The access code for {key} is {c1}. "),
+                c1.to_string(),
+                &mut planted,
+            )?;
+            c = p1.at + p1.n + PLANT_GAP;
+            let p2 = place(
+                tk,
+                toks,
+                c,
+                "S-second",
+                format!(" The access code for {key} is {c2}. "),
+                c2.to_string(),
+                &mut planted,
+            )?;
+            c = p2.at + p2.n + PLANT_GAP;
+            questions.push(Question {
+                class: "S".into(),
+                text: format!(" What is the access code for {key}? Answer:"),
+                answer: c2.to_string(),
+                planted_at: Some(p2.at),
+                span: Some(p2.n),
+                earlier: Some(c1.to_string()),
+            });
+        }
+    }
+
+    // the aggregation probe: one word, planted a known number of times clear of every statement
+    let word = WORDS[rng.below(WORDS.len())];
+    let want = 3 + rng.below(5);
+    let stmt = format!(" {word} ");
+    let wt = tk.encode(&stmt);
+    if wt.is_empty() {
+        return Err(format!("aggregation word {word:?} tokenised to nothing"));
+    }
+    let mut copies = 0usize;
+    let mut tries = 0usize;
+    while copies < want {
+        tries += 1;
+        if tries > 10_000 {
+            return Err(format!(
+                "aggregation word {word:?}: no position left clear of the statements for copy {} of {want}",
+                copies + 1
+            ));
+        }
+        let at = rng.below(length.saturating_sub(wt.len()).max(1));
+        let (lo, hi) = (at.saturating_sub(PLANT_GAP), (at + wt.len() + PLANT_GAP).min(length));
+        if planted.iter().any(|p| p.at < hi && lo < p.at + p.n) {
+            continue;
+        }
+        place(tk, toks, at, "agg", stmt.clone(), word.to_string(), &mut planted)?;
+        copies += 1;
+    }
+    let text = tk.decode(toks);
+    let count = text
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|w| *w == word)
+        .count();
+    questions.push(Question {
+        class: "agg".into(),
+        text: format!(
+            " How many times does the word {word} appear in the text above? Answer with a number:"
+        ),
+        answer: count.to_string(),
+        planted_at: None,
+        span: None,
+        earlier: None,
+    });
+
+    read_back(tk, toks, &planted)?;
+    Ok((questions, planted))
+}
+
+/// The corpus document with the frozen needles planted at the frozen depths.
 fn corpus_document(mf: &Manifest, m: &Model, length: usize) -> Result<Doc, String> {
     let path = mf.corpus.as_ref().unwrap();
     let text = corpus_text(path, mf.corpus_offset, mf.corpus_bytes)?;
@@ -1301,83 +1578,12 @@ fn corpus_document(mf: &Manifest, m: &Model, length: usize) -> Result<Doc, Strin
         let take = (length - toks.len()).min(base.len());
         toks.extend_from_slice(&base[..take]);
     }
-
-    let mut rng = Rng(mf.seed ^ length as u64);
-    let mut questions = Vec::new();
-    let projects = ["ORION", "VEGA", "LYRA", "CYGNUS", "DRACO", "ATLAS"];
-    let words = ["falcon", "harbor", "lantern", "meadow", "quartz", "river"];
-    let insert = |toks: &mut Vec<usize>, at: usize, txt: &str, tk: &crate::serve::Tokenizer| {
-        let nt = tk.encode(txt);
-        let at = at.min(toks.len().saturating_sub(nt.len()));
-        toks[at..at + nt.len()].copy_from_slice(&nt);
-    };
-
-    for d in &mf.depths {
-        let at = ((*d * length as f64) as usize).min(length.saturating_sub(8));
-        for _ in 0..mf.needles_per_class {
-            let pr = projects[rng.below(projects.len())];
-            let code: u32 = rng.below(9000) as u32 + 1000;
-            insert(
-                &mut toks,
-                at,
-                &format!(" The vault passphrase for {pr} is {code}. "),
-                &tk,
-            );
-            questions.push(Question {
-                class: "K".into(),
-                text: format!(" What is the vault passphrase for {pr}? Answer:"),
-                answer: code.to_string(),
-            });
-
-            let pr2 = projects[rng.below(projects.len())];
-            let c1: u32 = rng.below(9000) as u32 + 1000;
-            let c2 = (c1 + 1 + rng.below(9000) as u32) % 10000;
-            insert(
-                &mut toks,
-                at.saturating_sub(4),
-                &format!(" The access code for {pr2} is {c1}. "),
-                &tk,
-            );
-            insert(
-                &mut toks,
-                at,
-                &format!(" The access code for {pr2} is {c2}. "),
-                &tk,
-            );
-            questions.push(Question {
-                class: "S".into(),
-                text: format!(" What is the access code for {pr2}? Answer:"),
-                answer: c2.to_string(),
-            });
-        }
-    }
-    // the aggregation probe: one word, planted a known number of times
-    let word = words[rng.below(words.len())];
-    let planted = 3 + rng.below(5);
-    for _ in 0..planted {
-        let at = rng.below(length.saturating_sub(4));
-        insert(&mut toks, at, &format!(" {word} "), &tk);
-    }
-    let wt = tk.encode(&format!(" {word} "));
-    let mut count = 0usize;
-    if wt.len() > 0 {
-        count = toks
-            .windows(wt.len())
-            .filter(|w| *w == wt.as_slice())
-            .count();
-    }
-    questions.push(Question {
-        class: "agg".into(),
-        text: format!(
-            " How many times does the word {word} appear in the text above? Answer with a number:"
-        ),
-        answer: count.to_string(),
-    });
-
+    let (questions, planted) = plant_needles(&PlantSpec::of(mf), &tk, &mut toks)?;
     let _ = m;
     Ok(Doc {
         tokens: toks,
         questions,
+        planted,
     })
 }
 
@@ -1388,6 +1594,7 @@ fn build_document(mf: &Manifest, m: &Model, length: usize) -> Result<Doc, String
         Ok(Doc {
             tokens: synthetic_tokens(mf, m.cfg.vocab, length),
             questions: Vec::new(),
+            planted: Vec::new(),
         })
     }
 }
@@ -1409,6 +1616,8 @@ pub struct Report {
     pub peak_rss_kb: u64,
     pub wall_s: f64,
     pub end_to_end: Vec<serde_json::Value>,
+    /// Per length: every planted statement and its span, so the plant can be checked.
+    pub planted: Vec<(usize, Vec<Planted>)>,
     pub note: String,
 }
 
@@ -1489,12 +1698,14 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
     let mut all_rows: Vec<Row> = Vec::new();
     let mut token_hashes = Vec::new();
     let mut e2e: Vec<serde_json::Value> = Vec::new();
+    let mut planted_out: Vec<(usize, Vec<Planted>)> = Vec::new();
     let gammas = mf.gammas.clone();
     let nkv = c.nkv;
 
     for &length in &mf.lengths {
         let doc = build_document(&mf, &m, length)?;
         let tokens = doc.tokens;
+        planted_out.push((length, doc.planted));
         if tokens.is_empty() {
             continue;
         }
@@ -1599,18 +1810,23 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
             .filter(|r| r.arm == "field" && r.wells == wells && r.gate == "none")
             .collect()
     };
-    let recall = |class: &str| -> Option<(f64, usize)> {
+    let recall = |class: &str| -> Option<(usize, usize)> {
         let xs: Vec<&serde_json::Value> = e2e.iter().filter(|v| v["class"] == class).collect();
         if xs.is_empty() {
             return None;
         }
         let hit = xs.iter().filter(|v| v["correct"] == true).count();
-        Some((hit as f64 / xs.len() as f64, xs.len()))
+        Some((hit, xs.len()))
     };
     let (k_rec, s_rec) = (recall("K"), recall("S"));
     match (k_rec, s_rec) {
-        (Some((k, kn)), Some((s, sn))) => {
-            let yes = s < k - 1e-9;
+        (Some((kh, kn)), Some((sh, sn))) => {
+            // the pre-registered rule, unchanged: the strict sign test on the recall rates
+            let yes = (sh as f64 / sn as f64) < (kh as f64 / kn as f64) - 1e-9;
+            let stale = e2e
+                .iter()
+                .filter(|v| v["class"] == "S" && v["stale"] == true)
+                .count();
             verdicts.push(Verdict {
                 id: "a".into(),
                 statement: "class S recall under field (no spill) is materially below class K"
@@ -1620,7 +1836,9 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
                 } else {
                     "refuted".into()
                 },
-                evidence: format!("K {k:.3} ({kn}), S {s:.3} ({sn})"),
+                evidence: format!(
+                    "K {kh}/{kn}, S {sh}/{sn} on the model's native path; S answered with the earlier value on {stale}; the rule is the strict sign test"
+                ),
             });
         }
         _ => verdicts.push(Verdict {
@@ -1641,7 +1859,7 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
         evidence: if e2e.is_empty() {
             "end-to-end recall not measured".into()
         } else {
-            "recorded in summary.json (per-gate class recall)".into()
+            "per-gate class recall is not generated by this harness: the end-to-end column runs the model's native path, and the spill gates score layer outputs only (the divergence table is their record)".into()
         },
     });
     let mut c_conf = true;
@@ -1710,6 +1928,7 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
         peak_rss_kb: peak_rss_kb(),
         wall_s,
         end_to_end: e2e,
+        planted: planted_out,
         note,
     };
     write_outputs(&mf, &report, out_dir)?;
@@ -1725,6 +1944,9 @@ fn argmax(xs: &[f64]) -> usize {
     }
     best
 }
+
+/// Tokens generated per question after the document.
+const GENERATION_TOKENS: usize = 24;
 
 /// Greedy generation after the document, exact substring match on the expected answer.
 fn run_questions(
@@ -1742,8 +1964,10 @@ fn run_questions(
         for &t in &prompt {
             logits = cpu_step_qwen4exp(m, &mut st, t);
         }
+        // 24 tokens: the model answers a class-S question by restating the statement before the
+        // code (about 14 tokens), which a 12-token window cut off
         let mut generated = Vec::new();
-        for _ in 0..12 {
+        for _ in 0..GENERATION_TOKENS {
             let t = argmax(&logits);
             if Some(t) == tk.eos_id() {
                 break;
@@ -1758,14 +1982,37 @@ fn run_questions(
             "expected": q.answer,
             "generated": text,
             "correct": text.contains(&q.answer),
+            "stale": q.earlier.as_ref().map(|e| text.contains(e.as_str())),
+            "planted_at": q.planted_at,
+            "span": q.span,
+            "earlier": q.earlier,
             "context_tokens": doc_len,
         }));
     }
     out
 }
 
+/// Write one output file, retrying a path that does not resolve for a moment: a run is hours
+/// long and its files are written once at the end, so a transient lookup failure must not lose
+/// them.
+fn write_output_file(out_dir: &str, name: &str, s: &str) -> std::io::Result<()> {
+    let path = std::path::Path::new(out_dir).join(name);
+    let mut last = match std::fs::write(&path, s) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        match std::fs::write(&path, s) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 fn write_outputs(mf: &Manifest, r: &Report, out_dir: &str) -> Result<(), String> {
-    let w = |name: &str, s: &str| std::fs::write(std::path::Path::new(out_dir).join(name), s);
+    let w = |name: &str, s: &str| write_output_file(out_dir, name, s);
     w("manifest.json", &serde_json::to_string_pretty(mf).unwrap()).map_err(|e| e.to_string())?;
     w("rows.json", &serde_json::to_string_pretty(&r.rows).unwrap()).map_err(|e| e.to_string())?;
     let mut csv = String::from("length,layer,arm,wells,gate,gamma,positions,cos_div,rms_div,full_vs_model,window_bytes,well_bytes,state_bytes,spill_bytes\n");
@@ -1824,6 +2071,27 @@ fn write_outputs(mf: &Manifest, r: &Report, out_dir: &str) -> Result<(), String>
             x.spill_bytes
         ));
     }
+    md.push_str("\n\n## End-to-end recall (the model's native path; exact substring match)\n\n");
+    md.push_str("| length | class | hits | total | answered with the earlier value |\n|---:|---|---:|---:|---:|\n");
+    let mut by_len: std::collections::BTreeMap<(usize, String), (usize, usize, usize)> =
+        Default::default();
+    for v in &r.end_to_end {
+        let key = (
+            v["context_tokens"].as_u64().unwrap_or(0) as usize,
+            v["class"].as_str().unwrap_or("").to_string(),
+        );
+        let e = by_len.entry(key).or_default();
+        e.1 += 1;
+        if v["correct"] == true {
+            e.0 += 1;
+        }
+        if v["stale"] == true {
+            e.2 += 1;
+        }
+    }
+    for ((len, class), (hit, total, stale)) in &by_len {
+        md.push_str(&format!("| {} | {} | {} | {} | {} |\n", len, class, hit, total, stale));
+    }
     md.push_str("\n## Verdicts\n\n");
     for v in &r.verdicts {
         md.push_str(&format!(
@@ -1833,4 +2101,273 @@ fn write_outputs(mf: &Manifest, r: &Report, out_dir: &str) -> Result<(), String>
     }
     w("results.md", &md).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod planter_tests {
+    use super::*;
+
+    /// The GPT-2 byte↔unicode table (the tokenizer crate's own), so a vocabulary of exactly the
+    /// 256 single-byte tokens can be built without a checkpoint: one token per byte, no merges,
+    /// and `decode` is the exact text — a statement reads back iff its tokens are intact.
+    fn byte_unicode() -> Vec<String> {
+        let mut bs: Vec<u32> = (b'!' as u32..=b'~' as u32).collect();
+        bs.extend(0xA1u32..=0xAC);
+        bs.extend(0xAEu32..=0xFF);
+        let mut cs = bs.clone();
+        let mut n = 0u32;
+        for b in 0..256u32 {
+            if !bs.contains(&b) {
+                bs.push(b);
+                cs.push(256 + n);
+                n += 1;
+            }
+        }
+        let mut out = vec![String::new(); 256];
+        for (b, c) in bs.iter().zip(cs.iter()) {
+            out[*b as usize] = char::from_u32(*c).unwrap().to_string();
+        }
+        out
+    }
+
+    fn byte_tokenizer() -> crate::serve::Tokenizer {
+        crate::serve::Tokenizer::from_gguf_parts(
+            "gpt2",
+            "gpt2",
+            byte_unicode(),
+            Vec::new(),
+            &vec![1; 256],
+        )
+    }
+
+    /// The frozen 35B definition's document fields.
+    fn frozen() -> PlantSpec {
+        PlantSpec {
+            seed: 5945630047515602945,
+            depths: vec![0.15, 0.35, 0.55, 0.75, 0.9],
+            needles_per_class: 3,
+        }
+    }
+
+    /// Prose-shaped corpus bytes (lowercase words, spaces, full stops), one token per byte.
+    fn corpus_like(tk: &crate::serve::Tokenizer, length: usize, seed: u64) -> Vec<usize> {
+        let mut rng = Rng(seed);
+        let mut s = String::with_capacity(length + 16);
+        while s.len() < length + 16 {
+            let w = rng.below(8) + 2;
+            for _ in 0..w {
+                s.push((b'a' + rng.below(26) as u8) as char);
+            }
+            s.push(if rng.below(12) == 0 { '.' } else { ' ' });
+        }
+        let mut t = tk.encode(&s[..length]);
+        t.truncate(length);
+        while t.len() < length {
+            t.push(tk.encode(" ").first().copied().unwrap_or(0));
+        }
+        t
+    }
+
+    fn p2_gap(a: &Planted, b: &Planted) -> usize {
+        b.at - (a.at + a.n)
+    }
+
+    #[test]
+    fn byte_tokenizer_is_one_token_per_byte() {
+        let tk = byte_tokenizer();
+        let s = " The vault passphrase for ORION alpha is 4471. ";
+        let ids = tk.encode(s);
+        assert_eq!(ids.len(), s.len());
+        assert_eq!(tk.decode(&ids), s);
+    }
+
+    /// The test the first 35B run lacked: every needle class is planted at each frozen length,
+    /// every statement reads back intact, no two share a token, every question has its own
+    /// key phrase and its own answer, and the plant is deterministic.
+    #[test]
+    fn every_needle_class_is_planted_distinctly_and_reads_back_at_each_length() {
+        let tk = byte_tokenizer();
+        for &length in &[8192usize, 16384, 32768] {
+            let mf = frozen();
+            let mut toks = corpus_like(&tk, length, 7);
+            let (questions, planted) =
+                plant_needles(&mf, &tk, &mut toks).unwrap_or_else(|e| panic!("length {length}: {e}"));
+            let want = mf.depths.len() * mf.needles_per_class;
+            let of = |c: &str| planted.iter().filter(|p| p.class == c).count();
+            assert_eq!((of("K"), of("S-first"), of("S-second")), (want, want, want), "length {length}");
+            assert!((3..=7).contains(&of("agg")), "length {length}: aggregation copies");
+
+            // every span is intact in the planted document and no two spans share a token
+            read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+            for p in &planted {
+                assert_eq!(tk.decode(&toks[p.at..p.at + p.n]), p.text, "length {length}: {}", p.class);
+            }
+
+            // the frozen question set: K, S and one aggregation probe; distinct keys, distinct codes
+            let q = |c: &str| questions.iter().filter(|q| q.class == c).count();
+            assert_eq!((q("K"), q("S"), q("agg")), (want, want, 1), "length {length}");
+            let keys: Vec<String> = questions
+                .iter()
+                .filter(|q| q.class != "agg")
+                .map(|q| q.text.split('?').next().unwrap().to_string())
+                .collect();
+            let mut uniq = keys.clone();
+            uniq.sort();
+            uniq.dedup();
+            assert_eq!(uniq.len(), keys.len(), "length {length}: every question has its own key phrase");
+            let mut codes: Vec<&str> = questions
+                .iter()
+                .filter(|q| q.class != "agg")
+                .map(|q| q.answer.as_str())
+                .collect();
+            codes.sort_unstable();
+            codes.dedup();
+            assert_eq!(codes.len(), keys.len(), "length {length}: every answer is a distinct code");
+
+            // each K/S question points at a planted statement that carries its answer, and the
+            // class S second statement follows the first by the gap and shares its key phrase
+            for q in questions.iter().filter(|q| q.class != "agg") {
+                let p = planted
+                    .iter()
+                    .find(|p| Some(p.at) == q.planted_at)
+                    .unwrap_or_else(|| panic!("length {length}: the question's statement is planted"));
+                assert_eq!(Some(p.n), q.span, "length {length}");
+                assert!(p.text.contains(&q.answer), "length {length}: the statement carries the answer");
+                if q.class == "S" {
+                    assert_eq!(p.class, "S-second");
+                    let key = q
+                        .text
+                        .trim_start_matches(" What is the access code for ")
+                        .trim_end_matches("? Answer:");
+                    let p1 = planted
+                        .iter()
+                        .find(|p| p.class == "S-first" && p.text.contains(&format!("for {key} is ")))
+                        .unwrap_or_else(|| panic!("length {length}: the S first statement for {key}"));
+                    assert_eq!(p2_gap(p1, p), PLANT_GAP, "length {length}: S-second follows S-first");
+                    assert_ne!(p1.needle, p.needle, "length {length}: the value is unique");
+                    assert_eq!(q.earlier.as_deref(), Some(p1.needle.as_str()));
+                }
+            }
+
+            // the plant is a pure function of (seed, length)
+            let mut again = corpus_like(&tk, length, 7);
+            let (q2, p2) = plant_needles(&mf, &tk, &mut again).unwrap();
+            assert_eq!(again, toks, "length {length}: deterministic");
+            assert_eq!((q2.len(), p2.len()), (questions.len(), planted.len()));
+        }
+    }
+
+    #[test]
+    fn a_document_too_short_for_the_needles_is_refused() {
+        let tk = byte_tokenizer();
+        let mf = frozen();
+        let mut toks = corpus_like(&tk, 96, 3);
+        let err = plant_needles(&mf, &tk, &mut toks).unwrap_err();
+        assert!(err.contains("runs past the end"), "{err}");
+    }
+
+    /// The first 35B run's defect, replayed: the S second statement written over the K statement
+    /// fails the read-back, so that document can no longer be produced silently.
+    #[test]
+    fn a_statement_written_over_another_fails_the_read_back() {
+        let tk = byte_tokenizer();
+        let mf = frozen();
+        let mut toks = corpus_like(&tk, 8192, 7);
+        let (_, planted) = plant_needles(&mf, &tk, &mut toks).unwrap();
+        let k = planted.iter().find(|p| p.class == "K").unwrap();
+        let s2 = planted.iter().find(|p| p.class == "S-second").unwrap();
+        let nt = tk.encode(&s2.text);
+        let n = nt.len().min(k.n);
+        toks[k.at..k.at + n].copy_from_slice(&nt[..n]);
+        let err = read_back(&tk, &toks, &planted).unwrap_err();
+        assert!(err.contains("does not read back"), "{err}");
+    }
+
+    #[test]
+    fn overlapping_spans_fail_the_read_back() {
+        let tk = byte_tokenizer();
+        let planted = vec![
+            Planted { class: "K".into(), at: 10, n: 5, text: " a ".into(), needle: "a".into() },
+            Planted { class: "S".into(), at: 12, n: 5, text: " b ".into(), needle: "b".into() },
+        ];
+        let toks = vec![0usize; 32];
+        let err = read_back(&tk, &toks, &planted).unwrap_err();
+        assert!(err.contains("overlap"), "{err}");
+    }
+
+    /// The repository's tiny Qwen4 fixture carries a real BPE vocabulary: the same tokenizer
+    /// route the 35B run takes must read every statement back too. Needs `PEREGRINE_GGUF_FIXTURES`.
+    #[test]
+    fn the_fixture_bpe_tokenizer_reads_every_statement_back() {
+        let Ok(dir) = std::env::var("PEREGRINE_GGUF_FIXTURES") else {
+            eprintln!("skipping: PEREGRINE_GGUF_FIXTURES is not set");
+            return;
+        };
+        let path = std::path::Path::new(&dir).join("tiny-qwen4-00001-of-00002.gguf");
+        if !path.exists() {
+            eprintln!("skipping: no fixture at {}", path.display());
+            return;
+        }
+        let tk = crate::serve::gguf::tokenizer_for(path.to_str().unwrap());
+        // the planter needs a byte-complete vocabulary (every piece encodes); the tiny fixture's
+        // reduced vocabulary drops unknown pieces, which the run-time read-back would refuse
+        let probe = " The vault passphrase for ORION alpha is 4471. river falcon 0123456789.";
+        let ids = tk.encode(probe);
+        if tk.decode(&ids) != probe {
+            eprintln!(
+                "skipping: the fixture vocabulary is not byte-complete ({} tokens, probe round-trips to {:?})",
+                tk.vocab_size(),
+                tk.decode(&ids)
+            );
+            return;
+        }
+        let mf = frozen();
+        for &length in &[8192usize, 16384, 32768] {
+            let mut rng = Rng(11);
+            let mut toks: Vec<usize> = (0..length).map(|_| rng.below(tk.vocab_size())).collect();
+            let (questions, planted) = plant_needles(&mf, &tk, &mut toks)
+                .unwrap_or_else(|e| panic!("length {length}: {e}"));
+            read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+            assert_eq!(questions.len(), 31, "length {length}");
+            for p in &planted {
+                assert!(p.n >= 3 && p.n <= 64, "length {length}: {} tokens for {:?}", p.n, p.text);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod example_manifest_tests {
+    use super::*;
+
+    /// The digest folds the manifest's number-bearing fields with the run's token hashes, so it
+    /// identifies a definition and its document together. The committed example, with one length
+    /// and that length's recorded token hash, reproduces the three digests on the results page.
+    #[test]
+    fn the_committed_example_manifest_reproduces_the_recorded_digests() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/bench/qsa-field/manifest.example.json"
+        );
+        let raw = std::fs::read_to_string(path).unwrap();
+        let mf: Manifest = serde_json::from_str(&raw).unwrap();
+        let recorded = [
+            (8192usize, 782_347_376_349_191_723u64, 985_514_948_261_620_671u64),
+            (
+                16384,
+                10_742_321_476_249_276_571,
+                3_599_999_443_046_248_625,
+            ),
+            (
+                32768,
+                2_792_550_774_579_273_614,
+                13_110_742_178_820_250_604,
+            ),
+        ];
+        for (l, token_hash, want) in recorded {
+            let mut one = mf.clone();
+            one.lengths = vec![l];
+            assert_eq!(digest_manifest(&one, &[(l, token_hash)]), want, "length {l}");
+        }
+    }
 }
