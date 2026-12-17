@@ -270,5 +270,8 @@ fn forty_tokens_at_six() {
     let vocab = m.cfg.vocab.max(1);
     let prompt: Vec<usize> = (0..40).map(|i| (i * 11 + 5) % vocab).collect();
     let (l, out) = run(&mut g, &m, &prompt, 6);
-    eprintln!("[chunk-pin] 40 at 6: chunked {out:?}; boundary scale {:.3e}", l.iter().fold(0f32, |a, &x| a.max(x.abs())));
+    eprintln!(
+        "[chunk-pin] 40 at 6: chunked {out:?}; boundary scale {:.3e}",
+        l.iter().fold(0f32, |a, &x| a.max(x.abs()))
+    );
 }

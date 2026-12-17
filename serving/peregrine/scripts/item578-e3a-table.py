@@ -154,7 +154,7 @@ def main():
     out.append(f"Auto rule (written before the run): `{loadrow.get('auto_rule')}` → auto arm at C = {loadrow.get('auto_chunk_width')}.\n")
     if union:
         out.append("The pass ran BESIDE the other lanes (owner ruling: the build box is a dedicated test machine): " + ", ".join(f"{n} (peak RSS {r} MiB)" for n, r in sorted(union.items())) + " — the samplers (mem.log, others.log, vram.log in the run directory) hold the 1-15 s record.\n")
-    out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run; mem MiB = MemAvailable before the run, the floor it was admitted at in brackets (the CPU lane's 8,000, or ITEM578_FLOOR_MIB for a pass run beside other lanes; SwapFree at least 2,000 for every run).\n")
+    out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run (⚠ = above 24: the ruling's re-run marker — re-run once when it reads lower, the re-run labelled as such); mem MiB = MemAvailable before the run, the floor it was admitted at in brackets (the CPU lane's 8,000, or ITEM578_FLOOR_MIB for a pass run beside other lanes; SwapFree at least 2,000 for every run).\n")
     out.append("## peregrine (ours)\n")
     out.append("| prompt | chain | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB (floor) | placement | beside |")
     out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -169,7 +169,10 @@ def main():
             p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
             t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
-            loads = ", ".join(f"{float(r['load1_before']):.2f}" for r in rs if r.get('load1_before') is not None)
+            loads = ", ".join(
+                f"{float(r['load1_before']):.2f}" + (" ⚠(>24: re-run once when lower)" if float(r['load1_before']) > 24 else "")
+                for r in rs if r.get('load1_before') is not None
+            )
             strict = sum(1 for r in rs if r.get("strict_pass"))
             placement = (rs[0].get("placement") or "—").replace("|", "/")
             out.append(f"| {n} | {rs[0].get('chain', 'cpu')} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {placement} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
