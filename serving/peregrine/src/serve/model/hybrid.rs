@@ -27,6 +27,7 @@ use super::*;
 /// The asymmetry is the point. At 1M tokens on Qwen3.8-27B the recurrent half is **151 MB and
 /// does not grow**, while the attention half is 32 KiB/token — so a tier only has to serve a
 /// quarter of the stack.
+#[derive(Clone)]
 pub struct HybridState {
     /// one per layer; only the delta-net layers use theirs
     pub dn: Vec<DeltaNetState>,
@@ -137,6 +138,8 @@ pub(crate) fn attn_step(
     let qw = if c.attn_gate { 2 * hd } else { hd };
     let qspan = nh * qw;
 
+    let cap = super::qsa_hook::capture_on();
+    let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
     let mut q = vec![0f64; nh * hd];
     let mut gate = vec![0f64; nh * hd];
     for hh in 0..nh {
@@ -148,6 +151,9 @@ pub(crate) fn attn_step(
         if let Some(g) = lw.q_norm.as_ref().filter(|_| !probe_off("HYBRID_NOQKNORM")) {
             rms_head(&mut q[hh * hd..(hh + 1) * hd], g, c.eps);
         }
+        if cap {
+            q_pre.extend_from_slice(&q[hh * hd..(hh + 1) * hd]);
+        }
         rope_partial(
             &mut q[hh * hd..(hh + 1) * hd],
             probe_rope_dims(c),
@@ -156,6 +162,7 @@ pub(crate) fn attn_step(
         );
     }
 
+    let k_pre = if cap { qkv[qspan..qspan + nkv * hd].to_vec() } else { Vec::new() };
     let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
     let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
     for kh in 0..nkv {
@@ -220,6 +227,9 @@ pub(crate) fn attn_step(
         }
     }
 
+    if cap {
+        super::qsa_hook::observe_attn(l, st.pos, &q_pre, &q, &k_pre, &kk, &vv, &gate, &out, sel);
+    }
     // the gate multiplies the attention output BEFORE o_proj
     if c.attn_gate && !probe_off("HYBRID_NOATTNGATE") {
         for i in 0..nh * hd {

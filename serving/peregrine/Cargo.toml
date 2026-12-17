@@ -27,6 +27,9 @@ memmap2 = { workspace = true }
 
 [features]
 default = []
+# The offline QSA summary-field instrument (src/serve/model/qsa_field.rs and the `qsa_field`
+# example). Off by default so the serving build carries none of it.
+bench = []
 # The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve).
 # Forwards to modelfold's own `gpu` feature, the same way bedrock does. Off by default.
 gpu = ["modelfold/gpu"]
@@ -42,6 +45,10 @@ required-features = ["gpu"]
 
 # The device-chain benches import the gpu modules outright: without the feature they are not
 # buildable, so keep them out of a featureless --all-targets run.
+[[example]]
+name = "qsa_field"
+required-features = ["bench"]
+
 [[example]]
 name = "qwen4_gpuprof"
 required-features = ["gpu"]

@@ -1,0 +1,280 @@
+{
+ "checkpoint": {
+  "name": "Qwen4-35B-A3B UD-Q4_K_M",
+  "shards": [
+   {
+    "bytes": 23664328800,
+    "sha256": "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"
+   },
+   {
+    "bytes": 11520258240,
+    "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+   }
+  ]
+ },
+ "corpus_slice": {
+  "bytes": 1048576,
+  "offset": 200000000,
+  "sha256": "dd773c919a6f026d3fa7e462f0016ff2f46f45fe9deb54131c89971bbb768426"
+ },
+ "lengths": {
+  "8192": {
+   "peak_rss_kb": 30981552,
+   "wall_s": 8357.1,
+   "manifest_digest": 985514948261620671,
+   "token_hash": 782347376349191723,
+   "qsa_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23,
+    27,
+    31,
+    35,
+    39
+   ],
+   "recall": {
+    "K": {
+     "correct": 0,
+     "n": 15
+    },
+    "S": {
+     "correct": 2,
+     "n": 15
+    },
+    "agg": {
+     "correct": 0,
+     "n": 1
+    }
+   },
+   "arms": {
+    "full": {
+     "mean_cos_div": 0.0,
+     "max_cos_div": -0.0
+    },
+    "field64_none": {
+     "mean_cos_div": 0.046783616,
+     "max_cos_div": 0.36151125
+    },
+    "field256_none": {
+     "mean_cos_div": 0.072074071,
+     "max_cos_div": 0.614417
+    },
+    "field64_residual": {
+     "mean_cos_div": 0.046782543,
+     "max_cos_div": 0.3615104
+    },
+    "field64_surprisal": {
+     "mean_cos_div": 0.0235609,
+     "max_cos_div": 0.14151471
+    },
+    "field64_random": {
+     "mean_cos_div": 0.046620012,
+     "max_cos_div": 0.36147347
+    },
+    "linear_gamma1": {
+     "mean_cos_div": 0.013790917,
+     "max_cos_div": 0.02500664
+    },
+    "linear_gamma0999": {
+     "mean_cos_div": 0.011379377,
+     "max_cos_div": 0.02208874
+    }
+   },
+   "verdicts": [
+    {
+     "id": "a",
+     "statement": "class S recall under field (no spill) is materially below class K",
+     "verdict": "undecided",
+     "evidence": "recall column void by planter construction (see README): the overwriting insert destroyed the class-K and key-spanned statements, so the K/S counts cannot decide the prediction"
+    },
+    {
+     "id": "b",
+     "statement": "the residual gate recovers class K better than class S; surprisal narrows the gap",
+     "verdict": "undecided",
+     "evidence": "recorded in summary.json (per-gate class recall)"
+    },
+    {
+     "id": "c",
+     "statement": "linear diverges more than field at every layer",
+     "verdict": "refuted",
+     "evidence": "20 layer/length pairs; L11@8192 linear 0.0061 <= field 0.3615; L15@8192 linear 0.0062 <= field 0.0063; L19@8192 linear 0.0073 <= field 0.0076; L23@8192 linear 0.0090 <= field 0.0092; L27@8192 linear 0.0152 <= field 0.0153; L31@8192 linear 0.0139 <= field 0.0144; L35@8192 linear 0.0221 <= field 0.0222; L39@8192 linear 0.0098 <= field 0.0101; L11@8192 linear 0.0061 <= field 0.6144; L15@8192 linear 0.0062 <= field 0.0063; L19@8192 linear 0.0073 <= field 0.0076; L23@8192 linear 0.0090 <= field 0.0092; L27@8192 linear 0.0152 <= field 0.0153; L31@8192 linear 0.0139 <= field 0.0144; L35@8192 linear 0.0221 <= field 0.0222; L39@8192 linear 0.0098 <= field 0.0101; "
+    }
+   ]
+  },
+  "16384": {
+   "peak_rss_kb": 36789344,
+   "wall_s": 22163.3,
+   "manifest_digest": 3599999443046248625,
+   "token_hash": 10742321476249276571,
+   "qsa_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23,
+    27,
+    31,
+    35,
+    39
+   ],
+   "recall": {
+    "K": {
+     "correct": 0,
+     "n": 15
+    },
+    "S": {
+     "correct": 4,
+     "n": 15
+    },
+    "agg": {
+     "correct": 0,
+     "n": 1
+    }
+   },
+   "arms": {
+    "full": {
+     "mean_cos_div": 0.0,
+     "max_cos_div": -0.0
+    },
+    "field64_none": {
+     "mean_cos_div": 0.038237609,
+     "max_cos_div": 0.25307611
+    },
+    "field256_none": {
+     "mean_cos_div": 0.078513576,
+     "max_cos_div": 0.65584139
+    },
+    "field64_residual": {
+     "mean_cos_div": 0.038236446,
+     "max_cos_div": 0.25307314
+    },
+    "field64_surprisal": {
+     "mean_cos_div": 0.026763263,
+     "max_cos_div": 0.1436453
+    },
+    "field64_random": {
+     "mean_cos_div": 0.038076529,
+     "max_cos_div": 0.25301359
+    },
+    "linear_gamma1": {
+     "mean_cos_div": 0.021067479,
+     "max_cos_div": 0.04321518
+    },
+    "linear_gamma0999": {
+     "mean_cos_div": 0.013647918,
+     "max_cos_div": 0.0220743
+    }
+   },
+   "verdicts": [
+    {
+     "id": "a",
+     "statement": "class S recall under field (no spill) is materially below class K",
+     "verdict": "undecided",
+     "evidence": "recall column void by planter construction (see README): the overwriting insert destroyed the class-K and key-spanned statements, so the K/S counts cannot decide the prediction"
+    },
+    {
+     "id": "b",
+     "statement": "the residual gate recovers class K better than class S; surprisal narrows the gap",
+     "verdict": "undecided",
+     "evidence": "recorded in summary.json (per-gate class recall)"
+    },
+    {
+     "id": "c",
+     "statement": "linear diverges more than field at every layer",
+     "verdict": "refuted",
+     "evidence": "20 layer/length pairs; L7@16384 linear 0.0211 <= field 0.0215; L11@16384 linear 0.0086 <= field 0.2531; L15@16384 linear 0.0106 <= field 0.0106; L19@16384 linear 0.0065 <= field 0.0066; L23@16384 linear 0.0103 <= field 0.0104; L27@16384 linear 0.0125 <= field 0.0126; L31@16384 linear 0.0121 <= field 0.0124; L35@16384 linear 0.0200 <= field 0.0209; L39@16384 linear 0.0128 <= field 0.0132; L7@16384 linear 0.0211 <= field 0.0215; L11@16384 linear 0.0086 <= field 0.6558; L15@16384 linear 0.0106 <= field 0.0106; L19@16384 linear 0.0065 <= field 0.0066; L23@16384 linear 0.0103 <= field 0.0104; L27@16384 linear 0.0125 <= field 0.0126; L31@16384 linear 0.0121 <= field 0.0124; L35@16384 linear 0.0200 <= field 0.0209; L39@16384 linear 0.0128 <= field 0.0132; "
+    }
+   ]
+  },
+  "32768": {
+   "peak_rss_kb": 49910368,
+   "wall_s": 44796.9,
+   "manifest_digest": 13110742178820250604,
+   "token_hash": 2792550774579273614,
+   "qsa_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23,
+    27,
+    31,
+    35,
+    39
+   ],
+   "recall": {
+    "K": {
+     "correct": 0,
+     "n": 15
+    },
+    "S": {
+     "correct": 3,
+     "n": 15
+    },
+    "agg": {
+     "correct": 0,
+     "n": 1
+    }
+   },
+   "arms": {
+    "full": {
+     "mean_cos_div": 0.0,
+     "max_cos_div": -0.0
+    },
+    "field64_none": {
+     "mean_cos_div": 0.032103359,
+     "max_cos_div": 0.17072402
+    },
+    "field256_none": {
+     "mean_cos_div": 0.07825220000000001,
+     "max_cos_div": 0.63221537
+    },
+    "field64_residual": {
+     "mean_cos_div": 0.032102141,
+     "max_cos_div": 0.17072399
+    },
+    "field64_surprisal": {
+     "mean_cos_div": 0.026299258,
+     "max_cos_div": 0.11579888
+    },
+    "field64_random": {
+     "mean_cos_div": 0.031911461,
+     "max_cos_div": 0.17067812
+    },
+    "linear_gamma1": {
+     "mean_cos_div": 0.022949923,
+     "max_cos_div": 0.06484312
+    },
+    "linear_gamma0999": {
+     "mean_cos_div": 0.015245191,
+     "max_cos_div": 0.03030334
+    }
+   },
+   "verdicts": [
+    {
+     "id": "a",
+     "statement": "class S recall under field (no spill) is materially below class K",
+     "verdict": "undecided",
+     "evidence": "recall column void by planter construction (see README): the overwriting insert destroyed the class-K and key-spanned statements, so the K/S counts cannot decide the prediction"
+    },
+    {
+     "id": "b",
+     "statement": "the residual gate recovers class K better than class S; surprisal narrows the gap",
+     "verdict": "undecided",
+     "evidence": "recorded in summary.json (per-gate class recall)"
+    },
+    {
+     "id": "c",
+     "statement": "linear diverges more than field at every layer",
+     "verdict": "refuted",
+     "evidence": "20 layer/length pairs; L7@32768 linear 0.0249 <= field 0.0252; L11@32768 linear 0.0054 <= field 0.1707; L15@32768 linear 0.0067 <= field 0.0067; L19@32768 linear 0.0057 <= field 0.0059; L23@32768 linear 0.0084 <= field 0.0086; L27@32768 linear 0.0152 <= field 0.0157; L31@32768 linear 0.0141 <= field 0.0144; L35@32768 linear 0.0289 <= field 0.0307; L39@32768 linear 0.0128 <= field 0.0137; L7@32768 linear 0.0249 <= field 0.0252; L11@32768 linear 0.0054 <= field 0.6322; L15@32768 linear 0.0067 <= field 0.0067; L19@32768 linear 0.0057 <= field 0.0059; L23@32768 linear 0.0084 <= field 0.0086; L27@32768 linear 0.0152 <= field 0.0157; L31@32768 linear 0.0141 <= field 0.0144; L35@32768 linear 0.0289 <= field 0.0307; L39@32768 linear 0.0128 <= field 0.0137; "
+    }
+   ]
+  }
+ }
+}

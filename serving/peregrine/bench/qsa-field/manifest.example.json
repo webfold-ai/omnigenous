@@ -1,0 +1,28 @@
+{
+  "model": "<path to the first shard of Qwen4-35B-A3B UD-Q4_K_M>",
+  "carrier": "q4",
+  "model_bytes": [23664328800, 11520258240],
+  "model_sha256": [
+    "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433",
+    "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+  ],
+  "corpus": "<path to the held-out public-corpus slice>",
+  "corpus_offset": 200000000,
+  "corpus_bytes": 1048576,
+  "lengths": [8192, 16384, 32768],
+  "window": 2048,
+  "well_budgets": [64, 256],
+  "gammas": [1.0, 0.999],
+  "spill_gates": ["none", "residual", "surprisal", "random"],
+  "seed": 5945630047515602945,
+  "depths": [0.15, 0.35, 0.55, 0.75, 0.9],
+  "needles_per_class": 3,
+  "measure_stride": 1024,
+  "spill_rate": 0.01,
+  "residual_rank": 64,
+  "gate_span": 4096,
+  "prefill_chunk": 64,
+  "end_to_end": true,
+  "dense_attn": false,
+  "label": "qwen4-35b-a3b-qsa-field"
+}

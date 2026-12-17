@@ -607,6 +607,7 @@ pub(crate) fn qsa_select_pools(
 /// CURRENT token — the residual exactly as the last completed block (or, after the step, the
 /// head) left it, flattened stream-major. Decode is one column; a batched prefill would carry
 /// one per position (not this slice).
+#[derive(Clone)]
 pub struct Qwen4State {
     /// the qwen3.5 carry: [`HybridState::dn`] per layer, the attention KV, `pos`. The PLE conv
     /// history (`ple_hist`) and hash window (`ple_toks`) advance once per token with `pos` —
@@ -757,6 +758,7 @@ pub(crate) fn cpu_step_qwen4exp_layers(
                             base.pos,
                         );
                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+                        super::qsa_hook::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
                         sel = Some(sel_pos);
                     }
                 }
@@ -1063,6 +1065,7 @@ fn qwen4_chunk_forward(m: &Model, st: &mut Qwen4State, toks: &[usize], chunk: us
                                 c.compress[l],
                                 &kept,
                             );
+                            super::qsa_hook::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
                             sel = Some(sel_pos);
                         }
                     }
