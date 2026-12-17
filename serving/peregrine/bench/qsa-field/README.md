@@ -49,29 +49,47 @@ log-probability) and `random` at the same rate.
 
 ## Per-length results
 
-The weights were read from the local GGUF on the build box's disk. Peak RSS is the process high
-water mark; wall time is the whole harness run.
+Two runs of the same frozen definition on the same hash-verified checkpoint. The first (PR 83)
+had the planter defect described below, so its recall column was void while its divergence table
+stands; the re-run (Orca item 617) fixes the planter, plants every class for real, and is the
+recall record. Both read the weights from the build box's disk; peak RSS is the process
+high-water mark and wall time the whole harness run. The first run used a dev-profile binary
+(opt-level 1), the re-run a release binary.
 
-| length | peak RSS | wall | K recall (void) | S recall (void) | aggregation (void) |
-|---:|---:|---:|---:|---:|---:|
-| 8K | 30,255 MiB (29.6 GiB) | 8,357 s (2 h 19 m) | 0/15 | 2/15 | 0/1 |
-| 16K | 35,927 MiB (35.1 GiB) | 22,163 s (6 h 09 m) | 0/15 | 4/15 | 0/1 |
-| 32K | 48,741 MiB (47.6 GiB) | 44,797 s (12 h 27 m) | 0/15 | 3/15 | 0/1 |
+| length | run | peak RSS | wall | K recall | S recall (key-spanned) | S stale | aggregation |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 8K | first (PR 83) | 30,255 MiB (29.5 GiB) | 8,357 s (2 h 19 m) | void | void | — | void |
+| 8K | re-run (item 617) | 30,294 MiB (29.6 GiB) | 6,520 s (1 h 49 m) | 13/15 | 3/15 | 12/15 | 0/1 |
+| 16K | first (PR 83) | 35,927 MiB (35.1 GiB) | 22,163 s (6 h 09 m) | void | void | — | void |
+| 16K | re-run (item 617) | 36,767 MiB (35.9 GiB) | 11,578 s (3 h 13 m) | 8/15 | 1/15 | 8/15 | 0/1 |
+| 32K | first (PR 83) | 48,741 MiB (47.6 GiB) | 44,797 s (12 h 27 m) | void | void | — | void |
+| 32K | re-run (item 617) | 49,233 MiB (48.1 GiB) | 23,092 s (6 h 25 m) | 3/15 | 0/15 | 7/15 | 0/1 |
 
-**The recall column is VOID by planter construction.** The needle planter writes the class-K
-statement at position `at`, the class-S first statement at `at-4` and the class-S second statement
-at `at`, all with an overwriting insert: the S statement destroys the K statement and the S first
-value, so no class-K or key-spanned statement survives in the document. The raw continuations are
-canned document n-grams led by the S-planted codes, and K 0/15 is true by construction. The
-divergence table below is unaffected and stands; the recall column waits for the planter fix and a
-re-run at the three lengths. Class `K` is key-novel and class `S` is key-spanned value-unique;
-the classes are never averaged.
+The recall rule is the pre-registered one: greedy generation after the document (24 tokens per
+question) and an exact substring match on the answer; **S stale** counts class-S continuations
+that carry the earlier statement's code instead of the later one (the key phrase was found, the
+later value was not). The classes are never averaged.
+
+**The first run's recall column is void by planter construction.** Its needle planter wrote the
+class-K statement at position `at`, the class-S first statement at `at-4` and the class-S second
+statement at `at`, all with an overwriting insert: the S statement destroyed the K statement and
+the S first value, so no class-K or key-spanned statement survived in the document. K 0/15 was
+true by construction; the divergence rows measured the same corpus slice and are unaffected.
+
+**The re-run's recall column is real.** Every statement is planted at its own span and read back
+from the planted document before the run starts; `qwen4-35b-a3b/item617/summary-{L}.json` lists
+each span, each question and each generated continuation beside the raw rows
+(`qwen4-35b-a3b/item617/rows-{L}.csv`; the checkpoint path in those files is a placeholder).
+
+Re-run token hashes and digests (a digest folds the manifest fields with the document's token hash): 8K `7426591214695747766` / `6946442919851205922`, 16K `5200953789243340992` / `17063259338028701930`, 32K `3738291279507078918` / `11588466296587582308`.
 
 ## Per-layer divergence (mean over 10 QSA layers of `1 - cos(arm, full)`, max in parentheses)
 
+First run (PR 83) — stands:
+
 | arm | 8K | 16K | 32K |
-|---|---|---|---|
-| full | 0.0000 | 0.0000 | 0.0000 |
+|---|---:|---:|---:|
+| full | 0.0000 (-0.0000) | 0.0000 (-0.0000) | 0.0000 (-0.0000) |
 | field 64, no spill | 0.0468 (0.3615) | 0.0382 (0.2531) | 0.0321 (0.1707) |
 | field 256, no spill | 0.0721 (0.6144) | 0.0785 (0.6558) | 0.0783 (0.6322) |
 | field 64, residual gate | 0.0468 (0.3615) | 0.0382 (0.2531) | 0.0321 (0.1707) |
@@ -80,6 +98,24 @@ the classes are never averaged.
 | linear, gamma 1.0 | 0.0138 (0.0250) | 0.0211 (0.0432) | 0.0229 (0.0648) |
 | linear, gamma 0.999 | 0.0114 (0.0221) | 0.0136 (0.0221) | 0.0152 (0.0303) |
 
+Re-run (Orca item 617; the same definition over a differently planted document) — the stability check:
+
+| arm | 8K | 16K | 32K |
+|---|---:|---:|---:|
+| full | 0.0000 (-0.0000) | 0.0000 (-0.0000) | 0.0000 (-0.0000) |
+| field 64, no spill | 0.0377 (0.3055) | 0.0407 (0.2755) | 0.0315 (0.1565) |
+| field 256, no spill | 0.0630 (0.5582) | 0.0774 (0.6416) | 0.0749 (0.5912) |
+| field 64, residual gate | 0.0377 (0.3055) | 0.0407 (0.2755) | 0.0315 (0.1565) |
+| field 64, surprisal gate | 0.0190 (0.1394) | 0.0293 (0.1661) | 0.0258 (0.1016) |
+| field 64, random gate | 0.0376 (0.3055) | 0.0406 (0.2753) | 0.0313 (0.1565) |
+| linear, gamma 1.0 | 0.0088 (0.0254) | 0.0189 (0.0405) | 0.0235 (0.0641) |
+| linear, gamma 0.999 | 0.0076 (0.0168) | 0.0134 (0.0277) | 0.0160 (0.0327) |
+
+The arm ordering is unchanged at every length (field 256 > field 64 > linear; among the field
+arms only the surprisal gate lowers divergence; residual and random equal no spill); the means
+differ because the planted document differs, not because of the build profile — the smoke rows are
+byte-identical across the dev and release profiles.
+
 `full` is identical to itself by construction; the `full_vs_model` column in the raw rows is the
 sparse-vs-dense gap, because the model attends only its indexer's selection while `full` attends
 every key. On the dense path of the same model the full arm reproduces the model readout exactly,
@@ -87,18 +123,36 @@ which is the capture-precision check recorded in the smoke run below.
 
 ## Verdicts
 
-- **(a) class S recall under `field` without spill is materially below class K.** **Undecided.**
-  The recall column is void by planter construction (see above), so the K/S counts cannot decide
-  the prediction either way; the per-layer divergence rows stand.
+The pre-registered rules, applied to the re-run's counts (the harness writes each verdict into
+`summary-{L}.json`): (a) is the strict sign test of the class-S recall rate against the class-K
+rate, per length; (c) is `linear` exceeding `field` 64 on every QSA layer at every length.
+
+- **(a) class S recall under `field` without spill is materially below class K — 8K: confirmed.** K 13/15, S 3/15; 12 of the 15 class-S continuations gave the earlier value. This is the model's own recall on its native QSA path — the end-to-end column runs the model, not the field arm — i.e. the recall a bounded readout would have to preserve.
+- **(a) class S recall under `field` without spill is materially below class K — 16K: confirmed.** K 8/15, S 1/15; 8 of the 15 class-S continuations gave the earlier value. This is the model's own recall on its native QSA path — the end-to-end column runs the model, not the field arm — i.e. the recall a bounded readout would have to preserve.
+- **(a) class S recall under `field` without spill is materially below class K — 32K: confirmed.** K 3/15, S 0/15; 7 of the 15 class-S continuations gave the earlier value. This is the model's own recall on its native QSA path — the end-to-end column runs the model, not the field arm — i.e. the recall a bounded readout would have to preserve.
+- **(a) across lengths:** the marks above; "materially" is the pre-registered strict sign test
+  and the counts are given so a reader can apply a stricter margin.
 - **(b) the residual gate recovers K better than S and the surprisal gate narrows the gap.**
-  **Undecided.** Recall under the gate-driven field arm is not measured by this harness (the
-  end-to-end column runs the model's native path). The divergence evidence that does exist: the
-  residual gate is indistinguishable from no spill, the random gate is too, and the surprisal gate
-  lowers divergence the most (32K: 0.0263 vs 0.0321 no spill).
-- **(c) `linear` diverges more than `field` at every layer.** **Refuted.** At 32K the mean is
-  0.0152 (gamma 0.999) and 0.0229 (gamma 1.0) against 0.0321 for `field` 64, and with gamma 0.999
-  linear exceeds field on only 1 of 10 layers at 16K and 32K (2 of 10 at 8K; with gamma 1.0 it is
-  9, 6 and 4 of 10).
+  **Undecided.** Per-gate class recall is not generated by this harness: the end-to-end column runs
+  the model's native path, and a spill gate is not a generation mode — at each measured position
+  it only selects which pre-window tokens' exact pairs the field readout sees (per layer and KV
+  head, the `spill_rate` 0.01 share of the 4096-token gate span, up to 41 tokens, retrieved through
+  the native indexer's selection). What the gates do, measured (spill store per position and layer,
+  then field-64 divergence; none / residual / surprisal / random): 
+  - 8K: 0 / 50,790 / 235,929 / 112,230 B and 0.0377 / 0.0377 / 0.0190 / 0.0376
+  - 16K: 0 / 54,886 / 256,409 / 115,507 B and 0.0407 / 0.0407 / 0.0293 / 0.0406
+  - 32K: 0 / 55,705 / 247,398 / 108,953 B and 0.0315 / 0.0315 / 0.0258 / 0.0313
+  The residual and random gates change nothing; the surprisal gate lowers divergence the most, and
+  its signal exists only at chunk-final positions (1 in 64 under the chunked prefill), so it is the
+  least-likely chunk-final positions it selects. Recall under a gate would need the field readout
+  to drive generation, which this harness does not do.
+- **(c) `linear` diverges more than `field` at every layer.** **Refuted** (first run: at 32K the
+  mean is 0.0152 (gamma 0.999) and 0.0229 (gamma 1.0) against 0.0321 for `field` 64, with gamma
+  0.999 linear exceeding field on only 1 of 10 layers at 16K and 32K and 2 of 10 at 8K). Re-run,
+  per length: 
+  - with gamma 1.0 linear exceeds field on 4 of 10 layers at 8K; with gamma 0.999 linear exceeds field on 2 of 10 layers at 8K; the harness writes (c) as refuted.
+  - with gamma 1.0 linear exceeds field on 6 of 10 layers at 16K; with gamma 0.999 linear exceeds field on 1 of 10 layers at 16K; the harness writes (c) as refuted.
+  - with gamma 1.0 linear exceeds field on 5 of 10 layers at 32K; with gamma 0.999 linear exceeds field on 1 of 10 layers at 32K; the harness writes (c) as refuted.
 
 ## Other observations
 
