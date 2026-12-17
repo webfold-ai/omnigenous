@@ -138,7 +138,7 @@ pub(crate) fn attn_step(
     let qw = if c.attn_gate { 2 * hd } else { hd };
     let qspan = nh * qw;
 
-    let cap = super::qsa_field::capture_on();
+    let cap = super::qsa_hook::capture_on();
     let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
     let mut q = vec![0f64; nh * hd];
     let mut gate = vec![0f64; nh * hd];
@@ -228,7 +228,7 @@ pub(crate) fn attn_step(
     }
 
     if cap {
-        super::qsa_field::observe_attn(l, st.pos, &q_pre, &q, &k_pre, &kk, &vv, &gate, &out, sel);
+        super::qsa_hook::observe_attn(l, st.pos, &q_pre, &q, &k_pre, &kk, &vv, &gate, &out, sel);
     }
     // the gate multiplies the attention output BEFORE o_proj
     if c.attn_gate && !probe_off("HYBRID_NOATTNGATE") {

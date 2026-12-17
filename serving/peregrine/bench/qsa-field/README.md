@@ -31,23 +31,30 @@ log-probability) and `random` at the same rate.
   `64`, gate span `4096`, spill rate `0.01`, measured every 1024 positions, lengths
   `[8192, 16384, 32768]`.
 - Token-stream hashes: 8K `782347376349191723`, 16K `10742321476249276571`, 32K
-  `2792550774579273614`. Manifest digests: 8K `2384663011979539700`, 16K `573936582444866124`,
-  32K `17666161404768927521`.
+  `2792550774579273614`. Canonical manifest digests: 8K `985514948261620671`, 16K
+  `3599999443046248625`, 32K `13110742178820250604`. The digest covers every field that changes
+  a number (plus the checkpoint sizes and hashes) and never the model or corpus path or the
+  label, so `manifest.example.json` with placeholders hashes the same as a real run.
 
 ## Per-length results
 
 The weights were read from the local GGUF on the build box's disk. Peak RSS is the process high
 water mark; wall time is the whole harness run.
 
-| length | peak RSS | wall | K recall | S recall | aggregation |
+| length | peak RSS | wall | K recall (void) | S recall (void) | aggregation (void) |
 |---:|---:|---:|---:|---:|---:|
 | 8K | 30,255 MiB (29.6 GiB) | 8,357 s (2 h 19 m) | 0/15 | 2/15 | 0/1 |
 | 16K | 35,927 MiB (35.1 GiB) | 22,163 s (6 h 09 m) | 0/15 | 4/15 | 0/1 |
 | 32K | 48,741 MiB (47.6 GiB) | 44,797 s (12 h 27 m) | 0/15 | 3/15 | 0/1 |
 
-Class `K` is key-novel, class `S` is key-spanned value-unique. The classes are never averaged.
-The generated continuations are corpus-style text that ignores the question, so the `S` hits are
-coincidental digit matches and every recall cell is at the floor.
+**The recall column is VOID by planter construction.** The needle planter writes the class-K
+statement at position `at`, the class-S first statement at `at-4` and the class-S second statement
+at `at`, all with an overwriting insert: the S statement destroys the K statement and the S first
+value, so no class-K or key-spanned statement survives in the document. The raw continuations are
+canned document n-grams led by the S-planted codes, and K 0/15 is true by construction. The
+divergence table below is unaffected and stands; the recall column waits for the planter fix and a
+re-run at the three lengths. Class `K` is key-novel and class `S` is key-spanned value-unique;
+the classes are never averaged.
 
 ## Per-layer divergence (mean over 10 QSA layers of `1 - cos(arm, full)`, max in parentheses)
 
@@ -69,10 +76,9 @@ which is the capture-precision check recorded in the smoke run below.
 
 ## Verdicts
 
-- **(a) class S recall under `field` without spill is materially below class K.** **Undecided (at
-  floor).** K 0/15 at every length against S 2/15, 4/15, 3/15: the strict sign is the opposite of
-  the prediction, but both classes are at the floor because the model does not answer the
-  question, so the comparison has no power to decide anything about merging.
+- **(a) class S recall under `field` without spill is materially below class K.** **Undecided.**
+  The recall column is void by planter construction (see above), so the K/S counts cannot decide
+  the prediction either way; the per-layer divergence rows stand.
 - **(b) the residual gate recovers K better than S and the surprisal gate narrows the gap.**
   **Undecided.** Recall under the gate-driven field arm is not measured by this harness (the
   end-to-end column runs the model's native path). The divergence evidence that does exist: the
@@ -101,9 +107,16 @@ sparse-vs-dense gap is `1.825e-2`. Raw rows: `smoke-dense-rows.csv`, `smoke-qsa-
 ## Reproducing
 
 ```sh
-cargo run --release -p peregrine --example qsa_field -- <manifest.json> <out-dir>
+cargo run --release -p peregrine --features bench --example qsa_field -- <manifest.json> <out-dir>
 ```
 
-`manifest.example.json` is the frozen definition. The run writes `manifest.json`, `rows.csv`,
+The harness is behind the `bench` feature; the default serving build carries none of it. The
+binary verifies every checkpoint shard's size and sha256 against the manifest before any work and
+refuses on a mismatch.
+
+`manifest.example.json` is the frozen definition. The tiny-fixture smoke run (one QSA layer, 96
+tokens) is the same command with a manifest pointed at the repository tiny Qwen4 fixture,
+`window: 8`, `well_budgets: [2, 4]`, `gate_span: 64`, `residual_rank: 4`, `measure_stride: 8`,
+`max_tokens: 96` and `end_to_end: false`. The run writes `manifest.json`, `rows.csv`,
 `rows.json`, `summary.json` and `results.md`. The per-length raw rows here are
 `qwen4-35b-a3b/rows-{8192,16384,32768}.csv` with `qwen4-35b-a3b/summary.json`.

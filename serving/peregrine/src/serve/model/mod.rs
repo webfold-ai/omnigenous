@@ -34,7 +34,9 @@ mod pack;
 mod q1;
 mod quant;
 mod qwen4;
+#[cfg(feature = "bench")]
 pub mod qsa_field;
+mod qsa_hook;
 mod rowdot;
 mod shards;
 mod spine;

@@ -21,7 +21,7 @@
   "8192": {
    "peak_rss_kb": 30981552,
    "wall_s": 8357.1,
-   "manifest_digest": 2384663011979539700,
+   "manifest_digest": 985514948261620671,
    "token_hash": 782347376349191723,
    "qsa_layers": [
     3,
@@ -87,8 +87,8 @@
     {
      "id": "a",
      "statement": "class S recall under field (no spill) is materially below class K",
-     "verdict": "refuted",
-     "evidence": "K 0.000 (15), S 0.133 (15)"
+     "verdict": "undecided",
+     "evidence": "recall column void by planter construction (see README): the overwriting insert destroyed the class-K and key-spanned statements, so the K/S counts cannot decide the prediction"
     },
     {
      "id": "b",
@@ -107,7 +107,7 @@
   "16384": {
    "peak_rss_kb": 36789344,
    "wall_s": 22163.3,
-   "manifest_digest": 573936582444866124,
+   "manifest_digest": 3599999443046248625,
    "token_hash": 10742321476249276571,
    "qsa_layers": [
     3,
@@ -173,8 +173,8 @@
     {
      "id": "a",
      "statement": "class S recall under field (no spill) is materially below class K",
-     "verdict": "refuted",
-     "evidence": "K 0.000 (15), S 0.267 (15)"
+     "verdict": "undecided",
+     "evidence": "recall column void by planter construction (see README): the overwriting insert destroyed the class-K and key-spanned statements, so the K/S counts cannot decide the prediction"
     },
     {
      "id": "b",
@@ -193,7 +193,7 @@
   "32768": {
    "peak_rss_kb": 49910368,
    "wall_s": 44796.9,
-   "manifest_digest": 17666161404768927521,
+   "manifest_digest": 13110742178820250604,
    "token_hash": 2792550774579273614,
    "qsa_layers": [
     3,
@@ -259,8 +259,8 @@
     {
      "id": "a",
      "statement": "class S recall under field (no spill) is materially below class K",
-     "verdict": "refuted",
-     "evidence": "K 0.000 (15), S 0.200 (15)"
+     "verdict": "undecided",
+     "evidence": "recall column void by planter construction (see README): the overwriting insert destroyed the class-K and key-spanned statements, so the K/S counts cannot decide the prediction"
     },
     {
      "id": "b",
