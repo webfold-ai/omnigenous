@@ -132,12 +132,19 @@ fn main() {
         }
     }
     let gguf = gguf.expect("usage: prompt_stage_peaks --gguf <path> --context <n> [--chunk 64]");
+    // `--chunk 0` is the device chain's sequential prefill (the per-token step); the composed
+    // kernel composes at most CHUNK_MAX rows
     assert!(
-        (1..=CHUNK_MAX).contains(&chunk),
-        "--chunk {chunk} outside 1..={CHUNK_MAX}: the composed kernel composes at most that many"
+        (1..=CHUNK_MAX).contains(&chunk) || (chunk == 0 && device),
+        "--chunk {chunk} outside 1..={CHUNK_MAX} (0 = the device chain's per-token step, with --device)"
     );
 
     let t = Instant::now();
+    // the kv cap is the prompt's: the device chain's tmax must cover it (at the default 4096 an
+    // 8K prefill is refused by the chunk step — "pos 4096 + 64 exceeds tmax 4096")
+    if let Some(n) = context {
+        peregrine::serve::set_kv_cap(n);
+    }
     let engine = Engine::load(&gguf, Precision::Q4, 0);
     #[cfg(feature = "gpu")]
     let on_device = device;
