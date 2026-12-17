@@ -607,6 +607,7 @@ pub(crate) fn qsa_select_pools(
 /// CURRENT token — the residual exactly as the last completed block (or, after the step, the
 /// head) left it, flattened stream-major. Decode is one column; a batched prefill would carry
 /// one per position (not this slice).
+#[derive(Clone)]
 pub struct Qwen4State {
     /// the qwen3.5 carry: [`HybridState::dn`] per layer, the attention KV, `pos`. The PLE conv
     /// history (`ple_hist`) and hash window (`ple_toks`) advance once per token with `pos` —

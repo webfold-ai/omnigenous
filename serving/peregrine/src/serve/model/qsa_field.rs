@@ -197,6 +197,15 @@ fn d_rank() -> usize {
 fn d_len() -> Vec<usize> {
     vec![8192, 16384, 32768]
 }
+fn d_carrier() -> String {
+    "f32".into()
+}
+fn d_corpus_bytes() -> usize {
+    1 << 20
+}
+fn d_gate_span() -> usize {
+    4096
+}
 
 /// The frozen experiment definition. Every field that changes a number is hashed into the
 /// manifest digest written beside the rows.
@@ -204,6 +213,9 @@ fn d_len() -> Vec<usize> {
 pub struct Manifest {
     /// The Qwen4 GGUF to read.
     pub model: String,
+    /// The weight chart to load: `f32` (small models only) or `q4` (the packed row chart).
+    #[serde(default = "d_carrier")]
+    pub carrier: String,
     /// A UTF-8 corpus slice. `None` builds a synthetic token stream (the QSA fixture smoke run).
     #[serde(default)]
     pub corpus: Option<String>,
@@ -232,9 +244,22 @@ pub struct Manifest {
     /// Rank of the residual gate's truncated key second-moment projector.
     #[serde(default = "d_rank")]
     pub residual_rank: usize,
+    /// Byte offset and length of the held-out corpus slice (frozen in the manifest digest).
+    #[serde(default)]
+    pub corpus_offset: u64,
+    #[serde(default = "d_corpus_bytes")]
+    pub corpus_bytes: usize,
+    /// The most recent pre-window tokens the spill gates score (a bounded gate span).
+    #[serde(default = "d_gate_span")]
+    pub gate_span: usize,
     /// Run the end-to-end needle/aggregation questions (needs a tokenizer-bearing checkpoint).
     #[serde(default)]
     pub end_to_end: bool,
+    /// Prefill the document in chunks of this width instead of one decode step per token.
+    /// Surprisal needs per-token logits, which the chunked path returns only for its last row,
+    /// so the surprisal gate falls back to zero at prefilled positions.
+    #[serde(default)]
+    pub prefill_chunk: Option<usize>,
     /// Run the model on its dense attention path. The `full` arm is then the model's own readout
     /// and `full_vs_model` is the capture-precision check; on the QSA path it measures the
     /// sparse-vs-dense gap instead.
@@ -712,14 +737,15 @@ fn score_position(
         );
     }
 
-    // gate flags per kv head, computed once
+    // gate flags per kv head, computed once over the bounded gate span
+    let gate_old: Vec<usize> = old[old.len().saturating_sub(mf.gate_span)..].to_vec();
     let mut flags: std::collections::BTreeMap<(String, usize), Vec<usize>> = Default::default();
-    let kflag = ((mf.spill_rate * old.len() as f64).round() as usize).min(old.len());
+    let kflag = ((mf.spill_rate * gate_old.len() as f64).round() as usize).min(gate_old.len());
     for kvh in 0..nkv {
         // residual: rank-r truncated key second moment
-        if old.len() > 1 {
+        if gate_old.len() > 1 {
             let mut cm = vec![0.0; hd * hd];
-            for &t in &old {
+            for &t in &gate_old {
                 let w = gmass[kvh][t].max(1e-12);
                 let kt = &hist.kp[t][kvh * hd..(kvh + 1) * hd];
                 for i in 0..hd {
@@ -732,7 +758,7 @@ fn score_position(
             let mut order: Vec<usize> = (0..hd).collect();
             order.sort_by(|&a, &b| vals[b].total_cmp(&vals[a]));
             let r = mf.residual_rank.min(hd);
-            let mut resid: Vec<(f64, usize)> = old
+            let mut resid: Vec<(f64, usize)> = gate_old
                 .iter()
                 .map(|&t| {
                     let kt = &hist.kp[t][kvh * hd..(kvh + 1) * hd];
@@ -755,7 +781,7 @@ fn score_position(
             );
         }
         // surprisal: the least likely observed next token first
-        let mut sur: Vec<(f64, usize)> = old
+        let mut sur: Vec<(f64, usize)> = gate_old
             .iter()
             .map(|&t| (logprobs.get(t).copied().unwrap_or(0.0), t))
             .collect();
@@ -766,7 +792,7 @@ fn score_position(
         );
         // random, same rate
         let mut rng = Rng(mf.seed ^ ((p as u64) << 32) ^ ((l as u64) << 16) ^ kvh as u64);
-        let mut pool = old.clone();
+        let mut pool = gate_old.clone();
         for i in (1..pool.len()).rev() {
             let j = rng.below(i + 1);
             pool.swap(i, j);
@@ -913,10 +939,11 @@ struct Doc {
     questions: Vec<Question>,
 }
 
-fn corpus_text(path: &str, max_bytes: usize) -> Result<String, String> {
+fn corpus_text(path: &str, offset: u64, max_bytes: usize) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("corpus {path}: {e}"))?;
-    let take = bytes.len().min(max_bytes);
-    Ok(String::from_utf8_lossy(&bytes[..take]).into_owned())
+    let start = (offset as usize).min(bytes.len());
+    let take = (bytes.len() - start).min(max_bytes);
+    Ok(String::from_utf8_lossy(&bytes[start..start + take]).into_owned())
 }
 
 /// Deterministic synthetic stream over the checkpoint's vocabulary (the smoke run).
@@ -934,7 +961,7 @@ fn synthetic_tokens(mf: &Manifest, vocab: usize, length: usize) -> Vec<usize> {
 /// The aggregation probe plants one word a known number of times.
 fn corpus_document(mf: &Manifest, m: &Model, length: usize) -> Result<Doc, String> {
     let path = mf.corpus.as_ref().unwrap();
-    let text = corpus_text(path, length.saturating_mul(8).max(1 << 20))?;
+    let text = corpus_text(path, mf.corpus_offset, mf.corpus_bytes)?;
     let tk = crate::serve::gguf::tokenizer_for(&mf.model);
     let base = tk.encode(&text);
     if base.is_empty() {
@@ -1075,6 +1102,27 @@ fn peak_rss_kb() -> u64 {
         .unwrap_or(0)
 }
 
+fn consume_att(
+    o: &AttnObs,
+    hist: &mut [Hist],
+    lin: &mut [Vec<LinState>],
+    gammas: &[f64],
+    nkv: usize,
+    hd: usize,
+) {
+    let h = &mut hist[o.layer];
+    h.k.push(o.k.clone());
+    h.kp.push(o.k_pre.clone());
+    h.v.push(o.v.clone());
+    for (gi, &gamma) in gammas.iter().enumerate() {
+        for kvh in 0..nkv {
+            let kp = &o.k_pre[kvh * hd..(kvh + 1) * hd];
+            let v = &o.v[kvh * hd..(kvh + 1) * hd];
+            lin[o.layer][gi * nkv + kvh].update(gamma, kp, v);
+        }
+    }
+}
+
 /// Run the frozen manifest and write `manifest.json`, `rows.csv`, `rows.json`, `summary.json`
 /// and `results.md` into `out_dir`.
 pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
@@ -1084,7 +1132,13 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
     let mf: Manifest = serde_json::from_str(&raw).map_err(|e| format!("manifest parse: {e}"))?;
     std::fs::create_dir_all(out_dir).map_err(|e| format!("out dir {out_dir}: {e}"))?;
 
-    let m = load_model_qwen4exp_gguf(&mf.model, modelfold::simt::Carrier::F32, true);
+    let carrier = match mf.carrier.as_str() {
+        "f32" => modelfold::simt::Carrier::F32,
+        "q4" => modelfold::simt::Carrier::Q4,
+        other => return Err(format!("carrier {other}: expected f32 or q4")),
+    };
+    let mirror = mf.carrier == "f32";
+    let m = load_model_qwen4exp_gguf(&mf.model, carrier, mirror);
     let c = m.cfg.clone();
     let qsa_layers: Vec<usize> = (0..c.layers)
         .filter(|&l| m.layers[l].idx.is_some() && c.compress.get(l).copied().unwrap_or(0) > 0)
@@ -1131,42 +1185,67 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
             std::collections::BTreeMap<AggKey, Agg>,
         > = Default::default();
 
-        for p in 0..tokens.len() {
-            begin_capture();
-            let logits = cpu_step_qwen4exp(&m, &mut st, tokens[p]);
-            let (atts, idxs) = end_capture();
-            if p + 1 < tokens.len() {
-                logprobs[p] = log_softmax_at(&logits, tokens[p + 1]);
-            }
-            for o in &atts {
-                hist[o.layer].k.push(o.k.clone());
-                hist[o.layer].kp.push(o.k_pre.clone());
-                hist[o.layer].v.push(o.v.clone());
-                for (gi, &gamma) in gammas.iter().enumerate() {
-                    for kvh in 0..nkv {
-                        let kp = &o.k_pre[kvh * c.hd..(kvh + 1) * c.hd];
-                        let v = &o.v[kvh * c.hd..(kvh + 1) * c.hd];
-                        lin[o.layer][gi * nkv + kvh].update(gamma, kp, v);
+        if let Some(chunk) = mf.prefill_chunk {
+            let mut p = 0;
+            while p < tokens.len() {
+                let end = (p + chunk).min(tokens.len());
+                begin_capture();
+                let _ = super::qwen4::cpu_prefill_qwen4exp_chunked_with(
+                    &m,
+                    &mut st,
+                    &tokens[p..end],
+                    chunk.min(64),
+                );
+                let (atts, idxs) = end_capture();
+                for o in &atts {
+                    consume_att(o, &mut hist, &mut lin, &gammas, nkv, c.hd);
+                    let q = o.pos;
+                    if q >= 1 && (q % mf.measure_stride == 0 || q + 1 == tokens.len()) {
+                        let ix = idxs.iter().find(|x| x.layer == o.layer && x.pos == q);
+                        let aggs = layer_aggs.entry(o.layer).or_default();
+                        score_position(
+                            &c,
+                            &mf,
+                            o.layer,
+                            q,
+                            o,
+                            ix,
+                            &hist[o.layer],
+                            &logprobs,
+                            &lin[o.layer],
+                            aggs,
+                        );
                     }
                 }
+                p = end;
             }
-            let measured = p >= 1 && (p % mf.measure_stride == 0 || p + 1 == tokens.len());
-            if measured {
+        } else {
+            for p in 0..tokens.len() {
+                begin_capture();
+                let logits = cpu_step_qwen4exp(&m, &mut st, tokens[p]);
+                let (atts, idxs) = end_capture();
+                if p + 1 < tokens.len() {
+                    logprobs[p] = log_softmax_at(&logits, tokens[p + 1]);
+                }
                 for o in &atts {
-                    let ix = idxs.iter().find(|x| x.layer == o.layer && x.pos == p);
-                    let aggs = layer_aggs.entry(o.layer).or_default();
-                    score_position(
-                        &c,
-                        &mf,
-                        o.layer,
-                        p,
-                        o,
-                        ix,
-                        &hist[o.layer],
-                        &logprobs,
-                        &lin[o.layer],
-                        aggs,
-                    );
+                    consume_att(o, &mut hist, &mut lin, &gammas, nkv, c.hd);
+                    let measured = p >= 1 && (p % mf.measure_stride == 0 || p + 1 == tokens.len());
+                    if measured {
+                        let ix = idxs.iter().find(|x| x.layer == o.layer && x.pos == p);
+                        let aggs = layer_aggs.entry(o.layer).or_default();
+                        score_position(
+                            &c,
+                            &mf,
+                            o.layer,
+                            p,
+                            o,
+                            ix,
+                            &hist[o.layer],
+                            &logprobs,
+                            &lin[o.layer],
+                            aggs,
+                        );
+                    }
                 }
             }
         }
@@ -1178,7 +1257,7 @@ pub fn run(manifest_path: &str, out_dir: &str) -> Result<Report, String> {
 
         if mf.end_to_end && !doc.questions.is_empty() {
             let tk = crate::serve::gguf::tokenizer_for(&mf.model);
-            e2e.extend(run_questions(&m, &tokens, &doc.questions, &tk));
+            e2e.extend(run_questions(&m, &st, tokens.len(), &doc.questions, &tk));
         }
     }
 
@@ -1320,15 +1399,15 @@ fn argmax(xs: &[f64]) -> usize {
 /// Greedy generation after the document, exact substring match on the expected answer.
 fn run_questions(
     m: &Model,
-    doc: &[usize],
+    snapshot: &Qwen4State,
+    doc_len: usize,
     questions: &[Question],
     tk: &crate::serve::Tokenizer,
 ) -> Vec<serde_json::Value> {
     let mut out = Vec::new();
     for q in questions {
-        let mut prompt = doc.to_vec();
-        prompt.extend_from_slice(&tk.encode(&q.text));
-        let mut st = Qwen4State::new(&m.cfg);
+        let prompt = tk.encode(&q.text);
+        let mut st = snapshot.clone();
         let mut logits = Vec::new();
         for &t in &prompt {
             logits = cpu_step_qwen4exp(m, &mut st, t);
@@ -1349,7 +1428,7 @@ fn run_questions(
             "expected": q.answer,
             "generated": text,
             "correct": text.contains(&q.answer),
-            "context_tokens": doc.len(),
+            "context_tokens": doc_len,
         }));
     }
     out

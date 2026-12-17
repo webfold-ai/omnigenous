@@ -27,6 +27,7 @@ use super::*;
 /// The asymmetry is the point. At 1M tokens on Qwen3.8-27B the recurrent half is **151 MB and
 /// does not grow**, while the attention half is 32 KiB/token — so a tier only has to serve a
 /// quarter of the stack.
+#[derive(Clone)]
 pub struct HybridState {
     /// one per layer; only the delta-net layers use theirs
     pub dn: Vec<DeltaNetState>,

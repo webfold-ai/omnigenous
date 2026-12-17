@@ -1,13 +1,13 @@
-# QSA summary-field harness
+# QSA summary-field harness and Qwen4-35B-A3B results
 
 A training-free, offline measuring instrument for the Qwen4 sparse-attention (QSA) layers. It
-captures the attention inputs per layer and position, scores three bounded readouts against the
-exact softmax, and writes raw rows. Nothing is trained, merged or served, and the hook costs one
-relaxed atomic load per attention layer when the harness is off.
+captures each QSA layer's attention inputs per position and scores three bounded readouts against
+the exact softmax. Nothing is trained, merged or served, and the hook costs one relaxed atomic
+load per attention layer when the harness is off.
 
 ## Arms
 
-All arms share the same readout path (same query, same output gate, same `o_proj`).
+All arms share the readout path (same query, output gate and `o_proj`).
 
 | arm | readout |
 |---|---|
@@ -15,90 +15,95 @@ All arms share the same readout path (same query, same output gate, same `o_proj
 | `field` | the exact last `window` tokens plus `budget` mass-weighted centroid wells built pre-RoPE, each attended with the additive bias `log M` and rotated to one fixed frame position (`p - window`, clamped). Spill adds exact pairs for gate-flagged tokens the native indexer selected, behind the window. |
 | `linear` | the exact window plus `S_t q_t` with `S_t = sum_i gamma^(t-i) v_i k_i^T`, injected as one extra softmax term with logit `log sum gamma^(t-i)` and value `S_t q_t / mass`. |
 
-## Spill gates (arm `field` only)
+Spill gates on `field`: `none`, `residual` (rank-`residual_rank` truncation of the key
+second-moment matrix, flagged by orthogonal residual), `surprisal` (the model's own next-token
+log-probability) and `random` at the same rate.
 
-`none`, `residual` (rank-`residual_rank` truncation of the key second-moment matrix, flagged by
-orthogonal residual), `surprisal` (the model's own next-token log-probability) and `random` at the
-same spill rate.
+## Checkpoint and frozen inputs
 
-## Measures
+- **Qwen4-35B-A3B UD-Q4_K_M** (unsloth GGUF, two shards, revision `3260a77d`):
+  shard 1 `23,664,328,800 B` sha256 `d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433`;
+  shard 2 `11,520,258,240 B` sha256 `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4`.
+- Corpus: a held-out 1 MiB slice (offset 200,000,000) of a public corpus, sha256
+  `dd773c919a6f026d3fa7e462f0016ff2f46f45fe9deb54131c89971bbb768426`.
+- Seed `5945630047515602945`, depths `[0.15, 0.35, 0.55, 0.75, 0.9]`, 3 needles per class plus one
+  aggregation probe, window `2048`, well budgets `[64, 256]`, gammas `[1.0, 0.999]`, residual rank
+  `64`, gate span `4096`, spill rate `0.01`, measured every 1024 positions, lengths
+  `[8192, 16384, 32768]`.
+- Token-stream hashes: 8K `782347376349191723`, 16K `10742321476249276571`, 32K
+  `2792550774579273614`. Manifest digests: 8K `2384663011979539700`, 16K `573936582444866124`,
+  32K `17666161404768927521`.
 
-Per layer and length: mean cosine divergence `1 - cos(arm, full)` and RMS divergence over query
-heads and measured positions. The `full_vs_model` column is the ground-truth check. Memory is
-reported per position: window bytes, well bytes, linear-state bytes, and the spill store
-separately (never folded into the resident bytes). Every length is its own row; the end-to-end
-recall table keeps class `K` and class `S` apart.
+## Per-length results
 
-## Run
+The weights were read from the local GGUF on the build box's disk. Peak RSS is the process high
+water mark; wall time is the whole harness run.
+
+| length | peak RSS | wall | K recall | S recall | aggregation |
+|---:|---:|---:|---:|---:|---:|
+| 8K | 30,255 MiB (29.6 GiB) | 8,357 s (2 h 19 m) | 0/15 | 2/15 | 0/1 |
+| 16K | 35,927 MiB (35.1 GiB) | 22,163 s (6 h 09 m) | 0/15 | 4/15 | 0/1 |
+| 32K | 48,741 MiB (47.6 GiB) | 44,797 s (12 h 27 m) | 0/15 | 3/15 | 0/1 |
+
+Class `K` is key-novel, class `S` is key-spanned value-unique. The classes are never averaged.
+The generated continuations are corpus-style text that ignores the question, so the `S` hits are
+coincidental digit matches and every recall cell is at the floor.
+
+## Per-layer divergence (mean over 10 QSA layers of `1 - cos(arm, full)`, max in parentheses)
+
+| arm | 8K | 16K | 32K |
+|---|---|---|---|
+| full | 0.0000 | 0.0000 | 0.0000 |
+| field 64, no spill | 0.0468 (0.3615) | 0.0382 (0.2531) | 0.0321 (0.1707) |
+| field 256, no spill | 0.0721 (0.6144) | 0.0785 (0.6558) | 0.0783 (0.6322) |
+| field 64, residual gate | 0.0468 (0.3615) | 0.0382 (0.2531) | 0.0321 (0.1707) |
+| field 64, surprisal gate | 0.0236 (0.1415) | 0.0268 (0.1436) | 0.0263 (0.1158) |
+| field 64, random gate | 0.0466 (0.3615) | 0.0381 (0.2530) | 0.0319 (0.1707) |
+| linear, gamma 1.0 | 0.0138 (0.0250) | 0.0211 (0.0432) | 0.0229 (0.0648) |
+| linear, gamma 0.999 | 0.0114 (0.0221) | 0.0136 (0.0221) | 0.0152 (0.0303) |
+
+`full` is identical to itself by construction; the `full_vs_model` column in the raw rows is the
+sparse-vs-dense gap, because the model attends only its indexer's selection while `full` attends
+every key. On the dense path of the same model the full arm reproduces the model readout exactly,
+which is the capture-precision check recorded in the smoke run below.
+
+## Verdicts
+
+- **(a) class S recall under `field` without spill is materially below class K.** **Undecided (at
+  floor).** K 0/15 at every length against S 2/15, 4/15, 3/15: the strict sign is the opposite of
+  the prediction, but both classes are at the floor because the model does not answer the
+  question, so the comparison has no power to decide anything about merging.
+- **(b) the residual gate recovers K better than S and the surprisal gate narrows the gap.**
+  **Undecided.** Recall under the gate-driven field arm is not measured by this harness (the
+  end-to-end column runs the model's native path). The divergence evidence that does exist: the
+  residual gate is indistinguishable from no spill, the random gate is too, and the surprisal gate
+  lowers divergence the most (32K: 0.0263 vs 0.0321 no spill).
+- **(c) `linear` diverges more than `field` at every layer.** **Refuted.** At 32K the mean is
+  0.0152 (gamma 0.999) and 0.0229 (gamma 1.0) against 0.0321 for `field` 64, and with gamma 0.999
+  linear exceeds field on only 1 of 10 layers at 16K and 32K (2 of 10 at 8K; with gamma 1.0 it is
+  9, 6 and 4 of 10).
+
+## Other observations
+
+- `field` 256 is consistently worse than `field` 64 (0.0783 vs 0.0321 at 32K). With equal-mass
+  wells the extra centroids do not help this rotation scheme.
+- Layer 11 is the `field` outlier (0.1707 at 32K); most layers are below 0.031.
+- The residual-gate spill is essentially inert on this fingerprint: its mean divergence equals
+  no spill to four decimals at every length.
+
+## Ground-truth validation (tiny Qwen4 QSA fixture)
+
+On the repository's tiny Qwen4 fixture (one QSA layer), the dense path gives
+`full_vs_model = 0` exactly at 96 tokens, 20 MB peak RSS and 0.2 s wall. On the QSA path the
+sparse-vs-dense gap is `1.825e-2`. Raw rows: `smoke-dense-rows.csv`, `smoke-qsa-rows.csv`,
+`smoke-summary.json`.
+
+## Reproducing
 
 ```sh
 cargo run --release -p peregrine --example qsa_field -- <manifest.json> <out-dir>
 ```
 
-`manifest.example.json` is the frozen 35B definition. The run writes `manifest.json`,
-`rows.csv`, `rows.json`, `summary.json` and `results.md` into the output directory.
-
-## Checkpoint status
-
-The Qwen4-35B-A3B UD-Q4_K_M checkpoint was **not present on the build box at run time** (searched
-by name and by the two recorded shard sizes; the model directory was empty). The owner's rule is
-that Qwen3.6-35B-A3B is a different model and is never substituted for Qwen4, so **no 35B row is
-claimed here**. What follows validates the harness on the repository's own tiny Qwen4 QSA test
-fixture (one QSA layer, block 3, tensors `blk.3.indexer.{q,k}_proj.weight` and
-`blk.3.indexer.{q,k}_norm.weight`). Every number below is a fixture number.
-
-## Frozen smoke run
-
-Seed `123`, length `96` tokens, window `8`, well budgets `[2, 4]`, gammas `[1.0, 0.999]`, gates
-`none/residual/surprisal/random`, spill rate `0.1`, residual rank `4`, measured every `8`
-positions. Token-stream hash `9128618410087071917`.
-Manifest digest: QSA path `5610758476327671321`, dense path `13875209818701147917`.
-Peak RSS `20056 kB`, wall `0.2 s` (dense path: `20056 kB`, `0.2 s`).
-
-### Dense path: the ground-truth check
-
-The model runs its dense attention walk, so `full` must reproduce its own readout.
-
-| length | layer | arm | wells | gate | cos div | RMS div | full vs model | window B | well B | state B | spill B |
-|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 96 | 3 | field | 2 | none | 0.0263 | 0.00262 | 0 | 2048 | 528 | 0 | 0 |
-| 96 | 3 | field | 2 | random | 0.0211 | 0.00216 | 0 | 2048 | 528 | 0 | 2304 |
-| 96 | 3 | field | 2 | residual | 0.0224 | 0.00222 | 0 | 2048 | 528 | 0 | 2304 |
-| 96 | 3 | field | 2 | surprisal | 0.0243 | 0.00233 | 0 | 2048 | 528 | 0 | 2304 |
-| 96 | 3 | field | 4 | none | 0.0263 | 0.00262 | 0 | 2048 | 1056 | 0 | 0 |
-| 96 | 3 | field | 4 | random | 0.0211 | 0.00216 | 0 | 2048 | 1056 | 0 | 2304 |
-| 96 | 3 | field | 4 | residual | 0.0224 | 0.00222 | 0 | 2048 | 1056 | 0 | 2304 |
-| 96 | 3 | field | 4 | surprisal | 0.0243 | 0.00233 | 0 | 2048 | 1056 | 0 | 2304 |
-| 96 | 3 | full | 0 | - | 0 | 0 | **0 exactly** | 24576 | 0 | 0 | 0 |
-| 96 | 3 | linear | 0 | - | 0.2005 | 0.00908 | 0 | 2048 | 0 | 2056 | 0 |
-| 96 | 3 | linear | 0 | - | 0.2052 | 0.00911 | 0 | 2048 | 0 | 2056 | 0 |
-
-### QSA path: the sparse-vs-dense gap
-
-The model attends only its indexer selection while `full` attends every key, so `full vs model`
-here is the gap, not a precision check: `1.825e-2` on this fixture. The `field` rows of this path
-are the ones whose spill uses the native indexer's selection.
-
-| length | layer | arm | wells | gate | cos div | RMS div | full vs model | window B | well B | state B | spill B |
-|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 96 | 3 | field | 2 | none | 0.0263 | 0.00262 | 1.825e-2 | 2048 | 528 | 0 | 0 |
-| 96 | 3 | field | 2 | residual | 0.0261 | 0.00258 | 1.825e-2 | 2048 | 528 | 0 | 256 |
-| 96 | 3 | field | 2 | surprisal | 0.0264 | 0.00262 | 1.825e-2 | 2048 | 528 | 0 | 256 |
-| 96 | 3 | field | 4 | none | 0.0263 | 0.00262 | 1.825e-2 | 2048 | 1056 | 0 | 0 |
-| 96 | 3 | linear | 0 | - | 0.2052 | 0.00911 | 1.825e-2 | 2048 | 0 | 2056 | 0 |
-
-The full tables are `smoke-dense-rows.csv` and `smoke-qsa-rows.csv`.
-
-## Verdicts
-
-- **(a) class S recall below class K under `field` without spill** - undecided: end-to-end recall
-  was not measured (no tokenizer-bearing Qwen4 checkpoint in this run).
-- **(b) the residual gate recovers K better than S; surprisal narrows the gap** - undecided: same
-  reason.
-- **(c) `linear` diverges more than `field` at every layer** - on the fixture, linear > field for
-  every layer/budget pair. This is a toy-architecture observation, not evidence for the 35B claim.
-
-## Left to do
-
-Stage the Qwen4-35B-A3B checkpoint on the build box and run `manifest.example.json` at 8K, 16K
-and 32K. The harness then fills the per-length table and the class-separated recall columns.
+`manifest.example.json` is the frozen definition. The run writes `manifest.json`, `rows.csv`,
+`rows.json`, `summary.json` and `results.md`. The per-length raw rows here are
+`qwen4-35b-a3b/rows-{8192,16384,32768}.csv` with `qwen4-35b-a3b/summary.json`.
