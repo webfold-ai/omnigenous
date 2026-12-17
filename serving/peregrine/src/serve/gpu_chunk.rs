@@ -927,6 +927,9 @@ impl GpuDecode {
             for xt in &x {
                 mixed.push(hc_mix(cfg, &hcw.attn, xt, cfg.eps));
             }
+            for (t, (mx, _)) in mixed.iter().enumerate() {
+                super::gpu::dump_stage(3, li, base_pos + t, mx);
+            }
             let dn = lw.dn.is_some();
             if dn {
                 let ch = self.q4.as_ref().expect("the qwen4 device chain");
@@ -1031,6 +1034,9 @@ impl GpuDecode {
                     );
                 }
             }
+            for (t, d) in deltas.iter().enumerate() {
+                super::gpu::dump_stage(0, li, base_pos + t, d);
+            }
             // ── the combine per row ──
             for (t, xt) in x.iter_mut().enumerate() {
                 *xt = hc_combine(xt, &deltas[t], &injects[t]);
@@ -1052,6 +1058,9 @@ impl GpuDecode {
                 let (mx, inj) = hc_mix(cfg, &hcw.ffn, xt, cfg.eps);
                 mixed2.push(mx);
                 inj_f.push(inj);
+            }
+            for (t, mx) in mixed2.iter().enumerate() {
+                super::gpu::dump_stage(4, li, base_pos + t, mx);
             }
             let mut shared: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
             if let Some(cb) = gr.ffn_cb[li] {
@@ -1102,7 +1111,7 @@ impl GpuDecode {
             let mut routed_out: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
             let mut ffn: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
             let mut h_dev_rows = 0usize;
-            let mut h_router = 0f64;
+            let h_router: f64;
             let t_r = std::time::Instant::now();
             for (t, mx) in mixed2.iter().enumerate() {
                 let mut f = vec![0f64; hidden];
@@ -1254,7 +1263,9 @@ impl GpuDecode {
                         *fv += *ov;
                     }
                 }
+                super::gpu::dump_stage(1, li, base_pos + t, &ffn[t]);
                 *xt = hc_combine(xt, &ffn[t], &inj_f[t]);
+                super::gpu::dump_stage(2, li, base_pos + t, xt);
                 if dbg() {
                     let (mx, nf) = dbg_stats(xt);
                     let (fm, _) = dbg_stats(&ffn[t]);

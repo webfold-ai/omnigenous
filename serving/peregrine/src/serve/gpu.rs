@@ -8331,17 +8331,18 @@ fn dbg_stats<F: Copy + Into<f64>>(v: &[F]) -> (f64, usize) {
 /// The served f16 face's health: max |v|, non-finite count, rows touched. The device chart is
 /// built FROM this face while the CPU reads the file's own native blocks, so a poisoned mirror
 /// poisons the device alone — exactly the device-only non-finite this hunt chases.
+/// The per-stage dump's writer and its first position (the file is opened on the first call).
+type StageDump = Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usize)>>;
+
 /// **The per-stage dump** (`SERVEFOLD_DUMP_LAYERS=<path>`, from `SERVEFOLD_DUMP_FROM=<pos>`): one
 /// record per stage of the per-token step — `[pos u32][layer u32][kind u32][len u32][f64 …]`,
 /// kind 3 = the attention hc-mix output, 0 = the mixer delta (the device readback), 4 = the FFN
 /// hc-mix output, 1 = the FFN output (shared pair + routed experts), 2 = the streams after the
 /// FFN combine — so two runs of one prompt can be diffed to the FIRST stage that differs (the
 /// repeat-a-prompt test the chain's own reproducibility asked for).
-fn dump_stage(kind: u32, layer: usize, pos: usize, v: &[f64]) {
+pub(crate) fn dump_stage(kind: u32, layer: usize, pos: usize, v: &[f64]) {
     use std::io::Write;
-    static DUMP: std::sync::OnceLock<
-        Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usize)>>,
-    > = std::sync::OnceLock::new();
+    static DUMP: std::sync::OnceLock<StageDump> = std::sync::OnceLock::new();
     let Some(dump) = DUMP.get_or_init(|| {
         let path = std::env::var("SERVEFOLD_DUMP_LAYERS").ok()?;
         let from = std::env::var("SERVEFOLD_DUMP_FROM")
