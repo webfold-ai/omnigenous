@@ -1111,7 +1111,6 @@ impl GpuDecode {
             let mut routed_out: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
             let mut ffn: Vec<Vec<f64>> = vec![vec![0f64; hidden]; c];
             let mut h_dev_rows = 0usize;
-            let h_router: f64;
             let t_r = std::time::Instant::now();
             for (t, mx) in mixed2.iter().enumerate() {
                 let mut f = vec![0f64; hidden];
@@ -1161,7 +1160,7 @@ impl GpuDecode {
                     sels.push(Vec::new());
                 }
             }
-            h_router = t_r.elapsed().as_secs_f64() * 1e3;
+            let h_router = t_r.elapsed().as_secs_f64() * 1e3;
             let t_e = std::time::Instant::now();
             if !lw.experts.is_empty() {
                 if perrow {
