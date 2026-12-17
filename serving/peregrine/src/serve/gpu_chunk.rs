@@ -87,6 +87,10 @@ pub(crate) struct ChunkGraph {
     o_a: Handle,
     o_gu: Handle,
     o_dsh: Handle,
+    /// the reduce's ones window (the dial's segment reduce)
+    _ones_md: Handle,
+    /// the dial's partial planes (`PREFILL_MATCH_DECODE`): kept alive with the graph
+    _parts: Vec<Handle>,
     /// the readbacks: `C · hidden` mixer rows and `C · hidden` shared rows
     rb_o: (Handle, *mut f32),
     rb_d: (Handle, *mut f32),
@@ -106,6 +110,123 @@ pub(crate) struct ChunkGraph {
 fn bt_for(m: u32, k: u32, cr: Carrier, _c: usize) -> u32 {
     let (bt, _rt) = super::gpu::prefill_tile(m, k, cr, super::gpu::local_wg());
     bt.max(1)
+}
+
+/// `PREFILL_MATCH_DECODE=1` (or `SERVEFOLD_PREFILL_MATCH_DECODE=1`, the chain's spelling — apeiron
+/// PR 85's dial, read by its prefill stack the same way): the chunk's batch GEMMs take the decode
+/// gemv's k windows and its f32 fold, so the chunked prefill is BIT-IDENTICAL to the per-token
+/// step for one projection — at apeiron's measured cost (3.3–10.9× on the 0.5B's shapes). The dial
+/// is read once per process.
+fn match_decode() -> bool {
+    static M: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *M.get_or_init(|| {
+        ["PREFILL_MATCH_DECODE", "SERVEFOLD_PREFILL_MATCH_DECODE"]
+            .iter()
+            .any(|k| {
+                std::env::var(k)
+                    .map(|v| v != "0" && !v.is_empty())
+                    .unwrap_or(false)
+            })
+    })
+}
+
+/// One batch GEMM of the chunk graph: the step, its z dispatch (the k windows under the dial, 1
+/// otherwise) and, under the dial with more than one window, the f32 reduce over the partial
+/// planes that follows it — the two steps apeiron's prefill stack records for the same dial.
+struct BatchGemm {
+    gemm: Step,
+    gz: u32,
+    reduce: Option<Step>,
+    /// the partial plane and the ones vector the reduce reads: kept alive with the graph
+    _keep: Vec<Handle>,
+}
+
+/// Record a batch GEMM (and its reduce): the chain's own step record with a z dispatch.
+///
+/// # Safety
+/// As `rec_step`: the command buffer is recording.
+unsafe fn rec_batch(vk: &Vk, cb: CommandBuffer, bg: &BatchGemm) {
+    (vk.bind_pipe)(cb, PIPELINE_BIND_POINT_COMPUTE, bg.gemm.pipe);
+    (vk.bind_sets)(
+        cb,
+        PIPELINE_BIND_POINT_COMPUTE,
+        bg.gemm.layout,
+        0,
+        1,
+        &bg.gemm.dset,
+        0,
+        std::ptr::null(),
+    );
+    (vk.dispatch)(cb, bg.gemm.groups.0, bg.gemm.groups.1, bg.gz);
+    super::gpu::step_barrier(vk, cb);
+    if let Some(r) = &bg.reduce {
+        super::gpu::rec_step(vk, cb, r);
+    }
+}
+
+/// The batch GEMM `OUT[i·m + r] = Σ_k W[r,k]·X[i,k]` over the graph's padded rows, on the dense
+/// prefill's tile, under the dial if it is on (`s = segs(m, k/32)` k windows and the f32 reduce
+/// into `out`; the partial plane `s·cpad·m` f32 is the graph's to keep).
+#[allow(clippy::too_many_arguments)]
+unsafe fn batch_gemm(
+    vk: &Vk,
+    gcx: &super::gpu::GpuCtx<'_>,
+    lw: u32,
+    cpad: usize,
+    ones: Handle,
+    m: u32,
+    k: u32,
+    cr: Carrier,
+    bufs: [Handle; 6],
+    name: &'static str,
+) -> BatchGemm {
+    let (bt, rt) = super::gpu::prefill_tile(m, k, cr, super::gpu::local_wg());
+    let (bt, rt) = (bt.max(1), rt.max(1));
+    let s = if match_decode() {
+        super::gpu::segs(m, k / 32)
+    } else {
+        1
+    };
+    if s > 1 {
+        let part = dev_buf(vk, s as usize * cpad * m as usize, "batch partial plane");
+        let gemm = step(
+            gcx,
+            &apeiron::gpu::simt::gemv_dp4a_batch_rt_seg_bytes(m, k, lw, cr, bt, rt, s, cpad as u32),
+            &[bufs[0], bufs[1], part, bufs[3], bufs[4], bufs[5]],
+            m.div_ceil(lw * rt),
+            (cpad / bt as usize) as u32,
+            name,
+        );
+        let reduce = step(
+            gcx,
+            &spv_gemv_bytes(m * cpad as u32, s, lw, 1, Carrier::F32),
+            &[part, ones, bufs[2]],
+            (m * cpad as u32).div_ceil(lw),
+            1,
+            "chunk_batch_seg_reduce",
+        );
+        BatchGemm {
+            gemm,
+            gz: s,
+            reduce: Some(reduce),
+            _keep: vec![part],
+        }
+    } else {
+        let gemm = step(
+            gcx,
+            &gemv_dp4a_batch_bytes(m, k, lw, cr, bt),
+            &bufs,
+            m.div_ceil(lw),
+            (cpad / bt as usize) as u32,
+            name,
+        );
+        BatchGemm {
+            gemm,
+            gz: 1,
+            reduce: None,
+            _keep: Vec::new(),
+        }
+    }
 }
 
 /// A device-local buffer of `n` f32 (STORAGE | TRANSFER src/dst).
@@ -297,6 +418,13 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
     let o_a = dev_buf(vk, cpad * hv, "alpha out");
     let o_gu = dev_buf(vk, cpad * 2 * sdff_max, "gateup out");
     let o_dsh = dev_buf(vk, cpad * hidden_n, "shared down out");
+    // the ones vector the dial's segment reduce reads (f32 1.0s; the most windows a projection
+    // of this chain takes is 64), written through the coherent mapping — no staging here
+    let ones_w = mapped_window(vk, 256 * 4, "reduce ones");
+    for i in 0..256 {
+        (ones_w.1 as *mut f32).add(i).write(1.0);
+    }
+    let ones_md = ones_w.0;
     let rb_o = mapped_readback(vk, c * hidden_n, "mixer rows");
     let rb_d = mapped_readback(vk, c * hidden_n, "shared rows");
     // an upload-free context: the graph records against the device directly
@@ -312,6 +440,8 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
     let lw = super::gpu::local_wg();
     let sc = &ch.scratch;
     let mut keep: Vec<Step> = Vec::new();
+    // the dial's partial planes, alive with the graph
+    let mut parts: Vec<Handle> = Vec::new();
     milestone("buffers allocated");
     let mut dn_cb: Vec<Option<CommandBuffer>> = Vec::with_capacity(m.layers.len());
     let mut ffn_cb: Vec<Option<CommandBuffer>> = Vec::with_capacity(m.layers.len());
@@ -321,7 +451,7 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
             let (hdv, hk, hvu) = (dc.head_dim as u32, dc.n_k_heads as u32, dc.n_v_heads as u32);
             let kd = dc.key_dim();
             let cdd = dc.conv_dim();
-            let mut nodes: Vec<Node> = Vec::new();
+            let mut nodes: Vec<BatchGemm> = Vec::new();
             for (cr, w_h, dm, out, mm, name) in [
                 (
                     d.qkv_cr,
@@ -335,17 +465,19 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
                 (d.b_cr, d.b_w, d.b_dm, o_b, hvu, "chunk_dn_beta_batch"),
                 (d.a_cr, d.a_w, d.a_dm, o_a, hvu, "chunk_dn_alpha_batch"),
             ] {
-                let bt = bt_for(mm, hidden, cr, c);
-                let s = step(
+                let bg = batch_gemm(
+                    vk,
                     &gcx,
-                    &gemv_dp4a_batch_bytes(mm, hidden, lw, cr, bt),
-                    &[w_h, w.0, out, dm, xs.0, sx.0],
-                    mm.div_ceil(lw),
-                    (cpad / bt as usize) as u32,
+                    lw,
+                    cpad,
+                    ones_md,
+                    mm,
+                    hidden,
+                    cr,
+                    [w_h, w.0, out, dm, xs.0, sx.0],
                     name,
                 );
-                nodes.push(node_of(&s));
-                keep.push(s);
+                nodes.push(bg);
             }
             // the per-row tail: the chain's own recurrent kernels, fold forms at segs = 1
             let mut tail: Vec<Node> = Vec::new();
@@ -427,10 +559,14 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
             keep.push(red);
             let cb = vk.command_buffer();
             vk.begin(cb);
-            for n in &nodes {
-                if let Node::Step(s) = n {
-                    super::gpu::rec_step(vk, cb, s);
-                }
+            for bg in &nodes {
+                rec_batch(vk, cb, bg);
+            }
+            // the recorded steps and their partial planes stay alive with the graph
+            for bg in nodes {
+                keep.push(bg.gemm);
+                keep.extend(bg.reduce);
+                parts.extend(bg._keep);
             }
             for t in 0..c {
                 compute_to_transfer(vk, cb);
@@ -454,7 +590,6 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
             }
             transfer_to_host(vk, cb);
             check((vk.end_cb)(cb), "vkEndCommandBuffer");
-            std::mem::forget(nodes);
             std::mem::forget(tail);
             milestone(&format!("dn command buffer recorded for layer {li}"));
             dn_cb.push(Some(cb));
@@ -464,15 +599,16 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
         // ── the shared expert pair: the gate/up GEMM over the rows, the SwiGLU per row, down ──
         if let Some(sh) = ch.sh_dev[li].as_ref() {
             let sd = sh.sdff as usize;
-            let bt_gu = bt_for(2 * sh.sdff, hidden, sh.gu_cr, c);
-            let bt_dn = bt_for(hidden, sh.sdff, sh.dn_cr, c);
-            let (cpad_gu, cpad_dn) = (cpad, cpad);
-            let gu_b = step(
+            let gu_bg = batch_gemm(
+                vk,
                 &gcx,
-                &gemv_dp4a_batch_bytes(2 * sh.sdff, hidden, lw, sh.gu_cr, bt_gu),
-                &[sh.gu_w, w.0, o_gu, sh.gu_dm, xs.0, sx.0],
-                (2 * sh.sdff).div_ceil(lw),
-                (cpad_gu / bt_gu as usize) as u32,
+                lw,
+                cpad,
+                ones_md,
+                2 * sh.sdff,
+                hidden,
+                sh.gu_cr,
+                [sh.gu_w, w.0, o_gu, sh.gu_dm, xs.0, sx.0],
                 "chunk_sh_gateup_batch",
             );
             let swi = step(
@@ -483,17 +619,21 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
                 1,
                 "chunk_sh_silu",
             );
-            let dn_b = step(
+            let dn_bg = batch_gemm(
+                vk,
                 &gcx,
-                &gemv_dp4a_batch_bytes(hidden, sh.sdff, lw, sh.dn_cr, bt_dn),
-                &[sh.dn_w, w2, o_dsh, sh.dn_dm, xs2, sx2],
-                hidden.div_ceil(lw),
-                (cpad_dn / bt_dn as usize) as u32,
+                lw,
+                cpad,
+                ones_md,
+                hidden,
+                sh.sdff,
+                sh.dn_cr,
+                [sh.dn_w, w2, o_dsh, sh.dn_dm, xs2, sx2],
                 "chunk_sh_down_batch",
             );
             let cb = vk.command_buffer();
             vk.begin(cb);
-            super::gpu::rec_step(vk, cb, &gu_b);
+            rec_batch(vk, cb, &gu_bg);
             for t in 0..c {
                 compute_to_transfer(vk, cb);
                 copy_f32(vk, cb, o_gu, t * 2 * sd, sc.gu, 0, 2 * sd);
@@ -527,14 +667,18 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
                 );
             }
             transfer_to_compute(vk, cb);
-            super::gpu::rec_step(vk, cb, &dn_b);
+            rec_batch(vk, cb, &dn_bg);
             compute_to_transfer(vk, cb);
             copy_f32(vk, cb, o_dsh, 0, rb_d.0, 0, c * hidden_n);
             transfer_to_host(vk, cb);
             check((vk.end_cb)(cb), "vkEndCommandBuffer");
-            keep.push(gu_b);
+            keep.push(gu_bg.gemm);
+            keep.extend(gu_bg.reduce);
+            parts.extend(gu_bg._keep);
             keep.push(swi);
-            keep.push(dn_b);
+            keep.push(dn_bg.gemm);
+            keep.extend(dn_bg.reduce);
+            parts.extend(dn_bg._keep);
             milestone(&format!("shared command buffer recorded for layer {li}"));
             ffn_cb.push(Some(cb));
         } else {
@@ -558,9 +702,11 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
         o_dsh,
         rb_o,
         rb_d,
+        _ones_md: ones_w.0,
         dn_cb,
         ffn_cb,
         _keep: keep,
+        _parts: parts,
     });
     milestone("done");
     gr

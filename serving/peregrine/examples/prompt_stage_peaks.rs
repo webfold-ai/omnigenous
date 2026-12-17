@@ -215,9 +215,15 @@ fn main() {
     }
     let t_head = Instant::now();
     if let Some(path) = &dump_logits {
-        let bytes: Vec<u8> = last.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+        let bytes: Vec<u8> = last
+            .iter()
+            .flat_map(|v| (*v as f32).to_le_bytes())
+            .collect();
         std::fs::write(path, &bytes).expect("write the logits dump");
-        eprintln!("[prompt] boundary logits ({} f32) written to {path}", last.len());
+        eprintln!(
+            "[prompt] boundary logits ({} f32) written to {path}",
+            last.len()
+        );
     }
     let argmax = last
         .iter()
