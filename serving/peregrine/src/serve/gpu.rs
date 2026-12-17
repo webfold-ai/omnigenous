@@ -142,6 +142,16 @@ impl GpuCtx<'_> {
     /// # Safety
     /// Vulkan handle creation; the returned buffer outlives use by construction here.
     pub unsafe fn dev(&self, bytes_len: usize) -> Handle {
+        // `SERVEFOLD_MEM=1`: every device allocation named before it is made, with the runtime's
+        // level — the line an out-of-memory panic leaves last (the pool's first admission did)
+        if std::env::var_os("SERVEFOLD_MEM").is_some() {
+            eprintln!(
+                "[gpu-alloc] device {} B (level {} B, peak {} B)",
+                bytes_len,
+                self.vk.allocation_bytes(),
+                self.vk.allocation_peak_bytes()
+            );
+        }
         self.alloc.set(self.alloc.get() + bytes_len.max(4) as u64);
         self.vk
             .buffer(

@@ -90,6 +90,10 @@ fn main() {
     let mut chunk = CHUNK_MAX;
     let mut device = false;
     let mut gpu = 0u32;
+    // `--dump-logits <path>`: the boundary row (the last prefill's logits) written as little-endian
+    // f32 — the sequential and a chunked prefill of the same prompt, diffed off-line, give the
+    // device dial's numerics a number (max |delta| over the row scale) beside the token count
+    let mut dump_logits: Option<String> = None;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -119,6 +123,10 @@ fn main() {
             "--device" => {
                 device = true;
                 i += 1;
+            }
+            "--dump-logits" => {
+                dump_logits = args.get(i + 1).cloned();
+                i += 2;
             }
             other => panic!("unknown argument {other}"),
         }
@@ -181,8 +189,10 @@ fn main() {
     let mut st = Qwen4State::new(c);
     let t = Instant::now();
     let mut last = Vec::new();
-    for (n, sub) in toks.chunks(chunk).enumerate() {
-        let lo = n * chunk;
+    // `--chunk 0` (the device chain): the per-token step, one call — the sequential prefill
+    let stride = if chunk == 0 { toks.len().max(1) } else { chunk };
+    for (n, sub) in toks.chunks(stride).enumerate() {
+        let lo = n * stride;
         let t = Instant::now();
         #[cfg(feature = "gpu")]
         if let Some(h) = host.as_mut() {
@@ -197,6 +207,11 @@ fn main() {
         stage(&name, t, device.then_some(gpu));
     }
     let t_head = Instant::now();
+    if let Some(path) = &dump_logits {
+        let bytes: Vec<u8> = last.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+        std::fs::write(path, &bytes).expect("write the logits dump");
+        eprintln!("[prompt] boundary logits ({} f32) written to {path}", last.len());
+    }
     let argmax = last
         .iter()
         .enumerate()
