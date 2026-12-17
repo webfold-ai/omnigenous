@@ -67,12 +67,13 @@ fn dev_used_mib(gpu: u32) -> Option<u64> {
 }
 
 /// One `[stage]` line: the wall time since `t0`, the process's resident high-water mark, and (with
-/// `--device`) the card's used memory, all read at the stage's end.
+/// `--device`) the card's used memory (`card_MiB`, nvidia-smi's total — never the allocator's mark;
+/// that is `stage_dev`'s), all read at the stage's end.
 fn stage(name: &str, t0: Instant, device: Option<u32>) {
     let peak = vm_hwm_bytes() >> 20;
     match device.and_then(dev_used_mib) {
-        Some(dev) => eprintln!(
-            "[stage] {name} wall_ms={} peak_MiB={peak} dev_peak_MiB={dev}",
+        Some(card) => eprintln!(
+            "[stage] {name} wall_ms={} peak_MiB={peak} card_MiB={card}",
             t0.elapsed().as_millis()
         ),
         None => eprintln!(
@@ -231,7 +232,9 @@ fn main() {
         .max_by(|(_, a), (_, b)| a.total_cmp(b))
         .map(|(i, _)| i)
         .unwrap_or(0);
-    stage("head", t_head, device.then_some(gpu));
+    // the head through the device form too: its `dev_peak_MiB` is the allocator's mark (the item 580
+    // receipts' head rows carried nvidia-smi's card total under that label — Orca item 578)
+    stage_dev("head", t_head, gpu, on_device, &engine);
     eprintln!("[prompt] {} tokens, greedy next {argmax}", toks.len());
     stage_dev("total", t, gpu, on_device, &engine);
 }

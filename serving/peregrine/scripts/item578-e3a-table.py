@@ -49,6 +49,30 @@ def fmt(m, lo, hi, nd=1):
         return f"{m:.{nd}f}"
     return f"{m:.{nd}f} [{lo:.{nd}f}, {hi:.{nd}f}]"
 
+def pin_reading(arm16, ref16, equal):
+    """`first16 EQUAL` or `DIFFERS: k of 16 equal, first divergence at index i` from the two id
+    arrays the bench records with every pin (index 0 = the boundary token)."""
+    if not arm16 or not ref16:
+        return f"first16 {'EQUAL' if equal else 'DIFFERS'}"
+    k = sum(1 for a, b in zip(arm16, ref16) if a == b)
+    div = next((i for i, (a, b) in enumerate(zip(arm16, ref16)) if a != b), None)
+    if equal or div is None:
+        return f"first16 EQUAL ({k} of 16)"
+    return f"first16 DIFFERS: {k} of 16 equal, first divergence at index {div}"
+
+
+def own_repeat_reading(rows, name, p):
+    """The same reading against the sequential run of the chunked run's own repeat, when the pass
+    has one (the pre-registered pin's comparator: the sequential prefill of the same prompt)."""
+    rep = p.get("repeat")
+    seq = next((r for r in rows if r.get("kind") == "row" and r.get("name") == name
+                and r.get("arm") == "seq" and r.get("repeat") == rep), None)
+    if not seq or seq.get("first16") == p.get("reference_first16"):
+        return ""
+    return "; against the sequential run of its own repeat: " + pin_reading(
+        p.get("arm_first16"), seq["first16"], p.get("arm_first16") == seq["first16"]).replace("first16 ", "")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
@@ -195,7 +219,15 @@ def main():
             out.append(f"- {n}: sequential arm repeatable across its repeats: {seq[0].get('identical_first16_across_repeats')}")
         for p in poks:
             if p.get("name") == n:
-                out.append(f"  - {n} / {p['arm']} (C={p.get('chunk')}) rep {p.get('repeat')}: first16 {'EQUAL' if p.get('equal_first16') else 'DIFFERS'}; all ids {'equal' if p.get('equal_all_ids') else 'differ'}")
+                # the pin as the receipts hold it: the count of equal ids and the first divergence,
+                # against the bench's reference (the sequential run of repeat 0) AND against the
+                # sequential run of the chunked run's OWN repeat — never "all ids differ", which
+                # read as every id differing where the bench's `equal_all_ids` meant "not all equal"
+                # (Orca item 578: the v0.4.1 receipts share the first 10-13 ids on every run)
+                out.append(f"  - {n} / {p['arm']} (C={p.get('chunk')}) rep {p.get('repeat')}: "
+                          + pin_reading(p.get("arm_first16"), p.get("reference_first16"),
+                                        equal=p.get("equal_first16"))
+                          + own_repeat_reading(rows, n, p))
     # the adoption arithmetic at 8K for the auto arm
     out.append("## The pre-registered gate at 8K (auto vs sequential)\n")
     planned = [a["name"] for a in (loadrow.get("arms") or []) if isinstance(a, dict)] or arms
