@@ -7994,6 +7994,7 @@ dispatches",
                 );
             }
             let (mixed, inj_a) = lap!(h_mix_a = hc_mix(c, &hcw.attn, &st.hc, c.eps));
+            dump_stage(3, li, st.pos, &mixed);
             if dbg {
                 let (mx, nf) = dbg_stats(&mixed);
                 let wv: Vec<f64> = inj_a
@@ -8068,6 +8069,7 @@ dispatches",
                     if lw.dn.is_some() { "dn" } else { "attn" }
                 );
             }
+            dump_stage(0, li, st.pos, &delta);
             st.hc = lap!(h_comb_a = hc_combine(&st.hc, &delta, &inj_a));
             if dbg {
                 let (mx, nf) = dbg_stats(&st.hc);
@@ -8079,6 +8081,7 @@ dispatches",
             // ── the FFN: mix, the shared pair on device — or in the pool's chain — the routed
             // top-k at the seam ──────────
             let (mixed2, inj_f) = lap!(h_mix_f = hc_mix(c, &hcw.ffn, &st.hc, c.eps));
+            dump_stage(4, li, st.pos, &mixed2);
             let mut f = vec![0f64; hidden];
             // THE SHARED RIDE: with the pool armed, its policy built and this layer's shared
             // pair buffered, the pair's two products are recorded into the pool's own chain
@@ -8215,7 +8218,9 @@ dispatches",
                     st.pos
                 );
             }
+            dump_stage(1, li, st.pos, &f);
             st.hc = lap!(h_comb_f = hc_combine(&st.hc, &f, &inj_f));
+            dump_stage(2, li, st.pos, &st.hc);
             if dbg {
                 let (mx, nf) = dbg_stats(&st.hc);
                 eprintln!(
@@ -8326,6 +8331,49 @@ fn dbg_stats<F: Copy + Into<f64>>(v: &[F]) -> (f64, usize) {
 /// The served f16 face's health: max |v|, non-finite count, rows touched. The device chart is
 /// built FROM this face while the CPU reads the file's own native blocks, so a poisoned mirror
 /// poisons the device alone — exactly the device-only non-finite this hunt chases.
+/// **The per-stage dump** (`SERVEFOLD_DUMP_LAYERS=<path>`, from `SERVEFOLD_DUMP_FROM=<pos>`): one
+/// record per stage of the per-token step — `[pos u32][layer u32][kind u32][len u32][f64 …]`,
+/// kind 3 = the attention hc-mix output, 0 = the mixer delta (the device readback), 4 = the FFN
+/// hc-mix output, 1 = the FFN output (shared pair + routed experts), 2 = the streams after the
+/// FFN combine — so two runs of one prompt can be diffed to the FIRST stage that differs (the
+/// repeat-a-prompt test the chain's own reproducibility asked for).
+fn dump_stage(kind: u32, layer: usize, pos: usize, v: &[f64]) {
+    use std::io::Write;
+    static DUMP: std::sync::OnceLock<
+        Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usize)>>,
+    > = std::sync::OnceLock::new();
+    let Some(dump) = DUMP.get_or_init(|| {
+        let path = std::env::var("SERVEFOLD_DUMP_LAYERS").ok()?;
+        let from = std::env::var("SERVEFOLD_DUMP_FROM")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap_or_else(|e| panic!("SERVEFOLD_DUMP_LAYERS={path}: {e}"));
+        Some(std::sync::Mutex::new((std::io::BufWriter::new(f), from)))
+    }) else {
+        return;
+    };
+    let mut w = dump
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if pos < w.1 {
+        return;
+    }
+    let mut rec = Vec::with_capacity(16 + v.len() * 8);
+    rec.extend_from_slice(&(pos as u32).to_le_bytes());
+    rec.extend_from_slice(&(layer as u32).to_le_bytes());
+    rec.extend_from_slice(&kind.to_le_bytes());
+    rec.extend_from_slice(&(v.len() as u32).to_le_bytes());
+    for x in v {
+        rec.extend_from_slice(&x.to_bits().to_le_bytes());
+    }
+    let _ = w.0.write_all(&rec);
+}
+
 fn dbg_face(v: &Proj) -> String {
     // f16 bits → f32 (`model::tensors` is private to `model`); the sign/exp/mantissa walk keeps
     // inf and NaN distinguishable, which is the whole point here.
