@@ -69,7 +69,9 @@ FLOOR_MIB=${ITEM578_FLOOR_MIB:-8000}
 # memory at load: 28.0 GiB RSS, HWM 28.4, measured on the 35B) — its admission says so
 LOAD_PEAK_MIB=24500
 [ "${ITEM578_CHAIN:-cpu}" = device ] && LOAD_PEAK_MIB=28500
-ADM=$((LOAD_PEAK_MIB + FLOOR_MIB))
+# ... plus the co-tenants' growth over the 160 s load (measured: 1.5 GB), so a load that would end
+# under the floor never starts (each one is 160 s of the card under the lease)
+ADM=$((LOAD_PEAK_MIB + FLOOR_MIB + 1500))
 export ITEM578_FLOOR_MIB="$FLOOR_MIB"
 say "floor ${FLOOR_MIB} MiB (admission ${ADM} MiB before the load)"
 if [ "$A" -lt "$ADM" ] || [ "$D" -lt 6200 ]; then say "ADMISSION-REFUSED: MemAvailable $A MiB (need $ADM), root $D MiB (need 6200)"; echo "ADMISSION-REFUSED mem=$A root=$D" > "$TAG/REFUSED"; exit 73; fi
