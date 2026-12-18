@@ -7036,12 +7036,11 @@ list and has no dense form; refusing",
                         let per_pos = crate::serve::model::kv_tier::plane_bytes_per_position(kn as usize, nkv as usize);
                         eprintln!(
                             "gpu(qwen4): KV tier on layer {li}: the store ({} B/position over {} kv-heads) in HOST memory, \
-a compact pool of {pslots} pools ({ppos} positions, {:.2} MiB over {} kv-heads) on the device; the \
+a compact pool of {pslots} pools ({ppos} positions, {:.2} MiB) on the device; the \
 selection floor is {} pools — {}",
                             per_pos,
                             nkv,
-                            ppos as f64 * per_pos as f64 * nkv as f64 / (1u64 << 20) as f64,
-                            nkv,
+                            ppos as f64 * per_pos as f64 / (1u64 << 20) as f64,
                             geom.floor,
                             if geom.admissible {
                                 "admissible".to_string()

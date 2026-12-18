@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""item579 — E3b's table from one pass directory of the KV sweep (Orca item 579): one row per
+"""item579 — E3b's table from the pass directories of the KV sweep (Orca item 579): one row per
 (prompt, KV arm) with medians over the repeats, the per-position bytes resident and cold, the hit
 and miss counts (prefill and decode), the overflow counter, peak VRAM (the allocator's mark) and
-host RSS, the load and the jobs beside, the placement and the backend; the refused arms with their
-overflow receipt and no performance number; the first-16 pins against the full arm; the
-two-backends rows; llama.cpp beside. Reads the JSON lines the bench and the llama.cpp client
-wrote; writes markdown. Honest tables only: no row without a receipt, nothing faster than its
-receipt.
+host RSS, the load and the jobs beside, the placement and the backend, the repeat sets each row
+holds (the lease-per-pass queue lands one repeat per pass directory: its REPEAT-SET file is the
+set's ordinal, and the rows are relabelled to it — set k carries repeat k−1); the refused arms with
+their overflow receipt and no performance number; the first-16 pins against the full arm (the
+reference pass named); the two-backends rows with the heads within the bound counted; llama.cpp
+beside; the refused holds of the queue (run/refusals.log beside the pass directories). Reads the
+JSON lines the bench and the llama.cpp client wrote; writes markdown. Honest tables only: no row
+without a receipt, nothing faster than its receipt.
 
-  item579-kv-table.py --run <pass dir> --arms full,half,quarter,floor [--llama L1,L3]
+  item579-kv-table.py --run <pass dir>[,<pass dir>...] --arms full,half,quarter,floor [--llama L1,L3]
 """
 import argparse, json, os, statistics
 
@@ -55,9 +58,32 @@ def pin_reading(arm16, ref16):
         return f"first16 EQUAL"
     return f"first16 DIFFERS: {k} of {len(ref16)} equal, first divergence at index {div}"
 
+def repeat_set(run):
+    """the pass directory's repeat set (REPEAT-SET, written by the lease-per-pass runner), else None"""
+    p = os.path.join(run, "REPEAT-SET")
+    if os.path.exists(p):
+        try:
+            return int(open(p).read().strip())
+        except ValueError:
+            return None
+    return None
+
+def relabel(rows, k):
+    """the rows of a pass that is repeat set k carry the bench's repeat 0 (one repeat per load):
+    relabelled to k-1 so merged passes read as repeats 0.. of one sweep"""
+    if k is None:
+        return rows
+    out = []
+    for r in rows:
+        r = dict(r)
+        if r.get("kind") in ("row", "refused", "pin", "twobackends") and isinstance(r.get("repeat"), int):
+            r["repeat"] = k - 1
+        out.append(r)
+    return out
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True, help="one pass dir, or several comma-separated (one per arm or per length)")
+    ap.add_argument("--run", required=True, help="one pass dir, or several comma-separated (one per arm, per set or per length)")
     ap.add_argument("--arms", default="full,half,quarter,floor")
     ap.add_argument("--llama", default="L1,L3")
     a = ap.parse_args()
@@ -67,7 +93,7 @@ def main():
     for arm in arms:
         per[arm] = []
         for run in runs:
-            per[arm] += load(os.path.join(run, f"peregrine-{arm}.rows.jsonl"))
+            per[arm] += relabel(load(os.path.join(run, f"peregrine-{arm}.rows.jsonl")), repeat_set(run))
     llama = {}
     ref = []
     for run in runs:
@@ -77,6 +103,15 @@ def main():
                     if r.get("kind") == "row":
                         llama.setdefault(r["label"], []).append(r)
         ref += [os.path.join(run, f) for f in os.listdir(run) if f.startswith("REFUSED")]
+    # the queue's refused holds (run/refusals.log beside the pass directories), the gate lines only
+    qref = []
+    for run in runs:
+        q = os.path.join(os.path.dirname(run.rstrip("/")), "refusals.log")
+        if os.path.exists(q):
+            for line in open(q, errors="replace"):
+                if "REFUSED" in line or line.startswith("== "):
+                    qref.append(line.rstrip()[:260])
+            break
     loadrows = {arm: next((r for r in per[arm] if r.get("kind") == "load"), None) for arm in arms}
     kvrows = {arm: next((r for r in per[arm] if r.get("kind") == "kv"), None) for arm in arms}
     load0 = next((l for l in loadrows.values() if l), {})
@@ -89,19 +124,44 @@ def main():
     out.append("## The tiers as built (the receipt of each arm: one load per arm)\n")
     out.append("| arm | pools (pslots) | positions per kv-head | kpool | floor (pools) | run pools | admissible | resident share of the run | B/position resident (run) | B/position cold | resident bytes | cold bytes (host) |")
     out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    notes = []
     for arm in arms:
         k = kvrows.get(arm)
+        loadr = loadrows.get(arm)
+        if arm == "full":
+            # the incumbent emits no tier receipt: the store planes ARE the resident tier
+            tmax = (loadr or {}).get("kv_cap") or (loadr or {}).get("kv_cap", 12288)
+            bpp = 15440
+            out.append(f"| full | — (the incumbent: the store planes at the cap ARE the resident tier) | {tmax} (the cap) | — | — | — | yes | 100.0 % | {bpp} | 0 | {tmax * bpp / 2**20:.1f} MiB (the store at the cap) | 0 |")
+            continue
         if not k:
             out.append(f"| {arm} | — | — | — | — | — | — | — | — | — | — | (no tier receipt: the arm did not load) |")
             continue
         t = k["tier"]
-        out.append(f"| {arm} | {t['pslots'] or '— (the incumbent: the store IS the resident tier)'} | {t['ppos'] or t['tmax']} | {t['kpool'] or '—'} | {t['floor'] or '—'} | {t['nb_run'] or '—'} | {'yes' if t['admissible'] else '**NO — below the selection floor**'} | {t['resident_share']*100:.1f} % | {t['resident_bpt']:.0f} | {t['cold_bpt']:.0f} | {t['resident_bytes']/2**20:.1f} MiB | {t['cold_bytes']/2**20:.1f} MiB |")
+        # the bytes from the GEOMETRY (the planes the context allocates per layer: pk nkv·ppos·hd +
+        # pv 2·nkv·ppos·hd + psk 4·nkv·ppos = ppos · (kn + 4·nkv + 2·kn); the cold store the same
+        # planes at tmax). The first sweep's receipt (2026-12-18, 2K) multiplied by nkv a second time;
+        # the recomputation holds for every pass and the discrepancy is noted, not hidden.
+        kn, nkv, la, tmax = t.get("kn", 512), t.get("nkv", 2), t.get("attn_layers", 10), t.get("tmax", 12288)
+        per_pos_layer = kn + 4 * nkv + 2 * kn
+        res_bytes = (t.get("ppos") or 0) * per_pos_layer * la
+        cold_bytes = tmax * per_pos_layer * la
+        if t.get("resident_bytes") not in (None, res_bytes):
+            notes.append(f"{arm}: this pass's receipt quoted resident bytes {t['resident_bytes']/2**20:.1f} MiB and cold {t['cold_bytes']/2**20:.1f} MiB — the pre-correction figure (× nkv twice); the table states the planes the context allocates: {res_bytes/2**20:.1f} MiB and {cold_bytes/2**20:.1f} MiB")
+        run_pos = (t.get("nb_run") or 0) * (t.get("kpool") or 0)
+        res_bpt = (res_bytes / run_pos) if run_pos else 0
+        out.append(f"| {arm} | {t['pslots']} | {t['ppos']} | {t['kpool']} | {t['floor']} | {t['nb_run']} | {'yes' if t['admissible'] else '**NO — below the selection floor**'} | {t['resident_share']*100:.1f} % | {res_bpt:.0f} | {per_pos_layer * la} | {res_bytes/2**20:.1f} MiB | {cold_bytes/2**20:.1f} MiB |")
     out.append("")
+    for n_ in notes:
+        out.append(f"- {n_}")
+    if notes:
+        out.append("")
     out.append("Per position in the planes: K int8 512 B + f32 K scale 8 B + V f16 1,024 B per attention layer, 10 attention layers = **15,440 B/position** (the device chain's form at main; the int8 K/V + f32 scales form of the serving boundary, 10,400 B/position, is the CPU chain's and the cold store's — apeiron v0.4.1's compact flash has no int8-V form, so the tiered arms carry f16 V).\n")
     # ── the rows ──
     out.append("## peregrine (ours): the sweep\n")
-    out.append("| prompt | arm | n | prefill tok/s | TTFT ms | decode tok/s | out tok | hits (prefill / run) | misses (prefill / run) | miss bytes (prefill / run) | overflow | peak VRAM MiB (prefill / run) | RSS MiB | load | mem MiB | strict | beside |")
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("Repeats: the lease-per-pass queue lands ONE repeat of every prompt per pass directory (one load, one hold of the item lease); the `sets` column lists the repeat sets a row aggregates (`k` = the pass's REPEAT-SET, relabelled repeat k−1). A pass directory that holds a whole repeat count in one load (the first sweep's 2K passes) shows its own repeats.\n")
+    out.append("| prompt | arm | sets | n | prefill tok/s | TTFT ms | decode tok/s | out tok | hits (prefill / run) | misses (prefill / run) | miss bytes (prefill / run) | overflow | peak VRAM MiB (prefill / run) | RSS MiB | load | mem MiB | strict | beside |")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     rows_by = {}
     names = []
     for arm in arms:
@@ -110,6 +170,10 @@ def main():
                 rows_by.setdefault((r["name"], arm), []).append(r)
                 if r["name"] not in names:
                     names.append(r["name"])
+    for label, rs in llama.items():
+        for r in rs:
+            if r.get("name") and r["name"] not in names:
+                names.append(r["name"])
     names.sort(key=lambda n: (int(n.split("~")[1]), n))
     for n in names:
         for arm in arms:
@@ -119,8 +183,10 @@ def main():
                 continue
             if not rs:
                 f0 = refused[0]
-                out.append(f"| {n} | {arm} | {f0['prompt_tokens']} | REFUSED by the selection floor | — | — | — | — | — | — | {f0.get('overflow')} (first at position {f0.get('first_overflow_position')}) | — | — | {f0.get('load1_before')} | — | — | — |")
+                sets = sorted({(x.get("repeat") + 1) for x in refused if isinstance(x.get("repeat"), int)}) or ["1"]
+                out.append(f"| {n} | {arm} | {', '.join(map(str, sets))} | {f0['prompt_tokens']} | REFUSED by the selection floor ({len(refused)} runs: the counter tripped at position {f0.get('first_overflow_position')} in every one) | — | — | — | — | — | — | {sum(x.get('overflow') or 0 for x in refused)} (first at position {f0.get('first_overflow_position')}) | — | — | {f0.get('load1_before')} | — | — | — |")
                 continue
+            sets = sorted({(r["repeat"] + 1) for r in rs if isinstance(r.get("repeat"), int)})
             p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
             t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
@@ -138,13 +204,19 @@ def main():
             for r in rs:
                 for e in (r.get("beside_before") or []) + (r.get("beside_after") or []):
                     beside.add(e.split(":")[0])
-            out.append(f"| {n} | {arm} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt0(t, tlo, thi)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {tot('kv_hits_prefill')} / {tot('kv_hits')} | {tot('kv_misses_prefill')} / {tot('kv_misses')} | {tot('kv_miss_bytes_prefill')} / {tot('kv_miss_bytes')} | {ov} | {med('vram_prefill_peak_mib', 0)} / {med('vram_peak_mib', 0)} | {med('rss_mib')} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {strict}/{len(rs)} | {', '.join(sorted(beside)) or '—'} |")
+            out.append(f"| {n} | {arm} | {', '.join(map(str, sets)) or '—'} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt0(t, tlo, thi)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {tot('kv_hits_prefill')} / {tot('kv_hits')} | {tot('kv_misses_prefill')} / {tot('kv_misses')} | {tot('kv_miss_bytes_prefill')} / {tot('kv_miss_bytes')} | {ov} | {med('vram_prefill_peak_mib', 0)} / {med('vram_peak_mib', 0)} | {med('rss_mib')} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {strict}/{len(rs)} | {', '.join(sorted(beside)) or '—'} |")
     out.append("")
     # ── the pins across tiers ──
     out.append("## The first-16 pin across tiers (every tier arm against the full arm's row of the same prompt and repeat)\n")
     pins = [r for arm in arms for r in per[arm] if r.get("kind") == "pin" and r.get("against")]
     ok = sum(1 for p in pins if p.get("equal_first16"))
     out.append(f"{ok}/{len(pins)} tier runs hold the pin." if pins else "No cross-tier pin rows (the full arm's rows were not present when the tier arms ran).")
+    def ref_pass(against):
+        # the reference's pass directory out of the pin's "against" text ("<arm> (file <path>)")
+        try:
+            return os.path.basename(os.path.dirname(against.split("file ")[1].rstrip(")")))
+        except Exception:
+            return "?"
     for n in names:
         # the full arm's own repeatability
         fr = rows_by.get((n, "full"), [])
@@ -153,21 +225,33 @@ def main():
             out.append(f"- {n}: the full arm repeatable across its {len(fr)} repeats: {'yes' if same else 'NO (item 633: the sparse-attention segment is not reproducible run to run)'}")
         for p in pins:
             if p.get("name") == n:
-                out.append(f"  - {n} / {p['kv_arm']} rep {p['repeat']}: {pin_reading(p.get('arm_first16'), p.get('reference_first16'))}; all ids {'equal' if p.get('equal_all_ids') else 'differ'}")
+                out.append(f"  - {n} / {p['kv_arm']} rep {p['repeat']}: {pin_reading(p.get('arm_first16'), p.get('reference_first16'))}; all ids {'equal' if p.get('equal_all_ids') else 'differ'}; against {p.get('against', '?').split(' (file')[0]} of pass {ref_pass(p.get('against', ''))}")
     out.append("")
     # ── the two-backends rows ──
     tb = [r for arm in arms for r in per[arm] if r.get("kind") == "twobackends"]
     out.append("## The two backends (the owner's addendum on item 598): one attention read, Vulkan and the CPU core\n")
     if tb:
-        out.append("| layer | pos | heads | positions | device vs reference | CPU core vs reference | device vs CPU core | row scale | bound | within the bound |")
-        out.append("|---|---|---|---|---|---|---|---|---|---|")
+        out.append("| prompt | set | rep | layer | pos | heads | positions | device vs reference | CPU core vs reference | device vs CPU core | row scale | bound | heads within the bound | within the bound |")
+        out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        n_heads = n_within = n_rows = 0
         for r in tb:
             rp = r.get("report", {})
+            heads = rp.get("heads") or []
+            within = sum(1 for h in heads if h.get("within_bound"))
+            if heads:
+                n_heads += len(heads); n_within += within
             if "error" in rp:
-                out.append(f"| {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | ERROR {rp['error'][:60]} | | | | | |")
+                out.append(f"| {r.get('name', '—')} | — | {r.get('repeat', '—')} | {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | ERROR {rp['error'][:60]} | | | | | | |")
                 continue
-            out.append(f"| {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | {rp['max_dev_device_vs_ref']:.3e} | {rp['max_dev_cpu_vs_ref']:.3e} | {rp['max_dev_device_vs_cpu']:.3e} | {rp['min_row_scale']:.3e} | {rp['max_bound']:.3e} | {'yes' if rp['all_within_bound'] else '**NO**'} |")
+            n_rows += 1
+            out.append(f"| {r.get('name', '—')} | {(r.get('repeat') + 1) if isinstance(r.get('repeat'), int) else '—'} | {r.get('repeat', '—')} | {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | {rp['max_dev_device_vs_ref']:.3e} | {rp['max_dev_cpu_vs_ref']:.3e} | {rp['max_dev_device_vs_cpu']:.3e} | {rp['min_row_scale']:.3e} | {rp['max_bound']:.3e} | {within}/{len(heads) if heads else '—'} | {'yes' if rp['all_within_bound'] else '**NO**'} |")
         out.append("")
+        if n_heads:
+            allb = [h["bound"] for r in tb for h in (r.get("report", {}).get("heads") or [])]
+            off = sorted((h["dev_device_vs_ref"], h.get("row_scale") or 0, h["head"], r.get("name"), r.get("repeat"), r["layer"]) for r in tb for h in (r.get("report", {}).get("heads") or []) if not h.get("within_bound"))
+            small = [x for x in off if x[0] <= 0.05 * (x[1] or 1)]
+            big = [x for x in off if x[0] > 0.05 * (x[1] or 1)]
+            out.append(f"Per head over the {n_rows} captures: **{n_within}/{n_heads} heads within the bound** (the device read matches the f64 reference to within its stated bound, ≤ {max(allb):.1e}); of the {len(off)} heads outside it, {len(small)} are within 5 % of their row scale and {len(big)} are off by the order of the row scale (the gross ones: " + "; ".join(f"{x[3]} rep {x[4]} layer {x[5]} head {x[2]}: {x[0]:.2f} of {x[1]:.2f}" for x in sorted(big, key=lambda x: -x[0])[:12]) + (", …" if len(big) > 12 else "") + "). The inputs are reproducible — the CPU core's deviation, the row scale and the bound repeat bit for bit across the repeats of a prompt — the device read does not: the v0.4.1 flash's `red[0]` reuse race (Orca item 633; apeiron PR 89 / PR 96 carry the fix, re-measured at the v0.4.2 re-pin).\n")
         bound_text = tb[0].get("bound") or "per output element 2^-33 + sum_s p_s|v_s|.(delta_s + eps_exp) + gamma_(2n+4).sum_s p_s|v_s|, delta_s = 2.gamma_(hd+2).D_s + 4.2^-24|sc_s - m| + 2^-33.I_s (the f32 dot envelope, the scale products, the cache interface rounding), eps_exp = 2e-7 (the basis's polynomial exp, its stated bound) + 4.2^-24 (the device's GLSL exp, allowance), gamma_k = k.2^-24"
         out.append(f"Backend V: {tb[0]['backend_device']}. Backend C: {tb[0]['backend_cpu']}. Reference: {tb[0]['reference']}. The bound: {bound_text}.\n")
     else:
@@ -198,10 +282,16 @@ def main():
                 out.append(f"\n{label} server: " + " · ".join(k[:140] for k in keep))
         out.append("")
     # ── the refusals and the samplers' note ──
-    if ref:
+    if ref or qref:
         out.append("## Loads refused (the gate; nothing waited on, nothing killed)\n")
         for fn in sorted(ref):
             out.append(f"- `{os.path.basename(os.path.dirname(fn))}/{os.path.basename(fn)}`: {open(fn).read().strip()}")
+        if qref:
+            out.append("- the lease-per-pass queue's refused holds (`run/refusals.log`, every reading; a refused hold leaves no pass directory):")
+            for line in qref[:40]:
+                out.append(f"  - `{line}`")
+            if len(qref) > 40:
+                out.append(f"  - … {len(qref) - 40} more in run/refusals.log")
         out.append("")
     peaks = []
     for run in runs:

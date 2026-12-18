@@ -204,15 +204,21 @@ pub const fn kv_bytes_per_position(kn: usize, nkv: usize, attn_layers: usize) ->
     plane_bytes_per_position(kn, nkv) * attn_layers
 }
 
-/// The compact pool's bytes on the card: `pslots·kpool` positions per kv-head, every attention
-/// layer.
+/// The compact pool's bytes on the card: `pslots·kpool` positions, every kv-head (the figure
+/// [`plane_bytes_per_position`] already spans), every attention layer — the planes the context
+/// allocates per layer: `pk = nkv·ppos·hd`, `pv = 2·nkv·ppos·hd`, `psk = 4·nkv·ppos`.
+///
+/// STEP 2's correction: the first receipt multiplied by `nkv` a second time and quoted twice the
+/// bytes the context allocates (the 2K passes of 2026-12-18 carry that figure; the table
+/// recomputes from the geometry).
 pub const fn resident_bytes(geom: &KvPoolGeom, kn: usize, nkv: usize, attn_layers: usize) -> usize {
-    geom.ppos as usize * plane_bytes_per_position(kn, nkv) * nkv * attn_layers
+    geom.ppos as usize * plane_bytes_per_position(kn, nkv) * attn_layers
 }
 
-/// The cold store's bytes on the host: the planes at the full cap, every attention layer.
+/// The cold store's bytes on the host: the planes at the full cap, every attention layer
+/// (`kcq = kn·tmax`, `sk = 4·nkv·tmax`, `vc = 2·kn·tmax` per layer) — no second `nkv` factor.
 pub const fn cold_bytes(tmax: usize, kn: usize, nkv: usize, attn_layers: usize) -> usize {
-    tmax * plane_bytes_per_position(kn, nkv) * nkv * attn_layers
+    tmax * plane_bytes_per_position(kn, nkv) * attn_layers
 }
 
 /// The kept-list length the QSA cut produces at `pos` — `idx_pair_fold`'s own rule on the host:
@@ -469,13 +475,18 @@ mod tests {
             TOP_K,
         )
         .expect("floor");
-        // 513 pools · 4 positions · 1,544 B · 2 kv-heads · 10 layers
+        // 513 pools · 4 positions · 1,544 B (the figure already spans the 2 kv-heads) · 10 layers:
+        // the planes the context allocates — pk nkv·ppos·hd + pv 2·nkv·ppos·hd + psk 4·nkv·ppos
         assert_eq!(
             resident_bytes(&floor, KN, NKV, ATTN),
-            513 * 4 * 1_544 * 2 * 10
+            513 * 4 * 1_544 * 10
         );
-        // the cold store at the E3a cap: 12,288 positions of 1,544 B over 2 kv-heads, 10 layers
-        assert_eq!(cold_bytes(12_288, KN, NKV, ATTN), 12_288 * 1_544 * 2 * 10);
+        assert_eq!(
+            resident_bytes(&floor, KN, NKV, ATTN),
+            floor.ppos as usize * (NKV * 256 + 4 * NKV + 2 * NKV * 256) * ATTN
+        );
+        // the cold store at the E3a cap: 12,288 positions of 1,544 B, 10 layers (189.8 MiB)
+        assert_eq!(cold_bytes(12_288, KN, NKV, ATTN), 12_288 * 1_544 * 10);
     }
 
     #[test]
@@ -521,9 +532,13 @@ mod tests {
         assert_eq!(quarter.pslots, 523);
         // 523 pools · 4 positions = 2,092 of the run's 2,089 pools: a quarter of the run
         assert!((quarter.resident_share() - 2_092.0 / 8_356.0).abs() < 1e-12);
-        assert_eq!(quarter.resident_bytes, 523 * 4 * 1_544 * 2 * 10);
-        assert_eq!(quarter.cold_bytes, 12_288 * 1_544 * 2 * 10);
+        assert_eq!(quarter.resident_bytes, 523 * 4 * 1_544 * 10);
+        assert_eq!(quarter.cold_bytes, 12_288 * 1_544 * 10);
         assert_eq!(quarter.cold_bytes_per_run_position(), 15_440.0);
+        // the pool's bytes per resident position are the store's own (the same planes, compact):
+        // a quarter of the run costs a quarter of the store's run bytes
+        let per_position = plane_bytes_per_position(KN, NKV) as f64 * ATTN as f64;
+        assert!((quarter.resident_bytes as f64 / quarter.ppos as f64 - per_position).abs() < 1e-9);
     }
 
     #[test]
