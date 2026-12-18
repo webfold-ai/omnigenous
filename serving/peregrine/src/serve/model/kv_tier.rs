@@ -477,10 +477,7 @@ mod tests {
         .expect("floor");
         // 513 pools · 4 positions · 1,544 B (the figure already spans the 2 kv-heads) · 10 layers:
         // the planes the context allocates — pk nkv·ppos·hd + pv 2·nkv·ppos·hd + psk 4·nkv·ppos
-        assert_eq!(
-            resident_bytes(&floor, KN, NKV, ATTN),
-            513 * 4 * 1_544 * 10
-        );
+        assert_eq!(resident_bytes(&floor, KN, NKV, ATTN), 513 * 4 * 1_544 * 10);
         assert_eq!(
             resident_bytes(&floor, KN, NKV, ATTN),
             floor.ppos as usize * (NKV * 256 + 4 * NKV + 2 * NKV * 256) * ATTN

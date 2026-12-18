@@ -1019,7 +1019,9 @@ impl GpuDecode {
                             .and_then(|kt| kt.per_layer.get(li))
                             .and_then(|l| l.as_ref())
                         {
-                            if layer.kpool > 0 && (base_pos + t + 1) % layer.kpool as usize == 0 {
+                            if layer.kpool > 0
+                                && (base_pos + t + 1).is_multiple_of(layer.kpool as usize)
+                            {
                                 super::gpu::kv_invalidate_active(&self.vk, layer, base_pos + t);
                             }
                         }
