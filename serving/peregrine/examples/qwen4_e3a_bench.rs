@@ -752,8 +752,9 @@ fn main() {
                         "heads": heads,
                         "positions": npos,
                         "backend_device": "apeiron gpu::nn::attn::sparse flash_partial + flash_combine (Vulkan, SPIR-V) on the RTX 3060",
-                        "backend_cpu": "apeiron engine::attn_core_f32_strided (the AVX2+FMA body, bit-identical to its scalar twin)",
+                        "backend_cpu": "apeiron engine::KvState::attn_head_f32 (the f32_core::attn_core_f32_strided AVX2+FMA body, bit-identical to its scalar twin) over the Q32.32 cache interface",
                         "reference": "f64: the exact-integer DP4A scores, softmax and V mix in f64 over the same planes",
+                        "bound": "per element: 2^-33 + sum_s p_s|v_s|.(2.gamma_(hd+2).D_s + 4.2^-24|sc_s-m| + 2^-33.I_s + 2e-7 + 4.2^-24) + gamma_(2n+4).sum_s p_s|v_s| (D_s the dot-magnitude term, I_s the Q32.32 interface magnitude, gamma_k = k.2^-24)",
                         "report": report,
                     }));
                     note(&format!(

@@ -72,4 +72,11 @@ required-features = ["gpu"]
 name = "qwen4_seamfloor"
 required-features = ["gpu"]
 
+# The item-580 per-stage peak driver (PR 91) reads the allocator's mark through the gpu-only
+# `Engine::device_allocation_peak_mib`; auto-discovered, it broke main's featureless
+# `--examples` check. Declared here with its feature (Orca item 579's main-side note).
+[[example]]
+name = "prompt_stage_peaks"
+required-features = ["gpu"]
+
 

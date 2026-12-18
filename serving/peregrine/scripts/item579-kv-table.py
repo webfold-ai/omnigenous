@@ -168,7 +168,8 @@ def main():
                 continue
             out.append(f"| {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | {rp['max_dev_device_vs_ref']:.3e} | {rp['max_dev_cpu_vs_ref']:.3e} | {rp['max_dev_device_vs_cpu']:.3e} | {rp['min_row_scale']:.3e} | {rp['max_bound']:.3e} | {'yes' if rp['all_within_bound'] else '**NO**'} |")
         out.append("")
-        out.append(f"Backend V: {tb[0]['backend_device']}. Backend C: {tb[0]['backend_cpu']}. Reference: {tb[0]['reference']}. The bound: per output element Σ_s p_s·|v_s|·(δ_s + ε_exp) + γ_(2n+4)·Σ_s p_s|v_s| with δ_s = 2·γ_(hd+2)·D_s the f32 score-rounding envelope (D_s the dot-magnitude term), ε_exp = 2e-7 (the basis's polynomial exp, its stated bound) + 4·2⁻²⁴ (the device's GLSL exp, allowance), γ_k = k·2⁻²⁴.\n")
+        bound_text = tb[0].get("bound") or "per output element 2^-33 + sum_s p_s|v_s|.(delta_s + eps_exp) + gamma_(2n+4).sum_s p_s|v_s|, delta_s = 2.gamma_(hd+2).D_s + 4.2^-24|sc_s - m| + 2^-33.I_s (the f32 dot envelope, the scale products, the cache interface rounding), eps_exp = 2e-7 (the basis's polynomial exp, its stated bound) + 4.2^-24 (the device's GLSL exp, allowance), gamma_k = k.2^-24"
+        out.append(f"Backend V: {tb[0]['backend_device']}. Backend C: {tb[0]['backend_cpu']}. Reference: {tb[0]['reference']}. The bound: {bound_text}.\n")
     else:
         out.append("No two-backends row in this pass (the capture runs on the full arm: `--two-backends`).\n")
     # ── llama.cpp beside ──

@@ -60,6 +60,16 @@ so the plumbing is: the store planes in host memory, pool planes `pk/pv/psk` + t
 device, and two dispatches recorded between the cut and the flash in the attention mixer segment:
 `pool_alloc` then `pool_fill`, the flash in its compact form. No loader change, no kernel.
 
+**One seam the QSA cut opens that the dense chain's selector does not** (found by the fixture pin,
+fixed in the plumbing): when the active pool completes (`pos + 1` a multiple of `kpool`) the cut
+has no tail entry, so the just-completed pool may be ABSENT from the kept list — and `pool_alloc`
+invalidates only kept entries. Its slot would keep the PARTIAL copy the tail refills wrote and serve
+it as a sealed hit later (measured: the floor pool first left the full chain's logits at position 12).
+The tier therefore clears the slot map's entry for the active pool at every completion step, both
+sides of it (`slot_of[active]` and the `block_at` of the slot it named, the slots read back first):
+two submits per attention layer every `kpool` positions. Clearing one side alone left a stale
+back-pointer that tripped `pool_alloc`'s own overflow counter — the debris its doc names.
+
 **The floor the selection imposes.** `pool_alloc` is sound iff `P ≥ |kept|`; the QSA cut keeps up
 to `top_k/kpool + 1 = 513` pools per head. So the resident share has a hard floor of **513 pools =
 2,052 positions per (layer, kv-head)** — the pool cannot be smaller than the selection it must
