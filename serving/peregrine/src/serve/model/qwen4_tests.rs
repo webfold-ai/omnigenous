@@ -72,7 +72,7 @@
 
 use super::*;
 use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::Arc;
 

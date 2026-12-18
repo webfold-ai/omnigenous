@@ -33,6 +33,10 @@ pub mod gguf_tables;
 /// CPU decode need no Vulkan. Shared by `examples/simt_decode` and the served GPU branch.
 #[cfg(feature = "gpu")]
 pub mod gpu;
+/// The chunked prefill on the qwen4exp device chain (Orca item 578): apeiron's batched
+/// kernels composed with the chain's own per-row kernels, the state carried chunk to chunk.
+#[cfg(feature = "gpu")]
+pub mod gpu_chunk;
 /// The VRAM hot-expert pool's device half (`SERVEFOLD_VRAM_POOL=1`, feature `gpu`): buffers, the
 /// per-expert gemvs, the per-layer chain. The GPU-free policy and accounting is
 /// [`crate::serve::model::vram_pool`].
@@ -619,14 +623,16 @@ impl DecodeState {
             // byte-for-byte, which is this lane's D3 null control.
             #[cfg(feature = "gpu")]
             DecodeState::Gpu(_, _) => crate::serve::gpu::gpu_prefill_on(),
-            // ❌ THE QWEN4 HC CHAIN DOES NOT BATCH — and has no mirror to bridge through: the hc
-            // streams and the PLE conv history are host state the stack's batched kernels have no
-            // form for, so prefill walks this state per token through `advance_h`, exactly as the
-            // `Gpu` state does with the bridge off. The device chain's own per-token cost is the
-            // segment submits; a hc form of the batched stack is future work, stated here rather
-            // than silently narrowed.
+            // ✅ THE QWEN4 HC CHAIN BATCHES UNDER THE DIAL (Orca item 578): the chunk step
+            // (`gpu_chunk::GpuDecode::step_qwen4_chunk`) carries the chunk's rows through
+            // apeiron's batched projections with the recurrent kernels replayed per row, the
+            // state carried chunk to chunk; `Engine::prefill`'s chunked block drives it (the hc
+            // streams and the PLE conv history stay host state, advanced per row inside the
+            // chunk exactly as the per-token step advances them). The dial OFF leaves this arm on
+            // the per-token loop below, byte-identical to before — the pre-578 behaviour, when
+            // the chain had no batched form at all.
             #[cfg(feature = "gpu")]
-            DecodeState::Gpu4(_) => false,
+            DecodeState::Gpu4(_) => crate::serve::model::chunked_prefill_chunk() > 0,
         }
     }
 }

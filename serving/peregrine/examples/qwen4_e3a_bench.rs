@@ -5,6 +5,7 @@
 //! ```text
 //! qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto]
 //!                              [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE]
+//!                              [--device]
 //! ```
 //!
 //! One load serves every arm. The item-523 scored prompts (arithmetic, format, coding), each
@@ -16,7 +17,13 @@
 //!
 //! The prefill runs through `Engine::prefill_qwen4_chunked_state` — the one public entry to the
 //! chunk-level read, the same body `Engine::prefill` routes to under the dial — and the decode
-//! through the sequential step the session loop runs. One row per run on stdout (JSON), progress
+//! through the sequential step the session loop runs. `--device` (the `gpu` feature, Orca item
+//! 578's device rows) runs the qwen4exp DEVICE chain instead: `Engine::prefill_qwen4_device_
+//! chunked_state` for a width, `Engine::prefill_qwen4_device_state` for `auto` — the DIAL answers
+//! `auto` for the device chain (`chunk_auto::auto_chunk_now_device`) — and the per-token device
+//! step for the decode; every row names its chain and its placement. The pin compares the
+//! pre-registered 16 greedy ids: a run is generated to at least 16 tokens (EOS stops it only
+//! after the 16th) so every row carries `first16`. One row per run on stdout (JSON), progress
 //! on stderr prefixed `#`: prefill ms (the boundary read IS the first token, so TTFT and the
 //! prefill are one number here, stated), decode tok/s over the steps after it, the generated ids,
 //! the load average before and after, the resident high-water mark. The pin compares every
@@ -78,6 +85,53 @@ fn vram_free_mib() -> Option<u64> {
 fn mem_avail_mib() -> u64 {
     sm::free_host_bytes() >> 20
 }
+
+/// The per-run floor on `MemAvailable`: `ITEM578_FLOOR_MIB`, default 8,000 (the CPU lane's margin,
+/// sized for a quiet box). A pass run beside other lanes states the floor it used on every row.
+fn floor_mib() -> u64 {
+    static F: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| {
+        std::env::var("ITEM578_FLOOR_MIB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&v| v >= 4_000)
+            .unwrap_or(8_000)
+    })
+}
+
+/// The VRAM hot-expert pool's dials as the row states them (`None` = the pool is off: every
+/// routed expert on the host).
+fn pool_settings() -> Option<serde_json::Value> {
+    if std::env::var("SERVEFOLD_VRAM_POOL").as_deref() != Ok("1") {
+        return None;
+    }
+    Some(serde_json::json!({
+        "bytes": std::env::var("SERVEFOLD_VRAM_POOL_BYTES").ok(),
+        "upload_share": std::env::var("SERVEFOLD_VRAM_POOL_UPLOAD_SHARE").ok(),
+        "profile": std::env::var("SERVEFOLD_VRAM_POOL_PROFILE").ok(),
+        "report": std::env::var("SERVEFOLD_VRAM_POOL_REPORT").ok(),
+    }))
+}
+
+/// `SwapFree` from `/proc/meminfo`, MiB.
+fn swap_free_mib() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("SwapFree:"))
+                .and_then(|l| {
+                    l.split_whitespace()
+                        .nth(1)
+                        .and_then(|v| v.parse::<u64>().ok())
+                })
+        })
+        .map_or(0, |kb| kb >> 10)
+}
+
+/// The least swap the box must keep free for a run to start: under it the pass stops and records
+/// (the kernel's OOM victim would be the largest resident set — this bench).
+const SWAP_FREE_FLOOR_MIB: u64 = 2_000;
 
 /// `/proc/loadavg`'s one-minute figure, as the row's co-tenant record.
 fn load1() -> f64 {
@@ -185,6 +239,12 @@ fn main() {
         .unwrap_or(1);
     let which = flag(&args, "--prompts").unwrap_or_else(|| "all".into());
     let pin_file = flag(&args, "--pin");
+    let device = args.iter().any(|a| a == "--device");
+    #[cfg(not(feature = "gpu"))]
+    assert!(
+        !device,
+        "--device needs the gpu feature (cargo build --features gpu)"
+    );
     if ctx > 0 {
         peregrine::serve::set_kv_cap(ctx);
     }
@@ -250,6 +310,7 @@ fn main() {
     emit(serde_json::json!({
         "kind": "load",
         "gguf": path,
+        "chain": if device { "device" } else { "cpu" },
         "carrier": "Q4",
         "layers": m.layers.len(),
         "hidden": m.cfg.hidden,
@@ -262,6 +323,7 @@ fn main() {
         "vram_free_mib_after_load": vram_free_mib(),
         "load1_after_load": (load1() * 100.0).round() / 100.0,
         "auto_rule": auto.to_string(),
+        "pool": pool_settings(),
         "auto_chunk_width": auto.chunk,
         "arms": arms.iter().map(|a| serde_json::json!({"name": a.name, "chunk": a.chunk})).collect::<Vec<_>>(),
     }));
@@ -317,19 +379,68 @@ fn main() {
         let mem_before = mem_avail_mib();
         let load_before = load1();
         let beside_before = others_beside();
-        let mut st = sm::Qwen4State::new(&m.cfg);
         let t0 = Instant::now();
-        let l = engine.prefill_qwen4_chunked_state(&mut st, ids, arm.chunk, 0);
+        #[cfg(feature = "gpu")]
+        let mut host: Option<peregrine::serve::gpu::Qwen4Host> = None;
+        let mut st: Option<sm::Qwen4State> = None;
+        let l: Vec<f64> = if device {
+            // the DIAL answers `auto` for the device chain; a width is set, never guessed
+            #[cfg(feature = "gpu")]
+            {
+                if arm.name == "auto" {
+                    sm::chunk_auto::set_chunked_prefill_auto(true);
+                } else {
+                    sm::set_chunked_prefill(arm.chunk);
+                }
+                host = Some(
+                    engine
+                        .qwen4_device_host()
+                        .expect("--device without a device context (SERVEFOLD_GPU)"),
+                );
+                let h = host.as_mut().expect("host");
+                if arm.name == "auto" {
+                    engine.prefill_qwen4_device_state(h, ids)
+                } else {
+                    engine.prefill_qwen4_device_chunked_state(h, ids, arm.chunk)
+                }
+            }
+            #[cfg(not(feature = "gpu"))]
+            {
+                unreachable!("asserted at the flag: --device needs the gpu feature")
+            }
+        } else {
+            st = Some(sm::Qwen4State::new(&m.cfg));
+            engine.prefill_qwen4_chunked_state(st.as_mut().expect("state"), ids, arm.chunk, 0)
+        };
         let t1 = Instant::now();
         let mut out = vec![argmax(&l)];
         let mut stamps = vec![t1 - t0];
         while out.len() < ng {
-            let logits = sm::cpu_step_qwen4exp(m, &mut st, *out.last().expect("one token"));
+            let logits = if device {
+                #[cfg(feature = "gpu")]
+                {
+                    engine.qwen4_device_step(
+                        host.as_mut().expect("host"),
+                        *out.last().expect("one token"),
+                    )
+                }
+                #[cfg(not(feature = "gpu"))]
+                {
+                    unreachable!("asserted at the flag")
+                }
+            } else {
+                sm::cpu_step_qwen4exp(
+                    m,
+                    st.as_mut().expect("state"),
+                    *out.last().expect("one token"),
+                )
+            };
             let t = Instant::now() - t0;
             let t_next = argmax(&logits);
             stamps.push(t);
             out.push(t_next);
-            if Some(t_next) == eos {
+            // EOS ends the run — but never before the pin's 16 tokens exist
+            if Some(t_next) == eos && out.len() >= PIN_TOKENS.max(ng.min(PIN_TOKENS)) {
                 break;
             }
         }
@@ -358,6 +469,15 @@ fn main() {
         let (_, hwm2) = rss_kib();
         serde_json::json!({
             "kind": "row",
+            "chain": if device { "device" } else { "cpu" },
+            "placement": if device {
+                #[cfg(feature = "gpu")]
+                { engine.qwen4_device_last_chunk_line() }
+                #[cfg(not(feature = "gpu"))]
+                { None }
+            } else {
+                Some("CPU chain: every stage on the host (the control arm)".to_string())
+            },
             "arm": arm.name,
             "chunk": arm.chunk,
             "name": name,
@@ -366,9 +486,11 @@ fn main() {
             "max_tokens": ng,
             "prefill_ms": (prefill_s * 1e3).round() as u64,
             "ttft_ms": (prefill_s * 1e3).round() as u64,
-            "prefill_tok_s": (ids.len() as f64 / prefill_s * 10.0).round() / 10.0,
-            "decode_s": (decode_s * 1000.0).round() / 1000.0,
-            "decode_tok_s": if n >= 2 { serde_json::json!(((n - 1) as f64 / decode_s * 10.0).round() / 10.0) } else { serde_json::Value::Null },
+            // FULL precision: the gate's percentages are computed from these, never from a
+            // one-decimal display value (the PR 92 review's finding)
+            "prefill_tok_s": (ids.len() as f64 / prefill_s * 1e4).round() / 1e4,
+            "decode_s": (decode_s * 1e6).round() / 1e6,
+            "decode_tok_s": if n >= 2 { serde_json::json!(((n - 1) as f64 / decode_s * 1e4).round() / 1e4) } else { serde_json::Value::Null },
             "decode_step_ms_median": sorted.get(sorted.len() / 2).map(|v| (v * 10.0).round() / 10.0),
             "decode_step_ms_max": step_ms.iter().cloned().fold(0.0, f64::max).round(),
             "wall_s": (t_end.as_secs_f64() * 1000.0).round() / 1000.0,
@@ -376,7 +498,8 @@ fn main() {
             "answer_visible": vis.chars().take(160).collect::<String>(),
             "strict_pass": strict,
             "strict_diag": diag,
-            "first16": out.iter().take(PIN_TOKENS).collect::<Vec<_>>(),
+            "pin_tokens": PIN_TOKENS,
+            "first16": if out.len() >= PIN_TOKENS { serde_json::json!(out.iter().take(PIN_TOKENS).collect::<Vec<_>>()) } else { serde_json::Value::Null },
             "out_ids": out,
             "load1_before": (load_before * 100.0).round() / 100.0,
             "load1_after": (load1() * 100.0).round() / 100.0,
@@ -385,6 +508,8 @@ fn main() {
             "at_start": at_start,
             "at_end": epoch_s(),
             "mem_avail_mib_before": mem_before,
+            "floor_mib": floor_mib(),
+            "swap_free_mib_before": swap_free_mib(),
             "rss_hwm_mib": (hwm2 as f64 / 1024.0 * 10.0).round() / 10.0,
         })
     };
@@ -395,13 +520,15 @@ fn main() {
         for (name, _, ids, expect) in &prompts {
             for arm in &arms {
                 let mem = mem_avail_mib();
-                if mem < 8_000 {
+                let swap = swap_free_mib();
+                if mem < floor_mib() || swap < SWAP_FREE_FLOOR_MIB {
                     note(&format!(
-                        "FLOOR: MemAvailable {mem} MiB under 8,000 — stopping before {name} {} rep {rep}",
+                        "FLOOR: MemAvailable {mem} MiB (floor {}), SwapFree {swap} MiB (floor {SWAP_FREE_FLOOR_MIB}) — stopping before {name} {} rep {rep}",
+                        floor_mib(),
                         arm.name
                     ));
                     emit(
-                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "at": format!("{name} {} rep {rep}", arm.name)}),
+                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "floor_mib": floor_mib(), "swap_free_mib": swap, "at": format!("{name} {} rep {rep}", arm.name)}),
                     );
                     let _ = std::io::stdout().flush();
                     std::process::exit(73);

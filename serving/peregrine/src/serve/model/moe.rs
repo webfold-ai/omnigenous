@@ -45,7 +45,7 @@
 
 use super::*;
 use apeiron::engine::{choose_format, tally_routes, PlannerError};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 
 /// How the router turns logits into weights. Softmax normalises across ALL experts before the
 /// top-k; sigmoid scores each expert independently, which is why the sigmoid family always
@@ -458,7 +458,7 @@ static ROUTE_TALLY_FILE: std::sync::LazyLock<Option<String>> =
     });
 
 /// Whether the route tally is being kept for a dump ([`ROUTE_TALLY_FILE`]).
-fn route_tally_armed() -> bool {
+pub(crate) fn route_tally_armed() -> bool {
     ROUTE_TALLY_FILE.is_some()
 }
 

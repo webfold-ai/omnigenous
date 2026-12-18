@@ -34,12 +34,44 @@ def med_iqr(xs):
     q = statistics.quantiles(s, n=4)
     return statistics.median(s), q[0], q[2]
 
+def pool_desc(loadrow):
+    p = loadrow.get("pool")
+    if not p:
+        return "off (every routed expert on the host)"
+    return (f"on, budget {p.get('bytes') or 'the policy default (8 GB)'}, upload share "
+            f"{p.get('upload_share') or 'the policy default (1 %)'}, static profile {p.get('profile') or 'none'}")
+
+
 def fmt(m, lo, hi, nd=1):
     if m is None:
         return "—"
     if lo is None or hi is None or lo == hi:
         return f"{m:.{nd}f}"
     return f"{m:.{nd}f} [{lo:.{nd}f}, {hi:.{nd}f}]"
+
+def pin_reading(arm16, ref16, equal):
+    """`first16 EQUAL` or `DIFFERS: k of 16 equal, first divergence at index i` from the two id
+    arrays the bench records with every pin (index 0 = the boundary token)."""
+    if not arm16 or not ref16:
+        return f"first16 {'EQUAL' if equal else 'DIFFERS'}"
+    k = sum(1 for a, b in zip(arm16, ref16) if a == b)
+    div = next((i for i, (a, b) in enumerate(zip(arm16, ref16)) if a != b), None)
+    if equal or div is None:
+        return f"first16 EQUAL ({k} of 16)"
+    return f"first16 DIFFERS: {k} of 16 equal, first divergence at index {div}"
+
+
+def own_repeat_reading(rows, name, p):
+    """The same reading against the sequential run of the chunked run's own repeat, when the pass
+    has one (the pre-registered pin's comparator: the sequential prefill of the same prompt)."""
+    rep = p.get("repeat")
+    seq = next((r for r in rows if r.get("kind") == "row" and r.get("name") == name
+                and r.get("arm") == "seq" and r.get("repeat") == rep), None)
+    if not seq or seq.get("first16") == p.get("reference_first16"):
+        return ""
+    return "; against the sequential run of its own repeat: " + pin_reading(
+        p.get("arm_first16"), seq["first16"], p.get("arm_first16") == seq["first16"]).replace("first16 ", "")
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -139,15 +171,17 @@ def main():
         if r["arm"] not in arms:
             arms.append(r["arm"])
     out = []
-    out.append(f"# E3a — the prefill chunk dial on the as-stored qwen4exp path (pass {os.path.basename(a.run)})\n")
-    out.append(f"Checkpoint: `{os.path.basename(loadrow.get('gguf', '?'))}` at carrier {loadrow.get('carrier')}, loaded in {loadrow.get('load_s')} s, resident {loadrow.get('rss_mib')} MiB (HWM {loadrow.get('rss_hwm_mib')} MiB); kv cap {loadrow.get('kv_cap')}.\n")
+    chains = sorted({r.get("chain", "cpu") for r in rows})
+    chain_label = " + ".join(chains)
+    out.append(f"# E3a — the prefill chunk dial on the as-stored qwen4exp path, {chain_label} chain (pass {os.path.basename(a.run)})\n")
+    out.append(f"Checkpoint: `{os.path.basename(loadrow.get('gguf', '?'))}` at carrier {loadrow.get('carrier')}, loaded in {loadrow.get('load_s')} s, resident {loadrow.get('rss_mib')} MiB (HWM {loadrow.get('rss_hwm_mib')} MiB); kv cap {loadrow.get('kv_cap')}; VRAM expert pool: {pool_desc(loadrow)}.\n")
     out.append(f"Auto rule (written before the run): `{loadrow.get('auto_rule')}` → auto arm at C = {loadrow.get('auto_chunk_width')}.\n")
     if union:
         out.append("The pass ran BESIDE the other lanes (owner ruling: the build box is a dedicated test machine): " + ", ".join(f"{n} (peak RSS {r} MiB)" for n, r in sorted(union.items())) + " — the samplers (mem.log, others.log, vram.log in the run directory) hold the 1-15 s record.\n")
-    out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run.\n")
+    out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; load = /proc/loadavg 1-min before the run (⚠ = above 24: the ruling's re-run marker — re-run once when it reads lower, the re-run labelled as such); mem MiB = MemAvailable before the run, the floor it was admitted at in brackets (the CPU lane's 8,000, or ITEM578_FLOOR_MIB for a pass run beside other lanes; SwapFree at least 2,000 for every run).\n")
     out.append("## peregrine (ours)\n")
-    out.append("| prompt | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB | beside |")
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("| prompt | chain | arm | C | n | prefill tok/s | TTFT ms | decode tok/s | out tok | strict | load | mem MiB (floor) | placement | beside |")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     by = {}
     for r in rows:
         by.setdefault((r["name"], r["arm"]), []).append(r)
@@ -159,13 +193,21 @@ def main():
             p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
             t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
-            loads = ", ".join(f"{float(r['load1_before']):.2f}" for r in rs if r.get('load1_before') is not None)
+            loads = ", ".join(
+                f"{float(r['load1_before']):.2f}" + (" ⚠(>24: re-run once when lower)" if float(r['load1_before']) > 24 else "")
+                for r in rs if r.get('load1_before') is not None
+            )
             strict = sum(1 for r in rs if r.get("strict_pass"))
-            out.append(f"| {n} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
+            placement = (rs[0].get("placement") or "—").replace("|", "/")
+            out.append(f"| {n} | {rs[0].get('chain', 'cpu')} | {arm} | {rs[0]['chunk']} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt(t, tlo, thi, 0)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {strict}/{len(rs)} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {placement} | {' / '.join(sorted({beside_names(r) for r in rs if beside_names(r)})) or '—'} |")
     out.append("")
     prow = [r for r in rows if r.get("at_start") and r.get("at_end")]
     if prow:
-        out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s): {vram_peak(min(r['at_start'] for r in prow), max(r['at_end'] for r in prow))} MiB used — the chunked read is a CPU path; what the card held was the other lanes'.\n")
+        vpk = vram_peak(min(r['at_start'] for r in prow), max(r['at_end'] for r in prow))
+        if chains == ["cpu"]:
+            out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s): {vpk} MiB used — the chunked read is a CPU path; what the card held was the other lanes'.\n")
+        else:
+            out.append(f"Peak VRAM over the peregrine rows' window (nvidia-smi, 1 s, the card's total): {vpk} MiB used — the device chain's share is the allocator's mark (`[chunk]`/`[stage]` lines in peregrine.stderr). Peak host RSS (VmHWM) is in MiB.\n")
     # the pins
     out.append("## The equality pin (first 16 greedy tokens after a chunked prefill = the sequential ones)\n")
     poks = [p for p in pins if p.get("arm") != "seq"]
@@ -177,7 +219,15 @@ def main():
             out.append(f"- {n}: sequential arm repeatable across its repeats: {seq[0].get('identical_first16_across_repeats')}")
         for p in poks:
             if p.get("name") == n:
-                out.append(f"  - {n} / {p['arm']} (C={p.get('chunk')}) rep {p.get('repeat')}: first16 {'EQUAL' if p.get('equal_first16') else 'DIFFERS'}; all ids {'equal' if p.get('equal_all_ids') else 'differ'}")
+                # the pin as the receipts hold it: the count of equal ids and the first divergence,
+                # against the bench's reference (the sequential run of repeat 0) AND against the
+                # sequential run of the chunked run's OWN repeat — never "all ids differ", which
+                # read as every id differing where the bench's `equal_all_ids` meant "not all equal"
+                # (Orca item 578: the v0.4.1 receipts share the first 10-13 ids on every run)
+                out.append(f"  - {n} / {p['arm']} (C={p.get('chunk')}) rep {p.get('repeat')}: "
+                          + pin_reading(p.get("arm_first16"), p.get("reference_first16"),
+                                        equal=p.get("equal_first16"))
+                          + own_repeat_reading(rows, n, p))
     # the adoption arithmetic at 8K for the auto arm
     out.append("## The pre-registered gate at 8K (auto vs sequential)\n")
     planned = [a["name"] for a in (loadrow.get("arms") or []) if isinstance(a, dict)] or arms

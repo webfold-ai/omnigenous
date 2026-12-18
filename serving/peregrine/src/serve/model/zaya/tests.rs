@@ -3,7 +3,7 @@
 //! matters — the production forward agrees with a literal transcription of the reference
 //! semantics and with itself across prefill / chunked / token-at-a-time.
 
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 
 use super::super::{pack_proj_f32, ExpertW, Proj};
 use super::chart::{self, BLOCK, PACK};

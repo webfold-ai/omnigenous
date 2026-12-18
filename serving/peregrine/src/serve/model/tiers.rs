@@ -50,8 +50,8 @@
 
 use super::*;
 use apeiron::engine::{plan_tiers, PlannerError};
+use apeiron::gpu::simt::Carrier;
 use apeiron::map::hashtrinity::Table;
-use modelfold::simt::Carrier;
 use std::collections::HashMap;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

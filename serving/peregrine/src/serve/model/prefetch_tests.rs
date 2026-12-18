@@ -9,7 +9,7 @@
 
 use super::tiers_tests::{COUNTER_LOCK, ENV_LOCK};
 use super::*;
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;

@@ -486,6 +486,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "apeiron"
+version = "0.4.1"
+source = "git+https://github.com/webfold-ai/apeiron?tag=v0.4.1#f9969a86651ea7736aedfde571efe8db704be898"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "apeiron-arm"
 version = "0.1.0"
 dependencies = [
@@ -6808,7 +6816,7 @@ dependencies = [
 name = "peregrine"
 version = "0.1.0"
 dependencies = [
- "apeiron 0.3.0",
+ "apeiron 0.4.1",
  "libc",
  "memmap2 0.9.9",
  "modalities",

@@ -48,9 +48,9 @@
 //! ~/.target/devseg/release/examples/qwen4_segacc <model.gguf> [tmax] [0,1,2,100,550,2154]
 //! ```
 
-use modelfold::gpu::*;
-use modelfold::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
-use modelfold::simt_nn::{gemv_actq_bytes_sc, silu_mul_q_bytes, ActQ};
+use apeiron::gpu::nn::{gemv_actq_bytes_sc, silu_mul_q_fold_bytes, ActQ};
+use apeiron::gpu::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
+use apeiron::gpu::*;
 use peregrine::serve::gguf::{block_geom, dequant_q6_k_block, GGML_TYPE_Q6_K, QK_K};
 use peregrine::serve::gpu::{
     local_wg, make_step_named, rec_step, segs, GpuCtx, GpuDecode, Qwen4Host, Step, STAGE_CAP,
@@ -454,7 +454,7 @@ impl SharedPlan {
         );
         let silu = make_step_named(
             g,
-            &silu_mul_q_bytes(sdff, sdff, 1, s_gu),
+            &silu_mul_q_fold_bytes(sdff, sdff, 1, s_gu),
             &[gu, gu, xq2, sx2, xs2],
             1,
             1,

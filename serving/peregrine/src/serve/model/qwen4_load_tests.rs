@@ -29,7 +29,7 @@ use crate::serve::gguf::{
     GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
 };
 use crate::serve::{Engine, GenParams, Precision, Tokenizer};
-use modelfold::simt::Carrier;
+use apeiron::gpu::simt::Carrier;
 use std::path::PathBuf;
 
 /// Fixture dir; override with `PEREGRINE_GGUF_FIXTURES` when not on the build box.
