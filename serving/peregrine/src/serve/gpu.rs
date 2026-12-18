@@ -7560,23 +7560,16 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        // the sparse (kept-list) form is the RECOMPUTE form (Orca item 633): no
-                        // score crosses a lane through the workgroup's shared array — on this
-                        // driver a few (head, split) workgroups per step read pre-store values
-                        // there from the first 33-key slice on (apeiron's
-                        // `flash_partial_recompute_module` doc carries the measurements); a layer
-                        // without the indexer flashes dense through the staged form as before
-                        &if knot {
-                            flash_partial_recompute_bytes(
-                                nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
-                                nb_list,
-                            )
-                        } else {
-                            flash_partial_bytes(
-                                nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
-                                nb_list,
-                            )
-                        },
+                        // the split-K flash (Orca item 633): at v0.4.1 a lane of a later-scheduled
+                        // warp could read the slice max out of red[0] after lane 0 had stored its
+                        // pass-2 partial sum there — the serving chain's attention output moved by
+                        // 20-50 % of the row scale between two identical runs from the first
+                        // 33-key slice on; apeiron PR 89's one workgroup barrier after that read
+                        // closes it (the pinned rev carries it; the values are the staged form's)
+                        &flash_partial_bytes(
+                            nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
+                            nb_list,
+                        ),
                         &if knot {
                             // knot adds 8=kept 9=nkept to the dense 0..7 (sparse.rs)
                             vec![
@@ -10034,8 +10027,9 @@ binding count",
     /// logits compared bit for bit. MEASURED before the fix (apeiron v0.4.1's staged flash, two
     /// fresh processes on the box): the arithmetic prompt's runs differed at every one of the
     /// 248,320 logits (7.0 of a 24.4 scale) from position 1024 on — the first slice of 33 keys,
-    /// where a few flash workgroups per step read values their pass 1 had not written through the
-    /// workgroup's shared array. Ignored unless `PEREGRINE_REAL_QWEN4_GGUF` names the checkpoint;
+    /// where a few flash workgroups per step read the slice max after lane 0 had overwritten the
+    /// shared `red[0]` slot with its pass-2 partial (apeiron PR 89 closes it with one barrier).
+    /// Ignored unless `PEREGRINE_REAL_QWEN4_GGUF` names the checkpoint;
     /// `PEREGRINE_REAL_QWEN4_TMAX` sets the context (default 4096).
     #[test]
     #[ignore = "the real checkpoint: set PEREGRINE_REAL_QWEN4_GGUF and PEREGRINE_REAL_PROMPT_FILE"]
