@@ -70,10 +70,20 @@ def repeat_set(run):
     p = os.path.join(run, "REPEAT-SET")
     if os.path.exists(p):
         try:
-            return int(open(p).read().strip())
+            k = int(open(p).read().strip())
+            # 0 = a capture/pin hold through the single-pass runner, not a sweep set: no relabel
+            return k if k >= 1 else None
         except ValueError:
             return None
     return None
+
+def set_label(run):
+    """the pass's label for the `set` column: its repeat set, or `capture` for a capture hold"""
+    p = os.path.join(run, "HOLD-KIND")
+    if os.path.exists(p):
+        return open(p).read().strip()
+    k = repeat_set(run)
+    return str(k) if k else "—"   # a whole-repeat pass: the rows' own repeats name the sets
 
 def relabel(rows, k):
     """the rows of a pass that is repeat set k carry the bench's repeat 0 (one repeat per load):
@@ -104,6 +114,9 @@ def main():
             pins[run] = pin_of(run)
             for r in relabel(load(os.path.join(run, f"peregrine-{arm}.rows.jsonl")), repeat_set(run)):
                 r["apeiron"] = pins[run]
+                r["set"] = set_label(run)
+                if r["set"] == "—" and isinstance(r.get("repeat"), int):
+                    r["set"] = str(r["repeat"] + 1)   # a pass that holds a whole repeat count in one load
                 per[arm].append(r)
     pin_list = sorted(set(pins.values()))
     llama = {}
@@ -199,10 +212,10 @@ def main():
                 continue
             if not rs:
                 f0 = refused[0]
-                sets = sorted({(x.get("repeat") + 1) for x in refused if isinstance(x.get("repeat"), int)}) or ["1"]
+                sets = sorted({x.get("set") or "1" for x in refused}, key=lambda x: (x == "—", x == "capture", x))
                 out.append(f"| {n} | {arm} | {pin} | {', '.join(map(str, sets))} | {f0['prompt_tokens']} | REFUSED by the selection floor ({len(refused)} runs: the counter tripped at position {f0.get('first_overflow_position')} in every one) | — | — | — | — | — | — | {sum(x.get('overflow') or 0 for x in refused)} (first at position {f0.get('first_overflow_position')}) | — | — | {f0.get('load1_before')} | — | — | — |")
                 continue
-            sets = sorted({(r["repeat"] + 1) for r in rs if isinstance(r.get("repeat"), int)})
+            sets = sorted({r["set"] for r in rs}, key=lambda x: (x == "—", x == "capture", x))
             p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
             t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
             d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
@@ -261,7 +274,7 @@ def main():
                 out.append(f"| {r.get('name', '—')} | — | {r.get('repeat', '—')} | {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | ERROR {rp['error'][:60]} | | | | | | |")
                 continue
             n_rows += 1
-            out.append(f"| {r.get('name', '—')} | {r.get('apeiron', 'v0.4.1')} | {(r.get('repeat') + 1) if isinstance(r.get('repeat'), int) else '—'} | {r.get('repeat', '—')} | {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | {rp['max_dev_device_vs_ref']:.3e} | {rp['max_dev_cpu_vs_ref']:.3e} | {rp['max_dev_device_vs_cpu']:.3e} | {rp['min_row_scale']:.3e} | {rp['max_bound']:.3e} | {within}/{len(heads) if heads else '—'} | {'yes' if rp['all_within_bound'] else '**NO**'} |")
+            out.append(f"| {r.get('name', '—')} | {r.get('apeiron', 'v0.4.1')} | {r.get('set', '—')} | {r.get('repeat', '—')} | {r['layer']} | {r['pos']} | {r['heads']} | {r['positions']} | {rp['max_dev_device_vs_ref']:.3e} | {rp['max_dev_cpu_vs_ref']:.3e} | {rp['max_dev_device_vs_cpu']:.3e} | {rp['min_row_scale']:.3e} | {rp['max_bound']:.3e} | {within}/{len(heads) if heads else '—'} | {'yes' if rp['all_within_bound'] else '**NO**'} |")
         out.append("")
         for pin in pin_list:
             tbp = [r for r in tb if r.get("apeiron", "v0.4.1") == pin]
