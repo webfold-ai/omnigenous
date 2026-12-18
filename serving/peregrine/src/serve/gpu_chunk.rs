@@ -1012,7 +1012,36 @@ impl GpuDecode {
                         if trace() {
                             eprintln!("[trace] attn layer {li} row {t}: submit mixer");
                         }
-                        self.vk.submit_wait(ch.mixer[li].cb);
+                        // the two-backends capture (item 579): the capture layer at the capture
+                        // position replays the capture twin instead of `cb` — the same dispatches
+                        // plus the readout copy — exactly as `step_qwen4` does
+                        let cap_here = self
+                            .kv_capture
+                            .iter()
+                            .any(|k| k.layer == li && k.pos == base_pos + t && k.taken.is_none());
+                        self.vk.submit_wait(if cap_here {
+                            ch.mixer[li].capture.expect(
+                                "the capture layer carries its twin (recorded at the build)",
+                            )
+                        } else {
+                            ch.mixer[li].cb
+                        });
+                        if cap_here {
+                            let cap = self
+                                .kv_capture
+                                .iter_mut()
+                                .find(|k| {
+                                    k.layer == li && k.pos == base_pos + t && k.taken.is_none()
+                                })
+                                .expect("cap_here implies the capture is armed");
+                            super::gpu::kv_capture_fetch(
+                                &self.vk, cap, ch, self.tmax, m.cfg.nh, m.cfg.nkv, m.cfg.hd,
+                            );
+                        }
+                        // the KV tier's tally for this row's attention read (item 579)
+                        if let Some(kt) = self.kv_tier.as_mut() {
+                            super::gpu::kv_tally_layer(kt, li, base_pos + t);
+                        }
                         let rows = ch.mix_rows[li] as usize;
                         let base = ch.rb.add(ch.off_o);
                         let d = &mut deltas[t];

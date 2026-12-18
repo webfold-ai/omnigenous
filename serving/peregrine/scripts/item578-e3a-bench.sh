@@ -9,6 +9,17 @@
 #   ITEM578_CHAIN=device runs the qwen4exp DEVICE chain (Orca item 578: SERVEFOLD_GPU=1, the bench's
 #   --device; the card must have 4,000 MiB free at admission); unset = the CPU control chain.
 #
+# THE KV SWEEP (Orca item 579, E3b; Operately e3b-int8-kv-resident-on-Hbjk37Q3qq7POwEvM0AV8u):
+#   ITEM578_CHAIN=device ITEM578_KV_ARMS=full,half,quarter,floor runs the peregrine bench ONCE PER
+#   KV ARM (the tier changes the context's recorded segments, so one load serves one arm; every
+#   load gated at ITEM579_LOAD_GATE_MIB, default 42,000 MiB of MemAvailable, refused — never waited
+#   on, never killed — with the reading logged), rows in peregrine-<arm>.rows.jsonl, every non-full
+#   arm pinned against the full arm's rows (--kv-ref), the two-backends capture (--two-backends
+#   ITEM579_TWO_BACKENDS, default 3,39:2047) on the full arm, the prefill dial ITEM579_PREFILL
+#   (default seq: main's served device default — the control is the incumbent). The 900-second
+#   hand-off rule (ITEM579_HANDOFF=1): the first time the lease is seen free it is left free for
+#   900 s and the wait logged, then taken; the pass notes it once (run/HANDOFF-DONE).
+#
 # L1 = the runtime's own defaults (b 2048, ub 512, layers auto-fit); L2 = -b 512 -ub 512 (the
 # pre-registration's "default"); L3 = -b 8192 -ub 8192. The llama.cpp arms are a label, never a
 # row of ours: the client posts the SAME rendered prompts the peregrine bench wrote (--pin) as raw
@@ -35,6 +46,10 @@ while [ $# -gt 4 ]; do a=$5; shift; case "$a" in
 esac; done
 PORT=${ITEM578_PORT:-18478}
 NGL=${ITEM578_LLAMA_NGL:-}
+KV_ARMS=${ITEM578_KV_ARMS:-}
+KV_PREFILL=${ITEM579_PREFILL:-seq}
+KV_TWO=${ITEM579_TWO_BACKENDS:-3,39:2047}
+LOAD_GATE_MIB=${ITEM579_LOAD_GATE_MIB:-42000}
 TAG=$ITEM578_WORK/run/e3a-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$TAG"
 LOG=$TAG/pass.log
@@ -55,6 +70,21 @@ if [ -n "$OTHER" ]; then say "beside: $OTHER"; echo "$OTHER" > "$TAG/BESIDE"; fi
 [ -e "$ITEM578_GGUF" ] || { say "no GGUF at $ITEM578_GGUF"; exit 66; }
 SRV=$ITEM578_RUNTIME/llama-server
 [ -x "$SRV" ] || { say "no llama-server in $ITEM578_RUNTIME"; exit 66; }
+# ── the 900-second hand-off rule (item 579): the FIRST time this lane sees the lease free it leaves
+#    it free for 900 s so another lane can take it, and logs the wait; then it takes it ─────────
+if [ "${ITEM579_HANDOFF:-0}" = 1 ] && [ ! -e "$ITEM578_WORK/run/HANDOFF-DONE" ]; then
+  exec 9>"$ITEM578_LEASE"
+  if flock -n 9; then
+    flock -u 9
+    say "HAND-OFF: the lease was free at $(at) — left free for 900 s per the hand-off rule"
+    sleep 900
+    say "HAND-OFF: the 900 s are over at $(at) — taking the lease now (first seen free: the 900 s wait is logged above)"
+    mkdir -p "$ITEM578_WORK/run"; date -u +%FT%TZ > "$ITEM578_WORK/run/HANDOFF-DONE"
+  else
+    flock -u 9 2>/dev/null || true
+    say "HAND-OFF: the lease was BUSY at $(at) — nothing to hand off; the rule applies to a free lease"
+  fi
+fi
 exec 9>"$ITEM578_LEASE"
 if ! flock -n 9; then say "LEASE-BUSY: the item lease is held by another job — one job at a time"; echo "LEASE-BUSY" > "$TAG/REFUSED"; exit 75; fi
 A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
@@ -133,12 +163,41 @@ fi
 [ -n "${ITEM578_TALLY_FILE:-}" ] && export SERVEFOLD_ROUTE_TALLY_FILE="$ITEM578_TALLY_FILE" && say "route tally -> $ITEM578_TALLY_FILE"
 # the device chain: SERVEFOLD_GPU selects it (fresh_decode_state); the bench sets the dial per arm
 if [ "$CHAIN" = device ]; then export SERVEFOLD_GPU=1; else unset SERVEFOLD_GPU; fi
-( while true; do echo "$(at) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$TAG/peregrine.load" 9>&- & SP3=$!
-nice -n 5 "$ITEM578_BIN" "$ITEM578_GGUF" "$NP" "$NG" "$CTX" --arms "$ARMS" --repeat "$REPEAT" --prompts "$PROMPTS" --pin "$TAG/prompts.json" "${BENCH_ARGS[@]}" > "$TAG/peregrine.rows.jsonl" 2> "$TAG/peregrine.stderr" 9>&-
-PRC=$?; kill $SP3 2>/dev/null; wait $SP3 2>/dev/null
-say "peregrine rc=$PRC rows=$(grep -c '"kind":"row"' "$TAG/peregrine.rows.jsonl") pins ok $(grep -o '"pins_ok":[0-9]*' "$TAG/peregrine.rows.jsonl" | tail -1) of $(grep -o '"pins_all":[0-9]*' "$TAG/peregrine.rows.jsonl" | tail -1)"
-grep '"kind":"load"' "$TAG/peregrine.rows.jsonl" | cut -c1-600
-[ "$PRC" -eq 0 ] || say "peregrine bench did not finish (rc $PRC) — the rows it wrote are kept"
+# one peregrine bench process (ONE load): the samplers beside it, the rc and the row count logged
+run_peregrine() {
+  local OUT=$1; shift
+  ( while true; do echo "$(at) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$OUT.load" 9>&- & SP3=$!
+  nice -n 5 "$ITEM578_BIN" "$ITEM578_GGUF" "$NP" "$NG" "$CTX" --arms "$ARMS" --repeat "$REPEAT" --prompts "$PROMPTS" --pin "$OUT.prompts.json" "${BENCH_ARGS[@]}" "$@" > "$OUT.rows.jsonl" 2> "$OUT.stderr" 9>&-
+  PRC=$?; kill $SP3 2>/dev/null; wait $SP3 2>/dev/null
+  say "peregrine $(basename "$OUT") rc=$PRC rows=$(grep -c '"kind":"row"' "$OUT.rows.jsonl") refused=$(grep -c '"kind":"refused"' "$OUT.rows.jsonl") pins ok $(grep -o '"pins_ok":[0-9]*' "$OUT.rows.jsonl" | tail -1) of $(grep -o '"pins_all":[0-9]*' "$OUT.rows.jsonl" | tail -1)"
+  grep '"kind":"load"' "$OUT.rows.jsonl" | cut -c1-700
+  [ "$PRC" -eq 0 ] || say "peregrine bench did not finish (rc $PRC) — the rows it wrote are kept"
+}
+if [ -n "$KV_ARMS" ]; then
+  # ── THE KV SWEEP (Orca item 579): one load per arm; every load gated, refused never waited on ──
+  say "== peregrine KV sweep: arms $KV_ARMS, prefill dial $KV_PREFILL, prompts $PROMPTS, np $NP, n_gen $NG, ctx $CTX, repeat $REPEAT; gate $LOAD_GATE_MIB MiB before every load"
+  ARMS=$KV_PREFILL
+  FULLROWS=""
+  for kvarm in ${KV_ARMS//,/ }; do
+    A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
+    say "gate before the $kvarm load: MemAvailable $A MiB (gate $LOAD_GATE_MIB), root $D MiB (floor 8000), vram free $(vfree) MiB, load $(cut -d' ' -f1-3 /proc/loadavg), beside: $(others)"
+    if [ "$A" -lt "$LOAD_GATE_MIB" ] || [ "$D" -lt 8000 ]; then
+      say "LOAD-REFUSED: MemAvailable $A MiB (gate $LOAD_GATE_MIB), root $D MiB (floor 8000) — the $kvarm load does not start; nothing is waited on, nothing is killed"
+      echo "LOAD-REFUSED arm=$kvarm mem=$A root=$D" > "$TAG/REFUSED-$kvarm"
+      break
+    fi
+    EXTRA=(--kv "$kvarm")
+    [ "$kvarm" = full ] && EXTRA+=(--two-backends "$KV_TWO")
+    [ "$kvarm" != full ] && [ -n "$FULLROWS" ] && EXTRA+=(--kv-ref "$FULLROWS")
+    say "== peregrine arm $kvarm: ${EXTRA[*]}"
+    run_peregrine "$TAG/peregrine-$kvarm" "${EXTRA[@]}"
+    [ "$kvarm" = full ] && FULLROWS="$TAG/peregrine-full.rows.jsonl" && cp -f "$TAG/peregrine-full.prompts.json" "$TAG/prompts.json"
+    say "after the $kvarm load: mem $(avail) MiB, root $(df -Pm / | awk 'NR==2 {print $4}') MiB, vram free $(vfree) MiB"
+  done
+else
+  say "== peregrine: arms $ARMS, prompts $PROMPTS, np $NP, n_gen $NG, ctx $CTX, repeat $REPEAT"
+  run_peregrine "$TAG/peregrine"
+fi
 # ── llama.cpp beside: the same prompts, raw completions, one server at a time ───────────────
 for arm in ${LLAMA//,/ }; do
   case "$arm" in
@@ -185,6 +244,10 @@ for l in sys.stdin:
   say "llama.cpp $arm: server stopped rc=$?; vram free $(vfree) MiB"
 done
 say "== table"
-python3 "$HERE/item578-e3a-table.py" --run "$TAG" > "$TAG/TABLE.md" 2> "$TAG/table.err" 9>&- || { say "table rc=$? — see table.err"; tail -5 "$TAG/table.err"; }
+if [ -n "$KV_ARMS" ]; then
+  python3 "$HERE/item579-kv-table.py" --run "$TAG" --arms "$KV_ARMS" --llama "$LLAMA" > "$TAG/TABLE.md" 2> "$TAG/table.err" 9>&- || { say "table rc=$? — see table.err"; tail -5 "$TAG/table.err"; }
+else
+  python3 "$HERE/item578-e3a-table.py" --run "$TAG" > "$TAG/TABLE.md" 2> "$TAG/table.err" 9>&- || { say "table rc=$? — see table.err"; tail -5 "$TAG/table.err"; }
+fi
 cat "$TAG/TABLE.md" 2>/dev/null | head -80
 echo "$TAG" > "$ITEM578_WORK/run/LAST"

@@ -48,6 +48,9 @@ pub mod gpu_pool;
 /// chart work.
 #[cfg(feature = "gpu")]
 pub mod gpu_q6;
+/// The two-backends row of the qwen4exp device chain (Orca item 579): one attention read on the
+/// basis's Vulkan kernels and on its CPU core, compared against an f64 reference with the bound.
+pub mod kv_twobackend;
 pub mod merge;
 #[allow(missing_docs)]
 pub mod model;

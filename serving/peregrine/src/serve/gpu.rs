@@ -915,6 +915,13 @@ pub struct GpuDecode {
     /// dense/hybrid chain, whose one command buffer `step` replays; `Some` when `new` dispatched
     /// to [`GpuDecode::new_qwen4`], and then `step_qwen4` is the only valid step entry.
     pub(crate) q4: Option<Qwen4Chain>,
+    /// **The qwen4 chain's KV tier** (Orca item 579): `None` on the full-resident incumbent and on
+    /// the dense chain; `Some` when the attention layers' store planes live on the host and a
+    /// compact device pool serves the QSA cut's kept list.
+    pub(crate) kv_tier: Option<KvTierDev>,
+    /// **The two-backends capture** (Orca item 579): the capture layer's staging, and the read once
+    /// taken. `None` unless `model::kv_tier::set_kv_capture` armed one before the build.
+    pub(crate) kv_capture: Vec<KvCaptureDev>,
     /// max positions the K/V caches were sized for
     pub tmax: u32,
     /// **Dispatches recorded into the one replayed command buffer** — the per-token dispatch count,
@@ -994,15 +1001,14 @@ impl GpuDecode {
         if model.cfg.hc > 1 {
             return Self::new_qwen4(model, tmax);
         }
-        let c = &model.cfg;
-        // The GPU face is `words`/`dm`; `pack_lean` DROPS it unless SERVEFOLD_GPU_FACE is set, and the
-        // resulting empty upload is the `[AC4-LOADER]` trap — every logit 0.0000 at a record tok/s.
-        // Refuse to build rather than reproduce it.
-        //
-        // **Asked of the projection the layer ACTUALLY carries.** This read `layers[0].qkv`, which on
-        // a hybrid checkpoint is empty by construction — layer 0 there is recurrent and its
-        // projections live in `dn`. So the probe reported "no GPU face" for a model whose face was
-        // fully packed, and the refusal was indistinguishable from the real one it exists to catch.
+        let c = &model.cfg; // The GPU face is `words`/`dm`; `pack_lean` DROPS it unless SERVEFOLD_GPU_FACE is set, and the
+                            // resulting empty upload is the `[AC4-LOADER]` trap — every logit 0.0000 at a record tok/s.
+                            // Refuse to build rather than reproduce it.
+                            //
+                            // **Asked of the projection the layer ACTUALLY carries.** This read `layers[0].qkv`, which on
+                            // a hybrid checkpoint is empty by construction — layer 0 there is recurrent and its
+                            // projections live in `dn`. So the probe reported "no GPU face" for a model whose face was
+                            // fully packed, and the refusal was indistinguishable from the real one it exists to catch.
         let no_face = |l: &crate::serve::LayerW| match l.dn.as_ref() {
             Some(d) => d.qkv.words.is_empty(),
             None => l.qkv.words.is_empty(),
@@ -3469,6 +3475,8 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 t_seed: 0.0,
                 n_seed: 0,
                 recur_bufs,
+                kv_tier: None,
+                kv_capture: Vec::new(),
                 q4: None,
             })
         }
@@ -3541,6 +3549,66 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
     /// is a device-side memset, so this costs one short command buffer rather than a host copy.
     /// A dense model has no recurrent buffers and this is a no-op.
     pub fn reset_recurrent(&mut self) {
+        // ── the KV tier's slot map (Orca item 579): re-seeded with the recurrent carry ────────
+        // every slot EMPTY (`0xFFFFFFFF`), every stamp 0, the fill counters 0, the tally 0 — a
+        // fresh sequence starts with an empty pool exactly as it starts with a cleared carry
+        if let Some(kt) = self.kv_tier.as_ref() {
+            unsafe {
+                let cb = self.vk.command_buffer();
+                self.vk.begin(cb);
+                for layer in kt.per_layer.iter().flatten() {
+                    let nb = kt.tmax.div_ceil(layer.kpool);
+                    (self.vk.fill_buffer)(
+                        cb,
+                        layer.slot_of,
+                        0,
+                        (kt.nkv * nb as usize * 4) as u64,
+                        u32::MAX,
+                    );
+                    (self.vk.fill_buffer)(
+                        cb,
+                        layer.block_at,
+                        0,
+                        (kt.nkv * layer.geom.pslots as usize * 4) as u64,
+                        u32::MAX,
+                    );
+                    (self.vk.fill_buffer)(
+                        cb,
+                        layer.last_used,
+                        0,
+                        (kt.nkv * layer.geom.pslots as usize * 4) as u64,
+                        0,
+                    );
+                }
+                self.vk.barrier(
+                    cb,
+                    STAGE_TRANSFER,
+                    STAGE_COMPUTE,
+                    ACCESS_TRANSFER_WRITE,
+                    ACCESS_SHADER_READ | ACCESS_SHADER_WRITE,
+                );
+                check((self.vk.end_cb)(cb), "vkEndCommandBuffer");
+                self.vk.submit_wait(cb);
+            }
+            if let Some(kt) = self.kv_tier.as_mut() {
+                kt.misses = 0;
+                kt.kept = 0;
+                kt.steps = 0;
+                for (li, o) in kt.overflow_now.iter_mut().enumerate() {
+                    *o = 0;
+                    // the host-visible fill/overflow words: pool_alloc writes the first `nkv`
+                    // fresh every step and only INCREMENTS the overflow words, so a fresh
+                    // sequence zeroes them here
+                    if let Some(layer) = kt.per_layer.get(li).and_then(|l| l.as_ref()) {
+                        unsafe {
+                            for w in 0..2 * kt.nkv {
+                                layer.nfill_map.add(w).write_volatile(0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if self.recur_bufs.is_empty() {
             return;
         }
@@ -3566,6 +3634,66 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
     /// a caller can report the reset rather than assume it.
     pub fn recurrent_buffers(&self) -> usize {
         self.recur_bufs.len()
+    }
+
+    // ── THE KV TIER and THE CAPTURE (Orca item 579) ─────────────────────────────────────────
+
+    /// The KV tier this context was built with: `None` on the full-resident incumbent and on the
+    /// dense chain; the pools, the bytes and the share a row quotes otherwise.
+    pub fn kv_tier_info(&self) -> Option<crate::serve::model::kv_tier::KvTierInfo> {
+        use crate::serve::model::kv_tier::tier_info;
+        let kt = self.kv_tier.as_ref()?;
+        let geoms: Vec<_> = kt.per_layer.iter().flatten().map(|l| l.geom).collect();
+        Some(tier_info(
+            kt.share,
+            &geoms,
+            kt.kn,
+            kt.nkv,
+            kt.attn_layers,
+            kt.tmax,
+        ))
+    }
+
+    /// The run's hit/miss tally since the last fresh state ([`Self::reset_recurrent`] zeroes it).
+    pub fn kv_tally(&self) -> Option<crate::serve::model::kv_tier::KvTally> {
+        use crate::serve::model::kv_tier::{plane_bytes_per_position, KvTally};
+        let kt = self.kv_tier.as_ref()?;
+        let per_kv_head = plane_bytes_per_position(kt.kn, kt.nkv) / kt.nkv.max(1);
+        let kpool = kt
+            .per_layer
+            .iter()
+            .flatten()
+            .map(|l| l.kpool as u64)
+            .max()
+            .unwrap_or(1);
+        Some(KvTally {
+            misses: kt.misses,
+            hits: kt.kept.saturating_sub(kt.misses),
+            overflow: kt.overflow(),
+            steps: kt.steps,
+            miss_bytes: kt.misses * kpool * per_kv_head as u64,
+        })
+    }
+
+    /// The two-backends capture this context is armed with and has not taken yet: the first
+    /// `(layer, pos)` still owed.
+    pub fn kv_capture_armed(&self) -> Option<(usize, usize)> {
+        self.kv_capture
+            .iter()
+            .find(|k| k.taken.is_none())
+            .map(|k| (k.layer, k.pos))
+    }
+
+    /// The KV tier's overflow events so far (Orca item 579): `pool_alloc`'s counters summed over
+    /// the tiered layers, as the last step's tally read them; 0 without a tier.
+    pub(crate) fn kv_overflow_events(&self) -> u64 {
+        self.kv_tier.as_ref().map_or(0, KvTierDev::overflow)
+    }
+
+    /// Take the two-backends captures that have been read (one per armed layer, each after the
+    /// step at its position); `None` when nothing is left to take.
+    pub fn kv_capture_take(&mut self) -> Option<crate::serve::kv_twobackend::AttentionCapture> {
+        self.kv_capture.iter_mut().find_map(|k| k.taken.take())
     }
 
     pub fn reset_timers(&mut self) {
@@ -6044,6 +6172,100 @@ pub(crate) struct QSeg {
     /// sequence is identical; only the timing windows differ. `None` records the mixer whole —
     /// the default, and the served shape when the flag is off.
     pub(crate) idx_split: Option<(CommandBuffer, CommandBuffer, CommandBuffer, CommandBuffer)>,
+    /// **The two-backends capture twin** (Orca item 579): the SAME dispatches as `cb`, with the
+    /// attention read — the query rows, the `flash_combine` output before the output gate, the
+    /// gate — copied into the readback window right after `flash_combine`. Recorded only for the
+    /// capture layer when `model::kv_tier::set_kv_capture` armed one, and replayed instead of `cb`
+    /// for the capture position alone (every other dispatch is identical, so the step's state is
+    /// unchanged). `None` everywhere else.
+    pub(crate) capture: Option<CommandBuffer>,
+}
+
+/// **The compact KV pool of one attention layer** (Orca item 579): the tier's device half — the
+/// pool planes the compact flash reads (`pk` mirrors `kcq`, `pv` mirrors `vc`, `psk` mirrors `sk`,
+/// each at `tmax → pslots·kpool`), the slot map `pool_alloc` keeps, its fill list, and the
+/// host-visible fill counter the hit/miss tally reads after each submit. Built only under a
+/// non-full `model::kv_tier`; every kernel is apeiron's (`pool_alloc`, `pool_fill`, the compact
+/// `flash_partial`).
+#[allow(
+    dead_code,
+    reason = "the handles back the recorded segment's descriptor sets and must outlive them"
+)]
+pub(crate) struct KvPoolDev {
+    pub(crate) geom: crate::serve::model::kv_tier::KvPoolGeom,
+    /// the store's pool count `ceil(tmax / kpool)`: the kept list's row stride and the slot map's
+    /// block-id space
+    pub(crate) nb: u32,
+    pub(crate) pk: Handle,
+    pub(crate) pv: Handle,
+    pub(crate) psk: Handle,
+    pub(crate) slot_of: Handle,
+    pub(crate) block_at: Handle,
+    pub(crate) last_used: Handle,
+    pub(crate) slot: Handle,
+    pub(crate) fills: Handle,
+    pub(crate) nfill: Handle,
+    pub(crate) nfill_map: *mut u32,
+}
+
+/// The qwen4 chain's KV tier as the step loop and the fresh-state reset see it (Orca item 579):
+/// per attention layer the slot map `pool_alloc` keeps (re-seeded between sequences) and the
+/// host-visible fill counter the tally reads, plus the run's hit/miss counters.
+#[allow(
+    dead_code,
+    reason = "the handles back the recorded segment's descriptor sets and must outlive them"
+)]
+pub(crate) struct KvTierLayer {
+    pub(crate) geom: crate::serve::model::kv_tier::KvPoolGeom,
+    pub(crate) kpool: u32,
+    pub(crate) slot_of: Handle,
+    pub(crate) block_at: Handle,
+    pub(crate) last_used: Handle,
+    pub(crate) nfill_map: *mut u32,
+}
+
+/// The tier's run-level state: the per-layer bookkeeping and the tally since the last reset.
+pub(crate) struct KvTierDev {
+    /// the share the context was built with (the receipt quotes it, not the dial's later value)
+    pub(crate) share: crate::serve::model::kv_tier::KvShare,
+    pub(crate) per_layer: Vec<Option<KvTierLayer>>,
+    pub(crate) kn: usize,
+    pub(crate) nkv: usize,
+    pub(crate) attn_layers: usize,
+    pub(crate) idx_top_k: usize,
+    pub(crate) tmax: u32,
+    /// blocks (pools) that crossed store → pool: Σ `nfill[kvh]` over (layer, kv-head, step)
+    pub(crate) misses: u64,
+    /// `nfill[nkv + kvh]` is a COUNTER pool_alloc only ever increments; per layer, its current
+    /// value (the last step's read) — `overflow()` sums them, and a nonzero sum means `P < |kept|`
+    /// happened and the run's numbers are invalid
+    pub(crate) overflow_now: Vec<u64>,
+    /// Σ over (layer, step) of the kept-list length (`model::kv_tier::kept_at`)
+    pub(crate) kept: u64,
+    /// (layer, step) pairs tallied
+    pub(crate) steps: u64,
+}
+
+impl KvTierDev {
+    /// The overflow events counted so far, over every tiered layer (0 on a valid run).
+    pub(crate) fn overflow(&self) -> u64 {
+        self.overflow_now.iter().sum()
+    }
+}
+
+/// The two-backends capture (Orca item 579): the capture layer's store planes and the host-visible
+/// staging a transfer fills at the capture position.
+pub(crate) struct KvCaptureDev {
+    pub(crate) layer: usize,
+    pub(crate) pos: usize,
+    kcq: Handle,
+    sk: Handle,
+    vc: Handle,
+    /// `(buffer, mapped pointer)` for the K codes, the K scales (f32) and the f16 V (bytes)
+    stage_k: (Handle, *mut u8),
+    stage_sk: (Handle, *mut f32),
+    stage_v: (Handle, *mut u8),
+    pub(crate) taken: Option<crate::serve::kv_twobackend::AttentionCapture>,
 }
 
 /// **The qwen4 chain's device half** — the dense chain's recorded nodes, split per segment, plus
@@ -6130,6 +6352,11 @@ pub(crate) struct Qwen4Chain {
     pub(crate) off_o: usize,
     /// element offset of the FFN-output row inside `rb`.
     pub(crate) off_d: usize,
+    /// element offsets of the two-backends capture window inside `rb` (Orca item 579): the
+    /// query rows, the pre-gate attention readout, the gate — `qn` each.
+    pub(crate) off_cap_q: usize,
+    pub(crate) off_cap_att: usize,
+    pub(crate) off_cap_gate: usize,
     /// rows the mixer left in `o`, per layer — the split-K partial count the host must sum.
     pub(crate) mix_rows: Vec<u32>,
     /// the activation deinterleave the built charts read (`pack()/4`), uniform across the chain's
@@ -6402,6 +6629,23 @@ impl GpuDecode {
     /// runs), so its row chart stays CPU-resident and the routing decisions are bit-identical
     /// to the CPU path's.
     pub fn new_qwen4(model: &Model, tmax: u32) -> Option<GpuDecode> {
+        Self::new_qwen4_with(
+            model,
+            tmax,
+            crate::serve::model::kv_tier::kv_tier(),
+            crate::serve::model::kv_tier::kv_capture(),
+        )
+    }
+
+    /// [`Self::new_qwen4`] with the KV tier and the two-backends capture given EXPLICITLY (Orca
+    /// item 579) — the form the device tests use, so they never touch the process dial another
+    /// test's context build may be reading.
+    pub fn new_qwen4_with(
+        model: &Model,
+        tmax: u32,
+        kv_tier_read: crate::serve::model::kv_tier::KvTier,
+        capture_at: Option<crate::serve::model::kv_tier::KvCapture>,
+    ) -> Option<GpuDecode> {
         let c = &model.cfg;
         assert!(
             c.hc > 1,
@@ -6451,6 +6695,30 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let hidden_u = hidden as u32;
         let (nh, nkv, hd) = (c.nh as u32, c.nkv as u32, c.hd as u32);
         let (qn, kn) = (nh * hd, nkv * hd);
+        // ── THE KV TIER and THE CAPTURE (Orca item 579), given by the caller: the resident share
+        // the attention layers are built with (`model::kv_tier`: the store planes on the host and
+        // a compact device pool, or the incumbent's device store) and the one attention read the
+        // two-backends row copies out. Both are fixed BEFORE this build.
+        if let Some(cap) = capture_at.as_ref() {
+            for &layer in &cap.layers {
+                let kpool = c.compress[layer];
+                assert!(
+                    layer < model.layers.len() && model.layers[layer].dn.is_none(),
+                    "gpu(qwen4): the two-backends capture layer {layer} is not an attention layer of this model"
+                );
+                assert!(
+                    crate::serve::model::kv_tier::capture_is_keep_all(
+                        cap.pos, kpool, c.idx_top_k
+                    ),
+                    "gpu(qwen4): the two-backends capture position {} is past the QSA cut's keep-all \
+range on layer {layer} ({} complete pools > top_k/kpool {}): the CPU core reads the dense causal \
+window, so the capture must sit where the device's knot read IS that window",
+                    cap.pos,
+                    (cap.pos + 1) / kpool.max(1),
+                    c.idx_top_k / kpool.max(1)
+                );
+            }
+        }
         let qkv_m = qn + 2 * kn;
         let qkv_m_proj = if c.attn_gate { 2 * qn + 2 * kn } else { qkv_m };
         let scale = 1.0f32 / (hd as f32).sqrt();
@@ -6495,6 +6763,9 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
             kcq: Handle,
             sk: Handle,
             vc: Handle,
+            // THE KV TIER (Orca item 579): `Some` when the store planes above live in HOST memory
+            // and this layer's kept pools are served from a compact device pool
+            pool: Option<KvPoolDev>,
             // THE QSA INDEXER on the device (`simt_nn::idx_*` + the knot flash): the raw-key
             // plane, the two projections' device charts and scratches, the pooled-key rows, and
             // the kept list the sparse flash folds. `has_idx` false (no indexer on the layer, or
@@ -6566,6 +6837,10 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let mut shs: Vec<Option<ShDev>> = Vec::with_capacity(model.layers.len());
         let mut recur_bufs: Vec<(Handle, u64)> = Vec::new();
         let mut kv_handles: Vec<(Handle, Handle, Handle)> = Vec::with_capacity(model.layers.len());
+        // the tier's per-layer bookkeeping for the step loop's tally and the fresh-state reset
+        let mut kv_tier_layers: Vec<Option<KvTierLayer>> = Vec::with_capacity(model.layers.len());
+        // the capture's staging for the store planes of the capture layers, filled at the build
+        let mut kv_capture_dev: Vec<KvCaptureDev> = Vec::new();
         for (li, lw) in model.layers.iter().enumerate() {
             assert!(
                 lw.hc.is_some(),
@@ -6673,6 +6948,7 @@ checkpoint disagrees with itself",
                     attns.push(None);
                     shs.push(sh_dev);
                     kv_handles.push((Handle::default(), Handle::default(), Handle::default()));
+                    kv_tier_layers.push(None);
                 }
                 None => {
                     n_att += 1;
@@ -6680,9 +6956,164 @@ checkpoint disagrees with itself",
                     pack_check(qkv_cr, "attention qkv");
                     let (o_w, o_dm, o_cr) = face_of(&lw.o);
                     pack_check(o_cr, "attention o");
-                    let kcq = unsafe { g.dev((kn * tmax) as usize) };
-                    let sk = unsafe { g.dev((nkv * tmax) as usize * 4) };
-                    let vc = unsafe { g.dev((kn * tmax) as usize * 2) };
+                    // ── THE KV TIER (Orca item 579) ──────────────────────────────────────────
+                    // `full`: the store planes on the device, no pool — the incumbent, byte for
+                    // byte. A share: the SAME planes in HOST memory (the cold tier; the device
+                    // reads the misses over PCIe, the dense chain's `DEC_KNOT_HOSTKV` form) and a
+                    // compact pool of `pslots` pools per kv-head on the device that `pool_alloc`
+                    // keeps over the QSA cut's kept list — the selection floor
+                    // (`floor_pslots` = top_k/kpool + 1) is printed, and a pool under it is built
+                    // so the kernel's own overflow counter can be the receipt that refuses it.
+                    let kpool = c.compress[li] as u32;
+                    let geom = match crate::serve::model::kv_tier::resolve(
+                        &kv_tier_read,
+                        kpool as usize,
+                        c.idx_top_k,
+                    ) {
+                        Some(_) if lw.idx.is_none() || kpool == 0 => panic!(
+                            "gpu(qwen4): the KV tier asked for a share on layer {li}, which has no \
+QSA selection (indexer {}, compress {kpool}) — the compact pool is served from the cut's kept \
+list and has no dense form; refusing",
+                            lw.idx.is_some()
+                        ),
+                        g => g,
+                    };
+                    let store_on_host = geom.is_some();
+                    // the cold store: HOST-VISIBLE storage the device reads over PCIe (the dense
+                    // chain's `DEC_KNOT_HOSTKV` form), with TRANSFER_SRC so the two-backends
+                    // capture can copy the planes out from under a tier too
+                    let host_store = |bytes: usize| unsafe {
+                        vk.buffer(
+                            bytes.max(4) as u64,
+                            BUFFER_USAGE_STORAGE
+                                | BUFFER_USAGE_TRANSFER_DST
+                                | BUFFER_USAGE_TRANSFER_SRC,
+                            MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                        )
+                        .unwrap_or_else(|| {
+                            panic!("gpu(qwen4): the tier's host store of {bytes} B refused")
+                        })
+                        .0
+                    };
+                    let kcq = unsafe {
+                        if store_on_host {
+                            host_store((kn * tmax) as usize)
+                        } else {
+                            g.dev((kn * tmax) as usize)
+                        }
+                    };
+                    let sk = unsafe {
+                        if store_on_host {
+                            host_store((nkv * tmax) as usize * 4)
+                        } else {
+                            g.dev((nkv * tmax) as usize * 4)
+                        }
+                    };
+                    let vc = unsafe {
+                        if store_on_host {
+                            host_store((kn * tmax) as usize * 2)
+                        } else {
+                            g.dev((kn * tmax) as usize * 2)
+                        }
+                    };
+                    let pool = geom.map(|geom| {
+                        let nb = tmax.div_ceil(kpool);
+                        let (pslots, ppos) = (geom.pslots, geom.ppos);
+                        let per_pos = crate::serve::model::kv_tier::plane_bytes_per_position(kn as usize, nkv as usize);
+                        eprintln!(
+                            "gpu(qwen4): KV tier on layer {li}: the store ({} B/position over {} kv-heads) in HOST memory, \
+a compact pool of {pslots} pools ({ppos} positions, {:.2} MiB over {} kv-heads) on the device; the \
+selection floor is {} pools — {}",
+                            per_pos,
+                            nkv,
+                            ppos as f64 * per_pos as f64 * nkv as f64 / (1u64 << 20) as f64,
+                            nkv,
+                            geom.floor,
+                            if geom.admissible {
+                                "admissible".to_string()
+                            } else {
+                                format!(
+                                    "BELOW IT by {} pools: pool_alloc's overflow counter nfill[nkv+kvh] will trip and every number from this run is invalid",
+                                    geom.floor.saturating_sub(pslots)
+                                )
+                            }
+                        );
+                        // 2·nkv words, HOST-VISIBLE: the per-head fill count then the per-head
+                        // OVERFLOW count — the hit/miss tally reads them after each submit
+                        let (nfill, nfill_map) = unsafe {
+                            let (b, m) = vk
+                                .buffer(
+                                    (nkv as u64) * 2 * 4,
+                                    BUFFER_USAGE_STORAGE,
+                                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                                )
+                                .expect("gpu(qwen4): the pool's fill counter refused");
+                            (b, vk.map(m).cast::<u32>())
+                        };
+                        let slot_of = unsafe { g.up_u32(&vec![u32::MAX; (nkv * nb) as usize]) };
+                        let block_at = unsafe { g.up_u32(&vec![u32::MAX; (nkv * pslots) as usize]) };
+                        let last_used = unsafe { g.up_u32(&vec![0u32; (nkv * pslots) as usize]) };
+                        KvPoolDev {
+                            geom,
+                            nb,
+                            pk: unsafe { g.dev((nkv * ppos * hd) as usize) },
+                            pv: unsafe { g.dev((nkv * ppos * hd) as usize * 2) },
+                            psk: unsafe { g.dev((nkv * ppos) as usize * 4) },
+                            slot_of,
+                            block_at,
+                            last_used,
+                            slot: unsafe { g.dev((nh * nb) as usize * 4) },
+                            fills: unsafe { g.dev((nkv * pslots) as usize * 2 * 4) },
+                            nfill,
+                            nfill_map,
+                        }
+                    });
+                    if let Some(p) = pool.as_ref() {
+                        // the slot map and the fill counter live past the forgotten graph: the
+                        // reset between sequences re-seeds them and the tally reads the counter
+                        for w in 0..2 * nkv as usize {
+                            unsafe { p.nfill_map.add(w).write_volatile(0) };
+                        }
+                        kv_tier_layers.push(Some(KvTierLayer {
+                            geom: p.geom,
+                            kpool,
+                            slot_of: p.slot_of,
+                            block_at: p.block_at,
+                            last_used: p.last_used,
+                            nfill_map: p.nfill_map,
+                        }));
+                    } else {
+                        kv_tier_layers.push(None);
+                    }
+                    if capture_at
+                        .as_ref()
+                        .is_some_and(|cap| cap.layers.contains(&li))
+                    {
+                        // the capture's staging for THIS layer's store planes: host-visible,
+                        // mapped, filled by a transfer at the capture position
+                        let stage = |bytes: usize| unsafe {
+                            vk.buffer(
+                                bytes as u64,
+                                BUFFER_USAGE_TRANSFER_DST,
+                                MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                            )
+                            .expect("gpu(qwen4): the capture's staging refused")
+                        };
+                        let (bk, mk_) = stage((kn * tmax) as usize);
+                        let (bsk, msk) = stage((nkv * tmax) as usize * 4);
+                        let (bv, mv) = stage((kn * tmax) as usize * 2);
+                        kv_capture_dev.push(KvCaptureDev {
+                            layer: li,
+                            pos: capture_at.as_ref().map_or(0, |c| c.pos),
+                            kcq,
+                            sk,
+                            vc,
+                            stage_k: (bk, unsafe { vk.map(mk_) }.cast::<u8>()),
+                            stage_sk: (bsk, unsafe { vk.map(msk) }.cast::<f32>()),
+                            stage_v: (bv, unsafe { vk.map(mv) }.cast::<u8>()),
+                            taken: None,
+                        });
+                    }
                     kv_handles.push((kcq, sk, vc));
                     // ── THE QSA INDEXER's device faces ── the selection the CPU runs as
                     // `qsa_select` runs HERE, on the device: the raw-key plane appends one
@@ -6797,6 +7228,7 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
                         kcq,
                         sk,
                         vc,
+                        pool,
                         iq_w,
                         iq_dm,
                         iq_cr,
@@ -7048,7 +7480,12 @@ delta-net layers; charts built from the served faces at pack {})",
         // first (the dense chain's two-step preference), plain coherent as the fallback.
         let off_o = vocab + 1;
         let off_d = off_o + o_rows_max as usize * hidden;
-        let rbytes = ((off_d + hidden) as u64) * 4;
+        // the two-backends capture's window (Orca item 579): the query rows, the pre-gate
+        // attention readout and the gate, `qn` each — filled by the capture layer's capture twin
+        let off_cap_q = off_d + hidden;
+        let off_cap_att = off_cap_q + qn as usize;
+        let off_cap_gate = off_cap_att + qn as usize;
+        let rbytes = ((off_cap_gate + qn as usize) as u64) * 4;
         let (rb_buf, rb_mem) = {
             let cached = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT | MEMORY_HOST_CACHED;
             let plain = MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT;
@@ -7125,6 +7562,8 @@ delta-net layers; charts built from the served faces at pack {})",
             let mut nodes: Vec<Node> = Vec::new();
             // the indexer's node-range marks, set by the attention arm when it records one
             let mut marks = None::<(usize, usize, usize, usize)>;
+            // the attention readout's node boundary (item 579's capture twin), attention arm only
+            let mut i_after_combine = None::<usize>;
             if let Some(d) = dns[li].as_ref() {
                 let dc = dnc.as_ref().expect("recurrent layer without Config::dn");
                 let (hdv, hk, hv) = (dc.head_dim as u32, dc.n_k_heads as u32, dc.n_v_heads as u32);
@@ -7482,10 +7921,70 @@ delta-net layers; charts built from the served faces at pack {})",
                     }));
                     marks = Some((b_proj, b_score, b_cut, nodes.len()));
                 }
+                // 4c. THE RESIDENCY (Orca item 579): under a KV tier the kept list the cut just
+                //     wrote is decided HERE, on the device — `pool_alloc`, the device twin of
+                //     `model::kvpool::KvPool::plan` (LRU over the pool's slots, the unsealed pool
+                //     invalidated so it re-fills, the misses emitted as (block, slot) pairs,
+                //     `nfill[nkv + kvh]` the overflow counter) — and only the misses cross the
+                //     link: `pool_fill` copies them store → pool, a byte copy in each plane's own
+                //     layout. Every kernel is apeiron's; the dense chain's own order
+                //     (theta_select → pool_alloc → pool_fill → the compact flash).
+                if let Some(p) = a.pool.as_ref() {
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &pool_alloc_bytes(
+                                nh,
+                                nkv,
+                                p.nb,
+                                p.nb,
+                                p.geom.pslots,
+                                p.geom.pslots,
+                                p.geom.kpool,
+                            ),
+                            &[
+                                a.ikept,
+                                a.inkept,
+                                p.slot_of,
+                                p.block_at,
+                                p.last_used,
+                                p.slot,
+                                p.fills,
+                                p.nfill,
+                                params,
+                            ],
+                            nkv,
+                            1,
+                            "pool_alloc",
+                        )
+                    }));
+                    nodes.push(Node::Step(unsafe {
+                        make_step_named(
+                            &g,
+                            &pool_fill_bytes(
+                                nkv,
+                                hd,
+                                tmax,
+                                p.geom.kpool,
+                                p.geom.pslots,
+                                p.geom.pslots,
+                            ),
+                            &[a.kcq, a.vc, a.sk, p.fills, p.pk, p.pv, p.psk, p.nfill],
+                            pool_fill_groups(nkv),
+                            1,
+                            "pool_fill",
+                        )
+                    }));
+                }
                 // 5. flash over the window — DENSE, or over the kept POOLS the indexer cut
                 //    (the knot form at blk = kpool: `kept` entries are pool ids, the tail block
                 //    is partial and masked by `s < len` inside the kernel). The selection
                 //    REPLACES the causal mask, exactly the CPU `attn_step`'s walk of `sel`.
+                //    Under the tier (item 579) the flash is the COMPACT form: every plane it
+                //    fetches is the pool's (row pitch `ppos = pslots·kpool`), the slot table on
+                //    binding 10 says which pool row each kept entry lives in, and `nb_list` keeps
+                //    the SELECTOR's stride. `v8` is false: int8 V has no compact form in apeiron
+                //    v0.4.1, so the tier carries f16 V.
                 let (flash_blk, knot, nb_list) = if a.has_idx {
                     (a.kpool, true, a.nb)
                 } else {
@@ -7494,18 +7993,38 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
-                        &flash_partial_bytes(
-                            nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
-                            nb_list,
-                        ),
-                        &if knot {
-                            // knot adds 8=kept 9=nkept to the dense 0..7 (sparse.rs)
-                            vec![
+                        &match a.pool.as_ref() {
+                            Some(p) => flash_partial_bytes(
+                                nh,
+                                nkv,
+                                hd,
+                                p.geom.ppos,
+                                scale,
+                                nsplit,
+                                flash_blk,
+                                true,
+                                true,
+                                false,
+                                nb_list,
+                            ),
+                            None => flash_partial_bytes(
+                                nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
+                                nb_list,
+                            ),
+                        },
+                        &match a.pool.as_ref() {
+                            // compact adds 10=slot after the knot's 8=kept 9=nkept (sparse.rs)
+                            Some(p) => vec![
+                                qkv_live, p.pk, p.pv, part_o, part_m, part_l, params, p.psk,
+                                a.ikept, a.inkept, p.slot,
+                            ],
+                            None if knot => vec![
                                 qkv_live, a.kcq, a.vc, part_o, part_m, part_l, params, a.sk,
                                 a.ikept, a.inkept,
-                            ]
-                        } else {
-                            vec![qkv_live, a.kcq, a.vc, part_o, part_m, part_l, params, a.sk]
+                            ],
+                            None => {
+                                vec![qkv_live, a.kcq, a.vc, part_o, part_m, part_l, params, a.sk]
+                            }
                         },
                         nh * nsplit,
                         1,
@@ -7524,6 +8043,9 @@ delta-net layers; charts built from the served faces at pack {})",
                         "flash_combine",
                     )
                 }));
+                // the two-backends capture (item 579) copies the readout out HERE: after the
+                // combine, before the output gate multiplies it in place
+                i_after_combine = Some(nodes.len());
                 if let Some(gbuf) = attn_gatebuf.filter(|_| !no_attn_gate) {
                     nodes.push(Node::Step(unsafe {
                         make_step_named(
@@ -7590,6 +8112,7 @@ delta-net layers; charts built from the served faces at pack {})",
                         QSeg {
                             cb: cb_main,
                             idx_split: Some((cb_pre, cb_iproj, cb_score, cb_cut)),
+                            capture: None,
                         },
                         n0 + n1 + n2 + n3 + n4,
                     )
@@ -7600,6 +8123,7 @@ delta-net layers; charts built from the served faces at pack {})",
                         QSeg {
                             cb,
                             idx_split: None,
+                            capture: None,
                         },
                         n,
                     )
@@ -7608,6 +8132,97 @@ delta-net layers; charts built from the served faces at pack {})",
             n_disp += n;
             all_nodes.append(&mut nodes);
             // the mixer's readback lands at the chain's `off_o` window offset, recorded below
+            // ── the two-backends capture twin (Orca item 579): the capture layer only ──────────
+            // The SAME dispatches as `cb`, with the query rows, the `flash_combine` output (the
+            // attention read BEFORE the output gate) and the gate copied into the capture window
+            // right after the combine; replayed for the capture position alone, so the step's
+            // state is exactly the one `cb` leaves.
+            let capture_cb = capture_at
+                .as_ref()
+                .filter(|c| c.layers.contains(&li))
+                .map(|_| {
+                    let i = i_after_combine
+                        .expect("the capture layer is an attention layer (asserted at the build)");
+                    let cap_reads = vec![
+                        (qkv_live, (off_cap_q as u64) * 4, qn as u64 * 4),
+                        (att, (off_cap_att as u64) * 4, qn as u64 * 4),
+                        (
+                            attn_gatebuf.unwrap_or(att),
+                            (off_cap_gate as u64) * 4,
+                            qn as u64 * 4,
+                        ),
+                    ];
+                    let cb = unsafe { vk.command_buffer() };
+                    unsafe {
+                        vk.begin(cb);
+                        for node in &nodes[..i] {
+                            match node {
+                                Node::Step(s) => {
+                                    rec_step(&vk, cb, s);
+                                }
+                                Node::Gemv(gm) => {
+                                    rec_gemv(&vk, cb, gm);
+                                }
+                            }
+                        }
+                        vk.barrier(
+                            cb,
+                            STAGE_COMPUTE,
+                            STAGE_TRANSFER,
+                            ACCESS_SHADER_WRITE,
+                            ACCESS_TRANSFER_READ,
+                        );
+                        for (src, dst_off, bytes) in &cap_reads {
+                            let r = BufferCopy {
+                                src_offset: 0,
+                                dst_offset: *dst_off,
+                                size: *bytes,
+                            };
+                            (vk.copy_buffer)(cb, *src, rb_buf, 1, &r);
+                        }
+                        for node in &nodes[i..] {
+                            match node {
+                                Node::Step(s) => {
+                                    rec_step(&vk, cb, s);
+                                }
+                                Node::Gemv(gm) => {
+                                    rec_gemv(&vk, cb, gm);
+                                }
+                            }
+                        }
+                        if !reads.is_empty() {
+                            vk.barrier(
+                                cb,
+                                STAGE_COMPUTE,
+                                STAGE_TRANSFER,
+                                ACCESS_SHADER_WRITE,
+                                ACCESS_TRANSFER_READ,
+                            );
+                            for (src, dst_off, bytes) in &reads {
+                                let r = BufferCopy {
+                                    src_offset: 0,
+                                    dst_offset: *dst_off,
+                                    size: *bytes,
+                                };
+                                (vk.copy_buffer)(cb, *src, rb_buf, 1, &r);
+                            }
+                            vk.barrier(
+                                cb,
+                                STAGE_TRANSFER,
+                                STAGE_HOST,
+                                ACCESS_TRANSFER_WRITE,
+                                ACCESS_HOST_READ,
+                            );
+                        }
+                        check((vk.end_cb)(cb), "vkEndCommandBuffer");
+                    }
+                    cb
+                });
+            let seg = QSeg {
+                cb: seg.cb,
+                idx_split: seg.idx_split,
+                capture: capture_cb,
+            };
             mixer_segs.push(seg);
 
             // ── the FFN segment: the shared expert pair (the routed top-k is the host's seam) ──
@@ -7673,6 +8288,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 QSeg {
                     cb,
                     idx_split: None,
+                    capture: None,
                 }
             });
             ffn_segs.push(seg);
@@ -7821,6 +8437,7 @@ dispatches",
             head: QSeg {
                 cb: head_cb,
                 idx_split: None,
+                capture: None,
             },
             mix_w,
             mix_sum,
@@ -7828,6 +8445,9 @@ dispatches",
             rb,
             off_o,
             off_d,
+            off_cap_q,
+            off_cap_att,
+            off_cap_gate,
             mix_rows: mixer_rows,
             dpw,
             hidden,
@@ -7878,6 +8498,20 @@ dispatches",
             n_seed: 0,
             recur_bufs,
             q4: Some(chain),
+            kv_tier: (!kv_tier_layers.iter().all(Option::is_none)).then_some(KvTierDev {
+                share: kv_tier_read.share,
+                per_layer: kv_tier_layers,
+                kn: kn as usize,
+                nkv: nkv as usize,
+                attn_layers: n_att,
+                idx_top_k: c.idx_top_k,
+                tmax,
+                misses: 0,
+                overflow_now: vec![0; model.layers.len()],
+                kept: 0,
+                steps: 0,
+            }),
+            kv_capture: kv_capture_dev,
         })
     }
 
@@ -8008,45 +8642,79 @@ dispatches",
             }
             lap!(h_qa = unsafe { quant_act(ch, &mixed) });
             let t_gpu0 = std::time::Instant::now();
-            match ch.mixer[li].idx_split.as_ref() {
-                Some((cb_pre, cb_iproj, cb_score, cb_cut)) => {
-                    unsafe { self.vk.submit_wait(*cb_pre) };
-                    let t0 = t_gpu0.elapsed().as_secs_f64() * 1e6;
-                    d_pre += t0;
-                    let t1 = std::time::Instant::now();
-                    unsafe { self.vk.submit_wait(*cb_iproj) };
-                    let t2 = t1.elapsed().as_secs_f64() * 1e6;
-                    d_iproj += t2;
-                    let t3 = std::time::Instant::now();
-                    unsafe { self.vk.submit_wait(*cb_score) };
-                    let t4 = t3.elapsed().as_secs_f64() * 1e6;
-                    d_score += t4;
-                    let t5 = std::time::Instant::now();
-                    unsafe { self.vk.submit_wait(*cb_cut) };
-                    let t6 = t5.elapsed().as_secs_f64() * 1e6;
-                    d_cut += t6;
-                    let t7 = std::time::Instant::now();
-                    unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
-                    let last = t7.elapsed().as_secs_f64() * 1e6;
-                    self.t_gpu += t0 + t2 + t4 + t6 + last;
-                    n_submit += 5;
-                    if lw.dn.is_some() {
-                        d_dn += last;
-                    } else {
-                        d_attn += last;
+            // ── THE TWO-BACKENDS CAPTURE (Orca item 579): the capture layer at the capture position ──
+            // replays the capture twin INSTEAD of `cb` (the same dispatches, whole, plus the
+            // readout copy after `flash_combine`); every other (layer, position) replays as before.
+            let cap_here = self
+                .kv_capture
+                .iter()
+                .any(|k| k.layer == li && k.pos == st.pos && k.taken.is_none());
+            if cap_here {
+                let cb = ch.mixer[li]
+                    .capture
+                    .expect("the capture layer carries its twin (recorded at the build)");
+                unsafe { self.vk.submit_wait(cb) };
+                let last = t_gpu0.elapsed().as_secs_f64() * 1e6;
+                self.t_gpu += last;
+                n_submit += 1;
+                d_attn += last;
+            } else {
+                match ch.mixer[li].idx_split.as_ref() {
+                    Some((cb_pre, cb_iproj, cb_score, cb_cut)) => {
+                        unsafe { self.vk.submit_wait(*cb_pre) };
+                        let t0 = t_gpu0.elapsed().as_secs_f64() * 1e6;
+                        d_pre += t0;
+                        let t1 = std::time::Instant::now();
+                        unsafe { self.vk.submit_wait(*cb_iproj) };
+                        let t2 = t1.elapsed().as_secs_f64() * 1e6;
+                        d_iproj += t2;
+                        let t3 = std::time::Instant::now();
+                        unsafe { self.vk.submit_wait(*cb_score) };
+                        let t4 = t3.elapsed().as_secs_f64() * 1e6;
+                        d_score += t4;
+                        let t5 = std::time::Instant::now();
+                        unsafe { self.vk.submit_wait(*cb_cut) };
+                        let t6 = t5.elapsed().as_secs_f64() * 1e6;
+                        d_cut += t6;
+                        let t7 = std::time::Instant::now();
+                        unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
+                        let last = t7.elapsed().as_secs_f64() * 1e6;
+                        self.t_gpu += t0 + t2 + t4 + t6 + last;
+                        n_submit += 5;
+                        if lw.dn.is_some() {
+                            d_dn += last;
+                        } else {
+                            d_attn += last;
+                        }
+                    }
+                    None => {
+                        unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
+                        let last = t_gpu0.elapsed().as_secs_f64() * 1e6;
+                        self.t_gpu += last;
+                        n_submit += 1;
+                        if lw.dn.is_some() {
+                            d_dn += last;
+                        } else {
+                            d_attn += last;
+                        }
                     }
                 }
-                None => {
-                    unsafe { self.vk.submit_wait(ch.mixer[li].cb) };
-                    let last = t_gpu0.elapsed().as_secs_f64() * 1e6;
-                    self.t_gpu += last;
-                    n_submit += 1;
-                    if lw.dn.is_some() {
-                        d_dn += last;
-                    } else {
-                        d_attn += last;
-                    }
+            }
+            if cap_here {
+                let (nh_, nkv_, hd_) = (c.nh, c.nkv, c.hd);
+                let cap = self
+                    .kv_capture
+                    .iter_mut()
+                    .find(|k| k.layer == li && k.pos == st.pos && k.taken.is_none())
+                    .expect("cap_here implies the capture is armed");
+                unsafe {
+                    kv_capture_fetch(&self.vk, cap, ch, self.tmax, nh_, nkv_, hd_);
                 }
+            }
+            // ── THE KV TIER's tally (Orca item 579): this layer's fills (misses) and overflows,
+            //    read off the host-visible counter the segment's `pool_alloc` wrote ──
+            if let Some(kt) = self.kv_tier.as_mut() {
+                kv_tally_layer(kt, li, st.pos);
             }
             let delta: Vec<f64> = lap!(
                 h_read_o = unsafe {
@@ -8340,6 +9008,134 @@ type StageDump = Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usi
 /// hc-mix output, 1 = the FFN output (shared pair + routed experts), 2 = the streams after the
 /// FFN combine — so two runs of one prompt can be diffed to the FIRST stage that differs (the
 /// repeat-a-prompt test the chain's own reproducibility asked for).
+/// The tier's per-step tally for one attention layer's mixer submit (Orca item 579): the fills and
+/// the overflow counter `pool_alloc` left in the layer's host-visible words, and the kept-list
+/// length the cut produced at this position (its own rule, on the host — `kept_at`).
+pub(crate) fn kv_tally_layer(kt: &mut KvTierDev, li: usize, pos: usize) {
+    let Some(layer) = kt.per_layer.get(li).and_then(|l| l.as_ref()) else {
+        return;
+    };
+    let nkv = kt.nkv;
+    let (mut fills, mut over) = (0u64, 0u64);
+    unsafe {
+        for i in 0..nkv {
+            fills += *layer.nfill_map.add(i) as u64;
+            over += *layer.nfill_map.add(nkv + i) as u64;
+        }
+    }
+    kt.misses += fills;
+    if let Some(o) = kt.overflow_now.get_mut(li) {
+        *o = over;
+    }
+    kt.kept +=
+        crate::serve::model::kv_tier::kept_at(pos, layer.kpool as usize, kt.idx_top_k) as u64;
+    kt.steps += 1;
+}
+
+/// The two-backends capture's read (Orca item 579), after the capture twin replayed at the
+/// capture position: the layer's store planes — every position `0..=cap.pos` — into the host-visible
+/// staging by transfer (a byte copy: no value is formed), then the capture record from the readback
+/// window's capture area (the query rows, the pre-gate readout, the gate) and the re-laid planes.
+///
+/// # Safety
+/// The capture twin has been submitted and waited on this queue; `cap`'s staging and `ch.rb` are
+/// mapped for the context's lifetime.
+pub(crate) unsafe fn kv_capture_fetch(
+    vk: &Vk,
+    cap: &mut KvCaptureDev,
+    ch: &Qwen4Chain,
+    tmax: u32,
+    nh: usize,
+    nkv: usize,
+    hd: usize,
+) {
+    let n = cap.pos + 1;
+    let kn = nkv * hd;
+    let tmax_ = tmax as usize;
+    let cb = vk.command_buffer();
+    vk.begin(cb);
+    for (src, dst, bytes) in [
+        (cap.kcq, cap.stage_k.0, (kn * tmax_) as u64),
+        (cap.sk, cap.stage_sk.0, (nkv * tmax_ * 4) as u64),
+        (cap.vc, cap.stage_v.0, (kn * tmax_ * 2) as u64),
+    ] {
+        let r = BufferCopy {
+            src_offset: 0,
+            dst_offset: 0,
+            size: bytes,
+        };
+        (vk.copy_buffer)(cb, src, dst, 1, &r);
+    }
+    vk.barrier(
+        cb,
+        STAGE_TRANSFER,
+        STAGE_HOST,
+        ACCESS_TRANSFER_WRITE,
+        ACCESS_HOST_READ,
+    );
+    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+    vk.submit_wait(cb);
+    let rb = ch.rb;
+    let take =
+        |off: usize, count: usize| -> Vec<f32> { (0..count).map(|i| *rb.add(off + i)).collect() };
+    let q = take(ch.off_cap_q, nh * hd);
+    let att = take(ch.off_cap_att, nh * hd);
+    let gate = take(ch.off_cap_gate, nh * hd);
+    // K: the device plane is word-i-major — u32 WORDS at `kcq32[(kvh·hd/4 + w)·tmax + s]`, four
+    // int8 codes each (code `i` in byte `i % 4` of word `w = i / 4`, the DP4A pack the flash and
+    // `pool_fill` read); re-laid position-major `[s][kvh][i]`
+    let kp = cap.stage_k.1.cast::<u32>();
+    let mut k = vec![0i8; n * kn];
+    for kvh in 0..nkv {
+        for w in 0..hd / 4 {
+            let row = (kvh * (hd / 4) + w) * tmax_;
+            for s in 0..n {
+                let word = *kp.add(row + s);
+                for b in 0..4 {
+                    let byte = (word >> (8 * b)) & 0xff;
+                    k[s * kn + kvh * hd + w * 4 + b] = byte as u8 as i8;
+                }
+            }
+        }
+    }
+    let sp = cap.stage_sk.1;
+    let sk: Vec<f32> = (0..n * nkv)
+        .map(|ix| {
+            let (s, kvh) = (ix / nkv, ix % nkv);
+            *sp.add(kvh * tmax_ + s)
+        })
+        .collect();
+    let vp = cap.stage_v.1.cast::<u16>();
+    let mut v = vec![0f32; n * kn];
+    for s in 0..n {
+        for kvh in 0..nkv {
+            for i in 0..hd {
+                let h = *vp.add((kvh * tmax_ + s) * hd + i);
+                v[s * kn + kvh * hd + i] = crate::serve::model::f16_to_f32(h);
+            }
+        }
+    }
+    cap.taken = Some(crate::serve::kv_twobackend::AttentionCapture {
+        layer: cap.layer,
+        pos: cap.pos,
+        nh,
+        nkv,
+        hd,
+        scale: 1.0f32 / (hd as f32).sqrt(),
+        q,
+        att,
+        gate,
+        k,
+        sk,
+        v,
+    });
+    eprintln!(
+        "[capture] attention read at layer {} pos {}: {nh} heads over {n} positions taken (the \
+query rows, the pre-gate readout, the gate, the K/V planes)",
+        cap.layer, cap.pos
+    );
+}
+
 pub(crate) fn dump_stage(kind: u32, layer: usize, pos: usize, v: &[f64]) {
     use std::io::Write;
     static DUMP: std::sync::OnceLock<StageDump> = std::sync::OnceLock::new();
@@ -8425,6 +9221,7 @@ fn dbg_face(v: &Proj) -> String {
 #[cfg(all(test, feature = "gpu"))]
 mod qwen4_device_tests {
     use super::*;
+    use crate::serve::model::kv_tier;
     use crate::serve::model::{cpu_step_qwen4exp, load_model_qwen4exp_gguf, Qwen4State};
     use std::path::PathBuf;
 
@@ -9778,5 +10575,229 @@ layer-0 shared gateup holds face {shared_face:?}",
 relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
         );
         std::env::remove_var("SERVEFOLD_VRAM_POOL");
+    }
+
+    // ── THE KV TIER (Orca item 579) ──────────────────────────────────────────────────────────
+
+    /// Twenty greedy tokens through the FULL device chain (the incumbent), teacher-forcing the
+    /// chain's own argmaxes: the reference walk the tier arms replay.
+    fn greedy_walk(m: &Model, n: usize) -> (Vec<usize>, Vec<Vec<f32>>) {
+        let mut g = GpuDecode::new_qwen4_with(m, 64, kv_tier::KvTier::FULL, None)
+            .expect("the full device context builds");
+        let mut host = Qwen4Host::new(&m.cfg);
+        let vocab = m.cfg.vocab.max(1);
+        let mut toks = vec![(3usize) % vocab];
+        let mut logits: Vec<Vec<f32>> = Vec::new();
+        for pos in 0..n {
+            let l = g
+                .step_qwen4(m, &mut host, *toks.last().expect("one token"), true)
+                .to_vec();
+            let next = l
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map(|(i, _)| i)
+                .expect("non-empty logits");
+            logits.push(l);
+            if pos + 1 < n {
+                toks.push(next);
+            }
+        }
+        assert!(g.kv_tier_info().is_none(), "the full arm carries no tier");
+        (toks, logits)
+    }
+
+    /// **THE COMPACT POOL IS THE SAME READ.** The fixture's cut (top_k 4, kpool 4 → a floor
+    /// of 2 pools: one complete pool + the tail) served from a pool AT the floor, the store on
+    /// the host: twenty teacher-forced tokens whose logits must be BIT-IDENTICAL to the full
+    /// chain's — the pool is a byte copy of the same planes and the kept list is the same cut, so
+    /// every partial groups the same keys — with the miss counter doing what the design says:
+    /// the unsealed tail pool re-fills every step (`misses ≥ steps`), nothing overflows, and
+    /// every kept entry is either a hit or a miss (`hits + misses == Σ kept`). The reset between
+    /// sequences re-seeds the slot map, so the walk replays from an empty pool with the same
+    /// counts. Skips without a Vulkan device.
+    #[test]
+    fn qwen4_kv_tier_pool_at_the_floor_is_bit_identical_and_counts_its_misses() {
+        use kv_tier::{KvShare, KvTier};
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        assert!(m.cfg.hc > 1, "fixture is not a qwen4exp hc model");
+        let (toks, reference) = greedy_walk(&m, 20);
+        let floor = kv_tier::floor_pslots(m.cfg.compress[3].max(1), m.cfg.idx_top_k);
+        assert_eq!(
+            floor, 2,
+            "the fixture's cut keeps one complete pool plus the tail"
+        );
+        for attempt in 0..2 {
+            let mut g = GpuDecode::new_qwen4_with(
+                &m,
+                64,
+                KvTier {
+                    share: KvShare::Floor,
+                    n_run: 64,
+                },
+                None,
+            )
+            .expect("the tiered context builds");
+            if attempt == 1 {
+                // the second pass starts from the slot map the first left behind: the reset must
+                // re-seed it (an empty pool again, the same counts)
+                g.reset_recurrent();
+                assert_eq!(g.kv_tally().expect("a tally").steps, 0);
+            }
+            let info = g.kv_tier_info().expect("the tier");
+            assert_eq!((info.pslots, info.floor, info.admissible), (2, 2, true));
+            assert!(info.resident_bytes > 0 && info.cold_bytes > info.resident_bytes);
+            assert_eq!(
+                info.resident_share(),
+                0.125,
+                "2 pools = 8 of the 64-position run"
+            );
+            let mut host = Qwen4Host::new(&m.cfg);
+            let mut worst = 0f32;
+            let mut first = None;
+            for (pos, &t) in toks.iter().enumerate() {
+                let l = g.step_qwen4(&m, &mut host, t, true).to_vec();
+                let w = l
+                    .iter()
+                    .zip(&reference[pos])
+                    .map(|(&a, &b)| (a - b).abs())
+                    .fold(0f32, f32::max);
+                if w > 0.0 && first.is_none() {
+                    first = Some(pos);
+                }
+                worst = worst.max(w);
+                eprintln!(
+                    "[kv-tier] pass {attempt} pos {pos}: |dev| {w:.3e}, tally {:?}",
+                    g.kv_tally()
+                );
+            }
+            eprintln!("[kv-tier] pass {attempt}: 20 tokens through the floor pool, worst |dev| {worst:.3e}, first nonzero at {first:?}");
+            assert_eq!(worst, 0.0, "the compact pool changed a logit");
+            let tally = g.kv_tally().expect("a tally");
+            eprintln!(
+                "[kv-tier] pass {attempt}: hits {} misses {} overflow {} steps {} miss bytes {}",
+                tally.hits, tally.misses, tally.overflow, tally.steps, tally.miss_bytes
+            );
+            assert_eq!(tally.overflow, 0, "a pool at the floor must never overflow");
+            assert!(tally.steps > 0);
+            assert!(
+                tally.misses >= tally.steps,
+                "the tail pool re-fills every step"
+            );
+            assert!(
+                tally.miss_bytes >= tally.misses * 4 * 3 * (m.cfg.hd as u64),
+                "each fill moves a pool's K, scale and f16 V"
+            );
+        }
+    }
+
+    /// **THE OVERFLOW RECEIPT.** A pool UNDER the selection floor (1 slot against the fixture's
+    /// 2-entry kept list) trips `pool_alloc`'s own overflow counter at the first position the cut
+    /// keeps two pools (position 4: one complete pool + the tail) and nowhere before it — the
+    /// receipt the refused 2K arms carry, with no performance number. Skips without a Vulkan
+    /// device.
+    #[test]
+    fn qwen4_kv_tier_under_the_floor_trips_the_overflow_counter() {
+        use kv_tier::{KvShare, KvTier};
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        let (toks, _) = greedy_walk(&m, 8);
+        let mut g = GpuDecode::new_qwen4_with(
+            &m,
+            64,
+            KvTier {
+                share: KvShare::Slots(1),
+                n_run: 64,
+            },
+            None,
+        )
+        .expect("the under-floor context builds (the receipt needs it to run)");
+        let info = g.kv_tier_info().expect("the tier");
+        assert!(
+            !info.admissible,
+            "one slot is under the fixture's floor of 2"
+        );
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut first = None;
+        for (pos, &t) in toks.iter().enumerate() {
+            let _ = g.step_qwen4(&m, &mut host, t, true);
+            let ov = g.kv_overflow_events();
+            if ov > 0 && first.is_none() {
+                first = Some((pos, ov));
+            }
+        }
+        let (pos, ov) = first.expect("the overflow counter trips under the floor");
+        eprintln!("[kv-tier] under the floor: overflow first read at position {pos} ({ov} events)");
+        assert_eq!(
+            pos, 4,
+            "the cut keeps two pools from position 4 (n = 5: one complete pool + the tail)"
+        );
+    }
+
+    /// **THE TWO-BACKENDS CAPTURE ON THE DEVICE** (the owner's addendum on item 598): the
+    /// capture twin at position 12 of layer 3 copies the attention read out, and the basis's CPU
+    /// core over the same planes lands inside the stated bound of the f64 reference — on the
+    /// fixture, the same grader the real checkpoint's row carries. Skips without a Vulkan device.
+    #[test]
+    fn qwen4_two_backends_capture_holds_on_the_fixture() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let m = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+        let (toks, _) = greedy_walk(&m, 1);
+        let att = m
+            .layers
+            .iter()
+            .position(|l| l.dn.is_none())
+            .expect("the fixture has an attention layer");
+        let kpool = m.cfg.compress[att].max(1);
+        // keep-all on the fixture (top_k 4 / kpool 4 = one complete pool kept): n = 7 is one
+        // complete pool plus the tail
+        let pos = kpool * (m.cfg.idx_top_k / kpool) - 1;
+        let capture = kv_tier::KvCapture {
+            layers: vec![att],
+            pos,
+        };
+        assert!(kv_tier::capture_is_keep_all(pos, kpool, m.cfg.idx_top_k));
+        let mut g = GpuDecode::new_qwen4_with(&m, 64, kv_tier::KvTier::FULL, Some(capture))
+            .expect("the context with the capture builds");
+        assert_eq!(g.kv_capture_armed(), Some((att, pos)));
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut t = toks[0];
+        for p in 0..=pos {
+            let l = g.step_qwen4(&m, &mut host, t, true).to_vec();
+            t = l
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map(|(i, _)| i)
+                .expect("non-empty logits");
+            if p < pos {
+                assert!(g.kv_capture_take().is_none(), "nothing before the position");
+            }
+        }
+        let cap = g.kv_capture_take().expect("the capture at its position");
+        assert!(g.kv_capture_take().is_none(), "taken once");
+        assert_eq!((cap.layer, cap.pos, cap.positions()), (att, pos, pos + 1));
+        assert_eq!((cap.nh, cap.nkv, cap.hd), (m.cfg.nh, m.cfg.nkv, m.cfg.hd));
+        let report = crate::serve::kv_twobackend::compare(&cap).expect("finite planes");
+        eprintln!(
+            "[two-backends] layer {att} pos {pos}: device vs ref {:.3e}, cpu vs ref {:.3e}, device vs cpu {:.3e}, row scale {:.3e}, bound {:.3e}, within {}",
+            report.max_dev_device_vs_ref,
+            report.max_dev_cpu_vs_ref,
+            report.max_dev_device_vs_cpu,
+            report.min_row_scale,
+            report.max_bound,
+            report.all_within_bound
+        );
+        assert!(report.all_within_bound, "{report:?}");
     }
 }
