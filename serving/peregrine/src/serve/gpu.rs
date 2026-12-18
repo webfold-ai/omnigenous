@@ -19,6 +19,17 @@ use std::sync::OnceLock;
 
 use crate::serve::{chart_bytes, chart_bytes_tl};
 
+/// **The dense face's device bytes, as the allocator counted them.** The VRAM pool loads its
+/// OWN `Vk` and so cannot see this chain's allocations; the chain publishes its level here at
+/// construction and the pool reserves it before clamping its budget (Orca item 659). Relaxed
+/// is enough: one number, read once at the pool's open, never used for ordering.
+pub static DENSE_FACE_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The dense face's published allocation level (0 before a chain has been built).
+pub fn dense_face_bytes() -> u64 {
+    DENSE_FACE_BYTES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static LOCAL_CELL: OnceLock<u32> = OnceLock::new();
 pub fn local_wg() -> u32 {
     *LOCAL_CELL.get_or_init(|| envu("DEC_LOCAL", 128))
@@ -7931,7 +7942,7 @@ dispatches",
             last_chunk: None,
         };
 
-        Some(GpuDecode {
+        let d = GpuDecode {
             vk,
             // never replayed on this chain — `step` is the dense chain's entry and `step_qwen4`
             // submits the segments
@@ -7969,7 +7980,14 @@ dispatches",
             n_seed: 0,
             recur_bufs,
             q4: Some(chain),
-        })
+        };
+        // Publish the dense face's device level for the VRAM pool, which owns a separate `Vk`
+        // and cannot read this one (Orca item 659).
+        DENSE_FACE_BYTES.store(
+            d.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Some(d)
     }
 
     /// **One decode step of the qwen4 hc chain** — the host seam loop around the recorded
