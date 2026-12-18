@@ -1012,6 +1012,17 @@ impl GpuDecode {
                         if trace() {
                             eprintln!("[trace] attn layer {li} row {t}: submit mixer");
                         }
+                        // the completion-step invalidation (item 579), as `step_qwen4` does
+                        if let Some(layer) = self
+                            .kv_tier
+                            .as_ref()
+                            .and_then(|kt| kt.per_layer.get(li))
+                            .and_then(|l| l.as_ref())
+                        {
+                            if layer.kpool > 0 && (base_pos + t + 1) % layer.kpool as usize == 0 {
+                                super::gpu::kv_invalidate_active(&self.vk, layer, base_pos + t);
+                            }
+                        }
                         // the two-backends capture (item 579): the capture layer at the capture
                         // position replays the capture twin instead of `cb` — the same dispatches
                         // plus the readout copy — exactly as `step_qwen4` does

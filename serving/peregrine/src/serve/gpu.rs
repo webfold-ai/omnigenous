@@ -6206,6 +6206,8 @@ pub(crate) struct KvPoolDev {
     pub(crate) fills: Handle,
     pub(crate) nfill: Handle,
     pub(crate) nfill_map: *mut u32,
+    /// `(buffer, mapped)` host-visible staging of `nkv` words for the completion-step invalidation
+    pub(crate) stage: (Handle, *mut u32),
 }
 
 /// The qwen4 chain's KV tier as the step loop and the fresh-state reset see it (Orca item 579):
@@ -6218,10 +6220,16 @@ pub(crate) struct KvPoolDev {
 pub(crate) struct KvTierLayer {
     pub(crate) geom: crate::serve::model::kv_tier::KvPoolGeom,
     pub(crate) kpool: u32,
+    /// the store's pool count `ceil(tmax / kpool)` — the slot map's row width per kv-head
+    pub(crate) nb: u32,
+    pub(crate) nkv: usize,
     pub(crate) slot_of: Handle,
     pub(crate) block_at: Handle,
     pub(crate) last_used: Handle,
     pub(crate) nfill_map: *mut u32,
+    /// `(buffer, mapped)` host-visible staging of `nkv` words: the completion-step invalidation
+    /// reads the active pool's slots back through it
+    pub(crate) stage: (Handle, *mut u32),
 }
 
 /// The tier's run-level state: the per-layer bookkeeping and the tally since the last reset.
@@ -7050,6 +7058,16 @@ selection floor is {} pools — {}",
                                 .expect("gpu(qwen4): the pool's fill counter refused");
                             (b, vk.map(m).cast::<u32>())
                         };
+                        let (stage, stage_map) = unsafe {
+                            let (b, m) = vk
+                                .buffer(
+                                    (nkv as u64) * 4,
+                                    BUFFER_USAGE_TRANSFER_DST,
+                                    MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+                                )
+                                .expect("gpu(qwen4): the tier's slot readback staging refused");
+                            (b, vk.map(m).cast::<u32>())
+                        };
                         let slot_of = unsafe { g.up_u32(&vec![u32::MAX; (nkv * nb) as usize]) };
                         let block_at = unsafe { g.up_u32(&vec![u32::MAX; (nkv * pslots) as usize]) };
                         let last_used = unsafe { g.up_u32(&vec![0u32; (nkv * pslots) as usize]) };
@@ -7066,6 +7084,7 @@ selection floor is {} pools — {}",
                             fills: unsafe { g.dev((nkv * pslots) as usize * 2 * 4) },
                             nfill,
                             nfill_map,
+                            stage: (stage, stage_map),
                         }
                     });
                     if let Some(p) = pool.as_ref() {
@@ -7077,7 +7096,10 @@ selection floor is {} pools — {}",
                         kv_tier_layers.push(Some(KvTierLayer {
                             geom: p.geom,
                             kpool,
+                            nb: p.nb,
+                            nkv: nkv as usize,
                             slot_of: p.slot_of,
+                            stage: p.stage,
                             block_at: p.block_at,
                             last_used: p.last_used,
                             nfill_map: p.nfill_map,
@@ -8129,10 +8151,8 @@ delta-net layers; charts built from the served faces at pack {})",
                     )
                 }
             };
-            n_disp += n;
-            all_nodes.append(&mut nodes);
-            // the mixer's readback lands at the chain's `off_o` window offset, recorded below
             // ── the two-backends capture twin (Orca item 579): the capture layer only ──────────
+            // (recorded BEFORE the node list is moved into `all_nodes`)
             // The SAME dispatches as `cb`, with the query rows, the `flash_combine` output (the
             // attention read BEFORE the output gate) and the gate copied into the capture window
             // right after the combine; replayed for the capture position alone, so the step's
@@ -8218,6 +8238,9 @@ delta-net layers; charts built from the served faces at pack {})",
                     }
                     cb
                 });
+            n_disp += n;
+            all_nodes.append(&mut nodes);
+            // the mixer's readback lands at the chain's `off_o` window offset, recorded below
             let seg = QSeg {
                 cb: seg.cb,
                 idx_split: seg.idx_split,
@@ -8645,6 +8668,17 @@ dispatches",
             // ── THE TWO-BACKENDS CAPTURE (Orca item 579): the capture layer at the capture position ──
             // replays the capture twin INSTEAD of `cb` (the same dispatches, whole, plus the
             // readout copy after `flash_combine`); every other (layer, position) replays as before.
+            // the completion-step invalidation (item 579): see `kv_invalidate_active`
+            if let Some(layer) = self
+                .kv_tier
+                .as_ref()
+                .and_then(|kt| kt.per_layer.get(li))
+                .and_then(|l| l.as_ref())
+            {
+                if layer.kpool > 0 && (st.pos + 1) % layer.kpool as usize == 0 {
+                    unsafe { kv_invalidate_active(&self.vk, layer, st.pos) };
+                }
+            }
             let cap_here = self
                 .kv_capture
                 .iter()
@@ -9008,6 +9042,74 @@ type StageDump = Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usi
 /// hc-mix output, 1 = the FFN output (shared pair + routed experts), 2 = the streams after the
 /// FFN combine — so two runs of one prompt can be diffed to the FIRST stage that differs (the
 /// repeat-a-prompt test the chain's own reproducibility asked for).
+/// **THE COMPLETION-STEP INVALIDATION** (Orca item 579). When the active pool completes
+/// (`pos + 1` a multiple of `kpool`) the QSA cut carries no tail entry, so the just-completed
+/// pool may be ABSENT from the kept list — and `pool_alloc` invalidates only kept entries. Its
+/// slot would then keep the PARTIAL copy the tail refills wrote (positions `kpool·b .. pos − 1`)
+/// and serve it as a sealed HIT at a later step: a stale read (MEASURED on the fixture: the
+/// floor pool first left the full chain's logits at position 12, the step after pool 2 completed
+/// unselected). So the slot map entry is cleared here, every `kpool` positions — and BOTH sides
+/// of it, the way `pool_alloc` clears its own: the active pool's slots are read back first (one
+/// transfer into the layer's staging), then `slot_of[active]` and the `block_at` of each slot
+/// it named are filled EMPTY (one submit of `2·nkv` four-byte fills). Clearing `slot_of` alone
+/// was tried and is WRONG: the stale back-pointer in `block_at` later evicted a slot that named
+/// a pool legitimately resident elsewhere, wiped its fresh mapping within the same step, and the
+/// re-check found no evictable slot — the kernel's own overflow counter tripped on the fixture
+/// at position 5 ("the debris detonates in pass 2", `pool_alloc`'s doc). Two submits per
+/// attention layer every `kpool` positions; nothing else changes.
+///
+/// # Safety
+/// Vulkan command recording and queue submits; the buffers are this context's.
+pub(crate) unsafe fn kv_invalidate_active(vk: &Vk, layer: &KvTierLayer, pos: usize) {
+    let active = (pos / layer.kpool as usize) as u64;
+    let nb = layer.nb as u64;
+    // 1. the active pool's slot per kv-head, into the staging
+    let cb = vk.command_buffer();
+    vk.begin(cb);
+    for kvh in 0..layer.nkv as u64 {
+        let r = BufferCopy {
+            src_offset: (kvh * nb + active) * 4,
+            dst_offset: kvh * 4,
+            size: 4,
+        };
+        (vk.copy_buffer)(cb, layer.slot_of, layer.stage.0, 1, &r);
+    }
+    vk.barrier(
+        cb,
+        STAGE_TRANSFER,
+        STAGE_HOST,
+        ACCESS_TRANSFER_WRITE,
+        ACCESS_HOST_READ,
+    );
+    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+    vk.submit_wait(cb);
+    // 2. clear both sides
+    let cb = vk.command_buffer();
+    vk.begin(cb);
+    for kvh in 0..layer.nkv as u64 {
+        let slot = *layer.stage.1.add(kvh as usize);
+        (vk.fill_buffer)(cb, layer.slot_of, (kvh * nb + active) * 4, 4, u32::MAX);
+        if slot < layer.geom.pslots {
+            (vk.fill_buffer)(
+                cb,
+                layer.block_at,
+                (kvh * layer.geom.pslots as u64 + slot as u64) * 4,
+                4,
+                u32::MAX,
+            );
+        }
+    }
+    vk.barrier(
+        cb,
+        STAGE_TRANSFER,
+        STAGE_COMPUTE,
+        ACCESS_TRANSFER_WRITE,
+        ACCESS_SHADER_READ | ACCESS_SHADER_WRITE,
+    );
+    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+    vk.submit_wait(cb);
+}
+
 /// The tier's per-step tally for one attention layer's mixer submit (Orca item 579): the fills and
 /// the overflow counter `pool_alloc` left in the layer's host-visible words, and the kept-list
 /// length the cut produced at this position (its own rule, on the host — `kept_at`).
@@ -10655,7 +10757,10 @@ relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
         }
         eprintln!("[kv-tier] the full chain's own run-to-run deviation over the walk: {noise:.3e}");
         let floor = kv_tier::floor_pslots(m.cfg.compress[3].max(1), m.cfg.idx_top_k);
-        assert_eq!(floor, 2, "the fixture's cut keeps one complete pool plus the tail");
+        assert_eq!(
+            floor, 2,
+            "the fixture's cut keeps one complete pool plus the tail"
+        );
         for attempt in 0..2 {
             let mut g = GpuDecode::new_qwen4_with(
                 &m,
@@ -10676,16 +10781,18 @@ relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
             let info = g.kv_tier_info().expect("the tier");
             assert_eq!((info.pslots, info.floor, info.admissible), (2, 2, true));
             assert!(info.resident_bytes > 0 && info.cold_bytes > info.resident_bytes);
-            assert_eq!(info.resident_share(), 0.125, "2 pools = 8 of the 64-position run");
+            assert_eq!(
+                info.resident_share(),
+                0.125,
+                "2 pools = 8 of the 64-position run"
+            );
             let mut host = Qwen4Host::new(&m.cfg);
             let mut worst = 0f64;
             let mut worst_rel = 0f64;
             let mut first = None;
             for (pos, &t) in toks.iter().enumerate() {
                 let l = g.step_qwen4(&m, &mut host, t, true).to_vec();
-                let scale = reference[pos]
-                    .iter()
-                    .fold(0f32, |a, &v| a.max(v.abs()));
+                let scale = reference[pos].iter().fold(0f32, |a, &v| a.max(v.abs()));
                 let w = l
                     .iter()
                     .zip(&reference[pos])
@@ -10716,7 +10823,10 @@ relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
             );
             assert_eq!(tally.overflow, 0, "a pool at the floor must never overflow");
             assert!(tally.steps > 0);
-            assert!(tally.misses >= tally.steps, "the tail pool re-fills every step");
+            assert!(
+                tally.misses >= tally.steps,
+                "the tail pool re-fills every step"
+            );
             assert!(
                 tally.miss_bytes >= tally.misses * 4 * 3 * (m.cfg.hd as u64),
                 "each fill moves a pool's K, scale and f16 V"
