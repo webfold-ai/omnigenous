@@ -6155,6 +6155,9 @@ pub(crate) struct Qwen4Chain {
     /// `chain_outputs_identical_across_a_scramble`) — the last indexer layer's view
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) idx: Option<IdxDevView>,
+    /// the attention segment's dump view (Orca item 633; `SERVEFOLD_DUMP_SEGMENT`), `None` on
+    /// the served path
+    pub(crate) seg: Option<SegDump>,
 }
 
 /// **One recorded step's binding audit** — retained beside the recorded chain so the device
@@ -6194,6 +6197,49 @@ pub(crate) struct IdxDevView {
     pub kpool: u32,
     #[cfg_attr(not(test), allow(dead_code))]
     pub top_pools: u32,
+}
+
+/// **The attention segment's dump view** (Orca item 633): every attention layer's indexer
+/// buffers and the chain-level flash / o-projection buffers, retained when `SERVEFOLD_DUMP_SEGMENT`
+/// names a file so `step_qwen4` can copy them out after a segment at a dumped position — ONE
+/// trailing submit per dump, nothing recorded into the chain's own command buffers.
+pub(crate) struct SegDump {
+    pub(crate) layers: Vec<Option<SegLayer>>,
+    pub(crate) qkv_live: Handle,
+    pub(crate) att: Handle,
+    pub(crate) part_o: Handle,
+    pub(crate) part_m: Handle,
+    pub(crate) part_l: Handle,
+    pub(crate) pairf: Handle,
+    pub(crate) pairu: Handle,
+    pub(crate) nh: u32,
+    pub(crate) nkv: u32,
+    pub(crate) hd: u32,
+    pub(crate) nsplit: u32,
+    pub(crate) qn: u32,
+    pub(crate) qkv_m: u32,
+    pub(crate) tmax: u32,
+    pub(crate) hidden: usize,
+    pub(crate) idx_top_k: usize,
+}
+
+/// One attention layer's indexer buffers for [`SegDump`] (the `AttnDev` handles the segment's
+/// kernels read and write; the norms' weight uploads are not dumped).
+pub(crate) struct SegLayer {
+    pub(crate) kcq: Handle,
+    pub(crate) sk: Handle,
+    pub(crate) vc: Handle,
+    pub(crate) ikraw: Handle,
+    pub(crate) iplane: Handle,
+    pub(crate) iq: Handle,
+    pub(crate) ipooled: Handle,
+    pub(crate) iscores: Handle,
+    pub(crate) ikept: Handle,
+    pub(crate) inkept: Handle,
+    pub(crate) idxd: u32,
+    pub(crate) kpool: u32,
+    pub(crate) nq: u32,
+    pub(crate) nb: u32,
 }
 
 /// **The chart's own codes back as f32 rows** — the packer's mirror walk inverted
@@ -6560,6 +6606,9 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
         let mut n_att = 0usize;
         let mut n_dn = 0usize;
         let mut attns: Vec<Option<AttnDev>> = Vec::with_capacity(model.layers.len());
+        // the segment dump's per-layer view (Orca item 633), filled beside `attns`
+        let seg_wanted = std::env::var_os("SERVEFOLD_DUMP_SEGMENT").is_some();
+        let mut seg_layers: Vec<Option<SegLayer>> = Vec::with_capacity(model.layers.len());
         // the indexer layer's device view for the device tests (the last QSA layer wins)
         let mut idx_view: Option<IdxDevView> = None;
         let mut dns: Vec<Option<DnDev>> = Vec::with_capacity(model.layers.len());
@@ -6671,6 +6720,7 @@ checkpoint disagrees with itself",
                         out_cr,
                     }));
                     attns.push(None);
+                    seg_layers.push(None);
                     shs.push(sh_dev);
                     kv_handles.push((Handle::default(), Handle::default(), Handle::default()));
                 }
@@ -6817,6 +6867,22 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
                         nq,
                         nb,
                         has_idx,
+                    }));
+                    seg_layers.push(has_idx.then_some(SegLayer {
+                        kcq,
+                        sk,
+                        vc,
+                        ikraw,
+                        iplane,
+                        iq,
+                        ipooled,
+                        iscores,
+                        ikept,
+                        inkept,
+                        idxd,
+                        kpool,
+                        nq,
+                        nb,
                     }));
                     if has_idx {
                         idx_view = Some(IdxDevView {
@@ -7494,6 +7560,12 @@ delta-net layers; charts built from the served faces at pack {})",
                 nodes.push(Node::Step(unsafe {
                     make_step_named(
                         &g,
+                        // the split-K flash (Orca item 633): at v0.4.1 a lane of a later-scheduled
+                        // warp could read the slice max out of red[0] after lane 0 had stored its
+                        // pass-2 partial sum there — the serving chain's attention output moved by
+                        // 20-50 % of the row scale between two identical runs from the first
+                        // 33-key slice on; apeiron PR 89's one workgroup barrier after that read
+                        // closes it (the pinned rev carries it; the values are the staged form's)
                         &flash_partial_bytes(
                             nh, nkv, hd, tmax, scale, nsplit, flash_blk, knot, false, false,
                             nb_list,
@@ -7833,6 +7905,25 @@ dispatches",
             hidden,
             walk,
             idx: idx_view,
+            seg: seg_wanted.then_some(SegDump {
+                layers: seg_layers,
+                qkv_live,
+                att,
+                part_o,
+                part_m,
+                part_l,
+                pairf: idx_pairf,
+                pairu: idx_pairu,
+                nh,
+                nkv,
+                hd,
+                nsplit,
+                qn,
+                qkv_m,
+                tmax,
+                hidden,
+                idx_top_k: c.idx_top_k,
+            }),
             dn_dev,
             sh_dev,
             scratch,
@@ -8070,6 +8161,13 @@ dispatches",
                 );
             }
             dump_stage(0, li, st.pos, &delta);
+            // the segment's own buffers (Orca item 633): one trailing copy after the readback
+            if let Some(seg) = ch.seg.as_ref() {
+                if seg.wants(li, st.pos) {
+                    let o_sum = ch.scratch.o_sum;
+                    unsafe { seg_dump(&self.vk, seg, o_sum, li, st.pos, tok, &mixed) };
+                }
+            }
             st.hc = lap!(h_comb_a = hc_combine(&st.hc, &delta, &inj_a));
             if dbg {
                 let (mx, nf) = dbg_stats(&st.hc);
@@ -8332,6 +8430,232 @@ fn dbg_stats<F: Copy + Into<f64>>(v: &[F]) -> (f64, usize) {
 /// built FROM this face while the CPU reads the file's own native blocks, so a poisoned mirror
 /// poisons the device alone — exactly the device-only non-finite this hunt chases.
 /// The per-stage dump's writer and its first position (the file is opened on the first call).
+impl SegDump {
+    /// Does this (layer, position) fall in the dump's window (`SERVEFOLD_DUMP_SEGMENT_FROM`,
+    /// `SERVEFOLD_DUMP_SEGMENT_TO` exclusive, `SERVEFOLD_DUMP_SEGMENT_LAYERS=a,b`)? Read once
+    /// per process; a layer without the indexer never dumps.
+    fn wants(&self, li: usize, pos: usize) -> bool {
+        static CFG: OnceLock<(usize, usize, Vec<usize>)> = OnceLock::new();
+        let (from, to, layers) = CFG.get_or_init(|| {
+            let n = |k: &str, d: usize| {
+                std::env::var(k)
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(d)
+            };
+            let layers = std::env::var("SERVEFOLD_DUMP_SEGMENT_LAYERS")
+                .map(|s| s.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_default();
+            (
+                n("SERVEFOLD_DUMP_SEGMENT_FROM", 0),
+                n("SERVEFOLD_DUMP_SEGMENT_TO", usize::MAX),
+                layers,
+            )
+        });
+        pos >= *from
+            && pos < *to
+            && (layers.is_empty() || layers.contains(&li))
+            && self.layers[li].is_some()
+    }
+}
+
+type SegWriter = Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, bool)>>;
+
+/// **The attention segment's dump** (Orca item 633; `SERVEFOLD_DUMP_SEGMENT=<path>`): after the
+/// mixer's readback at a dumped (layer, position), ONE trailing submit copies the segment's device
+/// buffers into a fresh host-visible window — the indexer's raw key, the plane row, the prepared
+/// query, the pooled rows, the scores (struck by the cut), the pair scratch, the kept list and its
+/// lengths, the live q|k|v rows, the flash's split partials (o, m, l), the gated attention output,
+/// the o projection's reduced row — and the mixer's f64 input as f32. The bytes are appended as
+/// `[pos u32][layer u32][tok u32][nbuf u32]` then per buffer `[nlen u32][name][nbytes u32][words]`.
+/// Nothing is recorded into the chain's own command buffers, and the segment has already drained
+/// when this runs, so the dump cannot move what it measures (the chain's own `[stage]` dumps and
+/// the readback row are written before it). The shapes print once on stderr as `[segdump]`.
+///
+/// # Safety
+/// Vulkan object creation and a queue submit; every handle must be live.
+unsafe fn seg_dump(
+    vk: &Vk,
+    seg: &SegDump,
+    o_sum: Handle,
+    li: usize,
+    pos: usize,
+    tok: usize,
+    mixed: &[f64],
+) {
+    use std::io::Write;
+    let Some(l) = seg.layers[li].as_ref() else {
+        return;
+    };
+    let list: Vec<(&'static str, Handle, u64, u64)> = vec![
+        ("ikraw", l.ikraw, 0, l.idxd as u64 * 4),
+        (
+            "iplane_pos",
+            l.iplane,
+            pos as u64 * l.idxd as u64 * 4,
+            l.idxd as u64 * 4,
+        ),
+        ("iq", l.iq, 0, l.nq as u64 * 4),
+        ("ipooled", l.ipooled, 0, l.nb as u64 * l.idxd as u64 * 4),
+        ("iscores", l.iscores, 0, l.nb as u64 * 4),
+        ("pairf", seg.pairf, 0, 64 * 4),
+        ("pairu", seg.pairu, 0, 65 * 4),
+        ("ikept", l.ikept, 0, seg.nh as u64 * l.nb as u64 * 4),
+        ("inkept", l.inkept, 0, seg.nh as u64 * 4),
+        ("qkv_live", seg.qkv_live, 0, seg.qkv_m as u64 * 4),
+        (
+            "part_o",
+            seg.part_o,
+            0,
+            seg.nh as u64 * seg.nsplit as u64 * seg.hd as u64 * 4,
+        ),
+        (
+            "part_m",
+            seg.part_m,
+            0,
+            seg.nh as u64 * seg.nsplit as u64 * 4,
+        ),
+        (
+            "part_l",
+            seg.part_l,
+            0,
+            seg.nh as u64 * seg.nsplit as u64 * 4,
+        ),
+        ("att", seg.att, 0, seg.qn as u64 * 4),
+        ("o_sum", o_sum, 0, seg.hidden as u64 * 4),
+        // the flash's other inputs at this position: every K scale (kvh·tmax + pos), and the V
+        // row of kv-head 0 (f16); the int8 K column of kv-head 0 is copied word by word below
+        ("sk", l.sk, 0, seg.nkv as u64 * seg.tmax as u64 * 4),
+        (
+            "vc_pos0",
+            l.vc,
+            pos as u64 * seg.hd as u64 * 2,
+            seg.hd as u64 * 2,
+        ),
+    ];
+    let total: u64 = list.iter().map(|x| x.3).sum::<u64>() + seg.hd as u64;
+    let (dst, mem) = vk
+        .buffer(
+            total,
+            BUFFER_USAGE_TRANSFER_DST,
+            MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+        )
+        .expect("the segment dump window");
+    let p = vk.map(mem).cast::<u8>();
+    let cb = vk.command_buffer();
+    vk.begin(cb);
+    vk.barrier(
+        cb,
+        STAGE_COMPUTE,
+        STAGE_TRANSFER,
+        ACCESS_SHADER_WRITE,
+        ACCESS_TRANSFER_READ,
+    );
+    let mut off = 0u64;
+    for (_, src, srcoff, bytes) in &list {
+        let r = BufferCopy {
+            src_offset: *srcoff,
+            dst_offset: off,
+            size: *bytes,
+        };
+        (vk.copy_buffer)(cb, *src, dst, 1, &r);
+        off += *bytes;
+    }
+    // the K column of kv-head 0 at `pos`: word-i-major `Kq[(kvh·(hd/4) + w)·tmax + pos]`, one
+    // 4-byte word per `w` (hd/4 words = hd bytes)
+    let kcq_base = off;
+    for w in 0..seg.hd / 4 {
+        let r = BufferCopy {
+            src_offset: (w as u64 * seg.tmax as u64 + pos as u64) * 4,
+            dst_offset: off,
+            size: 4,
+        };
+        (vk.copy_buffer)(cb, l.kcq, dst, 1, &r);
+        off += 4;
+    }
+    vk.barrier(
+        cb,
+        STAGE_TRANSFER,
+        STAGE_HOST,
+        ACCESS_TRANSFER_WRITE,
+        ACCESS_HOST_READ,
+    );
+    check((vk.end_cb)(cb), "vkEndCommandBuffer");
+    vk.submit_wait(cb);
+    // the record
+    let mut rec = Vec::with_capacity(64 + total as usize + mixed.len() * 4 + 256);
+    rec.extend_from_slice(&(pos as u32).to_le_bytes());
+    rec.extend_from_slice(&(li as u32).to_le_bytes());
+    rec.extend_from_slice(&(tok as u32).to_le_bytes());
+    rec.extend_from_slice(&((list.len() + 2) as u32).to_le_bytes());
+    let mut off = 0u64;
+    for (name, _, _, bytes) in &list {
+        let nb = name.as_bytes();
+        rec.extend_from_slice(&(nb.len() as u32).to_le_bytes());
+        rec.extend_from_slice(nb);
+        rec.extend_from_slice(&(*bytes as u32).to_le_bytes());
+        rec.extend_from_slice(std::slice::from_raw_parts(
+            p.add(off as usize),
+            *bytes as usize,
+        ));
+        off += *bytes;
+    }
+    // the K column: hd/4 u32 words, each the four int8 codes of dims 4w..4w+3
+    let nb = b"kcq_col0";
+    rec.extend_from_slice(&(nb.len() as u32).to_le_bytes());
+    rec.extend_from_slice(nb);
+    rec.extend_from_slice(&seg.hd.to_le_bytes());
+    rec.extend_from_slice(std::slice::from_raw_parts(
+        p.add(kcq_base as usize),
+        seg.hd as usize,
+    ));
+    let nb = b"mixed_f32";
+    rec.extend_from_slice(&(nb.len() as u32).to_le_bytes());
+    rec.extend_from_slice(nb);
+    rec.extend_from_slice(&((mixed.len() * 4) as u32).to_le_bytes());
+    for x in mixed {
+        rec.extend_from_slice(&(*x as f32).to_le_bytes());
+    }
+    static WRITER: OnceLock<SegWriter> = OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let path = std::env::var("SERVEFOLD_DUMP_SEGMENT").ok()?;
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap_or_else(|e| panic!("SERVEFOLD_DUMP_SEGMENT={path}: {e}"));
+        Some(std::sync::Mutex::new((std::io::BufWriter::new(f), false)))
+    });
+    let Some(w) = writer else {
+        return;
+    };
+    let mut w = w.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !w.1 {
+        w.1 = true;
+        let n_pool = (pos as u32 + 1) / l.kpool;
+        eprintln!(
+            "[segdump] nh {} nkv {} hd {} nsplit {} qn {} qkv_m {} tmax {} hidden {} | layer {li}: idxd {} kpool {} nq {} nb {} idx_top_k {} top_pools {} | first dump at pos {pos} (n_pool {n_pool}, tail {})",
+            seg.nh,
+            seg.nkv,
+            seg.hd,
+            seg.nsplit,
+            seg.qn,
+            seg.qkv_m,
+            seg.tmax,
+            seg.hidden,
+            l.idxd,
+            l.kpool,
+            l.nq,
+            l.nb,
+            seg.idx_top_k,
+            seg.idx_top_k / l.kpool as usize,
+            (pos as u32 + 1) % l.kpool
+        );
+    }
+    let _ = w.0.write_all(&rec);
+    let _ = w.0.flush();
+}
+
 type StageDump = Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usize)>>;
 
 /// **The per-stage dump** (`SERVEFOLD_DUMP_LAYERS=<path>`, from `SERVEFOLD_DUMP_FROM=<pos>`): one
@@ -8362,6 +8686,31 @@ pub(crate) fn dump_stage(kind: u32, layer: usize, pos: usize, v: &[f64]) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if pos < w.1 {
+        return;
+    }
+    // Orca item 633: `SERVEFOLD_DUMP_LAYERS_ONLY=3,7` / `SERVEFOLD_DUMP_KINDS=0,3` narrow the dump
+    // to the named layers and stages (read once), so a whole-prompt walk of the attention layers
+    // fits on disk and the FIRST differing position can be found from position 0
+    static ONLY: OnceLock<(Vec<usize>, Vec<u32>)> = OnceLock::new();
+    let (layers_only, kinds_only) = ONLY.get_or_init(|| {
+        let nums = |k: &str| -> Vec<u64> {
+            std::env::var(k)
+                .map(|s| s.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_default()
+        };
+        let layers: Vec<usize> = nums("SERVEFOLD_DUMP_LAYERS_ONLY")
+            .into_iter()
+            .map(|x| x as usize)
+            .collect();
+        let kinds = nums("SERVEFOLD_DUMP_KINDS")
+            .into_iter()
+            .map(|x| x as u32)
+            .collect();
+        (layers, kinds)
+    });
+    if (!layers_only.is_empty() && !layers_only.contains(&layer))
+        || (!kinds_only.is_empty() && !kinds_only.contains(&kind))
+    {
         return;
     }
     let mut rec = Vec::with_capacity(16 + v.len() * 8);
@@ -9668,6 +10017,71 @@ binding count",
             run1[0].0.len(),
             run1[0].1.len(),
             run1[0].2.len()
+        );
+    }
+
+    /// **THE SAME PROMPT TWICE IS BIT-IDENTICAL ON THE REAL CHECKPOINT** (Orca item 633): one
+    /// loaded checkpoint, two device contexts beside each other (a `Vk` holds no teardown, as the
+    /// scramble test says), each walking the prompt of `PEREGRINE_REAL_PROMPT_FILE` (token ids)
+    /// through `step_qwen4` to its last position with the head read there only — the boundary
+    /// logits compared bit for bit. MEASURED before the fix (apeiron v0.4.1's staged flash, two
+    /// fresh processes on the box): the arithmetic prompt's runs differed at every one of the
+    /// 248,320 logits (7.0 of a 24.4 scale) from position 1024 on — the first slice of 33 keys,
+    /// where a few flash workgroups per step read the slice max after lane 0 had overwritten the
+    /// shared `red[0]` slot with its pass-2 partial (apeiron PR 89 closes it with one barrier).
+    /// Ignored unless `PEREGRINE_REAL_QWEN4_GGUF` names the checkpoint;
+    /// `PEREGRINE_REAL_QWEN4_TMAX` sets the context (default 4096).
+    #[test]
+    #[ignore = "the real checkpoint: set PEREGRINE_REAL_QWEN4_GGUF and PEREGRINE_REAL_PROMPT_FILE"]
+    fn same_prompt_twice_is_bit_identical_on_the_real_checkpoint() {
+        let Ok(gguf) = std::env::var("PEREGRINE_REAL_QWEN4_GGUF") else {
+            eprintln!("PEREGRINE_REAL_QWEN4_GGUF unset — skipping");
+            return;
+        };
+        let prompt: Vec<usize> = std::fs::read_to_string(
+            std::env::var("PEREGRINE_REAL_PROMPT_FILE").expect("PEREGRINE_REAL_PROMPT_FILE"),
+        )
+        .expect("read the prompt file")
+        .split_whitespace()
+        .map(|w| w.parse().expect("prompt ids are token numbers"))
+        .collect();
+        let tmax: u32 = std::env::var("PEREGRINE_REAL_QWEN4_TMAX")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(4096);
+        assert!(
+            prompt.len() < tmax as usize,
+            "the prompt ({}) must fit the context ({tmax})",
+            prompt.len()
+        );
+        let m = load_model_qwen4exp_gguf(&gguf, Carrier::Q4, false);
+        let walk = || -> Vec<u32> {
+            let mut g = GpuDecode::new(&m, tmax).expect("the qwen4 device context builds");
+            let mut host = Qwen4Host::new(&m.cfg);
+            let mut last: Vec<u32> = Vec::new();
+            for (i, &tok) in prompt.iter().enumerate() {
+                let is_last = i + 1 == prompt.len();
+                let out = g.step_qwen4(&m, &mut host, tok, is_last);
+                if is_last {
+                    last = out.iter().map(|v| v.to_bits()).collect();
+                }
+            }
+            last
+        };
+        let run1 = walk();
+        let run2 = walk();
+        assert!(!run1.is_empty(), "the head read at the last position");
+        let differing = run1.iter().zip(&run2).filter(|(a, b)| a != b).count();
+        eprintln!(
+            "same prompt twice ({} tokens, tmax {tmax}): {differing} of {} boundary logits differ",
+            prompt.len(),
+            run1.len()
+        );
+        assert_eq!(
+            differing,
+            0,
+            "{differing} of {} boundary logits differ between two walks of the same prompt",
+            run1.len()
         );
     }
 
