@@ -23,9 +23,9 @@
 //! at **f16** (`2·nkv·hd` B) — [`plane_bytes_per_position`], 1,544 B on the item-523 checkpoint
 //! (`nh 16, nkv 2, hd 256`), 15,440 B per position over its 10 attention layers. The int8 K/V +
 //! f32 scales form the serving boundary records (`CpuState`, `HybridCold`, 10,400 B/position) is
-//! the CPU chain's and the cold store's; apeiron v0.4.1's flash has an int8-V form only
-//! non-compact, so the tiered arms carry f16 V. Stated here so a table never quotes 10,400 for a
-//! device row.
+//! the CPU chain's and the cold store's; apeiron's flash at the pinned tag (v0.4.2, as
+//! v0.4.1) has an int8-V form only non-compact, so the tiered arms carry f16 V. Stated here so
+//! a table never quotes 10,400 for a device row.
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 

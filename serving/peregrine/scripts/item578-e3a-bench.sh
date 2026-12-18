@@ -29,9 +29,15 @@
 # gap the other lanes' waiters take); a refused load (rc 73) is retried after ITEM579_REFUSE_PAUSE
 # (default 600 s), at most ITEM579_MAX_REFUSALS (6) times; nothing is forced; every child of a
 # hold runs with the lock fd closed (9>&-); no unit starts after ITEM579_DEADLINE (UTC). The
-# 900-second hand-off rule (ITEM579_HANDOFF=1): the FIRST time a child SEES the lease free (a
-# non-blocking probe) it leaves it free for 900 s and logs the wait, once per sweep
-# (ITEM579_HANDOFF_MARKER, default run/HANDOFF-DONE). ITEM579_REPEAT_SETS (default <repeat>) is
+# 900-second hand-off rule, EVERY hold (the coordinator's ruling of 2026-12-18 19:0xZ, two
+# reviewers queued behind 80-minute holds): after every hold that took the lease and released
+# it the queue leaves the lease free for ITEM579_QUIET_AFTER_HOLD (default 900) s before the
+# next unit and logs the gap — the queued waiters with their own ≤ 900 s waits get in; and once
+# per launch (ITEM579_HANDOFF=1) the FIRST time a child SEES the lease free (a non-blocking
+# probe) it leaves it free for 900 s and logs the wait (ITEM579_HANDOFF_MARKER, default
+# run/HANDOFF-DONE). Every pass directory names the apeiron pin it ran at (APEIRON-PIN:
+# ITEM579_APEIRON_PIN, else the `tag = "v…"` of the `apeiron = {…}` line of the peregrine
+# manifest ITEM579_APEIRON_MANIFEST names); the table carries it per row. ITEM579_REPEAT_SETS (default <repeat>) is
 # the number of repeat sets: set k of a tier arm pins against the full arm's rows of set k when
 # they exist (ITEM579_KV_REF is the fallback); each pass directory carries its set in REPEAT-SET;
 # ITEM579_FIRST_SET (default 1) continues a sweep from set k — the full arm lands first in every
@@ -106,6 +112,14 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
   SETS=${ITEM579_REPEAT_SETS:-$REPEAT}
   FIRST=${ITEM579_FIRST_SET:-1}   # a later launch may continue from set k (ITEM579_FIRST_SET=k); the full arm lands first in every set
   QUIET=${ITEM579_QUIET:-60}; PAUSE=${ITEM579_REFUSE_PAUSE:-600}; MAXREF=${ITEM579_MAX_REFUSALS:-6}
+  GAP=${ITEM579_QUIET_AFTER_HOLD:-900}   # the lease left free after EVERY hold: the hand-off, every hold
+  # the apeiron pin the bench's kernels come from: given, or the tag of the crate manifest's
+  # `apeiron = { git = …, tag = "v…" }` line (the lock carries many an apeiron), so every pass
+  # names what it ran at
+  pin_of_manifest() { grep -E '^apeiron = ' "${ITEM579_APEIRON_MANIFEST:-/nonexistent}" 9>&- 2>/dev/null | grep -o 'tag = "v[0-9][0-9.]*"' 9>&- | grep -o 'v[0-9.]*' 9>&-; }
+  PIN=${ITEM579_APEIRON_PIN:-$(pin_of_manifest)}
+  [ -n "$PIN" ] || PIN=unlabelled
+  export ITEM579_APEIRON_PIN="$PIN"
   WAIT=${ITEM579_LOCK_WAIT:-900}; [ "$WAIT" -gt 900 ] && WAIT=900   # never a wait longer than 900 s on the lock
   case "$NP" in *,*) say "the queue takes ONE length per invocation (got $NP)"; exit 64 ;; esac
   declare -A FULLTAG FULLPROMPTS
@@ -116,7 +130,7 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
     if [ "$rep" -eq "$FIRST" ]; then for l in ${LLAMA//,/ }; do [ "$l" != none ] && units+=("$rep:llama-$l"); done; fi
   done
   say "##### KV sweep queue: np=$NP n_gen=$NG ctx=$CTX arms=$KV_ARMS prompts=$PROMPTS llama=$LLAMA sets=$SETS prefill=$KV_PREFILL gate=$LOAD_GATE_MIB MiB deadline=${ITEM579_DEADLINE:-none}"
-  say "units: ${units[*]} — one hold each; the wait on the lock ≤ ${WAIT} s per attempt; rc 75 back after ${QUIET} s; a refused load back after ${PAUSE} s (≤ $MAXREF times); hand-off ${ITEM579_HANDOFF:-0} (marker ${ITEM579_HANDOFF_MARKER:-$ITEM578_WORK/run/HANDOFF-DONE})"
+  say "units: ${units[*]} — one hold each; the wait on the lock ≤ ${WAIT} s per attempt; rc 75 back after ${QUIET} s; a refused load back after ${PAUSE} s (≤ $MAXREF times); after EVERY hold the lease left free ${GAP} s; the first free sighting handed off once this launch (hand-off ${ITEM579_HANDOFF:-0}, marker ${ITEM579_HANDOFF_MARKER:-$ITEM578_WORK/run/HANDOFF-DONE}); apeiron pin $PIN"
   say "bin=$ITEM578_BIN gguf=$ITEM578_GGUF runtime=$ITEM578_RUNTIME lease=$ITEM578_LEASE"
   run_hold() { # one unit, re-executed as the single-pass child until it lands or gives up
     local rep=$1 arm=$2 kvarm= llama_arg=none tries=0 refusals=0 rc ref=none
@@ -146,6 +160,14 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
           full)    FULLTAG[$rep]=$tag; FULLPROMPTS[$rep]=$tag/peregrine-full.prompts.json ;;
           llama-*) [ -z "${FULLPROMPTS[$rep]:-}" ] && FULLPROMPTS[$rep]=$tag/prompts.json ;;
         esac
+        # THE HAND-OFF AFTER EVERY HOLD: the lease stays free for GAP seconds before the next
+        # unit, so the lanes queued behind an 80-minute hold get in (logged; never skipped —
+        # unless this was the last unit of the launch)
+        if [ -n "${NEXT_UNIT:-}" ]; then
+          say "HAND-OFF after the hold of set $rep / $arm: the lease left free for ${GAP} s before the next unit ($NEXT_UNIT) — every hold"
+          sleep "$GAP"
+          say "HAND-OFF after the hold: the ${GAP} s are over — the next unit queues"
+        fi
         return 0
       fi
       if [ $rc -eq 75 ]; then say "unit set $rep / $arm: the lease was busy for the whole 900 s — back into the queue after ${QUIET} s (never forced)"; sleep "$QUIET"; tries=$((tries+1)); continue; fi
@@ -155,9 +177,13 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
       return $rc
     done
   }
-  for u in "${units[@]}"; do
+  last=${#units[@]}
+  for i in "${!units[@]}"; do
+    u=${units[$i]}
+    NEXT_UNIT=""; [ "$i" -lt $((last - 1)) ] && NEXT_UNIT=${units[$((i + 1))]}
     run_hold "${u%%:*}" "${u#*:}" || say "unit ${u}: ended rc $?"
   done
+  NEXT_UNIT=; unset NEXT_UNIT
   say "== the merged table over the landed passes"
   if [ -s "$PASSES" ]; then
     python3 "$HERE/item579-kv-table.py" --run "$(paste -sd, "$PASSES")" --arms "$KV_ARMS" --llama "$LLAMA" > "$ITEM578_WORK/run/sweep-$TS-TABLE.md" 2> "$ITEM578_WORK/run/sweep-$TS-table.err"
@@ -220,6 +246,7 @@ if [ "$ONE_PASS" = 1 ]; then
   exec >>"$LOG" 2>&1
   say "##### hold (lease taken $(at)): np=$NP n_gen=$NG ctx=$CTX arms=$ARMS prompts=$PROMPTS kv=${KV_ARMS:-none} llama=${LLAMA_ONLY:-$LLAMA} repeat-set ${ITEM579_REPEAT_SET:-1} try ${ITEM579_TRY:-0}"
   echo "${ITEM579_REPEAT_SET:-1}" > "$TAG/REPEAT-SET"
+  echo "${ITEM579_APEIRON_PIN:-unlabelled}" > "$TAG/APEIRON-PIN"
 fi
 say "gguf=$ITEM578_GGUF bin=$ITEM578_BIN runtime=$ITEM578_RUNTIME tag=$TAG"
 # ── beside the others (owner ruling: the build box is a dedicated test machine; lanes run beside

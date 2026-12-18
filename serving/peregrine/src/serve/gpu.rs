@@ -3610,8 +3610,9 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
             }
         }
         // the two-backends capture re-arms with the fresh state: every run through the capture
-        // position takes its own read (item 633: the flash at v0.4.1 is not reproducible run to
-        // run, so the per-run captures are the evidence)
+        // position takes its own read (item 633: at v0.4.1 the flash was not reproducible run to
+        // run; apeiron PR 89 closes that at the pinned v0.4.2 — the per-run captures are the
+        // evidence at either pin)
         for k in &mut self.kv_capture {
             k.taken = None;
         }
@@ -8077,7 +8078,7 @@ delta-net layers; charts built from the served faces at pack {})",
                 //    fetches is the pool's (row pitch `ppos = pslots·kpool`), the slot table on
                 //    binding 10 says which pool row each kept entry lives in, and `nb_list` keeps
                 //    the SELECTOR's stride. `v8` is false: int8 V has no compact form in apeiron
-                //    v0.4.1, so the tier carries f16 V.
+                //    the pinned tag (v0.4.2, as v0.4.1), so the tier carries f16 V.
                 let (flash_blk, knot, nb_list) = if a.has_idx {
                     (a.kpool, true, a.nb)
                 } else {
@@ -11145,10 +11146,12 @@ relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
     /// cut (top_k 4, kpool 4 → a floor of 2 pools: one complete pool + the tail) served from a pool
     /// AT the floor, the store on the host: twenty teacher-forced tokens whose logits are graded
     /// against the full chain's at the chain's own bar (worst |dev| ≤ 5 % of the row scale) — and
-    /// beside the full chain's OWN run-to-run deviation over the same walk, because the
-    /// sparse-attention flash at apeiron v0.4.1 is not reproducible run to run (Orca item 633:
-    /// the `red[0]` reuse race; apeiron PR 89 / PR 96 carry the fix), so bit identity is not a
-    /// claim this pin can make at this tag. The miss counter does what the design says: the
+    /// beside the full chain's OWN run-to-run deviation over the same walk (at apeiron v0.4.1
+    /// the sparse-attention flash was not reproducible run to run — Orca item 633, the `red[0]`
+    /// reuse race, measured at 20-50 % of the row scale on the real checkpoint — so bit identity
+    /// was not a claim that pin could make; apeiron PR 89, carried by the pinned v0.4.2, closes
+    /// it, and the noise printed beside the bar reads 0 there). The miss counter does what the
+    /// design says: the
     /// unsealed tail pool re-fills every step (`misses ≥ steps`), nothing overflows, and every
     /// kept entry is either a hit or a miss. The reset between sequences re-seeds the slot map, so
     /// the walk replays from an empty pool with the same counts. Skips without a Vulkan device.
