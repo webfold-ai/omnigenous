@@ -488,7 +488,7 @@ dependencies = [
 [[package]]
 name = "apeiron"
 version = "0.4.1"
-source = "git+https://github.com/webfold-ai/apeiron?rev=933d6deb3b72f0cd31b7a7ed9b3bc5db8703725e#933d6deb3b72f0cd31b7a7ed9b3bc5db8703725e"
+source = "git+https://github.com/webfold-ai/apeiron?rev=beef899f2e56906832db2c6dc1f52b8225829f07#beef899f2e56906832db2c6dc1f52b8225829f07"
 dependencies = [
  "libc",
 ]
