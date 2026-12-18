@@ -1,3 +1,7 @@
+//! The per-run row carries the item-579 KV columns beside E3a's; the `json!` tree needs the
+//! recursion limit raised for it.
+#![recursion_limit = "512"]
+
 //! `qwen4_e3a_bench` — experiment E3a (Orca item 578): the chunked prefill's dial on the
 //! `qwen4exp` stack, measured on the real checkpoint in the item-523 table shape, with the
 //! greedy-token equality pin as the gate.
@@ -155,6 +159,10 @@ fn others_beside() -> Vec<String> {
     let names = [
         "aeneas",
         "qsa_field",
+        "learn_fold",
+        "gpu_train",
+        "gpu_train_basel",
+        "qwen4_e3a_bench",
         "prompt_stage_peaks",
         "llama-server",
         "llama-completion",
@@ -227,7 +235,7 @@ fn main() {
         args.get(2).and_then(|v| v.parse::<usize>().ok()),
         args.get(3).and_then(|v| v.parse::<usize>().ok()),
     ) else {
-        note("usage: qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto] [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE]");
+        note("usage: qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto] [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE] [--device] [--kv full|half|quarter|floor|N] [--kv-ref ROWS.jsonl] [--two-backends L1,L2:POS]");
         std::process::exit(64);
     };
     let nps: Vec<usize> = np
@@ -245,90 +253,39 @@ fn main() {
         !device,
         "--device needs the gpu feature (cargo build --features gpu)"
     );
+    // ── THE KV TIER (Orca item 579): the resident share of the device chain's KV ─────────────
+    // `--kv` names the arm: the incumbent `full` (the store planes on the card), a share (`half`,
+    // `quarter`), the selection's `floor`, or an explicit pool count. The tier changes the
+    // context's recorded segments, so one load serves ONE arm; `--kv-ref ROWS.jsonl` is the `full`
+    // arm's rows to pin against across processes. `--two-backends L1,L2:POS` arms the
+    // attention-read capture on those layers at that position — the first run through it takes
+    // it, and the row (`kind: twobackends`) compares the basis's Vulkan read with its CPU core.
+    let kv_arm: sm::KvShare = flag(&args, "--kv")
+        .and_then(|v| sm::KvShare::parse(&v))
+        .unwrap_or(sm::KvShare::Full);
+    let kv_ref: Option<std::path::PathBuf> = flag(&args, "--kv-ref").map(std::path::PathBuf::from);
+    let two_backends: Option<(Vec<usize>, usize)> = flag(&args, "--two-backends").and_then(|v| {
+        let (l, p) = v.split_once(':')?;
+        let layers: Vec<usize> = l
+            .split(',')
+            .map(|x| x.trim().parse().ok())
+            .collect::<Option<Vec<usize>>>()?;
+        Some((layers, p.trim().parse().ok()?))
+    });
+    assert!(
+        kv_arm == sm::KvShare::Full || device,
+        "--kv needs --device: the tier is the device chain's"
+    );
+    assert!(
+        two_backends.is_none() || device,
+        "--two-backends needs --device"
+    );
     if ctx > 0 {
         peregrine::serve::set_kv_cap(ctx);
     }
 
-    note(&format!(
-        "loading {path} at Q4 (ctx {ctx}), mem available {} MiB, vram free {} MiB, load {}",
-        mem_avail_mib(),
-        vram_free_mib().unwrap_or(0),
-        load1(),
-    ));
-    let t0 = Instant::now();
-    let engine = Engine::load(&path, Precision::Q4, 0);
-    let load_s = t0.elapsed().as_secs_f64();
-    let m = &engine.model;
-    let (rss, hwm) = rss_kib();
-    note(&format!(
-        "loaded in {load_s:.1} s: {} layers, hidden {}, vocab {}, hc {}, RSS {:.1} MiB (HWM {:.1})",
-        m.layers.len(),
-        m.cfg.hidden,
-        m.cfg.vocab,
-        m.cfg.hc,
-        rss as f64 / 1024.0,
-        hwm as f64 / 1024.0,
-    ));
-
-    // ── the arms: `auto` is sized HERE, after the load, from the free memory the rule reads ──
-    let auto = sm::auto_chunk_now(m);
-    note(&format!("[auto-chunk] {auto}"));
-    let mut arms: Vec<Arm> = Vec::new();
-    for a in flag(&args, "--arms")
-        .unwrap_or_else(|| "seq,16,32,64,auto".into())
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let arm = match a {
-            "seq" | "0" => Arm {
-                name: "seq",
-                chunk: 0,
-            },
-            "auto" => Arm {
-                name: "auto",
-                chunk: auto.chunk,
-            },
-            n => {
-                let c: usize = n
-                    .parse()
-                    .unwrap_or_else(|_| panic!("--arms: {n:?} is not a width"));
-                assert!(c <= 64, "--arms: {c} is above CHUNK_MAX (64)");
-                Arm {
-                    name: n.to_string().leak(),
-                    chunk: c,
-                }
-            }
-        };
-        if !arms
-            .iter()
-            .any(|x| x.chunk == arm.chunk && x.name == arm.name)
-        {
-            arms.push(arm);
-        }
-    }
-    emit(serde_json::json!({
-        "kind": "load",
-        "gguf": path,
-        "chain": if device { "device" } else { "cpu" },
-        "carrier": "Q4",
-        "layers": m.layers.len(),
-        "hidden": m.cfg.hidden,
-        "vocab": m.cfg.vocab,
-        "kv_cap": ctx,
-        "load_s": (load_s * 100.0).round() / 100.0,
-        "rss_mib": (rss as f64 / 1024.0 * 10.0).round() / 10.0,
-        "rss_hwm_mib": (hwm as f64 / 1024.0 * 10.0).round() / 10.0,
-        "mem_avail_mib_after_load": mem_avail_mib(),
-        "vram_free_mib_after_load": vram_free_mib(),
-        "load1_after_load": (load1() * 100.0).round() / 100.0,
-        "auto_rule": auto.to_string(),
-        "pool": pool_settings(),
-        "auto_chunk_width": auto.chunk,
-        "arms": arms.iter().map(|a| serde_json::json!({"name": a.name, "chunk": a.chunk})).collect::<Vec<_>>(),
-    }));
-
-    // ── the prompts: the scored three at ~np post-template tokens ────────────────────────
+    // ── the prompts: the scored three at ~np post-template tokens — rendered BEFORE the load,
+    //    because the tier's share is taken of the positions the run reaches ────────────────────
     let tok = tokenizer_for(&path);
     let eos = tok.eos_id();
     let scored: Vec<_> = scored_prompts()
@@ -373,6 +330,136 @@ fn main() {
         note(&format!("prompts written to {f}"));
     }
 
+    // ── the tier, fixed BEFORE the context is built: the share over the positions the run reaches ──
+    let n_run = prompts
+        .iter()
+        .map(|(_, _, ids, _)| ids.len())
+        .max()
+        .unwrap_or(0)
+        + ng
+        + PIN_TOKENS;
+    sm::set_kv_tier(sm::KvTier {
+        share: kv_arm,
+        n_run,
+    });
+    if let Some((layers, pos)) = &two_backends {
+        sm::set_kv_capture(Some(sm::KvCapture {
+            layers: layers.clone(),
+            pos: *pos,
+        }));
+    }
+    note(&format!(
+        "kv tier {kv_arm} over {n_run} run positions{}",
+        two_backends
+            .as_ref()
+            .map(|(l, p)| format!("; the two-backends capture at layers {l:?} position {p}"))
+            .unwrap_or_default()
+    ));
+
+    note(&format!(
+        "loading {path} at Q4 (ctx {ctx}), mem available {} MiB, vram free {} MiB, load {}",
+        mem_avail_mib(),
+        vram_free_mib().unwrap_or(0),
+        load1(),
+    ));
+    let t0 = Instant::now();
+    let engine = Engine::load(&path, Precision::Q4, 0);
+    let load_s = t0.elapsed().as_secs_f64();
+    let m = &engine.model;
+    let (rss, hwm) = rss_kib();
+    note(&format!(
+        "loaded in {load_s:.1} s: {} layers, hidden {}, vocab {}, hc {}, RSS {:.1} MiB (HWM {:.1})",
+        m.layers.len(),
+        m.cfg.hidden,
+        m.cfg.vocab,
+        m.cfg.hc,
+        rss as f64 / 1024.0,
+        hwm as f64 / 1024.0,
+    ));
+    // ── the tier the context was BUILT with, as the rows quote it ─────────────────────────
+    #[cfg(feature = "gpu")]
+    let kv_info: Option<serde_json::Value> = engine.qwen4_kv_tier_info().map(|i| {
+        serde_json::json!({
+            "share": i.share.to_string(),
+            "pslots": i.pslots, "ppos": i.ppos, "kpool": i.kpool, "floor": i.floor,
+            "nb_run": i.nb_run, "admissible": i.admissible, "uniform": i.uniform,
+            "kn": i.kn, "nkv": i.nkv, "attn_layers": i.attn_layers, "tmax": i.tmax,
+            "resident_bytes": i.resident_bytes, "cold_bytes": i.cold_bytes,
+            "bytes_per_position": i.bytes_per_position,
+            "resident_share": i.resident_share(),
+            "resident_bpt": i.resident_bytes_per_run_position(),
+            "cold_bpt": i.cold_bytes_per_run_position(),
+        })
+    });
+    #[cfg(not(feature = "gpu"))]
+    let kv_info: Option<serde_json::Value> = None;
+    if let Some(i) = &kv_info {
+        emit(
+            serde_json::json!({ "kind": "kv", "arm": kv_arm.to_string(), "n_run": n_run, "tier": i }),
+        );
+        note(&format!("kv tier built: {i}"));
+    }
+
+    // ── the arms: `auto` is sized HERE, after the load, from the free memory the rule reads ──
+    let auto = sm::auto_chunk_now(m);
+    note(&format!("[auto-chunk] {auto}"));
+    let mut arms: Vec<Arm> = Vec::new();
+    for a in flag(&args, "--arms")
+        .unwrap_or_else(|| "seq,16,32,64,auto".into())
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let arm = match a {
+            "seq" | "0" => Arm {
+                name: "seq",
+                chunk: 0,
+            },
+            "auto" => Arm {
+                name: "auto",
+                chunk: auto.chunk,
+            },
+            n => {
+                let c: usize = n
+                    .parse()
+                    .unwrap_or_else(|_| panic!("--arms: {n:?} is not a width"));
+                assert!(c <= 64, "--arms: {c} is above CHUNK_MAX (64)");
+                Arm {
+                    name: n.to_string().leak(),
+                    chunk: c,
+                }
+            }
+        };
+        if !arms
+            .iter()
+            .any(|x| x.chunk == arm.chunk && x.name == arm.name)
+        {
+            arms.push(arm);
+        }
+    }
+    emit(serde_json::json!({
+        "kind": "load",
+        "gguf": path,
+        "chain": if device { "device" } else { "cpu" },
+        "carrier": "Q4",
+        "kv_arm": kv_arm.to_string(),
+        "kv": kv_info,
+        "layers": m.layers.len(),
+        "hidden": m.cfg.hidden,
+        "vocab": m.cfg.vocab,
+        "kv_cap": ctx,
+        "load_s": (load_s * 100.0).round() / 100.0,
+        "rss_mib": (rss as f64 / 1024.0 * 10.0).round() / 10.0,
+        "rss_hwm_mib": (hwm as f64 / 1024.0 * 10.0).round() / 10.0,
+        "mem_avail_mib_after_load": mem_avail_mib(),
+        "vram_free_mib_after_load": vram_free_mib(),
+        "load1_after_load": (load1() * 100.0).round() / 100.0,
+        "auto_rule": auto.to_string(),
+        "pool": pool_settings(),
+        "auto_chunk_width": auto.chunk,
+        "arms": arms.iter().map(|a| serde_json::json!({"name": a.name, "chunk": a.chunk})).collect::<Vec<_>>(),
+    }));
+
     // ── one run: fresh state, the prefill under the arm, the decode by the sequential step ──
     let run = |arm: &Arm, name: &str, ids: &[usize], expect: &Expect| -> serde_json::Value {
         let at_start = epoch_s();
@@ -383,6 +470,14 @@ fn main() {
         #[cfg(feature = "gpu")]
         let mut host: Option<peregrine::serve::gpu::Qwen4Host> = None;
         let mut st: Option<sm::Qwen4State> = None;
+        // the allocator's mark re-armed per run: item 580's device receipt, item 579's VRAM column
+        #[cfg(feature = "gpu")]
+        engine.device_reset_allocation_peak();
+        // THE OVERFLOW RECEIPT (item 579): a pool under the selection floor trips `pool_alloc`'s
+        // own counter during the prefill; the sequential walk stops at that position and the row
+        // carries the counter and the position — and no performance number
+        #[cfg(feature = "gpu")]
+        let mut refused: Option<(usize, u64)> = None;
         let l: Vec<f64> = if device {
             // the DIAL answers `auto` for the device chain; a width is set, never guessed
             #[cfg(feature = "gpu")]
@@ -398,7 +493,24 @@ fn main() {
                         .expect("--device without a device context (SERVEFOLD_GPU)"),
                 );
                 let h = host.as_mut().expect("host");
-                if arm.name == "auto" {
+                if arm.chunk == 0 && kv_arm != sm::KvShare::Full {
+                    let first_overflow = std::cell::Cell::new(None::<(usize, u64)>);
+                    let probe = |pos: usize, ov: u64| {
+                        if ov > 0 {
+                            first_overflow.set(Some((pos, ov)));
+                            false
+                        } else {
+                            true
+                        }
+                    };
+                    match engine.prefill_qwen4_device_seq_probe(h, ids, probe) {
+                        Some(l) => l,
+                        None => {
+                            refused = first_overflow.get();
+                            Vec::new()
+                        }
+                    }
+                } else if arm.name == "auto" {
                     engine.prefill_qwen4_device_state(h, ids)
                 } else {
                     engine.prefill_qwen4_device_chunked_state(h, ids, arm.chunk)
@@ -413,6 +525,37 @@ fn main() {
             engine.prefill_qwen4_chunked_state(st.as_mut().expect("state"), ids, arm.chunk, 0)
         };
         let t1 = Instant::now();
+        // the tier's tally after the prefill (misses the prefill paid to fill the pool)
+        #[cfg(feature = "gpu")]
+        let kv_prefill = engine.qwen4_kv_tally();
+        #[cfg(feature = "gpu")]
+        let vram_prefill = engine.device_allocation_peak_mib();
+        #[cfg(not(feature = "gpu"))]
+        let kv_prefill: Option<sm::KvTally> = None;
+        #[cfg(not(feature = "gpu"))]
+        let vram_prefill: Option<u64> = None;
+        #[cfg(feature = "gpu")]
+        if let Some((pos, ov)) = refused {
+            let tally = engine.qwen4_kv_tally();
+            note(&format!(
+                "  REFUSED by the selection floor: pool_alloc's overflow counter tripped at position {pos} ({ov} events); no performance number from this run"
+            ));
+            return serde_json::json!({
+                "kind": "refused",
+                "chain": "device",
+                "arm": arm.name,
+                "kv_arm": kv_arm.to_string(),
+                "name": name,
+                "prompt_tokens": ids.len(),
+                "first_overflow_position": pos,
+                "overflow": ov,
+                "tally": tally.map(|t| serde_json::json!({"misses": t.misses, "hits": t.hits, "overflow": t.overflow, "steps": t.steps})),
+                "tier": kv_info,
+                "load1_before": load_before,
+                "at_start": at_start,
+                "at_end": epoch_s(),
+            });
+        }
         let mut out = vec![argmax(&l)];
         let mut stamps = vec![t1 - t0];
         while out.len() < ng {
@@ -467,6 +610,17 @@ fn main() {
         let mut sorted = step_ms.clone();
         sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let (_, hwm2) = rss_kib();
+        let rss_now = rss_kib().0;
+        // the tier's tally at the run's end and the allocator's mark over the run (item 579)
+        #[cfg(feature = "gpu")]
+        let kv_end = engine.qwen4_kv_tally();
+        #[cfg(feature = "gpu")]
+        let vram_peak = engine.device_allocation_peak_mib();
+        #[cfg(not(feature = "gpu"))]
+        let kv_end: Option<sm::KvTally> = None;
+        #[cfg(not(feature = "gpu"))]
+        let vram_peak: Option<u64> = None;
+        let kv_col = |t: Option<sm::KvTally>, f: fn(&sm::KvTally) -> u64| t.as_ref().map(f);
         serde_json::json!({
             "kind": "row",
             "chain": if device { "device" } else { "cpu" },
@@ -511,6 +665,26 @@ fn main() {
             "floor_mib": floor_mib(),
             "swap_free_mib_before": swap_free_mib(),
             "rss_hwm_mib": (hwm2 as f64 / 1024.0 * 10.0).round() / 10.0,
+            // ── THE KV TIER's columns (Orca item 579): the arm, the bytes, the hits and misses
+            //    (the prefill's and the run's), the overflow counter, the allocator's mark ──
+            "kv_arm": kv_arm.to_string(),
+            "kv_tier": kv_info,
+            "kv_misses_prefill": kv_col(kv_prefill, |t| t.misses),
+            "kv_hits_prefill": kv_col(kv_prefill, |t| t.hits),
+            "kv_miss_bytes_prefill": kv_col(kv_prefill, |t| t.miss_bytes),
+            "kv_misses": kv_col(kv_end, |t| t.misses),
+            "kv_hits": kv_col(kv_end, |t| t.hits),
+            "kv_overflow": kv_col(kv_end, |t| t.overflow),
+            "kv_steps": kv_col(kv_end, |t| t.steps),
+            "kv_miss_bytes": kv_col(kv_end, |t| t.miss_bytes),
+            "vram_peak_mib": vram_peak,
+            "vram_prefill_peak_mib": vram_prefill,
+            "rss_mib": (rss_now as f64 / 1024.0 * 10.0).round() / 10.0,
+            "backend": if device {
+                "the device kernels Vulkan (apeiron gpu, SPIR-V) on the RTX 3060; the host expert seam the CPU fastrow (apeiron row_dot_fast); the host seams on the box CPU"
+            } else {
+                "the CPU chain (the control): every stage on the host"
+            },
         })
     };
 
@@ -552,6 +726,49 @@ fn main() {
                 r["repeat"] = serde_json::json!(rep);
                 emit(r.clone());
                 rows.push(r);
+                // ── THE TWO-BACKENDS CAPTURE (item 579): the first run through the capture position
+                //    took it; every capture is compared here, head by head, against the reference ──
+                #[cfg(feature = "gpu")]
+                while let Some(cap) = engine.qwen4_kv_capture_take() {
+                    use peregrine::serve::kv_twobackend::compare;
+                    let heads = cap.nh;
+                    let (layer, pos, npos) = (cap.layer, cap.pos, cap.positions());
+                    let report = match compare(&cap) {
+                        Ok(r) => serde_json::json!({
+                            "max_dev_device_vs_ref": r.max_dev_device_vs_ref,
+                            "max_dev_cpu_vs_ref": r.max_dev_cpu_vs_ref,
+                            "max_dev_device_vs_cpu": r.max_dev_device_vs_cpu,
+                            "min_row_scale": r.min_row_scale,
+                            "max_bound": r.max_bound,
+                            "all_within_bound": r.all_within_bound,
+                            "heads": r.heads.iter().map(|h| serde_json::json!({
+                                "head": h.head, "dev_device_vs_ref": h.dev_device_vs_ref,
+                                "dev_cpu_vs_ref": h.dev_cpu_vs_ref, "dev_device_vs_cpu": h.dev_device_vs_cpu,
+                                "row_scale": h.row_scale, "bound": h.bound, "within_bound": h.within_bound,
+                            })).collect::<Vec<_>>(),
+                        }),
+                        Err(e) => serde_json::json!({"error": format!("{e:?}")}),
+                    };
+                    emit(serde_json::json!({
+                        "kind": "twobackends",
+                        "name": name,
+                        "repeat": rep,
+                        "layer": layer,
+                        "pos": pos,
+                        "heads": heads,
+                        "positions": npos,
+                        "backend_device": "apeiron gpu::nn::attn::sparse flash_partial + flash_combine (Vulkan, SPIR-V) on the RTX 3060",
+                        "backend_cpu": "apeiron engine::KvState::attn_head_f32 (the f32_core::attn_core_f32_strided AVX2+FMA body, bit-identical to its scalar twin) over the Q32.32 cache interface",
+                        "reference": "f64: the exact-integer DP4A scores, softmax and V mix in f64 over the same planes",
+                        "bound": "per element: 2^-33 + sum_s p_s|v_s|.(2.gamma_(hd+2).D_s + 4.2^-24|sc_s-m| + 2^-33.I_s + 2e-7 + 4.2^-24) + gamma_(2n+4).sum_s p_s|v_s| (D_s the dot-magnitude term, I_s the Q32.32 interface magnitude, gamma_k = k.2^-24)",
+                        "report": report,
+                    }));
+                    note(&format!(
+                        "  two backends at layer {layer} pos {pos}: device vs ref {}, cpu vs ref {}, device vs cpu {} (row scale {}), bound {}",
+                        report["max_dev_device_vs_ref"], report["max_dev_cpu_vs_ref"],
+                        report["max_dev_device_vs_cpu"], report["min_row_scale"], report["max_bound"]
+                    ));
+                }
             }
         }
     }
@@ -562,7 +779,7 @@ fn main() {
     for (name, _, _, _) in &prompts {
         let seq: Vec<&serde_json::Value> = rows
             .iter()
-            .filter(|r| r["name"] == *name && r["arm"] == "seq")
+            .filter(|r| r["kind"] == "row" && r["name"] == *name && r["arm"] == "seq")
             .collect();
         let Some(reference) = seq.first() else {
             note(&format!("{name}: no sequential run to pin against"));
@@ -576,7 +793,7 @@ fn main() {
         for arm in arms.iter().filter(|a| a.chunk != 0) {
             for r in rows
                 .iter()
-                .filter(|r| r["name"] == *name && r["arm"] == arm.name)
+                .filter(|r| r["kind"] == "row" && r["name"] == *name && r["arm"] == arm.name)
             {
                 let eq16 = r["first16"] == reference["first16"];
                 let eqall = r["out_ids"] == reference["out_ids"];
@@ -596,6 +813,48 @@ fn main() {
                     "arm_first16": r["first16"],
                 }));
             }
+        }
+    }
+    // ── THE PIN ACROSS TIERS (Orca item 579): every run of this arm against the `full` arm's
+    //    row of the same prompt and repeat (`--kv-ref`, another process: the tier changes the
+    //    recorded segments, so the arms never share a load) ────────────────────────────────
+    if let Some(f) = &kv_ref {
+        let text = std::fs::read_to_string(f).unwrap_or_default();
+        let ref_rows: Vec<serde_json::Value> = text
+            .lines()
+            .filter_map(|l: &str| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|r| r["kind"] == "row")
+            .collect();
+        let n_ref = ref_rows.len();
+        for r in rows.iter().filter(|r| r["kind"] == "row") {
+            let same: Vec<&serde_json::Value> =
+                ref_rows.iter().filter(|x| x["name"] == r["name"]).collect();
+            let rep = r["repeat"].as_u64().unwrap_or(0) as usize;
+            let Some(reference) = same.get(rep).or(same.first()) else {
+                note(&format!(
+                    "{}: no --kv-ref row for the prompt ({n_ref} reference rows)",
+                    r["name"]
+                ));
+                continue;
+            };
+            let eq16 = r["first16"] == reference["first16"];
+            let eqall = r["out_ids"] == reference["out_ids"];
+            pins_all += 1;
+            if eq16 {
+                pins_ok += 1;
+            }
+            emit(serde_json::json!({
+                "kind": "pin",
+                "name": r["name"],
+                "arm": r["arm"],
+                "kv_arm": r["kv_arm"],
+                "repeat": r["repeat"],
+                "against": format!("{} (file {})", reference["kv_arm"].as_str().unwrap_or("full"), f.display()),
+                "equal_first16": eq16,
+                "equal_all_ids": eqall,
+                "reference_first16": reference["first16"],
+                "arm_first16": r["first16"],
+            }));
         }
     }
     let (rss2, hwm2) = rss_kib();

@@ -701,6 +701,39 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
         self.gpu.as_ref()?.lock().unwrap().qwen4_last_chunk_line()
     }
 
+    /// The SEQUENTIAL device prefill (the per-token step, `chunk = 0`) with a probe after every
+    /// position: `probe(position, the KV tier's overflow count so far)` returning `false` stops
+    /// the walk. The overflow receipt of Orca item 579 — a pool under the selection floor trips
+    /// `pool_alloc`'s own counter, and the walk stops at the first position it reads nonzero. The
+    /// last row's logits, or `None` when the probe stopped the walk.
+    #[cfg(feature = "gpu")]
+    pub fn prefill_qwen4_device_seq_probe(
+        &self,
+        host: &mut crate::serve::gpu::Qwen4Host,
+        toks: &[usize],
+        mut probe: impl FnMut(usize, u64) -> bool,
+    ) -> Option<Vec<f64>> {
+        let mut g = self
+            .gpu
+            .as_ref()
+            .expect("qwen4 device prefill without a device context")
+            .lock()
+            .unwrap();
+        let mut last: Option<Vec<f64>> = None;
+        for (i, &t) in toks.iter().enumerate() {
+            let last_row = i + 1 == toks.len();
+            let l = g.step_qwen4(&self.model, host, t, last_row);
+            if last_row {
+                last = Some(l.iter().map(|&v| f64::from(v)).collect());
+            }
+            let overflow = g.kv_overflow_events();
+            if !probe(i, overflow) {
+                return None;
+            }
+        }
+        last
+    }
+
     /// This process's share of the card in MiB — the runtime's allocation high-water mark (Orca
     /// item 580's device receipt) — or `None` without a device context.
     #[cfg(feature = "gpu")]
@@ -714,6 +747,33 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
         if let Some(g) = self.gpu.as_ref() {
             g.lock().unwrap().reset_allocation_peak();
         }
+    }
+
+    // ── THE KV TIER and THE TWO-BACKENDS CAPTURE (Orca item 579; feature `gpu`) ──────────────
+    /// The KV tier the device context was BUILT with: `None` on the full-resident incumbent and
+    /// without a device context. The tier is set before the load (`model::kv_tier::set_kv_tier`).
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_kv_tier_info(&self) -> Option<crate::serve::model::kv_tier::KvTierInfo> {
+        self.gpu.as_ref()?.lock().unwrap().kv_tier_info()
+    }
+
+    /// The run's hit/miss tally over the device chain's KV tier, since the last fresh state
+    /// ([`Self::qwen4_device_host`] resets it with the recurrent carry).
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_kv_tally(&self) -> Option<crate::serve::model::kv_tier::KvTally> {
+        self.gpu.as_ref()?.lock().unwrap().kv_tally()
+    }
+
+    /// The two-backends capture the context is armed with, `(layer, position)`, while not yet taken.
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_kv_capture_armed(&self) -> Option<(usize, usize)> {
+        self.gpu.as_ref()?.lock().unwrap().kv_capture_armed()
+    }
+
+    /// Take the two-backends capture once the step at its position has run.
+    #[cfg(feature = "gpu")]
+    pub fn qwen4_kv_capture_take(&self) -> Option<crate::serve::kv_twobackend::AttentionCapture> {
+        self.gpu.as_ref()?.lock().unwrap().kv_capture_take()
     }
 
     /// One decode step of the qwen4exp DEVICE chain over the caller-carried host state: the
