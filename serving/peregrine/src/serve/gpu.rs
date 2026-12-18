@@ -6215,6 +6215,12 @@ pub(crate) struct KvPoolDev {
     pub(crate) nfill_map: *mut u32,
     /// `(buffer, mapped)` host-visible staging of `nkv` words for the completion-step invalidation
     pub(crate) stage: (Handle, *mut u32),
+    /// the layer's PERSISTENT command buffer for the completion-step invalidation (reset and
+    /// re-recorded every time): `vk.command_buffer()` creates a fresh command POOL per call, and
+    /// at every `kpool` positions per attention layer that grew the host heap by 1-3 MB per
+    /// position on the real checkpoint (the 8K half arm reached 53 GB RSS in STEP 2) — measured,
+    /// then fixed here
+    pub(crate) cb: CommandBuffer,
 }
 
 /// The qwen4 chain's KV tier as the step loop and the fresh-state reset see it (Orca item 579):
@@ -6237,6 +6243,8 @@ pub(crate) struct KvTierLayer {
     /// `(buffer, mapped)` host-visible staging of `nkv` words: the completion-step invalidation
     /// reads the active pool's slots back through it
     pub(crate) stage: (Handle, *mut u32),
+    /// the layer's persistent command buffer (see [`KvPoolDev::cb`])
+    pub(crate) cb: CommandBuffer,
 }
 
 /// The tier's run-level state: the per-layer bookkeeping and the tally since the last reset.
@@ -7141,6 +7149,7 @@ selection floor is {} pools — {}",
                             nfill,
                             nfill_map,
                             stage: (stage, stage_map),
+                            cb: unsafe { vk.reusable_command_buffer() },
                         }
                     });
                     if let Some(p) = pool.as_ref() {
@@ -7156,6 +7165,7 @@ selection floor is {} pools — {}",
                             nkv: nkv as usize,
                             slot_of: p.slot_of,
                             stage: p.stage,
+                            cb: p.cb,
                             block_at: p.block_at,
                             last_used: p.last_used,
                             nfill_map: p.nfill_map,
@@ -9386,7 +9396,11 @@ type StageDump = Option<std::sync::Mutex<(std::io::BufWriter<std::fs::File>, usi
 /// a pool legitimately resident elsewhere, wiped its fresh mapping within the same step, and the
 /// re-check found no evictable slot — the kernel's own overflow counter tripped on the fixture
 /// at position 5 ("the debris detonates in pass 2", `pool_alloc`'s doc). Two submits per
-/// attention layer every `kpool` positions; nothing else changes.
+/// attention layer every `kpool` positions; nothing else changes. Both submits go through the
+/// layer's ONE persistent command buffer, reset before each record: `vk.command_buffer()` makes a
+/// fresh command pool per call, and at this cadence (10 layers every 4 positions) that grew the
+/// host heap by 1-3 MB per position — the tiered arms' RSS reached 30-53 GB on the real
+/// checkpoint in STEP 2 (the full arm stays at 28 GB); measured, then fixed here.
 ///
 /// # Safety
 /// Vulkan command recording and queue submits; the buffers are this context's.
@@ -9394,7 +9408,8 @@ pub(crate) unsafe fn kv_invalidate_active(vk: &Vk, layer: &KvTierLayer, pos: usi
     let active = (pos / layer.kpool as usize) as u64;
     let nb = layer.nb as u64;
     // 1. the active pool's slot per kv-head, into the staging
-    let cb = vk.command_buffer();
+    let cb = layer.cb;
+    vk.reset_cb(cb);
     vk.begin(cb);
     for kvh in 0..layer.nkv as u64 {
         let r = BufferCopy {
@@ -9414,7 +9429,7 @@ pub(crate) unsafe fn kv_invalidate_active(vk: &Vk, layer: &KvTierLayer, pos: usi
     check((vk.end_cb)(cb), "vkEndCommandBuffer");
     vk.submit_wait(cb);
     // 2. clear both sides
-    let cb = vk.command_buffer();
+    vk.reset_cb(cb);
     vk.begin(cb);
     for kvh in 0..layer.nkv as u64 {
         let slot = *layer.stage.1.add(kvh as usize);
