@@ -94,6 +94,13 @@ say() { echo "$(at) $*"; }
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$ITEM578_WORK/run"
 past_deadline() { [ -n "${ITEM579_DEADLINE:-}" ] && [ "$(date -u +%s 9>&-)" -ge "$(date -u -d "$ITEM579_DEADLINE" +%s 9>&-)" ]; }
+# the apeiron pin the bench's kernels come from: given, or the tag of the crate manifest's
+# `apeiron = { git = …, tag = "v…" }` line (the lock carries many an apeiron), so every pass —
+# the queue's children and a single-pass hold alike — names what it ran at
+pin_of_manifest() { grep -E '^apeiron = ' "${ITEM579_APEIRON_MANIFEST:-/nonexistent}" 9>&- 2>/dev/null | grep -o 'tag = "v[0-9][0-9.]*"' 9>&- | grep -o 'v[0-9.]*' 9>&-; }
+PIN=${ITEM579_APEIRON_PIN:-$(pin_of_manifest)}
+[ -n "$PIN" ] || PIN=unlabelled
+export ITEM579_APEIRON_PIN="$PIN"
 # a pass directory that never reached a load: its log is appended to run/refusals.log, then the
 # directory goes by the sanctioned form (never a recursive force-delete)
 drop_stub() {
@@ -113,13 +120,6 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
   FIRST=${ITEM579_FIRST_SET:-1}   # a later launch may continue from set k (ITEM579_FIRST_SET=k); the full arm lands first in every set
   QUIET=${ITEM579_QUIET:-60}; PAUSE=${ITEM579_REFUSE_PAUSE:-600}; MAXREF=${ITEM579_MAX_REFUSALS:-6}
   GAP=${ITEM579_QUIET_AFTER_HOLD:-900}   # the lease left free after EVERY hold: the hand-off, every hold
-  # the apeiron pin the bench's kernels come from: given, or the tag of the crate manifest's
-  # `apeiron = { git = …, tag = "v…" }` line (the lock carries many an apeiron), so every pass
-  # names what it ran at
-  pin_of_manifest() { grep -E '^apeiron = ' "${ITEM579_APEIRON_MANIFEST:-/nonexistent}" 9>&- 2>/dev/null | grep -o 'tag = "v[0-9][0-9.]*"' 9>&- | grep -o 'v[0-9.]*' 9>&-; }
-  PIN=${ITEM579_APEIRON_PIN:-$(pin_of_manifest)}
-  [ -n "$PIN" ] || PIN=unlabelled
-  export ITEM579_APEIRON_PIN="$PIN"
   WAIT=${ITEM579_LOCK_WAIT:-900}; [ "$WAIT" -gt 900 ] && WAIT=900   # never a wait longer than 900 s on the lock
   case "$NP" in *,*) say "the queue takes ONE length per invocation (got $NP)"; exit 64 ;; esac
   declare -A FULLTAG FULLPROMPTS
