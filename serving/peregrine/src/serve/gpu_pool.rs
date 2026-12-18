@@ -437,8 +437,23 @@ fn device_local_heap_bytes(vk: &Vk) -> u64 {
 
 /// The margin left above the dense face and the pool: the chain's transient activations, the
 /// driver's own overhead and the framebuffer. Stated, not hidden: a pool that eats the last
-/// byte of the card fails in `vkAllocateMemory` where no refusal can be caught.
-pub const POOL_MARGIN_BYTES: u64 = 256 << 20;
+/// byte of the card fails in `vkAllocateMemory` where no refusal can be caught. The default is
+/// one GiB; `SERVEFOLD_VRAM_POOL_MARGIN_BYTES` raises it when a model's transient is larger
+/// (the Qwen4-35B-A3B device chain's chunk scratch is not all visible to the pool's context).
+pub const POOL_MARGIN_BYTES: u64 = 1 << 30;
+
+/// The margin dial: [`POOL_MARGIN_BYTES`] unless `SERVEFOLD_VRAM_POOL_MARGIN_BYTES` names one.
+fn pool_margin_from_env() -> u64 {
+    static M: std::sync::LazyLock<u64> =
+        std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_VRAM_POOL_MARGIN_BYTES") {
+            Err(_) => POOL_MARGIN_BYTES,
+            Ok(v) if v.trim().is_empty() => POOL_MARGIN_BYTES,
+            Ok(v) => v.trim().parse().unwrap_or_else(|_| {
+                panic!("SERVEFOLD_VRAM_POOL_MARGIN_BYTES={v}: not a byte count")
+            }),
+        });
+    *M
+}
 
 /// **The VRAM the pool may budget**: the device-local heap less what this pool context already
 /// holds, less the dense face's published level ([`crate::serve::gpu::dense_face_bytes`] — the
@@ -831,11 +846,11 @@ impl PoolGpu {
     /// PLACEMENT runs here (once per layer, at that layer's first routed call — [`Self::
     /// place_static`]).
     fn ensure_pool(&mut self, lw: &LayerW, layer: usize, sel: &[(usize, f64)]) {
-        if self.pool.is_some() {
-            self.place_static(layer, lw);
+        if self.pool_refused {
             return;
         }
-        if self.pool_refused {
+        if self.pool.is_some() {
+            self.place_static(layer, lw);
             return;
         }
         let mut bytes = None;
@@ -856,25 +871,22 @@ impl PoolGpu {
         // THE DEVICE CLAMP: the pool's budget is what the card has left after the dense
         // face and the margin, whatever the dial asked for. The heap and the allocator's
         // level are the runtime's own numbers; the dense face's is published by the chain.
-        let ceiling = pool_budget_ceiling(
-            &self.vk,
-            crate::serve::gpu::dense_face_bytes(),
-            POOL_MARGIN_BYTES,
-        );
+        let margin = pool_margin_from_env();
+        let ceiling = pool_budget_ceiling(&self.vk, crate::serve::gpu::dense_face_bytes(), margin);
         let mut opts = vram_pool_opts_from_env();
         let requested = opts.budget;
         opts.budget = clamp_budget(requested, ceiling);
         match VramPool::new_checked(self.n_layers, self.n_experts, bytes, opts) {
             Ok(p) => {
-                if opts.budget < requested {
-                    eprintln!(
-                        "[vram-pool] budget clamped: requested {requested} B, the device admits \
-                         {} B (heap less the pool's {},\n                         the dense face's {} and the {POOL_MARGIN_BYTES} B margin)",
-                        opts.budget,
-                        self.vk.allocation_bytes(),
-                        crate::serve::gpu::dense_face_bytes(),
-                    );
-                }
+                eprintln!(
+                    "[vram-pool] device: heap {} B, pool holds {} B, chain {} B, margin \
+                     {margin} B -> ceiling {ceiling} B; requested {requested} B, \
+                     budget {} B",
+                    device_local_heap_bytes(&self.vk),
+                    self.vk.allocation_bytes(),
+                    crate::serve::gpu::dense_face_bytes(),
+                    opts.budget
+                );
                 self.pool = Some(p);
             }
             Err(name) => {
@@ -909,6 +921,9 @@ impl PoolGpu {
         let t0 = std::time::Instant::now();
         let (mut placed, mut bytes) = (0usize, 0u64);
         for e in row {
+            if self.pool_refused {
+                break;
+            }
             let owned: Arc<ExpertW>;
             let ex: &ExpertW = match lw.experts[e].resident() {
                 Some(w) => w,
@@ -979,10 +994,19 @@ impl PoolGpu {
                     if let Some(p) = self.pool.as_mut() {
                         p.release(layer, e);
                     }
-                    eprintln!(
-                        "[vram-pool] layer {layer} expert {e}: static upload failed ({m}) — \
-                         stays CPU"
-                    );
+                    if m.contains("ran out of memory") {
+                        self.pool_refused = true;
+                        eprintln!(
+                            "[vram-pool] refused by name: {m} at layer {layer} expert {e}; \
+                             the pool stops admitting (residents keep serving), the rest runs \
+                             on the CPU"
+                        );
+                    } else {
+                        eprintln!(
+                            "[vram-pool] layer {layer} expert {e}: static upload failed ({m}) \
+                             — stays CPU"
+                        );
+                    }
                 }
             }
         }
@@ -1003,6 +1027,9 @@ impl PoolGpu {
     /// An upload failure rolls the accounting back, so the policy and the device never disagree
     /// about residency.
     fn admit_expert(&mut self, layer: usize, e: usize, ex: &ExpertW) {
+        if self.pool_refused {
+            return;
+        }
         if self
             .pool
             .as_ref()
@@ -1033,9 +1060,14 @@ impl PoolGpu {
         }
         // A set of this shape is reusable (the newcomer's own eviction may have just freed
         // one); a FRESH set is a new allocation the runtime can never give back, so it must
-        // fit what the pool already holds. Refusing here rolls the policy's insert back.
+        // fit what the pool already holds AND what the device has left right now (the
+        // chain's live level, not only its construction level). Refusing rolls the policy's
+        // insert back.
+        let margin = pool_margin_from_env();
+        let live_ceiling =
+            pool_budget_ceiling(&self.vk, crate::serve::gpu::dense_face_bytes(), margin);
         if self.free.iter().all(|f| f.shape != shape)
-            && self.held_bytes.saturating_add(price) > budget
+            && (self.held_bytes.saturating_add(price) > budget || price > live_ceiling)
         {
             if let Some(p) = self.pool.as_mut() {
                 p.release(layer, e);
@@ -1043,11 +1075,13 @@ impl PoolGpu {
             if !self.budget_refusal_printed {
                 self.budget_refusal_printed = true;
                 eprintln!(
-                    "[vram-pool] refused by name: a fresh expert set is {price} B and the pool \
-                     holds {} B of a {budget} B budget (every buffer is never destroyed, so the \
-                     budget bounds allocated bytes, not residency) — the routed path stays on \
-                     the CPU from here",
-                    self.held_bytes
+                    "[vram-pool] refused by name: a fresh expert set is {price} B; the pool \
+                     holds {} B of a {budget} B budget and the device has {live_ceiling} B left \
+                     above the dense face ({}) and the {margin} B margin (every \
+                     buffer is never destroyed, so the budget bounds allocated bytes, not \
+                     residency) — the routed path stays on the CPU from here",
+                    self.held_bytes,
+                    crate::serve::gpu::dense_face_bytes()
                 );
             }
             return;
@@ -1068,7 +1102,17 @@ impl PoolGpu {
                 if let Some(p) = self.pool.as_mut() {
                     p.release(layer, e);
                 }
-                eprintln!("[vram-pool] layer {layer} expert {e}: upload failed ({m}) — stays CPU");
+                if m.contains("ran out of memory") {
+                    self.pool_refused = true;
+                    eprintln!(
+                        "[vram-pool] refused by name: {m} at layer {layer} expert {e}; the pool \
+                         stops admitting (residents keep serving), the rest runs on the CPU"
+                    );
+                } else {
+                    eprintln!(
+                        "[vram-pool] layer {layer} expert {e}: upload failed ({m}) — stays CPU"
+                    );
+                }
             }
         }
     }
@@ -1169,47 +1213,73 @@ impl PoolGpu {
             .map(|at| self.free.remove(at));
         let reused_bytes = reused.as_ref().map(|f| f.bytes);
         let before = self.vk.allocation_bytes();
-        let (gu_w, gu_dm, dn_w, dn_dm, y_gu, y_dn) = match reused {
-            Some(f) => {
-                // SAFETY: the four planes are the pool's own storage buffers, sized by the
-                // shape match to exactly these lengths, and no submitted command buffer
-                // references them (the generation that did was evicted).
-                unsafe {
-                    self.rewrite_u32(f.gu_w, &conv.gu_w);
-                    self.rewrite_u32(f.gu_dm, &conv.gu_dm);
-                    self.rewrite_u32(f.dn_w, &conv.dn_w);
-                    self.rewrite_u32(f.dn_dm, &conv.dn_dm);
+        // THE ALLOCATION, CAUGHT. apeiron's `Vk::buffer` asserts on `VK_ERROR_OUT_OF_DEVICE_MEMORY`
+        // before returning its Option, so the chain cannot turn that failure into a value by
+        // asking; but a panic at an allocation is recoverable HERE: the failed allocation
+        // leaves no Vulkan state behind, and the pool's answer is a named refusal instead of
+        // the process dying (Orca item 659).
+        let alloc = {
+            let this = &*self;
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                match reused {
+                    Some(f) => {
+                        // SAFETY: the four planes are the pool's own storage buffers, sized by
+                        // the shape match to exactly these lengths, and no submitted command
+                        // buffer references them (the generation that did was evicted).
+                        unsafe {
+                            this.rewrite_u32(f.gu_w, &conv.gu_w);
+                            this.rewrite_u32(f.gu_dm, &conv.gu_dm);
+                            this.rewrite_u32(f.dn_w, &conv.dn_w);
+                            this.rewrite_u32(f.dn_dm, &conv.dn_dm);
+                        }
+                        Ok((f.gu_w, f.gu_dm, f.dn_w, f.dn_dm, f.y_gu, f.y_dn))
+                    }
+                    None => {
+                        let ctx = this.ctx();
+                        unsafe {
+                            let gu_w = ctx.up_u32(&conv.gu_w);
+                            let gu_dm = ctx.up_u32(&conv.gu_dm);
+                            let dn_w = ctx.up_u32(&conv.dn_w);
+                            let dn_dm = ctx.up_u32(&conv.dn_dm);
+                            // the gateup gemv may run fold=true: its gu_s split-K partial rows
+                            // land in y_gu and the silu step finalises them
+                            let y_gu = ctx.dev(ex.gateup.m * gu_s as usize * 4);
+                            // device-local, not mapped: the chain copies each hit's row into
+                            // the ONE gather window, so this never takes a host-visible type
+                            let y_dn = this
+                                .vk
+                                .buffer(
+                                    (ex.down.m * 4).max(4) as u64,
+                                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
+                                    MEMORY_DEVICE_LOCAL,
+                                )
+                                .ok_or_else(|| {
+                                    format!("device-local alloc of {} B refused", ex.down.m * 4)
+                                })?
+                                .0;
+                            Ok((gu_w, gu_dm, dn_w, dn_dm, y_gu, y_dn))
+                        }
+                    }
                 }
-                (f.gu_w, f.gu_dm, f.dn_w, f.dn_dm, f.y_gu, f.y_dn)
+            }))
+        };
+        // Whatever landed before a panic is still device memory that can never be freed:
+        // count it before answering.
+        let allocated = self.vk.allocation_bytes() - before;
+        let (gu_w, gu_dm, dn_w, dn_dm, y_gu, y_dn) = match alloc {
+            Ok(Ok(t)) => t,
+            Ok(Err(m)) => {
+                self.held_bytes = self.held_bytes.saturating_add(allocated);
+                return Err(m);
             }
-            None => {
-                let ctx = self.ctx();
-                unsafe {
-                    let gu_w = ctx.up_u32(&conv.gu_w);
-                    let gu_dm = ctx.up_u32(&conv.gu_dm);
-                    let dn_w = ctx.up_u32(&conv.dn_w);
-                    let dn_dm = ctx.up_u32(&conv.dn_dm);
-                    // the gateup gemv may run fold=true: its gu_s split-K partial rows land
-                    // in y_gu and the silu step finalises them
-                    let y_gu = ctx.dev(ex.gateup.m * gu_s as usize * 4);
-                    // device-local, not mapped: the chain copies each hit's row into the ONE
-                    // gather window, so this never takes a host-visible type
-                    let y_dn = self
-                        .vk
-                        .buffer(
-                            (ex.down.m * 4).max(4) as u64,
-                            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
-                            MEMORY_DEVICE_LOCAL,
-                        )
-                        .ok_or_else(|| {
-                            format!("device-local alloc of {} B refused", ex.down.m * 4)
-                        })?
-                        .0;
-                    (gu_w, gu_dm, dn_w, dn_dm, y_gu, y_dn)
-                }
+            Err(_) => {
+                self.held_bytes = self.held_bytes.saturating_add(allocated);
+                return Err(format!(
+                    "the device ran out of memory during an expert upload ({allocated} B landed \
+                     before the refusal)"
+                ));
             }
         };
-        let allocated = self.vk.allocation_bytes() - before;
         let bytes = match reused_bytes {
             Some(b) => b,
             None => {

@@ -833,6 +833,12 @@ impl GpuDecode {
     ) -> &[f32] {
         let c = toks.len();
         assert!(c >= 1, "gpu(qwen4 chunk): an empty chunk");
+        // Keep the VRAM pool's device clamp current (Orca item 659): the chain's own
+        // allocations grow past construction and the pool owns a separate `Vk`.
+        crate::serve::gpu::DENSE_FACE_BYTES.store(
+            self.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         assert!(
             c <= sm::CHUNK_MAX,
             "gpu(qwen4 chunk): {} rows is above CHUNK_MAX ({})",

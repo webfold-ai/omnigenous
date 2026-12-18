@@ -8007,6 +8007,13 @@ dispatches",
         tok: usize,
         want_head: bool,
     ) -> &[f32] {
+        // Keep the pool's device clamp current: the chain's own allocations (chunk scratch,
+        // activations) grow after construction, and the pool owns a separate `Vk` it cannot
+        // read. One relaxed store per step (Orca item 659).
+        DENSE_FACE_BYTES.store(
+            self.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let ch = self
             .q4
             .as_mut()
