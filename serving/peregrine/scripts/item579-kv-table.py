@@ -57,25 +57,31 @@ def pin_reading(arm16, ref16):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--run", required=True, help="one pass dir, or several comma-separated (one per arm or per length)")
     ap.add_argument("--arms", default="full,half,quarter,floor")
     ap.add_argument("--llama", default="L1,L3")
     a = ap.parse_args()
+    runs = [x.strip() for x in a.run.split(",") if x.strip()]
     arms = [x.strip() for x in a.arms.split(",") if x.strip()]
     per = {}
     for arm in arms:
-        per[arm] = load(os.path.join(a.run, f"peregrine-{arm}.rows.jsonl"))
+        per[arm] = []
+        for run in runs:
+            per[arm] += load(os.path.join(run, f"peregrine-{arm}.rows.jsonl"))
     llama = {}
-    for fn in sorted(os.listdir(a.run)):
-        if fn.startswith("llama-") and fn.endswith(".rows.jsonl"):
-            for r in load(os.path.join(a.run, fn)):
-                if r.get("kind") == "row":
-                    llama.setdefault(r["label"], []).append(r)
+    ref = []
+    for run in runs:
+        for fn in sorted(os.listdir(run)):
+            if fn.startswith("llama-") and fn.endswith(".rows.jsonl"):
+                for r in load(os.path.join(run, fn)):
+                    if r.get("kind") == "row":
+                        llama.setdefault(r["label"], []).append(r)
+        ref += [os.path.join(run, f) for f in os.listdir(run) if f.startswith("REFUSED")]
     loadrows = {arm: next((r for r in per[arm] if r.get("kind") == "load"), None) for arm in arms}
     kvrows = {arm: next((r for r in per[arm] if r.get("kind") == "kv"), None) for arm in arms}
     load0 = next((l for l in loadrows.values() if l), {})
     out = []
-    out.append(f"# E3b — the int8 KV resident-share sweep on the qwen4exp device path (pass {os.path.basename(a.run)})\n")
+    out.append(f"# E3b — the int8 KV resident-share sweep on the qwen4exp device path (passes {', '.join(os.path.basename(r) for r in runs)})\n")
     out.append(f"Checkpoint: `{os.path.basename(load0.get('gguf', '?'))}` at carrier {load0.get('carrier')}, one load per arm ({', '.join(arms)}); kv cap {load0.get('kv_cap')}; loaded in {load0.get('load_s')} s, resident {load0.get('rss_mib')} MiB (HWM {load0.get('rss_hwm_mib')} MiB).\n")
     out.append("Backend on every peregrine row: the device kernels Vulkan (apeiron `gpu`, SPIR-V built with the pinned glslc) on the RTX 3060; the host expert seam the CPU fastrow (apeiron `row_dot_fast`); the remaining host seams (hc mixes/combines, PLE, router, the shared gate) on the box's CPU. Placement per row is the bench's `[chunk]`/`[stage]` record (the sequential prefill has no chunk: the per-token segments, every attention layer's mixer + the indexer's cut, on the GPU).\n")
     out.append("Definitions: prefill tok/s = prompt tokens / TTFT, where TTFT is the boundary read that yields the first token (the prefill IS the first token's latency here); decode tok/s = (generated − 1) / the steps after it; greedy, thinking off, one slot, a fresh state per run; medians [Q1, Q3] over the repeats; hits = Σ kept − misses; misses = the (layer, kv-head, step) pools that crossed store → pool (the prefill's and the run's totals); overflow = `pool_alloc`'s `P < |kept|` counter (nonzero invalidates every number of the run); peak VRAM = the allocator's high-water mark re-armed per run (the `stage_dev` mark); RSS = VmRSS at the run's end; load = /proc/loadavg 1-min before the run (⚠ above 24: the ruling's re-run marker); mem = MemAvailable before the run.\n")
@@ -191,19 +197,21 @@ def main():
                 out.append(f"\n{label} server: " + " · ".join(k[:140] for k in keep))
         out.append("")
     # ── the refusals and the samplers' note ──
-    ref = [fn for fn in os.listdir(a.run) if fn.startswith("REFUSED")]
     if ref:
         out.append("## Loads refused (the gate; nothing waited on, nothing killed)\n")
         for fn in sorted(ref):
-            out.append(f"- `{fn}`: {open(os.path.join(a.run, fn)).read().strip()}")
+            out.append(f"- `{os.path.basename(os.path.dirname(fn))}/{os.path.basename(fn)}`: {open(fn).read().strip()}")
         out.append("")
-    if os.path.exists(os.path.join(a.run, "mem.log")):
-        peaks = []
-        for line in open(os.path.join(a.run, "vram.log")):
+    peaks = []
+    for run in runs:
+        vl = os.path.join(run, "vram.log")
+        if not os.path.exists(vl):
+            continue
+        for line in open(vl):
             tok = line.split()
             if len(tok) >= 2 and tok[1].replace(" MiB", "").replace(".", "").isdigit():
                 peaks.append(float(tok[1].replace(" MiB", "")))
-        if peaks:
+    if peaks:
             out.append(f"Peak VRAM over the whole pass (nvidia-smi, 1 s, the card's total, every arm and llama.cpp): {max(peaks):.0f} MiB used; the samplers (mem.log, others.log, vram.log) hold the 1-15 s record.\n")
     print("\n".join(out))
 

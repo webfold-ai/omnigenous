@@ -177,7 +177,8 @@ if [ -n "$KV_ARMS" ]; then
   # ── THE KV SWEEP (Orca item 579): one load per arm; every load gated, refused never waited on ──
   say "== peregrine KV sweep: arms $KV_ARMS, prefill dial $KV_PREFILL, prompts $PROMPTS, np $NP, n_gen $NG, ctx $CTX, repeat $REPEAT; gate $LOAD_GATE_MIB MiB before every load"
   ARMS=$KV_PREFILL
-  FULLROWS=""
+  # the full arm's rows to pin against: this pass's own, or ITEM579_KV_REF (a previous pass's)
+  FULLROWS=${ITEM579_KV_REF:-}
   for kvarm in ${KV_ARMS//,/ }; do
     A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
     say "gate before the $kvarm load: MemAvailable $A MiB (gate $LOAD_GATE_MIB), root $D MiB (floor 8000), vram free $(vfree) MiB, load $(cut -d' ' -f1-3 /proc/loadavg), beside: $(others)"
