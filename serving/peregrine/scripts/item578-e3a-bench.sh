@@ -33,7 +33,9 @@
 # non-blocking probe) it leaves it free for 900 s and logs the wait, once per sweep
 # (ITEM579_HANDOFF_MARKER, default run/HANDOFF-DONE). ITEM579_REPEAT_SETS (default <repeat>) is
 # the number of repeat sets: set k of a tier arm pins against the full arm's rows of set k when
-# they exist (ITEM579_KV_REF is the fallback); each pass directory carries its set in REPEAT-SET.
+# they exist (ITEM579_KV_REF is the fallback); each pass directory carries its set in REPEAT-SET;
+# ITEM579_FIRST_SET (default 1) continues a sweep from set k — the full arm lands first in every
+# set, so a later launch's tier arms pin against that launch's own full rows.
 # The queue's record: run/queue-<ts>.log, run/passes-<ts> (the landed pass directories, one per
 # line), run/refusals.log (every refused hold's pass.log), run/sweep-<ts>-TABLE.md (the merged
 # table over the landed passes).
@@ -102,14 +104,16 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
   exec >>"$LOG" 2>&1
   PASSES=$ITEM578_WORK/run/passes-$TS
   SETS=${ITEM579_REPEAT_SETS:-$REPEAT}
+  FIRST=${ITEM579_FIRST_SET:-1}   # a later launch may continue from set k (ITEM579_FIRST_SET=k); the full arm lands first in every set
   QUIET=${ITEM579_QUIET:-60}; PAUSE=${ITEM579_REFUSE_PAUSE:-600}; MAXREF=${ITEM579_MAX_REFUSALS:-6}
   WAIT=${ITEM579_LOCK_WAIT:-900}; [ "$WAIT" -gt 900 ] && WAIT=900   # never a wait longer than 900 s on the lock
   case "$NP" in *,*) say "the queue takes ONE length per invocation (got $NP)"; exit 64 ;; esac
   declare -A FULLTAG FULLPROMPTS
   units=()
-  for rep in $(seq 1 "$SETS"); do
+  for rep in $(seq "$FIRST" "$SETS"); do
     for arm in ${KV_ARMS//,/ }; do units+=("$rep:$arm"); done
-    if [ "$rep" -eq 1 ]; then for l in ${LLAMA//,/ }; do [ "$l" != none ] && units+=("$rep:llama-$l"); done; fi
+    # the llama.cpp rows ride on the FIRST set this launch runs
+    if [ "$rep" -eq "$FIRST" ]; then for l in ${LLAMA//,/ }; do [ "$l" != none ] && units+=("$rep:llama-$l"); done; fi
   done
   say "##### KV sweep queue: np=$NP n_gen=$NG ctx=$CTX arms=$KV_ARMS prompts=$PROMPTS llama=$LLAMA sets=$SETS prefill=$KV_PREFILL gate=$LOAD_GATE_MIB MiB deadline=${ITEM579_DEADLINE:-none}"
   say "units: ${units[*]} — one hold each; the wait on the lock ≤ ${WAIT} s per attempt; rc 75 back after ${QUIET} s; a refused load back after ${PAUSE} s (≤ $MAXREF times); hand-off ${ITEM579_HANDOFF:-0} (marker ${ITEM579_HANDOFF_MARKER:-$ITEM578_WORK/run/HANDOFF-DONE})"
