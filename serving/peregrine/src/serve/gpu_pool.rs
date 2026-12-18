@@ -329,6 +329,9 @@ pub struct PoolGpu {
     /// at every fresh buffer set. Monotone: apeiron never destroys a buffer, so an eviction
     /// returns a set to the free list, it does not give the bytes back.
     held_bytes: u64,
+    /// the pool has been full once: the FILL rule stops (see `routed_ffn`) and only the
+    /// sampled trickle admits. Latched, never cleared.
+    filled: bool,
     /// live buffer sets by packed `(layer, expert)`
     bufs: HashMap<u64, ExpertBuf>,
     /// the layers whose profiled static placement already ran — once per layer, at that
@@ -693,6 +696,7 @@ impl PoolGpu {
             pool_refused: false,
             budget_refusal_printed: false,
             held_bytes: 0,
+            filled: false,
             bufs: HashMap::new(),
             static_placed: std::collections::HashSet::new(),
             free: Vec::new(),
@@ -805,11 +809,16 @@ impl PoolGpu {
             // − static_budget` against `resident_bytes − static_bytes`; the whole budget when
             // no profile arms the placement): the static share stays reserved for the
             // placement, the trickle still follows `SERVEFOLD_VRAM_POOL_UPLOAD_SHARE`
-            let fill = self
-                .pool
-                .as_ref()
-                .map(|p| p.dynamic_bytes() < p.dynamic_budget())
-                .unwrap_or(false);
+            // FILL once: while the pool has never been full, every miss may carry an
+            // upload; after that the sampled trickle follows the routing's shifts. Without
+            // the latch a pool at its cap re-admits on every miss (one eviction each),
+            // rewriting a chart plane per admission for no gain in hits.
+            let fill = !self.filled
+                && self
+                    .pool
+                    .as_ref()
+                    .map(|p| p.dynamic_bytes() < p.dynamic_budget())
+                    .unwrap_or(false);
             let sampled = self
                 .pool
                 .as_mut()
@@ -1072,6 +1081,7 @@ impl PoolGpu {
             if let Some(p) = self.pool.as_mut() {
                 p.release(layer, e);
             }
+            self.filled = true;
             if !self.budget_refusal_printed {
                 self.budget_refusal_printed = true;
                 eprintln!(
@@ -1097,6 +1107,14 @@ impl PoolGpu {
         match self.upload_and_build(ex, &conv, gen, shape) {
             Ok(buf) => {
                 self.bufs.insert(self.key_of(layer, e), buf);
+                let (budget, expert_bytes) = self
+                    .pool
+                    .as_ref()
+                    .map(|p| (p.budget(), p.expert_bytes()))
+                    .unwrap_or((0, 0));
+                if self.held_bytes.saturating_add(expert_bytes) > budget {
+                    self.filled = true;
+                }
             }
             Err(m) => {
                 if let Some(p) = self.pool.as_mut() {
@@ -1104,6 +1122,7 @@ impl PoolGpu {
                 }
                 if m.contains("ran out of memory") {
                     self.pool_refused = true;
+                    self.filled = true;
                     eprintln!(
                         "[vram-pool] refused by name: {m} at layer {layer} expert {e}; the pool \
                          stops admitting (residents keep serving), the rest runs on the CPU"
