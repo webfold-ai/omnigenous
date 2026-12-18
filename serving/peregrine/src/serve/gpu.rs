@@ -3609,6 +3609,12 @@ allocated (cfg.n_experts = {}, cfg.moe_dff = {}) — the config disagrees with t
                 }
             }
         }
+        // the two-backends capture re-arms with the fresh state: every run through the capture
+        // position takes its own read (item 633: the flash at v0.4.1 is not reproducible run to
+        // run, so the per-run captures are the evidence)
+        for k in &mut self.kv_capture {
+            k.taken = None;
+        }
         if self.recur_bufs.is_empty() {
             return;
         }

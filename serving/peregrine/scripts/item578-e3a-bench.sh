@@ -85,8 +85,11 @@ if [ "${ITEM579_HANDOFF:-0}" = 1 ] && [ ! -e "$ITEM578_WORK/run/HANDOFF-DONE" ];
     say "HAND-OFF: the lease was BUSY at $(at) — nothing to hand off; the rule applies to a free lease"
   fi
 fi
+# ITEM578_LEASE_WAIT=<s>: block on the lease for up to that long instead of refusing at once
+# (item 579's queue: one waiter among the lanes', never forced; the 900 s hand-off above still
+# governs a lease first seen free)
 exec 9>"$ITEM578_LEASE"
-if ! flock -n 9; then say "LEASE-BUSY: the item lease is held by another job — one job at a time"; echo "LEASE-BUSY" > "$TAG/REFUSED"; exit 75; fi
+if ! flock -w "${ITEM578_LEASE_WAIT:-0}" 9; then say "LEASE-BUSY: the item lease is held by another job — one job at a time"; echo "LEASE-BUSY" > "$TAG/REFUSED"; exit 75; fi
 A=$(avail); D=$(df -Pm / | awk 'NR==2 {print $4}')
 # admission: the 35B load's measured peak RSS is 23.95 GiB (item 298) and 23.9 GiB on this bench's
 # first load, so MemAvailable must be 30,000 MiB before the load (the floor to spare), whatever

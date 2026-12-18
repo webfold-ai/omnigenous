@@ -159,6 +159,10 @@ fn others_beside() -> Vec<String> {
     let names = [
         "aeneas",
         "qsa_field",
+        "learn_fold",
+        "gpu_train",
+        "gpu_train_basel",
+        "qwen4_e3a_bench",
         "prompt_stage_peaks",
         "llama-server",
         "llama-completion",
@@ -747,6 +751,8 @@ fn main() {
                     };
                     emit(serde_json::json!({
                         "kind": "twobackends",
+                        "name": name,
+                        "repeat": rep,
                         "layer": layer,
                         "pos": pos,
                         "heads": heads,
