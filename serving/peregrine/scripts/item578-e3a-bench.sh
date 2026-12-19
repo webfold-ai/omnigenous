@@ -42,9 +42,18 @@
 # they exist (ITEM579_KV_REF is the fallback); each pass directory carries its set in REPEAT-SET;
 # ITEM579_FIRST_SET (default 1) continues a sweep from set k — the full arm lands first in every
 # set, so a later launch's tier arms pin against that launch's own full rows.
+# THE UNIT CAP (the coordinator's ruling of 2026-12-19 05:5xZ, after one 8K sequential hold ran
+# 2 h 24 min under host load 60-80 and starved the lanes behind it): no hold exceeds its nominal
+# duration × ITEM579_UNIT_FACTOR (default 1.5) — the nominal is the measured class of the unit (a
+# peregrine arm-repeat: the 150 s load + three runs at the 8K full arm's 4.43 tok/s prefill and
+# 5 tok/s decode; a llama.cpp profile: 15 min) — or ITEM579_UNIT_CAP seconds outright; a unit past
+# the cap is stopped by its own runner (SIGTERM to this lane's bench or server only), its pass kept
+# with the rows that completed (HOLD-KIND stopped-under-load), the stop recorded in run/refusals.log
+# with elapsed, load and the rows done, owed a re-run (the queue re-queues it ITEM579_MAX_STOPS
+# times, default 1, after the usual gap).
 # The queue's record: run/queue-<ts>.log, run/passes-<ts> (the landed pass directories, one per
-# line), run/refusals.log (every refused hold's pass.log), run/sweep-<ts>-TABLE.md (the merged
-# table over the landed passes).
+# line), run/refusals.log (every refused or stopped hold's record), run/sweep-<ts>-TABLE.md (the
+# merged table over the landed passes).
 #
 # L1 = the runtime's own defaults (b 2048, ub 512, layers auto-fit); L2 = -b 512 -ub 512 (the
 # pre-registration's "default"); L3 = -b 8192 -ub 8192. The llama.cpp arms are a label, never a
@@ -120,6 +129,7 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
   FIRST=${ITEM579_FIRST_SET:-1}   # a later launch may continue from set k (ITEM579_FIRST_SET=k); the full arm lands first in every set
   QUIET=${ITEM579_QUIET:-60}; PAUSE=${ITEM579_REFUSE_PAUSE:-600}; MAXREF=${ITEM579_MAX_REFUSALS:-6}
   GAP=${ITEM579_QUIET_AFTER_HOLD:-900}   # the lease left free after EVERY hold: the hand-off, every hold
+  MAXSTOPS=${ITEM579_MAX_STOPS:-1}        # a unit stopped under the unit cap is re-queued this many times
   WAIT=${ITEM579_LOCK_WAIT:-900}; [ "$WAIT" -gt 900 ] && WAIT=900   # never a wait longer than 900 s on the lock
   case "$NP" in *,*) say "the queue takes ONE length per invocation (got $NP)"; exit 64 ;; esac
   declare -A FULLTAG FULLPROMPTS
@@ -133,7 +143,7 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
   say "units: ${units[*]} — one hold each; the wait on the lock ≤ ${WAIT} s per attempt; rc 75 back after ${QUIET} s; a refused load back after ${PAUSE} s (≤ $MAXREF times); after EVERY hold the lease left free ${GAP} s; the first free sighting handed off once this launch (hand-off ${ITEM579_HANDOFF:-0}, marker ${ITEM579_HANDOFF_MARKER:-$ITEM578_WORK/run/HANDOFF-DONE}); apeiron pin $PIN"
   say "bin=$ITEM578_BIN gguf=$ITEM578_GGUF runtime=$ITEM578_RUNTIME lease=$ITEM578_LEASE"
   run_hold() { # one unit, re-executed as the single-pass child until it lands or gives up
-    local rep=$1 arm=$2 kvarm= llama_arg=none tries=0 refusals=0 rc ref=none
+    local rep=$1 arm=$2 kvarm= llama_arg=none tries=0 refusals=0 stops=0 rc ref=none
     local extra=()
     case "$arm" in
       llama-*) llama_arg=${arm#llama-}
@@ -171,6 +181,19 @@ if [ -n "$KV_ARMS" ] && [ "$ONE_PASS" != 1 ]; then
         return 0
       fi
       if [ $rc -eq 75 ]; then say "unit set $rep / $arm: the lease was busy for the whole 900 s — back into the queue after ${QUIET} s (never forced)"; sleep "$QUIET"; tries=$((tries+1)); continue; fi
+      if [ $rc -eq 74 ]; then
+        # stopped under the unit cap (nominal × FACTOR): the rows that completed are kept (HOLD-KIND
+        # stopped-under-load), the stop is in run/refusals.log; the unit is owed a re-run
+        [ -n "$tag" ] && [ -d "$tag" ] && echo "$tag" >> "$PASSES"
+        stops=$((stops+1))
+        if [ "$stops" -le "$MAXSTOPS" ]; then
+          say "unit set $rep / $arm: STOPPED under the unit cap (stop $stops) — the rows that completed are kept in $tag; owed a re-run: back after the ${GAP} s hand-off"
+          say "HAND-OFF after the stopped hold: the lease left free for ${GAP} s (every hold)"; sleep "$GAP"
+          tries=$((tries+1)); continue
+        fi
+        say "unit set $rep / $arm: stopped under the unit cap $stops times — given up for this launch; the rows that completed are kept in $tag"
+        return 74
+      fi
       if [ $rc -eq 73 ]; then refusals=$((refusals+1)); if [ "$refusals" -gt "$MAXREF" ]; then say "unit set $rep / $arm: $MAXREF refusals — given up"; return 73; fi; say "unit set $rep / $arm: admission/load refused (rc 73) — a ${PAUSE} s pause, then once more"; sleep "$PAUSE"; tries=$((tries+1)); continue; fi
       say "unit set $rep / $arm ended rc=$rc — the rows it wrote are kept; moving on"
       [ -n "$tag" ] && [ -d "$tag" ] && echo "$tag" >> "$PASSES"
@@ -316,7 +339,7 @@ say "lease taken: mem $A MiB, root $D MiB, vram free $(vfree) MiB, load $(loadav
   done ) >> "$LOG" 2>&1 9>&- & SP5=$!
 cleanup() {
   trap - EXIT
-  kill $SP1 $SP2 $SP4 $SP5 2>/dev/null; wait $SP1 $SP2 $SP4 $SP5 2>/dev/null
+  kill $SP1 $SP2 $SP4 $SP5 ${WD:-} 2>/dev/null; wait $SP1 $SP2 $SP4 $SP5 ${WD:-} 2>/dev/null
   # EVERY llama-server this pass started is trapped (the PR 92 review's finding: the third profile
   # could outlive a pass that died between servers)
   for p in "${SRVPIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null && wait "$p" 2>/dev/null; done
@@ -326,6 +349,24 @@ cleanup() {
   say "##### pass end: mem $(avail) MiB, root $(rootfree) MiB, vram used peak $(awk -F', ' '{gsub(/ MiB/,"",$1); if ($1+0 > m) m=$1+0} END {print m}' "$TAG/vram.log") MiB — the lease released $(at)"
 }
 trap cleanup EXIT
+# ── THE UNIT CAP: a watchdog of this hold's own, closed-fd, that stops THIS lane's bench or server
+#    at nominal × FACTOR (ITEM579_UNIT_CAP seconds outright) and marks the pass stopped-under-load ──
+UNIT_FACTOR=${ITEM579_UNIT_FACTOR:-1.5}
+if [ -n "$LLAMA_ONLY" ]; then NOMINAL_S=900; else NOMINAL_S=$(awk -v np="$NP" -v ng="$NG" 'BEGIN { printf "%d", 150 + 3 * (np / 4.43 + ng / 5) }' 9>&-); fi
+UNIT_CAP=${ITEM579_UNIT_CAP:-$(awk -v n="$NOMINAL_S" -v f="$UNIT_FACTOR" 'BEGIN { printf "%d", n * f }' 9>&-)}
+HOLD_T0=$(date -u +%s 9>&-)
+(
+  sleep "$UNIT_CAP" 9>&-
+  # only THIS hold's own children: a watchdog outliving its hold (an early exit) finds no parent
+  # and kills nothing
+  kill -0 "$PPID" 2>/dev/null || exit 0
+  b=$(pgrep -P "$PPID" -f "$ITEM578_BIN" 9>&- | head -1 9>&-)
+  srv=$(pgrep -P "$PPID" -f "llama-server" 9>&- | head -1 9>&-)
+  echo "$(at) UNIT-CAP: ${UNIT_CAP} s reached (nominal ${NOMINAL_S} s × ${UNIT_FACTOR}) under load $(loadavg) — SIGTERM to this hold's bench ${b:-none} / server ${srv:-none}; the rows that completed are kept, the unit is owed a re-run"
+  echo "stopped-under-load" > "$TAG/STOPPED"
+  [ -n "$b" ] && kill -TERM "$b"
+  [ -n "$srv" ] && kill -TERM "$srv"
+) >> "$LOG" 2>&1 9>&- & WD=$!
 # ── ours: every arm from ONE load ───────────────────────────────────────────────────────────
 unset SERVEFOLD_CHUNKED_PREFILL SERVEFOLD_PREFILL_ROWS SERVEFOLD_GPU_PREFILL SERVEFOLD_VRAM_POOL SERVEFOLD_MOE_TIERS
 unset SERVEFOLD_VRAM_POOL_BYTES SERVEFOLD_VRAM_POOL_UPLOAD_SHARE SERVEFOLD_VRAM_POOL_PROFILE SERVEFOLD_VRAM_POOL_REPORT SERVEFOLD_ROUTE_TALLY_FILE
@@ -351,7 +392,7 @@ run_peregrine() {
   local OUT=$1; shift
   ( while true; do echo "$(at) load=$(loadavg) mem_mib=$(avail)"; sleep 5; done ) > "$OUT.load" 9>&- & SP3=$!
   nice -n 5 "$ITEM578_BIN" "$ITEM578_GGUF" "$NP" "$NG" "$CTX" --arms "$ARMS" --repeat "$REPEAT" --prompts "$PROMPTS" --pin "$OUT.prompts.json" "${BENCH_ARGS[@]}" "$@" > "$OUT.rows.jsonl" 2> "$OUT.stderr" 9>&-
-  PRC=$?; kill $SP3 2>/dev/null; wait $SP3 2>/dev/null
+  PRC=$?; kill $SP3 $WD 2>/dev/null; wait $SP3 $WD 2>/dev/null
   say "peregrine $(basename "$OUT") rc=$PRC rows=$(grep -c '"kind":"row"' "$OUT.rows.jsonl" 9>&-) refused=$(grep -c '"kind":"refused"' "$OUT.rows.jsonl" 9>&-) pins ok $(grep -o '"pins_ok":[0-9]*' "$OUT.rows.jsonl" 9>&- | tail -1 9>&-) of $(grep -o '"pins_all":[0-9]*' "$OUT.rows.jsonl" 9>&- | tail -1 9>&-)"
   grep '"kind":"load"' "$OUT.rows.jsonl" 9>&- | cut -c1-700 9>&-
   [ "$PRC" -eq 0 ] || say "peregrine bench did not finish (rc $PRC) — the rows it wrote are kept"
@@ -398,6 +439,19 @@ if [ "$REFUSED_LOAD" = 1 ]; then
   say "the hold's load was refused by the gate — rc 73 back to the queue (the reading is above and in run/refusals.log)"
   [ "$ONE_PASS" = 1 ] && { drop_stub; exit 73; }
   exit 73
+fi
+record_stop() { # the unit cap tripped: the pass is KEPT with the rows that completed; owed a re-run
+  local el=$(( $(date -u +%s 9>&-) - HOLD_T0 ))
+  echo "stopped-under-load" > "$TAG/HOLD-KIND"
+  local nrows; nrows=$(ls "$TAG"/peregrine-*.rows.jsonl 9>&- | xargs cat 9>&- | grep -c '"kind":"row"' 9>&-)
+  { echo "== $(at) STOPPED UNDER THE UNIT CAP: np=$NP arm=${KV_ARMS:-none} llama=${LLAMA_ONLY:-$LLAMA} repeat-set ${ITEM579_REPEAT_SET:-1} pass=$TAG — the cap ${UNIT_CAP} s (nominal ${NOMINAL_S} s × ${UNIT_FACTOR}) reached after ${el} s of the hold under load $(loadavg); rows completed and kept: $nrows (tokens done of the interrupted run: not reported by the bench mid-run); OWED A RE-RUN"; } >> "$ITEM578_WORK/run/refusals.log"
+  echo "$TAG" > "$ITEM578_WORK/run/LAST"
+  kill $WD 2>/dev/null; wait $WD 2>/dev/null
+}
+if [ -e "$TAG/STOPPED" ] && [ -z "$LLAMA_ONLY" ]; then
+  record_stop
+  say "the hold was stopped under the unit cap — rc 74 back to the queue (the rows that completed are kept; owed a re-run)"
+  exit 74
 fi
 # ── llama.cpp beside: the same prompts, raw completions, one server at a time ───────────────
 for arm in ${LLAMA//,/ }; do
@@ -450,6 +504,12 @@ for l in sys.stdin:
   kill "$SRVPID" 2>/dev/null; wait "$SRVPID" 2>/dev/null; SRVPID=
   say "llama.cpp $arm: server stopped rc=$?; vram free $(vfree) MiB"
 done
+if [ -e "$TAG/STOPPED" ] && [ -n "$LLAMA_ONLY" ]; then
+  record_stop
+  say "the llama.cpp hold was stopped under the unit cap — rc 74 back to the queue (the rows that completed are kept; owed a re-run)"
+  exit 74
+fi
+kill $WD 2>/dev/null; wait $WD 2>/dev/null
 say "== table"
 if [ -n "$KV_ARMS" ] || [ -n "$LLAMA_ONLY" ]; then
   python3 "$HERE/item579-kv-table.py" --run "$TAG" --arms "${KV_ARMS:-full,half,quarter,floor}" --llama "$LLAMA" > "$TAG/TABLE.md" 2> "$TAG/table.err" 9>&- || { say "table rc=$? — see table.err"; tail -5 "$TAG/table.err" 9>&-; }

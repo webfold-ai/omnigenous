@@ -78,12 +78,21 @@ def repeat_set(run):
     return None
 
 def set_label(run):
-    """the pass's label for the `set` column: its repeat set, or `capture` for a capture hold"""
+    """the pass's label for the `set` column: its repeat set; `capture` for a capture hold; a pass a
+    hold stopped under the unit cap keeps its set beside "stopped pass" (its completed rows are
+    real rows, never blended with the re-run's); a superseded pass is not in the table"""
     p = os.path.join(run, "HOLD-KIND")
-    if os.path.exists(p):
-        return open(p).read().strip()
+    kind = open(p).read().strip() if os.path.exists(p) else ""
     k = repeat_set(run)
-    return str(k) if k else "—"   # a whole-repeat pass: the rows' own repeats name the sets
+    if kind.startswith("superseded"):
+        return "superseded"
+    if kind.startswith("stopped"):
+        return f"{k or '—'} (stopped pass)"
+    if kind:
+        return kind
+    if k:
+        return str(k)
+    return "whole-repeat pass"   # a pass that holds a whole repeat count in one load: its rows' own repeats name the sets
 
 def relabel(rows, k):
     """the rows of a pass that is repeat set k carry the bench's repeat 0 (one repeat per load):
@@ -112,11 +121,11 @@ def main():
         per[arm] = []
         for run in runs:
             pins[run] = pin_of(run)
+            if set_label(run) == "superseded":
+                continue
             for r in relabel(load(os.path.join(run, f"peregrine-{arm}.rows.jsonl")), repeat_set(run)):
                 r["apeiron"] = pins[run]
                 r["set"] = set_label(run)
-                if r["set"] == "—" and isinstance(r.get("repeat"), int):
-                    r["set"] = str(r["repeat"] + 1)   # a pass that holds a whole repeat count in one load
                 per[arm].append(r)
     pin_list = sorted(set(pins.values()))
     llama = {}
@@ -190,14 +199,24 @@ def main():
     out.append("Repeats: the lease-per-pass queue lands ONE repeat of every prompt per pass directory (one load, one hold of the item lease); the `sets` column lists the repeat sets a row aggregates (`k` = the pass's REPEAT-SET, relabelled repeat k−1). A pass directory that holds a whole repeat count in one load (the first sweep's 2K passes) shows its own repeats.\n")
     out.append("| prompt | arm | apeiron | sets | n | prefill tok/s | TTFT ms | decode tok/s | out tok | hits (prefill / run) | misses (prefill / run) | miss bytes (prefill / run) | overflow | peak VRAM MiB (prefill / run) | RSS MiB | load | mem MiB | strict | beside |")
     out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-    rows_by = {}
+    set_order = {l: i for i, l in enumerate(["1", "1 (stopped pass)", "2", "2 (stopped pass)", "3", "3 (stopped pass)", "4", "capture", "whole-repeat pass"])}
+    def set_display(lab, rs):
+        if lab == "whole-repeat pass":
+            return ", ".join(str(r["repeat"] + 1) for r in rs if isinstance(r.get("repeat"), int))
+        return lab
+    def set_rank(x):
+        return (x == "—", x == "superseded", set_order.get(x, 50 + len(x)), x)
+    rows_by = {}   # (name, arm, pin, set label) -> rows: a stopped pass is its own group, never blended with the re-run's
+    refused_by = {}
     names = []
     for arm in arms:
         for r in per[arm]:
             if r.get("kind") == "row":
-                rows_by.setdefault((r["name"], arm, r["apeiron"]), []).append(r)
+                rows_by.setdefault((r["name"], arm, r["apeiron"], r["set"]), []).append(r)
                 if r["name"] not in names:
                     names.append(r["name"])
+            elif r.get("kind") == "refused":
+                refused_by.setdefault((r["name"], arm, r["apeiron"], r.get("set") or "1"), []).append(r)
     for label, rs in llama.items():
         for r in rs:
             if r.get("name") and r["name"] not in names:
@@ -205,35 +224,34 @@ def main():
     names.sort(key=lambda n: (int(n.split("~")[1]), n))
     for n in names:
         for arm in arms:
-          for pin in pin_list:
-            rs = rows_by.get((n, arm, pin), [])
-            refused = [r for r in per[arm] if r.get("kind") == "refused" and r.get("name") == n and r["apeiron"] == pin]
-            if not rs and not refused:
-                continue
-            if not rs:
-                f0 = refused[0]
-                sets = sorted({x.get("set") or "1" for x in refused}, key=lambda x: (x == "—", x == "capture", x))
-                out.append(f"| {n} | {arm} | {pin} | {', '.join(map(str, sets))} | {f0['prompt_tokens']} | REFUSED by the selection floor ({len(refused)} runs: the counter tripped at position {f0.get('first_overflow_position')} in every one) | — | — | — | — | — | — | {sum(x.get('overflow') or 0 for x in refused)} (first at position {f0.get('first_overflow_position')}) | — | — | {f0.get('load1_before')} | — | — | — |")
-                continue
-            sets = sorted({r["set"] for r in rs}, key=lambda x: (x == "—", x == "capture", x))
-            p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
-            t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
-            d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
-            def tot(field):
-                xs = [r.get(field) for r in rs]
-                return "—" if any(x is None for x in xs) else f"{sum(xs):,}"
-            def med(field, nd=1):
-                xs = [r.get(field) for r in rs]
-                m, lo, hi = med_iqr(xs)
-                return fmt(m, lo, hi, nd)
-            ov = sum(r.get("kv_overflow") or 0 for r in rs)
-            loads = ", ".join(f"{float(r['load1_before']):.2f}" + (" ⚠" if float(r['load1_before']) > 24 else "") for r in rs if r.get('load1_before') is not None)
-            strict = sum(1 for r in rs if r.get("strict_pass"))
-            beside = set()
-            for r in rs:
-                for e in (r.get("beside_before") or []) + (r.get("beside_after") or []):
-                    beside.add(e.split(":")[0])
-            out.append(f"| {n} | {arm} | {pin} | {', '.join(map(str, sets)) or '—'} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt0(t, tlo, thi)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {tot('kv_hits_prefill')} / {tot('kv_hits')} | {tot('kv_misses_prefill')} / {tot('kv_misses')} | {tot('kv_miss_bytes_prefill')} / {tot('kv_miss_bytes')} | {ov} | {med('vram_prefill_peak_mib', 0)} / {med('vram_peak_mib', 0)} | {med('rss_mib')} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {strict}/{len(rs)} | {', '.join(sorted(beside)) or '—'} |")
+            keys = sorted({k for k in list(rows_by) + list(refused_by) if k[0] == n and k[1] == arm}, key=lambda k: (k[2], set_rank(k[3])))
+            for key in keys:
+                rs = rows_by.get(key, [])
+                refused = refused_by.get(key, [])
+                if not rs and not refused:
+                    continue
+                if not rs:
+                    f0 = refused[0]
+                    out.append(f"| {n} | {arm} | {key[2]} | {set_display(key[3], refused) if key[3] != 'whole-repeat pass' else ', '.join(str(x.get('repeat', 0) + 1) for x in refused)} | {f0['prompt_tokens']} | REFUSED by the selection floor ({len(refused)} runs: the counter tripped at position {f0.get('first_overflow_position')} in every one) | — | — | — | — | — | — | {sum(x.get('overflow') or 0 for x in refused)} (first at position {f0.get('first_overflow_position')}) | — | — | {f0.get('load1_before')} | — | — | — |")
+                    continue
+                p, plo, phi = med_iqr([r["prefill_tok_s"] for r in rs])
+                t, tlo, thi = med_iqr([r["ttft_ms"] for r in rs])
+                d, dlo, dhi = med_iqr([r["decode_tok_s"] for r in rs])
+                def tot(field):
+                    xs = [r.get(field) for r in rs]
+                    return "—" if any(x is None for x in xs) else f"{sum(xs):,}"
+                def med(field, nd=1):
+                    xs = [r.get(field) for r in rs]
+                    m, lo, hi = med_iqr(xs)
+                    return fmt(m, lo, hi, nd)
+                ov = sum(r.get("kv_overflow") or 0 for r in rs)
+                loads = ", ".join(f"{float(r['load1_before']):.2f}" + (" ⚠" if float(r['load1_before']) > 24 else "") for r in rs if r.get('load1_before') is not None)
+                strict = sum(1 for r in rs if r.get("strict_pass"))
+                beside = set()
+                for r in rs:
+                    for e in (r.get("beside_before") or []) + (r.get("beside_after") or []):
+                        beside.add(e.split(":")[0])
+                out.append(f"| {n} | {arm} | {key[2]} | {set_display(key[3], rs)} | {rs[0]['prompt_tokens']} | {fmt(p, plo, phi)} | {fmt0(t, tlo, thi)} | {fmt(d, dlo, dhi)} | {rs[0]['out_tokens']} | {tot('kv_hits_prefill')} / {tot('kv_hits')} | {tot('kv_misses_prefill')} / {tot('kv_misses')} | {tot('kv_miss_bytes_prefill')} / {tot('kv_miss_bytes')} | {ov} | {med('vram_prefill_peak_mib', 0)} / {med('vram_peak_mib', 0)} | {med('rss_mib')} | {loads} | {rs[0].get('mem_avail_mib_before','?')} ({rs[0].get('floor_mib', 8000)}) | {strict}/{len(rs)} | {', '.join(sorted(beside)) or '—'} |")
     out.append("")
     # ── the pins across tiers ──
     out.append("## The first-16 pin across tiers (every tier arm against the full arm's row of the same prompt and repeat)\n")
@@ -249,7 +267,7 @@ def main():
     for n in names:
       for pin in pin_list:
         # the full arm's own repeatability, at this pin
-        fr = rows_by.get((n, "full", pin), [])
+        fr = [r for k, v in rows_by.items() if k[:3] == (n, "full", pin) for r in v]
         if len(fr) > 1:
             same = all(r["first16"] == fr[0]["first16"] for r in fr)
             out.append(f"- {n}: the full arm repeatable across its {len(fr)} repeats: {'yes' if same else 'NO (item 633: the sparse-attention segment is not reproducible run to run)'}")
