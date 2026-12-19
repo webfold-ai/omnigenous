@@ -34,6 +34,7 @@ use apeiron::gpu::nn::quantize_vec_bytes;
 use apeiron::gpu::nn::rmsnorm_add_seg_bytes;
 use apeiron::gpu::nn::silu_mul_bytes;
 use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
+use apeiron::gpu::simt::hadamard::pack_signs;
 use apeiron::gpu::simt::rmsnorm_bytes;
 use apeiron::gpu::simt::Carrier;
 use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
@@ -86,11 +87,62 @@ struct Quant {
     pipe: Pipeline,
     dset: DescriptorSet,
     fold: FoldSite,
+    /// The fold on the DEVICE, when the site has one (the as-stored path's default): the three
+    /// apeiron kernels replace the host rotation. `None` for the grouped `ssm_out` gather, whose
+    /// permutation has no kernel yet - that site stays the host fold, the fallback-only seam.
+    dev: Option<DevFold>,
+}
+
+/// The fold on the device: apeiron's `f32_to_q32_module` (the activation's exact Q32.32 image),
+/// `fwht_fixed` (the exact integer Walsh-Hadamard with the fold's signs) and `q32_to_f32_module`
+/// (the readout). The same three steps the host performs (`to_fixed -> fwht_fixed -> from_fixed`),
+/// so the folded activation is the host's by construction; the Q32 words live in one device
+/// buffer per site and the status word is apeiron's own refusal channel (non-finite, out of
+/// range), read after the submit exactly as the host fold's `Err` would be.
+#[derive(Clone, Copy)]
+struct DevFold {
+    to_q32: Pipeline,
+    s_to_q32: DescriptorSet,
+    g_to_q32: (u32, u32),
+    fwht: Pipeline,
+    s_fwht: DescriptorSet,
+    g_fwht: (u32, u32),
+    to_f32: Pipeline,
+    s_to_f32: DescriptorSet,
+    g_to_f32: (u32, u32),
+    /// apeiron's status word (host-visible): 1 non-finite, 2 out of range, 0 both valid
+    status: *mut u32,
+    name: &'static str,
 }
 
 impl Quant {
     /// The host fold (apeiron's fwht_fixed through the CPU path), then the quantize dispatch.
     fn push(self, list: &mut Vec<Dispatch>, fold: &HadamardFold) -> Result<f64, String> {
+        if let Some(dev) = self.dev {
+            // the fold on the device, in one dispatch list: convert, rotate, convert back. The
+            // quantize below reads the same f32 row the host fold would have written.
+            list.push(Dispatch {
+                pipe: dev.to_q32,
+                dset: dev.s_to_q32,
+                groups: dev.g_to_q32,
+            });
+            list.push(Dispatch {
+                pipe: dev.fwht,
+                dset: dev.s_fwht,
+                groups: dev.g_fwht,
+            });
+            list.push(Dispatch {
+                pipe: dev.to_f32,
+                dset: dev.s_to_f32,
+                groups: dev.g_to_f32,
+            });
+            list.push(Dispatch {
+                pipe: self.pipe,
+                dset: self.dset,
+                groups: (1, 1),
+            });
+            return Ok(0.0);
+        }
         let t0 = std::time::Instant::now();
         let site = self.fold;
         let x = unsafe { std::slice::from_raw_parts_mut(site.ptr.cast::<f32>(), site.k) };
@@ -191,6 +243,11 @@ struct AttnSets {
 struct Pipes {
     gemv: HashMap<(usize, usize), Pipeline>,
     q: HashMap<usize, Pipeline>,
+    /// the device fold's Q32.32 glue, keyed by the activation width
+    to_q32: HashMap<usize, Pipeline>,
+    to_f32: HashMap<usize, Pipeline>,
+    /// the exact integer rotation, one block per workgroup (the fold's block)
+    fwht: Pipeline,
     norm: Pipeline,
     norm0: Pipeline,
     silu: Pipeline,
@@ -279,6 +336,9 @@ pub struct DeviceChain {
     pub dispatches_last_step: usize,
     /// host microseconds of the last step: the folds and the two small projections
     pub host_us_last_step: f64,
+    /// The device folds' apeiron status words (host-visible) and their site names: read after
+    /// the step, the refusal channel the host fold's `Err` used to be.
+    fold_sites: Vec<(*mut u32, &'static str)>,
 }
 
 fn bytes_of<T>(s: &[T]) -> &[u8] {
@@ -326,8 +386,23 @@ fn quant_site(
     grouped: Option<(usize, usize, usize)>,
     name: &'static str,
     c: &Chart,
+    fold: &HadamardFold,
 ) -> Quant {
     let pipe = q_pipe(gpu, p, k);
+    // the grouped ssm_out gather is a host permutation with no device kernel yet: that ONE site
+    // keeps the host fold (the fallback-only seam the design names)
+    let fwht = p.fwht;
+    // `SERVEFOLD_BONSAI_HOST_FOLD=1` forces the host rotation: the A/B arm of the device fold,
+    // so the same binary measures both sides under the same box load (the paired rows).
+    let host_fold = std::env::var_os("SERVEFOLD_BONSAI_HOST_FOLD").is_some();
+    // A width the host fold would refuse (a block that does not tile it, a missing sign vector
+    // while the contract has signs) keeps the host fold, so the refusal is the host's own
+    // message, not a silently truncated device dispatch.
+    let dev = (!host_fold
+        && grouped.is_none()
+        && k.is_multiple_of(fold.block)
+        && (fold.signs.is_empty() || fold.signs.iter().any(|(w, _)| *w == k)))
+    .then(|| dev_fold_site(gpu, &mut p.to_q32, &mut p.to_f32, fwht, src, k, fold, name));
     Quant {
         pipe,
         dset: gpu.bind(&pipe, &[src, &c.xq, &c.sx, &c.xs]),
@@ -337,6 +412,60 @@ fn quant_site(
             grouped,
             name,
         },
+        dev,
+    }
+}
+
+/// Bind the device fold for one activation row of width `k` over the host-visible buffer `src`:
+/// `src` (f32) -> Q32.32 words -> the integer FWHT with the fold's signs -> back into `src`.
+#[allow(clippy::too_many_arguments)]
+fn dev_fold_site(
+    gpu: &Gpu,
+    to_q32_pipes: &mut HashMap<usize, Pipeline>,
+    to_f32_pipes: &mut HashMap<usize, Pipeline>,
+    fwht: Pipeline,
+    src: &Buffer,
+    k: usize,
+    fold: &HadamardFold,
+    name: &'static str,
+) -> DevFold {
+    let local = 256u32.min(k as u32);
+    let to_q32 = *to_q32_pipes
+        .entry(k)
+        .or_insert_with(|| gpu.pipeline(&apeiron::gpu::nn::f32_to_q32_bytes(k as u32, local), 3));
+    let to_f32 = *to_f32_pipes
+        .entry(k)
+        .or_insert_with(|| gpu.pipeline(&apeiron::gpu::nn::q32_to_f32_bytes(k as u32, local), 2));
+    // the Q32.32 words: two u32 per activation, read and written by all three kernels
+    let q32 = gpu.device_buffer(k * 8);
+    // the fold's own sign vector for this width, packed as the kernel reads it (the empty
+    // contract is the all-ones vector, apeiron's own default)
+    let packed = {
+        let s: Vec<i8> = fold
+            .signs
+            .iter()
+            .find(|(w, _)| *w == k)
+            .map(|(_, v)| v.iter().map(|&x| x as i8).collect())
+            .unwrap_or_else(|| vec![1i8; k]);
+        pack_signs(&s)
+    };
+    let signs = gpu.upload(&packed);
+    let (status, status_ptr) = gpu.host_buffer(4);
+    // SAFETY: the host-visible 4-byte window just allocated for this site
+    unsafe { std::ptr::write(status_ptr.cast::<u32>(), 0) };
+    let block = fold.block as u32;
+    DevFold {
+        to_q32,
+        s_to_q32: gpu.bind(&to_q32, &[src, &q32, &status]),
+        g_to_q32: ((k as u32).div_ceil(local), 1),
+        fwht,
+        s_fwht: gpu.bind(&fwht, &[&q32, &signs, &status]),
+        g_fwht: (k as u32 / block, 1),
+        to_f32,
+        s_to_f32: gpu.bind(&to_f32, &[&q32, src]),
+        g_to_f32: ((k as u32).div_ceil(local), 1),
+        status: status_ptr.cast::<u32>(),
+        name,
     }
 }
 
@@ -404,6 +533,15 @@ impl DeviceChain {
         let mut p = Pipes {
             gemv: HashMap::new(),
             q: HashMap::new(),
+            to_q32: HashMap::new(),
+            to_f32: HashMap::new(),
+            fwht: gpu.pipeline(
+                &apeiron::gpu::simt::hadamard::fwht_fixed_bytes(
+                    b.fold.block as u32,
+                    256u32.min(b.fold.block as u32),
+                ),
+                3,
+            ),
             norm: gpu.pipeline(&rmsnorm_add_seg_bytes(hidden as u32, b.eps, 1), 4),
             norm0: gpu.pipeline(&rmsnorm_bytes(hidden as u32, b.eps), 3),
             silu: gpu.pipeline(&silu_mul_bytes(dff as u32, SILU_LOCAL, 0), 3),
@@ -468,10 +606,24 @@ impl DeviceChain {
         let n_vd_attn = leak("blk.3.attn_output.weight".to_string());
         let n_vd_gdn = leak("blk.0.ssm_out.weight".to_string());
         let n_dff = leak("blk.0.ffn_down.weight".to_string());
-        let s_qa = quant_site(&gpu, &mut p, &x, x_ptr, hidden, None, n_hidden, &qa);
-        let s_qc = quant_site(&gpu, &mut p, &dno, dno_ptr, vd, dn.grouped(), n_vd_gdn, &qc);
-        let s_qc_attn = quant_site(&gpu, &mut p, &attn_out, attn_ptr, vd, None, n_vd_attn, &qc);
-        let s_qd = quant_site(&gpu, &mut p, &gu, gu_ptr, dff, None, n_dff, &qd);
+        let s_qa = quant_site(
+            &gpu, &mut p, &x, x_ptr, hidden, None, n_hidden, &qa, &b.fold,
+        );
+        let s_qc = quant_site(
+            &gpu,
+            &mut p,
+            &dno,
+            dno_ptr,
+            vd,
+            dn.grouped(),
+            n_vd_gdn,
+            &qc,
+            &b.fold,
+        );
+        let s_qc_attn = quant_site(
+            &gpu, &mut p, &attn_out, attn_ptr, vd, None, n_vd_attn, &qc, &b.fold,
+        );
+        let s_qd = quant_site(&gpu, &mut p, &gu, gu_ptr, dff, None, n_dff, &qd, &b.fold);
         let s_silu = gpu.bind(&p.silu, &[&g, &u, &gu]);
         let s_addres = gpu.bind(&p.add, &[&res, &d]);
         let head = proj("output.weight")?;
@@ -567,12 +719,19 @@ impl DeviceChain {
                 attn.push(AttnG { ffn, s });
             }
         }
+        let fold_sites: Vec<(*mut u32, &'static str)> = [s_qa, s_qc, s_qc_attn, s_qd]
+            .iter()
+            .filter_map(|q| q.dev.map(|d| (d.status, d.name)))
+            .collect();
         let labels: HashMap<u64, &'static str> = p
             .gemv
             .values()
             .map(|pl| (pl.pipe, "gemv (DP4A Q2 chart)"))
             .chain(p.q.values().map(|pl| (pl.pipe, "quantize (int8 chart)")))
+            .chain(p.to_q32.values().map(|pl| (pl.pipe, "fold: f32->Q32.32")))
+            .chain(p.to_f32.values().map(|pl| (pl.pipe, "fold: Q32.32->f32")))
             .chain([
+                (p.fwht.pipe, "fold: fwht_fixed"),
                 (p.norm.pipe, "rmsnorm (+residual)"),
                 (p.norm0.pipe, "rmsnorm"),
                 (p.silu.pipe, "silu·up"),
@@ -645,6 +804,7 @@ impl DeviceChain {
             submits_last_step: 0,
             dispatches_last_step: 0,
             host_us_last_step: 0.0,
+            fold_sites,
         })
     }
 
@@ -943,6 +1103,20 @@ impl DeviceChain {
         self.submits_last_step = submits;
         self.dispatches_last_step = dispatches;
         self.host_us_last_step = host_us;
+        // The device folds' own refusal channel: apeiron's status word (1 = non-finite,
+        // 2 = out of the Q32.32 range), the same two cases the host fold returned as `Err`.
+        // Sticky by construction: a site that ever refused keeps refusing, which cannot hide
+        // a later bad activation. Four host reads of four bytes after the submits.
+        for (ptr, name) in &self.fold_sites {
+            // SAFETY: the host-visible, coherent 4-byte window this site was built with
+            let st = unsafe { *(*ptr) };
+            if st != 0 {
+                return Err(format!(
+                    "the device fold on {name} refused the activation (apeiron status {st}: \
+                     1 = non-finite, 2 = out of the Q32.32 range)"
+                ));
+            }
+        }
         Ok(read_f32(logits_ptr, b.vocab))
     }
 }
@@ -1114,6 +1288,75 @@ mod tests {
         assert_eq!(
             tensor_chart_bytes(m as u64, k as u64),
             ((words.len() + dm.len()) * 4) as u64
+        );
+    }
+
+    /// The device fold through apeiron's three kernels is the host fold, bit for bit: the same
+    /// `to_fixed`, the same exact integer FWHT with the same signs, the same readout. `#[ignore]`d:
+    /// a Vulkan device.
+    #[test]
+    #[ignore = "needs a Vulkan device"]
+    fn the_device_fold_is_the_host_fold() {
+        let gpu = match Gpu::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no Vulkan device: {e}");
+                return;
+            }
+        };
+        let (k, block) = (4096usize, 1024usize);
+        let signs: Vec<f32> = (0..k)
+            .map(|i| if i % 3 == 0 { -1.0 } else { 1.0 })
+            .collect();
+        let fold = HadamardFold {
+            version: 1,
+            block,
+            names: vec!["test".to_string()],
+            inverse_names: vec![],
+            signs: vec![(k, signs)],
+            gdn_v_grouped: false,
+        };
+        // a row with a wide dynamic range and both signs, in the normed activation's range
+        let mut host: Vec<f32> = (0..k)
+            .map(|i| (((i * 37) % 101) as f32 - 50.0) / 50.0 * (1.0 + (i % 7) as f32))
+            .collect();
+        let (src, ptr) = gpu.host_buffer(k * 4);
+        unsafe { std::ptr::copy_nonoverlapping(host.as_ptr(), ptr.cast::<f32>(), k) };
+        let fwht = gpu.pipeline(
+            &apeiron::gpu::simt::hadamard::fwht_fixed_bytes(block as u32, 256),
+            3,
+        );
+        let (mut mq, mut mf) = (HashMap::new(), HashMap::new());
+        let dev = dev_fold_site(&gpu, &mut mq, &mut mf, fwht, &src, k, &fold, "test");
+        gpu.run(&[
+            Dispatch {
+                pipe: dev.to_q32,
+                dset: dev.s_to_q32,
+                groups: dev.g_to_q32,
+            },
+            Dispatch {
+                pipe: dev.fwht,
+                dset: dev.s_fwht,
+                groups: dev.g_fwht,
+            },
+            Dispatch {
+                pipe: dev.to_f32,
+                dset: dev.s_to_f32,
+                groups: dev.g_to_f32,
+            },
+        ]);
+        fold.fold_activation("test", k, &mut host, None)
+            .expect("the host fold");
+        let got = unsafe { std::slice::from_raw_parts(ptr.cast::<f32>(), k) };
+        let worst = got
+            .iter()
+            .zip(&host)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert_eq!(unsafe { *dev.status }, 0, "the device reported a refusal");
+        assert_eq!(
+            worst, 0.0,
+            "the device fold differs from the host fold by {worst}"
         );
     }
 

@@ -1,0 +1,203 @@
+# Bonsai 2.5-27B as stored: the batch prefill and the fold on device (Orca item 709)
+
+Operately `orca-item-709-bonsai-2-5-BVYUvdywxpYCQK4wCvQUc4`. Owner order (19 Dec, verbatim):
+"we can still implement this an order of magnitude faster / more efficiently".
+
+Base `main` 199909246cd8 (PR 109 wired the `Bonsai DeviceChain` into the serving Engine; PR 110
+added the fit refusal). The checkpoint is the official
+`Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf` (7,492,338,944 B, sha256 `ededc9fc...`). Nothing in this
+document is a weight value: every projection is read through the file's 34-byte PQ2_0 blocks.
+
+
+## The stage table of the current step (the before column)
+
+`bonsai25_device --profile` is the run: `bonsai25_device <file> --profile`, one
+GPU, the 3060 box, under the item lease, 2026-12-19T20:41Z. It loads the 6,484.6 MiB chart
+(14.1 s), runs the first scored prompt token by token, then profiles one step with every
+dispatch timed alone.
+
+| stage | dispatches | device us | share | us/dispatch |
+|---|---:|---:|---:|---:|
+| gemv (DP4A Q2 chart) | 401 | 48,626.4 | 70.8 % | 121.3 |
+| gdn delta rule | 48 | 8,773.8 | 12.8 % | 182.8 |
+| gdn gated norm | 48 | 2,919.4 | 4.2 % | 60.8 |
+| quantize (int8 chart) | 257 | 2,889.1 | 4.2 % | 11.2 |
+| rmsnorm (+residual) | 127 | 1,703.6 | 2.5 % | 13.4 |
+| gdn l2 norm | 96 | 1,594.0 | 2.3 % | 16.6 |
+| rmsnorm | 2 | 1,387.5 | 2.0 % | 693.8 |
+| silu·up | 64 | 376.0 | 0.5 % | 5.9 |
+| gdn conv+silu | 48 | 260.5 | 0.4 % | 5.4 |
+| gdn gk | 48 | 179.6 | 0.3 % | 3.7 |
+| add (residual) | 1 | 4.1 | 0.0 % | 4.1 |
+| **device total** | **1,140** | **68,714.1** | | |
+| **host fold + the two small projections** | | **61,092.3** | **47.1 % of device + host** | |
+
+322 submits, instrumented wall 247.6 ms (profile mode submits each dispatch alone; the serving
+step is shorter). The host fold is 47.1 % of the accounted work, the item 523 "46 percent"
+read again on this box - the fold runs on the CPU between submits, so it is serial with the
+device. The prefill is the SAME step per prompt token (`DecodeState::batches()` is false for
+`Bonsai`), which is why its rate is the decode rate: the shape is token-at-a-time.
+
+
+
+## The fold on the device: the measured stage table (the after column)
+
+The same command on the same file, the same box, under the lease, 2026-12-19T21:13Z, with the
+device fold (apeiron's `f32_to_q32_module`, `fwht_fixed_module`, `q32_to_f32_module`):
+
+| stage | dispatches | device us | share |
+|---|---:|---:|---:|
+| gemv (DP4A Q2 chart) | 401 | 48,736.4 | 67.5 % |
+| gdn delta rule | 48 | 8,868.5 | 12.3 % |
+| quantize (int8 chart) | 257 | 2,939.2 | 4.1 % |
+| gdn gated norm | 48 | 2,867.2 | 4.0 % |
+| rmsnorm (+residual) | 127 | 1,725.6 | 2.4 % |
+| gdn l2 norm | 96 | 1,598.7 | 2.2 % |
+| rmsnorm | 2 | 1,393.7 | 1.9 % |
+| fold: fwht_fixed | 209 | 1,319.4 | 1.8 % |
+| fold: f32->Q32.32 | 209 | 1,127.6 | 1.6 % |
+| fold: Q32.32->f32 | 209 | 825.6 | 1.1 % |
+| silu·up | 64 | 384.1 | 0.5 % |
+| gdn conv+silu | 48 | 257.3 | 0.4 % |
+| gdn gk | 48 | 173.1 | 0.2 % |
+| add (residual) | 1 | 3.5 | 0.0 % |
+| **device total** | **1,767** | **72,219.8** | |
+
+| | before | after | delta |
+|---|---:|---:|---:|
+| host fold + small projections (us/step) | 61,092.3 | 21,538.7 | **-39,553.6 (-64.7 %)** |
+| device dispatches/step | 1,140 | 1,767 | +627 |
+| device us/step | 68,714.1 | 72,219.8 | +3,505.7 |
+| the fold kernels themselves | 0 | 3,272.6 | +3,272.6 |
+
+The 209 device folds are every site but the grouped `ssm_out` gather (48 GDN layers), which
+stays the host seam: 21.5 ms of host time. The net per step is the host saving less the device
+fold's own time, about 36 ms, before the barrier cost of the 627 extra dispatches (measured in
+the instrumented wall only; the serving rows are the clock).
+
+
+
+## The exactness controls
+
+- **The fold itself is bit-identical.** `serve::model::bonsai::gpu::tests::the_device_fold_is_the_host_fold`
+  (`--features gpu -- --ignored`): a 4096-wide row, the fold's own block 1024, mixed signs, a
+  wide dynamic range. The device path (f32->Q32.32, `fwht_fixed`, Q32.32->f32) against
+  `HadamardFold::fold_activation`: `max |device - host| == 0.0` asserted, and apeiron's status
+  word 0. 1 passed, 0 failed, 0.51 s, 2026-12-19T21:50Z under the lease.
+- **The greedy continuation is equal before and after.** On the same file and prompts, the
+  four runs' `out_ids` are identical with the host fold and with the device fold (arithmetic,
+  format, coding, the ~256 fixture), on the `bonsai25_device` rows and on the Engine rows. The
+  fold changes no token.
+- **The first-token agreement against the CPU as-stored reference** (`--vs-cpu 6 --limits
+  1,4,64`): 1 layer argmax agrees on 4/6 steps (worst logit diff 0.50), 4 layers 6/6 (0.68),
+  64 layers 5/6 (5.18). This is the one-pass int8 activation chart's distance from the exact CPU
+  path, the same class the runbook records for the chain bisect; the fold is bit-exact, so it
+  adds nothing to it. The remaining distance is the chart's, not the fold's.
+
+## The remaining gap, named
+
+- **Prefill is the token-at-a-time shape** (`src/serve/generate.rs`, the sequential loop over
+  `prompt[base..]`; `DecodeState::batches()` is false for `Bonsai`, `src/serve/mod.rs`). Every
+  prompt token runs the whole decode step, so prefill and decode have the same rate.
+- **The projection gemv is 67.5 % of the device time**: 401 dispatches, 121.5 us each, 48.7 ms.
+  The chart is 6.80 GB, so the step streams it at about 140 GB/s - the kernel is doing one row
+  of dots per weight word, and a batch of C rows would read each word once for C rows.
+- **The batch fold is designed** (above): apeiron's `gemv_dp4a_batch_module` at the pin, the
+  `DM32` scratch, the chunk dial. What it still needs is the chunk graph's plumbing: the
+  per-row kernels (`rmsnorm`, `quantize_vec`, the GDN tail, the attention read) bind whole
+  buffers with no offset, so a C-row chunk needs a copy of each row into its batch stride and a
+  copy back out of the batched projection outputs. That is the next mechanism, and it is why
+  this PR lands the fold and not yet the chunk.
+- **The grouped `ssm_out` gather** is the one fold still on the host (48 per step, 21.5 ms with
+  the device fold on the others): it is a permutation in front of the rotation and apeiron has
+  no gather kernel at the pin. A gather kernel is an apeiron change (not this item's).
+
+
+## The measured gap
+
+Item 688, the 3090 Ti, the Engine at omnigenous 88fa8afb on apeiron v0.4.2: decode 9.3-11.1 tok/s
+against the Prism fork's 93.33 on the same PQ2_0 file; prefill 8.9 against 1,838. The limiters
+named on item 523: the host fold at 46 percent of the step, gemv occupancy, token-at-a-time
+prefill. The stage table of the current step is in the PR body (the `bonsai25_device --profile`
+rows and the `[stage]` lines); the 46 percent is the sum of the `host fold` entries.
+
+## The path as it is (file:line)
+
+- `serving/peregrine/src/serve/model/bonsai/gpu.rs` `DeviceChain::step` - one token: per layer,
+  `norm -> [host fold] -> quantize -> gemv` submitted as several command buffers per layer, the
+  GDN recurrence and the attention read on the host between them; the fold is
+  `Quant::push` -> `HadamardFold::fold_activation` (the CPU FWHT over the thread pool).
+- `serving/peregrine/src/serve/generate.rs` - the prefill loop falls through to the per-token
+  `advance_h` for `DecodeState::Bonsai` (`DecodeState::batches()` is false for it, `serve/mod.rs`),
+  so prefill runs at decode speed. This is the token-at-a-time shape.
+- `examples/prompt_stage_peaks.rs` refuses a hybrid stack by name (`c.hc > 0`), so the Engine
+  instrument does not yet have a Bonsai arm.
+
+## The design
+
+### 1. The batch prefill over the PQ2_0 chart (the chunk dial)
+
+apeiron's `gpu::simt::dp4a::gemv_dp4a_batch_module(m, k, local, carrier, bt)` is the batch-tiled
+integer-dot GEMM: a weight word `W[c*M + r]` is loaded once and dotted against `bt` activation
+columns, so the weight traffic falls by `bt` while the arithmetic is unchanged. It walks the
+same W/XQ/XS/SX layout as the decode gemv. The ONE face that differs is `DM`:
+
+- the batch kernel reads `DM[bb*M + r]` - one f16 pair `(d, lo)` per 32-block and row;
+- the PQ2_0 chart stores `DM[g*ceil(M/2) + r/2]` - one f16 `d` per 128-group and two rows.
+
+The batch kernel's epilogue is `acc += d*float(sum q*xq)*sx + lo*XS` (apeiron
+`gpu/simt/dp4a.rs`, the block epilogue). With `lo = -d` it is exactly the PQ2_0 law
+`d*(sum q*x) - d*(sum x)`, because the PQ2_0 decode kernel is the same expression summed over the
+four 32-sub-blocks of a 128-group (`gemv_dp4a_pq2_module`'s own doc: the code sum scaled by each
+sub-block's `sx`, less `d*(sum x)` with the true activation sums). So a `DM` scratch laid out as
+`DM32[(4g + j)*M + r] = f16(d) | f16(-d) << 16` makes the batch kernel arithmetically the
+as-stored kernel. The scratch is ONE projection at a time: `m*k/8` bytes, 11.1 MiB for the
+largest projection on this file (`ffn_down` 17408x5120), built from the file's own scale words
+before that projection's GEMM and reused after. Cached for every projection it would be 3.24 GiB
+(the chart is 6.48 GiB), which is a 3090 Ti decision and not an 8 GB one; the per-projection
+scratch is the 8 GB form. It is never a weight value and never a second copy of the chart.
+
+The chunk: `C` rows at a time (the dial `SERVEFOLD_BONSAI_CHUNK`, `1..=CHUNK_MAX`, default 32).
+For each layer, in row order:
+
+1. per row: `norm` into the row window, fold (device, below), `quantize` into the row chart, then
+   a copy of the three faces into the C-row chart at the row's stride;
+2. one batch GEMM per projection over the C rows (qkv/gate, then the projection out, then the FFN
+   gate/up and down);
+3. per row, in order: the GDN recurrence (`conv`, `l2`, `gk`, `rule`, `gate_norm`) on the row's
+   slice of the GEMM output, or the attention read; the carry advances exactly as C per-token
+   steps would.
+
+The partial-chunk tail is the same code at `C' = n % C` (the kernel pads to its batch tile, and a
+zero activation row folds to zero, so the padded rows are discardable and never read back).
+
+### 2. The fold on device
+
+The pinned apeiron carries the three kernels the device fold needs: `fwht_fixed_module` (the
+exact integer rotation on i64 words), and the Q32.32 glue `f32_to_q32_module` /
+`q32_to_f32_module`. The host fold is `to_fixed -> fwht_fixed(signs, block) -> from_fixed`; the
+device form is the same conversion, the same integer kernel and the same readout, so it is
+BIT-IDENTICAL to the host fold by construction (the device f32->Q32.32 is round-half-away, the
+host `to_fixed` is `f64.round()` - the same rule). The activation stays the frame; the signs are
+the fold's own per-width vector. The grouped `ssm_out` gather in front of the rotation stays a
+host permutation for now (it needs a gather kernel), so that one site is the fallback-only seam.
+
+### 3. Placement per stage per row
+
+| stage | today | after |
+|---|---|---|
+| norm 1 / norm 2 | device (per row) | device (per row) |
+| fold | HOST (per row) | device (per row: f32->q32, fwht, q32->f32) |
+| activation chart | device (per row) | device (per row, copied into the C-row chart) |
+| projection | device gemv (per row) | device batch GEMM (per chunk) |
+| GDN recurrence | device (per row) | device (per row, on the GEMM output) |
+| attention read | host (per row) | host (per row) |
+| ssm_beta/alpha | host (per row) | host (per row) |
+
+### 4. The as-stored guarantee
+
+No stage forms `(q-1)*d`. The codes are the file's; `d` is the file's f16, read as a scale. The
+`DM32` scratch is a permutation of the file's scale words with `-d` formed in the kernel's own
+epilogue, which is what the decode kernel already does. The controls: the first token against
+the CPU as-stored reference, the greedy continuation over the scored prompts, the same prompt
+twice for determinism, and the chunk widths 2..=40 on the PQ2_0 fixture path.
