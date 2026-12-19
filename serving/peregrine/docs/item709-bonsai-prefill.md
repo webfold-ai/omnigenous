@@ -77,6 +77,24 @@ the instrumented wall only; the serving rows are the clock).
 
 
 
+
+### The paired A/B (the same binary, the same hold, alternating)
+
+`SERVEFOLD_BONSAI_HOST_FOLD=1` forces the host fold, so one binary measures both arms. The
+3060 box under the lease, 2026-12-19T23:01Z, the order host, dev, dev, host (a minute-scale
+load swing cannot pick the arm):
+
+| arm | decode tok/s (arithmetic, format, coding) | prefill tok/s |
+|---|---|---|
+| host fold | 7.3, 7.3, 7.3 | 7.0, 7.3, 7.2 |
+| device fold | 9.2, 9.3, 9.0 | 9.0, 8.9, 9.1 |
+| host fold (second) | 6.9, 7.0, 6.8 | 6.7, 6.9, 6.9 |
+| device fold (second) | 9.4, 9.4, 8.8 | 8.5, 9.5, 9.2 |
+
+The same hold's profile readings: host fold arm 64,046 us host / 68,807 us device; device fold
+arm 21,502 us host / 71,693 us device. The device fold is about +30 % on the step, the host
+saving less the fold's own device time and the barriers of the 627 extra dispatches.
+
 ## The exactness controls
 
 - **The fold itself is bit-identical.** `serve::model::bonsai::gpu::tests::the_device_fold_is_the_host_fold`
@@ -111,6 +129,37 @@ the instrumented wall only; the serving rows are the clock).
 - **The grouped `ssm_out` gather** is the one fold still on the host (48 per step, 21.5 ms with
   the device fold on the others): it is a permutation in front of the rotation and apeiron has
   no gather kernel at the pin. A gather kernel is an apeiron change (not this item's).
+
+
+
+## Counts (the 3060 box, 2026-12-19T23:33Z, under the item lease)
+
+- **the gpu-feature lib suite** (carries `qwen4_load_tests` and the Bonsai device tests):
+  **310 passed / 3 failed / 12 ignored**. The three are the pre-existing failures in files this
+  change never touches: `serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+  `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
+  `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`.
+- **the ignored Bonsai device parity** on the official file
+  (`device_parity_on_the_official_file`): **1 passed / 0 failed**.
+- **the device fold parity** (`the_device_fold_is_the_host_fold`): **1 passed / 0 failed**.
+- **fmt**: the touched file is clean; the workspace at base 199909246cd8 has 24 pre-existing
+  diffs in `hybrid.rs`, `model/mod.rs` and `qsa_field.rs` (this rustfmt).
+- **clippy** `-D warnings -A clippy::too_many_arguments`: the peregrine **lib 0 diagnostics**.
+  `--all-targets` fails on pre-existing items outside this diff (two examples with a `GpuCtx`
+  initializer missing `publish_level`, and pedantic lints in `zaya/tests.rs`, `asstored_tests.rs`,
+  `qwen4_load_tests.rs`, `fold_prune.rs`, `hadamard.rs`).
+- **exposure**: 0. The diff, the commit message and this document were scanned for addresses,
+  host names, logins, paths and guest ids.
+
+## The rows
+
+The paired A/B above is the controlled row. The Engine rows (the serving path, 32-token cap,
+the three scored prompts and the ~256 fixture) before and after the fold, all with identical
+greedy output ids: decode 8.6/8.0/7.7/8.2 tok/s before and 8.0/4.3-7.8/3.5-.../8.2 after, prefill
+6.9-7.4 before and 4.5-7.1 after. The box's multi-lane load swings more than the fold saves on
+that path, so those row medians are not separable; the paired DeviceChain A/B in the same hold is
+the measurement that is. Every row carries VRAM peak 6,707-6,708 MiB (the chart 6,484.6 MiB), host
+RSS high-water 1,556-1,562 MiB on the device chain and 8,586-8,603 MiB on the Engine path.
 
 
 ## The measured gap
