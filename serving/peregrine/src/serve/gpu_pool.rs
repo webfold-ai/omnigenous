@@ -55,8 +55,9 @@ use crate::serve::gpu::{
 };
 use crate::serve::model::{
     cpu_expert_swiglu, fetch_expert_weights_static, fetch_threads, peak_rss_bytes, pool_static_row,
-    price_expert_for_pool, routed_expert_weights, routed_experts_weights_parallel, AdmitOutcome,
-    Config, CpuWeights, ExpertW, LayerW, PoolHandle, Proj, VramPool,
+    price_expert_for_pool, routed_expert_weights, routed_experts_weights_parallel,
+    vram_pool_opts_from_env, AdmitOutcome, Config, CpuWeights, ExpertW, LayerW, PoolHandle, Proj,
+    VramPool,
 };
 
 /// The gate. `LazyLock` holds the cell and its initializer; the POOL itself is runtime input —
@@ -92,6 +93,12 @@ pub fn shared_rides(lw: &LayerW, layer: usize) -> bool {
         return false;
     };
     pg.ensure_shared(layer, &sh.gateup, &sh.down)
+}
+
+/// Whether an upload error is a NAMED REFUSAL (the budget or the device said no) rather than
+/// an unbuildable shape: the first stops admitting, the second only sends this expert to the CPU.
+fn is_named_refusal(m: &str) -> bool {
+    m.contains("refused by name") || m.contains("ran out of memory")
 }
 
 /// The gather window's slot count — the hits of one layer (`route_topk`'s k). A hit beyond
@@ -220,6 +227,11 @@ struct ExpertBuf {
     gu: Gemv,
     silu: Step,
     dn: Gemv,
+    /// the four chart planes the gemvs bind (kept so an eviction can hand them back for reuse)
+    gu_w: Handle,
+    gu_dm: Handle,
+    dn_w: Handle,
+    dn_dm: Handle,
     /// the gateup output (device-local; the silu step reads it twice — silu(g)·u)
     y_gu: Handle,
     /// the down output, device-local; the per-layer chain copies every hit's row into ONE
@@ -227,6 +239,8 @@ struct ExpertBuf {
     y_dn: Handle,
     /// the device bytes this buffer set occupies (the policy side's accounting mirror)
     bytes: u64,
+    /// the byte shape the free list matches on (chart lengths and output rows)
+    shape: BufShape,
     /// the gateup chart's `pack()/4` — the activation deinterleave the host quantiser packs
     /// `h2` with (per-layer uniform by the loader's keep set)
     gu_dpw: usize,
@@ -235,9 +249,28 @@ struct ExpertBuf {
     gu_q6: bool,
 }
 
-/// A released buffer set, waiting for the next admission of the same byte shape.
+/// The identity a free buffer set is reused under: the four chart plane lengths and the two
+/// output rows. Equal shape = equal allocation, so a set serves the next expert of that shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct BufShape {
+    gu_w: usize,
+    gu_dm: usize,
+    dn_w: usize,
+    dn_dm: usize,
+    y_gu: usize,
+    y_dn: usize,
+}
+
+/// A released buffer set, waiting for the next admission of the same byte shape. ALL SIX
+/// buffers are kept: apeiron's runtime never destroys a buffer, so a set that is not reused is
+/// device memory the pool has already paid for and can never get back.
 struct FreeBuf {
+    shape: BufShape,
     bytes: u64,
+    gu_w: Handle,
+    gu_dm: Handle,
+    dn_w: Handle,
+    dn_dm: Handle,
     y_gu: Handle,
     y_dn: Handle,
 }
@@ -291,6 +324,21 @@ pub struct PoolGpu {
     /// the policy side — `None` until the first routed call can see an expert's byte price
     /// (the slot capacity is the budget over real bytes; the gates were read once at open)
     pool: Option<VramPool>,
+    /// a configuration the pool refused BY NAME (the budget cannot hold one expert, or the
+    /// device has no room above the dense face): remembered so the refusal prints once and
+    /// every later routed call runs today's CPU path without retrying allocations
+    pool_refused: bool,
+    /// the first budget refusal has been printed (a per-admission refusal repeats on every
+    /// miss; one named line is the record, the counters carry the rest)
+    budget_refusal_printed: bool,
+    /// Device bytes this pool has actually allocated, measured from the runtime's own counter:
+    /// every fresh buffer set, the reduce scratch when it grows, and every shared ride. Monotone:
+    /// apeiron never destroys a buffer, so an eviction returns a set to the free list, it does
+    /// not give the bytes back.
+    held_bytes: u64,
+    /// the pool has been full once: the FILL rule stops (see `routed_ffn`) and only the
+    /// sampled trickle admits. Latched, never cleared.
+    filled: bool,
     /// live buffer sets by packed `(layer, expert)`
     bufs: HashMap<u64, ExpertBuf>,
     /// the layers whose profiled static placement already ran — once per layer, at that
@@ -301,6 +349,10 @@ pub struct PoolGpu {
     /// each remembered so the ask costs one hash lookup after the first
     shared: HashMap<usize, SharedBuf>,
     shared_dead: HashSet<usize>,
+    /// The first named refusal of a shared-expert set (the budget or the device could not fund
+    /// it). The ride then answers `false` forever for that layer and the chain's own FFN
+    /// segment keeps serving it; kept as a receipt for the tests and the refusal line.
+    shared_refusal: Option<String>,
     /// the shared gu's own activation words (its carrier's deinterleave, dpw `sh_dpw`) —
     /// allocated with the first shared set, written by [`Self::quantize_h2`] alongside the
     /// hits' window: same codes, same per-32 Σx and scales, the u32 word order the carrier's
@@ -381,6 +433,91 @@ unsafe fn mapped_readback(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), St
     Err(format!(
         "no host-visible memory for a {bytes} B readback row"
     ))
+}
+
+/// **The device-local heap's total**, summed over HEAPS (never over memory types: several
+/// types share one heap and would double count it). This is the runtime's own view of how much
+/// VRAM the card has.
+fn device_local_heap_bytes(vk: &Vk) -> u64 {
+    let mut total = 0u64;
+    for i in 0..vk.mem.memory_heap_count as usize {
+        let h = &vk.mem.memory_heaps[i];
+        if h.flags & MEMORY_DEVICE_LOCAL != 0 {
+            total += h.size;
+        }
+    }
+    total
+}
+
+/// The margin left above the dense face and the pool: the chain's transient activations, the
+/// driver's own overhead and the framebuffer. The pool's OWN allocations are pre-checked and
+/// caught (a named refusal, never a panic), but the CHAIN's dense allocations cannot be turned
+/// into a value by the pool - the margin is what keeps them out of the card's last byte. The
+/// default is one GiB; `SERVEFOLD_VRAM_POOL_MARGIN_BYTES` raises it when a model's transient is
+/// larger (the Qwen4-35B-A3B device chain's chunk scratch is not all visible to the pool's
+/// context).
+pub const POOL_MARGIN_BYTES: u64 = 1 << 30;
+
+/// The margin dial: [`POOL_MARGIN_BYTES`] unless `SERVEFOLD_VRAM_POOL_MARGIN_BYTES` names one.
+/// A malformed value is refused BY NAME (one loud line) and the default margin stands: a typo
+/// in the dial must not kill the process it was meant to tune (Orca item 659, the PR 103
+/// review's small edge).
+fn pool_margin_from_env() -> u64 {
+    static M: std::sync::LazyLock<u64> =
+        std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_VRAM_POOL_MARGIN_BYTES") {
+            Err(_) => POOL_MARGIN_BYTES,
+            Ok(v) if v.trim().is_empty() => POOL_MARGIN_BYTES,
+            Ok(v) => match v.trim().parse() {
+                Ok(n) => n,
+                Err(_) => {
+                    eprintln!(
+                        "[vram-pool] refused: SERVEFOLD_VRAM_POOL_MARGIN_BYTES={v} is not a byte \
+                         count - using the default {POOL_MARGIN_BYTES} B margin"
+                    );
+                    POOL_MARGIN_BYTES
+                }
+            },
+        });
+    *M
+}
+
+/// **The VRAM the pool may budget**: the device-local heap less what this pool context already
+/// holds, less the dense face's published level ([`crate::serve::gpu::dense_face_bytes`] — the
+/// chain owns a different `Vk` and the pool cannot read it directly), less the margin. Reading
+/// the heap and the allocator level is the runtime's existing query; nothing is allocated.
+pub fn pool_budget_ceiling(vk: &Vk, dense_face: u64, margin: u64) -> u64 {
+    budget_ceiling_from(
+        device_local_heap_bytes(vk),
+        vk.allocation_bytes(),
+        dense_face,
+        margin,
+    )
+}
+
+/// The ceiling's arithmetic alone, over the four readings the card gives: the pure core of
+/// [`pool_budget_ceiling`], so the subtraction and its saturation are tested against fake
+/// readings without a GPU (the review's finding: the test recomputed the expression inline
+/// and never ran the real one). Saturating at every step: a dense face plus a margin wider
+/// than the heap leaves ZERO for the pool, never a wrapped huge number.
+fn budget_ceiling_from(heap: u64, pool_holds: u64, dense_face: u64, margin: u64) -> u64 {
+    heap.saturating_sub(pool_holds)
+        .saturating_sub(dense_face)
+        .saturating_sub(margin)
+}
+
+/// The budget dial after the device clamp: never more than the card can hold. Pure, so the
+/// clamp is tested against fake readings without a GPU.
+fn clamp_budget(requested: u64, ceiling: u64) -> u64 {
+    requested.min(ceiling)
+}
+
+/// **The bytes one expert's buffer set actually allocates** — the uploaded chart planes plus
+/// the gateup's split-K output rows and the down row. Measured from the allocator's counter at
+/// the first fresh set of a shape (the test pins this formula against the delta); used as the
+/// price BEFORE allocating on every later admission of that shape.
+fn expert_device_bytes(ex: &ExpertW, conv: &ExpertCharts) -> u64 {
+    let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32) as u64;
+    conv.bytes + ex.gateup.m as u64 * gu_s * 4 + ex.down.m as u64 * 4
 }
 
 /// One projection's device face, as [`proj_chart_host`] converts it: the col-major chart the
@@ -592,11 +729,16 @@ impl PoolGpu {
             stage_ptr,
             cb,
             pool: None,
+            pool_refused: false,
+            budget_refusal_printed: false,
+            held_bytes: 0,
+            filled: false,
             bufs: HashMap::new(),
             static_placed: std::collections::HashSet::new(),
             free: Vec::new(),
             shared: HashMap::new(),
             shared_dead: HashSet::new(),
+            shared_refusal: None,
             xs_words_sh: None,
             sh_dpw: None,
             xs_words,
@@ -630,6 +772,7 @@ impl PoolGpu {
             charts: std::cell::Cell::new(0),
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
+            publish_level: false,
         }
     }
 
@@ -704,11 +847,16 @@ impl PoolGpu {
             // − static_budget` against `resident_bytes − static_bytes`; the whole budget when
             // no profile arms the placement): the static share stays reserved for the
             // placement, the trickle still follows `SERVEFOLD_VRAM_POOL_UPLOAD_SHARE`
-            let fill = self
-                .pool
-                .as_ref()
-                .map(|p| p.dynamic_bytes() < p.dynamic_budget())
-                .unwrap_or(false);
+            // FILL once: while the pool has never been full, every miss may carry an
+            // upload; after that the sampled trickle follows the routing's shifts. Without
+            // the latch a pool at its cap re-admits on every miss (one eviction each),
+            // rewriting a chart plane per admission for no gain in hits.
+            let fill = !self.filled
+                && self
+                    .pool
+                    .as_ref()
+                    .map(|p| p.dynamic_bytes() < p.dynamic_budget())
+                    .unwrap_or(false);
             let sampled = self
                 .pool
                 .as_mut()
@@ -745,6 +893,9 @@ impl PoolGpu {
     /// PLACEMENT runs here (once per layer, at that layer's first routed call — [`Self::
     /// place_static`]).
     fn ensure_pool(&mut self, lw: &LayerW, layer: usize, sel: &[(usize, f64)]) {
+        if self.pool_refused {
+            return;
+        }
         if self.pool.is_some() {
             self.place_static(layer, lw);
             return;
@@ -753,7 +904,7 @@ impl PoolGpu {
         for &(e, _) in sel {
             if let Some(ex) = lw.experts[e].resident() {
                 if let Ok(c) = host_expert_charts(ex) {
-                    bytes = Some(c.bytes);
+                    bytes = Some(expert_device_bytes(ex, &c));
                     break;
                 }
             }
@@ -763,8 +914,32 @@ impl PoolGpu {
                 .as_ref()
                 .and_then(|t| sel.first().map(|&(e, _)| t.bytes[e]))
         });
-        if let Some(bytes) = bytes {
-            self.pool = VramPool::from_env(self.n_layers, self.n_experts, bytes);
+        let Some(bytes) = bytes else { return };
+        // THE DEVICE CLAMP: the pool's budget is what the card has left after the dense
+        // face and the margin, whatever the dial asked for. The heap and the allocator's
+        // level are the runtime's own numbers; the dense face's is published by the chain.
+        let margin = pool_margin_from_env();
+        let ceiling = pool_budget_ceiling(&self.vk, crate::serve::gpu::dense_face_bytes(), margin);
+        let mut opts = vram_pool_opts_from_env();
+        let requested = opts.budget;
+        opts.budget = clamp_budget(requested, ceiling);
+        match VramPool::new_checked(self.n_layers, self.n_experts, bytes, opts) {
+            Ok(p) => {
+                eprintln!(
+                    "[vram-pool] device: heap {} B, pool holds {} B, chain {} B, margin \
+                     {margin} B -> ceiling {ceiling} B; requested {requested} B, \
+                     budget {} B",
+                    device_local_heap_bytes(&self.vk),
+                    self.vk.allocation_bytes(),
+                    crate::serve::gpu::dense_face_bytes(),
+                    opts.budget
+                );
+                self.pool = Some(p);
+            }
+            Err(name) => {
+                eprintln!("[vram-pool] refused: {name}");
+                self.pool_refused = true;
+            }
         }
     }
 
@@ -793,6 +968,9 @@ impl PoolGpu {
         let t0 = std::time::Instant::now();
         let (mut placed, mut bytes) = (0usize, 0u64);
         for e in row {
+            if self.pool_refused {
+                break;
+            }
             let owned: Arc<ExpertW>;
             let ex: &ExpertW = match lw.experts[e].resident() {
                 Some(w) => w,
@@ -832,11 +1010,8 @@ impl PoolGpu {
                     continue;
                 }
             };
-            match self
-                .pool
-                .as_mut()
-                .map(|p| p.admit_static(layer, e, conv.bytes))
-            {
+            let price = expert_device_bytes(ex, &conv);
+            match self.pool.as_mut().map(|p| p.admit_static(layer, e, price)) {
                 Some(AdmitOutcome::Admitted { evicted }) => {
                     debug_assert!(evicted.is_empty(), "a static admission never evicts");
                 }
@@ -856,20 +1031,29 @@ impl PoolGpu {
             else {
                 continue;
             };
-            match self.upload_and_build(ex, &conv, gen) {
+            match self.upload_and_build(ex, &conv, gen, Self::shape_of(ex, &conv)) {
                 Ok(buf) => {
                     self.bufs.insert(self.key_of(layer, e), buf);
                     placed += 1;
-                    bytes += conv.bytes;
+                    bytes += price;
                 }
                 Err(m) => {
                     if let Some(p) = self.pool.as_mut() {
                         p.release(layer, e);
                     }
-                    eprintln!(
-                        "[vram-pool] layer {layer} expert {e}: static upload failed ({m}) — \
-                         stays CPU"
-                    );
+                    if is_named_refusal(&m) {
+                        self.pool_refused = true;
+                        eprintln!(
+                            "[vram-pool] refused by name: {m} at layer {layer} expert {e}; \
+                             the pool stops admitting (residents keep serving), the rest runs \
+                             on the CPU"
+                        );
+                    } else {
+                        eprintln!(
+                            "[vram-pool] layer {layer} expert {e}: static upload failed ({m}) \
+                             — stays CPU"
+                        );
+                    }
                 }
             }
         }
@@ -883,11 +1067,16 @@ impl PoolGpu {
         );
     }
 
-    /// Admits one missed expert: convert its charts on the host (pricing the exact bytes),
-    /// let the policy admit (naming the evictions), release the evicted buffer sets, then
-    /// upload. An upload failure rolls the accounting back, so the policy and the device never
-    /// disagree about residency.
+    /// Admits one missed expert: convert its charts on the host and price the set on the bytes
+    /// it actually allocates (the uploaded planes plus both output rows), pre-check the price
+    /// against the pool's held bytes and the device's free memory, let the policy admit (naming
+    /// the evictions), release the evicted buffer sets, then upload into a reused or fresh set.
+    /// An upload failure rolls the accounting back, so the policy and the device never disagree
+    /// about residency.
     fn admit_expert(&mut self, layer: usize, e: usize, ex: &ExpertW) {
+        if self.pool_refused {
+            return;
+        }
         if self
             .pool
             .as_ref()
@@ -902,7 +1091,42 @@ impl PoolGpu {
                 return;
             }
         };
-        let evicted = match self.pool.as_mut().map(|p| p.admit(layer, e, conv.bytes)) {
+        let shape = Self::shape_of(ex, &conv);
+        // THE PRICE: a set of this shape already on the free list has a MEASURED byte count;
+        // otherwise the formula over the planes and rows is the price the first fresh upload
+        // will be checked against (and, by the test, equals its allocator delta).
+        let reused_price = self.free.iter().find(|f| f.shape == shape).map(|f| f.bytes);
+        let price = reused_price.unwrap_or_else(|| expert_device_bytes(ex, &conv));
+        let budget = self.pool.as_ref().map(|p| p.budget()).unwrap_or(0);
+        // THE FRESH-SET GUARD, BEFORE THE POLICY MOVES. A set of this shape already on the free
+        // list is reusable and costs nothing; a FRESH set is a new allocation the runtime can
+        // never give back, so it must fit what the pool already holds AND what the device has
+        // left right now (the chain's live level, not only its construction level). Checked
+        // BEFORE `admit`: a refusal then evicts NOTHING and the residents keep serving (the
+        // review's finding - the old order released the victims and then refused, and the
+        // sampled trickle could lose one resident per attempt).
+        let margin = pool_margin_from_env();
+        let live_ceiling =
+            pool_budget_ceiling(&self.vk, crate::serve::gpu::dense_face_bytes(), margin);
+        if self.free.iter().all(|f| f.shape != shape)
+            && (self.held_bytes.saturating_add(price) > budget || price > live_ceiling)
+        {
+            self.filled = true;
+            if !self.budget_refusal_printed {
+                self.budget_refusal_printed = true;
+                eprintln!(
+                    "[vram-pool] refused by name: a fresh expert set is {price} B; the pool \
+                     holds {} B of a {budget} B budget and the device has {live_ceiling} B left \
+                     above the dense face ({}) and the {margin} B margin (every \
+                     buffer is never destroyed, so the budget bounds allocated bytes, not \
+                     residency) — the routed path stays on the CPU from here",
+                    self.held_bytes,
+                    crate::serve::gpu::dense_face_bytes()
+                );
+            }
+            return;
+        }
+        let evicted = match self.pool.as_mut().map(|p| p.admit(layer, e, price)) {
             Some(AdmitOutcome::Admitted { evicted }) => evicted,
             _ => return, // Resident or Refused: nothing to upload
         };
@@ -917,16 +1141,85 @@ impl PoolGpu {
         else {
             return;
         };
-        match self.upload_and_build(ex, &conv, gen) {
+        match self.upload_and_build(ex, &conv, gen, shape) {
             Ok(buf) => {
                 self.bufs.insert(self.key_of(layer, e), buf);
+                let (budget, expert_bytes) = self
+                    .pool
+                    .as_ref()
+                    .map(|p| (p.budget(), p.expert_bytes()))
+                    .unwrap_or((0, 0));
+                if self.held_bytes.saturating_add(expert_bytes) > budget {
+                    self.filled = true;
+                }
             }
             Err(m) => {
                 if let Some(p) = self.pool.as_mut() {
                     p.release(layer, e);
                 }
-                eprintln!("[vram-pool] layer {layer} expert {e}: upload failed ({m}) — stays CPU");
+                if is_named_refusal(&m) {
+                    self.pool_refused = true;
+                    self.filled = true;
+                    eprintln!(
+                        "[vram-pool] refused by name: {m} at layer {layer} expert {e}; the pool \
+                         stops admitting (residents keep serving), the rest runs on the CPU"
+                    );
+                } else {
+                    eprintln!(
+                        "[vram-pool] layer {layer} expert {e}: upload failed ({m}) — stays CPU"
+                    );
+                }
             }
+        }
+    }
+
+    /// The byte shape a buffer set is identified by: the four chart plane lengths and the two
+    /// output rows. Two experts of equal shape have equal allocations, so one set serves both.
+    fn shape_of(ex: &ExpertW, conv: &ExpertCharts) -> BufShape {
+        let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32) as usize;
+        BufShape {
+            gu_w: conv.gu_w.len(),
+            gu_dm: conv.gu_dm.len(),
+            dn_w: conv.dn_w.len(),
+            dn_dm: conv.dn_dm.len(),
+            y_gu: ex.gateup.m * gu_s * 4,
+            y_dn: (ex.down.m * 4).max(4),
+        }
+    }
+
+    /// Copies `data` into an EXISTING device buffer through the staging window. The buffer is
+    /// one the pool already owns (a reused set), so this allocates nothing.
+    ///
+    /// # Safety
+    /// `dst` must be a storage buffer of at least `data.len() * 4` bytes, not in use by any
+    /// submitted command buffer.
+    unsafe fn rewrite_u32(&self, dst: Handle, data: &[u32]) {
+        let bytes = std::mem::size_of_val(data);
+        if bytes == 0 {
+            return;
+        }
+        let src = data.as_ptr().cast::<u8>();
+        let mut done = 0usize;
+        while done < bytes {
+            let n = (bytes - done).min(STAGE_CAP);
+            std::ptr::copy_nonoverlapping(src.add(done), self.stage_ptr, n);
+            self.vk.begin(self.cb);
+            let region = BufferCopy {
+                src_offset: 0,
+                dst_offset: done as u64,
+                size: n as u64,
+            };
+            (self.vk.copy_buffer)(self.cb, self.stage_buf, dst, 1, &region);
+            self.vk.barrier(
+                self.cb,
+                STAGE_TRANSFER,
+                STAGE_COMPUTE,
+                ACCESS_TRANSFER_WRITE,
+                ACCESS_SHADER_READ,
+            );
+            check((self.vk.end_cb)(self.cb), "vkEndCommandBuffer");
+            self.vk.submit_wait(self.cb);
+            done += n;
         }
     }
 
@@ -938,17 +1231,48 @@ impl PoolGpu {
         ex: &ExpertW,
         conv: &ExpertCharts,
         gen: u64,
+        shape: BufShape,
     ) -> Result<ExpertBuf, String> {
         let (pneed, oneed) = reduce_scratch_for(&ex.gateup, conv.gu_cr, &ex.down, conv.dn_cr);
         let mut scratch_new: Option<(Handle, Handle, usize, u64)> = None;
         if self.partials_bytes < pneed || self.ones_len < oneed {
-            {
+            // THE SCRATCH IS PART OF WHAT THE POOL HOLDS: pre-check it against the budget and
+            // the live device ceiling before allocating (an assert at an OOM is not a value),
+            // and count whatever it allocates into `held_bytes` - so the policy's fit check is
+            // no longer optimistic by the scratch (the review's finding), and the field's
+            // "actually allocated" is true again.
+            let scratch_need = pneed.max(4) + oneed.max(4) as u64 * 4;
+            let margin = pool_margin_from_env();
+            let ceiling =
+                pool_budget_ceiling(&self.vk, crate::serve::gpu::dense_face_bytes(), margin);
+            let budget = self.pool.as_ref().map(|p| p.budget()).unwrap_or(u64::MAX);
+            if self.held_bytes.saturating_add(scratch_need) > budget || scratch_need > ceiling {
+                return Err(format!(
+                    "refused by name: the reduce scratch needs {scratch_need} B; the pool \
+                     holds {} B of a {budget} B budget and the device has {ceiling} B left \
+                     above the dense face and the {margin} B margin",
+                    self.held_bytes
+                ));
+            }
+            let before = self.vk.allocation_bytes();
+            let scratch = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let ctx = self.ctx();
                 unsafe {
                     let p = ctx.dev(pneed.max(4) as usize);
                     let ones_v: Vec<f32> = vec![1.0; oneed.max(4)];
                     let o = ctx.up_f32(&ones_v);
-                    scratch_new = Some((p, o, oneed, pneed));
+                    (p, o)
+                }
+            }));
+            let allocated = self.vk.allocation_bytes() - before;
+            self.held_bytes = self.held_bytes.saturating_add(allocated);
+            match scratch {
+                Ok((p, o)) => scratch_new = Some((p, o, oneed, pneed)),
+                Err(_) => {
+                    return Err(format!(
+                        "refused by name: the device ran out of memory growing the reduce \
+                         scratch ({allocated} B landed before the refusal)"
+                    ))
                 }
             }
         }
@@ -956,11 +1280,6 @@ impl PoolGpu {
             Some((p, o, l, c)) => (p, o, l, c),
             None => (self.partials, self.ones, self.ones_len, self.partials_bytes),
         };
-        let reused = self
-            .free
-            .iter()
-            .position(|f| f.bytes == conv.bytes)
-            .map(|at| self.free.remove(at));
         // the gateup gemv runs fold=true (no stage-2): its split-K partial rows land in
         // y_gu and the silu step finalises them, the SAME segs() expression the gemv
         // derives its grid from. The down gemv stays split+stage2: its consumer is the
@@ -969,34 +1288,96 @@ impl PoolGpu {
         // so its silu step folds ONE partial per row: silu_s.
         let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32);
         let silu_s = if conv.gu_q6 { 1 } else { gu_s };
-        let buf;
-        {
+        // THE SET: a free set of this exact shape is rewritten in place (the runtime never
+        // destroys a buffer, so this is the only way an eviction can give bytes back to the
+        // budget); otherwise six fresh buffers. The allocator's own counter around the fresh
+        // path is the measured price.
+        let reused = self
+            .free
+            .iter()
+            .position(|f| f.shape == shape)
+            .map(|at| self.free.remove(at));
+        let reused_bytes = reused.as_ref().map(|f| f.bytes);
+        let before = self.vk.allocation_bytes();
+        // THE ALLOCATION, CAUGHT. apeiron's `Vk::buffer` asserts on `VK_ERROR_OUT_OF_DEVICE_MEMORY`
+        // before returning its Option, so the chain cannot turn that failure into a value by
+        // asking; but a panic at an allocation is recoverable HERE: no DEVICE MEMORY is counted
+        // for a failed `vkAllocateMemory` (the budget's concern), and the pool's answer is a
+        // named refusal instead of the process dying (Orca item 659). The buffer HANDLE
+        // `vkCreateBuffer` already made is not destroyed - the runtime's never-destroy
+        // convention, and the one thing this recovery does leave behind.
+        let alloc = {
+            let this = &*self;
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                match reused {
+                    Some(f) => {
+                        // SAFETY: the four planes are the pool's own storage buffers, sized by
+                        // the shape match to exactly these lengths, and no submitted command
+                        // buffer references them (the generation that did was evicted).
+                        unsafe {
+                            this.rewrite_u32(f.gu_w, &conv.gu_w);
+                            this.rewrite_u32(f.gu_dm, &conv.gu_dm);
+                            this.rewrite_u32(f.dn_w, &conv.dn_w);
+                            this.rewrite_u32(f.dn_dm, &conv.dn_dm);
+                        }
+                        Ok((f.gu_w, f.gu_dm, f.dn_w, f.dn_dm, f.y_gu, f.y_dn))
+                    }
+                    None => {
+                        let ctx = this.ctx();
+                        unsafe {
+                            let gu_w = ctx.up_u32(&conv.gu_w);
+                            let gu_dm = ctx.up_u32(&conv.gu_dm);
+                            let dn_w = ctx.up_u32(&conv.dn_w);
+                            let dn_dm = ctx.up_u32(&conv.dn_dm);
+                            // the gateup gemv may run fold=true: its gu_s split-K partial rows
+                            // land in y_gu and the silu step finalises them
+                            let y_gu = ctx.dev(ex.gateup.m * gu_s as usize * 4);
+                            // device-local, not mapped: the chain copies each hit's row into
+                            // the ONE gather window, so this never takes a host-visible type
+                            let y_dn = this
+                                .vk
+                                .buffer(
+                                    (ex.down.m * 4).max(4) as u64,
+                                    BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
+                                    MEMORY_DEVICE_LOCAL,
+                                )
+                                .ok_or_else(|| {
+                                    format!("device-local alloc of {} B refused", ex.down.m * 4)
+                                })?
+                                .0;
+                            Ok((gu_w, gu_dm, dn_w, dn_dm, y_gu, y_dn))
+                        }
+                    }
+                }
+            }))
+        };
+        // Whatever landed before a panic is still device memory that can never be freed:
+        // count it before answering.
+        let allocated = self.vk.allocation_bytes() - before;
+        let (gu_w, gu_dm, dn_w, dn_dm, y_gu, y_dn) = match alloc {
+            Ok(Ok(t)) => t,
+            Ok(Err(m)) => {
+                self.held_bytes = self.held_bytes.saturating_add(allocated);
+                return Err(m);
+            }
+            Err(_) => {
+                self.held_bytes = self.held_bytes.saturating_add(allocated);
+                return Err(format!(
+                    "the device ran out of memory during an expert upload ({allocated} B landed \
+                     before the refusal)"
+                ));
+            }
+        };
+        let bytes = match reused_bytes {
+            Some(b) => b,
+            None => {
+                self.held_bytes = self.held_bytes.saturating_add(allocated);
+                allocated
+            }
+        };
+        let buf = {
             let ctx = self.ctx();
             unsafe {
-                let gu_w = ctx.up_u32(&conv.gu_w);
-                let gu_dm = ctx.up_u32(&conv.gu_dm);
-                let dn_w = ctx.up_u32(&conv.dn_w);
-                let dn_dm = ctx.up_u32(&conv.dn_dm);
-                let (y_gu, y_dn) = match reused {
-                    Some(f) => (f.y_gu, f.y_dn),
-                    None => (
-                        // the gateup gemv may run fold=true: its gu_s split-K partial rows
-                        // land in y_gu and the silu step finalises them
-                        ctx.dev(ex.gateup.m * gu_s as usize * 4),
-                        // device-local, not mapped: the chain copies each hit's row into the
-                        // ONE gather window, so this never takes a host-visible type
-                        self.vk
-                            .buffer(
-                                (ex.down.m * 4).max(4) as u64,
-                                BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_SRC,
-                                MEMORY_DEVICE_LOCAL,
-                            )
-                            .ok_or_else(|| {
-                                format!("device-local alloc of {} B refused", ex.down.m * 4)
-                            })?
-                            .0,
-                    ),
-                };
                 let gu = if conv.gu_q6 {
                     // the Q6_K gemv keeps its own stage-2 reduce and writes FINAL values,
                     // so the silu step below folds ONE partial per row (silu_s)
@@ -1079,19 +1460,24 @@ impl PoolGpu {
                         conv.dn_tl,
                     )
                 };
-                buf = ExpertBuf {
+                ExpertBuf {
                     gen,
                     gu,
                     silu,
                     dn,
+                    gu_w,
+                    gu_dm,
+                    dn_w,
+                    dn_dm,
                     y_gu,
                     y_dn,
-                    bytes: conv.bytes,
+                    bytes,
+                    shape,
                     gu_dpw: conv.gu_dpw,
                     gu_q6: conv.gu_q6,
-                };
+                }
             }
-        }
+        };
         if let Some((p, o, l, _c)) = scratch_new {
             self.partials = p;
             self.ones = o;
@@ -1107,7 +1493,12 @@ impl PoolGpu {
         let key = self.key_of(layer, e);
         if let Some(buf) = self.bufs.remove(&key) {
             self.free.push(FreeBuf {
+                shape: buf.shape,
                 bytes: buf.bytes,
+                gu_w: buf.gu_w,
+                gu_dm: buf.gu_dm,
+                dn_w: buf.dn_w,
+                dn_dm: buf.dn_dm,
                 y_gu: buf.y_gu,
                 y_dn: buf.y_dn,
             });
@@ -1133,6 +1524,9 @@ impl PoolGpu {
             }
             Err(m) => {
                 eprintln!("[vram-pool] layer {layer} shared pair: {m} — the chain's FFN segment keeps serving it");
+                if self.shared_refusal.is_none() {
+                    self.shared_refusal = Some(m);
+                }
                 self.shared_dead.insert(layer);
                 false
             }
@@ -1173,97 +1567,158 @@ impl PoolGpu {
         let (dn_wv, dn_dmv, dn_cr) = device_face(dn_p);
         let s_gu = segs(gu_p.m as u32, gu_p.k as u32 / 32);
         let s_dn = segs(dn_p.m as u32, dn_p.k as u32 / 32);
-        // the reduce scratch, grown for the shared shapes first (the gemvs bind it) — the same
+        // the reduce scratch, grown for the shared shapes first (the gemvs bind it) - the same
         // expression `upload_and_build` sizes the experts' scratch with
         let pneed = s_gu.max(s_dn) as u64 * gu_p.m.max(dn_p.m) as u64 * 4;
         let oneed = (s_gu.max(s_dn) as usize).max(4);
-        if self.partials_bytes < pneed || self.ones_len < oneed {
-            {
-                let ctx = self.ctx();
-                unsafe {
-                    let p = ctx.dev(pneed.max(4) as usize);
-                    let ones_v: Vec<f32> = vec![1.0; oneed];
-                    let o = ctx.up_f32(&ones_v);
-                    self.partials = p;
-                    self.ones = o;
-                    self.ones_len = oneed;
-                    self.partials_bytes = pneed.max(4);
+        let grow = self.partials_bytes < pneed || self.ones_len < oneed;
+        // THE GUARD, BEFORE ANY ALLOCATION: price every byte this set will allocate and refuse
+        // BY NAME when the pool's budget or the device's free memory cannot fund it. apeiron's
+        // `Vk::buffer` ASSERTS on VK_ERROR_OUT_OF_DEVICE_MEMORY before it ever returns its
+        // Option, so a refusal that is a value has to be decided before the call - this check
+        // IS that guard (and the catch below is the backstop for anything unaccounted). The
+        // answer is the chain's documented degrade: the shared ride stays on its own FFN
+        // segment, no panic, residents keep serving (Orca item 659, the review's G1).
+        let need = ((gu_wv.len() + gu_dmv.len() + dn_wv.len() + dn_dmv.len()) * 4) as u64
+            + gu_p.m as u64 * s_gu as u64 * 4
+            + if grow {
+                pneed.max(4) + oneed.max(4) as u64 * 4
+            } else {
+                0
+            }
+            + if self.xs_words_sh.is_none() {
+                self.hidden.max(4) as u64
+            } else {
+                0
+            }
+            + self.hidden.max(4) as u64
+            + sdff.max(4) as u64
+            + 2 * (sdff / 8).max(4) as u64;
+        let margin = pool_margin_from_env();
+        let ceiling = pool_budget_ceiling(&self.vk, crate::serve::gpu::dense_face_bytes(), margin);
+        let budget = self.pool.as_ref().map(|p| p.budget()).unwrap_or(u64::MAX);
+        if self.held_bytes.saturating_add(need) > budget {
+            return Err(format!(
+                "refused by name: the shared set needs {need} B; the pool holds {} B of a \
+                 {budget} B budget - lower the shared set or raise the budget",
+                self.held_bytes
+            ));
+        }
+        if need > ceiling {
+            return Err(format!(
+                "refused by name: the shared set needs {need} B; the device has {ceiling} B \
+                 left above the dense face ({} B) and the {margin} B margin",
+                crate::serve::gpu::dense_face_bytes()
+            ));
+        }
+        let before = self.vk.allocation_bytes();
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || -> Result<SharedBuf, String> {
+                if self.partials_bytes < pneed || self.ones_len < oneed {
+                    {
+                        let ctx = self.ctx();
+                        unsafe {
+                            let p = ctx.dev(pneed.max(4) as usize);
+                            let ones_v: Vec<f32> = vec![1.0; oneed];
+                            let o = ctx.up_f32(&ones_v);
+                            self.partials = p;
+                            self.ones = o;
+                            self.ones_len = oneed;
+                            self.partials_bytes = pneed.max(4);
+                        }
+                    }
                 }
-            }
+                if self.xs_words_sh.is_none() {
+                    self.xs_words_sh = Some(unsafe { mapped_coherent(&self.vk, self.hidden) }?);
+                    self.sh_dpw = Some(gu_cr.pack() as usize / 4);
+                }
+                let xs_sh = self.xs_words_sh.expect("allocated above");
+                let buf;
+                {
+                    let ctx = self.ctx();
+                    unsafe {
+                        let gu_w = ctx.up_u32(&gu_wv);
+                        let gu_dm = ctx.up_u32(&gu_dmv);
+                        let dn_w = ctx.up_u32(&dn_wv);
+                        let dn_dm = ctx.up_u32(&dn_dmv);
+                        let y_gu = ctx.dev(gu_p.m * s_gu as usize * 4);
+                        let (y_dn, y_dn_ptr) = mapped_readback(&self.vk, self.hidden * 4)?;
+                        let slot_words = mapped_coherent(&self.vk, sdff)?;
+                        let slot_sx = mapped_coherent(&self.vk, sdff / 8)?;
+                        let slot_xs = mapped_coherent(&self.vk, sdff / 8)?;
+                        // the shared gu runs fold=true (its ONE consumer is the silu below, the FFN
+                        // segment's exact shader — `silu_mul_q_fold_bytes(sdff, sdff, dpw, s_gu)`, the
+                        // ascending-r fold the segment's fold-finalise runs); the down stays
+                        // split+stage2 into the mapped row: its consumer is the HOST's f64 seam, and
+                        // folding there would move the sum off the exactness design — the receipt's
+                        // named stop, the same one the segment and the experts' down carry
+                        let gu = make_gemv(
+                            &ctx,
+                            gu_cr,
+                            gu_w,
+                            gu_dm,
+                            xs_sh.0,
+                            (self.xs_sum.0, self.xs_scale.0),
+                            y_gu,
+                            self.partials,
+                            self.ones,
+                            gu_p.m as u32,
+                            gu_p.k as u32,
+                            true,
+                            false,
+                            false,
+                        );
+                        let silu = make_step_named(
+                            &ctx,
+                            &silu_mul_q_fold_bytes(
+                                sdff as u32,
+                                sdff as u32,
+                                dn_cr.pack() / 4,
+                                s_gu,
+                            ),
+                            &[y_gu, y_gu, slot_words.0, slot_sx.0, slot_xs.0],
+                            1,
+                            1,
+                            "vram_silu_q_sh",
+                        );
+                        let dn = make_gemv(
+                            &ctx,
+                            dn_cr,
+                            dn_w,
+                            dn_dm,
+                            slot_words.0,
+                            (slot_xs.0, slot_sx.0),
+                            y_dn,
+                            self.partials,
+                            self.ones,
+                            dn_p.m as u32,
+                            dn_p.k as u32,
+                            false,
+                            false,
+                            false,
+                        );
+                        buf = SharedBuf {
+                            gu,
+                            silu,
+                            dn,
+                            y_dn_ptr,
+                        };
+                    }
+                }
+                Ok(buf)
+            },
+        ));
+        // Whatever landed before a panic is still device memory that can never be freed:
+        // count it before answering.
+        let allocated = self.vk.allocation_bytes() - before;
+        self.held_bytes = self.held_bytes.saturating_add(allocated);
+        match built {
+            Ok(r) => r,
+            Err(_) => Err(format!(
+                "refused by name: the device ran out of memory while building the shared set \
+                 ({allocated} B landed before the refusal)"
+            )),
         }
-        if self.xs_words_sh.is_none() {
-            self.xs_words_sh = Some(unsafe { mapped_coherent(&self.vk, self.hidden) }?);
-            self.sh_dpw = Some(gu_cr.pack() as usize / 4);
-        }
-        let xs_sh = self.xs_words_sh.expect("allocated above");
-        let buf;
-        {
-            let ctx = self.ctx();
-            unsafe {
-                let gu_w = ctx.up_u32(&gu_wv);
-                let gu_dm = ctx.up_u32(&gu_dmv);
-                let dn_w = ctx.up_u32(&dn_wv);
-                let dn_dm = ctx.up_u32(&dn_dmv);
-                let y_gu = ctx.dev(gu_p.m * s_gu as usize * 4);
-                let (y_dn, y_dn_ptr) = mapped_readback(&self.vk, self.hidden * 4)?;
-                let slot_words = mapped_coherent(&self.vk, sdff)?;
-                let slot_sx = mapped_coherent(&self.vk, sdff / 8)?;
-                let slot_xs = mapped_coherent(&self.vk, sdff / 8)?;
-                // the shared gu runs fold=true (its ONE consumer is the silu below, the FFN
-                // segment's exact shader — `silu_mul_q_fold_bytes(sdff, sdff, dpw, s_gu)`, the
-                // ascending-r fold the segment's fold-finalise runs); the down stays
-                // split+stage2 into the mapped row: its consumer is the HOST's f64 seam, and
-                // folding there would move the sum off the exactness design — the receipt's
-                // named stop, the same one the segment and the experts' down carry
-                let gu = make_gemv(
-                    &ctx,
-                    gu_cr,
-                    gu_w,
-                    gu_dm,
-                    xs_sh.0,
-                    (self.xs_sum.0, self.xs_scale.0),
-                    y_gu,
-                    self.partials,
-                    self.ones,
-                    gu_p.m as u32,
-                    gu_p.k as u32,
-                    true,
-                    false,
-                    false,
-                );
-                let silu = make_step_named(
-                    &ctx,
-                    &silu_mul_q_fold_bytes(sdff as u32, sdff as u32, dn_cr.pack() / 4, s_gu),
-                    &[y_gu, y_gu, slot_words.0, slot_sx.0, slot_xs.0],
-                    1,
-                    1,
-                    "vram_silu_q_sh",
-                );
-                let dn = make_gemv(
-                    &ctx,
-                    dn_cr,
-                    dn_w,
-                    dn_dm,
-                    slot_words.0,
-                    (slot_xs.0, slot_sx.0),
-                    y_dn,
-                    self.partials,
-                    self.ones,
-                    dn_p.m as u32,
-                    dn_p.k as u32,
-                    false,
-                    false,
-                    false,
-                );
-                buf = SharedBuf {
-                    gu,
-                    silu,
-                    dn,
-                    y_dn_ptr,
-                };
-            }
-        }
-        Ok(buf)
     }
 
     /// **The layer's pooled hits, in one recorded chain.** Validates every handle against the
@@ -1705,6 +2160,75 @@ mod gpu_pool_tests {
     /// xorshift64 — no `rand` dependency for a fixture.
     struct Xs(u64);
 
+    /// **The clamp is a pure min over readings the card gives** (fake readings, no GPU): the
+    /// dial never spends past the device's free memory, and never raises it.
+    #[test]
+    fn the_budget_clamps_to_the_device_reading() {
+        let gib = 1u64 << 30;
+        assert_eq!(
+            clamp_budget(8 * gib, 5 * gib),
+            5 * gib,
+            "a greedy dial is clamped"
+        );
+        assert_eq!(clamp_budget(gib, 5 * gib), gib, "a modest dial is kept");
+        assert_eq!(clamp_budget(8 * gib, 0), 0, "no room means no budget");
+        // THE CEILING ITSELF, through the real arithmetic (not an inline copy of it): heap
+        // 8 GiB, the pool holds 1 GiB, the dense face 2 GiB, margin 1 GiB -> 4 GiB for the pool
+        let heap = 8 * gib;
+        let ceiling = budget_ceiling_from(heap, gib, 2 * gib, POOL_MARGIN_BYTES);
+        assert_eq!(ceiling, 4 * gib, "8 - 1 - 2 - 1 GiB");
+        assert_eq!(clamp_budget(5 * gib, ceiling), ceiling);
+        assert_eq!(clamp_budget(gib, ceiling), gib);
+        // saturation, step by step: every term can overrun the one before it and NONE wraps
+        assert_eq!(
+            budget_ceiling_from(heap, heap, 0, 0),
+            0,
+            "pool holds the heap"
+        );
+        assert_eq!(
+            budget_ceiling_from(heap, heap + 1, 0, 0),
+            0,
+            "pool over the heap"
+        );
+        assert_eq!(
+            budget_ceiling_from(heap, 0, heap, 0),
+            0,
+            "dense face is the heap"
+        );
+        assert_eq!(
+            budget_ceiling_from(heap, 0, 0, heap),
+            0,
+            "margin is the heap"
+        );
+        assert_eq!(
+            budget_ceiling_from(heap, gib, heap, gib),
+            0,
+            "dense face and margin together overrun"
+        );
+        assert_eq!(
+            budget_ceiling_from(heap, gib, 2 * gib, POOL_MARGIN_BYTES),
+            heap - gib - 2 * gib - POOL_MARGIN_BYTES
+        );
+    }
+
+    /// **The price counts every uploaded plane and BOTH output rows** — the chart-only count
+    /// is what the pool used to admit on, and the rows are part of the difference that let a
+    /// "250 MB" pool hold gigabytes.
+    #[test]
+    fn the_price_counts_chart_planes_and_both_output_rows() {
+        let (ex, ..) = expert(0x99, 64, 32);
+        let conv = host_expert_charts(&ex).expect("charts convert");
+        let gu_s = segs(ex.gateup.m as u32, ex.gateup.k as u32 / 32) as u64;
+        assert_eq!(
+            expert_device_bytes(&ex, &conv),
+            conv.bytes + ex.gateup.m as u64 * gu_s * 4 + ex.down.m as u64 * 4
+        );
+        assert!(
+            expert_device_bytes(&ex, &conv) > conv.bytes,
+            "the rows must be priced above the planes"
+        );
+    }
+
     impl Xs {
         fn next(&mut self) -> u64 {
             let mut x = self.0;
@@ -1745,12 +2269,24 @@ mod gpu_pool_tests {
     }
 
     fn expert(seed: u64, hidden: usize, dff: usize) -> (ExpertW, Vec<f32>, Vec<f32>, Vec<f32>) {
+        expert_carrier(seed, hidden, dff, Carrier::Q8)
+    }
+
+    /// The same random expert on a chosen carrier: the Q4 and Q8 faces of one shape allocate
+    /// DIFFERENT chart planes, so they are different [`BufShape`]s - the fixture the reuse
+    /// test needs to prove a set is only donated to its own shape.
+    fn expert_carrier(
+        seed: u64,
+        hidden: usize,
+        dff: usize,
+        carrier: Carrier,
+    ) -> (ExpertW, Vec<f32>, Vec<f32>, Vec<f32>) {
         let mut rng = Xs(seed);
         let gate: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
         let up: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
         let dn: Vec<f32> = (0..hidden * dff).map(|_| rng.f32()).collect();
-        let gateup = pack_proj_f32(Carrier::Q8, &[&gate, &up], hidden, false);
-        let down = pack_proj_f32(Carrier::Q8, &[&dn], dff, false);
+        let gateup = pack_proj_f32(carrier, &[&gate, &up], hidden, false);
+        let down = pack_proj_f32(carrier, &[&dn], dff, false);
         (ExpertW { gateup, down }, gate, up, dn)
     }
 
@@ -1774,12 +2310,18 @@ mod gpu_pool_tests {
 
         // ── phase 1: the single-expert chain equals the CPU swiglu ──────────────────────
         let (ex0, gate, up, dn) = expert(0x5EED_0001, hidden, dff);
-        let bytes = host_expert_charts(&ex0).expect("charts convert").bytes;
+        let conv0 = host_expert_charts(&ex0).expect("charts convert");
+        let bytes = conv0.bytes;
+        let price0 = expert_device_bytes(&ex0, &conv0);
+        assert!(
+            price0 > bytes,
+            "the price must count the output rows too: {price0} vs chart {bytes}"
+        );
         let want = ref_swiglu(&gate, &up, &dn, &h2, dff, hidden);
         pg.pool = Some(Pool::new(
             1,
             2,
-            bytes,
+            price0,
             VramPoolOpts {
                 budget: 1 << 30,
                 floor_slots: 0,
@@ -1788,6 +2330,38 @@ mod gpu_pool_tests {
             },
         ));
         pg.admit_expert(0, 0, &ex0);
+        // THE PRICE PIN: the formula the policy is opened with (`price0`) is the allocator's
+        // own delta for the set (`set.bytes`), and it equals an INDEPENDENT byte count of the
+        // expert's buffers computed here from the converted chart lengths and the two output
+        // rows - not from `expert_device_bytes`. (The earlier pin compared `set.bytes` with
+        // `held_bytes`, the same delta twice, and never touched the formula: the review's
+        // finding.)
+        {
+            let set = pg.bufs.get(&pg.key_of(0, 0)).expect("e0 buffered");
+            let gu_s = segs(ex0.gateup.m as u32, ex0.gateup.k as u32 / 32) as u64;
+            let independent =
+                ((conv0.gu_w.len() + conv0.gu_dm.len() + conv0.dn_w.len() + conv0.dn_dm.len()) * 4)
+                    as u64
+                    + ex0.gateup.m as u64 * gu_s * 4
+                    + ex0.down.m as u64 * 4;
+            assert_eq!(
+                price0, independent,
+                "the price formula ({price0}) is not the independent buffer count ({independent})"
+            );
+            assert_eq!(
+                price0, set.bytes,
+                "the price the policy was opened with ({price0}) is not the allocator delta ({})",
+                set.bytes
+            );
+            // `held_bytes` is the set PLUS whatever the reduce scratch took (it is counted
+            // now): the set is never more than what the pool holds.
+            assert!(
+                pg.held_bytes >= set.bytes,
+                "the pool holds {} B, less than one set's {}",
+                pg.held_bytes,
+                set.bytes
+            );
+        }
         let h = pg
             .pool
             .as_ref()
@@ -1810,7 +2384,7 @@ mod gpu_pool_tests {
         pg.pool = Some(Pool::new(
             1,
             2,
-            bytes,
+            price0,
             VramPoolOpts {
                 budget: 1 << 30,
                 floor_slots: 0,
@@ -1835,24 +2409,16 @@ mod gpu_pool_tests {
         assert!(ok[0] && ok[1], "the chain did not run for both slots");
         assert_chain_close(&out2, &want2, "two-slot weighted chain");
 
-        // ── phase 3: eviction releases, re-admission reuses ─────────────────────────────
-        // e1 rides a DIFFERENT byte shape (Q4 charts against e0's Q8): a donated set only
-        // serves an admission of the same shape, so e0's eviction stays observable in the
-        // free list instead of being donated straight to e1's upload.
-        let mut rng = Xs(0x5555_0007);
-        let g1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
-        let u1: Vec<f32> = (0..dff * hidden).map(|_| rng.f32()).collect();
-        let d1: Vec<f32> = (0..hidden * dff).map(|_| rng.f32()).collect();
-        let ex_q4 = ExpertW {
-            gateup: pack_proj_f32(Carrier::Q4, &[&g1, &u1], hidden, false),
-            down: pack_proj_f32(Carrier::Q4, &[&d1], dff, false),
-        };
+        // ── phase 3: an eviction returns the WHOLE set, re-admission reuses it ────────────
+        // apeiron's runtime never destroys a buffer, so a set that is not reused is device
+        // memory the pool can never get back: the free list keeps all six buffers and a
+        // re-admission must allocate nothing.
         pg.pool = Some(Pool::new(
             1,
             2,
-            bytes,
+            price0,
             VramPoolOpts {
-                budget: bytes,
+                budget: 1 << 30,
                 floor_slots: 0,
                 upload_share: 1.0,
                 static_share: 0.0,
@@ -1866,19 +2432,31 @@ mod gpu_pool_tests {
             .expect("e0 resident");
         assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
         assert!(pg.free.is_empty());
-        pg.admit_expert(0, 1, &ex_q4);
-        assert!(pg.bufs.contains_key(&pg.key_of(0, 1)));
-        assert!(!pg.bufs.contains_key(&pg.key_of(0, 0)), "e0 still buffered");
+        // the policy drops e0, then the device half returns its buffers exactly as the
+        // eviction path in admit_expert does
+        assert!(pg.pool.as_mut().unwrap().release(0, 0));
+        pg.release_buf(0, 0);
         assert_eq!(pg.free.len(), 1, "e0's set did not reach the free list");
         let ok = pg.run_hits(0, &[(0, 1.0, stale)], &h2, &mut vec![0f64; hidden], None);
         assert!(!ok[0], "a stale handle ran a chain");
+        let alloc_before = pg.vk.allocation_bytes();
+        let held_before = pg.held_bytes;
         pg.pool.as_mut().unwrap().route(0, 0);
         pg.admit_expert(0, 0, &ex0);
         assert!(pg.bufs.contains_key(&pg.key_of(0, 0)));
         assert_eq!(
             pg.free.len(),
-            1,
+            0,
             "re-admission allocated instead of reusing"
+        );
+        assert_eq!(
+            pg.vk.allocation_bytes(),
+            alloc_before,
+            "re-admission allocated device memory"
+        );
+        assert_eq!(
+            pg.held_bytes, held_before,
+            "re-admission grew the held price"
         );
         let h = pg
             .pool
@@ -1906,6 +2484,112 @@ mod gpu_pool_tests {
         assert!(ok[0], "the chain did not run beside the shared row");
         assert_chain_close(&out4, &want, "hit beside the shared row");
         assert_chain_close(&sh_row, &want_sh, "shared ride row");
+
+        // ── phase 5: an UNFUNDABLE configuration is a NAMED REFUSAL, never a panic ──────────
+        // The device test the review's G1 asks for: a configuration the card cannot fund
+        // completes (this test's rc 0) with the refusal recorded and no panic. A 1-byte
+        // budget cannot fund any set, so the guard refuses before apeiron's OOM assert can
+        // ever be reached, and the ride degrades to the chain's own FFN segment.
+        pg.shared.remove(&0);
+        pg.shared_dead.remove(&0);
+        pg.shared_refusal = None;
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            price0,
+            VramPoolOpts {
+                budget: 1,
+                floor_slots: 0,
+                upload_share: 1.0,
+                static_share: 0.0,
+            },
+        ));
+        let ok = pg.ensure_shared(0, &shx.gateup, &shx.down);
+        assert!(!ok, "an unfundable shared set must not ride");
+        let refusal = pg
+            .shared_refusal
+            .as_deref()
+            .expect("the refusal must be recorded (the receipt)");
+        assert!(
+            refusal.contains("refused by name"),
+            "the refusal is not named: {refusal}"
+        );
+        assert!(pg.shared_dead.contains(&0), "the ride must be marked dead");
+
+        // ── phase 6: a set is donated only to its OWN shape ────────────────────────────────
+        // (the old cross-shape case was removed with the whole-set reuse; this is its
+        // replacement.) A Q8 set waits on the free list; a Q4 expert of the same shape
+        // dimensions allocates a DIFFERENT chart, so it must not consume it.
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            price0,
+            VramPoolOpts {
+                budget: 1 << 30,
+                floor_slots: 0,
+                upload_share: 1.0,
+                static_share: 0.0,
+            },
+        ));
+        pg.pool.as_mut().unwrap().release(0, 0);
+        pg.release_buf(0, 0);
+        let q8_shape = pg.free.last().expect("a freed set").shape;
+        let (exq4, ..) = expert_carrier(0x4444_0010, hidden, dff, Carrier::Q4);
+        pg.admit_expert(0, 0, &exq4);
+        assert!(
+            pg.free.iter().any(|f| f.shape == q8_shape),
+            "a different shape donated the Q8 set"
+        );
+        let q4_price = pg
+            .bufs
+            .get(&pg.key_of(0, 0))
+            .expect("the Q4 expert admitted")
+            .bytes;
+        assert_ne!(
+            pg.bufs.get(&pg.key_of(0, 0)).unwrap().shape,
+            q8_shape,
+            "the Q4 set reused the Q8 buffer set"
+        );
+
+        // ── phase 7: the FILL latch, and a refusal that evicts NOTHING ─────────────────────
+        // A budget between one and two fresh sets: the first admission succeeds and latches
+        // (one more set cannot fit); the next is refused before the policy moves, so the
+        // resident it would have evicted keeps serving.
+        let held = pg.held_bytes;
+        pg.pool = Some(Pool::new(
+            1,
+            2,
+            q4_price,
+            VramPoolOpts {
+                budget: held + q4_price + q4_price / 2,
+                floor_slots: 0,
+                upload_share: 1.0,
+                static_share: 0.0,
+            },
+        ));
+        pg.filled = false;
+        let (exq4b, ..) = expert_carrier(0x5555_0011, hidden, dff, Carrier::Q4);
+        pg.admit_expert(0, 1, &exq4b);
+        assert!(
+            pg.pool.as_ref().unwrap().lookup(0, 1).is_some(),
+            "the fresh set that fits admitted"
+        );
+        assert!(pg.filled, "the FILL latch did not set at the cap");
+        let ev_before = pg.pool.as_ref().unwrap().totals().evictions;
+        pg.filled = false; // to observe the REFUSAL setting it, not the admission
+        let (exq4c, ..) = expert_carrier(0x6666_0012, hidden, dff, Carrier::Q4);
+        pg.admit_expert(0, 2, &exq4c);
+        assert!(pg.filled, "the refusal did not latch FILL");
+        assert!(
+            pg.pool.as_ref().unwrap().lookup(0, 1).is_some(),
+            "the refused admission evicted a resident"
+        );
+        assert_eq!(
+            pg.pool.as_ref().unwrap().totals().evictions,
+            ev_before,
+            "the refused admission evicted"
+        );
+        assert!(pg.budget_refusal_printed, "the refusal is not recorded");
     }
 
     /// The device chain's grader: absolute deviation against the row scale — the chain's

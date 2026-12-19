@@ -19,6 +19,17 @@ use std::sync::OnceLock;
 
 use crate::serve::{chart_bytes, chart_bytes_tl};
 
+/// **The dense face's device bytes, as the allocator counted them.** The VRAM pool loads its
+/// OWN `Vk` and so cannot see this chain's allocations; the chain publishes its level here at
+/// construction and the pool reserves it before clamping its budget (Orca item 659). Relaxed
+/// is enough: one number, read once at the pool's open, never used for ordering.
+pub static DENSE_FACE_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The dense face's published allocation level (0 before a chain has been built).
+pub fn dense_face_bytes() -> u64 {
+    DENSE_FACE_BYTES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static LOCAL_CELL: OnceLock<u32> = OnceLock::new();
 pub fn local_wg() -> u32 {
     *LOCAL_CELL.get_or_init(|| envu("DEC_LOCAL", 128))
@@ -136,6 +147,10 @@ pub struct GpuCtx<'a> {
     /// Bytes of KV actually backed by a FILE (`DEC_KNOT_DISKKV`). Counted so "the disk tier is on"
     /// and "the disk tier fell back to RAM" cannot print the same thing.
     pub disk_bytes: std::cell::Cell<u64>,
+    /// Whether this context is the SERVING chain (so every allocation publishes its live level
+    /// to [`DENSE_FACE_BYTES`] for the VRAM pool), or the pool's own context / a test helper
+    /// (whose allocations the pool already knows, and publishing them would double count).
+    pub publish_level: bool,
 }
 
 impl GpuCtx<'_> {
@@ -153,14 +168,30 @@ impl GpuCtx<'_> {
             );
         }
         self.alloc.set(self.alloc.get() + bytes_len.max(4) as u64);
-        self.vk
+        let buf = self
+            .vk
             .buffer(
                 bytes_len.max(4) as u64,
                 BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST | BUFFER_USAGE_TRANSFER_SRC,
                 MEMORY_DEVICE_LOCAL,
             )
             .unwrap()
-            .0
+            .0;
+        self.publish_level();
+        buf
+    }
+
+    /// Publishes this chain's LIVE allocator level for the VRAM pool's device clamp, AFTER the
+    /// allocation (the review's G1: a level stored only at the start of a step lags the step's
+    /// own transient). The pool owns a separate `Vk` and cannot read ours; a pool context does
+    /// not publish (its bytes are already subtracted on the other side).
+    fn publish_level(&self) {
+        if self.publish_level {
+            DENSE_FACE_BYTES.store(
+                self.vk.allocation_bytes(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
     }
     /// A HOST-VISIBLE storage buffer the device reads over PCIe — the KV cache's home when the knot
     /// is on.
@@ -1133,6 +1164,7 @@ tok/s — keep `lm` in SERVEFOLD_Q2_KEEP, or serve this model without SERVEFOLD_
             charts: std::cell::Cell::new(0),
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
+            publish_level: true,
         };
 
         // **The carrier is the model's, not a constant.** Every kernel below is already
@@ -6146,6 +6178,9 @@ pub(crate) struct Qwen4Chain {
     pub(crate) chunk: Vec<(usize, Box<super::gpu_chunk::ChunkGraph>)>,
     /// the last chunk step's `[chunk]` line (placement per stage), for the bench rows
     pub(crate) last_chunk: Option<String>,
+    /// A chunk graph the device could not fund: latched, so the next chunk degrades to the
+    /// per-token step instead of retrying (and leaking) the same failed build every time.
+    pub(crate) chunk_refused: bool,
     /// the device tests' binding audit of every recorded step
     /// (`chain_steps_bind_their_modules`) — the Gemv nodes are audited where they are built
     /// ([`Vk::ssbo_set_checked`]); this walk covers the named glue dispatches
@@ -6480,6 +6515,7 @@ impl GpuDecode {
             charts: std::cell::Cell::new(0),
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
+            publish_level: true,
         };
         // The faces the seams read on the host every token. A loader without them cannot serve
         // this chain — the same refusal class as the dense chain's no-face probe.
@@ -7929,9 +7965,10 @@ dispatches",
             scratch,
             chunk: Vec::new(),
             last_chunk: None,
+            chunk_refused: false,
         };
 
-        Some(GpuDecode {
+        let d = GpuDecode {
             vk,
             // never replayed on this chain — `step` is the dense chain's entry and `step_qwen4`
             // submits the segments
@@ -7969,7 +8006,14 @@ dispatches",
             n_seed: 0,
             recur_bufs,
             q4: Some(chain),
-        })
+        };
+        // Publish the dense face's device level for the VRAM pool, which owns a separate `Vk`
+        // and cannot read this one (Orca item 659).
+        DENSE_FACE_BYTES.store(
+            d.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Some(d)
     }
 
     /// **One decode step of the qwen4 hc chain** — the host seam loop around the recorded
@@ -7989,6 +8033,13 @@ dispatches",
         tok: usize,
         want_head: bool,
     ) -> &[f32] {
+        // Keep the pool's device clamp current: the chain's own allocations (chunk scratch,
+        // activations) grow after construction, and the pool owns a separate `Vk` it cannot
+        // read. One relaxed store per step (Orca item 659).
+        DENSE_FACE_BYTES.store(
+            self.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let ch = self
             .q4
             .as_mut()
@@ -8406,6 +8457,12 @@ dispatches",
             }
         }
         self.n_step += 1;
+        // the step's transient is behind us: publish the LIVE level for the pool's clamp
+        // (the start-of-step store above saw the previous step's level - the review's G1)
+        DENSE_FACE_BYTES.store(
+            self.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if !want_head {
             return &[];
         }
@@ -8872,6 +8929,7 @@ mod qwen4_device_tests {
             charts: std::cell::Cell::new(0),
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
+            publish_level: false,
         };
         let scan = unsafe {
             make_step_named(
@@ -9005,6 +9063,7 @@ mod qwen4_device_tests {
             charts: std::cell::Cell::new(0),
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
+            publish_level: false,
         };
         let sentinel = unsafe {
             make_step_named(
@@ -9121,6 +9180,7 @@ mod qwen4_device_tests {
             charts: std::cell::Cell::new(0),
             tl_taken: std::cell::Cell::new(0),
             disk_bytes: std::cell::Cell::new(0),
+            publish_level: false,
         };
         for pos in [512u32, 1024, 1536, 2048, 2154, 4096] {
             // +1: the tail slot kept[h·nb + ntop] must fit the row, as the chain's

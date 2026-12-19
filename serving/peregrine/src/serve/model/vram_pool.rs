@@ -479,6 +479,44 @@ impl VramPool {
         }
     }
 
+    /// [`VramPool::new`] with the configuration checked first: a price of zero (nothing was
+    /// measured), a zero budget, or one expert wider than the whole budget is an IMPOSSIBLE
+    /// configuration and is refused BY NAME before the pool exists and before any device
+    /// allocation is priced against it. The successful path is exactly [`VramPool::new`].
+    pub fn new_checked(
+        n_layers: usize,
+        n_experts: usize,
+        expert_bytes: u64,
+        opts: VramPoolOpts,
+    ) -> Result<VramPool, String> {
+        if n_experts == 0 {
+            return Err("vram pool: impossible configuration: n_experts is zero".into());
+        }
+        if expert_bytes == 0 {
+            return Err(
+                "vram pool: impossible configuration: the expert byte price is zero (no chart \
+                 was priced)"
+                    .into(),
+            );
+        }
+        if opts.budget == 0 {
+            return Err(
+                "vram pool: impossible configuration: the budget is zero after the device clamp \
+                 (the card has no room above the dense face and the margin)"
+                    .into(),
+            );
+        }
+        if expert_bytes > opts.budget {
+            return Err(format!(
+                "vram pool: impossible configuration: one expert is {expert_bytes} B against a \
+                 {} B budget — no admission can ever fit (lower the dense face, raise the \
+                 budget, or run without the pool)",
+                opts.budget
+            ));
+        }
+        Ok(VramPool::new(n_layers, n_experts, expert_bytes, opts))
+    }
+
     /// The gate-configured pool: `None` when `SERVEFOLD_VRAM_POOL` does not arm it.
     pub fn from_env(n_layers: usize, n_experts: usize, expert_bytes: u64) -> Option<VramPool> {
         if !vram_pool_enabled_from_env() {
@@ -1046,6 +1084,30 @@ mod vram_pool_tests {
         assert!(pool.release(0, 0));
         assert!(!pool.release(0, 0), "double release reported a drop");
         assert!(pool.lookup(0, 0).is_none());
+    }
+
+    /// **An impossible configuration is refused BY NAME before a pool exists** (and so
+    /// before any device allocation is priced against it): a zero price, a zero budget, and
+    /// one expert wider than the whole budget each name themselves.
+    #[test]
+    fn vram_pool_refuses_an_impossible_configuration_by_name() {
+        let err = VramPool::new_checked(1, 4, 0, opts(100))
+            .err()
+            .expect("zero price");
+        assert!(err.contains("impossible configuration"), "{err}");
+        assert!(err.contains("price is zero"), "{err}");
+        let err = VramPool::new_checked(1, 4, 100, opts(0))
+            .err()
+            .expect("zero budget");
+        assert!(err.contains("impossible configuration"), "{err}");
+        assert!(err.contains("budget is zero"), "{err}");
+        let err = VramPool::new_checked(1, 4, 200, opts(100))
+            .err()
+            .expect("an expert wider than the budget");
+        assert!(err.contains("impossible configuration"), "{err}");
+        assert!(err.contains("200") && err.contains("100"), "{err}");
+        // and a configuration that fits still builds
+        assert!(VramPool::new_checked(1, 4, 100, opts(200)).is_ok());
     }
 
     /// **A wider-than-budget expert refuses and leaves the accounting untouched; a zero-byte
