@@ -336,6 +336,87 @@ fn qwen4_fixture_resident_bytes_are_the_packed_faces() {
     );
 }
 
+/// **NO WEIGHT VALUE IS FORMED WHERE THE AS-STORED FACE SERVES** (Orca item 523, the owner's
+/// law: quantized weights are never loaded into another quantization and nothing dequantizes on
+/// the serving path). A serving load of the fixture forms NO `Q8_0` and NO `Q6_K` element — every
+/// such tensor is cut from the file's own bytes as the native face — and NO `IQ4_NL` element: the
+/// embedding stays raw rows and the PLE table stays on disk. It forms exactly the elements of the
+/// tensors that take the f16 row chart or the role chart, each once, whole: the `F32`/`BF16`
+/// tensors and the `Q4_K` `ffn_down_exps` (the role chart; the passthrough is gate/up only). The
+/// reference load (`mirror = true`) forms every packed tensor once — the verbatim oracle it must
+/// serve — and still leaves the raw rows raw.
+#[test]
+fn native_faces_dequantize_nothing_at_load() {
+    use crate::serve::gguf::{
+        dequant_formed_take, ggml_type_name, GGML_TYPE_IQ4_NL, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K,
+        GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
+    };
+    let g = Gguf::open(&fixture1()).expect("open fixture 1");
+    // the trunk the loader keeps: the MTP draft block (`blk.<layers>.nextn.*`) is skipped by design
+    let blocks = g.meta_i64("qwen4exp.block_count").unwrap() as usize;
+    let trunk = blocks - g.meta_i64("qwen4exp.nextn_predict_layers").unwrap_or(0) as usize;
+    let skipped = format!("blk.{trunk}.");
+    // what a SERVING load forms, per type, by the loader's own rule for each trunk tensor:
+    // the native-able types (Q8_0/Q5_K/Q6_K) and the Q4_K gate/up experts (the passthrough)
+    // form nothing; the raw embedding rows form nothing; everything else forms once, whole.
+    let native = |ty: u32| matches!(ty, GGML_TYPE_Q8_0 | GGML_TYPE_Q5_K | GGML_TYPE_Q6_K);
+    let passthrough = |name: &str, ty: u32| {
+        ty == GGML_TYPE_Q4_K && (name.contains("ffn_gate_exps") || name.contains("ffn_up_exps"))
+    };
+    let mut file = std::collections::BTreeMap::<u32, u64>::new();
+    let mut expected = std::collections::BTreeMap::<u32, u64>::new();
+    for t in &g.tensors {
+        if t.name.starts_with(&skipped) {
+            continue;
+        }
+        let (ty, n) = (t.ggml_type, t.n_elements());
+        *file.entry(ty).or_insert(0) += n;
+        if !native(ty) && t.name != "token_embd.weight" && !passthrough(&t.name, ty) {
+            *expected.entry(ty).or_insert(0) += n;
+        }
+    }
+    assert!(file.contains_key(&GGML_TYPE_Q8_0) && file.contains_key(&GGML_TYPE_Q6_K));
+    // token_embd is IQ4_NL in the fixture: raw rows, never dequantized at load
+    assert_eq!(file[&GGML_TYPE_IQ4_NL], 32 * 512);
+    // the passthrough experts are on the file: the pin below would be vacuous without them
+    assert!(expected.get(&GGML_TYPE_Q4_K).copied().unwrap_or(0) < file[&GGML_TYPE_Q4_K]);
+
+    dequant_formed_take();
+    let _served = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, false);
+    let formed = dequant_formed_take();
+    for (ty, n) in &formed {
+        eprintln!("  formed at load: {} {n} elements", ggml_type_name(*ty));
+    }
+    for ty in [
+        GGML_TYPE_Q8_0,
+        GGML_TYPE_Q5_K,
+        GGML_TYPE_Q6_K,
+        GGML_TYPE_IQ4_NL,
+    ] {
+        assert_eq!(
+            formed.get(&ty).copied().unwrap_or(0),
+            0,
+            "{}: the native face is the file's own bytes — a serving load forms none of it",
+            ggml_type_name(ty)
+        );
+    }
+    assert_eq!(
+        formed, expected,
+        "a serving load dequantizes exactly the tensors that take a chart or an f16 row, each once, whole"
+    );
+
+    dequant_formed_take();
+    let _reference = load_model_qwen4exp_gguf(&fixture1(), Carrier::Q4, true);
+    let mirror = dequant_formed_take();
+    // the raw rows are raw in the reference load too: the embedding is not a packed tensor there
+    assert_eq!(mirror.get(&GGML_TYPE_IQ4_NL).copied().unwrap_or(0), 0);
+    file.remove(&GGML_TYPE_IQ4_NL);
+    assert_eq!(
+        mirror, file,
+        "the reference load forms every packed tensor once, verbatim, and leaves the raw rows raw"
+    );
+}
+
 /// **(a, cont.)** `Engine::load` routes the fixture to the qwen4exp loader by architecture —
 /// the detection arm, not a direct call.
 #[test]

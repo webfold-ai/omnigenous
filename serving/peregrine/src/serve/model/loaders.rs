@@ -2280,9 +2280,12 @@ pub(crate) fn load_model_qwen35_as_stored(
 
 /// **Load a Qwen4-35B-A3B hybrid (`qwen4exp`) from a GGUF — split or single-file.**
 ///
-/// Streams: every tensor is seek-read off disk through [`Gguf::dequant`] /
-/// [`Gguf::dequant_range`] and packed immediately; the one resident bulk object is `token_embd`
-/// as [`RawRows`] (286 MB of IQ4_NL, dequantized a row at a time by the forward's gather).
+/// Streams: every tensor is seek-read off disk and packed immediately — the Q5_K/Q6_K/Q8_0
+/// projections and the Q4_K gate/up experts straight from the file's own bytes (the native face,
+/// the passthrough chart: nothing dequantized), the rest through [`Gguf::dequant`] /
+/// [`Gguf::dequant_range`] on the one path that serves a chart or an f16 row; the one resident
+/// bulk object is `token_embd` as [`RawRows`] (the file's own rows, read one at a time by the
+/// forward's gather).
 /// The PLE table does not load at all — 11.5 GB of rows for 16 gathers a token — and is read
 /// per token through [`PleTable`]. The MTP block (`blk.<layers>.nextn.*`) is skipped: it is a
 /// speculative-decoding draft, and serving it is not a load question.
@@ -2539,7 +2542,29 @@ pub fn load_model_qwen4exp_gguf_with_profile(
     // the first-class f16 row chart (`rowh`, 2 B/weight, ~0.05% error) and leave only the file's
     // own 4/5-bit experts on the role chart. The f16 face costs ~2 B/weight over the chart on
     // ~13 GB of params: ~+6 GB resident, well inside RAM.
-    let pack_serve = |parts: &[(&str, u64, &[f32])], role: &str, k: usize| -> Proj {
+    // A part of a projection AS THE FILE NAMES IT: the tensor, the first element of the slab
+    // inside it, and the slab's element count. The loader hands `pack_serve` these, never an f32
+    // dequant: the native face (Q5_K/Q6_K/Q8_0) is cut from the file's own bytes and dequantizes
+    // NOTHING, and only the f16/chart paths dequantize — the part alone, when they run. Before
+    // this, every tensor was dequantized to f32 up front and the native branch dropped the
+    // result on the floor: on the 35B that was ~115 GB of f32 written and discarded per load for
+    // the ~14 GB of native-face weights (Orca item 523: no weight value is formed where the
+    // as-stored face serves). The count is pinned by name in `qwen4_load_tests`.
+    let elems_of = |n: &str| -> usize {
+        g.tensor(n)
+            .unwrap_or_else(|| panic!("{n}: no such tensor"))
+            .n_elements() as usize
+    };
+    // a projection the file stores whole, as one part at offset 0 (a fn, not a closure: the
+    // part borrows the caller's name)
+    fn whole<'a>(g: &Gguf, n: &'a str) -> (&'a str, u64, usize) {
+        let n_elem = g
+            .tensor(n)
+            .unwrap_or_else(|| panic!("{n}: no such tensor"))
+            .n_elements() as usize;
+        (n, 0, n_elem)
+    }
+    let pack_serve = |parts: &[(&str, u64, usize)], role: &str, k: usize| -> Proj {
         use crate::serve::gguf::{GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
         // The ggml type per part (an absent tensor packs as F32, the chart path's input anyway).
         let tys: Vec<u32> = parts
@@ -2562,14 +2587,14 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         {
             let ty = tys[0];
             let mut rown = Vec::new();
-            for (name, off, slice) in parts {
+            for (name, off, n) in parts {
                 let (ty2, raw) = g
-                    .raw_range(name, *off, slice.len() as u64)
+                    .raw_range(name, *off, *n as u64)
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(ty2, ty, "{name}: native types mixed in one pack_serve call");
                 rown.extend_from_slice(&raw);
             }
-            let total: usize = parts.iter().map(|p| p.2.len()).sum();
+            let total: usize = parts.iter().map(|p| p.2).sum();
             return crate::serve::model::quant::native_face_proj(
                 parts[0].0,
                 ty,
@@ -2581,6 +2606,16 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             )
             .unwrap_or_else(|e| panic!("{e}"));
         }
+        // ── the f16/chart paths: the ONLY place this loader forms a weight value, and only for
+        // the parts that take one (a non-native type, a mix of native types, or the reference
+        // load's verbatim mirror). One slab at a time, as the expert loop always has.
+        let rows: Vec<Vec<f32>> = parts
+            .iter()
+            .map(|(name, off, n)| {
+                g.dequant_range(name, *off, *n as u64)
+                    .unwrap_or_else(|e| panic!("{name}[{off}]: {e}"))
+            })
+            .collect();
         let ty = tys.first().copied().unwrap_or(GGML_TYPE_F32);
         let finer_than_chart = matches!(
             ty,
@@ -2600,10 +2635,10 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                 // pins (bf7e1687 did exactly that: the oracle read f16-served weights and the
                 // qsa recordings broke). The f16 row chart stays the SERVED (mirror=false) face
                 // for the finer types.
-                let total: usize = parts.iter().map(|p| p.2.len()).sum();
+                let total: usize = rows.iter().map(|r| r.len()).sum();
                 let mut cpu = Vec::with_capacity(total);
-                for p in parts {
-                    cpu.extend_from_slice(p.2);
+                for r in &rows {
+                    cpu.extend_from_slice(r);
                 }
                 return Proj {
                     cb: vec![],
@@ -2631,15 +2666,15 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                     pq2: None,
                 };
             }
-            let total: usize = parts.iter().map(|p| p.2.len()).sum();
-            let mut rows = Vec::with_capacity(total);
-            for p in parts {
-                rows.extend_from_slice(p.2);
+            let total: usize = rows.iter().map(|r| r.len()).sum();
+            let mut flat = Vec::with_capacity(total);
+            for r in &rows {
+                flat.extend_from_slice(r);
             }
-            f16_row_proj(&rows, total / k, k, mirror)
+            f16_row_proj(&flat, total / k, k, mirror)
         } else {
-            let parts: Vec<&[f32]> = parts.iter().map(|p| p.2).collect();
-            pack_proj_f32(carrier_of(carrier, role, &keep), &parts, k, mirror)
+            let slices: Vec<&[f32]> = rows.iter().map(Vec::as_slice).collect();
+            pack_proj_f32(carrier_of(carrier, role, &keep), &slices, k, mirror)
         }
     };
     let mut res = LoadResidency::new("qwen4-load");
@@ -2652,20 +2687,12 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             HcMod {
                 norm: deq(&g, &format!("{p}{name}_norm.weight")),
                 up: pack_serve(
-                    &[(
-                        &format!("{p}{name}_up.weight"),
-                        0,
-                        &deq(&g, &format!("{p}{name}_up.weight")),
-                    )],
+                    &[whole(&g, &format!("{p}{name}_up.weight"))],
                     "qkv",
                     hc_lr, // ne = { hc_lr, hc_dim }: the bottleneck is the INPUT width
                 ),
                 down_inject: pack_serve(
-                    &[(
-                        &format!("{p}{name}_down_inject.weight"),
-                        0,
-                        &deq(&g, &format!("{p}{name}_down_inject.weight")),
-                    )],
+                    &[whole(&g, &format!("{p}{name}_down_inject.weight"))],
                     "qkv",
                     hc_dim,
                 ),
@@ -2681,53 +2708,37 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         let (mut qkv, mut o) = (Proj::empty(), Proj::empty());
         if recurrent {
             // fused qkv|z: [hidden, 2·key_dim + 2·value_dim] — qkv rows first, z rows last
-            let t = deq(&g, &format!("{p}attn_qkv_gate.weight"));
             let kv_dim = dncfg.conv_dim(); // 2·key_dim + value_dim
-            let (qkvt, zt) = t.split_at(kv_dim * hidden);
-            let qkv_p = pack_serve(
-                &[(&format!("{p}attn_qkv_gate.weight"), 0, qkvt)],
-                "qkv",
-                hidden,
-            );
+            let qkv_name = format!("{p}attn_qkv_gate.weight");
+            let qkv_p = pack_serve(&[(&qkv_name, 0, kv_dim * hidden)], "qkv", hidden);
             let z = pack_serve(
                 &[(
-                    &format!("{p}attn_qkv_gate.weight"),
+                    &qkv_name,
                     (kv_dim * hidden) as u64,
-                    zt,
+                    elems_of(&qkv_name) - kv_dim * hidden,
                 )],
                 "qkv",
                 hidden,
             );
-            drop(t);
             // fused beta|alpha: beta rows first, alpha rows last
-            let ba = deq(&g, &format!("{p}ssm_beta_alpha.weight"));
-            let (betat, alphat) = ba.split_at(dncfg.n_v_heads * hidden);
-            let beta = pack_serve(
-                &[(&format!("{p}ssm_beta_alpha.weight"), 0, betat)],
-                "qkv",
-                hidden,
-            );
+            let ba_name = format!("{p}ssm_beta_alpha.weight");
+            let beta = pack_serve(&[(&ba_name, 0, dncfg.n_v_heads * hidden)], "qkv", hidden);
             let alpha = pack_serve(
                 &[(
-                    &format!("{p}ssm_beta_alpha.weight"),
+                    &ba_name,
                     (dncfg.n_v_heads * hidden) as u64,
-                    alphat,
+                    elems_of(&ba_name) - dncfg.n_v_heads * hidden,
                 )],
                 "qkv",
                 hidden,
             );
-            drop(ba);
             dn = Some(DeltaNetW {
                 qkv: qkv_p,
                 z,
                 beta,
                 alpha,
                 out: pack_serve(
-                    &[(
-                        &format!("{p}ssm_out.weight"),
-                        0,
-                        &deq(&g, &format!("{p}ssm_out.weight")),
-                    )],
+                    &[whole(&g, &format!("{p}ssm_out.weight"))],
                     "o",
                     dncfg.value_dim(),
                 ),
@@ -2739,24 +2750,20 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             });
         } else {
             // [q | gate] interleaved per head in attn_q, then k, then v — one fused qkv pack
-            let (qw, kw, vw) = (
-                deq(&g, &format!("{p}attn_q.weight")),
-                deq(&g, &format!("{p}attn_k.weight")),
-                deq(&g, &format!("{p}attn_v.weight")),
-            );
             qkv = pack_serve(
                 &[
-                    (&format!("{p}attn_q.weight"), 0, &qw),
-                    (&format!("{p}attn_k.weight"), 0, &kw),
-                    (&format!("{p}attn_v.weight"), 0, &vw),
+                    whole(&g, &format!("{p}attn_q.weight")),
+                    whole(&g, &format!("{p}attn_k.weight")),
+                    whole(&g, &format!("{p}attn_v.weight")),
                 ],
                 "qkv",
                 hidden,
             );
-            drop((qw, kw, vw));
-            let ow = deq(&g, &format!("{p}attn_output.weight"));
-            o = pack_serve(&[(&format!("{p}attn_output.weight"), 0, &ow)], "o", nh * hd);
-            drop(ow);
+            o = pack_serve(
+                &[whole(&g, &format!("{p}attn_output.weight"))],
+                "o",
+                nh * hd,
+            );
             // GGUF norms already carry the +1
             q_norm = Some(deq(&g, &format!("{p}attn_q_norm.weight")));
             k_norm = Some(deq(&g, &format!("{p}attn_k_norm.weight")));
@@ -2764,20 +2771,12 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             if g.tensor(&format!("{p}indexer.q_proj.weight")).is_some() {
                 idxw = Some(IdxW {
                     q: pack_serve(
-                        &[(
-                            &format!("{p}indexer.q_proj.weight"),
-                            0,
-                            &deq(&g, &format!("{p}indexer.q_proj.weight")),
-                        )],
+                        &[whole(&g, &format!("{p}indexer.q_proj.weight"))],
                         "qkv",
                         hidden,
                     ),
                     k: pack_serve(
-                        &[(
-                            &format!("{p}indexer.k_proj.weight"),
-                            0,
-                            &deq(&g, &format!("{p}indexer.k_proj.weight")),
-                        )],
+                        &[whole(&g, &format!("{p}indexer.k_proj.weight"))],
                         "qkv",
                         hidden,
                     ),
@@ -2790,24 +2789,8 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         // the PLE module, on its one block
         let plew = if ple_cfg.is_some() && g.tensor(&format!("{p}ple_key.weight")).is_some() {
             Some(PleW {
-                key: pack_serve(
-                    &[(
-                        &format!("{p}ple_key.weight"),
-                        0,
-                        &deq(&g, &format!("{p}ple_key.weight")),
-                    )],
-                    "qkv",
-                    hidden,
-                ),
-                value: pack_serve(
-                    &[(
-                        &format!("{p}ple_value.weight"),
-                        0,
-                        &deq(&g, &format!("{p}ple_value.weight")),
-                    )],
-                    "qkv",
-                    hidden,
-                ),
+                key: pack_serve(&[whole(&g, &format!("{p}ple_key.weight"))], "qkv", hidden),
+                value: pack_serve(&[whole(&g, &format!("{p}ple_value.weight"))], "qkv", hidden),
                 norm_key: deq(&g, &format!("{p}ple_norm_key.weight")),
                 norm_query: deq(&g, &format!("{p}ple_norm_query.weight")),
                 norm_conv: deq(&g, &format!("{p}ple_norm_conv.weight")),
@@ -2819,11 +2802,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
 
         // ── the MoE FFN ──────────────────────────────────────────────────────────────────────
         let router = pack_serve(
-            &[(
-                &format!("{p}ffn_gate_inp.weight"),
-                0,
-                &deq(&g, &format!("{p}ffn_gate_inp.weight")),
-            )],
+            &[whole(&g, &format!("{p}ffn_gate_inp.weight"))],
             "qkv",
             hidden,
         );
@@ -2904,17 +2883,11 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         for e in 0..n_experts {
             let home = tier_table.as_ref().map_or(0, |t| t.tier[e]);
             if home <= 1 {
-                // ONE expert's slab at a time: dequant_range reads e·k·dff elements, so the f32
-                // transient is one expert (4 MB), not the 1.07 GB fused tensor
-                let gw = g
-                    .dequant_range(&gate_name, (e * per_gate) as u64, per_gate as u64)
-                    .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
-                let uw = g
-                    .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
-                    .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
-                // FILE-PRECISION SERVING: a Q4_K expert slab serves on its own codes through the
-                // passthrough chart (zero added error); a Q5_K/Q6_K/Q8_0 slab serves on its OWN
-                // block bytes through the native face; anything else takes the role chart.
+                // ONE expert's slab at a time. FILE-PRECISION SERVING: a Q4_K expert slab serves
+                // on its own codes through the passthrough chart (zero added error) and a
+                // Q5_K/Q6_K/Q8_0 slab on its OWN block bytes through the native face — neither
+                // dequantizes anything (Orca item 523); anything else takes the role chart, and
+                // only then is the slab dequantized, one expert's f32 (4 MB), not the fused tensor.
                 use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
                 let native_able = |t: Option<u32>| {
                     matches!(
@@ -2962,22 +2935,23 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                         assert_eq!(ty2, ty, "{name}: native types mixed in one expert slab");
                         rown.extend_from_slice(&raw);
                     }
-                    let mirror_rows: Vec<f32> = if mirror {
-                        [gw.as_slice(), uw.as_slice()].concat()
-                    } else {
-                        vec![]
-                    };
                     crate::serve::model::quant::native_face_proj(
                         &gate_name,
                         ty,
                         rown,
                         2 * per_gate / hidden,
                         hidden,
-                        mirror,
-                        &mirror_rows,
+                        false,
+                        &[],
                     )
                     .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"))
                 } else {
+                    let gw = g
+                        .dequant_range(&gate_name, (e * per_gate) as u64, per_gate as u64)
+                        .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
+                    let uw = g
+                        .dequant_range(&up_name, (e * per_gate) as u64, per_gate as u64)
+                        .unwrap_or_else(|er| panic!("{up_name}[{e}]: {er}"));
                     pack_proj_f32(
                         carrier_of(carrier, "gateup", &keep),
                         &[&gw, &uw],
@@ -2985,7 +2959,6 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                         mirror,
                     )
                 };
-                drop((gw, uw));
                 // the down slab: the native face is the POINT of this branch — the Q5_K
                 // `ffn_down_exps` is 8.42 GB of file at 5.5 bits/weight, which f16 holds at
                 // 31.8 GB and the old chart quantized at ~+8% weight RMS
@@ -2993,30 +2966,21 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                     let (ty, raw) = g
                         .raw_range(&down_name, (e * per_down) as u64, per_down as u64)
                         .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
-                    let dw = if mirror {
-                        g.dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
-                            .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"))
-                    } else {
-                        vec![]
-                    };
                     crate::serve::model::quant::native_face_proj(
                         &down_name,
                         ty,
                         raw,
                         per_down / moe_dff,
                         moe_dff,
-                        mirror,
-                        &dw,
+                        false,
+                        &[],
                     )
                     .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"))
                 } else {
                     let dw = g
                         .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
                         .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));
-                    let ed =
-                        pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror);
-                    drop(dw);
-                    ed
+                    pack_proj_f32(carrier_of(carrier, "down", &keep), &[&dw], moe_dff, mirror)
                 };
                 experts.push(ExpertSlot::Resident(ExpertW {
                     gateup: eg,
@@ -3047,36 +3011,28 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             }
         }
         // the shared expert, behind its own per-token sigmoid gate
-        let shared = g.tensor(&format!("{p}ffn_gate_shexp.weight")).map(|_| {
-            let gw = deq(&g, &format!("{p}ffn_gate_shexp.weight"));
-            let uw = deq(&g, &format!("{p}ffn_up_shexp.weight"));
-            let sg = pack_serve(
-                &[
-                    (&format!("{p}ffn_gate_shexp.weight"), 0, &gw),
-                    (&format!("{p}ffn_up_shexp.weight"), 0, &uw),
-                ],
-                "gateup",
-                hidden,
-            );
-            let dw = deq(&g, &format!("{p}ffn_down_shexp.weight"));
-            ExpertW {
-                gateup: sg,
+        let shared = g
+            .tensor(&format!("{p}ffn_gate_shexp.weight"))
+            .map(|_| ExpertW {
+                gateup: pack_serve(
+                    &[
+                        whole(&g, &format!("{p}ffn_gate_shexp.weight")),
+                        whole(&g, &format!("{p}ffn_up_shexp.weight")),
+                    ],
+                    "gateup",
+                    hidden,
+                ),
                 down: pack_serve(
-                    &[(&format!("{p}ffn_down_shexp.weight"), 0, &dw)],
+                    &[whole(&g, &format!("{p}ffn_down_shexp.weight"))],
                     "down",
                     shared_dff,
                 ),
-            }
-        });
+            });
         let shared_gate = g
             .tensor(&format!("{p}ffn_gate_inp_shexp.weight"))
             .map(|_| {
                 pack_serve(
-                    &[(
-                        &format!("{p}ffn_gate_inp_shexp.weight"),
-                        0,
-                        &deq(&g, &format!("{p}ffn_gate_inp_shexp.weight")),
-                    )],
+                    &[whole(&g, &format!("{p}ffn_gate_inp_shexp.weight"))],
                     "qkv",
                     hidden,
                 )
@@ -3178,20 +3134,8 @@ pub fn load_model_qwen4exp_gguf_with_profile(
     // ── the head: hyper-connection mixer instead of a final norm ─────────────────────────────
     let head_hc = HcMod {
         norm: deq(&g, "output_hc_norm.weight"),
-        up: pack_serve(
-            &[("output_hc_up.weight", 0, &deq(&g, "output_hc_up.weight"))],
-            "qkv",
-            hc_lr, // ne = { hc_lr, hc_dim }
-        ),
-        down_inject: pack_serve(
-            &[(
-                "output_hc_down.weight",
-                0,
-                &deq(&g, "output_hc_down.weight"),
-            )],
-            "qkv",
-            hc_dim,
-        ),
+        up: pack_serve(&[whole(&g, "output_hc_up.weight")], "qkv", hc_lr), // ne = { hc_lr, hc_dim }
+        down_inject: pack_serve(&[whole(&g, "output_hc_down.weight")], "qkv", hc_dim),
     };
     res.proj("head-hc", &head_hc.up);
     res.proj("head-hc", &head_hc.down_inject);
@@ -3241,10 +3185,11 @@ pub fn load_model_qwen4exp_gguf_with_profile(
     let lm = g.tensor("output.weight").map(|_| {
         let rows = cfg.vocab;
         let chunk = 8192usize;
-        // output.weight is Q6_K in the real file — a native-able type, so it serves on its OWN
-        // block bytes through `pack_serve` (file-precision serving at 6.6 bits/weight). A file
-        // whose head is BF16/F32 still takes the f16 row chart; an already-4/5-bit head the
-        // chart path here.
+        // A Q5_K/Q6_K/Q8_0 head (Q6_K in the tiny fixture, Q8_0 in the 35B file) is native-able,
+        // so it serves on its OWN block bytes through `pack_serve` (file-precision serving at
+        // 5.5/6.6/8.5 bits/weight) and NO chunk is dequantized; a file whose head is BF16/F32
+        // still takes the f16 row chart and an already-4/5-bit head the chart path, each chunk
+        // dequantized inside `pack_serve` when its path runs.
         let mut rowh = Vec::new();
         let mut rowq = Vec::new();
         let mut dfr = Vec::new();
@@ -3258,11 +3203,8 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         while start < rows {
             let n = chunk.min(rows - start);
             let elems = n * hidden;
-            let w = g
-                .dequant_range("output.weight", (start * hidden) as u64, elems as u64)
-                .unwrap_or_else(|e| panic!("output.weight[{start}]: {e}"));
             let piece = pack_serve(
-                &[("output.weight", (start * hidden) as u64, &w)],
+                &[("output.weight", (start * hidden) as u64, elems)],
                 "o",
                 hidden,
             );
