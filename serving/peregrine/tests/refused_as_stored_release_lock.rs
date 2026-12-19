@@ -8,8 +8,8 @@
 //! refused decoders; the `oracle`-feature build finds them (the one door).
 
 use peregrine::serve::gguf::{
-    dequant_raw, dequant_super_block, is_refused_as_stored, super_block_bytes, BASIS_AS_STORED,
-    GGML_TYPE_Q8_0, QK_K, REFUSED_AS_STORED,
+    dequant_raw, dequant_super_block, iq4_nl_gather_exempt, is_refused_as_stored,
+    super_block_bytes, BASIS_AS_STORED, GGML_TYPE_IQ4_NL, GGML_TYPE_Q8_0, QK_K, REFUSED_AS_STORED,
 };
 
 /// A whole number of blocks of zeros for `t` (4 blocks), or empty for a type this reader cannot
@@ -28,6 +28,12 @@ fn raw_blocks(t: u32) -> Vec<u8> {
 fn dequant_raw_refuses_every_refused_type_by_name_in_a_release_shaped_build() {
     for &(t, name) in REFUSED_AS_STORED {
         assert!(is_refused_as_stored(t), "{name} is in the refused list");
+        if t == GGML_TYPE_IQ4_NL {
+            // IQ4_NL is the one refused type whose decoder stays in a serving build: the two
+            // row-gather tables read through it by role (the exemption). A packed IQ4_NL tensor
+            // is refused by the loader's directory scan and by `refuse_rechart`, not here.
+            continue;
+        }
         let raw = raw_blocks(t);
         let n = if raw.is_empty() { 0 } else { 4 * QK_K };
         let err = dequant_raw("t.weight", t, &raw, n)
@@ -40,6 +46,26 @@ fn dequant_raw_refuses_every_refused_type_by_name_in_a_release_shaped_build() {
             );
         }
     }
+}
+
+#[test]
+fn iq4_nl_is_refused_as_a_packed_weight_and_exempt_only_for_the_gather_tables() {
+    assert!(is_refused_as_stored(GGML_TYPE_IQ4_NL));
+    // the role exemption, never the type: the two gather tables by name suffix
+    assert!(iq4_nl_gather_exempt("token_embd.weight", GGML_TYPE_IQ4_NL));
+    assert!(iq4_nl_gather_exempt(
+        "per_layer_token_embd.weight",
+        GGML_TYPE_IQ4_NL
+    ));
+    assert!(!iq4_nl_gather_exempt(
+        "blk.0.ffn_gate_exps.weight",
+        GGML_TYPE_IQ4_NL
+    ));
+    // the gather's decoder is the exemption's reason: it still decodes in this build
+    let raw = vec![0u8; 18];
+    let v = dequant_raw("token_embd.weight", GGML_TYPE_IQ4_NL, &raw, 32)
+        .expect("the exempt gather table reads through the crate decoder");
+    assert_eq!(v.len(), 32);
 }
 
 #[test]
@@ -70,10 +96,16 @@ fn dequant_super_block_refuses_every_refused_super_block_type_by_name() {
 
 #[test]
 fn the_basis_as_stored_face_still_decodes_in_a_release_shaped_build() {
-    // The lock is the refused types alone: every type in the basis's as-stored face still
-    // decodes in the same build (zeros → zeros, a whole number of blocks).
+    // The lock is the refused types alone: every type in the basis's as-stored face that the
+    // serving dequantizer serves still decodes in the same build (zeros → zeros, a whole number
+    // of blocks). Q2_K is the exception: the basis serves it through `row_dot_fast` (stored
+    // blocks straight to the kernel), not through a dequantizer, and the chain does not route it
+    // onto that face yet - `q2_k_is_basis_served_but_has_no_serving_dequantizer` pins that.
     for &(t, name) in BASIS_AS_STORED {
         assert!(!is_refused_as_stored(t), "{name} is served, not refused");
+        if t == peregrine::serve::gguf::GGML_TYPE_Q2_K {
+            continue;
+        }
         let raw = raw_blocks(t);
         let n = if t == GGML_TYPE_Q8_0 {
             // Q8_0 is a 32-weight block, not a 256-weight super-block
@@ -86,4 +118,34 @@ fn the_basis_as_stored_face_still_decodes_in_a_release_shaped_build() {
         assert_eq!(v.len(), n);
         assert!(v.iter().all(|&x| x == 0.0));
     }
+}
+
+#[test]
+fn q2_k_is_basis_served_but_has_no_serving_dequantizer() {
+    // Q2_K is in BASIS_AS_STORED because apeiron's `row_dot_fast` serves it from stored blocks.
+    // No as-stored entry needs a Q2_K DECODER, so its arms stay cfg(test|oracle); the dequant
+    // entry the chart branch calls therefore cannot decode it in a serving build and refuses by
+    // name. Routing Q2_K onto the fast face is the chain's open work, not a basis gap.
+    let raw = raw_blocks(peregrine::serve::gguf::GGML_TYPE_Q2_K);
+    let held = std::panic::catch_unwind(|| {
+        dequant_raw(
+            "t.weight",
+            peregrine::serve::gguf::GGML_TYPE_Q2_K,
+            &raw,
+            4 * QK_K,
+        )
+    });
+    let msg = held
+        .err()
+        .map(|e| {
+            e.downcast_ref::<String>()
+                .cloned()
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    assert!(
+        msg.contains("Q2_K") && msg.contains("no Q2_K decoder"),
+        "the refusal {msg:?} must name Q2_K"
+    );
 }

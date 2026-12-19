@@ -67,28 +67,39 @@ is the qwen4 device chain (`SERVEFOLD_GPU=1`, `gpu.rs::new_qwen4`/`step_qwen4`).
 ## REFUSED_AS_STORED — every packed weight type the basis cannot serve as stored (Orca item 700)
 
 The list is DERIVED, not typed by hand: `GGUF_PACKED_WEIGHT_TYPES` minus `BASIS_AS_STORED` (the
-four `chart_native` families at apeiron v0.4.2: Q8_0, Q4_K, Q5_K, Q6_K), and
-`qwen4_load_tests::refused_as_stored_is_derived_from_the_basis` probes the pinned apeiron with
-`row_dot_native` so a new tag that adds a native form fails the test until the list shrinks. The
-loader refuses every type below by name before any tensor byte is read (the file and its splits,
-`loaders.rs::refused_as_stored`), `refuse_rechart` is the same refusal at the chart branches, and
-a serving build's dequant entries refuse them too (`dequant_raw`, `dequant_super_block`); their
-block decoders are `cfg(any(test, feature = "oracle"))` and no serving rlib carries them.
+`chart_native` families at apeiron v0.4.2 served by ANY of its as-stored entries: the exact
+`row_dot_native` face Q8_0, Q4_K, Q5_K, Q6_K and the bounded-error `row_dot_fast` face Q8_0, Q2_K,
+Q5_K, Q6_K), and `qwen4_load_tests::refused_as_stored_is_derived_from_the_basis` probes EACH
+entry with the pinned apeiron so a new tag that adds a native form fails the test until the list
+shrinks. The loader refuses every type below by name before any tensor byte is read (the file and
+its splits, `loaders.rs::refused_as_stored`), `refuse_rechart` is the same refusal at the chart
+branches, and a serving build's dequant entries refuse them too (`dequant_raw`,
+`dequant_super_block`); the super-block family's decoders are `cfg(any(test, feature = "oracle"))`
+and no serving rlib carries them. `IQ4_NL` is the one exception, and it is by ROLE: its decoder
+stays in a serving build because the two row-gather tables read through it (the owner's
+disposition of OPEN violation 3, below), while every packed `IQ4_NL` tensor is refused.
 
 "Decoded at 9683e2e8" is the base this PR is cut from (PR 105 merged), before the refusal.
 
 | type | decoded at 9683e2e8 | refusal site at this head | carrier item |
 |---|---|---|---|
-| Q2_K | `gguf.rs:888` (`dequant_raw`) → `gguf.rs:1411` (`dequant_super_block`) | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw`; `gguf.rs::dequant_super_block` | no carrier item yet |
 | Q3_K | `gguf.rs:888` → `gguf.rs:1412` | the same three | no carrier item yet |
 | IQ2_XXS | no decoder: `gguf.rs:889` (the fall-through error) | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw` | no carrier item yet |
 | IQ2_XS | no decoder: `gguf.rs:889` | the same two | no carrier item yet |
 | IQ3_XXS | `gguf.rs:888` → `gguf.rs:1416` | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw`; `gguf.rs::dequant_super_block` | no carrier item yet |
 | IQ1_S | no decoder: `gguf.rs:889` | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw` | no carrier item yet |
+| IQ4_NL | `gguf.rs:955` (`dequant_raw`) and `types.rs:633` (the PLE gather) | `loaders.rs::refused_as_stored` for every packed tensor, `refuse_rechart` at the chart branches; `token_embd.weight` and `per_layer_token_embd.weight` are exempt BY ROLE and logged | **the research chat's item 676** (the IQ4_NL lattice lookup). The gather exemption is the owner-dispositioned OPEN violation 3, NOT a carrier: the decoder stays in serving builds for those two tables |
 | IQ3_S | `gguf.rs:888` → `gguf.rs:1417` | the same three | no carrier item yet |
 | IQ2_S | `gguf.rs:888` → `gguf.rs:1418` | the same three | no carrier item yet |
 | IQ4_XS | `gguf.rs:883` (`dequant_raw`) → `gguf.rs:1420` | the same three | **the research chat's item 676** (the IQ4_NL lattice lookup as the carrier value, the signed fold over activations) |
 | IQ1_M | `gguf.rs:888` → `gguf.rs:1427` | the same three | no carrier item yet |
+
+**Q2_K is NOT refused**: apeiron v0.4.2's `row_dot_fast` serves it from stored blocks
+(`fast_family_table`), and that is the entry the chain's native row dot calls (`matvec.rs:723`).
+No as-stored entry needs a Q2_K DECODER, so its decoder arms stay
+`cfg(any(test, feature = "oracle"))`; the chain does not route Q2_K onto the fast face yet, so a
+serving build's dequant entry still refuses it by name
+(`tests/refused_as_stored_release_lock.rs::q2_k_is_basis_served_but_has_no_serving_dequantizer`).
 
 ## Git archaeology of the embedding's raw-row read
 

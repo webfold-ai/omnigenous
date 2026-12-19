@@ -2331,26 +2331,37 @@ pub(crate) fn chain_native_able(t: u32) -> bool {
 }
 
 /// The first tensor of the file (or of a sibling split) whose stored type is in
-/// [`crate::serve::gguf::REFUSED_AS_STORED`] (the basis-derived list, Orca item 700):
-/// `(name, ggml type)`, or `None` when every tensor can be served as stored.
+/// [`crate::serve::gguf::REFUSED_AS_STORED`] and is not an exempt row-gather table: `(name, ggml
+/// type)`, or `None` when every tensor can be served as stored or is exempt. The `IQ4_NL` gather
+/// tables are exempt BY ROLE (the owner's disposition of audit violation 3) and each logs one
+/// stderr line per load, so no load is silent about the open violation.
 pub(crate) fn refused_as_stored(g: &Gguf) -> Option<(&str, u32)> {
-    // a fn, not a closure: the name borrows the tensor entry it is found in
-    fn refused(t: &crate::serve::gguf::GTensor) -> Option<(&str, u32)> {
-        crate::serve::gguf::is_refused_as_stored(t.ggml_type)
-            .then_some((t.name.as_str(), t.ggml_type))
+    use crate::serve::gguf::{iq4_nl_exempt_log_line, iq4_nl_gather_exempt, is_refused_as_stored};
+    fn scan<'a>(
+        tensors: impl Iterator<Item = &'a crate::serve::gguf::GTensor>,
+    ) -> Option<(&'a str, u32)> {
+        for t in tensors {
+            if !is_refused_as_stored(t.ggml_type) {
+                continue;
+            }
+            if iq4_nl_gather_exempt(&t.name, t.ggml_type) {
+                eprintln!("{}", iq4_nl_exempt_log_line(&t.name));
+                continue;
+            }
+            return Some((t.name.as_str(), t.ggml_type));
+        }
+        None
     }
-    g.tensors.iter().find_map(|t| refused(t)).or_else(|| {
-        g.splits
-            .iter()
-            .flat_map(|s| s.tensors.iter())
-            .find_map(|t| refused(t))
-    })
+    scan(g.tensors.iter()).or_else(|| scan(g.splits.iter().flat_map(|s| s.tensors.iter())))
 }
 
 /// The by-name refusal at the one place the qwen4exp loader forms a weight value: a type in
 /// [`crate::serve::gguf::REFUSED_AS_STORED`] never reaches a dequantizer or a chart packer, in any
 /// build.
 pub(crate) fn refuse_rechart(name: &str, ggml_type: u32) {
+    if crate::serve::gguf::iq4_nl_gather_exempt(name, ggml_type) {
+        return;
+    }
     if let Some((_, kind)) = crate::serve::gguf::REFUSED_AS_STORED
         .iter()
         .find(|(ty, _)| *ty == ggml_type)

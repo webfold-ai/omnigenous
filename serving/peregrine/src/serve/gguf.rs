@@ -136,10 +136,13 @@ pub const GGML_TYPE_IQ1_S: u32 = 19;
 /// [`BASIS_AS_STORED`] and [`REFUSED_AS_STORED`] and nothing else, so a type added to one table
 /// without the other is a test failure, not a silent gap.
 ///
+/// `IQ4_NL` is a packed weight type here: a packed `IQ4_NL` tensor (a matrix a kernel serves) is
+/// refused by name. The two ROW-GATHER tables ([`IQ4_NL_GATHER_TABLES`]) are exempt by ROLE at the
+/// loader, never by type - the owner's disposition on PR 104 of the audit's OPEN violation 3.
+///
 /// Not weight-matrix entries here: the float types (`F32`/`F16`/`BF16`) are read as stored on the
-/// f32/f16 row faces; `IQ4_NL` is the embedding/PLE row-gather type (the audit's OPEN violation 3,
-/// a single-row read, not a packed weight); `PQ2_0` is the Bonsai as-stored chart's own fork id;
-/// `I8`/`I16`/`I32`/`I64`/`F64` are scalars, not weights.
+/// f32/f16 row faces; `PQ2_0` is the Bonsai as-stored chart's own fork id; `I8`/`I16`/`I32`/
+/// `I64`/`F64` are scalars, not weights.
 pub const GGUF_PACKED_WEIGHT_TYPES: &[(u32, &str)] = &[
     (GGML_TYPE_Q2_K, "Q2_K"),
     (GGML_TYPE_Q3_K, "Q3_K"),
@@ -151,20 +154,25 @@ pub const GGUF_PACKED_WEIGHT_TYPES: &[(u32, &str)] = &[
     (GGML_TYPE_IQ2_XS, "IQ2_XS"),
     (GGML_TYPE_IQ3_XXS, "IQ3_XXS"),
     (GGML_TYPE_IQ1_S, "IQ1_S"),
+    (GGML_TYPE_IQ4_NL, "IQ4_NL"),
     (GGML_TYPE_IQ3_S, "IQ3_S"),
     (GGML_TYPE_IQ2_S, "IQ2_S"),
     (GGML_TYPE_IQ4_XS, "IQ4_XS"),
     (GGML_TYPE_IQ1_M, "IQ1_M"),
 ];
 
-/// **The basis's as-stored row face at apeiron v0.4.2** (Orca item 700): the four families
-/// `apeiron::engine::chart_native` serves straight from stored block bytes
-/// (`family_table`), plus the chain's own native-able subset. A type here is served without a
-/// dequantizing step; a type outside it is not. The derivation test
-/// (`qwen4_load_tests::refused_as_stored_is_derived_from_the_basis`) probes the pinned apeiron
-/// with `row_dot_native` and fails if this table and the basis disagree.
+/// **The basis's as-stored serving face at apeiron v0.4.2** (Orca item 700): every type that
+/// `apeiron::engine::chart_native` serves straight from stored block bytes through one of its
+/// public serving entries - the exact `row_dot_native`/`row_dot_plan` face (Q8_0, Q4_K, Q5_K,
+/// Q6_K) and the bounded-error `row_dot_fast` face the chain's native row dot calls (Q8_0, Q2_K,
+/// Q5_K, Q6_K). A type here is served by the basis without being loaded into another
+/// quantization (the exact face) or through the basis's own stored-block kernel (the fast face);
+/// a type outside it has no native entry at all. The derivation test
+/// (`qwen4_load_tests::refused_as_stored_is_derived_from_the_basis`) probes EACH entry with the
+/// pinned apeiron and fails if this table and the basis disagree.
 pub const BASIS_AS_STORED: &[(u32, &str)] = &[
     (GGML_TYPE_Q8_0, "Q8_0"),
+    (GGML_TYPE_Q2_K, "Q2_K"),
     (GGML_TYPE_Q4_K, "Q4_K"),
     (GGML_TYPE_Q5_K, "Q5_K"),
     (GGML_TYPE_Q6_K, "Q6_K"),
@@ -176,12 +184,12 @@ pub const BASIS_AS_STORED: &[(u32, &str)] = &[
 /// them too. `IQ4_XS` is the one with a named carrier (the research chat's item 676, the IQ4_NL
 /// lattice lookup + the signed fold); the rest have no carrier item yet.
 pub const REFUSED_AS_STORED: &[(u32, &str)] = &[
-    (GGML_TYPE_Q2_K, "Q2_K"),
     (GGML_TYPE_Q3_K, "Q3_K"),
     (GGML_TYPE_IQ2_XXS, "IQ2_XXS"),
     (GGML_TYPE_IQ2_XS, "IQ2_XS"),
     (GGML_TYPE_IQ3_XXS, "IQ3_XXS"),
     (GGML_TYPE_IQ1_S, "IQ1_S"),
+    (GGML_TYPE_IQ4_NL, "IQ4_NL"),
     (GGML_TYPE_IQ3_S, "IQ3_S"),
     (GGML_TYPE_IQ2_S, "IQ2_S"),
     (GGML_TYPE_IQ4_XS, "IQ4_XS"),
@@ -191,6 +199,32 @@ pub const REFUSED_AS_STORED: &[(u32, &str)] = &[
 /// Whether `t` is in [`REFUSED_AS_STORED`].
 pub fn is_refused_as_stored(t: u32) -> bool {
     REFUSED_AS_STORED.iter().any(|(ty, _)| *ty == t)
+}
+
+/// **The row-gather tables exempt from the `IQ4_NL` refusal, BY ROLE** (Orca item 700; the owner's
+/// disposition on PR 104): the embedding and the PLE table are read one row at a time as f32
+/// through this crate's decoder, which the audit records as OPEN violation 3 until the basis has
+/// the gather forms - the `IQ4_NL` lattice lookup is the carrier the research chat builds under
+/// item 676 (the `Q5_K` embedding rows need apeiron `dequant_row_fixed` arms). The exemption is a
+/// list of TENSOR-NAME SUFFIXES, never a type: any other `IQ4_NL` tensor in the file or its
+/// splits is refused by name.
+pub const IQ4_NL_GATHER_TABLES: &[&str] = &["token_embd.weight", "per_layer_token_embd.weight"];
+
+/// Whether `name` is one of the exempt row-gather tables ([`IQ4_NL_GATHER_TABLES`]) stored as
+/// `IQ4_NL`. By role: the same type on any other tensor is not exempt.
+pub fn iq4_nl_gather_exempt(name: &str, ggml_type: u32) -> bool {
+    ggml_type == GGML_TYPE_IQ4_NL
+        && IQ4_NL_GATHER_TABLES
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+}
+
+/// The one stderr line an exempt gather table produces per load: the exemption is the
+/// owner-dispositioned OPEN violation, never a carrier.
+pub fn iq4_nl_exempt_log_line(name: &str) -> String {
+    format!(
+        "IQ4_NL gather table {name}: read through the crate decoder - open violation 3, carrier item 676"
+    )
 }
 
 /// The by-name refusal of a stored weight type with no as-stored form on the basis. ONE message
