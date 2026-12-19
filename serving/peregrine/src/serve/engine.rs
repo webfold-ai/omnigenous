@@ -454,8 +454,46 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
         // SERVEFOLD_GPU so the CPU path is untouched when it is not asked for.
         #[cfg(feature = "gpu")]
         let mut model = model;
+        // ── THE AS-STORED BONSAI DEVICE CHAIN ──────────────────────────────────────────────────
+        // `as-stored` + `SERVEFOLD_GPU` is the PQ2_0 device path, and it is the DeviceChain, not
+        // the generic `GpuDecode` below: the chain reads the file's own 34-byte blocks through
+        // apeiron's PQ2_0 gemv, its inverse-embed and its GDN host seams, while the generic
+        // decode has no PQ2_0 kernel, no inverse-embed kernel and no f32 form for the GDN's two
+        // small projections. One device chart of the 27B fits an 8 GiB card; two do not, so this
+        // and `gpu` are mutually exclusive (see `Engine::bonsai`).
+        #[cfg(feature = "gpu")]
+        let bonsai = if prec == Precision::AsStored && std::env::var_os("SERVEFOLD_GPU").is_some() {
+            let built = (|| {
+                let b = crate::serve::bonsai::stored::AsStoredModel::load(dir)
+                    .unwrap_or_else(|e| panic!("{dir}: {e}"));
+                let gg =
+                    crate::serve::gguf::Gguf::open(dir).unwrap_or_else(|e| panic!("{dir}: {e}"));
+                let dev = apeiron::gpu::Gpu::new()
+                    .map_err(|e| format!("SERVEFOLD_GPU: no Vulkan device: {e}"))?;
+                crate::serve::bonsai::gpu::DeviceChain::load(b, &gg, dev)
+            })();
+            match built {
+                Ok(ch) => {
+                    eprintln!(
+                        "bonsai: as-stored device chain ready ({:.1} MiB on the device, the file's \
+PQ2_0 blocks as apeiron's chart)",
+                        ch.device_bytes() as f64 / 1048576.0
+                    );
+                    Some(std::sync::Mutex::new(ch))
+                }
+                Err(e) => {
+                    eprintln!("{e} — serving as-stored on the CPU path");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         #[cfg(feature = "gpu")]
         let gpu = std::env::var_os("SERVEFOLD_GPU").and_then(|_| {
+            if bonsai.is_some() {
+                return None;
+            }
             let t0 = std::time::Instant::now();
             let g = crate::serve::gpu::GpuDecode::new(&model, crate::serve::model::kv_cap() as u32);
             if g.is_some() {
@@ -535,6 +573,7 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
             spectral,
             adapter,
             gpu,
+            bonsai,
             prefill_gpu: std::sync::OnceLock::new(),
             prefill_stack: std::sync::OnceLock::new(),
         };
@@ -582,6 +621,7 @@ device-only CPU faces (cold/spinor/flat-store and the f64 reference are refused 
             spectral: None,
             adapter: None,
             gpu: None,
+            bonsai: None,
             prefill_gpu: std::sync::OnceLock::new(),
             prefill_stack: std::sync::OnceLock::new(),
         });

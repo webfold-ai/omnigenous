@@ -244,3 +244,41 @@ fn device_parity_on_the_official_file() {
         cases.len()
     );
 }
+
+/// **THE AS-STORED DEVICE FACE, PINNED FROM THE STORED BLOCKS (Orca item 701).** The chart the
+/// Bonsai device chain reads is `pq2_0_chart_layout` of the file's own 34-byte blocks: non-empty
+/// code and scale words of the exact PQ2_0 sizes, with the f16 `d` of every block copied into the
+/// scale words (a pure permutation of stored bytes - no weight value is formed anywhere).
+/// `#[ignore]`d: the real file, run explicitly on the box.
+#[test]
+#[ignore = "needs BONSAI_GGUF (the real file)"]
+fn the_as_stored_device_face_is_the_stored_block_chart() {
+    let Some(path) = official() else {
+        eprintln!("BONSAI_GGUF unset: the device-face test skipped");
+        return;
+    };
+    let g = Gguf::open(&path).expect("open the GGUF");
+    let name = "blk.0.attn_qkv.weight";
+    let l = super::bonsai::chart::from_gguf_layout(&g, name).expect("the stored-block chart");
+    assert!(!l.words.is_empty() && !l.dm.is_empty(), "empty device face");
+    assert_eq!(l.words.len(), l.m * l.k / 16, "code words");
+    assert_eq!(
+        l.dm.len(),
+        l.m.div_ceil(2) * (l.k / crate::serve::gguf::PQ2_0_QK),
+        "scale words"
+    );
+    // every scale word's low half is a block's own f16 `d`, byte for byte
+    let raw = g
+        .tensor_bytes(g.tensor(name).expect("tensor"))
+        .expect("bytes");
+    let row_bytes = (l.k / crate::serve::gguf::PQ2_0_QK) * 34;
+    for pair in 0..l.m.div_ceil(2) {
+        let r = 2 * pair;
+        for grp in 0..l.k / crate::serve::gguf::PQ2_0_QK {
+            let base = r * row_bytes + grp * 34;
+            let want = u32::from(raw[base]) | u32::from(raw[base + 1]) << 8;
+            let got = l.dm[grp * l.m.div_ceil(2) + pair] & 0xffff;
+            assert_eq!(got, want, "scale word {grp}/{pair} is not the stored d");
+        }
+    }
+}
