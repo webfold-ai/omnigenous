@@ -484,15 +484,18 @@ fn gguf_tensor_type_offsets(bytes: &[u8]) -> std::collections::BTreeMap<String, 
 }
 
 /// **A STORED TYPE WITH NO AS-STORED FORM IS REFUSED BY NAME — never dequantized and re-charted**
-/// (the owner law of Orca item 523; the owner's ruling on this PR). The fixture carries no IQ4_XS
-/// tensor, so the refusal is asserted on a copy of it whose `blk.0.ffn_gate_exps.weight` directory
-/// entry is retyped IQ4_XS (one `u32` in the header; the bytes are never read): the loader returns
-/// `Err` naming the tensor and the type, before any weight is read; `refused_as_stored` names it
-/// on the directory alone and is `None` on the untouched fixture. In a release build the IQ4_XS
-/// dequantizer does not exist either (`gguf::dequant_raw`, `cfg(test)`): the lock of PR 84's form.
-#[test]
-fn iq4_xs_tensors_are_refused_by_name() {
-    let dir = std::env::temp_dir().join(format!("item523-iq4xs-refusal-{}", std::process::id()));
+/// (the owner law of Orca item 523; the owner's ruling on PR 104, the basis-derived list of Orca
+/// item 700). The fixture carries none of the refused types, so the refusal is asserted on a copy
+/// of it whose `blk.0.ffn_gate_exps.weight` directory entry is retyped (one `u32` in the header;
+/// the bytes are never read): `refused_as_stored` names it on the directory alone, the loader
+/// returns `Err` naming the tensor and the type before any weight is read, the reference load
+/// refuses it too, and `refuse_rechart` refuses it at the chart branch. One test per type is
+/// generated below.
+fn assert_refused_type(ty: u32, type_name: &str) {
+    let dir = std::env::temp_dir().join(format!(
+        "item700-refused-{type_name}-{}-{ty}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let cleanup = |d: &std::path::Path| {
         if let Ok(rd) = std::fs::read_dir(d) {
@@ -523,7 +526,7 @@ fn iq4_xs_tensors_are_refused_by_name() {
         "the fixture's gate experts are Q4_K (the passthrough type)"
     );
     let mut f1 = f1;
-    f1[ty_off..ty_off + 4].copy_from_slice(&GGML_TYPE_IQ4_XS.to_le_bytes());
+    f1[ty_off..ty_off + 4].copy_from_slice(&ty.to_le_bytes());
     let p1 = dir.join("tiny-qwen4-00001-of-00002.gguf");
     let p2 = dir.join("tiny-qwen4-00002-of-00002.gguf");
     std::fs::write(&p1, &f1).expect("write the retyped copy");
@@ -532,7 +535,7 @@ fn iq4_xs_tensors_are_refused_by_name() {
     let g2 = Gguf::open(p1.to_string_lossy().as_ref()).expect("open the retyped copy");
     assert_eq!(
         refused_as_stored(&g2),
-        Some(("blk.0.ffn_gate_exps.weight", GGML_TYPE_IQ4_XS))
+        Some(("blk.0.ffn_gate_exps.weight", ty))
     );
     // the loader refuses the whole file by name, before a weight byte is read
     let err = load_model_qwen4exp_gguf_with_profile(
@@ -543,16 +546,16 @@ fn iq4_xs_tensors_are_refused_by_name() {
         None,
     )
     .err()
-    .unwrap_or_else(|| panic!("an IQ4_XS tensor must be refused by name"));
+    .unwrap_or_else(|| panic!("a {type_name} tensor must be refused by name"));
     for needle in [
         "REFUSED",
-        "IQ4_XS",
+        type_name,
         "blk.0.ffn_gate_exps.weight",
         "as-stored",
     ] {
         assert!(err.contains(needle), "refusal {err:?} must name {needle:?}");
     }
-    eprintln!("refusal: {err}");
+    eprintln!("refusal ({type_name}): {err}");
     // the reference load refuses too: the mirror is no licence to dequantize a refused type
     assert!(load_model_qwen4exp_gguf_with_profile(
         p1.to_string_lossy().as_ref(),
@@ -562,10 +565,79 @@ fn iq4_xs_tensors_are_refused_by_name() {
         None
     )
     .is_err());
-    // and the refusal holds at the dequantizer in any build path that would form the weight
-    let held = std::panic::catch_unwind(|| refuse_rechart("t.weight", GGML_TYPE_IQ4_XS));
-    assert!(held.is_err(), "refuse_rechart refuses IQ4_XS by name");
+    // and the refusal holds at the chart branch in any build path that would form the weight
+    let held = std::panic::catch_unwind(|| refuse_rechart("t.weight", ty));
+    assert!(held.is_err(), "refuse_rechart refuses {type_name} by name");
     cleanup(&dir);
+}
+
+/// One `#[test]` per refused type: the refusal is per type, by name, not one generic error.
+macro_rules! refused_type_tests {
+    ($($case:ident: $ty:expr, $name:literal;)*) => {$(
+        #[test]
+        fn $case() {
+            assert_refused_type($ty, $name);
+        }
+    )*};
+}
+
+refused_type_tests! {
+    q2_k_tensors_are_refused_by_name: GGML_TYPE_Q2_K, "Q2_K";
+    q3_k_tensors_are_refused_by_name: GGML_TYPE_Q3_K, "Q3_K";
+    iq2_xxs_tensors_are_refused_by_name: crate::serve::gguf::GGML_TYPE_IQ2_XXS, "IQ2_XXS";
+    iq2_xs_tensors_are_refused_by_name: crate::serve::gguf::GGML_TYPE_IQ2_XS, "IQ2_XS";
+    iq3_xxs_tensors_are_refused_by_name: GGML_TYPE_IQ3_XXS, "IQ3_XXS";
+    iq1_s_tensors_are_refused_by_name: crate::serve::gguf::GGML_TYPE_IQ1_S, "IQ1_S";
+    iq3_s_tensors_are_refused_by_name: GGML_TYPE_IQ3_S, "IQ3_S";
+    iq2_s_tensors_are_refused_by_name: GGML_TYPE_IQ2_S, "IQ2_S";
+    iq4_xs_tensors_are_refused_by_name: GGML_TYPE_IQ4_XS, "IQ4_XS";
+    iq1_m_tensors_are_refused_by_name: GGML_TYPE_IQ1_M, "IQ1_M";
+}
+
+/// **The refusal list is DERIVED from the basis, not typed by hand** (Orca item 700). The probe
+/// asks the pinned apeiron's own `row_dot_native` about each type in the GGUF type table with
+/// empty payloads: `UnsupportedType` is the one answer that means the exact face has no family
+/// for it, so every other answer (a geometry refusal, an unproven range, a zero-length dot)
+/// means the basis serves it as stored. A new apeiron tag that adds a native form flips the probe
+/// and this test fails until `REFUSED_AS_STORED` shrinks; one that removes a form fails until it
+/// grows. `BASIS_AS_STORED` is held to the same probe, and the chain's native face to the basis.
+#[test]
+fn refused_as_stored_is_derived_from_the_basis() {
+    use crate::serve::gguf::{
+        ggml_type_name, BASIS_AS_STORED, GGUF_PACKED_WEIGHT_TYPES, REFUSED_AS_STORED,
+    };
+    use apeiron::engine::chart_native::{row_dot_native, ChartNativeError};
+    let basis_serves = |t: u32| {
+        !matches!(
+            row_dot_native(t, &[], 0, &[], &[], &[], false),
+            Err(ChartNativeError::UnsupportedType { .. })
+        )
+    };
+    for &(t, name) in GGUF_PACKED_WEIGHT_TYPES {
+        assert_eq!(ggml_type_name(t), name, "the type table's name for {t}");
+        let basis = basis_serves(t);
+        assert_eq!(
+            BASIS_AS_STORED.iter().any(|(b, _)| *b == t),
+            basis,
+            "{name}: BASIS_AS_STORED is stale against the pinned apeiron (basis serves: {basis})"
+        );
+        assert_eq!(
+            crate::serve::gguf::is_refused_as_stored(t),
+            !basis,
+            "{name}: REFUSED_AS_STORED must hold exactly the types the basis cannot serve as stored (basis serves: {basis})"
+        );
+        if super::loaders::chain_native_able(t) {
+            assert!(
+                basis,
+                "{name}: the chain's native face must be a subset of the basis's"
+            );
+        }
+    }
+    assert_eq!(
+        BASIS_AS_STORED.len() + REFUSED_AS_STORED.len(),
+        GGUF_PACKED_WEIGHT_TYPES.len(),
+        "the two tables partition the type table: no gap, no overlap"
+    );
 }
 
 /// **(a, cont.)** `Engine::load` routes the fixture to the qwen4exp loader by architecture —

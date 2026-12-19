@@ -64,6 +64,32 @@ is the qwen4 device chain (`SERVEFOLD_GPU=1`, `gpu.rs::new_qwen4`/`step_qwen4`).
 | the small float tensors (norms, conv taps, GDN beta/alpha) | F32 | read as stored, asserted F32 by name (`loaders.rs:2135-2143`) | no |
 | the PQ2_0 dequantizer and the un-fold | — | `gguf.rs:844-849` and `hadamard.rs:204-636`: `#[cfg(test)]`; a release build refuses PQ2_0 by name | never on the serving build |
 
+## REFUSED_AS_STORED — every packed weight type the basis cannot serve as stored (Orca item 700)
+
+The list is DERIVED, not typed by hand: `GGUF_PACKED_WEIGHT_TYPES` minus `BASIS_AS_STORED` (the
+four `chart_native` families at apeiron v0.4.2: Q8_0, Q4_K, Q5_K, Q6_K), and
+`qwen4_load_tests::refused_as_stored_is_derived_from_the_basis` probes the pinned apeiron with
+`row_dot_native` so a new tag that adds a native form fails the test until the list shrinks. The
+loader refuses every type below by name before any tensor byte is read (the file and its splits,
+`loaders.rs::refused_as_stored`), `refuse_rechart` is the same refusal at the chart branches, and
+a serving build's dequant entries refuse them too (`dequant_raw`, `dequant_super_block`); their
+block decoders are `cfg(any(test, feature = "oracle"))` and no serving rlib carries them.
+
+"Decoded at 9683e2e8" is the base this PR is cut from (PR 105 merged), before the refusal.
+
+| type | decoded at 9683e2e8 | refusal site at this head | carrier item |
+|---|---|---|---|
+| Q2_K | `gguf.rs:888` (`dequant_raw`) → `gguf.rs:1411` (`dequant_super_block`) | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw`; `gguf.rs::dequant_super_block` | no carrier item yet |
+| Q3_K | `gguf.rs:888` → `gguf.rs:1412` | the same three | no carrier item yet |
+| IQ2_XXS | no decoder: `gguf.rs:889` (the fall-through error) | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw` | no carrier item yet |
+| IQ2_XS | no decoder: `gguf.rs:889` | the same two | no carrier item yet |
+| IQ3_XXS | `gguf.rs:888` → `gguf.rs:1416` | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw`; `gguf.rs::dequant_super_block` | no carrier item yet |
+| IQ1_S | no decoder: `gguf.rs:889` | `loaders.rs::refused_as_stored`; `gguf.rs::dequant_raw` | no carrier item yet |
+| IQ3_S | `gguf.rs:888` → `gguf.rs:1417` | the same three | no carrier item yet |
+| IQ2_S | `gguf.rs:888` → `gguf.rs:1418` | the same three | no carrier item yet |
+| IQ4_XS | `gguf.rs:883` (`dequant_raw`) → `gguf.rs:1420` | the same three | **the research chat's item 676** (the IQ4_NL lattice lookup as the carrier value, the signed fold over activations) |
+| IQ1_M | `gguf.rs:888` → `gguf.rs:1427` | the same three | no carrier item yet |
+
 ## Git archaeology of the embedding's raw-row read
 
 - `git log -S RawRows -- serving/peregrine/src`: 698d6fc3 (6 Dec, the GGUF reader), **f1387235

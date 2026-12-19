@@ -1148,7 +1148,16 @@ tok/s — keep `lm` in SERVEFOLD_Q2_KEEP, or serve this model without SERVEFOLD_
             );
             return None;
         };
-        let vk = unsafe { Vk::load() }.ok()?;
+        let vk = match unsafe { Vk::load() } {
+            Ok(vk) => vk,
+            Err(e) => {
+                // Never fail silently: the reason (libvulkan.so.1 not found / no ICD / no
+                // physical device) is the only thing that tells a host why it is on the CPU
+                // chain. One stderr line, then the same `None` the old `.ok()?` returned.
+                eprintln!("gpu: Vulkan device context unavailable: {e}");
+                return None;
+            }
+        };
         let (stage_buf, stage_mem) = unsafe {
             vk.buffer(
                 STAGE_CAP as u64,
