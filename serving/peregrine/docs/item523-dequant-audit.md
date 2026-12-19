@@ -5,8 +5,9 @@ there is no dequantizing step anywhere on the serving path — the stored block 
 kernel is the signed fold over activations. This page reads every weight read on `main` 737258d4
 line by line and records what the path does. It does not claim the law holds: the qwen4exp serving
 path violates it in three places today, named below and OPEN until each as-stored form exists.
-Line numbers are main's. The rows are typed against the Qwen4-35B-A3B UD-Q4_K_M GGUF (two shards;
-types read from the headers; the trunk is layers 0–39, block 40 the MTP draft the loader skips).
+Line numbers are main's. Every row's type is read from the tensor directory of the two shards of
+the Qwen4-35B-A3B UD-Q4_K_M GGUF (the header of each file, per tensor name), never inferred: the
+trunk is layers 0–39, block 40 the MTP draft the loader skips.
 
 ## The violations, plainly
 
@@ -45,8 +46,8 @@ is the qwen4 device chain (`SERVEFOLD_GPU=1`, `gpu.rs::new_qwen4`/`step_qwen4`).
 | `token_embd.weight` | Q5_K | raw bytes resident as `RawRows` (`:3202-3213`), no mirror, no chart | the model's `embed_row` (`types.rs:891-907`) → `RawRows::row_into` (`types.rs:655-671`) → `gguf::dequant_raw` → the Q5_K super-block decoder (`gguf.rs:827`, f32) — `hybrid.rs:264,387,611,675` | the host seam `gpu.rs:8038-8053` (`er.row_into`, the same function), and per row of a chunk `gpu_chunk.rs:861-875` | **yes — violation 3** |
 | `per_layer_token_embd.weight` (PLE table, shard 2) | IQ4_NL | never resident: `PleTable::open` (`:3216-3233`) keeps the file handle | `ple_step` (`qwen4.rs:360-383`) → `PleTable::gather` (`types.rs:617-637`) → `gguf::dequant_iq4_nl`, ≤16 rows of 128 per token | the host seam `gpu.rs:8077` runs the same `ple_step` | **yes — violation 3** |
 | `attn_qkv_gate` (qkv and z), `ssm_beta_alpha` (beta, alpha), `ssm_out`; `attn_q/k/v`, `attn_output`; `ffn_{gate,up,down}_shexp`; `hc_{attn,ffn}_{up,down_inject}`; `output_hc_*`; `output.weight` (lm head); `indexer.{q,k}_proj` in the fixture | Q8_0 | native face: `pack_serve` (`:2558-2583`) → `raw_range` → `native_face_proj` (`quant.rs:1243`), file bytes verbatim. Before this PR every one was ALSO dequantized to f32 first and the result dropped (`deq(&g, …)` at every call site); the lm head chunk-wise (`:3262`) | `cpu_matvec_f32_with` → `native_row_dot` (`matvec.rs:713-730`) → `apeiron::engine::chart_native::row_dot_fast` (Q8_0, exact i128, the fold inside the kernel); the lm head through the same dispatch | `device_face` (`gpu.rs:6291-6338`) → `native_gpu_chart` (`quant.rs:1357`, Q8_0 arm: bytes XOR 0x80, `lo = −128·d` exact) → apeiron DP4A gemv at `Carrier::Q8` | **no** (after this PR also not at load) |
-| `ffn_down_exps` (layers 0–31, 39), `ffn_{gate,up}_exps` (layers 32–39) | Q5_K | native face per expert slab (`:2921-2952`, `:2958-2976`), file bytes verbatim | `cpu_expert_swiglu` (`moe.rs:956`) → the native dispatch; the chunked prefill's batched fastrow does NOT batch native faces (`matvec.rs::cpu_matmat_f32_into` falls to per-row `cpu_matvec`) | host seam (`gpu.rs:8269-8270`); with the VRAM pool, `proj_chart_host` → `native_gpu_chart` Q5_K arm (two f16 scale folds, the same folds the passthrough makes) | **no** |
-| `ffn_down_exps` (layers 32–38) | Q6_K | native face, file bytes verbatim | apeiron `chart_native` Q6_K row kernel | host seam; with the VRAM pool, `gpu_q6::q6k_gpu_chart` + the per-16 gemv (`gpu_pool.rs:460-476`) | **no** |
+| `ffn_{gate,up}_exps` (layers 32–39), `ffn_down_exps` (layers 0–31) | Q5_K | native face per expert slab (`:2921-2952`, `:2958-2976`), file bytes verbatim | `cpu_expert_swiglu` (`moe.rs:956`) → the native dispatch; the chunked prefill's batched fastrow does NOT batch native faces (`matvec.rs::cpu_matmat_f32_into` falls to per-row `cpu_matvec`) | host seam (`gpu.rs:8269-8270`); with the VRAM pool, `proj_chart_host` → `native_gpu_chart` Q5_K arm (two f16 scale folds, the same folds the passthrough makes) | **no** |
+| `ffn_down_exps` (layers 32–39) | Q6_K | native face, file bytes verbatim | apeiron `chart_native` Q6_K row kernel | host seam; with the VRAM pool, `gpu_q6::q6k_gpu_chart` + the per-16 gemv (`gpu_pool.rs:460-476`) | **no** |
 | `ffn_{gate,up}_exps` (layers 8–31) | Q4_K | `q4k_passthrough` (`quant.rs:1144`): the file's nibbles 1:1 into the row-chart faces; `dfr = f16(d·sc)`, `lofr = f16(−dmin·mn)` per 32 — two f16 scale folds at load, no weight formed | `row_dot` over the codes (this crate's AVX2/portable kernels, `rowdot.rs`), the scale fold applied per block | host seam; with the VRAM pool, `q4k_gpu_chart` (`quant.rs:1300`) → DP4A at `Carrier::Q4` | **no weight value**; the fold's scale factors are formed outside the kernel (f16). apeiron's `chart_native` serves Q4_K rows natively and is not used here — a basis gap, not a dequantization |
 | `ffn_{gate,up}_exps` (layers 0–7) | IQ4_XS | main: **dequantized to f32 (`dequant_range`, per expert slab) and re-charted at Q4** (`pack_proj_f32`, `:2960-2968`) — about 9 % weight RMS on the file's weights (the loader's own 7 Dec measurement). **This PR: REFUSED by name before any tensor is read** | — | — | **on main: yes — violation 1. At this head: the file is not served** |
 | `indexer.{q,k}_proj` (10 attention layers) | BF16 | `f16_row_proj` (f16 rows; BF16→F16 exact) | `row_dot_f16` | `device_face` (`gpu.rs:6323-6331`): f16 → f32 → `pack_proj_f32(Carrier::Q8)` — re-charted at Q8 at upload | host: no (a float narrowing); **device: yes — violation 2** |
@@ -80,11 +81,16 @@ is the qwen4 device chain (`SERVEFOLD_GPU=1`, `gpu.rs::new_qwen4`/`step_qwen4`).
 So the embedding's row read was introduced 7 Dec, nine days before PR 83; it is on the CPU chain
 and the device chain; PR 83's binary has it. It is violation 3 above, and it is not new since PR 83.
 
-## What this PR changes
+## What PR 104 changed (main 338bc4fc) — and what the forward PR corrects
 
-**115 GB of dead f32 removed from the load.** `pack_serve` took an f32 dequant of every part and
-the native branch (Q5_K/Q6_K/Q8_0) dropped it on the floor — about 115 GB of f32 formed and
-discarded per 35B load for the ~14 GB of native-face weights, the lm head's chunks included.
+**The dead f32, recomputed from the file (PR 104 said "about 115 GB"; that was wrong).** The
+loader dequantized to f32 and then discarded, per 35B load: every trunk Q8_0 tensor (2,401,189,888 B
+÷ 34 B per 32-weight block × 32 = 2,259,943,424 elements → 9.04 GB of f32, the lm head included);
+the Q4_K gate/up experts of layers 8–31 (48 tensors, 7,247,757,312 B ÷ 144 × 256 = 12,884,901,888
+elements → 51.54 GB); the Q5_K gate/up experts of layers 32–39 (16 tensors, 16 × 268,435,456 =
+4,294,967,296 elements → 17.18 GB). **Dead: 77.8 GB.** The IQ4_XS gate/up of layers 0–7 (16
+tensors, 4,294,967,296 elements → 17.18 GB of f32) was formed and CONSUMED by the re-chart on
+main, not dead; with it the f32 formed at a main load was 94.9 GB — about 95 GB.
 `pack_serve` now takes each part as the file names it (tensor, element offset, element count); the
 native branch reads `raw_range` alone, the f16/chart branch dequantizes its own parts when it runs,
 the expert loop dequantizes a slab only in the branch that re-charts it. No served byte changes:
@@ -95,12 +101,19 @@ every packed tensor once — the oracle it must serve.
 and its splits' tensor directories before any tensor byte is read and the loader returns `Err`
 naming the tensor, the type and the reason. `refuse_rechart` is the same refusal at the one place
 the loader forms a weight value (`pack_serve`'s f16/chart branch and the expert loop's chart
-branch), in any build. `gguf::dequant_raw` decodes IQ4_XS under `cfg(test)` only — a release build
-has no IQ4_XS dequantizer (the compile-time lock of PR 84's form; the tests keep the decoder as the
-oracle for the carrier that is coming). The list loses the entry when the basis tag carries the
-carrier; the re-pin is not this PR.
+branch), in any build. The decoder itself is behind the compile-time lock: `gguf::dequant_iq4_xs_block`
+exists only under the tests and the `oracle` feature, `dequant_super_block`'s IQ4_XS arm likewise,
+and in a serving build both `dequant_raw` and `dequant_super_block` refuse IQ4_XS by name
+(`tests/iq4_xs_release_lock.rs` pins it in a release-shaped build of the library; the release-lib
+symbol check finds no IQ4_XS decode symbol). **At f5a5258c this was false**: the lock sat at the
+`dequant_raw` dispatch alone and the public `dequant_super_block` still decoded IQ4_XS in a
+release build — the forward PR moves it to the dequantizer. The list loses the entry when the basis
+tag carries the carrier; the re-pin is not this PR.
 
 Pinned by name:
+- `tests/iq4_xs_release_lock.rs` (the forward PR) — in a release-shaped build of the library
+  (no `cfg(test)`, no `oracle` feature) `dequant_raw` and `dequant_super_block` refuse IQ4_XS by
+  name and the Q8_0 decoder still decodes; `dequant_iq4_xs_block` cannot be named there at all.
 - `qwen4_load_tests::iq4_xs_tensors_are_refused_by_name` — a copy of the fixture whose
   `blk.0.ffn_gate_exps.weight` directory entry is retyped IQ4_XS (one `u32` in the header, the
   bytes never read) is refused by the loader with the tensor and the type in the error, by the
