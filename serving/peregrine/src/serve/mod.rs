@@ -199,6 +199,13 @@ pub struct Engine {
     /// next step is shared weights + per-session KV buffers.
     #[cfg(feature = "gpu")]
     pub gpu: Option<std::sync::Mutex<crate::serve::gpu::GpuDecode>>,
+    /// The as-stored Bonsai DEVICE chain (`SERVEFOLD_GPU` on the `as-stored` carrier), built at
+    /// load from the file's own PQ2_0 blocks. Mutually exclusive with [`Engine::gpu`]: both are a
+    /// ~6.5 GiB chart of the same 27B on one 8 GiB card, and the chain is the only one of the two
+    /// that can serve this carrier (the generic device decode has no PQ2_0 gemv, no inverse-embed
+    /// kernel and no f32 GDN projections). One lock for one turn, like `gpu`.
+    #[cfg(feature = "gpu")]
+    pub bonsai: Option<std::sync::Mutex<crate::serve::model::bonsai::gpu::DeviceChain>>,
     /// The SHARED GPU PREFILL context (`SERVEFOLD_PREFILL_GPU`), built lazily on the first batched
     /// prefill and uploaded ONCE — the same single-context argument as `gpu` above, for the same
     /// reason (the chart is 313 MB at 0.5B and would be per-session otherwise). `None` inside the
@@ -532,6 +539,14 @@ pub(crate) enum DecodeState {
     /// bridge: prefill walks this state per token, exactly as `Gpu` does with the bridge off.
     #[cfg(feature = "gpu")]
     Gpu4(Box<crate::serve::gpu::Qwen4Host>),
+    /// **The as-stored Bonsai 2.5-27B DEVICE decode** (`bonsai::gpu::DeviceChain`) — every kernel
+    /// apeiron's over the file's own PQ2_0 blocks: the chart is `pq2_0_chart_layout` of the stored
+    /// bytes (a pure permutation; no weight value is formed), the activation fold runs on the host
+    /// through apeiron's `fwht_fixed`, and the GDN's two small f32 projections run on the host. Its
+    /// carry is destructive (the delta-net state and the KV advance in place), so it rewinds no
+    /// more than `Hybrid` does.
+    #[cfg(feature = "gpu")]
+    Bonsai,
 }
 
 impl DecodeState {
@@ -562,6 +577,8 @@ impl DecodeState {
             DecodeState::Gpu(_, _) => "Gpu",
             #[cfg(feature = "gpu")]
             DecodeState::Gpu4(_) => "Gpu4",
+            #[cfg(feature = "gpu")]
+            DecodeState::Bonsai => "Bonsai",
         }
     }
 
@@ -633,6 +650,10 @@ impl DecodeState {
             // the chain had no batched form at all.
             #[cfg(feature = "gpu")]
             DecodeState::Gpu4(_) => crate::serve::model::chunked_prefill_chunk() > 0,
+            // The as-stored device chain has no batched/chunked form: its folds run on the host
+            // per row and its attention read is the host K/V cache. One token at a time.
+            #[cfg(feature = "gpu")]
+            DecodeState::Bonsai => false,
         }
     }
 }

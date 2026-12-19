@@ -38,7 +38,7 @@ impl Engine {
     /// batched decode is the real fix and is not this.
     pub fn device_serialized(&self) -> bool {
         #[cfg(feature = "gpu")]
-        let shared = self.gpu.is_some();
+        let shared = self.gpu.is_some() || self.bonsai.is_some();
         #[cfg(not(feature = "gpu"))]
         let shared = false;
         shared
@@ -261,6 +261,10 @@ impl Engine {
             DecodeState::Gpu(_, _) => None,
             #[cfg(feature = "gpu")]
             DecodeState::Gpu4(_) => None,
+            // the as-stored device chain returns LOGITS (its head runs inside the chain), like
+            // the Gpu arms.
+            #[cfg(feature = "gpu")]
+            DecodeState::Bonsai => None,
             // the spine state's read does not expose a hidden (its eviction happens inside the
             // step), so it runs unadapted — stated, not silently ignored.
             DecodeState::Spine(_) => None,
@@ -393,6 +397,21 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                     let l = g.step_qwen4(&self.model, host, tok, want_head).to_vec();
                     (l, None)
                 }
+                // THE AS-STORED BONSAI DEVICE CHAIN. Its position is carried by the caller like
+                // the `Gpu` arm's; the chain's recurrent carry and KV are advanced in place.
+                #[cfg(feature = "gpu")]
+                DecodeState::Bonsai => {
+                    let mut ch = self
+                        .bonsai
+                        .as_ref()
+                        .expect("bonsai state without a chain")
+                        .lock()
+                        .unwrap();
+                    let l = ch
+                        .step(tok, pos)
+                        .unwrap_or_else(|e| panic!("bonsai device chain: {e}"));
+                    (l, None)
+                }
                 _ => unreachable!(),
             },
         }
@@ -453,6 +472,21 @@ cold/spinor/flat-store reads cannot run. Drop the flag, or serve those on a sepa
             return DecodeState::Qwen4(Box::new(crate::serve::model::Qwen4State::new(
                 &self.model.cfg,
             )));
+        }
+        // ── THE AS-STORED BONSAI DEVICE CHAIN ────────────────────────────────────────────────────
+        // `Engine::bonsai` exists only when the carrier is `as-stored` AND `SERVEFOLD_GPU` was
+        // asked for. The chain owns the whole forward (PQ2_0 gemvs, the GDN recurrence, the
+        // attention read), so this is a decode state of its own, not a mirror of `Gpu`.
+        // cold/spinor/flat-store have no chain form (its KV is the host cache it carries); they
+        // fall through to the CPU hybrid arm below, which serves the same stored blocks.
+        #[cfg(feature = "gpu")]
+        if let Some(ch) = self
+            .bonsai
+            .as_ref()
+            .filter(|_| !p.cold && !p.spinor && !p.flat_store)
+        {
+            ch.lock().unwrap().reset();
+            return DecodeState::Bonsai;
         }
         // ── THE MODEL DECIDES THIS ONE, AHEAD OF EVERY FLAG ──────────────────────────────────────
         // A hybrid stack has no dense forward to fall back to: `cpu_hidden`, `cpu_step_spine` and

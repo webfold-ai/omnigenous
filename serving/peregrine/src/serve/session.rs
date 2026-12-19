@@ -446,6 +446,10 @@ impl Session {
             // rebuild from — no rewind floor, same reasoning as the `Hybrid` arms.
             #[cfg(feature = "gpu")]
             DecodeState::Gpu4(_) => None,
+            // the as-stored Bonsai chain's delta-net carry and KV advance in place, with no host
+            // mirror to rebuild them from — the same destructive carry as `Hybrid`/`Gpu4`.
+            #[cfg(feature = "gpu")]
+            DecodeState::Bonsai => None,
             // the GPU KV is a plain per-position cache like `Kv`, overwritten forward, so a rewind to
             // any position is exact — same reasoning as the `Kv` arm. Under the batched-prefill
             // bridge the floor is additionally capped at the MIRROR's watermark: positions past it

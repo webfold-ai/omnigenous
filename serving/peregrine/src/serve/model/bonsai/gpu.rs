@@ -365,6 +365,13 @@ fn small_projections(beta: &[f32], alpha: &[f32], x: &[f32], nv: usize) -> (Vec<
     (b, a)
 }
 
+// SAFETY: as `GpuDecode` (gpu.rs): `DeviceChain` owns its Vulkan context, buffers and the
+// host-visible mappings exclusively, and every dispatch is reached through `&mut self`
+// (`step`/`reset`), so the object may MOVE between threads (the server hands one to a worker)
+// but is never shared. Raw pointers make it `!Send` by default; this is the claim that none of
+// them aliases memory another thread can reach without that `&mut`.
+unsafe impl Send for DeviceChain {}
+
 impl DeviceChain {
     /// Upload the model as stored, every projection read by apeiron's Q2 chart gemv. The
     /// chain's device_bytes() is what the device holds for it; the caller decides fit BEFORE
