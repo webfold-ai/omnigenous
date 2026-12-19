@@ -1,18 +1,29 @@
-//! **The vendored fork's `flash_partial` is RETIRED** (Orca item 703). The copy under
-//! `vendor/modelfold` was the pre-apeiron-PR-89 form: 4 `wg_barrier`s and 12,528 bytes against
-//! apeiron v0.4.2's 5 and 12,544 (the item 633 determinism fix). The serving chain already
-//! dispatches apeiron's builder (`src/serve/gpu.rs`: `use apeiron::gpu::nn::*`), so the only
-//! workspace caller of the fork's copy was `basis_identity`'s comparison row.
+//! **The vendored fork's `flash_partial` is RETIRED — the path is GONE** (Orca item 703, fix
+//! round 1 for G1). The copy under `vendor/modelfold` was the pre-apeiron-PR-89 form: 4
+//! `wg_barrier`s and 12,528 bytes against apeiron v0.4.2's 5 and 12,544 (the item 633
+//! determinism fix). The serving chain dispatches apeiron's builder (`src/serve/gpu.rs`: `use
+//! apeiron::gpu::nn::*`), and the fork's `flash_partial_module` / `flash_partial_bytes` are now
+//! removed from the vendored crate outright, so `modelfold::simt_nn::flash_partial_bytes` is
+//! unnameable.
 //!
-//! This test is the retirement's source-level half: the basis_identity table lists no fork
-//! `flash_partial_bytes`, and the chain's builder resolves to apeiron's surface. The byte half
-//! pins apeiron's form at the chain's shape, so a re-pin to a pre-89 apeiron (or the fork row
-//! coming back) fails here instead of reading as one more `DIFF` in a table.
+//! Why a source-level grep rather than a compile-fail: stable Rust has no `trybuild`-style
+//! harness in this workspace, and a `#[deny(unreachable)]`-style lint cannot prove a public item
+//! absent. The compiler loads exactly one module tree for `modelfold::simt_nn` — `lib.rs` says
+//! `#[path = "simt_nn/mod.rs"]` — so walking every source file under that directory and
+//! rejecting any non-comment line naming `flash_partial` is equivalent to asking the compiler.
+//! `vendor/modelfold/src/simt_nn.rs` is a dead sibling (the explicit path means it is never
+//! loaded); the test asserts the path declaration and walks only the compiled directory, so a
+//! stale copy in dead code cannot mask a live one.
+//!
+//! The byte half pins apeiron's form at the chain's shape, so a re-pin to a pre-89 apeiron (or a
+//! fork copy coming back) fails here instead of reading as one more `DIFF` in a table.
 
 use apeiron::gpu::nn::flash_partial_bytes;
+use std::path::Path;
 
 const BASIS_IDENTITY: &str = include_str!("../examples/basis_identity.rs");
 const GPU_RS: &str = include_str!("../src/serve/gpu.rs");
+const FORK_LIB: &str = include_str!("../../../vendor/modelfold/src/lib.rs");
 
 const OP_CONTROL_BARRIER: u32 = 224;
 
@@ -39,6 +50,36 @@ fn barrier_count(spirv: &[u8]) -> usize {
         i += wc;
     }
     n
+}
+
+#[test]
+fn the_vendored_fork_no_longer_names_flash_partial() {
+    assert!(
+        FORK_LIB.contains("#[path = \"simt_nn/mod.rs\"]"),
+        "the compiled simt_nn tree is the directory's mod.rs"
+    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/modelfold/src/simt_nn");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&root).expect("the vendored simt_nn directory") {
+        let p = entry.expect("a directory entry").path();
+        if p.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&p).expect("a vendored source file");
+        for (n, line) in src.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            assert!(
+                !line.contains("flash_partial"),
+                "{}:{} still names flash_partial in code: {line}",
+                p.display(),
+                n + 1
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked >= 8, "walked only {checked} source files");
 }
 
 #[test]

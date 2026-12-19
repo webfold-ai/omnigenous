@@ -22,8 +22,7 @@
 //! F16 direct or chart DP4A in one kernel).
 //! Reduction: [`rmsnorm_fused_bytes`], [`argmax_partial_bytes`] / [`argmax_finish_bytes`].
 //! Elementwise: [`silu_mul_bytes`], [`add_inplace_bytes`], [`qk_norm_bytes`]. Sparse-attention
-//! (the knot): [`theta_scan_bytes`] / [`theta_select_bytes`], [`flash_partial_bytes`] /
-//! [`flash_combine_bytes`]. Model glue (compositions/consumers of the above): [`embed_f16_bytes`]
+//! (the knot): [`theta_scan_bytes`] / [`theta_select_bytes`], [`flash_combine_bytes`]. Model glue (compositions/consumers of the above): [`embed_f16_bytes`]
 //! / [`embed_chart_bytes`], [`fused_rope_kv_bytes`], [`commit_advance_bytes`]. All `#[cfg]`-free
 //! (always built); only the runtime that dispatches them is behind the `gpu` feature.
 
@@ -31,7 +30,7 @@
 // The public surface, unchanged by the split of this file into `simt_nn/`.
 //
 // Every path a caller could name before the split -- `simt_nn::gemv_norm_bytes`,
-// `::flash_partial_bytes`, `::attn_prefill_tiled_bytes`, ... -- still resolves here. The `Kb`
+// `::attn_prefill_tiled_bytes`, ... -- still resolves here. The `Kb`
 // builder and the opcode/enumerant table stay in this file because every kernel below is written
 // against them; `use super::*;` in each submodule reproduces exactly the name set the single file
 // had, private items included.
@@ -1243,28 +1242,6 @@ impl Kb {
         let cff = self.cu(0xFF);
         self.e(OP_BITWISE_AND, u, &[ub, cff])
     }
-    /// **The inverse of [`Self::int8_code`]**: byte `sub` of `word`, sign-extended, as f32.
-    ///
-    /// Sign extension without `OpShiftRightArithmetic`: `(x ^ 0x80) − 0x80` wraps in uint and
-    /// bitcasts to exactly `i8`'s value over the whole `0..255` range. This is the THIRD site
-    /// needing it — `dp4a_chart_fold`'s two-level prelude has the other — so it is a helper rather
-    /// than a fourth transcription of a five-instruction idiom whose failure mode is a silently
-    /// wrong sign on half the codes.
-    fn int8_lane_f(&mut self, word: u32, sub: u32) -> u32 {
-        let u = self.uint;
-        let c8 = self.cu(8);
-        let sh = self.imul(sub, c8);
-        let sd = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[word, sh]);
-        let cff = self.cu(0xff);
-        let b = self.e(OP_BITWISE_AND, u, &[sd, cff]);
-        let c80 = self.cu(0x80);
-        let xr = self.e(OP_BITWISE_XOR, u, &[b, c80]);
-        let sb = self.e(OP_ISUB, u, &[xr, c80]);
-        let s = self.sint_ty();
-        let si = self.e(OP_BITCAST, s, &[sb]);
-        let f = self.float;
-        self.e(OP_CONVERT_S_TO_F, f, &[si])
-    }
     /// Pack 4 f32 values `buf[base..base+4]` into one int8 word (4 codes) with `scale`.
     fn pack_int8_global(&mut self, buf: u32, base: u32, scale: u32) -> u32 {
         let word = self.fvar_u();
@@ -1749,24 +1726,8 @@ mod tests {
                 fused_rope_kv_module(14, 2, 64, 2048, 1e6, 64, 64, true),
             ),
             (
-                "flashpartialv8",
-                flash_partial_module(14, 2, 64, 2048, 0.125, 8, 64, false, false, true, 0),
-            ),
-            (
-                "flashpartialknotv8",
-                flash_partial_module(14, 2, 64, 2048, 0.125, 8, 64, true, false, true, 0),
-            ),
-            (
                 "fusedropekvknot",
                 fused_rope_kv_module(14, 2, 64, 2048, 1e6, 64, 64, false),
-            ),
-            (
-                "flashpartial",
-                flash_partial_module(14, 2, 64, 2048, 0.125, 8, 64, false, false, false, 0),
-            ),
-            (
-                "flashpartialknot",
-                flash_partial_module(14, 2, 64, 2048, 0.125, 8, 64, true, false, false, 0),
             ),
             (
                 "thetascan",
@@ -1775,10 +1736,6 @@ mod tests {
             (
                 "thetaselect",
                 theta_select_module(14, 2048, 64, 8, 1, 2, 16.635, true, 0, 0),
-            ),
-            (
-                "flashpartialcompact",
-                flash_partial_module(14, 2, 64, 2048, 0.125, 8, 64, true, true, false, 0),
             ),
             ("flashcombine", flash_combine_module(14, 64, 8)),
             ("silu", silu_mul_module(4864, 256, 4864)),
