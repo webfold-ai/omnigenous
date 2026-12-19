@@ -121,6 +121,121 @@ pub const GGML_TYPE_IQ4_NL: u32 = 20;
 pub const IQ4_NL_QK: usize = 32;
 /// Bytes per IQ4_NL block: one f16 scale plus 16 bytes of nibbles.
 pub const IQ4_NL_BLOCK_BYTES: usize = 2 + IQ4_NL_QK / 2;
+/// ggml `IQ2_XXS` (type id 16): no decoder in this crate and no as-stored form on the basis.
+pub const GGML_TYPE_IQ2_XXS: u32 = 16;
+/// ggml `IQ2_XS` (type id 17): the same, no decoder and no as-stored form.
+pub const GGML_TYPE_IQ2_XS: u32 = 17;
+/// ggml `IQ1_S` (type id 19): the same, no decoder and no as-stored form.
+pub const GGML_TYPE_IQ1_S: u32 = 19;
+
+// ── the GGUF type table: what the basis serves as stored, what is refused by name ─────────────
+
+/// **The packed weight types the qwen4exp path can meet** (Orca item 700) — the GGUF type
+/// table's quantized weight entries that this reader understands or that the task's GSQ-RCO
+/// file carries, in type-id order, with ggml's own names. It is the union of
+/// [`BASIS_AS_STORED`] and [`REFUSED_AS_STORED`] and nothing else, so a type added to one table
+/// without the other is a test failure, not a silent gap.
+///
+/// `IQ4_NL` is a packed weight type here: a packed `IQ4_NL` tensor (a matrix a kernel serves) is
+/// refused by name. The two ROW-GATHER tables ([`IQ4_NL_GATHER_TABLES`]) are exempt by ROLE at the
+/// loader, never by type - the owner's disposition on PR 104 of the audit's OPEN violation 3.
+///
+/// Not weight-matrix entries here: the float types (`F32`/`F16`/`BF16`) are read as stored on the
+/// f32/f16 row faces; `PQ2_0` is the Bonsai as-stored chart's own fork id; `I8`/`I16`/`I32`/
+/// `I64`/`F64` are scalars, not weights.
+pub const GGUF_PACKED_WEIGHT_TYPES: &[(u32, &str)] = &[
+    (GGML_TYPE_Q2_K, "Q2_K"),
+    (GGML_TYPE_Q3_K, "Q3_K"),
+    (GGML_TYPE_Q4_K, "Q4_K"),
+    (GGML_TYPE_Q5_K, "Q5_K"),
+    (GGML_TYPE_Q6_K, "Q6_K"),
+    (GGML_TYPE_Q8_0, "Q8_0"),
+    (GGML_TYPE_IQ2_XXS, "IQ2_XXS"),
+    (GGML_TYPE_IQ2_XS, "IQ2_XS"),
+    (GGML_TYPE_IQ3_XXS, "IQ3_XXS"),
+    (GGML_TYPE_IQ1_S, "IQ1_S"),
+    (GGML_TYPE_IQ4_NL, "IQ4_NL"),
+    (GGML_TYPE_IQ3_S, "IQ3_S"),
+    (GGML_TYPE_IQ2_S, "IQ2_S"),
+    (GGML_TYPE_IQ4_XS, "IQ4_XS"),
+    (GGML_TYPE_IQ1_M, "IQ1_M"),
+];
+
+/// **The basis's as-stored serving face at apeiron v0.4.2** (Orca item 700): every type that
+/// `apeiron::engine::chart_native` serves straight from stored block bytes through one of its
+/// public serving entries - the exact `row_dot_native`/`row_dot_plan` face (Q8_0, Q4_K, Q5_K,
+/// Q6_K) and the bounded-error `row_dot_fast` face the chain's native row dot calls (Q8_0, Q2_K,
+/// Q5_K, Q6_K). A type here is served by the basis without being loaded into another
+/// quantization (the exact face) or through the basis's own stored-block kernel (the fast face);
+/// a type outside it has no native entry at all. The derivation test
+/// (`qwen4_load_tests::refused_as_stored_is_derived_from_the_basis`) probes EACH entry with the
+/// pinned apeiron and fails if this table and the basis disagree.
+pub const BASIS_AS_STORED: &[(u32, &str)] = &[
+    (GGML_TYPE_Q8_0, "Q8_0"),
+    (GGML_TYPE_Q2_K, "Q2_K"),
+    (GGML_TYPE_Q4_K, "Q4_K"),
+    (GGML_TYPE_Q5_K, "Q5_K"),
+    (GGML_TYPE_Q6_K, "Q6_K"),
+];
+
+/// **Stored weight types the basis cannot serve as stored** (Orca item 700; the owner law of
+/// item 523): [`GGUF_PACKED_WEIGHT_TYPES`] minus [`BASIS_AS_STORED`]. The loader refuses every
+/// one by name before any tensor byte is read, and in a serving build the dequantizer refuses
+/// them too. `IQ4_XS` is the one with a named carrier (the research chat's item 676, the IQ4_NL
+/// lattice lookup + the signed fold); the rest have no carrier item yet.
+pub const REFUSED_AS_STORED: &[(u32, &str)] = &[
+    (GGML_TYPE_Q3_K, "Q3_K"),
+    (GGML_TYPE_IQ2_XXS, "IQ2_XXS"),
+    (GGML_TYPE_IQ2_XS, "IQ2_XS"),
+    (GGML_TYPE_IQ3_XXS, "IQ3_XXS"),
+    (GGML_TYPE_IQ1_S, "IQ1_S"),
+    (GGML_TYPE_IQ4_NL, "IQ4_NL"),
+    (GGML_TYPE_IQ3_S, "IQ3_S"),
+    (GGML_TYPE_IQ2_S, "IQ2_S"),
+    (GGML_TYPE_IQ4_XS, "IQ4_XS"),
+    (GGML_TYPE_IQ1_M, "IQ1_M"),
+];
+
+/// Whether `t` is in [`REFUSED_AS_STORED`].
+pub fn is_refused_as_stored(t: u32) -> bool {
+    REFUSED_AS_STORED.iter().any(|(ty, _)| *ty == t)
+}
+
+/// **The row-gather tables exempt from the `IQ4_NL` refusal, BY ROLE** (Orca item 700; the owner's
+/// disposition on PR 104): the embedding and the PLE table are read one row at a time as f32
+/// through this crate's decoder, which the audit records as OPEN violation 3 until the basis has
+/// the gather forms - the `IQ4_NL` lattice lookup is the carrier the research chat builds under
+/// item 676 (the `Q5_K` embedding rows need apeiron `dequant_row_fixed` arms). The exemption is a
+/// list of TENSOR-NAME SUFFIXES, never a type: any other `IQ4_NL` tensor in the file or its
+/// splits is refused by name.
+pub const IQ4_NL_GATHER_TABLES: &[&str] = &["token_embd.weight", "per_layer_token_embd.weight"];
+
+/// Whether `name` is one of the exempt row-gather tables ([`IQ4_NL_GATHER_TABLES`]) stored as
+/// `IQ4_NL`. By role: the same type on any other tensor is not exempt.
+pub fn iq4_nl_gather_exempt(name: &str, ggml_type: u32) -> bool {
+    ggml_type == GGML_TYPE_IQ4_NL
+        && IQ4_NL_GATHER_TABLES
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+}
+
+/// The one stderr line an exempt gather table produces per load: the exemption is the
+/// owner-dispositioned OPEN violation, never a carrier.
+pub fn iq4_nl_exempt_log_line(name: &str) -> String {
+    format!(
+        "IQ4_NL gather table {name}: read through the crate decoder - open violation 3, carrier item 676"
+    )
+}
+
+/// The by-name refusal of a stored weight type with no as-stored form on the basis. ONE message
+/// for the loader and every dequant entry, so a refusal always names the tensor, the type and the
+/// reason.
+pub fn refused_as_stored_error(name: &str, ggml_type: u32) -> String {
+    format!(
+        "{name}: {} is served AS STORED or not at all: this basis (apeiron v0.4.2) has no as-stored form for it and this build has no dequantizer for it (Orca item 523)",
+        ggml_type_name(ggml_type)
+    )
+}
 
 /// ggml `IQ1S_DELTA` — the constant offset added to every `iq1s_grid` code before scaling, its sign
 /// carried per group of 8 by a bit of `qh`.
@@ -872,19 +987,16 @@ pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<V
             "{name}: PQ2_0 is served AS STORED; this build has no dequantizer for it"
         )),
         GGML_TYPE_IQ4_NL => Ok(dequant_iq4_nl(raw, n)),
-        // IQ4_XS is REFUSED on the serving path (Orca item 523): the basis has no as-stored carrier
-        // for it, and this build does not dequantize it to re-chart it into another quantization.
-        // The tests and the `oracle` feature are the only doors to the decoder — the oracle for the
-        // carrier the basis is building; a serving build has no IQ4_XS decode at all, at this
-        // dispatch, in `dequant_super_block` and in `dequant_iq4_xs_block` itself (the compile-time
-        // lock of PR 84's form, at the dequantizer — `tests/iq4_xs_release_lock.rs` pins it in a
-        // release-shaped build of the library).
-        #[cfg(any(test, feature = "oracle"))]
-        GGML_TYPE_IQ4_XS => Ok(dequant_super_block(GGML_TYPE_IQ4_XS, raw, n)),
+        // IQ2_XXS / IQ2_XS / IQ1_S have no decoder in this crate in ANY build: refused by name,
+        // never a fall-through "no dequantizer for ggml type N".
+        GGML_TYPE_IQ2_XXS | GGML_TYPE_IQ2_XS | GGML_TYPE_IQ1_S => {
+            Err(refused_as_stored_error(name, ggml_type))
+        }
+        // The refused super-block family (Orca item 700). In a serving build the dispatch refuses
+        // each by name before any decoder can be reached; the tests and the `oracle` feature are
+        // the only door (the parity oracle for the as-stored carriers), exactly as IQ4_XS below.
         #[cfg(not(any(test, feature = "oracle")))]
-        GGML_TYPE_IQ4_XS => Err(format!(
-            "{name}: IQ4_XS is served AS STORED or not at all; this build has no dequantizer for it (Orca item 523)"
-        )),
+        t if is_refused_as_stored(t) => Err(refused_as_stored_error(name, t)),
         t if super_block_bytes(t).is_some() => Ok(dequant_super_block(t, raw, n)),
         other => Err(format!(
             "{name}: no dequantizer for ggml type {other} ({})",
@@ -980,9 +1092,11 @@ pub fn dequant_pq2_0(raw: &[u8], n: usize) -> Vec<f32> {
 // output by `bedrock/examples/gguf_deq_check.rs` — the arithmetic is identical, so the target is
 // bit-exactness, not agreement.
 
-use super::gguf_tables::{
-    IQ1S_GRID, IQ2S_GRID, IQ3S_GRID, IQ3XXS_GRID, KMASK_IQ2XS, KSIGNS_IQ2XS, KVALUES_IQ4NL,
-};
+use super::gguf_tables::KVALUES_IQ4NL;
+// REFUSED_AS_STORED's decoders are cfg(test)/oracle only: their tables are imported under the
+// same door, so a serving build has neither the decoder nor its table (Orca item 700).
+#[cfg(any(test, feature = "oracle"))]
+use super::gguf_tables::{IQ1S_GRID, IQ2S_GRID, IQ3S_GRID, IQ3XXS_GRID, KMASK_IQ2XS, KSIGNS_IQ2XS};
 
 /// Little-endian `f16` at `b[i..i+2]`.
 #[inline]
@@ -992,18 +1106,22 @@ fn f16le(b: &[u8], i: usize) -> f32 {
 
 /// Little-endian `u16` at `b[i..i+2]`.
 #[inline]
+// The gated decoders' byte and sign helpers (Orca item 700): no serving build calls them.
+#[cfg(any(test, feature = "oracle"))]
 fn u16le(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
 }
 
 /// Little-endian `u32` at `b[i..i+4]`.
 #[inline]
+#[cfg(any(test, feature = "oracle"))]
 fn u32le(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
 }
 
 /// `+1.0` / `-1.0` for the sign bit `mask` selects out of a packed sign byte.
 #[inline]
+#[cfg(any(test, feature = "oracle"))]
 fn sign_of(signs: u8, j: usize) -> f32 {
     if signs & KMASK_IQ2XS[j] != 0 {
         -1.0
@@ -1015,6 +1133,9 @@ fn sign_of(signs: u8, j: usize) -> f32 {
 /// **Q2_K → f32.** `w = d·(sc & 0xF)·q − dmin·(sc >> 4)`, sixteen 16-weight groups sharing one
 /// packed `(scale, min)` byte each. The two `f16` fields are at the END of the block, after the
 /// quants — the one field-order surprise in the k-quant family.
+// REFUSED_AS_STORED (Orca item 700): the decoder exists only for the tests and the `oracle`
+// feature; a serving build has no symbol for it (the lock of PR 84's form, at the decoder).
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_q2_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
     let d = f16le(blk, QK_K / 16 + QK_K / 4);
     let dmin = f16le(blk, QK_K / 16 + QK_K / 4 + 2);
@@ -1043,6 +1164,7 @@ pub fn dequant_q2_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// **Q3_K → f32.** `w = d·(sc − 32)·(q − 4·[hmask bit clear])`, the third bit of every quant living
 /// in a separate 32-byte plane and the sixteen 6-bit scales packed across 12 bytes by the
 /// `kmask1/kmask2` shuffle this reproduces exactly.
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_q3_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
     const KMASK1: u32 = 0x0303_0303;
     const KMASK2: u32 = 0x0f0f_0f0f;
@@ -1232,6 +1354,7 @@ pub fn dequant_iq4_nl(raw: &[u8], n: usize) -> Vec<f32> {
 /// **IQ3_XXS → f32.** Eight groups of 32; each group's trailing `u32` carries a 4-bit scale in its
 /// top nibble and four 7-bit sign codes below it, and each byte of `qs` indexes `iq3xxs_grid` for
 /// four output weights.
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_iq3_xxs_block(blk: &[u8], out: &mut [f32; QK_K]) {
     let d = f16le(blk, 0);
     let qs = &blk[2..2 + QK_K / 4];
@@ -1255,6 +1378,7 @@ pub fn dequant_iq3_xxs_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// **IQ3_S → f32.** `iq3s_grid` is 512 entries, so every index takes a ninth bit out of `qh` — bit
 /// `2l` for the even grid slot, bit `2l+1` for the odd, which is what the two different shift
 /// expressions in ggml's loop encode. Signs are explicit bytes, not a code.
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_iq3_s_block(blk: &[u8], out: &mut [f32; QK_K]) {
     let d = f16le(blk, 0);
     let qs = &blk[2..2 + QK_K / 4];
@@ -1294,6 +1418,7 @@ pub fn dequant_iq3_s_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// extra bits from `qh` and each of its eight bytes takes a sign bit from a sign byte. Those sign
 /// bytes are the second half of `qs` — the struct declares one 64-byte `qs` and the unpack reads it
 /// as 32 bytes of grid index followed by 32 bytes of signs.
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_iq2_s_block(blk: &[u8], out: &mut [f32; QK_K]) {
     let d = f16le(blk, 0);
     let qs = &blk[2..2 + QK_K / 8];
@@ -1323,6 +1448,7 @@ pub fn dequant_iq2_s_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// out of `iq1s_grid` read as SIGNED bytes. There is no `f16` field: the super-block scale is
 /// reassembled from the top nibble of each of the four `u16` words `scales[8]` is read as, and the
 /// remaining 12 bits of each word hold four 3-bit group scales.
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_iq1_m_block(blk: &[u8], out: &mut [f32; QK_K]) {
     let qs = &blk[..QK_K / 8];
     let qh = &blk[QK_K / 8..QK_K / 8 + QK_K / 16];
@@ -1386,6 +1512,15 @@ pub fn dequant_iq1_m_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// If `t` is not a super-block type this reader implements, or `raw` is short for `n` weights —
 /// and, in a serving build, for `IQ4_XS` by name: that decoder exists only under the tests and
 /// the `oracle` feature (Orca item 523).
+/// The by-name refusal at the dequantizer, in a serving build: the decoder arm above it is the
+/// only decode and is not compiled here (Orca items 523, 700).
+#[cfg(not(any(test, feature = "oracle")))]
+fn refused_at_dequantizer(name: &str) -> ! {
+    panic!(
+        "{name} is served AS STORED or not at all: this build has no {name} decoder (Orca item 523)"
+    )
+}
+
 pub fn dequant_super_block(t: u32, raw: &[u8], n: usize) -> Vec<f32> {
     let bb = super_block_bytes(t).unwrap_or_else(|| panic!("not a super-block ggml type: {t}"));
     let nb = n.div_ceil(QK_K);
@@ -1408,23 +1543,41 @@ pub fn dequant_super_block(t: u32, raw: &[u8], n: usize) -> Vec<f32> {
         let src = &raw[b * bb..(b + 1) * bb];
         let mut blk = [0f32; QK_K];
         match t {
-            GGML_TYPE_Q2_K => dequant_q2_k_block(src, &mut blk),
-            GGML_TYPE_Q3_K => dequant_q3_k_block(src, &mut blk),
+            // The basis's exact as-stored face: always compiled.
             GGML_TYPE_Q4_K => dequant_q4_k_block(src, &mut blk),
             GGML_TYPE_Q5_K => dequant_q5_k_block(src, &mut blk),
             GGML_TYPE_Q6_K => dequant_q6_k_block(src, &mut blk),
+            // REFUSED_AS_STORED (Orca item 700): no as-stored form on the basis. The decoder is
+            // compiled for the tests and the `oracle` feature only; a serving build refuses by
+            // name, exactly as IQ4_XS (the lock of PR 84's form, at the dequantizer).
+            #[cfg(any(test, feature = "oracle"))]
+            GGML_TYPE_Q2_K => dequant_q2_k_block(src, &mut blk),
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_Q2_K => refused_at_dequantizer("Q2_K"),
+            #[cfg(any(test, feature = "oracle"))]
+            GGML_TYPE_Q3_K => dequant_q3_k_block(src, &mut blk),
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_Q3_K => refused_at_dequantizer("Q3_K"),
+            #[cfg(any(test, feature = "oracle"))]
             GGML_TYPE_IQ3_XXS => dequant_iq3_xxs_block(src, &mut blk),
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_IQ3_XXS => refused_at_dequantizer("IQ3_XXS"),
+            #[cfg(any(test, feature = "oracle"))]
             GGML_TYPE_IQ3_S => dequant_iq3_s_block(src, &mut blk),
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_IQ3_S => refused_at_dequantizer("IQ3_S"),
+            #[cfg(any(test, feature = "oracle"))]
             GGML_TYPE_IQ2_S => dequant_iq2_s_block(src, &mut blk),
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_IQ2_S => refused_at_dequantizer("IQ2_S"),
             #[cfg(any(test, feature = "oracle"))]
             GGML_TYPE_IQ4_XS => dequant_iq4_xs_block(src, &mut blk),
-            // the refusal by name at the dequantizer, in a serving build (the arm above is the
-            // only decode, and it is not compiled there)
             #[cfg(not(any(test, feature = "oracle")))]
-            GGML_TYPE_IQ4_XS => panic!(
-                "IQ4_XS is served AS STORED or not at all: this build has no IQ4_XS decoder (Orca item 523)"
-            ),
+            GGML_TYPE_IQ4_XS => refused_at_dequantizer("IQ4_XS"),
+            #[cfg(any(test, feature = "oracle"))]
             GGML_TYPE_IQ1_M => dequant_iq1_m_block(src, &mut blk),
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_IQ1_M => refused_at_dequantizer("IQ1_M"),
             _ => unreachable!(),
         }
         dst.copy_from_slice(&blk[..dst.len()]);

@@ -2317,38 +2317,55 @@ pub fn load_model_qwen4exp_gguf_tiers(
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// **Stored types this loader refuses by name** — it has no as-stored form for them (no native
-/// face, no passthrough chart) and the owner law of Orca item 523 forbids the alternative
-/// (dequantize, re-chart into another quantization). `IQ4_XS`: apeiron v0.4.2 has no carrier for
-/// it; the as-stored form (the IQ4_NL lattice lookup as the carrier value, the signed fold over
-/// activations) is the basis's item, and this list loses the entry when that tag lands. On the
-/// UD-Q4_K_M file this refuses the gate/up experts of layers 0-7 (16 tensors, 2.28 GB) — the
-/// file is refused whole until then; it is never served through a re-chart.
-pub(crate) const REFUSED_AS_STORED: &[(u32, &str)] =
-    &[(crate::serve::gguf::GGML_TYPE_IQ4_XS, "IQ4_XS")];
+/// **The chain's native face** (Orca item 700): the stored types this loader serves through
+/// apeiron's exact `chart_native` row kernels (a subset of the basis's
+/// [`crate::serve::gguf::BASIS_AS_STORED`]). ONE function, so the dense pack, the expert loop and
+/// the tier fetch cannot drift apart, and the derivation test can hold it to the basis.
+pub(crate) fn chain_native_able(t: u32) -> bool {
+    matches!(
+        t,
+        crate::serve::gguf::GGML_TYPE_Q5_K
+            | crate::serve::gguf::GGML_TYPE_Q6_K
+            | crate::serve::gguf::GGML_TYPE_Q8_0
+    )
+}
 
 /// The first tensor of the file (or of a sibling split) whose stored type is in
-/// [`REFUSED_AS_STORED`]: `(name, ggml type)`, or `None` when every tensor can be served as stored.
+/// [`crate::serve::gguf::REFUSED_AS_STORED`] and is not an exempt row-gather table: `(name, ggml
+/// type)`, or `None` when every tensor can be served as stored or is exempt. The `IQ4_NL` gather
+/// tables are exempt BY ROLE (the owner's disposition of audit violation 3) and each logs one
+/// stderr line per load, so no load is silent about the open violation.
 pub(crate) fn refused_as_stored(g: &Gguf) -> Option<(&str, u32)> {
-    // a fn, not a closure: the name borrows the tensor entry it is found in
-    fn refused(t: &crate::serve::gguf::GTensor) -> Option<(&str, u32)> {
-        REFUSED_AS_STORED
-            .iter()
-            .any(|(ty, _)| *ty == t.ggml_type)
-            .then_some((t.name.as_str(), t.ggml_type))
+    use crate::serve::gguf::{iq4_nl_exempt_log_line, iq4_nl_gather_exempt, is_refused_as_stored};
+    fn scan<'a>(
+        tensors: impl Iterator<Item = &'a crate::serve::gguf::GTensor>,
+    ) -> Option<(&'a str, u32)> {
+        for t in tensors {
+            if !is_refused_as_stored(t.ggml_type) {
+                continue;
+            }
+            if iq4_nl_gather_exempt(&t.name, t.ggml_type) {
+                eprintln!("{}", iq4_nl_exempt_log_line(&t.name));
+                continue;
+            }
+            return Some((t.name.as_str(), t.ggml_type));
+        }
+        None
     }
-    g.tensors.iter().find_map(|t| refused(t)).or_else(|| {
-        g.splits
-            .iter()
-            .flat_map(|s| s.tensors.iter())
-            .find_map(|t| refused(t))
-    })
+    scan(g.tensors.iter()).or_else(|| scan(g.splits.iter().flat_map(|s| s.tensors.iter())))
 }
 
 /// The by-name refusal at the one place the qwen4exp loader forms a weight value: a type in
-/// [`REFUSED_AS_STORED`] never reaches a dequantizer or a chart packer, in any build.
+/// [`crate::serve::gguf::REFUSED_AS_STORED`] never reaches a dequantizer or a chart packer, in any
+/// build.
 pub(crate) fn refuse_rechart(name: &str, ggml_type: u32) {
-    if let Some((_, kind)) = REFUSED_AS_STORED.iter().find(|(ty, _)| *ty == ggml_type) {
+    if crate::serve::gguf::iq4_nl_gather_exempt(name, ggml_type) {
+        return;
+    }
+    if let Some((_, kind)) = crate::serve::gguf::REFUSED_AS_STORED
+        .iter()
+        .find(|(ty, _)| *ty == ggml_type)
+    {
         panic!(
             "{name}: stored as {kind} — REFUSED: no as-stored form, and the serving path does not dequantize and re-chart it (Orca item 523)"
         );
@@ -2378,8 +2395,8 @@ pub fn load_model_qwen4exp_gguf_with_profile(
     }
     // a refusal by name, before any tensor byte is read: a stored type this loader has no
     // as-stored form for (no native face, no passthrough) is REFUSED — never dequantized and
-    // re-charted (the owner law of Orca item 523). The UD-Q4_K_M file's IQ4_XS gate/up experts
-    // of layers 0-7 are refused here until the basis carries the IQ4_XS carrier.
+    // re-charted (the owner law of Orca item 523). REFUSED_AS_STORED is derived from the basis
+    // (Orca item 700), so this refuses every type chart_native cannot serve, IQ4_XS included.
     if let Some((name, ty)) = refused_as_stored(&g) {
         return Err(format!(
             "load_model_qwen4exp_gguf: {path}: {name} is stored as {} — REFUSED: this loader has no as-stored form for it (no native face, no passthrough) and does not dequantize and re-chart it (Orca item 523); the file is not served until the basis carries the {} carrier",
@@ -2614,13 +2631,13 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         (n, 0, n_elem)
     }
     let pack_serve = |parts: &[(&str, u64, usize)], role: &str, k: usize| -> Proj {
-        use crate::serve::gguf::{GGML_TYPE_F32, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
+        use crate::serve::gguf::{GGML_TYPE_F32, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
         // The ggml type per part (an absent tensor packs as F32, the chart path's input anyway).
         let tys: Vec<u32> = parts
             .iter()
             .map(|(n, _, _)| g.tensor(n).map(|t| t.ggml_type).unwrap_or(GGML_TYPE_F32))
             .collect();
-        let native_able = |t: u32| matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0);
+        let native_able = chain_native_able;
         // ── NATIVE FACE: every part Q5_K/Q6_K/Q8_0 of ONE type → the file's own blocks, verbatim.
         // Zero added weight error at the file's own bits per weight (5.5/6.6/8.5 vs rowh's 16);
         // the row dot runs apeiron's q8act row kernels over [`Proj::rown`]. A part that is not
@@ -2941,13 +2958,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                 // Q5_K/Q6_K/Q8_0 slab on its OWN block bytes through the native face — neither
                 // dequantizes anything (Orca item 523); anything else takes the role chart, and
                 // only then is the slab dequantized, one expert's f32 (4 MB), not the fused tensor.
-                use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
-                let native_able = |t: Option<u32>| {
-                    matches!(
-                        t,
-                        Some(GGML_TYPE_Q5_K) | Some(GGML_TYPE_Q6_K) | Some(GGML_TYPE_Q8_0)
-                    )
-                };
+                let native_able = |t: Option<u32>| t.is_some_and(chain_native_able);
                 let gty = g.tensor(&gate_name).map(|t| t.ggml_type);
                 let uty = g.tensor(&up_name).map(|t| t.ggml_type);
                 let dty = g.tensor(&down_name).map(|t| t.ggml_type);

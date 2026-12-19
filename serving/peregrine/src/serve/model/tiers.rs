@@ -1328,7 +1328,6 @@ fn fetch_expert_gguf_body(
     up: (u32, Vec<u8>),
     down: (u32, Vec<u8>),
 ) -> Result<Arc<ExpertW>, TierError> {
-    use crate::serve::gguf::{GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
     let slab = loc.slab.as_ref().unwrap_or_else(|| {
         panic!(
             "tiers: GGUF fetch of {} without its slab offsets — only the GGUF loader \
@@ -1343,7 +1342,7 @@ fn fetch_expert_gguf_body(
     // face, never a matvec panic. The mirror (tests) reads the slab a second time
     // as f32; serving reads only the file's own bytes.
     let (gty, uty, dty) = (gate.0, up.0, down.0);
-    let native_able = |t: u32| matches!(t, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0);
+    let native_able = super::loaders::chain_native_able;
     let native = |tensor: &'static str, ty: u32, raw: Vec<u8>, m: usize, k: usize, cpu: &[f32]| {
         crate::serve::model::quant::native_face_proj(tensor, ty, raw, m, k, table.mirror, cpu)
             .map_err(|e| TierError {
