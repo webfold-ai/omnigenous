@@ -874,11 +874,14 @@ pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<V
         GGML_TYPE_IQ4_NL => Ok(dequant_iq4_nl(raw, n)),
         // IQ4_XS is REFUSED on the serving path (Orca item 523): the basis has no as-stored carrier
         // for it, and this build does not dequantize it to re-chart it into another quantization.
-        // Only the tests may decode it — the oracle for the carrier the basis is building; a
-        // release build has no dequantizer for it at all (the compile-time lock of PR 84's form).
-        #[cfg(test)]
+        // The tests and the `oracle` feature are the only doors to the decoder — the oracle for the
+        // carrier the basis is building; a serving build has no IQ4_XS decode at all, at this
+        // dispatch, in `dequant_super_block` and in `dequant_iq4_xs_block` itself (the compile-time
+        // lock of PR 84's form, at the dequantizer — `tests/iq4_xs_release_lock.rs` pins it in a
+        // release-shaped build of the library).
+        #[cfg(any(test, feature = "oracle"))]
         GGML_TYPE_IQ4_XS => Ok(dequant_super_block(GGML_TYPE_IQ4_XS, raw, n)),
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "oracle")))]
         GGML_TYPE_IQ4_XS => Err(format!(
             "{name}: IQ4_XS is served AS STORED or not at all; this build has no dequantizer for it (Orca item 523)"
         )),
@@ -1183,6 +1186,11 @@ pub fn dequant_q6_k_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// **IQ4_XS → f32.** `w = d·(ls − 32)·kvalues_iq4nl[nibble]`, eight groups of 32 whose 6-bit scales
 /// are split across `scales_l` (low nibble) and `scales_h` (two high bits). The 16 nibbles of a byte
 /// pair are 16 apart in the output, not adjacent.
+///
+/// Not compiled into a serving build (Orca item 523, the owner law at compile time): the tests and
+/// the `oracle` feature are the only doors — the parity oracle for the as-stored carrier the basis
+/// is building. A serving build carries no IQ4_XS decode symbol at all.
+#[cfg(any(test, feature = "oracle"))]
 pub fn dequant_iq4_xs_block(blk: &[u8], out: &mut [f32; QK_K]) {
     let d = f16le(blk, 0);
     let scales_h = u16le(blk, 2);
@@ -1375,7 +1383,9 @@ pub fn dequant_iq1_m_block(blk: &[u8], out: &mut [f32; QK_K]) {
 /// is what [`dequant_q8_0`] does and what ggml itself refuses (it asserts `k % QK_K == 0`).
 ///
 /// # Panics
-/// If `t` is not a super-block type this reader implements, or `raw` is short for `n` weights.
+/// If `t` is not a super-block type this reader implements, or `raw` is short for `n` weights —
+/// and, in a serving build, for `IQ4_XS` by name: that decoder exists only under the tests and
+/// the `oracle` feature (Orca item 523).
 pub fn dequant_super_block(t: u32, raw: &[u8], n: usize) -> Vec<f32> {
     let bb = super_block_bytes(t).unwrap_or_else(|| panic!("not a super-block ggml type: {t}"));
     let nb = n.div_ceil(QK_K);
@@ -1406,7 +1416,14 @@ pub fn dequant_super_block(t: u32, raw: &[u8], n: usize) -> Vec<f32> {
             GGML_TYPE_IQ3_XXS => dequant_iq3_xxs_block(src, &mut blk),
             GGML_TYPE_IQ3_S => dequant_iq3_s_block(src, &mut blk),
             GGML_TYPE_IQ2_S => dequant_iq2_s_block(src, &mut blk),
+            #[cfg(any(test, feature = "oracle"))]
             GGML_TYPE_IQ4_XS => dequant_iq4_xs_block(src, &mut blk),
+            // the refusal by name at the dequantizer, in a serving build (the arm above is the
+            // only decode, and it is not compiled there)
+            #[cfg(not(any(test, feature = "oracle")))]
+            GGML_TYPE_IQ4_XS => panic!(
+                "IQ4_XS is served AS STORED or not at all: this build has no IQ4_XS decoder (Orca item 523)"
+            ),
             GGML_TYPE_IQ1_M => dequant_iq1_m_block(src, &mut blk),
             _ => unreachable!(),
         }
