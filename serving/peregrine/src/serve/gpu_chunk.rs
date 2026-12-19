@@ -436,6 +436,8 @@ pub(crate) unsafe fn build_chunk_graph(g: &GpuDecode, m: &Model, c: usize) -> Bo
         charts: std::cell::Cell::new(0),
         tl_taken: std::cell::Cell::new(0),
         disk_bytes: std::cell::Cell::new(0),
+        // the serving chain: every allocation of this graph publishes its live level
+        publish_level: true,
     };
     let lw = super::gpu::local_wg();
     let sc = &ch.scratch;
@@ -812,10 +814,40 @@ impl GpuDecode {
         {
             return g.as_ref() as *const ChunkGraph;
         }
-        let g = build_chunk_graph(self, m, c);
+        if self
+            .q4
+            .as_ref()
+            .expect("the qwen4 device chain")
+            .chunk_refused
+        {
+            // a width whose graph the device already refused: do not retry (every attempt
+            // would leak the partial graph); the caller serves the chunk row by row
+            return std::ptr::null();
+        }
+        // THE ALLOCATION, CAUGHT: the graph is many `GpuCtx::dev` allocations, and apeiron's
+        // `Vk::buffer` asserts on VK_ERROR_OUT_OF_DEVICE_MEMORY. A panic here is recoverable:
+        // no state has advanced, and the caller can run the same rows through the per-token
+        // step, which needs no new graph (Orca item 659, the review's G1). The partial graph's
+        // buffers are never destroyed - the runtime's convention - so the build is latched
+        // refused rather than retried.
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            build_chunk_graph(self, m, c)
+        }));
         let ch = self.q4.as_mut().expect("the qwen4 device chain");
-        ch.chunk.push((c, g));
-        ch.chunk.last().expect("just pushed").1.as_ref() as *const ChunkGraph
+        match built {
+            Ok(g) => {
+                ch.chunk.push((c, g));
+                ch.chunk.last().expect("just pushed").1.as_ref() as *const ChunkGraph
+            }
+            Err(_) => {
+                ch.chunk_refused = true;
+                eprintln!(
+                    "[chunk] refused by name: the device ran out of memory building the {c}-row \
+                     chunk graph - serving this chunk row by row"
+                );
+                std::ptr::null()
+            }
+        }
     }
 
     /// **A chunk of `toks` through the qwen4exp device chain** (Orca item 578): the chunked prefill
@@ -855,6 +887,26 @@ impl GpuDecode {
             self.tmax
         );
         let gr = unsafe { self.chunk_graph(m, c) };
+        if gr.is_null() {
+            // THE DEGRADE: the chunk graph could not be funded, so run the same rows through
+            // the per-token step (the state contract is identical - the chunk is defined as
+            // the sequential path). The refusal is already printed and named; this returns
+            // the last row's logits exactly as the graph path would.
+            let mut last: (*const f32, usize) = (std::ptr::null(), 0);
+            for (i, &tok) in toks.iter().enumerate() {
+                let l = self.step_qwen4(m, st, tok, want_head && i + 1 == c);
+                if i + 1 == c {
+                    last = (l.as_ptr(), l.len());
+                }
+            }
+            if let Some(ch) = self.q4.as_mut() {
+                ch.last_chunk = Some(format!(
+                    "pos {base_pos}..{} rows {c}: chunk graph refused by name - served row by row",
+                    base_pos + c
+                ));
+            }
+            return unsafe { std::slice::from_raw_parts(last.0, last.1) };
+        }
         if trace() {
             let (cpad, w, xs, sx, rbo) =
                 unsafe { ((*gr).cpad, (*gr).w.1, (*gr).xs.1, (*gr).sx.1, (*gr).rb_o.1) };
@@ -1346,6 +1398,11 @@ impl GpuDecode {
                 self.vk.submit_wait(ch.head.cb);
             }
         }
+        // after the chunk's whole transient (head included): the LIVE level for the pool
+        crate::serve::gpu::DENSE_FACE_BYTES.store(
+            self.vk.allocation_bytes(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         unsafe { std::slice::from_raw_parts(self.logits_map, self.vocab) }
     }
 }
