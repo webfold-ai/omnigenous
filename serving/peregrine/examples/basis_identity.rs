@@ -124,11 +124,11 @@ fn main() {
             mnn::deltanet_l2_heads_bytes(hk, hdv, eps, 0),
             ann::deltanet_l2_heads_bytes(hk, hdv, eps, 0),
         ),
-        (
-            "flash_partial_bytes",
-            mnn::flash_partial_bytes(nh, nkv, hd, tmax, 0.125, 4, 64, true, false, false, 16),
-            ann::flash_partial_bytes(nh, nkv, hd, tmax, 0.125, 4, 64, true, false, false, 16),
-        ),
+        // flash_partial is RETIRED from this table (Orca item 703): the serving chain builds it
+        // from apeiron only (`gpu.rs`'s `use apeiron::gpu::nn::*`), and the vendored fork's copy
+        // was the pre-PR-89 form (4 wg_barriers, 12,528 B against apeiron's 5, 12,544 B). A fork
+        // row here is how the stale form stayed visible as "just another DIFF"; the retirement is
+        // pinned by `tests/flash_partial_retired.rs`, not by a row that invites re-vendoring.
         (
             "flash_combine_bytes",
             mnn::flash_combine_bytes(nh, hd, 4),

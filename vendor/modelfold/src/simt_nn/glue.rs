@@ -762,24 +762,6 @@ pub fn silu_mul_q_bytes(n: u32, u_off: u32, dpw: u32, segs: u32) -> Vec<u8> {
 pub fn rmsnorm_fused_bytes(n: u32, eps: f32) -> Vec<u8> {
     bytes(rmsnorm_module(n, eps, 0, None, false))
 }
-/// `flash_partial_module` as bytes.
-pub fn flash_partial_bytes(
-    nh: u32,
-    nkv: u32,
-    hd: u32,
-    tmax: u32,
-    scale: f32,
-    nsplit: u32,
-    blk: u32,
-    knot: bool,
-    compact: bool,
-    v8: bool,
-    nb_list: u32,
-) -> Vec<u8> {
-    bytes(flash_partial_module(
-        nh, nkv, hd, tmax, scale, nsplit, blk, knot, compact, v8, nb_list,
-    ))
-}
 /// `theta_scan_module` as bytes.
 pub fn theta_scan_bytes(
     nh: u32,
