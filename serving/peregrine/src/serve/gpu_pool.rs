@@ -438,7 +438,7 @@ unsafe fn mapped_readback(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), St
 /// **The device-local heap's total**, summed over HEAPS (never over memory types: several
 /// types share one heap and would double count it). This is the runtime's own view of how much
 /// VRAM the card has.
-fn device_local_heap_bytes(vk: &Vk) -> u64 {
+pub(crate) fn device_local_heap_bytes(vk: &Vk) -> u64 {
     let mut total = 0u64;
     for i in 0..vk.mem.memory_heap_count as usize {
         let h = &vk.mem.memory_heaps[i];
@@ -462,7 +462,7 @@ pub const POOL_MARGIN_BYTES: u64 = 1 << 30;
 /// A malformed value is refused BY NAME (one loud line) and the default margin stands: a typo
 /// in the dial must not kill the process it was meant to tune (Orca item 659, the PR 103
 /// review's small edge).
-fn pool_margin_from_env() -> u64 {
+pub(crate) fn pool_margin_from_env() -> u64 {
     static M: std::sync::LazyLock<u64> =
         std::sync::LazyLock::new(|| match std::env::var("SERVEFOLD_VRAM_POOL_MARGIN_BYTES") {
             Err(_) => POOL_MARGIN_BYTES,
@@ -499,7 +499,7 @@ pub fn pool_budget_ceiling(vk: &Vk, dense_face: u64, margin: u64) -> u64 {
 /// readings without a GPU (the review's finding: the test recomputed the expression inline
 /// and never ran the real one). Saturating at every step: a dense face plus a margin wider
 /// than the heap leaves ZERO for the pool, never a wrapped huge number.
-fn budget_ceiling_from(heap: u64, pool_holds: u64, dense_face: u64, margin: u64) -> u64 {
+pub(crate) fn budget_ceiling_from(heap: u64, pool_holds: u64, dense_face: u64, margin: u64) -> u64 {
     heap.saturating_sub(pool_holds)
         .saturating_sub(dense_face)
         .saturating_sub(margin)
