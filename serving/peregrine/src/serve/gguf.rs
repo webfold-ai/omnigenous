@@ -820,11 +820,35 @@ impl Gguf {
     }
 }
 
+// Under test only: the elements [`dequant_raw`] has formed on this thread, per ggml type — the
+// pin that a serving load forms no weight value where the as-stored face serves (Orca item 523;
+// `qwen4_load_tests::native_faces_dequantize_nothing_at_load`). Thread-local because the
+// loaders dequantize on their calling thread and the tests run in parallel.
+#[cfg(test)]
+thread_local! {
+    static FORMED: std::cell::RefCell<std::collections::BTreeMap<u32, u64>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+#[cfg(test)]
+fn note_formed(ggml_type: u32, n: u64) {
+    FORMED.with(|m| *m.borrow_mut().entry(ggml_type).or_insert(0) += n);
+}
+
+/// Takes this thread's tally — elements formed by [`dequant_raw`] per ggml type since the last
+/// take — and clears it. `cfg(test)`: the serving build carries no counter.
+#[cfg(test)]
+pub(crate) fn dequant_formed_take() -> std::collections::BTreeMap<u32, u64> {
+    FORMED.with(|m| std::mem::take(&mut *m.borrow_mut()))
+}
+
 /// The dequantizer dispatch [`Gguf::dequant_prefix`] and [`Gguf::dequant_range`] share, so a type
 /// present in one and absent from the other cannot drift apart — the same one-table rule
 /// [`block_geom`] states for the sizing arithmetic. `pub` because a row-gather that streams a
 /// resident RAW table ([`crate::serve::model::RawRows`]) dequants single-row slices through it.
 pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<Vec<f32>, String> {
+    #[cfg(test)]
+    note_formed(ggml_type, n as u64);
     match ggml_type {
         GGML_TYPE_F32 => Ok(raw
             .chunks_exact(4)
@@ -848,6 +872,16 @@ pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<V
             "{name}: PQ2_0 is served AS STORED; this build has no dequantizer for it"
         )),
         GGML_TYPE_IQ4_NL => Ok(dequant_iq4_nl(raw, n)),
+        // IQ4_XS is REFUSED on the serving path (Orca item 523): the basis has no as-stored carrier
+        // for it, and this build does not dequantize it to re-chart it into another quantization.
+        // Only the tests may decode it — the oracle for the carrier the basis is building; a
+        // release build has no dequantizer for it at all (the compile-time lock of PR 84's form).
+        #[cfg(test)]
+        GGML_TYPE_IQ4_XS => Ok(dequant_super_block(GGML_TYPE_IQ4_XS, raw, n)),
+        #[cfg(not(test))]
+        GGML_TYPE_IQ4_XS => Err(format!(
+            "{name}: IQ4_XS is served AS STORED or not at all; this build has no dequantizer for it (Orca item 523)"
+        )),
         t if super_block_bytes(t).is_some() => Ok(dequant_super_block(t, raw, n)),
         other => Err(format!(
             "{name}: no dequantizer for ggml type {other} ({})",
