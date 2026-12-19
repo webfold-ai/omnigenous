@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::serve::gguf::Gguf;
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 
 pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
     let cfg_s = std::fs::read_to_string(format!("{dir}/config.json")).expect("config.json");

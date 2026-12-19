@@ -29,7 +29,7 @@
 //! already fills serve unchanged.
 //!
 //! THE KERNEL (`q6k_gemv_bytes`) — same grid and split-K contract as the served DP4A gemv
-//! (`apeiron::gpu::simt::gemv_dp4a_dyn_bytes_sc`): `gid.x` = row, `gid.y` = k-window under
+//! (`nous::gpu::simt::gemv_dp4a_dyn_bytes_sc`): `gid.x` = row, `gid.y` = k-window under
 //! split-K, stage-1 partials at `OUT[s·M + r]` reduced by the SAME F32 stage-2 the other
 //! chart carriers use, so the pool builds this with the scratch it already sizes
 //! ([`crate::serve::gpu_pool::reduce_scratch_for`] counts this carrier's `span = k/32`).
@@ -43,8 +43,8 @@
 use crate::serve::gguf::{GGML_TYPE_Q6_K, Q6_K_BLOCK_BYTES, QK_K};
 use crate::serve::gpu::{local_wg, segs, Gemv, GpuCtx};
 use crate::serve::model::{f16_to_f32, f32_to_f16, Proj};
-use apeiron::gpu::simt::{gemv_bytes, Carrier};
-use apeiron::gpu::Handle;
+use nous::gpu::simt::{gemv_bytes, Carrier};
+use nous::gpu::Handle;
 
 /// **The GPU face, built at insert from the file's bytes** — the col-major `(words, dm)` chart
 /// at the Q8-style byte packing, converted FROM the native Q6_K face ([`native_face_proj`]'s
@@ -355,8 +355,8 @@ fn q6k_gemv_module(m: u32, k: u32, local: u32, segments: u32) -> Vec<u32> {
     );
 
     let mut w = vec![
-        apeiron::gpu::simt::SPV_MAGIC,
-        apeiron::gpu::simt::SPV_VERSION_1_3,
+        nous::gpu::simt::SPV_MAGIC,
+        nous::gpu::simt::SPV_VERSION_1_3,
         0,
         idc + 1,
         0,
@@ -833,8 +833,8 @@ mod q6_chart_tests {
                 .chunks_exact(4)
                 .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
-            assert_eq!(words[0], apeiron::gpu::simt::SPV_MAGIC);
-            assert_eq!(words[1], apeiron::gpu::simt::SPV_VERSION_1_3);
+            assert_eq!(words[0], nous::gpu::simt::SPV_MAGIC);
+            assert_eq!(words[1], nous::gpu::simt::SPV_VERSION_1_3);
             assert!(
                 words[3] > 64,
                 "{m}x{k}x{seg}: bound {} covers the body",

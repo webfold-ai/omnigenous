@@ -2,8 +2,8 @@
 //! charts, the 2-bit superblock (`rowq2s`/`dsb`), f16 rows, and the native-ternary projections.
 
 use super::*;
-use apeiron::gpu::simt::Carrier;
 use modelfold::quant::gptq::{gptq_affine, gptq_ternary};
+use nous::gpu::simt::Carrier;
 
 /// Pack an f32 weight matrix `[m,k]` to the **3-trit ternary basis** (`levels` balanced trits,
 /// `maxlev=(3^levels−1)/2`; `levels=3` ⇒ 27 codes covering the 4-bit range) with GPTQ
@@ -1108,7 +1108,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
         cbc: Vec::new(),
         cbs: Vec::new(),
         cbs32: Vec::new(),
-        words: apeiron::gpu::simt::q3_planes_gpu_chart(&codes, m, k),
+        words: nous::gpu::simt::q3_planes_gpu_chart(&codes, m, k),
         dm: dmw,
         dmf: vec![],
         rowq,

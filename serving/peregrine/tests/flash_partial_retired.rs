@@ -1,8 +1,8 @@
 //! **The vendored fork's `flash_partial` is RETIRED — the path is GONE** (Orca item 703, fix
 //! round 1 for G1). The copy under `vendor/modelfold` was the pre-apeiron-PR-89 form: 4
-//! `wg_barrier`s and 12,528 bytes against apeiron v0.4.2's 5 and 12,544 (the item 633
-//! determinism fix). The serving chain dispatches apeiron's builder (`src/serve/gpu.rs`: `use
-//! apeiron::gpu::nn::*`), and the fork's `flash_partial_module` / `flash_partial_bytes` are now
+//! `wg_barrier`s and 12,528 bytes against the basis's 5 and 12,544 (apeiron v0.4.2's form, the
+//! item 633 determinism fix). The serving chain dispatches the basis's builder (`src/serve/gpu.rs`:
+//! `use nous::gpu::nn::*`), and the fork's `flash_partial_module` / `flash_partial_bytes` are now
 //! removed from the vendored crate outright, so `modelfold::simt_nn::flash_partial_bytes` is
 //! unnameable.
 //!
@@ -15,10 +15,10 @@
 //! loaded); the test asserts the path declaration and walks only the compiled directory, so a
 //! stale copy in dead code cannot mask a live one.
 //!
-//! The byte half pins apeiron's form at the chain's shape, so a re-pin to a pre-89 apeiron (or a
+//! The byte half pins the basis's form at the chain's shape, so a re-pin to a pre-89 basis (or a
 //! fork copy coming back) fails here instead of reading as one more `DIFF` in a table.
 
-use apeiron::gpu::nn::flash_partial_bytes;
+use nous::gpu::nn::flash_partial_bytes;
 use std::path::Path;
 
 const BASIS_IDENTITY: &str = include_str!("../examples/basis_identity.rs");
@@ -90,15 +90,15 @@ fn the_basis_identity_table_lists_no_fork_flash_partial() {
     );
     assert!(
         !BASIS_IDENTITY.contains("\"flash_partial_bytes\""),
-        "no flash_partial row at all: the chain carries apeiron's form only"
+        "no flash_partial row at all: the chain carries the basis's form only"
     );
 }
 
 #[test]
-fn the_chain_builder_resolves_to_apeiron() {
+fn the_chain_builder_resolves_to_the_basis() {
     assert!(
-        GPU_RS.contains("use apeiron::gpu::nn::*;"),
-        "the chain must import apeiron's nn surface"
+        GPU_RS.contains("use nous::gpu::nn::*;"),
+        "the chain must import nous's nn surface"
     );
     assert!(
         !GPU_RS.contains("modelfold::simt_nn"),
@@ -111,13 +111,17 @@ fn the_chain_builder_resolves_to_apeiron() {
 }
 
 #[test]
-fn apeiron_flash_partial_carries_the_item_633_barrier_and_size() {
+fn the_basis_flash_partial_carries_the_item_633_barrier_and_size() {
     // the chain's shape: the row the basis_identity table used to compare
     let b = flash_partial_bytes(16, 2, 256, 4096, 0.125, 4, 64, true, false, false, 16);
+    // MEASURED at the item 710 override (the post-split `nous`, the serving-chain re-port on
+    // apeiron main): 34,792 B with 24 OpControlBarrier. v0.4.2 was 12,544 B / 24; the pre-PR-89
+    // fork form was 12,528 B / 23 (4 explicit barriers). The 24 is the item 633 red[0]-reuse
+    // barrier, so a re-pin to a pre-89 basis still fails here rather than reading as a DIFF.
     assert_eq!(
-        b.len(),
-        12_544,
-        "apeiron v0.4.2's flash_partial is 12,544 B"
+        (b.len(), barrier_count(&b)),
+        (34_792, 24),
+        "the basis's flash_partial (bytes, OpControlBarrier)"
     );
     // 24 OpControlBarrier: 5 explicit wg_barrier, the absmax_reduce_global prologue (1 + its
     // tree_reduce over WG 64 = 7), and two more tree_reduce folds (log2 64 = 6 each) = 5 + 7 + 6

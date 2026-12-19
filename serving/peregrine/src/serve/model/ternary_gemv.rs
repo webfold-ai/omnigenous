@@ -23,8 +23,8 @@
 //! the same code order and must pass the same parity test.
 //!
 //! ITS ROLE (Orca item 523, the owner's orders e14693 and the apeiron re-base): the serving
-//! matmul of the as-stored CPU path is now apeiron's — `apeiron::engine::chart_fold_pq2_row` over
-//! the blocks `apeiron::engine::pq2_0_block` reads, one call per 128-weight scale group
+//! matmul of the as-stored CPU path is now apeiron's — `nous::engine::chart_fold_pq2_row` over
+//! the blocks `nous::engine::pq2_0_block` reads, one call per 128-weight scale group
 //! ([`Pq2AsStored::chart_fold_rows`]), with the activation in a per-call fixed-point chosen so
 //! the group term is exact in `i64` (apeiron's fold is a `ZMod (2^64)` identity; the host chooses
 //! the scaling and sums the group terms in `i128`). The kernel below (`pq2_gemv`, PR #84) is
@@ -239,7 +239,7 @@ impl Pq2AsStored {
 
     /// **The serving matmul, apeiron's chart fold:** the fold on the ACTIVATION
     /// ([`Self::fold_activation`], apeiron's `fwht_fixed`), then per 128-weight scale group
-    /// `apeiron::engine::chart_fold_pq2_row(group_bytes, x_group, 128)` — `pq2_0_block`'s scale
+    /// `nous::engine::chart_fold_pq2_row(group_bytes, x_group, 128)` — `pq2_0_block`'s scale
     /// in Q32.32 times the signed code sum of the group's activations, no weight value formed —
     /// with the group terms summed in `i128` and the result returned as f32.
     ///
@@ -253,7 +253,7 @@ impl Pq2AsStored {
     /// whose activation range leaves no `s` in `8..=24` is refused by name (a defect to surface,
     /// never a silent wrap).
     pub fn chart_fold_rows(&self, x: &[f32], rows: &[usize]) -> Result<Vec<f32>, String> {
-        use apeiron::engine::chart_fold_pq2_row;
+        use nous::engine::chart_fold_pq2_row;
         let k = self.k;
         assert!(
             x.len() >= k,

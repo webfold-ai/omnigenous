@@ -331,7 +331,7 @@ pub(crate) const CHUNK_MAX: usize = 64;
 ///
 /// `qkv`/`z`/`beta_raw`/`alpha` carry the four projections per token (what `deltanet_step`
 /// computes per token); conv and the projections stay per token — they are causal and cheap — and
-/// only the per-head recurrence composes, ONE [`apeiron::engine::delta_head_chunk`] call per head
+/// only the per-head recurrence composes, ONE [`nous::engine::delta_head_chunk`] call per head
 /// for the whole chunk.
 ///
 /// Conversion, as the kernel's law defines it. Enter with `c = 2^32` and
@@ -406,12 +406,11 @@ pub(crate) fn deltanet_chunk(
             }
         }
         let mut cc = 1i64 << 32;
-        let out = apeiron::engine::delta_head_chunk(
-            &mut s, &mut cc, &q, &k, &v, &decay, &beta, hd, hd, n,
-        )
-        .unwrap_or_else(|e| {
-            panic!("delta_head_chunk refused (head {h}, chunk of {n} tokens): {e:?}")
-        });
+        let out =
+            nous::engine::delta_head_chunk(&mut s, &mut cc, &q, &k, &v, &decay, &beta, hd, hd, n)
+                .unwrap_or_else(|e| {
+                    panic!("delta_head_chunk refused (head {h}, chunk of {n} tokens): {e:?}")
+                });
         // exit state back, transposed, onto the f32 grid the sequential state lives on. The real
         // exit state is the deferred-decay product `c·s`: at C ≥ 2 the kernel exits with
         // `c = 2^32` (the composition folds everything) and this is the plain narrow; at C = 1

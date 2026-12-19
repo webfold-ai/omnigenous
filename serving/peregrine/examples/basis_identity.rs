@@ -1,7 +1,8 @@
-//! `basis_identity` — Orca item 578: is apeiron's kernel surface byte-for-byte the one the qwen4exp
-//! device chain builds from the vendored modelfold fork? One row per builder at the chain's own
-//! argument shapes: `same` or `DIFF`, with both byte lengths. The chain moves onto the basis
-//! (apeiron only) through this gate: every `DIFF` is a kernel the apeiron PR must carry (ported
+//! `basis_identity` — Orca item 578: is the basis's kernel surface byte-for-byte the one the
+//! qwen4exp device chain builds from the vendored modelfold fork? One row per builder at the
+//! chain's own argument shapes: `same` or `DIFF`, with both byte lengths. The basis is `nous`'s GPU
+//! stack after the crate split (was `apeiron::gpu`; `src/gpu` moved to `nous/src/gpu`). The chain
+//! moves onto the basis through this gate: every `DIFF` is a kernel the basis PR must carry (ported
 //! under an additive name, its bytes then compared through `APEIRON_FORK_FORMS=1`), every `same`
 //! is a clean swap.
 //!
@@ -11,8 +12,8 @@
 //! ```
 //! Builders are always-on in both crates (no `gpu` feature needed); nothing here touches Vulkan.
 
-use apeiron::gpu::simt as ap_simt;
 use modelfold::simt as mf_simt;
+use nous::gpu::simt as ap_simt;
 
 fn main() {
     // the chain's shapes (the item-578 checkpoint's family): hidden 2048, 16 q heads / 2 kv heads
@@ -34,7 +35,7 @@ fn main() {
             let a: Vec<u8> = $ape;
             let same = f == a;
             println!(
-                "{:4} {} fork={} apeiron={}",
+                "{:4} {} fork={} nous={}",
                 if same { "same" } else { "DIFF" },
                 $name,
                 f.len(),
@@ -76,8 +77,8 @@ fn main() {
         ap_simt::rmsnorm_bytes(hidden, eps)
     );
     // ── simt_nn: the shared names the chain builds ──
-    use apeiron::gpu::nn as ann;
     use modelfold::simt_nn as mnn;
+    use nous::gpu::nn as ann;
     let pairs: Vec<(&str, Vec<u8>, Vec<u8>)> = vec![
         (
             "add_inplace_bytes",
@@ -125,8 +126,8 @@ fn main() {
             ann::deltanet_l2_heads_bytes(hk, hdv, eps, 0),
         ),
         // flash_partial is RETIRED from this table (Orca item 703): the serving chain builds it
-        // from apeiron only (`gpu.rs`'s `use apeiron::gpu::nn::*`), and the vendored fork's copy
-        // was the pre-PR-89 form (4 wg_barriers, 12,528 B against apeiron's 5, 12,544 B). A fork
+        // from the basis only (`gpu.rs`'s `use nous::gpu::nn::*`), and the vendored fork's copy
+        // was the pre-PR-89 form (4 wg_barriers, 12,528 B against v0.4.2's 5, 12,544 B). A fork
         // row here is how the stale form stayed visible as "just another DIFF"; the retirement is
         // pinned by `tests/flash_partial_retired.rs`, not by a row that invites re-vendoring.
         (
@@ -148,7 +149,7 @@ fn main() {
     for (name, f, a) in pairs {
         let same = f == a;
         println!(
-            "{:4} {name} fork={} apeiron={}",
+            "{:4} {name} fork={} nous={}",
             if same { "same" } else { "DIFF" },
             f.len(),
             a.len()
@@ -156,7 +157,7 @@ fn main() {
         all += 1;
         ok += same as usize;
     }
-    // ── the fork-only forms, now ported into apeiron (PR 81) under additive names ──
+    // ── the fork-only forms, now ported into the basis (PR 81) under additive names ──
     if std::env::var_os("APEIRON_FORK_FORMS").is_some() {
         for segs in [1u32, 4u32] {
             let rows: Vec<(String, Vec<u8>, Vec<u8>)> = vec![
@@ -189,7 +190,7 @@ fn main() {
             for (name, f, a) in rows {
                 let same = f == a;
                 println!(
-                    "{:4} {name} fork={} apeiron={}",
+                    "{:4} {name} fork={} nous={}",
                     if same { "same" } else { "DIFF" },
                     f.len(),
                     a.len()
@@ -203,7 +204,7 @@ fn main() {
             let a = ann::deltanet_gate_norm_fold_bytes(hdv, hv, eps, gs, 2);
             let same = f == a;
             println!(
-                "{:4} deltanet_gate_norm(+gate_sigmoid={gs},+segs=2) fork={} apeiron={}",
+                "{:4} deltanet_gate_norm(+gate_sigmoid={gs},+segs=2) fork={} nous={}",
                 if same { "same" } else { "DIFF" },
                 f.len(),
                 a.len()
@@ -263,7 +264,7 @@ fn main() {
         for (name, f, a) in rows {
             let same = f == a;
             println!(
-                "{:4} {name} fork={} apeiron={}",
+                "{:4} {name} fork={} nous={}",
                 if same { "same" } else { "DIFF" },
                 f.len(),
                 a.len()
@@ -296,5 +297,5 @@ fn main() {
     } else {
         println!("(set APEIRON_FORK_FORMS=1 for the ported-form rows)");
     }
-    println!("== {ok} of {all} builders byte-identical (fork vs apeiron)");
+    println!("== {ok} of {all} builders byte-identical (fork vs nous)");
 }

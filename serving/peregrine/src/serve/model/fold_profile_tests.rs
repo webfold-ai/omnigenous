@@ -9,8 +9,8 @@ use super::tiers_tests::{COUNTER_LOCK, ENV_LOCK};
 use super::*;
 use crate::serve::{Engine, GenParams, Precision};
 use apeiron::crypto::sha256::sha256;
-use apeiron::engine::{gate_weights, route_topk as fixed_route_topk};
-use apeiron::gpu::simt::Carrier;
+use nous::engine::{gate_weights, route_topk as fixed_route_topk};
+use nous::gpu::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 

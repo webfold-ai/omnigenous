@@ -3,7 +3,7 @@
 //!
 //! The thesis this serves: a 36 GB-class MoE runs on an 8 GB device plus 15 GB of RAM because a
 //! PLANNER decides, per expert, whether it is packed resident or left as a file location fetched
-//! on demand. The decision is `apeiron::engine::plan_tiers` (laws P1–P4) over three tiers,
+//! on demand. The decision is `nous::engine::plan_tiers` (laws P1–P4) over three tiers,
 //! hottest first:
 //!
 //! * **tier 0 — device** — capped at [`DEVICE_TIER0_BYTES`], overridable per layer with
@@ -49,9 +49,9 @@
 //! `mem.rs` reports the face bytes that are actually resident per tier.
 
 use super::*;
-use apeiron::engine::{plan_tiers, PlannerError};
-use apeiron::gpu::simt::Carrier;
 use apeiron::map::hashtrinity::Table;
+use nous::engine::{plan_tiers, PlannerError};
+use nous::gpu::simt::Carrier;
 use std::collections::HashMap;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
