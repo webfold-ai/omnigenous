@@ -2317,6 +2317,44 @@ pub fn load_model_qwen4exp_gguf_tiers(
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// **Stored types this loader refuses by name** — it has no as-stored form for them (no native
+/// face, no passthrough chart) and the owner law of Orca item 523 forbids the alternative
+/// (dequantize, re-chart into another quantization). `IQ4_XS`: apeiron v0.4.2 has no carrier for
+/// it; the as-stored form (the IQ4_NL lattice lookup as the carrier value, the signed fold over
+/// activations) is the basis's item, and this list loses the entry when that tag lands. On the
+/// UD-Q4_K_M file this refuses the gate/up experts of layers 0-7 (16 tensors, 2.28 GB) — the
+/// file is refused whole until then; it is never served through a re-chart.
+pub(crate) const REFUSED_AS_STORED: &[(u32, &str)] =
+    &[(crate::serve::gguf::GGML_TYPE_IQ4_XS, "IQ4_XS")];
+
+/// The first tensor of the file (or of a sibling split) whose stored type is in
+/// [`REFUSED_AS_STORED`]: `(name, ggml type)`, or `None` when every tensor can be served as stored.
+pub(crate) fn refused_as_stored(g: &Gguf) -> Option<(&str, u32)> {
+    // a fn, not a closure: the name borrows the tensor entry it is found in
+    fn refused(t: &crate::serve::gguf::GTensor) -> Option<(&str, u32)> {
+        REFUSED_AS_STORED
+            .iter()
+            .any(|(ty, _)| *ty == t.ggml_type)
+            .then_some((t.name.as_str(), t.ggml_type))
+    }
+    g.tensors.iter().find_map(|t| refused(t)).or_else(|| {
+        g.splits
+            .iter()
+            .flat_map(|s| s.tensors.iter())
+            .find_map(|t| refused(t))
+    })
+}
+
+/// The by-name refusal at the one place the qwen4exp loader forms a weight value: a type in
+/// [`REFUSED_AS_STORED`] never reaches a dequantizer or a chart packer, in any build.
+pub(crate) fn refuse_rechart(name: &str, ggml_type: u32) {
+    if let Some((_, kind)) = REFUSED_AS_STORED.iter().find(|(ty, _)| *ty == ggml_type) {
+        panic!(
+            "{name}: stored as {kind} — REFUSED: no as-stored form, and the serving path does not dequantize and re-chart it (Orca item 523)"
+        );
+    }
+}
+
 /// Load a `qwen4exp` GGUF with an explicit optional [`WfProfile`] sidecar, verifying the file's
 /// `weights_sha256` and model shape fail-closed before reading tensor payloads.
 pub fn load_model_qwen4exp_gguf_with_profile(
@@ -2336,6 +2374,17 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         return Err(format!(
             "load_model_qwen4exp_gguf: {path} is a PrismML-folded GGUF (prism.hadamard {}): no as-stored loader exists for qwen4exp, and {carrier:?} cannot serve rotated blocks",
             fold.version
+        ));
+    }
+    // a refusal by name, before any tensor byte is read: a stored type this loader has no
+    // as-stored form for (no native face, no passthrough) is REFUSED — never dequantized and
+    // re-charted (the owner law of Orca item 523). The UD-Q4_K_M file's IQ4_XS gate/up experts
+    // of layers 0-7 are refused here until the basis carries the IQ4_XS carrier.
+    if let Some((name, ty)) = refused_as_stored(&g) {
+        return Err(format!(
+            "load_model_qwen4exp_gguf: {path}: {name} is stored as {} — REFUSED: this loader has no as-stored form for it (no native face, no passthrough) and does not dequantize and re-chart it (Orca item 523); the file is not served until the basis carries the {} carrier",
+            crate::serve::gguf::ggml_type_name(ty),
+            crate::serve::gguf::ggml_type_name(ty)
         ));
     }
     let mi = |k: &str| g.meta_i64(&format!("{a}.{k}"));
@@ -2606,9 +2655,13 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             )
             .unwrap_or_else(|e| panic!("{e}"));
         }
-        // ── the f16/chart paths: the ONLY place this loader forms a weight value, and only for
-        // the parts that take one (a non-native type, a mix of native types, or the reference
-        // load's verbatim mirror). One slab at a time, as the expert loop always has.
+        // ── the f16/chart paths: where this loader forms a weight value, and only for the parts
+        // that take one (a non-native type, a mix of native types, or the reference load's
+        // verbatim mirror). A refused type never gets here (the directory scan refused the file;
+        // this is the same refusal at the dequantizer, in any build). One slab at a time.
+        for ((name, _, _), &ty) in parts.iter().zip(&tys) {
+            refuse_rechart(name, ty);
+        }
         let rows: Vec<Vec<f32>> = parts
             .iter()
             .map(|(name, off, n)| {
@@ -2946,6 +2999,8 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                     )
                     .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"))
                 } else {
+                    refuse_rechart(&gate_name, gty.unwrap_or(0));
+                    refuse_rechart(&up_name, uty.unwrap_or(0));
                     let gw = g
                         .dequant_range(&gate_name, (e * per_gate) as u64, per_gate as u64)
                         .unwrap_or_else(|er| panic!("{gate_name}[{e}]: {er}"));
@@ -2977,6 +3032,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
                     )
                     .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"))
                 } else {
+                    refuse_rechart(&down_name, dty.unwrap_or(0));
                     let dw = g
                         .dequant_range(&down_name, (e * per_down) as u64, per_down as u64)
                         .unwrap_or_else(|er| panic!("{down_name}[{e}]: {er}"));

@@ -872,6 +872,16 @@ pub fn dequant_raw(name: &str, ggml_type: u32, raw: &[u8], n: usize) -> Result<V
             "{name}: PQ2_0 is served AS STORED; this build has no dequantizer for it"
         )),
         GGML_TYPE_IQ4_NL => Ok(dequant_iq4_nl(raw, n)),
+        // IQ4_XS is REFUSED on the serving path (Orca item 523): the basis has no as-stored carrier
+        // for it, and this build does not dequantize it to re-chart it into another quantization.
+        // Only the tests may decode it — the oracle for the carrier the basis is building; a
+        // release build has no dequantizer for it at all (the compile-time lock of PR 84's form).
+        #[cfg(test)]
+        GGML_TYPE_IQ4_XS => Ok(dequant_super_block(GGML_TYPE_IQ4_XS, raw, n)),
+        #[cfg(not(test))]
+        GGML_TYPE_IQ4_XS => Err(format!(
+            "{name}: IQ4_XS is served AS STORED or not at all; this build has no dequantizer for it (Orca item 523)"
+        )),
         t if super_block_bytes(t).is_some() => Ok(dequant_super_block(t, raw, n)),
         other => Err(format!(
             "{name}: no dequantizer for ggml type {other} ({})",

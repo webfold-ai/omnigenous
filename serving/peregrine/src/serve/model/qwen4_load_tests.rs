@@ -417,6 +417,157 @@ fn native_faces_dequantize_nothing_at_load() {
     );
 }
 
+/// Walk a GGUF v3 header to its tensor directory and return, per tensor name, the byte offset of
+/// its `type` field (header parsing only — the same reader rules `Gguf::open` applies).
+fn gguf_tensor_type_offsets(bytes: &[u8]) -> std::collections::BTreeMap<String, usize> {
+    assert_eq!(&bytes[..4], b"GGUF", "magic");
+    let mut p = 4usize;
+    let u32at = |p: &mut usize| -> u32 {
+        let v = u32::from_le_bytes(bytes[*p..*p + 4].try_into().unwrap());
+        *p += 4;
+        v
+    };
+    let u64at = |p: &mut usize| -> u64 {
+        let v = u64::from_le_bytes(bytes[*p..*p + 8].try_into().unwrap());
+        *p += 8;
+        v
+    };
+    fn skip_str(bytes: &[u8], p: &mut usize) -> String {
+        let n = u64::from_le_bytes(bytes[*p..*p + 8].try_into().unwrap()) as usize;
+        *p += 8;
+        let s = String::from_utf8_lossy(&bytes[*p..*p + n]).into_owned();
+        *p += n;
+        s
+    }
+    fn skip_val(bytes: &[u8], p: &mut usize, vt: u32) {
+        let rd_u32 = |p: &mut usize| u32::from_le_bytes(bytes[*p..*p + 4].try_into().unwrap());
+        let rd_u64 = |p: &mut usize| u64::from_le_bytes(bytes[*p..*p + 8].try_into().unwrap());
+        match vt {
+            0 | 1 | 7 => *p += 1,
+            2 | 3 => *p += 2,
+            4..=6 => *p += 4,
+            8 => {
+                skip_str(bytes, p);
+            }
+            9 => {
+                let et = rd_u32(p);
+                *p += 4;
+                let n = rd_u64(p);
+                *p += 8;
+                for _ in 0..n {
+                    skip_val(bytes, p, et);
+                }
+            }
+            10..=12 => *p += 8,
+            other => panic!("ggml kv type {other}"),
+        }
+    }
+    let _version = u32at(&mut p);
+    let n_tensors = u64at(&mut p);
+    let n_kv = u64at(&mut p);
+    for _ in 0..n_kv {
+        let _key = skip_str(bytes, &mut p);
+        let vt = u32at(&mut p);
+        skip_val(bytes, &mut p, vt);
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for _ in 0..n_tensors {
+        let name = skip_str(bytes, &mut p);
+        let n_dims = u32at(&mut p);
+        p += 8 * n_dims as usize;
+        let ty_off = p;
+        p += 4;
+        p += 8; // the offset field
+        out.insert(name, ty_off);
+    }
+    out
+}
+
+/// **A STORED TYPE WITH NO AS-STORED FORM IS REFUSED BY NAME — never dequantized and re-charted**
+/// (the owner law of Orca item 523; the owner's ruling on this PR). The fixture carries no IQ4_XS
+/// tensor, so the refusal is asserted on a copy of it whose `blk.0.ffn_gate_exps.weight` directory
+/// entry is retyped IQ4_XS (one `u32` in the header; the bytes are never read): the loader returns
+/// `Err` naming the tensor and the type, before any weight is read; `refused_as_stored` names it
+/// on the directory alone and is `None` on the untouched fixture. In a release build the IQ4_XS
+/// dequantizer does not exist either (`gguf::dequant_raw`, `cfg(test)`): the lock of PR 84's form.
+#[test]
+fn iq4_xs_tensors_are_refused_by_name() {
+    let dir = std::env::temp_dir().join(format!("item523-iq4xs-refusal-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let cleanup = |d: &std::path::Path| {
+        if let Ok(rd) = std::fs::read_dir(d) {
+            for e in rd.flatten() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        let _ = std::fs::remove_dir(d);
+    };
+    // the untouched fixture: nothing refused, by the directory alone
+    let g = Gguf::open(&fixture1()).expect("open fixture 1");
+    assert_eq!(
+        refused_as_stored(&g),
+        None,
+        "the fixture has no refused type"
+    );
+    // the retyped copy: file 2 verbatim beside it (the PLE table stays IQ4_NL — a row read, not refused)
+    let f1 = std::fs::read(fixture1()).expect("read fixture 1");
+    let f2 =
+        std::fs::read(fixtures().join("tiny-qwen4-00002-of-00002.gguf")).expect("read fixture 2");
+    let offs = gguf_tensor_type_offsets(&f1);
+    let ty_off = *offs
+        .get("blk.0.ffn_gate_exps.weight")
+        .expect("the fixture names the gate experts tensor");
+    assert_eq!(
+        u32::from_le_bytes(f1[ty_off..ty_off + 4].try_into().unwrap()),
+        GGML_TYPE_Q4_K,
+        "the fixture's gate experts are Q4_K (the passthrough type)"
+    );
+    let mut f1 = f1;
+    f1[ty_off..ty_off + 4].copy_from_slice(&GGML_TYPE_IQ4_XS.to_le_bytes());
+    let p1 = dir.join("tiny-qwen4-00001-of-00002.gguf");
+    let p2 = dir.join("tiny-qwen4-00002-of-00002.gguf");
+    std::fs::write(&p1, &f1).expect("write the retyped copy");
+    std::fs::write(&p2, &f2).expect("write file 2");
+    // the directory alone names it
+    let g2 = Gguf::open(p1.to_string_lossy().as_ref()).expect("open the retyped copy");
+    assert_eq!(
+        refused_as_stored(&g2),
+        Some(("blk.0.ffn_gate_exps.weight", GGML_TYPE_IQ4_XS))
+    );
+    // the loader refuses the whole file by name, before a weight byte is read
+    let err = load_model_qwen4exp_gguf_with_profile(
+        p1.to_string_lossy().as_ref(),
+        Carrier::Q4,
+        false,
+        None,
+        None,
+    )
+    .err()
+    .unwrap_or_else(|| panic!("an IQ4_XS tensor must be refused by name"));
+    for needle in [
+        "REFUSED",
+        "IQ4_XS",
+        "blk.0.ffn_gate_exps.weight",
+        "as-stored",
+    ] {
+        assert!(err.contains(needle), "refusal {err:?} must name {needle:?}");
+    }
+    eprintln!("refusal: {err}");
+    // the reference load refuses too: the mirror is no licence to dequantize a refused type
+    assert!(load_model_qwen4exp_gguf_with_profile(
+        p1.to_string_lossy().as_ref(),
+        Carrier::Q4,
+        true,
+        None,
+        None
+    )
+    .is_err());
+    // and the refusal holds at the dequantizer in any build path that would form the weight
+    let held = std::panic::catch_unwind(|| refuse_rechart("t.weight", GGML_TYPE_IQ4_XS));
+    assert!(held.is_err(), "refuse_rechart refuses IQ4_XS by name");
+    cleanup(&dir);
+}
+
 /// **(a, cont.)** `Engine::load` routes the fixture to the qwen4exp loader by architecture —
 /// the detection arm, not a direct call.
 #[test]
