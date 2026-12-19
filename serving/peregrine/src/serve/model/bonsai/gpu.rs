@@ -43,6 +43,7 @@ use super::chart;
 use super::stored::AsStoredModel;
 use super::stored::DnShape;
 use crate::serve::gguf::Gguf;
+use crate::serve::gguf::GGML_TYPE_PQ2_0;
 use crate::serve::HadamardFold;
 
 const LOCAL: u32 = 128;
@@ -1024,4 +1025,120 @@ fn host_attention(
             }
         });
     out
+}
+
+// ── THE FIT CHECK ─────────────────────────────────────────────────────────────────────────────
+//
+// The chain's chart is the file's PQ2_0 projections laid out as stored blocks. On a card that
+// cannot hold it, the first `vkAllocateMemory` inside [`DeviceChain::load`] panics. The law is a
+// named refusal before any allocation, so the engine prices the chart from the stored-block
+// layout and compares it against the device's own heap reading first, in the PR 103 form: the
+// device-local heap less what the context already holds, the dense face and the margin.
+
+/// One PQ2_0 tensor's chart bytes from the file's stored-block layout, for a tensor of `m`
+/// rows and input width `k`: `m·k/4` code bytes (16 codes per u32 word) plus one scale word per
+/// two rows of each 128-weight group (`(k/128)·⌈m/2⌉` words of 4 bytes), exactly the words
+/// [`chart::layout`] produces.
+pub fn tensor_chart_bytes(m: u64, k: u64) -> u64 {
+    (m * (k / 16) + (k / 128) * m.div_ceil(2)) * 4
+}
+
+/// The device bytes the as-stored chart will allocate for `g`: every PQ2_0 projection the
+/// chain uploads, summed from the file's stored-block layout. `token_embd.weight` is not
+/// uploaded by the chain, so it is not counted. Arithmetic only: no tensor is read and nothing
+/// is allocated. A tensor the chart cannot read (not rank two, or a width that is not a multiple
+/// of 128) is priced at its stored bytes, which is never below its chart, so the estimate cannot
+/// under-count a file the chain would go on to allocate.
+pub fn chart_device_bytes(g: &Gguf) -> u64 {
+    g.tensors
+        .iter()
+        .filter(|t| t.ggml_type == GGML_TYPE_PQ2_0 && t.name != "token_embd.weight")
+        .map(|t| match t.dims.as_slice() {
+            [k, m] if k % 128 == 0 => tensor_chart_bytes(*m, *k),
+            _ => t.n_bytes().unwrap_or(0),
+        })
+        .sum()
+}
+
+/// The fit refusal's figures: what the chart needs and what the card had free above the dense
+/// face and the margin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChartShortfall {
+    pub needed: u64,
+    pub free: u64,
+}
+
+impl std::fmt::Display for ChartShortfall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "refused by name: the as-stored Bonsai chart needs {} B and the card has {} B free \
+above the dense face and the margin",
+            self.needed, self.free
+        )
+    }
+}
+
+/// The fit check's arithmetic: `need` against the device-local heap less what this context
+/// already holds, the dense face and the margin — the PR 103 helper
+/// ([`crate::serve::gpu_pool::budget_ceiling_from`]) itself, so the subtraction and its
+/// saturation are the tested ones. Saturating at every step: a dense face plus a margin wider
+/// than the heap leaves ZERO, never a wrapped huge number. Pure, so the refusal is exercised
+/// against fake heap readings without a GPU.
+pub fn chart_fit(
+    heap: u64,
+    holds: u64,
+    dense_face: u64,
+    margin: u64,
+    need: u64,
+) -> Result<u64, ChartShortfall> {
+    let free = crate::serve::gpu_pool::budget_ceiling_from(heap, holds, dense_face, margin);
+    if need > free {
+        Err(ChartShortfall { needed: need, free })
+    } else {
+        Ok(free)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chart_bytes_are_the_stored_block_layout() {
+        // an odd row count: the second row of every 128-group shares a scale word, and the
+        // formula must count that half-filled word exactly as the real layout does.
+        let (m, k) = (3usize, 256usize);
+        let raw = vec![0u8; m * (k / 128) * super::chart::BLOCK_BYTES];
+        let (words, dm) = super::chart::layout(&raw, m, k);
+        assert_eq!(
+            tensor_chart_bytes(m as u64, k as u64),
+            ((words.len() + dm.len()) * 4) as u64
+        );
+    }
+
+    #[test]
+    fn an_unfundable_chart_is_refused_by_name_with_the_figures() {
+        const GIB: u64 = 1 << 30;
+        // an 8 GiB card, 1 GiB already held by this context, no dense face, the PR 103 1 GiB
+        // margin: 6 GiB free, and a 7 GiB chart cannot fit.
+        let short = chart_fit(8 * GIB, GIB, 0, GIB, 7 * GIB)
+            .expect_err("a 7 GiB chart cannot fit 6 GiB of free device heap");
+        assert_eq!(
+            short,
+            ChartShortfall {
+                needed: 7 * GIB,
+                free: 6 * GIB
+            }
+        );
+        let msg = short.to_string();
+        assert!(msg.contains("refused by name"), "{msg}");
+        assert!(msg.contains(&format!("{} B", 7 * GIB)), "{msg}");
+        assert!(msg.contains(&format!("{} B", 6 * GIB)), "{msg}");
+        // exactly the free bytes is funded, not refused.
+        assert_eq!(chart_fit(8 * GIB, GIB, 0, GIB, 6 * GIB), Ok(6 * GIB));
+        // a dense face and margin wider than the heap leave ZERO, never a wrapped huge number.
+        let short = chart_fit(2 * GIB, GIB, 2 * GIB, GIB, 1).expect_err("nothing is left");
+        assert_eq!(short, ChartShortfall { needed: 1, free: 0 });
+    }
 }

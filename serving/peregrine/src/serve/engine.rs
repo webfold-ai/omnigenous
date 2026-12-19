@@ -470,6 +470,27 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                     crate::serve::gguf::Gguf::open(dir).unwrap_or_else(|e| panic!("{dir}: {e}"));
                 let dev = apeiron::gpu::Gpu::new()
                     .map_err(|e| format!("SERVEFOLD_GPU: no Vulkan device: {e}"))?;
+                // ── THE FIT CHECK, BEFORE THE CHART IS BUILT ──────────────────────────────
+                // The chart's bytes from the file's stored-block layout against the card's
+                // own heap reading, less what this context already holds, the dense face and
+                // the PR 103 margin. A card that cannot hold it is refused BY NAME here;
+                // without this the first allocation panics inside the chain's load.
+                let need = crate::serve::bonsai::gpu::chart_device_bytes(&gg);
+                let heap = crate::serve::gpu_pool::device_local_heap_bytes(&dev.vk);
+                let holds = dev.vk.allocation_bytes();
+                let margin = crate::serve::gpu_pool::pool_margin_from_env();
+                if let Err(short) = crate::serve::bonsai::gpu::chart_fit(
+                    heap,
+                    holds,
+                    crate::serve::gpu::dense_face_bytes(),
+                    margin,
+                    need,
+                ) {
+                    return Err(format!(
+                        "bonsai: {short} (device-local heap {heap} B, this context holds \
+{holds} B) - the chart was not built"
+                    ));
+                }
                 crate::serve::bonsai::gpu::DeviceChain::load(b, &gg, dev)
             })();
             match built {
