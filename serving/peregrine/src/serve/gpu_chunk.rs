@@ -1198,7 +1198,7 @@ impl GpuDecode {
                             route_prefetch_issue(heads, li, &rl, nw);
                         }
                     }
-                    if !perrow {
+                    if !perrow && !batch_on() {
                         // THE DISPATCH: the pool serves this row's experts on the device or not at all
                         served[t] = crate::serve::gpu_pool::vram_routed(
                             cfg,
@@ -1219,6 +1219,25 @@ impl GpuDecode {
                 }
             }
             let h_router = t_r.elapsed().as_secs_f64() * 1e3;
+            // THE BATCHED DEVICE EXPERTS (Orca item 708): the pool's int8 batch GEMM chain over
+            // every expert it holds, one expert set at a time; the returned ids are the experts
+            // whose rows are already summed into `routed_out`, so the host fastrow below skips
+            // exactly those. Empty when the pool is off or refuses.
+            let mut dev_served: Vec<usize> = Vec::new();
+            if !perrow && batch_on() && !lw.experts.is_empty() {
+                dev_served = crate::serve::gpu_pool::vram_routed_batch(
+                    cfg,
+                    lw,
+                    li,
+                    &mixed2,
+                    &sels,
+                    &mut routed_out,
+                );
+                h_dev_rows = sels
+                    .iter()
+                    .filter(|s| !s.is_empty() && s.iter().all(|&(e, _)| dev_served.contains(&e)))
+                    .count();
+            }
             let t_e = std::time::Instant::now();
             if !lw.experts.is_empty() {
                 if perrow {
@@ -1246,6 +1265,9 @@ impl GpuDecode {
                             continue;
                         }
                         for &(e, _) in sel {
+                            if dev_served.contains(&e) {
+                                continue;
+                            }
                             if !ids.contains(&e) {
                                 ids.push(e);
                             }
@@ -1259,6 +1281,9 @@ impl GpuDecode {
                             continue;
                         }
                         for &(e, _) in sel {
+                            if dev_served.contains(&e) {
+                                continue;
+                            }
                             let k = ids.iter().position(|&i| i == e).expect("a routed expert");
                             if !rows_of[k].contains(&t) {
                                 rows_of[k].push(t);
@@ -1299,6 +1324,10 @@ impl GpuDecode {
                         }
                         let mut out = vec![0f64; hidden];
                         for &(e, w) in sel {
+                            if dev_served.contains(&e) {
+                                // already summed into routed_out by the device chain
+                                continue;
+                            }
                             let k = ids.iter().position(|&i| i == e).expect("a routed expert");
                             let pos = rows_of[k]
                                 .iter()
@@ -1309,7 +1338,9 @@ impl GpuDecode {
                                 *o += w * di;
                             }
                         }
-                        routed_out[t] = out;
+                        for (o, di) in routed_out[t].iter_mut().zip(&out) {
+                            *o += *di;
+                        }
                     }
                 }
             }
@@ -1451,6 +1482,16 @@ fn chunk_experts_perrow() -> bool {
     std::env::var("SERVEFOLD_CHUNK_EXPERTS")
         .map(|v| v == "perrow")
         .unwrap_or(false)
+}
+
+/// `SERVEFOLD_EXPERT_BATCH=0`: the chunk prefill's routed experts keep the per-row VRAM pool
+/// chain (the before of Orca item 708); unset or any other value arms the batched device path
+/// ([`crate::serve::gpu_pool::vram_routed_batch`]). With the pool off both answer nothing on
+/// device and the host fastrow serves every expert.
+fn batch_on() -> bool {
+    std::env::var("SERVEFOLD_EXPERT_BATCH")
+        .map(|v| v != "0")
+        .unwrap_or(true)
 }
 
 fn dbg() -> bool {
