@@ -1569,6 +1569,9 @@ struct Chunk {
     s_final: DescriptorSet,
     /// the cooperative-matrix PQ2 GEMM per projection shape, when the path is on
     coop: HashMap<(usize, usize), Pipeline>,
+    /// the dial captured ONCE at load: the projection sets are bound for it and the row
+    /// padding must be the kernel's own, so a mid-process change of the variable is ignored
+    coop_dial: bool,
     layers: Vec<ChunkLayer>,
 }
 
@@ -1587,7 +1590,7 @@ impl Chunk {
         slot: usize,
     ) -> BSite {
         let wb = (pr.k / 16 * pr.m * 4) as u64;
-        if coop_on() && coop_applies(pr) {
+        if self.coop_dial && coop_applies(pr) {
             // The PQ2_0 face of the one cooperative-matrix kernel: DM is the FILE's stored
             // scale word (no DM32 expansion), the codes widened in the kernel.
             let pipe = *self.coop.entry((pr.m, pr.k)).or_insert_with(|| {
@@ -1881,6 +1884,7 @@ fn chunk_skeleton(
         s_head,
         s_final,
         coop: HashMap::new(),
+        coop_dial: coop_on(),
         layers: Vec::new(),
     }
 }
@@ -2081,8 +2085,9 @@ impl DeviceChain {
             .min(self.b.layers.len());
         let block = self.b.fold.block;
         // the projection kernel for this run: the cooperative-matrix PQ2 GEMM (the default where
-        // the shapes admit it) or the DP4A batch over the DM32 scratch (the dial's fallback)
-        let coop = coop_on();
+        // the shapes admit it) or the DP4A batch over the DM32 scratch (the dial's fallback),
+        // the dial captured once at load so the padding and the bound sets cannot disagree
+        let coop = self.chunk.coop_dial;
         let local_h = 256u32.min(hidden as u32);
         let local_v = 256u32.min(vd as u32);
         let local_f = 256u32.min(dff as u32);
@@ -3089,8 +3094,9 @@ mod chunk_tests {
     /// the same stored PQ2_0 tensor through `coopmat_gemm_pq2_module` (the file's stored scale
     /// word, `lo = -d` formed in the kernel) and through `gemv_dp4a_batch_module` over
     /// `chart::dm32` (the oracle). The integer accumulator of each K32 MMA is the same
-    /// `Σ q·xq`, and the epilogue is the same `(d·q)·sx + (-d)·xs` on the same f16 `d`, so the
-    /// assertion is the f32 face bit for bit - not a bound.
+    /// `Σ q·xq`, and the epilogue is the same `(d·q)·sx + (-d)·xs` on the same f16 `d`. The
+    /// INTEGER face is asserted bit for bit; the f32 face over the real stored scales is a BOUND
+    /// (1e-5 of the row scale, the DM32 pin's class), the reassociation of `d` the only difference.
     #[test]
     #[ignore = "needs a Vulkan device"]
     fn the_coopmat_pq2_gemm_is_the_dp4a_batch() {

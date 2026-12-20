@@ -3,11 +3,13 @@
 # cooperative-matrix kernel against the DP4A batch over DM32) and the Engine A/B at 2K.
 # Run ON the 3090 Ti host. The Prism reference is the item 688 record's, not re-run here.
 set -u
-export PATH=$HOME/.cargo/bin:$PATH
-GGUF=$HOME/item688-models/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf
-BIN=$HOME/item709-omnigenous/target/release/examples
-OUT=$HOME/item709-runs
-LOCK=$HOME/item709-gpu.lock
+# every path comes from the environment (no host, login or path is written here):
+#   GGUF=<the verified Bonsai checkpoint> BIN=<release examples dir> OUT=<run output dir>
+#   LOCK=<the host lease lock>
+: "${GGUF:?the verified Bonsai GGUF}"
+: "${BIN:?the release examples dir}"
+: "${OUT:?the run output dir}"
+: "${LOCK:?the host lease lock}"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$OUT"
 echo "== host readings $stamp"

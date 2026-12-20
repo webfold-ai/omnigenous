@@ -65,8 +65,9 @@ coopmat) and `3060/coopmat-vs-cpu-20261220T103724Z.jsonl` (the chunked first-tok
 against the CPU reference).
 
 **3090 Ti host** (under the host lease, 11:04-11:37Z): `3090ti/coopmat-dev-chunk32-{0,1}-20261220T110449Z.jsonl`,
-`3090ti/coopmat-engine-chunk32-{0,1}-20261220T110449Z.jsonl` (the Engine's 2K request did not finish
-on that host), `3090ti/coopmat64-dev-{0,1}-20261220T112159Z.jsonl` (chunk 64) and
+`3090ti/coopmat-engine-chunk32-{0,1}-20261220T110449Z.jsonl` (the Engine's 2K request finished:
+ctx2048 prefill 12.0 tok/s, TTFT 172.2 s with the coopmat and 10.3 tok/s, TTFT 199.4 s with the
+DP4A batch), `3090ti/coopmat64-dev-{0,1}-20261220T112159Z.jsonl` (chunk 64) and
 `3090ti/coopmat32b-dev-{0,1}-20261220T113108Z.jsonl` (chunk 32, the second pair). The 3090 Ti
 processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688
 record's own teardown behaviour.

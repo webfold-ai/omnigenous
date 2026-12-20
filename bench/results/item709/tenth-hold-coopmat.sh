@@ -3,13 +3,17 @@
 # kernel against the DP4A batch over DM32), the Engine A/B at 2K, and the chunk's first-token
 # agreement against the CPU reference. Run ON the box.
 set -u
-export CARGO_HOME=$HOME/item709-cargo
-export CARGO_TARGET_DIR=$HOME/item709-target
+# every path comes from the environment (no host, login or path is written here):
+#   GGUF=<the verified Bonsai checkpoint> BIN=<release examples dir> OUT=<run output dir>
+#   LOCK=<the item lease lock> CARGO_HOME=<cargo home> CARGO_TARGET_DIR=<target dir>
+: "${GGUF:?the verified Bonsai GGUF}"
+: "${BIN:?the release examples dir}"
+: "${OUT:?the run output dir}"
+: "${LOCK:?the item lease lock}"
+: "${CARGO_HOME:?the cargo home}"
+: "${CARGO_TARGET_DIR:?the cargo target dir}"
+export CARGO_HOME CARGO_TARGET_DIR
 export RUSTFLAGS="-C target-cpu=haswell"
-GGUF=/mnt/item523-checkpoint/data/verified-item523/bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf
-BIN=$HOME/item709-target/release/examples
-OUT=$HOME/item709-runs
-LOCK=/home/ctown-admin/.cache/item523-models/item523-bench.lock
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$OUT"
 echo "== host readings $stamp"

@@ -424,9 +424,11 @@ accumulator of each K32 MMA, exactly representable in f32 - and the f32 face ove
 scales is a bound: worst 4.77e-6 on the row scale 33.48 (1.4e-7 relative), the DM32 pin's
 1e-5-of-scale class. 1 passed, 0.46 s, under the 3060 item lease.
 
-**The rows** (one repeat, greedy, MTP off; the receipts map below). DeviceChain is
-`bonsai25_device --bench --chunk N --ctx ...`, Engine is `bonsai25_bench ... as-stored ...` with
-`SERVEFOLD_CHUNKED_PREFILL=32`; each arm is one run, the dial the only variable.
+**The rows** (greedy, MTP off; the receipts map below). DeviceChain is
+`bonsai25_device --bench --repeat 1 --chunk N --ctx ...`, Engine is `bonsai25_bench ... as-stored
+...` with `SERVEFOLD_CHUNKED_PREFILL=32`. The Engine runs each scored prompt TWICE (its receipt
+holds two rows per prompt; the table quotes one of each pair), so a row is a quoted run, not the
+only one; the dial is the only variable between the two arms.
 
 | host | arm | prefill tok/s (32/29/53) | 264 | 2,062 | TTFT s (2,062) |
 |---|---|---|---:|---:|---:|
@@ -440,9 +442,13 @@ scales is a bound: worst 4.77e-6 on the row scale 33.48 (1.4e-7 relative), the D
 | 3090 Ti | DeviceChain chunk 32, DP4A | 10.5 / 10.7 / 11.7 | 12.8 | 12.5 | 164.6 |
 | 3090 Ti | DeviceChain chunk 32, coopmat (second) | - | - | 11.3 | 181.7 |
 | 3090 Ti | DeviceChain chunk 32, DP4A (second) | - | - | 12.3 | 167.2 |
+| 3090 Ti | Engine chunk 32, coopmat | 11.5 / 12.4 / 12.0 | - | 12.0 | 172.2 |
+| 3090 Ti | Engine chunk 32, DP4A | 10.5 / 10.7 / 10.6 | - | 10.3 | 199.4 |
 
-The win is in the Engine rows and in the 64-wide chunk: +28 % on the Engine's 2K prefill (6.4 ->
-8.2) and +12-28 % on its short prompts, +5.6 % at 2K on the 3090 Ti DeviceChain at chunk 64. At
+The win is in the Engine rows and in the 64-wide chunk: +28 % on the 3060 Engine's 2K prefill
+(6.4 -> 8.2) and +21 to +31 % across the six paired Engine short-prompt runs (arithmetic 7.1 ->
+8.8 and 7.6 -> 9.2, format 6.9 -> 9.0 and 7.0 -> 9.2, coding 6.8 -> 8.8 and 7.0 -> 9.0), +5.6 % at
+2K on the 3090 Ti DeviceChain at chunk 64 (12.4 -> 13.1). At
 chunk 32 the DeviceChain 2K rows are within the box's noise on the 3060 and slightly worse on the
 3090 Ti (the padding rows: a 32-row chunk runs a 64-token tile and folds twice the rows). The
 mechanism, named: the projection GEMM is no longer the limiter. The step is the per-row kernels
@@ -474,7 +480,9 @@ like-for-like on the one split `ededc9fc0a8a`.
   (a page-cache bound, both flaky under the box's shared load and neither in this diff).
 - fmt: the touched file is clean (the package carries the base's pre-existing diffs in
   `hybrid.rs` and `model/mod.rs`); clippy `-D warnings -A clippy::too_many_arguments` on the
-  peregrine lib: 0 diagnostics; exposure 0.
+  peregrine lib: 0 diagnostics; exposure 0 at this head (the earlier pushed commit carried an
+  absolute host path in a hold script; it is fixed in the files and the residue in the history is
+  named in the PR body).
 
 ### 2. The fold on device
 
