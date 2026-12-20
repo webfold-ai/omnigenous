@@ -345,7 +345,7 @@ failures:
 ---- serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically stdout ----
 
 thread 'serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically' (13631) panicked at serving/peregrine/src/serve/countlm_serve.rs:1241:48:
-called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "/tmp/pgn-countlm-mf-13594-7/countlm.seed: bad magic (not a HTCLM01 .seed)" }
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "<tmp>/pgn-countlm-mf-13594-7/countlm.seed: bad magic (not a HTCLM01 .seed)" }
 
 ---- serve::gpu::qwen4_device_tests::idx_topk_cut_timings stdout ----
 idx_topk cut timing: pos 512 n_pool 128 ntop 128 serial 3797µs split 667µs (3x20 reps, min round-mean, submit+wait+kernel)

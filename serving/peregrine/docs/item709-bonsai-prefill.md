@@ -159,6 +159,24 @@ saving less the fold's own device time and the barriers of the 627 extra dispatc
 
 ## Counts of the chunk (the 3060 box, 2026-12-20T05:05Z, under the item lease, release profile)
 
+The chunk's device windows are allocated at load whether or not the dial is on: the per-layer
+dynamic descriptor sets bind the layer buffers once and cannot be rebuilt without the host state
+they were made from. Their bytes are now part of the Engine's fit check (`chunk_device_bytes`
+beside `chart_device_bytes`), so a card that cannot hold the chart AND the chunk is refused by
+name with the figures instead of running short later.
+
+The fix-round hold (the 3060 box, 2026-12-20T07:04Z, under the item lease, release profile) at
+the head that adds the tail and boundary pins: `a_tail_batch_reads_only_its_own_columns` 1 passed
+(0.33 s, the same batch with the padding zeroed and with it filled with non-numbers agrees bit
+for bit on the real columns), `the_super_chunk_boundary_is_the_sequential_prefill` 1 passed
+(663.68 s, a 2,056-token prompt - just over the 2,048-row super-chunk - the chunked first token
+equals the sequential one), the widths 2..=40 1 passed (201.33 s), the same prompt twice 1
+passed (28.23 s), the chunked = sequential first-token pin 1 passed (50.94 s), the offset pins 2
+passed, and the gpu-feature lib suite **310 passed / 4 failed / 20 ignored** - the same three
+pre-existing failures plus the flaky page-cache bound (which passed on re-run), with
+`idx_topk_cut_timings` passing. The receipts are committed under `bench/results/item709/receipts/`
+(their README maps every row to its file).
+
 - **the offset pins**: `zero_offset_is_the_static_bind` and
   `a_row_chunk_through_offsets_is_the_copied_chunk` - 2 passed / 0 failed (0.61 s). The five
   families (PQ2 gemv, batch, FWHT, f32->Q32.32, Q32.32->f32) at zero offset are their static binds
@@ -315,7 +333,18 @@ words (the stored `DM` face, 0.78 GiB of host words), uploaded per projection: n
 value, never a second chart.
 
 The partial-chunk tail is the same code at `n = len % C`; the kernel pads to its batch tile
-(`bt = 4`) and the padded columns of the chart are never read back.
+(`bt = 4`), and the chain ZEROES the padding rows of the activation windows before each fold, so
+the padded chart columns are zeros, not the previous chunk's words (pinned by
+`a_tail_batch_reads_only_its_own_columns`).
+
+**The dial's semantics, stated.** `SERVEFOLD_CHUNKED_PREFILL=0` (unset) is NO CHUNKING: the
+Engine takes the per-token `step` loop, unchanged. `1..=64` chunks at that width. The device fold
+is this PR's default on every Bonsai step (chunked or not); the pre-PR HOST fold is still there
+behind `SERVEFOLD_BONSAI_HOST_FOLD=1`, which is the way back and the A/B arm. `auto` is ZERO on
+this path: the shared auto rule is sized for a `Model` and answers 1 with none in hand, which
+would turn the chunk on at the worst width. There is no Bonsai auto rule yet - the rows lose at
+256 tokens and win at 2K - so `auto` stays the sequential path until one is measured
+(`serve::model::bonsai::chunk`).
 
 ### 1b. What the chunk measured
 
@@ -348,12 +377,14 @@ verified before every load (sha256 begins `ededc9fc`).
 
 **The target is not met, and the mechanism is named.** Pre-registered: prefill within 3x of
 Prism (>= 613 tok/s), decode within 2x (>= 46.7). Measured: prefill 12.3 (149x), decode 10.0
-(9.3x) on the 3090 Ti. The batch GEMM is ~2x the decode gemv, not 4x: `bt = 8` measured the same
-as `bt = 4` (7.4 against 7.7 at 2K on the 3060), so the kernel is bounded by its DP4A arithmetic,
-not its weight traffic, and the remaining step is the per-row kernels (the fold, the GDN tail,
-the norms, the host attention read), which no batch kernel at this pin covers. The next levers
-are batched fold dispatches, a device attention read, and an apeiron batch kernel with a wider
-arithmetic-per-weight tile - not this PR.
+(9.3x) on the 3090 Ti. The mechanism, read off the kernel's own arithmetic
+(`nous::gpu::simt::dp4a::gemv_dp4a_batch_module`): a weight word is loaded once and dotted against
+`bt` activation columns, so the weight traffic falls by `bt` while the SUDOT count per column is
+exactly the decode gemv's. The kernel therefore cannot be faster than its arithmetic per column
+allows, and the measured chunk gain is what that bound leaves; the remaining step is the per-row
+kernels (the fold, the GDN tail, the norms, the host attention read), which no batch kernel at
+this pin covers. (An earlier draft quoted a `bt = 8` measurement; it had no committed receipt
+and is withdrawn - the arithmetic reading above is the support.)
 
 ### 2. The fold on device
 

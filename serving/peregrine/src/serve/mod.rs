@@ -651,10 +651,10 @@ impl DecodeState {
             #[cfg(feature = "gpu")]
             DecodeState::Gpu4(_) => crate::serve::model::chunked_prefill_chunk() > 0,
             // The as-stored device chain batches under the same dial (Orca item 709): the chunk
-            // graph over the PQ2_0 chart with dynamic-offset row bindings. Off, the per-token
-            // `step` loop is unchanged.
+            // graph over the PQ2_0 chart with dynamic-offset row bindings. Off (and `auto`, which
+            // has no Bonsai rule yet), the per-token `step` loop is unchanged.
             #[cfg(feature = "gpu")]
-            DecodeState::Bonsai => crate::serve::model::chunked_prefill_chunk() > 0,
+            DecodeState::Bonsai => crate::serve::model::bonsai::chunk() > 0,
         }
     }
 }

@@ -215,7 +215,7 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                 // order inside the call, so the state is exactly `n` sequential steps' after it.
                 #[cfg(feature = "gpu")]
                 if matches!(&sess.st, DecodeState::Bonsai) {
-                    let cw = crate::serve::model::chunked_prefill_chunk();
+                    let cw = crate::serve::model::bonsai::chunk();
                     let n = cw.min(prompt.len() - i);
                     let ids: Vec<usize> = prompt[i..i + n].to_vec();
                     let interior = p.ttl || p.recall || self.adapter.is_some() || beta_folds();

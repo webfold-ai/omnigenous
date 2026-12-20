@@ -1600,6 +1600,12 @@ unsafe impl Send for Chunk {}
 /// The chunk path's shared state: the C-row windows and charts, the dynamic pipelines, and the
 /// descriptor sets that do not depend on a layer. The per-layer sets are pushed by `load`'s
 /// trunk loop ([`ChunkLayer`]).
+///
+/// Built unconditionally at load, with the dial off too: the per-layer dynamic descriptor sets
+/// bind the layer buffers (norms, conv history, recurrent state, the projections) ONCE, and they
+/// cannot be rebuilt later without the host state those buffers were built from. The dial selects
+/// whether the windows are USED, not whether they exist; their bytes are in the Engine's fit
+/// accounting ([`chunk_device_bytes`]).
 fn chunk_skeleton(
     gpu: &Gpu,
     b: &AsStoredModel,
@@ -1919,6 +1925,17 @@ fn fold_quant_site(
     Ok(())
 }
 
+/// Zero rows `n..npad` of a host-visible row window: the batch kernel reads its columns past
+/// the last full tile, and the fold of a zero row is zero, so the padded chart columns are ZEROS
+/// rather than whatever the previous chunk left there (or uninitialized words on the first use).
+fn zero_rows(ptr: *mut u8, n: usize, npad: usize, row_bytes: usize) {
+    if npad > n {
+        unsafe {
+            std::ptr::write_bytes(ptr.add(n * row_bytes), 0, (npad - n) * row_bytes);
+        }
+    }
+}
+
 /// The batch dispatch for one projection site over `gy` batch-tile groups.
 fn bdd(site: BSite, gy: u32) -> Dd {
     Dd {
@@ -2041,7 +2058,10 @@ impl DeviceChain {
                 for (ci, sub) in sc.chunks(chunk).enumerate() {
                     let r0 = ci * chunk;
                     let n = sub.len();
-                    let gy = (n as u32).div_ceil(CHUNK_BT);
+                    // the batch tile is `CHUNK_BT` columns: the last tile is padded, and the
+                    // padding rows are zeroed below so the kernel reads zeros, never stale words
+                    let npad = n.div_ceil(CHUNK_BT as usize) * CHUNK_BT as usize;
+                    let gy = (npad as u32) / CHUNK_BT;
                     let cl = &self.chunk.layers[li];
                     let mut l: Vec<Dd>;
                     if let Some(gi) = self.gdn_at[li] {
@@ -2078,11 +2098,12 @@ impl DeviceChain {
                             ],
                             &[],
                         );
-                        // B. the fold and the chart of every row
+                        // B. the fold and the chart of every row (the padded columns zeroed)
+                        zero_rows(self.chunk.x_ptr, n, npad, hb);
                         fold_quant_site(
                             &self.gpu,
                             &self.chunk,
-                            n,
+                            npad,
                             hidden,
                             local_h,
                             block,
@@ -2149,11 +2170,13 @@ impl DeviceChain {
                             });
                         }
                         run_dd(&self.gpu, &l);
-                        // E. the grouped ssm_out fold (host) and its chart
+                        // E. the grouped ssm_out fold (host) and its chart (the padded columns
+                        // zeroed: the host fold of a zero row is zero)
+                        zero_rows(self.chunk.dno_ptr, n, npad, vb);
                         fold_quant_site(
                             &self.gpu,
                             &self.chunk,
-                            n,
+                            npad,
                             vd,
                             local_v,
                             block,
@@ -2185,10 +2208,11 @@ impl DeviceChain {
                             });
                         }
                         run_dd(&self.gpu, &l);
+                        zero_rows(self.chunk.x_ptr, n, npad, hb);
                         fold_quant_site(
                             &self.gpu,
                             &self.chunk,
-                            n,
+                            npad,
                             hidden,
                             local_h,
                             block,
@@ -2245,11 +2269,12 @@ impl DeviceChain {
                                 )
                             };
                         }
-                        // D. the attention output's fold and chart
+                        // D. the attention output's fold and chart (the padded columns zeroed)
+                        zero_rows(self.chunk.attn_ptr, n, npad, vb);
                         fold_quant_site(
                             &self.gpu,
                             &self.chunk,
-                            n,
+                            npad,
                             vd,
                             local_v,
                             block,
@@ -2280,11 +2305,12 @@ impl DeviceChain {
                         });
                     }
                     run_dd(&self.gpu, &l);
-                    // H. its fold and chart
+                    // H. its fold and chart (the padded columns zeroed)
+                    zero_rows(self.chunk.x_ptr, n, npad, hb);
                     fold_quant_site(
                         &self.gpu,
                         &self.chunk,
-                        n,
+                        npad,
                         hidden,
                         local_h,
                         block,
@@ -2314,11 +2340,12 @@ impl DeviceChain {
                         });
                     }
                     run_dd(&self.gpu, &l);
-                    // K. its fold and chart
+                    // K. its fold and chart (the padded columns zeroed)
+                    zero_rows(self.chunk.gu_ptr, n, npad, db);
                     fold_quant_site(
                         &self.gpu,
                         &self.chunk,
-                        n,
+                        npad,
                         dff,
                         local_f,
                         block,
@@ -2425,6 +2452,42 @@ impl DeviceChain {
 /// [`chart::layout`] produces.
 pub fn tensor_chart_bytes(m: u64, k: u64) -> u64 {
     (m * (k / 16) + (k / 128) * m.div_ceil(2)) * 4
+}
+
+/// The device bytes the chunk path allocates at load ([`chunk_skeleton`]): the C-row windows,
+/// the three activation charts, the per-projection `DM32` slots and the super-chunk residual.
+/// Arithmetic only, from the model's shape; `0` when the checkpoint carries no GDN shape (the
+/// chain cannot load it). Included beside the chart's bytes in the Engine's fit check, so a card
+/// that cannot hold the chart AND the chunk is refused by name with the figures.
+pub fn chunk_device_bytes(b: &AsStoredModel) -> u64 {
+    let Some(dn) = b.dn else { return 0 };
+    let c = CHUNK_ALLOC as u64;
+    let (hidden, dff) = (b.hidden as u64, b.dff as u64);
+    let vd = dn.value_dim() as u64;
+    let cd = dn.conv_dim() as u64;
+    let nv = dn.n_v_heads as u64;
+    let qnn = (b.nh * b.hd) as u64;
+    let knn = (b.nkv * b.hd) as u64;
+    let chart = |k: u64| (k / 4 + 2 * (k / 32)) * c * 4;
+    let mut n = chart(hidden) + chart(vd) + chart(dff);
+    n += c * hidden * 4; // x
+    n += c * dff.max(hidden).max(vd) * 8; // q32
+    n += 4; // status
+    n += c * cd * 4; // dny
+    n += c * vd * 4; // dnz
+    n += c * hidden * 4; // o
+    n += 2 * c * dff * 4; // g, u
+    n += c * hidden * 4; // d
+    n += c * dff * 4; // gu
+    n += c * vd * 4; // dno
+    n += c * vd * 4; // attn
+    n += c * 2 * qnn * 4; // q
+    n += 2 * c * knn * 4; // k, v
+    n += 2 * c * nv * 4; // dnb, dngv
+    n += CHUNK_DM32_SLOTS as u64 * (dff * hidden / 8); // dm32
+    n += b.vocab as u64 * 4; // logits
+    n += CHUNK_ROWS as u64 * hidden * 4; // res
+    n
 }
 
 /// The device bytes the as-stored chart will allocate for `g`: every PQ2_0 projection the
@@ -3054,5 +3117,117 @@ mod chunk_tests {
             };
             assert_eq!(seq_tok, chunk_tok, "{}: the first token differs", sp.name);
         }
+    }
+    /// The batch columns past the last full tile: the kernel reads `bt`-wide tiles, so a tail of
+    /// `n` columns reads `npad - n` columns it was never given. The chain zeroes them; this pins
+    /// that the padding's contents cannot reach the real columns - the same run with the padding
+    /// zeroed and with it filled with garbage agrees, bit for bit, on columns 0..n.
+    #[test]
+    #[ignore = "needs a Vulkan device"]
+    fn a_tail_batch_reads_only_its_own_columns() {
+        let Some(gpu) = device() else { return };
+        let (m, k, local, bt) = (64u32, 128u32, 32u32, 4u32);
+        let blocks = k / 32;
+        let cols = 8u32; // room for the padded tail, as the chain allocates CHUNK_ALLOC
+        let n = 5u32; // not a multiple of bt
+        let mut rng = Rng(41);
+        let w: Vec<u32> = (0..(k / 16) * m).map(|_| rng.next()).collect();
+        let dm: Vec<u32> = (0..blocks * m)
+            .map(|_| 0x3C00u32 | (0xBC00u32 << 16))
+            .collect();
+        let wb = gpu.upload(&w);
+        let dmb = gpu.upload(&dm);
+        let spv = gemv_dp4a_batch_bytes(m, k, local, Carrier::Q2, bt);
+        let groups = (m.div_ceil(local), cols / bt);
+        let run = |xq: &[u32], xs: &[f32], sx: &[f32]| -> Vec<u32> {
+            let xqb = gpu.upload(xq);
+            let xsb = gpu.upload(xs);
+            let sxb = gpu.upload(sx);
+            let (ob, op) = gpu.host_read_buffer((m * cols) as usize * 4);
+            run_kernel(
+                &gpu,
+                &spv,
+                &[&wb, &xqb, &ob, &dmb, &xsb, &sxb],
+                groups,
+                None,
+            );
+            read_u32(op, (m * cols) as usize)
+        };
+        let xq: Vec<u32> = (0..(k / 4) * cols).map(|_| rng.next()).collect();
+        let xs: Vec<f32> = (0..blocks * cols)
+            .map(|_| rng.next() as f32 / 1e7)
+            .collect();
+        let sx: Vec<f32> = (0..blocks * cols)
+            .map(|_| 0.5 + (rng.next() % 8) as f32)
+            .collect();
+        // the chart layouts are column-major: XQ[j*(k/4) + c], XS/SX[j*blocks + bb]
+        let mut xq0 = xq.clone();
+        let (mut xs0, mut sx0) = (xs.clone(), sx.clone());
+        for j in n as usize..cols as usize {
+            for c in 0..(k / 4) as usize {
+                xq0[j * (k / 4) as usize + c] = 0;
+            }
+            for bb in 0..blocks as usize {
+                xs0[j * blocks as usize + bb] = 0.0;
+                sx0[j * blocks as usize + bb] = 0.0;
+            }
+        }
+        // the same padding, filled with bit patterns that are not numbers
+        let mut xq1 = xq0.clone();
+        let (mut xs1, mut sx1) = (xs0.clone(), sx0.clone());
+        for j in n as usize..cols as usize {
+            for c in 0..(k / 4) as usize {
+                xq1[j * (k / 4) as usize + c] = 0x7FC0_0000;
+            }
+            for bb in 0..blocks as usize {
+                xs1[j * blocks as usize + bb] = f32::NAN;
+                sx1[j * blocks as usize + bb] = f32::NAN;
+            }
+        }
+        let a = run(&xq0, &xs0, &sx0);
+        let b = run(&xq1, &xs1, &sx1);
+        for j in 0..n as usize {
+            for r in 0..m as usize {
+                assert_eq!(
+                    a[j * m as usize + r],
+                    b[j * m as usize + r],
+                    "column {j} row {r}"
+                );
+            }
+        }
+    }
+
+    /// A prompt just over the super-chunk rows: the `CHUNK_ROWS` split and the base position
+    /// accounting. The chunked first token is the sequential first token, like-for-like on the
+    /// same artifact and prompt.
+    #[test]
+    #[ignore = "needs the official Bonsai file and a Vulkan device"]
+    fn the_super_chunk_boundary_is_the_sequential_prefill() {
+        let Some((mut ch, tok, _)) = chain() else {
+            return;
+        };
+        let filler = "The quick brown fox jumps over the lazy dog while the quiet river winds through the valley. ";
+        let mut text = String::new();
+        while tok.encode(&text).len() < CHUNK_ROWS + 8 {
+            text.push_str(filler);
+        }
+        let ids = tok.encode(&text);
+        let ids = &ids[..CHUNK_ROWS + 8];
+        ch.reset();
+        let mut seq = Vec::new();
+        for (p, &t) in ids.iter().enumerate() {
+            seq = ch.step(t, p).expect("the sequential step");
+        }
+        let seq_tok = (0..seq.len())
+            .max_by(|&a, &b| seq[a].total_cmp(&seq[b]))
+            .unwrap();
+        ch.reset();
+        let mut rows = ch.prefill_prompt(ids, 0, 32, false).expect("the chunk");
+        let l = rows.pop().expect("one row");
+        let chunk_tok = (0..l.len()).max_by(|&a, &b| l[a].total_cmp(&l[b])).unwrap();
+        assert_eq!(
+            seq_tok, chunk_tok,
+            "the super-chunk boundary changed the first token"
+        );
     }
 }

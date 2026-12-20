@@ -134,7 +134,7 @@ impl Engine {
                 // PQ2_0 chart, every per-row kernel rebound at its row's byte offset.
                 #[cfg(feature = "gpu")]
                 DecodeState::Bonsai => {
-                    let chunk = crate::serve::model::chunked_prefill_chunk();
+                    let chunk = crate::serve::model::bonsai::chunk();
                     if chunk == 0 {
                         None
                     } else {

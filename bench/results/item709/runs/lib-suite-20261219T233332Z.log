@@ -365,7 +365,7 @@ failures:
 ---- serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically stdout ----
 
 thread 'serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically' (3708295) panicked at serving/peregrine/src/serve/countlm_serve.rs:1241:48:
-called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "/tmp/pgn-countlm-mf-3708214-7/countlm.seed: bad magic (not a HTCLM01 .seed)" }
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "<tmp>/pgn-countlm-mf-3708214-7/countlm.seed: bad magic (not a HTCLM01 .seed)" }
 
 ---- serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other stdout ----
 
