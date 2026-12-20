@@ -484,16 +484,32 @@ like-for-like on the one split `ededc9fc0a8a`.
   absolute host path in a hold script; it is fixed in the files and the residue in the history is
   named in the PR body).
 
-### 1d. The fold as one dispatch a kernel (item 720)
+### 1d. The fold and the GDN tail as batch dispatches (item 720)
 
-The fold's three kernels are now dispatched once over the whole C-row window instead of once a row
+The fold's three kernels are dispatched once over the whole C-row window instead of once a row
 (the neural stack's `FoldBatch`): the two conversions at the window's length and the rotation
-with the row's sign vector tiled over the window (`pack_signs_rows`). `SERVEFOLD_BONSAI_ROW_FOLD=1`
-forces the pre-item-720 per-row list (the A/B arm), captured at load. The pin
-`the_batch_fold_is_the_per_row_list` runs the same chunked prefill both ways and asserts every
-logits row bit-identical: 1 passed in 15.38 s on the 3090 Ti [real ededc9fc0a8a] (receipt
-`receipts/3090ti/item720-fold-batch-ab.log`); the 3060 run was blocked by another lane's
-processes holding the card.
+with the row's sign vector tiled over the window. The GDN tail's token-parallel kernels have their
+row-batched forms too: the conv (into its own output window, the state alternating between two
+buffers), the two L2 norms, the gate scalars and the gated norm are six dispatches a chunk
+instead of six a row, and the delta rule is one dispatch whose workgroup walks the rows in order.
+`SERVEFOLD_BONSAI_ROW_FOLD=1` and `SERVEFOLD_BONSAI_ROW_TAIL=1` force the per-row forms (the A/B
+arms), captured at load.
+
+Pins on the 3090 Ti under the host lease [real ededc9fc0a8a]: `the_batch_fold_is_the_per_row_list`
+and `the_row_tail_is_the_per_row_tail` - the same chunked prefill both ways, every logits row bit
+identical - 1 passed each; `the_chunk_widths_2_to_40_are_one_answer` 1 passed in 158.37 s (248.92 s
+with the per-row tail, so the batch forms are 1.6x on that sweep). The tail over one 32-row
+prefill: 2.30 s with the six-a-chunk form against 4.63 s with the six-a-row form.
+
+The rows at this head are unchanged at 2K (the 3090 Ti chunk 32: 11.3 tok/s, TTFT 182.1 s; chunk
+64: 13.1, 157.2) - the fold and the tail were not the 2K limiter. The mechanism: the host
+attention read grows with the context and dominates it. The device read is REFUSED by name (its
+driver `exp` is not libm's, so it is bounded, not bit-identical), so it stays on the host; a
+pinned software `exp` on both sides is a chain decision for later.
+
+The coopmat GEMM's 64-token tile is not tailed here: `TOK` is a per-token-count specialization
+constant and the projection descriptor sets are bound at load, so wiring it needs a per-call
+pipeline table - not in this round.
 
 ### 2. The fold on device
 

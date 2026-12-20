@@ -667,7 +667,14 @@ impl DeviceChain {
             });
             if l.gdn {
                 let convw = gpu.upload(l.conv1d.as_ref().expect("gdn conv"));
-                let convst = gpu.upload(&vec![0f32; dn.conv_len()]);
+                // the conv state and its alternate: host-visible so an odd chunk count copies
+                // the final state back into the buffer the decode path reads (item 720)
+                let (convst, convst_ptr) = gpu.host_read_buffer(dn.conv_len() * 4);
+                let (convst2, convst2_ptr) = gpu.host_read_buffer(dn.conv_len() * 4);
+                unsafe {
+                    std::ptr::write_bytes(convst_ptr, 0, dn.conv_len() * 4);
+                    std::ptr::write_bytes(convst2_ptr, 0, dn.conv_len() * 4);
+                }
                 let recur = gpu.upload(&vec![0f32; dn.state_len()]);
                 let dtb = gpu.upload(l.dt_bias.as_ref().expect("gdn dt"));
                 let av = gpu.upload(l.a.as_ref().expect("gdn a"));
@@ -752,6 +759,60 @@ impl DeviceChain {
                     let (qd_xq, qd_xs, qd_sx) = (chunk.qd.xq, chunk.qd.xs, chunk.qd.sx);
                     let (cb_dny, cb_dnz, cb_o, cb_g, cb_u, cb_d) =
                         (chunk.dny, chunk.dnz, chunk.o, chunk.g, chunk.u, chunk.d);
+                    let conv_rows_a = gpu.bind_ranges(
+                        &chunk.conv_rows,
+                        &[
+                            (&chunk.dny, u64::MAX),
+                            (&convw, u64::MAX),
+                            (&convst, u64::MAX),
+                            (&chunk.dny_out, u64::MAX),
+                            (&convst2, u64::MAX),
+                            (&chunk.nr, u64::MAX),
+                        ],
+                    );
+                    let conv_rows_b = gpu.bind_ranges(
+                        &chunk.conv_rows,
+                        &[
+                            (&chunk.dny, u64::MAX),
+                            (&convw, u64::MAX),
+                            (&convst2, u64::MAX),
+                            (&chunk.dny_out, u64::MAX),
+                            (&convst, u64::MAX),
+                            (&chunk.nr, u64::MAX),
+                        ],
+                    );
+                    let l2q_rows = gpu.bind_ranges(&chunk.l2q_rows, &[(&chunk.dny_out, u64::MAX)]);
+                    let l2k_rows = gpu.bind_ranges(&chunk.l2k_rows, &[(&chunk.dny_out, u64::MAX)]);
+                    let gk_rows = gpu.bind_ranges(
+                        &chunk.gk_rows,
+                        &[
+                            (&chunk.dnb, u64::MAX),
+                            (&chunk.dngv, u64::MAX),
+                            (&dtb, u64::MAX),
+                            (&av, u64::MAX),
+                        ],
+                    );
+                    let rule_rows = gpu.bind_ranges(
+                        &chunk.rule_rows,
+                        &[
+                            (&recur, u64::MAX),
+                            (&chunk.dny_out, u64::MAX),
+                            (&chunk.dny_out, u64::MAX),
+                            (&chunk.dny_out, u64::MAX),
+                            (&chunk.dngv, u64::MAX),
+                            (&chunk.dnb, u64::MAX),
+                            (&chunk.dno, u64::MAX),
+                            (&chunk.nr, u64::MAX),
+                        ],
+                    );
+                    let gn_rows = gpu.bind_ranges(
+                        &chunk.gn_rows,
+                        &[
+                            (&chunk.dno, u64::MAX),
+                            (&chunk.dnz, u64::MAX),
+                            (&ng, u64::MAX),
+                        ],
+                    );
                     let qkv_s = chunk.batch_set(&gpu, &qkv, &qa_xq, &qa_xs, &qa_sx, &cb_dny, 0);
                     let z_s = chunk.batch_set(&gpu, &z, &qa_xq, &qa_xs, &qa_sx, &cb_dnz, 1);
                     let out_s = chunk.batch_set(&gpu, &out, &qc_xq, &qc_xs, &qc_sx, &cb_o, 2);
@@ -778,6 +839,13 @@ impl DeviceChain {
                         gate,
                         up,
                         down,
+                        conv_rows: Some((conv_rows_a, conv_rows_b)),
+                        conv_state: Some((convst, convst2, convst_ptr, convst2_ptr)),
+                        l2q_rows: Some(l2q_rows),
+                        l2k_rows: Some(l2k_rows),
+                        gk_rows: Some(gk_rows),
+                        rule_rows: Some(rule_rows),
+                        gn_rows: Some(gn_rows),
                     }
                 };
                 chunk.layers.push(cl);
@@ -871,6 +939,13 @@ impl DeviceChain {
                         gate,
                         up,
                         down,
+                        conv_rows: None,
+                        conv_state: None,
+                        l2q_rows: None,
+                        l2k_rows: None,
+                        gk_rows: None,
+                        rule_rows: None,
+                        gn_rows: None,
                     }
                 };
                 chunk.layers.push(cl);
@@ -1493,6 +1568,16 @@ struct ChunkLayer {
     gate: BSite,
     up: BSite,
     down: BSite,
+    /// the GDN tail's row-batched sets (item 720), and the two conv state buffers with their
+    /// host mappings: the conv alternates A (state -> alt) and B (alt -> state) per chunk, and
+    /// the last chunk's state is copied back to `state` when the chunk count is odd
+    conv_rows: Option<(DescriptorSet, DescriptorSet)>,
+    conv_state: Option<(Buffer, Buffer, *mut u8, *mut u8)>,
+    l2q_rows: Option<DescriptorSet>,
+    l2k_rows: Option<DescriptorSet>,
+    gk_rows: Option<DescriptorSet>,
+    rule_rows: Option<DescriptorSet>,
+    gn_rows: Option<DescriptorSet>,
 }
 
 /// The chunk path's device state: the C-row working windows (one per stage), the C-row activation
@@ -1580,6 +1665,19 @@ struct Chunk {
     /// the fold's pre-item-720 per-row dispatch list (the A/B arm of the equivalence pin);
     /// `SERVEFOLD_BONSAI_ROW_FOLD` read once at load, the batch forms the default
     row_fold: bool,
+    /// the GDN tail's pre-item-720 per-row form (`SERVEFOLD_BONSAI_ROW_TAIL`), the A/B arm
+    row_tail: bool,
+    /// the conv rows kernel's output window (never in place: a later row reads earlier rows)
+    dny_out: Buffer,
+    /// the rows kernels' one-word row count, host-visible, written per chunk
+    nr: Buffer,
+    nr_ptr: *mut u32,
+    conv_rows: Pipeline,
+    l2q_rows: Pipeline,
+    l2k_rows: Pipeline,
+    gk_rows: Pipeline,
+    rule_rows: Pipeline,
+    gn_rows: Pipeline,
     layers: Vec<ChunkLayer>,
 }
 
@@ -1678,6 +1776,8 @@ fn chunk_skeleton(
     let hidden = b.hidden;
     let dff = b.dff;
     let vd = dn.value_dim();
+    let cd = dn.conv_dim();
+    let kd = dn.key_dim();
     let c = CHUNK_ALLOC;
     let dev = |n: usize| gpu.device_buffer(n * 4);
     let chartc = |k: usize| Chart {
@@ -1695,6 +1795,10 @@ fn chunk_skeleton(
     // SAFETY: the 4-byte host-visible window just allocated
     unsafe { std::ptr::write(status_ptr.cast::<u32>(), 0) };
     let dny = dev(c * dn.conv_dim());
+    let dny_out = dev(c * dn.conv_dim());
+    let (nr, nr_ptr) = gpu.host_buffer(4);
+    // SAFETY: the 4-byte host-visible window just allocated
+    unsafe { std::ptr::write(nr_ptr.cast::<u32>(), 0) };
     let dnz = dev(c * vd);
     let o = dev(c * hidden);
     let g = dev(c * dff);
@@ -1888,6 +1992,56 @@ fn chunk_skeleton(
             &deltanet_gate_norm_bytes(dn.head_dim as u32, dn.n_v_heads as u32, b.eps),
             3,
         ),
+        conv_rows: gpu.pipeline_offset(
+            &nous::gpu::nn::deltanet_conv_silu_rows_bytes(cd as u32, dn.d_conv as u32, cd as u32),
+            6,
+        ),
+        l2q_rows: gpu.pipeline_offset(
+            &nous::gpu::nn::deltanet_l2_heads_rows_bytes(
+                dn.n_k_heads as u32,
+                dn.head_dim as u32,
+                b.eps,
+                0,
+                cd as u32,
+            ),
+            1,
+        ),
+        l2k_rows: gpu.pipeline_offset(
+            &nous::gpu::nn::deltanet_l2_heads_rows_bytes(
+                dn.n_k_heads as u32,
+                dn.head_dim as u32,
+                b.eps,
+                kd as u32,
+                cd as u32,
+            ),
+            1,
+        ),
+        gk_rows: gpu.pipeline_offset(
+            &nous::gpu::nn::deltanet_gk_rows_bytes(dn.n_v_heads as u32, dn.n_v_heads as u32),
+            4,
+        ),
+        rule_rows: gpu.pipeline_offset(
+            &nous::gpu::nn::deltanet_rule_rows_bytes(
+                dn.head_dim as u32,
+                dn.n_v_heads as u32,
+                dn.n_k_heads as u32,
+                (0, kd as u32, 2 * kd as u32),
+                cd as u32,
+                dn.n_v_heads as u32,
+                vd as u32,
+            ),
+            8,
+        ),
+        gn_rows: gpu.pipeline_offset(
+            &nous::gpu::nn::deltanet_gate_norm_rows_bytes(
+                dn.head_dim as u32,
+                dn.n_v_heads as u32,
+                b.eps,
+                vd as u32,
+                vd as u32,
+            ),
+            3,
+        ),
         silu,
         add,
         head,
@@ -1913,6 +2067,10 @@ fn chunk_skeleton(
         coop_dial: coop_on(),
         alloc_rows: CHUNK_ALLOC,
         row_fold: std::env::var_os("SERVEFOLD_BONSAI_ROW_FOLD").is_some_and(|v| v != "0"),
+        row_tail: std::env::var_os("SERVEFOLD_BONSAI_ROW_TAIL").is_some_and(|v| v != "0"),
+        dny_out,
+        nr,
+        nr_ptr: nr_ptr.cast::<u32>(),
         layers: Vec::new(),
     }
 }
@@ -2154,6 +2312,9 @@ impl DeviceChain {
         let mut rows_out: Vec<Vec<f32>> = Vec::new();
         let total = toks.len();
         let mut base = 0usize;
+        // which conv state buffer each layer's next chunk reads (item 720's rows form
+        // alternates; the parity is per layer, since the layers interleave chunk by chunk)
+        let mut conv_parity = vec![0usize; nl];
         for sc in toks.chunks(CHUNK_ROWS) {
             let s = sc.len();
             // 1. the embedding rows onto the residual stream (one upload)
@@ -2166,7 +2327,7 @@ impl DeviceChain {
                 .staged_dispatch(&[(&self.chunk.res, bytes_of(&emb))], &[]);
             drop(emb);
             // 2. layer-major over the super-chunk
-            for li in 0..nl {
+            for (li, par) in conv_parity.iter_mut().enumerate() {
                 // the DM32 of each projection of this layer: once per super-chunk
                 {
                     let cl = &self.chunk.layers[li];
@@ -2258,48 +2419,95 @@ impl DeviceChain {
                             l.push(bdd(z, npad));
                         }
                         run_dd(&self.gpu, &l);
-                        // D. the GDN tail per row, in row order (the state carries)
-                        l = Vec::with_capacity(6 * n);
-                        for i in 0..n {
-                            let dv = (i * cd * 4) as u32;
-                            let vv = (i * vb) as u32;
-                            let nv4 = (i * nv * 4) as u32;
-                            l.push(Dd {
-                                pipe: self.chunk.conv,
-                                dset: cl.conv.expect("conv"),
-                                groups: (cd as u32 / 64, 1),
-                                offs: vec![dv, 0, 0, dv],
-                            });
-                            l.push(Dd {
-                                pipe: self.chunk.l2q,
-                                dset: cl.l2q.expect("l2q"),
-                                groups: (self.dn.n_k_heads as u32, 1),
-                                offs: vec![dv],
-                            });
-                            l.push(Dd {
-                                pipe: self.chunk.l2k,
-                                dset: cl.l2k.expect("l2k"),
-                                groups: (self.dn.n_k_heads as u32, 1),
-                                offs: vec![dv],
-                            });
-                            l.push(Dd {
-                                pipe: self.chunk.gk,
-                                dset: cl.gk.expect("gk"),
-                                groups: (nv as u32, 1),
-                                offs: vec![nv4, nv4, 0, 0],
-                            });
-                            l.push(Dd {
-                                pipe: self.chunk.rule,
-                                dset: cl.rule.expect("rule"),
-                                groups: (1, nv as u32),
-                                offs: vec![0, dv, dv, dv, nv4, nv4, vv],
-                            });
-                            l.push(Dd {
-                                pipe: self.chunk.gn,
-                                dset: cl.gn.expect("gn"),
-                                groups: (nv as u32, 1),
-                                offs: vec![vv, vv, 0],
-                            });
+                        // D. the GDN tail, in row order (the state carries)
+                        if self.chunk.row_tail {
+                            // the per-row form (the A/B arm)
+                            l = Vec::with_capacity(6 * n);
+                            for i in 0..n {
+                                let dv = (i * cd * 4) as u32;
+                                let vv = (i * vb) as u32;
+                                let nv4 = (i * nv * 4) as u32;
+                                l.push(Dd {
+                                    pipe: self.chunk.conv,
+                                    dset: cl.conv.expect("conv"),
+                                    groups: (cd as u32 / 64, 1),
+                                    offs: vec![dv, 0, 0, dv],
+                                });
+                                l.push(Dd {
+                                    pipe: self.chunk.l2q,
+                                    dset: cl.l2q.expect("l2q"),
+                                    groups: (self.dn.n_k_heads as u32, 1),
+                                    offs: vec![dv],
+                                });
+                                l.push(Dd {
+                                    pipe: self.chunk.l2k,
+                                    dset: cl.l2k.expect("l2k"),
+                                    groups: (self.dn.n_k_heads as u32, 1),
+                                    offs: vec![dv],
+                                });
+                                l.push(Dd {
+                                    pipe: self.chunk.gk,
+                                    dset: cl.gk.expect("gk"),
+                                    groups: (nv as u32, 1),
+                                    offs: vec![nv4, nv4, 0, 0],
+                                });
+                                l.push(Dd {
+                                    pipe: self.chunk.rule,
+                                    dset: cl.rule.expect("rule"),
+                                    groups: (1, nv as u32),
+                                    offs: vec![0, dv, dv, dv, nv4, nv4, vv],
+                                });
+                                l.push(Dd {
+                                    pipe: self.chunk.gn,
+                                    dset: cl.gn.expect("gn"),
+                                    groups: (nv as u32, 1),
+                                    offs: vec![vv, vv, 0],
+                                });
+                            }
+                        } else {
+                            // the row-batched form: six dispatches a chunk, the rule sequential
+                            // inside its workgroup
+                            unsafe { *self.chunk.nr_ptr = n as u32 };
+                            let (ca, cb) = cl.conv_rows.expect("conv rows");
+                            l = vec![
+                                Dd {
+                                    pipe: self.chunk.conv_rows,
+                                    dset: if *par == 0 { ca } else { cb },
+                                    groups: ((cd as u32).div_ceil(64), n as u32),
+                                    offs: vec![0; 6],
+                                },
+                                Dd {
+                                    pipe: self.chunk.l2q_rows,
+                                    dset: cl.l2q_rows.expect("l2q rows"),
+                                    groups: (self.dn.n_k_heads as u32, n as u32),
+                                    offs: vec![0],
+                                },
+                                Dd {
+                                    pipe: self.chunk.l2k_rows,
+                                    dset: cl.l2k_rows.expect("l2k rows"),
+                                    groups: (self.dn.n_k_heads as u32, n as u32),
+                                    offs: vec![0],
+                                },
+                                Dd {
+                                    pipe: self.chunk.gk_rows,
+                                    dset: cl.gk_rows.expect("gk rows"),
+                                    groups: (nv as u32, n as u32),
+                                    offs: vec![0; 4],
+                                },
+                                Dd {
+                                    pipe: self.chunk.rule_rows,
+                                    dset: cl.rule_rows.expect("rule rows"),
+                                    groups: (1, nv as u32),
+                                    offs: vec![0; 8],
+                                },
+                                Dd {
+                                    pipe: self.chunk.gn_rows,
+                                    dset: cl.gn_rows.expect("gn rows"),
+                                    groups: (nv as u32, n as u32),
+                                    offs: vec![0; 3],
+                                },
+                            ];
+                            *par ^= 1;
                         }
                         run_dd(&self.gpu, &l);
                         // E. the grouped ssm_out fold (host) and its chart (the padded columns
@@ -2556,6 +2764,18 @@ impl DeviceChain {
                 rows_out.push(read_f32(self.chunk.logits_ptr, self.b.vocab));
             }
             base += s;
+        }
+        // The conv state sits in the alternate buffer after an odd chunk count: copy it back into
+        // the one the decode path reads (host-visible, once per prefill).
+        {
+            let bytes = self.dn.conv_len() * 4;
+            for (li, cl) in self.chunk.layers.iter().enumerate() {
+                if conv_parity[li] == 1 {
+                    if let Some((_, _, st, alt)) = cl.conv_state {
+                        unsafe { std::ptr::copy_nonoverlapping(alt, st, bytes) };
+                    }
+                }
+            }
         }
         // The chunk fold's refusal channel: apeiron's status word (1 = non-finite, 2 = out of
         // the Q32.32 range), the same two cases the host fold returns as `Err`.
@@ -3346,6 +3566,50 @@ mod chunk_tests {
 
     fn bits(v: &[f32]) -> Vec<u32> {
         v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// **The item 720 row-batched GDN tail is the per-row tail, bit for bit, on the real rows**:
+    /// the same chunked prefill with the six rows kernels and with the pre-720 six-dispatches-a-row
+    /// form, every logits row equal word for word. `SERVEFOLD_BONSAI_ROW_TAIL` is the A/B arm; the
+    /// dial is captured at load, so the test sets it on the chunk directly.
+    #[test]
+    #[ignore = "needs the official Bonsai file and a Vulkan device"]
+    fn the_row_tail_is_the_per_row_tail() {
+        let Some((mut ch, tok, _)) = chain() else {
+            return;
+        };
+        let user = crate::serve::zaya::template::scored_prompts()
+            .remove(0)
+            .user;
+        let ids = tok.encode(&chat(&user));
+        let ids = &ids[..ids.len().min(40)];
+        for &width in &[3usize, 7, 32] {
+            ch.reset();
+            let t0 = std::time::Instant::now();
+            let rows_form = ch
+                .prefill_prompt(ids, 0, width, true)
+                .expect("the rows tail");
+            let rows_s = t0.elapsed().as_secs_f64();
+            ch.reset();
+            ch.chunk.row_tail = true;
+            let t0 = std::time::Instant::now();
+            let per_row = ch
+                .prefill_prompt(ids, 0, width, true)
+                .expect("the per-row tail");
+            let per_row_s = t0.elapsed().as_secs_f64();
+            ch.chunk.row_tail = false;
+            eprintln!(
+                "width {width}: the rows form {rows_s:.2} s, the per-row form {per_row_s:.2} s"
+            );
+            assert_eq!(rows_form.len(), per_row.len(), "a logits row per token");
+            for (i, (a, b)) in rows_form.iter().zip(&per_row).enumerate() {
+                assert_eq!(
+                    bits(a),
+                    bits(b),
+                    "width {width} row {i}: the rows tail differs"
+                );
+            }
+        }
     }
 
     /// Every chunk width `2..=40` folds the same prompt to the same last logits, bit for bit: a
