@@ -1219,7 +1219,7 @@ help: Check that the patched package version and available features are compatib
     Checking anstyle-parse v0.2.7
     Checking solana-poseidon v2.1.4
     Checking async-stream v0.3.6
-    Checking sangsec v0.1.0 (https://github.com/webfold-ai/sangsec?rev=05fec3b239f228ff450f2a6ab43afd66511dbe5c#05fec3b2)
+    Checking talon v0.1.0 (https://github.com/webfold-ai/talon?rev=05fec3b239f228ff450f2a6ab43afd66511dbe5c#05fec3b2)
     Checking servelet-h1 v0.1.0 (https://github.com/Ptyktos/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089)
     Checking pkcs8 v0.10.2
     Checking brotli v9.1.5

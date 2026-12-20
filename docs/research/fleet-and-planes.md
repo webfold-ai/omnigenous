@@ -153,5 +153,5 @@ Actual budget-guard precedents:
 - `capacity-guard` and `deployment-liveness` compile or test status: read from branch source and commit messages only; the commit says the workspace was not buildable then. Nothing was compiled by me.
 - Whether `tas-devenv-gateway` ever ran against a real launcher: its own doc says the launcher, access path and metering feeder are "not built".
 - `docs/placement-isolation.md` (cited by RFC 0026 and the capacity-guard commit as "not present in this repo").
-- I did not read `kleis` rate-limit or quota code, `relayfold` internals, `aim`, `sangsec` or `getomnico`; nothing suggests they affect compute cost, but I did not check.
+- I did not read `kleis` rate-limit or quota code, `relayfold` internals, `aim`, `talon` or `getomnico`; nothing suggests they affect compute cost, but I did not check.
 - Not examined: GPU rental provider APIs (out of scope; covered by the skypilot report).
