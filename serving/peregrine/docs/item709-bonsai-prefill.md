@@ -484,6 +484,17 @@ like-for-like on the one split `ededc9fc0a8a`.
   absolute host path in a hold script; it is fixed in the files and the residue in the history is
   named in the PR body).
 
+### 1d. The fold as one dispatch a kernel (item 720)
+
+The fold's three kernels are now dispatched once over the whole C-row window instead of once a row
+(the neural stack's `FoldBatch`): the two conversions at the window's length and the rotation
+with the row's sign vector tiled over the window (`pack_signs_rows`). `SERVEFOLD_BONSAI_ROW_FOLD=1`
+forces the pre-item-720 per-row list (the A/B arm), captured at load. The pin
+`the_batch_fold_is_the_per_row_list` runs the same chunked prefill both ways and asserts every
+logits row bit-identical: 1 passed in 15.38 s on the 3090 Ti [real ededc9fc0a8a] (receipt
+`receipts/3090ti/item720-fold-batch-ab.log`); the 3060 run was blocked by another lane's
+processes holding the card.
+
 ### 2. The fold on device
 
 The pinned apeiron carries the three kernels the device fold needs: `fwht_fixed_module` (the

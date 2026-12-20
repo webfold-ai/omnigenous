@@ -1444,16 +1444,19 @@ fn dyn_site(gpu: &Gpu, spv: &[u8], bufs: &[(&Buffer, u64)]) -> (Pipeline, Descri
     (pipe, dset)
 }
 
-/// The fold's own sign vector for width `k`, packed as the FWHT kernel reads it (an empty
-/// contract is the all-ones vector, apeiron's own default).
-fn fold_signs(fold: &HadamardFold, k: usize) -> Vec<u32> {
-    let s: Vec<i8> = fold
-        .signs
+/// The fold's own sign vector for width `k` (an empty contract is the all-ones vector,
+/// apeiron's own default).
+fn fold_sign_vec(fold: &HadamardFold, k: usize) -> Vec<i8> {
+    fold.signs
         .iter()
         .find(|(w, _)| *w == k)
         .map(|(_, v)| v.iter().map(|&x| x as i8).collect())
-        .unwrap_or_else(|| vec![1i8; k]);
-    pack_signs(&s)
+        .unwrap_or_else(|| vec![1i8; k])
+}
+
+/// The same vector packed as the FWHT kernel reads it per row.
+fn fold_signs(fold: &HadamardFold, k: usize) -> Vec<u32> {
+    pack_signs(&fold_sign_vec(fold, k))
 }
 
 /// A dynamic pipeline with its descriptor set: what one chunk dispatch binds.
@@ -1572,6 +1575,11 @@ struct Chunk {
     /// the dial captured ONCE at load: the projection sets are bound for it and the row
     /// padding must be the kernel's own, so a mid-process change of the variable is ignored
     coop_dial: bool,
+    /// the rows every C-row window is sized for (the fold batch geometry's row count)
+    alloc_rows: usize,
+    /// the fold's pre-item-720 per-row dispatch list (the A/B arm of the equivalence pin);
+    /// `SERVEFOLD_BONSAI_ROW_FOLD` read once at load, the batch forms the default
+    row_fold: bool,
     layers: Vec<ChunkLayer>,
 }
 
@@ -1715,15 +1723,25 @@ fn chunk_skeleton(
         let r: Vec<(&Buffer, u64)> = bufs.iter().map(|b| (*b, u64::MAX)).collect();
         (p, gpu.bind_ranges(&p, &r))
     };
+    // the fold's two conversions are elementwise: one module over the whole CHUNK_ALLOC-row
+    // window, dispatched over the rows present (item 720's batch forms)
     let toq = |k: usize| {
         gpu.pipeline_offset(
-            &nous::gpu::nn::f32_to_q32_bytes(k as u32, 256u32.min(k as u32)),
+            &nous::gpu::nn::f32_to_q32_batch_bytes(
+                CHUNK_ALLOC as u32,
+                k as u32,
+                256u32.min(k as u32),
+            ),
             3,
         )
     };
     let tof = |k: usize| {
         gpu.pipeline_offset(
-            &nous::gpu::nn::q32_to_f32_bytes(k as u32, 256u32.min(k as u32)),
+            &nous::gpu::nn::q32_to_f32_batch_bytes(
+                CHUNK_ALLOC as u32,
+                k as u32,
+                256u32.min(k as u32),
+            ),
             2,
         )
     };
@@ -1736,9 +1754,17 @@ fn chunk_skeleton(
         ),
         3,
     );
-    let signs_h = gpu.upload(&fold_signs(&b.fold, hidden));
-    let signs_v = gpu.upload(&fold_signs(&b.fold, vd));
-    let signs_f = gpu.upload(&fold_signs(&b.fold, dff));
+    // the rotation indexes the sign vector by the GLOBAL element of the window: the row's vector
+    // tiled CHUNK_ALLOC times (item 720's `pack_signs_rows`)
+    let sign_rows = |k: usize| {
+        gpu.upload(&nous::gpu::nn::pack_signs_rows(
+            &fold_sign_vec(&b.fold, k),
+            CHUNK_ALLOC,
+        ))
+    };
+    let signs_h = sign_rows(hidden);
+    let signs_v = sign_rows(vd);
+    let signs_f = sign_rows(dff);
     let stq_x = gpu.bind_ranges(&toq_h, &[(&x, u64::MAX), (&q32, u64::MAX), (&status, 4)]);
     let stq_attn = gpu.bind_ranges(&toq_v, &[(&attn, u64::MAX), (&q32, u64::MAX), (&status, 4)]);
     let stq_gu = gpu.bind_ranges(&toq_f, &[(&gu, u64::MAX), (&q32, u64::MAX), (&status, 4)]);
@@ -1885,6 +1911,8 @@ fn chunk_skeleton(
         s_final,
         coop: HashMap::new(),
         coop_dial: coop_on(),
+        alloc_rows: CHUNK_ALLOC,
+        row_fold: std::env::var_os("SERVEFOLD_BONSAI_ROW_FOLD").is_some_and(|v| v != "0"),
         layers: Vec::new(),
     }
 }
@@ -1942,35 +1970,62 @@ fn fold_quant_site(
         run_dd(gpu, &l);
         return Ok(());
     }
-    let _ = c;
-    let mut l: Vec<Dd> = Vec::with_capacity(4 * n);
-    for i in 0..n {
-        let xo = (i * k * 4) as u32;
-        let qo = (i * k * 8) as u32;
+    let rows = n as u32;
+    let mut l: Vec<Dd> = Vec::with_capacity(3 + n);
+    if c.row_fold {
+        // the pre-item-720 list: three dispatches a row (the A/B arm of the pin)
+        for i in 0..n {
+            let xo = (i * k * 4) as u32;
+            let qo = (i * k * 8) as u32;
+            l.push(Dd {
+                pipe: toq,
+                dset: stq,
+                groups: ((k as u32).div_ceil(local), 1),
+                offs: vec![xo, qo, 0],
+            });
+            l.push(Dd {
+                pipe: fwht,
+                dset: sfwht,
+                groups: ((k / block) as u32, 1),
+                offs: vec![qo, 0, 0],
+            });
+            l.push(Dd {
+                pipe: tof,
+                dset: stf,
+                groups: ((k as u32).div_ceil(local), 1),
+                offs: vec![qo, xo],
+            });
+        }
+    } else {
+        // item 720's batch forms: one dispatch a kernel over the rows present, every offset 0
+        let fb = nous::gpu::nn::FoldBatch::new(c.alloc_rows as u32, k as u32, block as u32, local);
         l.push(Dd {
             pipe: toq,
             dset: stq,
-            groups: ((k as u32).div_ceil(local), 1),
-            offs: vec![xo, qo, 0],
+            groups: fb.conv_groups(rows),
+            offs: vec![0, 0, 0],
         });
         l.push(Dd {
             pipe: fwht,
             dset: sfwht,
-            groups: ((k / block) as u32, 1),
-            offs: vec![qo, 0, 0],
+            groups: fb.fwht_groups(rows),
+            offs: vec![0, 0, 0],
         });
         l.push(Dd {
             pipe: tof,
             dset: stf,
-            groups: ((k as u32).div_ceil(local), 1),
-            offs: vec![qo, xo],
+            groups: fb.conv_groups(rows),
+            offs: vec![0, 0],
         });
+    }
+    // the quantizer stays one workgroup a row
+    for i in 0..n {
         l.push(Dd {
             pipe: quant,
             dset: sq,
             groups: (1, 1),
             offs: vec![
-                xo,
+                (i * k * 4) as u32,
                 (i * (k / 4) * 4) as u32,
                 (i * (k / 32) * 4) as u32,
                 (i * (k / 32) * 4) as u32,
@@ -3239,6 +3294,33 @@ mod chunk_tests {
             read_u32(cp1, tokens * m),
             "the coopmat PQ2 GEMM's integer face differs from the DP4A batch's"
         );
+    }
+
+    /// **The item 720 batch fold is the per-row dispatch list, bit for bit, on the real rows**:
+    /// the same chunked prefill with the three batch kernels and with the pre-720 list of three
+    /// dispatches a row, every logits row equal word for word. `SERVEFOLD_BONSAI_ROW_FOLD` is the
+    /// A/B arm; the dial is captured at load, so the test sets it on the chunk directly.
+    #[test]
+    #[ignore = "needs the official Bonsai file and a Vulkan device"]
+    fn the_batch_fold_is_the_per_row_list() {
+        let Some((mut ch, tok, _)) = chain() else {
+            return;
+        };
+        let user = crate::serve::zaya::template::scored_prompts()
+            .remove(0)
+            .user;
+        let ids = tok.encode(&chat(&user));
+        let ids = &ids[..ids.len().min(40)];
+        ch.reset();
+        let batch = ch.prefill_prompt(ids, 0, 32, true).expect("the batch fold");
+        ch.reset();
+        ch.chunk.row_fold = true;
+        let row = ch.prefill_prompt(ids, 0, 32, true).expect("the row fold");
+        ch.chunk.row_fold = false;
+        assert_eq!(batch.len(), row.len(), "a logits row per token");
+        for (i, (a, b)) in batch.iter().zip(&row).enumerate() {
+            assert_eq!(bits(a), bits(b), "row {i}: the batch fold differs");
+        }
     }
 
     // ── the model-backed pins (the official file, the 3060 box under the lease) ──────────────
