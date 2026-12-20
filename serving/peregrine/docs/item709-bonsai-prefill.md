@@ -519,11 +519,17 @@ read's twin: the score dot fused (`mul_add` in f64), the exponential the pinned 
 `+fma` on both sides. The reason is measured on the device: NVIDIA's shader compiler contracts a
 product feeding a sum into an FMA despite `NoContraction`, so a separately rounded sum cannot be
 reproduced there, while an explicit fused multiply-add has one IEEE-defined result on both sides.
-The device read itself - one dispatch a step with `n` read on the device and the dial back to
-this host twin - is NOT wired in this round: it moves the K/V carrier into device buffers with a
-context capacity the chain does not yet carry at load. The chunk pins re-run with the new host
-twin pass (the widths 2..=40 one answer, the same prompt twice bit-identical, the chunked =
-sequential first token, on the 3090 Ti).
+The device read is wired: the f32 K/V carrier is allocated at load for the configured context
+window in the kernel's position-major layout, one descriptor set a layer with the params word
+holding `n` (one pipeline serves a growing context); every prefill chunk row and decode step
+appends its K and V row to it while the host vectors stay the mirror; a position past the window
+is refused by name, and the carrier is in the Engine's fit check (`kv_carrier_bytes` beside the
+chart and chunk windows). `SERVEFOLD_BONSAI_DEV_ATTN=0` is the host-twin A/B arm, captured at
+load. The pin `the_device_attention_read_is_the_host_read` runs the same chunked prefill both
+ways and asserts every logits row bit-identical: 1 passed in 13.94 s on the 3090 Ti under the
+host lease [real ededc9fc0a8a]. What the item 579 KV tier contributes: the dial-as-a-cell
+discipline and the per-position plane accounting; its resident-share pool does not fit this f32
+carrier.
 
 ### 2. The fold on device
 
