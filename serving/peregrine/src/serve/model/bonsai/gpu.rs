@@ -1291,6 +1291,103 @@ mod tests {
         );
     }
 
+    /// **The batch-tiled DP4A GEMM over the PQ2_0 chart is the as-stored decode gemv.** The batch
+    /// kernel reads `DM[bb·M + r]` where the chart stores one f16 `d` per 128-group and two rows
+    /// per word; [`chart::dm32`] lays out `(d, -d)` per 32-block and row, and the batch epilogue
+    /// `d·(Σq·xq)·sx + lo·XS` with `lo = -d` is then the PQ2_0 law. Asserted: the two kernels'
+    /// outputs agree row for row (the batch's per-row value against the decode gemv's). `#[ignore]`d:
+    /// a Vulkan device.
+    #[test]
+    #[ignore = "needs a Vulkan device"]
+    fn the_batch_gemm_over_the_pq2_chart_is_the_decode_gemv() {
+        let gpu = match Gpu::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no Vulkan device: {e}");
+                return;
+            }
+        };
+        let (m, k) = (256usize, 512usize);
+        // a synthetic PQ2_0 tensor: every 128-group a distinct positive f16 d, random codes
+        let mut raw = vec![0u8; m * (k / 128) * chart::BLOCK_BYTES];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for r in 0..m {
+            for b in 0..k / 128 {
+                let o = (r * (k / 128) + b) * chart::BLOCK_BYTES;
+                let d = 0.125 * ((r + b) % 7 + 1) as f32;
+                raw[o..o + 2].copy_from_slice(&crate::serve::f32_to_f16(d).to_le_bytes());
+                for c in 0..32 {
+                    raw[o + 2 + c] = next() as u8;
+                }
+            }
+        }
+        let (words, dm) = chart::layout(&raw, m, k);
+        let dm32 = chart::dm32(&dm, m, k);
+        // the activation and its int8 chart (apeiron's quantizer, one workgroup)
+        let x: Vec<f32> = (0..k)
+            .map(|i| (((i * 29) % 61) as f32 - 30.0) / 30.0)
+            .collect();
+        let xb = gpu.upload(&x);
+        let xq = gpu.device_buffer(k / 4 * 4);
+        let sx = gpu.device_buffer(k / 32 * 4);
+        let xs = gpu.device_buffer(k / 32 * 4);
+        let qp = gpu.pipeline(&quantize_vec_bytes(k as u32, DPW), 4);
+        let qs = gpu.bind(&qp, &[&xb, &xq, &sx, &xs]);
+        gpu.run(&[Dispatch {
+            pipe: qp,
+            dset: qs,
+            groups: (1, 1),
+        }]);
+        let wbuf = gpu.upload(&words);
+        let dmbuf = gpu.upload(&dm);
+        let dm32buf = gpu.upload(&dm32);
+        // the as-stored decode gemv
+        let (y, yp) = gpu.host_read_buffer(m * 4);
+        let pp = gpu.pipeline(&gemv_dp4a_pq2_bytes(m as u32, k as u32, LOCAL), 6);
+        let ps = gpu.bind(&pp, &[&wbuf, &xq, &y, &dmbuf, &xs, &sx]);
+        gpu.run(&[Dispatch {
+            pipe: pp,
+            dset: ps,
+            groups: (m as u32 / LOCAL, 1),
+        }]);
+        // the batch-tiled GEMM, one column
+        let (o, op) = gpu.host_read_buffer(m * 4);
+        let bp = gpu.pipeline(
+            &apeiron::gpu::simt::dp4a::gemv_dp4a_batch_bytes(
+                m as u32,
+                k as u32,
+                LOCAL,
+                Carrier::Q2,
+                1,
+            ),
+            6,
+        );
+        let bs = gpu.bind(&bp, &[&wbuf, &xq, &o, &dm32buf, &xs, &sx]);
+        gpu.run(&[Dispatch {
+            pipe: bp,
+            dset: bs,
+            groups: (m as u32 / LOCAL, 1),
+        }]);
+        let yv = unsafe { std::slice::from_raw_parts(yp.cast::<f32>(), m) };
+        let ov = unsafe { std::slice::from_raw_parts(op.cast::<f32>(), m) };
+        let worst = yv
+            .iter()
+            .zip(ov)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        let scale = yv.iter().fold(0f32, |a, b| a.max(b.abs())).max(1e-6);
+        assert!(
+            worst <= 1e-5 * scale,
+            "the batch GEMM differs from the as-stored gemv by {worst} (scale {scale})"
+        );
+    }
+
     /// The device fold through apeiron's three kernels is the host fold, bit for bit: the same
     /// `to_fixed`, the same exact integer FWHT with the same signs, the same readout. `#[ignore]`d:
     /// a Vulkan device.

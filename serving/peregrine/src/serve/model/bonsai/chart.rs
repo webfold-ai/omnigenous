@@ -100,6 +100,34 @@ pub fn layout(raw: &[u8], m: usize, k: usize) -> (Vec<u32>, Vec<u32>) {
     pq2_0_chart_layout(raw, m, k / PQ2_0_QK).unwrap_or_else(|e| panic!("pq2_0_chart_layout: {e:?}"))
 }
 
+/// The batch-tiled DP4A kernel's `DM` face for this PQ2_0 chart: one f16 pair `(d, -d)` per
+/// 32-block and row (`DM32[b·M + r]`), where the file stores one f16 `d` per 128-group and two
+/// rows per word. That kernel's epilogue is `acc += d·(Σ q·xq)·sx + lo·XS`; with `lo = -d` it is
+/// exactly the as-stored law `d·Σ(Σ q·xq·sx) − d·Σ XS`, the expression `gemv_dp4a_pq2_module`
+/// evaluates over the four sub-blocks of a group. Only the file's scale is read - `-d` is its
+/// sign bit - and no weight value is formed.
+///
+/// `dm` is [`layout`]'s scale face (`(k/128)·⌈m/2⌉` words); the result is
+/// `(k/32)·m` words, `m·k/8` bytes: the batch face is 8× the stored scale face, which is why it
+/// is a per-projection scratch and not a second chart.
+pub fn dm32(dm: &[u32], m: usize, k: usize) -> Vec<u32> {
+    let half = m.div_ceil(2);
+    let mut out = vec![0u32; (k / 32) * m];
+    for g in 0..k / 128 {
+        for r in 0..m {
+            let w = dm[g * half + r / 2];
+            let d16 = (w >> (16 * (r as u32 & 1))) & 0xffff;
+            // the sign bit flip is exact negation in f16 (no rounding, no NaN form: `d` is a
+            // finite stored scale), so the pair is (d, -d) byte for byte.
+            out[(4 * g) * m + r] = (d16 ^ 0x8000) << 16 | d16;
+            for j in 1..4 {
+                out[(4 * g + j) * m + r] = out[(4 * g) * m + r];
+            }
+        }
+    }
+    out
+}
+
 impl AsStored {
     /// Lay out tensor `name` of `g` as the device chart AND keep its bytes for the host
     /// references — the oracle's side of the parity control (owner rule e14429: per-weight
@@ -276,6 +304,39 @@ mod tests {
     /// f16 `d`s, two per word, the code word at `c` holds the file's code bytes `4c..4c+4`
     /// (weight `4m + l` at bits `2l` of byte `m`), and the two references agree with a hand sum
     /// when the activations sit exactly on the int8 grid (no quantization error to hide behind).
+    /// The batch `DM` face is the stored scale face expanded: every 32-block of a 128-group
+    /// carries the same `(d, -d)` pair for a row, `-d` is the exact f16 sign flip, and the odd
+    /// row reads the high half of the stored word.
+    #[test]
+    fn the_batch_dm_is_the_stored_scale_expanded_with_its_negation() {
+        let (m, k) = (3usize, 256usize);
+        let kb = k / 128;
+        let mut raw = vec![0u8; m * kb * BLOCK_BYTES];
+        let d = [0.5f32, 0.25, 1.0, 0.75];
+        for r in 0..m {
+            for b in 0..kb {
+                let o = (r * kb + b) * BLOCK_BYTES;
+                raw[o..o + 2]
+                    .copy_from_slice(&crate::serve::f32_to_f16(d[r * kb + b]).to_le_bytes());
+            }
+        }
+        let (_, dm) = layout(&raw, m, k);
+        let b = dm32(&dm, m, k);
+        assert_eq!(b.len(), (k / 32) * m);
+        for g in 0..k / 128 {
+            for r in 0..m {
+                let want = d[r * kb + g];
+                for j in 0..4 {
+                    let w = b[(4 * g + j) * m + r];
+                    let lo = crate::serve::f16_to_f32((w & 0xffff) as u16);
+                    let hi = crate::serve::f16_to_f32((w >> 16) as u16);
+                    assert_eq!(lo, want, "group {g} row {r} block {j}");
+                    assert_eq!(hi, -want, "group {g} row {r} block {j}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_chart_is_a_permutation_of_the_file_bytes() {
         let (m, k) = (2usize, 256usize);

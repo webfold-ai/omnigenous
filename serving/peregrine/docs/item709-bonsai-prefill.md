@@ -194,6 +194,13 @@ same W/XQ/XS/SX layout as the decode gemv. The ONE face that differs is `DM`:
 - the batch kernel reads `DM[bb*M + r]` - one f16 pair `(d, lo)` per 32-block and row;
 - the PQ2_0 chart stores `DM[g*ceil(M/2) + r/2]` - one f16 `d` per 128-group and two rows.
 
+**Measured:** `the_batch_gemm_over_the_pq2_chart_is_the_decode_gemv` (gpu, ignored) runs
+`chart::dm32`'s face through `gemv_dp4a_batch_module(m, k, local, Carrier::Q2, 1)` and the
+as-stored `gemv_dp4a_pq2_module` on the same synthetic PQ2_0 tensor and activation chart, and the
+per-row outputs agree to the asserted bound (`<= 1e-5` of the row scale). 1 passed, 0.35 s, under
+the 3060 item lease, 2026-12-20T00:05Z. So the batch kernel with the `DM32` face IS the as-stored
+kernel, not an approximation of it.
+
 The batch kernel's epilogue is `acc += d*float(sum q*xq)*sx + lo*XS` (apeiron
 `gpu/simt/dp4a.rs`, the block epilogue). With `lo = -d` it is exactly the PQ2_0 law
 `d*(sum q*x) - d*(sum x)`, because the PQ2_0 decode kernel is the same expression summed over the
