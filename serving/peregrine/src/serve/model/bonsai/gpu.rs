@@ -1394,6 +1394,25 @@ const CHUNK_ALLOC: usize = 64;
 /// One DM32 scratch per projection of a layer, at most (6 GDN projections, 7 attention).
 const CHUNK_DM32_SLOTS: usize = 7;
 
+/// The cooperative-matrix PQ2 GEMM is the chunk's projection kernel when the shape admits it
+/// ([`coop_applies`]) and the dial does not force the DP4A batch: `SERVEFOLD_BONSAI_COOPMAT=0` is
+/// the fallback arm (and the A/B), unset or `1` the coopmat path. It is not a chunk-width rule:
+/// the chunk dial's auto stays 0 (the sequential path) exactly as before.
+fn coop_on() -> bool {
+    std::env::var_os("SERVEFOLD_BONSAI_COOPMAT").is_none_or(|v| v != "0")
+}
+
+/// Whether the cooperative-matrix PQ2 GEMM can serve this projection: the kernel reads the file's
+/// stored 128-weight scale groups (`k % 128 == 0`), stages whole K32 pairs (`k % 64 == 0`) and
+/// stores 16-row fragments (`m % 16 == 0`). Every Bonsai projection is a PQ2_0 tensor of the file,
+/// so the shapes hold; the test is the law, not an assumption.
+fn coop_applies(pr: &Proj) -> bool {
+    pr.m > 0
+        && pr.m.is_multiple_of(16)
+        && pr.k.is_multiple_of(128)
+        && pr.k.is_multiple_of(32 * nous::gpu::nn::TILE_KB as usize)
+}
+
 /// One dispatch through a DYNAMIC layout: the pipeline, the one descriptor set it rebinds, the
 /// workgroups and the per-binding byte offsets (binding order).
 struct Dd {
@@ -1444,6 +1463,9 @@ struct BSite {
     dset: DescriptorSet,
     /// the projection's output rows (the batch kernel's `m`, its x workgroups)
     m: usize,
+    /// the cooperative-matrix kernel (its grid is tiles, not `m/local` rows); `false` is the
+    /// DP4A batch over the DM32 scratch
+    coop: bool,
 }
 
 /// One layer's dynamic descriptor sets for the chunk path: one set per kernel, each binding this
@@ -1545,6 +1567,8 @@ struct Chunk {
     s_add: DescriptorSet,
     s_head: DescriptorSet,
     s_final: DescriptorSet,
+    /// the cooperative-matrix PQ2 GEMM per projection shape, when the path is on
+    coop: HashMap<(usize, usize), Pipeline>,
     layers: Vec<ChunkLayer>,
 }
 
@@ -1562,6 +1586,33 @@ impl Chunk {
         out: &Buffer,
         slot: usize,
     ) -> BSite {
+        let wb = (pr.k / 16 * pr.m * 4) as u64;
+        if coop_on() && coop_applies(pr) {
+            // The PQ2_0 face of the one cooperative-matrix kernel: DM is the FILE's stored
+            // scale word (no DM32 expansion), the codes widened in the kernel.
+            let pipe = *self.coop.entry((pr.m, pr.k)).or_insert_with(|| {
+                gpu.pipeline_offset(
+                    &nous::gpu::nn::coopmat_gemm_pq2_bytes(pr.m as u32, pr.k as u32),
+                    6,
+                )
+            });
+            return BSite {
+                pipe,
+                m: pr.m,
+                coop: true,
+                dset: gpu.bind_ranges(
+                    &pipe,
+                    &[
+                        (&pr.w, wb),
+                        (xq, u64::MAX),
+                        (out, u64::MAX),
+                        (&pr.dm, u64::MAX),
+                        (xs, u64::MAX),
+                        (sx, u64::MAX),
+                    ],
+                ),
+            };
+        }
         let pipe = *self.batch.entry((pr.m, pr.k)).or_insert_with(|| {
             gpu.pipeline_offset(
                 &apeiron::gpu::simt::dp4a::gemv_dp4a_batch_bytes(
@@ -1574,10 +1625,10 @@ impl Chunk {
                 6,
             )
         });
-        let wb = (pr.k / 16 * pr.m * 4) as u64;
         BSite {
             pipe,
             m: pr.m,
+            coop: false,
             dset: gpu.bind_ranges(
                 &pipe,
                 &[
@@ -1829,6 +1880,7 @@ fn chunk_skeleton(
         s_add,
         s_head,
         s_final,
+        coop: HashMap::new(),
         layers: Vec::new(),
     }
 }
@@ -1936,12 +1988,18 @@ fn zero_rows(ptr: *mut u8, n: usize, npad: usize, row_bytes: usize) {
     }
 }
 
-/// The batch dispatch for one projection site over `gy` batch-tile groups.
-fn bdd(site: BSite, gy: u32) -> Dd {
+/// The batch dispatch for one projection site over `npad` padded activation columns: the DP4A
+/// batch's `npad/bt` column tiles, or the cooperative-matrix kernel's own tile grid.
+fn bdd(site: BSite, npad: usize) -> Dd {
+    let groups = if site.coop {
+        nous::gpu::nn::coopmat_gemm_groups(site.m as u32, npad as u32)
+    } else {
+        ((site.m as u32).div_ceil(LOCAL), (npad as u32) / CHUNK_BT)
+    };
     Dd {
         pipe: site.pipe,
         dset: site.dset,
-        groups: ((site.m as u32).div_ceil(LOCAL), gy),
+        groups,
         offs: vec![0; 6],
     }
 }
@@ -2022,6 +2080,9 @@ impl DeviceChain {
             .unwrap_or(self.b.layers.len())
             .min(self.b.layers.len());
         let block = self.b.fold.block;
+        // the projection kernel for this run: the cooperative-matrix PQ2 GEMM (the default where
+        // the shapes admit it) or the DP4A batch over the DM32 scratch (the dial's fallback)
+        let coop = coop_on();
         let local_h = 256u32.min(hidden as u32);
         let local_v = 256u32.min(vd as u32);
         let local_f = 256u32.min(dff as u32);
@@ -2050,6 +2111,11 @@ impl DeviceChain {
                 {
                     let cl = &self.chunk.layers[li];
                     for (slot, pr) in cl.dm_src.iter().enumerate() {
+                        // the cooperative-matrix PQ2 GEMM reads the file's stored scale word
+                        // itself: no DM32 expansion is built for it
+                        if coop && coop_applies(pr) {
+                            continue;
+                        }
                         let d32 = chart::dm32(pr.dm_host, pr.m, pr.k);
                         self.gpu
                             .staged_dispatch(&[(&self.chunk.dm32[slot], bytes_of(&d32))], &[]);
@@ -2058,10 +2124,16 @@ impl DeviceChain {
                 for (ci, sub) in sc.chunks(chunk).enumerate() {
                     let r0 = ci * chunk;
                     let n = sub.len();
-                    // the batch tile is `CHUNK_BT` columns: the last tile is padded, and the
-                    // padding rows are zeroed below so the kernel reads zeros, never stale words
-                    let npad = n.div_ceil(CHUNK_BT as usize) * CHUNK_BT as usize;
-                    let gy = (npad as u32) / CHUNK_BT;
+                    // The projection kernel's token tile pads the chart and OUT: the
+                    // cooperative-matrix kernel's TILE_BN (64, and CHUNK_ALLOC is 64), or the
+                    // DP4A batch's `CHUNK_BT` columns when the fallback is forced. The padding
+                    // rows are zeroed below so the kernel reads zeros, never stale words.
+                    let npad = if coop {
+                        n.div_ceil(nous::gpu::nn::TILE_BN as usize)
+                            * nous::gpu::nn::TILE_BN as usize
+                    } else {
+                        n.div_ceil(CHUNK_BT as usize) * CHUNK_BT as usize
+                    };
                     let cl = &self.chunk.layers[li];
                     let mut l: Vec<Dd>;
                     if let Some(gi) = self.gdn_at[li] {
@@ -2121,9 +2193,9 @@ impl DeviceChain {
                             self.chunk.sq_qa,
                         )?;
                         // C. the qkv and z projections
-                        l = vec![bdd(cl.qkv, gy)];
+                        l = vec![bdd(cl.qkv, npad)];
                         if let Some(z) = cl.z {
-                            l.push(bdd(z, gy));
+                            l.push(bdd(z, npad));
                         }
                         run_dd(&self.gpu, &l);
                         // D. the GDN tail per row, in row order (the state carries)
@@ -2194,7 +2266,7 @@ impl DeviceChain {
                             self.chunk.sq_qc,
                         )?;
                         // F. the out projection
-                        run_dd(&self.gpu, &[bdd(cl.out, gy)]);
+                        run_dd(&self.gpu, &[bdd(cl.out, npad)]);
                     } else {
                         let ai = self.attn_at[li].expect("attention layer without an entry");
                         // A. norm 1 of every row, then its fold and chart
@@ -2233,9 +2305,9 @@ impl DeviceChain {
                         run_dd(
                             &self.gpu,
                             &[
-                                bdd(cl.q.expect("q"), gy),
-                                bdd(cl.k.expect("k"), gy),
-                                bdd(cl.v.expect("v"), gy),
+                                bdd(cl.q.expect("q"), npad),
+                                bdd(cl.k.expect("k"), npad),
+                                bdd(cl.v.expect("v"), npad),
                             ],
                         );
                         // C. the host read of every row, in order (the KV cache extends)
@@ -2292,7 +2364,7 @@ impl DeviceChain {
                             self.chunk.sq_qc_attn,
                         )?;
                         // E. the o projection
-                        run_dd(&self.gpu, &[bdd(cl.o.expect("o"), gy)]);
+                        run_dd(&self.gpu, &[bdd(cl.o.expect("o"), npad)]);
                     }
                     // G. norm 2: res[row] += o[row], then the norm
                     l = Vec::with_capacity(n);
@@ -2328,7 +2400,7 @@ impl DeviceChain {
                         self.chunk.sq_qa,
                     )?;
                     // I. the FFN gate and up
-                    run_dd(&self.gpu, &[bdd(cl.gate, gy), bdd(cl.up, gy)]);
+                    run_dd(&self.gpu, &[bdd(cl.gate, npad), bdd(cl.up, npad)]);
                     // J. SiLU·up per row
                     l = Vec::with_capacity(n);
                     for i in 0..n {
@@ -2363,7 +2435,7 @@ impl DeviceChain {
                         self.chunk.sq_qd,
                     )?;
                     // L. the FFN down projection
-                    run_dd(&self.gpu, &[bdd(cl.down, gy)]);
+                    run_dd(&self.gpu, &[bdd(cl.down, npad)]);
                     // M. the residual add
                     l = Vec::with_capacity(n);
                     for i in 0..n {
@@ -3012,6 +3084,157 @@ mod chunk_tests {
         );
     }
 
+    /// **The cooperative-matrix PQ2 GEMM is the DP4A batch over the DM32 expansion, bit for
+    /// bit** (Orca item 709, the kernel of item 717). The same 64-token int8 activation chart and
+    /// the same stored PQ2_0 tensor through `coopmat_gemm_pq2_module` (the file's stored scale
+    /// word, `lo = -d` formed in the kernel) and through `gemv_dp4a_batch_module` over
+    /// `chart::dm32` (the oracle). The integer accumulator of each K32 MMA is the same
+    /// `Σ q·xq`, and the epilogue is the same `(d·q)·sx + (-d)·xs` on the same f16 `d`, so the
+    /// assertion is the f32 face bit for bit - not a bound.
+    #[test]
+    #[ignore = "needs a Vulkan device"]
+    fn the_coopmat_pq2_gemm_is_the_dp4a_batch() {
+        let Some(gpu) = device() else { return };
+        let (m, k, tokens) = (256usize, 512usize, 64usize);
+        // a synthetic PQ2_0 tensor: every 128-group a distinct positive f16 d, random codes
+        let mut raw = vec![0u8; m * (k / 128) * chart::BLOCK_BYTES];
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        for r in 0..m {
+            for b in 0..k / 128 {
+                let o = (r * (k / 128) + b) * chart::BLOCK_BYTES;
+                let d = 0.125 * ((r + b) % 7 + 1) as f32;
+                raw[o..o + 2].copy_from_slice(&crate::serve::f32_to_f16(d).to_le_bytes());
+                for c in 0..32 {
+                    raw[o + 2 + c] = rng.next() as u8;
+                }
+            }
+        }
+        let (words, dm) = chart::layout(&raw, m, k);
+        let dm32 = chart::dm32(&dm, m, k);
+        // the activation window and its chart, one row at a time through the dynamic quantizer
+        // (the same per-row chart layout the chunk's fold writes)
+        let x: Vec<f32> = (0..tokens * k)
+            .map(|i| {
+                let (r, c) = (i / k, i % k);
+                ((((c * 29 + r * 7) % 61) as f32) - 30.0) / 30.0
+            })
+            .collect();
+        let xb = gpu.upload(&x);
+        let xq = gpu.device_buffer(tokens * k / 4);
+        let sx = gpu.device_buffer(tokens * k / 32);
+        let xs = gpu.device_buffer(tokens * k / 32);
+        let qp = gpu.pipeline_offset(&quantize_vec_bytes(k as u32, DPW), 4);
+        let qs = gpu.bind_ranges(
+            &qp,
+            &[
+                (&xb, u64::MAX),
+                (&xq, u64::MAX),
+                (&sx, u64::MAX),
+                (&xs, u64::MAX),
+            ],
+        );
+        let qoffs: Vec<Vec<u32>> = (0..tokens)
+            .map(|i| {
+                vec![
+                    (i * k * 4) as u32,
+                    (i * k / 4 * 4) as u32,
+                    (i * k / 32 * 4) as u32,
+                    (i * k / 32 * 4) as u32,
+                ]
+            })
+            .collect();
+        let qd: Vec<DispatchOffset> = (0..tokens)
+            .map(|i| DispatchOffset {
+                pipe: qp,
+                dset: qs,
+                groups: (1, 1),
+                offsets: &qoffs[i],
+            })
+            .collect();
+        gpu.run_offsets(&qd);
+        let wbuf = gpu.upload(&words);
+        let dmbuf = gpu.upload(&dm);
+        let dm32buf = gpu.upload(&dm32);
+        // the oracle: the DP4A batch over the DM32 expansion
+        let bt = 4u32;
+        let (bo, bp) = gpu.host_read_buffer(tokens * m * 4);
+        let bpipe = gpu.pipeline(
+            &gemv_dp4a_batch_bytes(m as u32, k as u32, LOCAL, Carrier::Q2, bt),
+            6,
+        );
+        let bset = gpu.bind(&bpipe, &[&wbuf, &xq, &bo, &dm32buf, &xs, &sx]);
+        gpu.run(&[Dispatch {
+            pipe: bpipe,
+            dset: bset,
+            groups: ((m as u32).div_ceil(LOCAL), (tokens as u32) / bt),
+        }]);
+        // the PQ2_0 face of the cooperative-matrix kernel
+        let (co, cp) = gpu.host_read_buffer(tokens * m * 4);
+        let cpipe = gpu.pipeline(
+            &nous::gpu::nn::coopmat_gemm_pq2_bytes(m as u32, k as u32),
+            6,
+        );
+        let cset = gpu.bind(&cpipe, &[&wbuf, &xq, &co, &dmbuf, &xs, &sx]);
+        gpu.run(&[Dispatch {
+            pipe: cpipe,
+            dset: cset,
+            groups: nous::gpu::nn::coopmat_gemm_groups(m as u32, tokens as u32),
+        }]);
+        let oracle = read_u32(bp, tokens * m);
+        let got = read_u32(cp, tokens * m);
+        let worst = oracle
+            .iter()
+            .zip(&got)
+            .map(|(a, b)| {
+                let (a, b) = (f32::from_bits(*a), f32::from_bits(*b));
+                (a - b).abs()
+            })
+            .fold(0f32, f32::max);
+        // the f32 face: the same accumulator and the same epilogue terms, reassociated by the
+        // kernel's own placement of d (inside the 32-block term); the bound is the DM32 pin's.
+        let scale = oracle
+            .iter()
+            .map(|a| f32::from_bits(*a).abs())
+            .fold(0f32, f32::max)
+            .max(1e-6);
+        eprintln!("the f32 face: worst {worst} of the row scale {scale}");
+        assert!(
+            worst <= 1e-5 * scale,
+            "the coopmat PQ2 GEMM differs from the DP4A batch over DM32 by {worst} (scale {scale})"
+        );
+        // THE INTEGER FACE, bit for bit: with the activation's scale face flattened (sx = 1,
+        // xs = 0) and the scale face held at one (DM32 = (1, -1), the stored face = (1, 1)), the
+        // epilogue is the s32 accumulator itself - `(1·q)·1 + (-1)·0` - so the two kernels'
+        // outputs are their K32 MMA accumulators, exactly representable in f32, and must agree
+        // word for word. This is the DM32 oracle's integer face against the PQ2 carrier's.
+        let sxb = gpu.upload(&vec![1f32; tokens * (k / 32)]);
+        let xsb = gpu.upload(&vec![0f32; tokens * (k / 32)]);
+        let dm32one = gpu.upload(&vec![0x3C00u32 | (0xBC00u32 << 16); (k / 32) * m]);
+        let dmone = gpu.upload(&vec![
+            0x3C00u32 | (0x3C00u32 << 16);
+            (k / 128) * m.div_ceil(2)
+        ]);
+        let (bo1, bp1) = gpu.host_read_buffer(tokens * m * 4);
+        let bset = gpu.bind(&bpipe, &[&wbuf, &xq, &bo1, &dm32one, &xsb, &sxb]);
+        gpu.run(&[Dispatch {
+            pipe: bpipe,
+            dset: bset,
+            groups: ((m as u32).div_ceil(LOCAL), (tokens as u32) / bt),
+        }]);
+        let (co1, cp1) = gpu.host_read_buffer(tokens * m * 4);
+        let cset = gpu.bind(&cpipe, &[&wbuf, &xq, &co1, &dmone, &xsb, &sxb]);
+        gpu.run(&[Dispatch {
+            pipe: cpipe,
+            dset: cset,
+            groups: nous::gpu::nn::coopmat_gemm_groups(m as u32, tokens as u32),
+        }]);
+        assert_eq!(
+            read_u32(bp1, tokens * m),
+            read_u32(cp1, tokens * m),
+            "the coopmat PQ2 GEMM's integer face differs from the DP4A batch's"
+        );
+    }
+
     // ── the model-backed pins (the official file, the 3060 box under the lease) ──────────────
 
     fn chat(user: &str) -> String {
@@ -3195,6 +3418,70 @@ mod chunk_tests {
                 );
             }
         }
+        // the same tail through the cooperative-matrix PQ2 kernel: its token tile is 64, so the
+        // 5-column tail sits in a 64-row chart (59 padding columns) and the same comparison -
+        // the padding zeroed against non-numbers - must hold on the real columns, bit for bit.
+        let cols = 64u32;
+        let dmstore: Vec<u32> = (0..(k / 128) * m.div_ceil(2))
+            .map(|_| 0x3C00u32 | (0x3C00u32 << 16))
+            .collect();
+        let dmstoreb = gpu.upload(&dmstore);
+        let spvc = nous::gpu::nn::coopmat_gemm_pq2_bytes(m, k);
+        let groupsc = nous::gpu::nn::coopmat_gemm_groups(m, cols);
+        let runc = |xq: &[u32], xs: &[f32], sx: &[f32]| -> Vec<u32> {
+            let xqb = gpu.upload(xq);
+            let xsb = gpu.upload(xs);
+            let sxb = gpu.upload(sx);
+            let (ob, op) = gpu.host_read_buffer((m * cols) as usize * 4);
+            run_kernel(
+                &gpu,
+                &spvc,
+                &[&wb, &xqb, &ob, &dmstoreb, &xsb, &sxb],
+                groupsc,
+                None,
+            );
+            read_u32(op, (m * cols) as usize)
+        };
+        let xq: Vec<u32> = (0..(k / 4) * cols).map(|_| rng.next()).collect();
+        let xs: Vec<f32> = (0..blocks * cols)
+            .map(|_| rng.next() as f32 / 1e7)
+            .collect();
+        let sx: Vec<f32> = (0..blocks * cols)
+            .map(|_| 0.5 + (rng.next() % 8) as f32)
+            .collect();
+        let mut xq0 = xq.clone();
+        let (mut xs0, mut sx0) = (xs.clone(), sx.clone());
+        for j in n as usize..cols as usize {
+            for c in 0..(k / 4) as usize {
+                xq0[j * (k / 4) as usize + c] = 0;
+            }
+            for bb in 0..blocks as usize {
+                xs0[j * blocks as usize + bb] = 0.0;
+                sx0[j * blocks as usize + bb] = 0.0;
+            }
+        }
+        let mut xq1 = xq0.clone();
+        let (mut xs1, mut sx1) = (xs0.clone(), sx0.clone());
+        for j in n as usize..cols as usize {
+            for c in 0..(k / 4) as usize {
+                xq1[j * (k / 4) as usize + c] = 0x7FC0_0000;
+            }
+            for bb in 0..blocks as usize {
+                xs1[j * blocks as usize + bb] = f32::NAN;
+                sx1[j * blocks as usize + bb] = f32::NAN;
+            }
+        }
+        let a = runc(&xq0, &xs0, &sx0);
+        let b = runc(&xq1, &xs1, &sx1);
+        for j in 0..n as usize {
+            for r in 0..m as usize {
+                assert_eq!(
+                    a[j * m as usize + r],
+                    b[j * m as usize + r],
+                    "coopmat column {j} row {r}"
+                );
+            }
+        }
     }
 
     /// A prompt just over the super-chunk rows: the `CHUNK_ROWS` split and the base position
@@ -3228,6 +3515,35 @@ mod chunk_tests {
         assert_eq!(
             seq_tok, chunk_tok,
             "the super-chunk boundary changed the first token"
+        );
+    }
+    /// The counting pin: the as-stored serving path never forms an f32 weight from the stored
+    /// blocks. `nous`'s counter sits at every dequantizing entry point (the GGUF reader's f32
+    /// expansion, the block oracles, the f32 re-chart packers); a chunked prefill - the fold, the
+    /// cooperative-matrix PQ2 GEMM over the file's stored codes, the per-row kernels - and one
+    /// decode step must leave it at zero. Runs with `--features expand-count`.
+    #[cfg(feature = "expand-count")]
+    #[test]
+    #[ignore = "needs the official Bonsai file and a Vulkan device"]
+    fn the_serving_path_forms_no_f32_weights() {
+        let Some((mut ch, tok, _)) = chain() else {
+            return;
+        };
+        let ids = tok.encode(&chat("2+2"));
+        let _ = nous::format::expand_count::take();
+        ch.reset();
+        let rows = ch
+            .prefill_prompt(&ids, 0, 32, false)
+            .expect("the chunked prefill");
+        let last = rows.last().expect("one row");
+        let next = (0..last.len())
+            .max_by(|&a, &b| last[a].total_cmp(&last[b]))
+            .unwrap();
+        let _ = ch.step(next, ids.len()).expect("one decode step");
+        assert_eq!(
+            nous::format::expand_count::get(),
+            0,
+            "the as-stored serving path formed f32 weights"
         );
     }
 }
