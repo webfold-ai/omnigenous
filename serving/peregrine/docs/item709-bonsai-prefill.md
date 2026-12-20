@@ -388,8 +388,10 @@ and is withdrawn - the arithmetic reading above is the support.)
 
 ## 1c. The cooperative-matrix PQ2 GEMM (the new lever, item 717)
 
-Item 717's kernel (apeiron PR 124 at `6c19edf3`, taken here by the LOCAL path override - the chain
-consumes it by tag after `v0.5.0` or the next patch tag) is the PQ2_0 carrier through the
+Item 717's kernel (apeiron PR 124, merged as main `16c65413`; taken here by the LOCAL path
+override - the chain consumes it by tag after `v0.5.0` or the next patch tag; the kernel files
+are byte-identical to the PR head `6c19edf3` where the rows below were measured, so the receipts
+stand) is the PQ2_0 carrier through the
 cooperative-matrix int8 GEMM: one spec face on the one `coopmat_gemm` kernel body, the 2-bit codes
 widened in the kernel by the phase mask (the raw code, no table, no weight value), the file's
 stored f16 `d` read from the 128-group's row-pair scale word, and `lo = -d` formed in the kernel -

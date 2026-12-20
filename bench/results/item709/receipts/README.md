@@ -51,8 +51,9 @@ current body does not cite them; they are kept so the page's stage table stays a
 ## The coopmat PQ2 round (2026-12-20T10:03-11:41Z)
 
 The same artifact [real ededc9fc0a8a] on both hosts. **3060 box** (under the item lease,
-10:03-11:41Z): `3060/coopmat-gemm-pin.log` (the coopmat PQ2 GEMM against the DP4A batch over
-DM32, the integer face bit for bit), `3060/chunkpins.log` (the widths 2..=40, the same prompt
+10:03-11:41Z): `3060/coopmat-gemm-pin.log` and `3060/coopmat-gemm-pin-16c65413.log` (the coopmat PQ2 GEMM against
+the DP4A batch over DM32, the integer face bit for bit; the second is the re-run at apeiron main
+`16c65413`, whose kernel files are byte-identical to the PR head), `3060/chunkpins.log` (the widths 2..=40, the same prompt
 twice, the chunked = sequential first token, the tail pin with its coopmat arm, the two offset
 pins: 6 passed, 316.29 s), `3060/boundary.log` (the super-chunk boundary pin, 1 passed, 751.75 s),
 `3060/counting-pin.log` (the f32-expansion counting pin, 1 passed, 19.24 s), `3060/parity.log` (the
