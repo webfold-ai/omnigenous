@@ -153,14 +153,28 @@ saving less the fold's own device time and the barriers of the 627 extra dispatc
 
 ## The rows
 
-The paired A/B above is the controlled row. The Engine rows (the serving path, 32-token cap,
-the three scored prompts and the ~256 fixture) before and after the fold, all with identical
-greedy output ids: decode 8.6/8.0/7.7/8.2 tok/s before and 8.0/4.3-7.8/3.5-.../8.2 after, prefill
-6.9-7.4 before and 4.5-7.1 after. The box's multi-lane load swings more than the fold saves on
-that path, so those row medians are not separable; the paired DeviceChain A/B in the same hold is
-the measurement that is. Every row carries VRAM peak 6,707-6,708 MiB (the chart 6,484.6 MiB), host
-RSS high-water 1,556-1,562 MiB on the device chain and 8,586-8,603 MiB on the Engine path.
+Every row: greedy, one slot, a fresh state, MTP OFF (the Engine skips the MTP draft block; MTP on
+is not served by this path, so there is no MTP-on row to report). VRAM is the process's
+allocator peak / the card reading; RSS is the host high-water mark. The 3090 Ti host has one
+desktop owner, the 3060 box is shared - its co-tenants are the box's other lanes (load average
+40-60 through these runs), which is why its rows are marked noisy.
 
+| host | path | prompt tok | prefill tok/s | TTFT s | decode tok/s | VRAM MiB | RSS HWM MiB |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 3090 Ti | DeviceChain (fold on device) | 32 / 29 / 53 / 264 / 2062 | 11.7-12.2 | 2.4-4.3 / 22.1 / 190.5 | 9.7-12.1 | 6,796 | 1,519 |
+| 3090 Ti | Engine (fold on device) | 32 / 29 / 53 / 2062 | 10.7-12.0 | 2.4-4.4 / 192.9 | 11.9-14.0 | 6,796 | 8,560 |
+| 3090 Ti | Engine, item 688 record (before) | 32 / 29 / 53 / 525 / 2062 | 8.9-9.6 | 3.04-5.55 / 56.1 / 232.4 | 9.3-11.1 | 6,793 | 8,546 |
+| 3090 Ti | Prism fork, item 688 record | the same PQ2_0 file | 1,838 | - | 93.33 | - | - |
+| 3060 | DeviceChain, host fold arm | 32 / 29 / 53 | 6.7-7.3 | - | 6.8-7.3 | 6,707 | 1,559 |
+| 3060 | DeviceChain, device fold arm | 32 / 29 / 53 | 8.5-9.5 | - | 8.8-9.4 | 6,708 | 1,562 |
+| 3060 | Engine (fold on device) | 32 / 29 / 53 / 2062 | 5.4-7.5 | 3.9-7.2 / 384.3 | 4.6-8.7 | 6,707 | 8,586 |
+
+The Prism row is the item 688 record's and is not re-run here (the binary is on that host; the
+same record carries the Engine row that is the "before" column). The 3090 Ti artifact was
+verified before the first load (sha256 `ededc9fc0a8a...`). The 3090 Ti processes exit 139 at
+teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own
+teardown behaviour. The as-stored target is not met: prefill 10.7-12.2 tok/s against Prism's
+1,838 is a 150-170x gap, named in the section above.
 
 ## The measured gap
 
