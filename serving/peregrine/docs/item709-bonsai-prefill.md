@@ -340,6 +340,12 @@ the 3060 Engine) and loses on short ones (the `DM32` build is a fixed ~0.8 s per
 32-token prompt pays it against 3.7 s of work). The 3090 Ti Engine 2K row is flat - there the
 per-row seam, not the projection, is the limit.
 
+The quality column is unchanged: the chunk's first greedy token is the sequential prefill's on
+all five scored prompts (the pin), and the full greedy continuations of the arithmetic, format
+and coding rows are identical id for id. The 3060's co-tenants are the box's other lanes (load
+average 40-60 through these runs); the 3090 Ti host's single desktop owner. The artifact was
+verified before every load (sha256 begins `ededc9fc`).
+
 **The target is not met, and the mechanism is named.** Pre-registered: prefill within 3x of
 Prism (>= 613 tok/s), decode within 2x (>= 46.7). Measured: prefill 12.3 (149x), decode 10.0
 (9.3x) on the 3090 Ti. The batch GEMM is ~2x the decode gemv, not 4x: `bt = 8` measured the same
