@@ -1,5 +1,0 @@
-{"chart_mib":6484,"decision":"fits","kind":"fit","margin_mib":650,"need_mib":6548,"projections":401,"vram_free_mib":7839}
-{"device_bytes":6799564800,"device_target_mib":6484.6,"hwm_mib":1562.9,"kind":"load","load_s":16.24,"rss_mib":1504.1,"vram_free_mib_after_load":993,"vram_used_mib_after_load":6848}
-{"argmax_agree_all_steps":false,"kind":"vs_cpu","layers":1,"tokens":6,"worst_logit_max_abs_diff":0.4967942237854004}
-{"argmax_agree_all_steps":true,"kind":"vs_cpu","layers":4,"tokens":6,"worst_logit_max_abs_diff":0.6752297878265381}
-{"argmax_agree_all_steps":false,"kind":"vs_cpu","layers":64,"tokens":6,"worst_logit_max_abs_diff":5.140923023223877}

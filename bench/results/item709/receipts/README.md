@@ -47,27 +47,3 @@ its binary is on that host and it has no receipt in this tree.
 `runs/` and `runs-3090/` are the previous seat's raw outputs at the earlier heads - the stage
 table (host fold against the device fold), the paired A/B and the rows before the chunk. The
 current body does not cite them; they are kept so the page's stage table stays auditable.
-
-## The coopmat PQ2 round (2026-12-20T10:03-11:41Z)
-
-The same artifact [real ededc9fc0a8a] on both hosts. **3060 box** (under the item lease,
-10:03-11:41Z): `3060/coopmat-gemm-pin.log` and `3060/coopmat-gemm-pin-16c65413.log` (the coopmat PQ2 GEMM against
-the DP4A batch over DM32, the integer face bit for bit; the second is the re-run at apeiron main
-`16c65413`, whose kernel files are byte-identical to the PR head), `3060/chunkpins.log` (the widths 2..=40, the same prompt
-twice, the chunked = sequential first token, the tail pin with its coopmat arm, the two offset
-pins: 6 passed, 316.29 s), `3060/boundary.log` (the super-chunk boundary pin, 1 passed, 751.75 s),
-`3060/counting-pin.log` (the f32-expansion counting pin, 1 passed, 19.24 s), `3060/parity.log` (the
-Bonsai device parity and the device fold parity), `3060/libsuite-coopmat.log` (the gpu-feature lib
-suite: 310 passed / 5 failed / 21 ignored), `3060/clippy.log` and `3060/fmt.log` (the touched file
-clean; the package's base diffs in hybrid.rs and model/mod.rs), and the rows
-`3060/coopmat-dev-chunk32-{0,1}-20261220T103724Z.jsonl`,
-`3060/coopmat-engine-chunk32-{0,1}-20261220T103724Z.jsonl` (dial 0 = the DP4A batch, dial 1 = the
-coopmat) and `3060/coopmat-vs-cpu-20261220T103724Z.jsonl` (the chunked first-token agreement
-against the CPU reference).
-
-**3090 Ti host** (under the host lease, 11:04-11:37Z): `3090ti/coopmat-dev-chunk32-{0,1}-20261220T110449Z.jsonl`,
-`3090ti/coopmat-engine-chunk32-{0,1}-20261220T110449Z.jsonl` (the Engine's 2K request did not finish
-on that host), `3090ti/coopmat64-dev-{0,1}-20261220T112159Z.jsonl` (chunk 64) and
-`3090ti/coopmat32b-dev-{0,1}-20261220T113108Z.jsonl` (chunk 32, the second pair). The 3090 Ti
-processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688
-record's own teardown behaviour.
