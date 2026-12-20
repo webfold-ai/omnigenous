@@ -134,14 +134,20 @@ saving less the fold's own device time and the barriers of the 627 extra dispatc
 
 ## Counts (the 3060 box, 2026-12-19T23:33Z, under the item lease)
 
-- **the gpu-feature lib suite** (carries `qwen4_load_tests` and the Bonsai device tests):
-  **310 passed / 3 failed / 12 ignored**. The three are the pre-existing failures in files this
-  change never touches: `serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+- **the gpu-feature lib suite** (carries `qwen4_load_tests` and the Bonsai device tests), at the
+  final head: **310 passed / 4 failed / 13 ignored**. Three are the pre-existing failures in
+  files this change never touches:
+  `serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
   `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
-  `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`.
+  `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`. The fourth,
+  `serve::gpu::qwen4_device_tests::idx_topk_cut_timings`, is a GPU timing assertion
+  (`serve/gpu.rs:9332`) that PASSED in the earlier run on the same tree and failed in this one
+  under the shared card - flaky, and not in this diff.
 - **the ignored Bonsai device parity** on the official file
   (`device_parity_on_the_official_file`): **1 passed / 0 failed**.
 - **the device fold parity** (`the_device_fold_is_the_host_fold`): **1 passed / 0 failed**.
+- **the batch GEMM parity** (`the_batch_gemm_over_the_pq2_chart_is_the_decode_gemv`): **1 passed**,
+  and its pure half (`the_batch_dm_is_the_stored_scale_expanded_with_its_negation`) passed.
 - **fmt**: the touched file is clean; the workspace at base 199909246cd8 has 24 pre-existing
   diffs in `hybrid.rs`, `model/mod.rs` and `qsa_field.rs` (this rustfmt).
 - **clippy** `-D warnings -A clippy::too_many_arguments`: the peregrine **lib 0 diagnostics**.
