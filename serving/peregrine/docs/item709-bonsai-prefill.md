@@ -511,6 +511,20 @@ The coopmat GEMM's 64-token tile is not tailed here: `TOK` is a per-token-count 
 constant and the projection descriptor sets are bound at load, so wiring it needs a per-call
 pipeline table - not in this round.
 
+### 1e. The attention read's host twin (item 723, step a)
+
+`host_attention` now performs the three operations the item 723 shape names, so it is the device
+read's twin: the score dot fused (`mul_add` in f64), the exponential the pinned software
+`exp_pinned` on the f32 difference, and the output accumulate fused; the crate is built with
+`+fma` on both sides. The reason is measured on the device: NVIDIA's shader compiler contracts a
+product feeding a sum into an FMA despite `NoContraction`, so a separately rounded sum cannot be
+reproduced there, while an explicit fused multiply-add has one IEEE-defined result on both sides.
+The device read itself - one dispatch a step with `n` read on the device and the dial back to
+this host twin - is NOT wired in this round: it moves the K/V carrier into device buffers with a
+context capacity the chain does not yet carry at load. The chunk pins re-run with the new host
+twin pass (the widths 2..=40 one answer, the same prompt twice bit-identical, the chunked =
+sequential first token, on the 3090 Ti).
+
 ### 2. The fold on device
 
 The pinned apeiron carries the three kernels the device fold needs: `fwht_fixed_module` (the

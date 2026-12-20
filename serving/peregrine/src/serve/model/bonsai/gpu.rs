@@ -1420,17 +1420,25 @@ fn host_attention(
             let mut mx = NEG_BIG;
             for (pp, sc) in scores.iter_mut().enumerate() {
                 let kp = &kv.k[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
-                let s = (0..hd).map(|i| qh[i] as f64 * kp[i] as f64).sum::<f64>() * scale;
+                // the three lines the item 723 shape names: the score dot fused, the exp
+                // pinned, the output accumulate fused - so the host read is the device read's
+                // twin, one IEEE operation per product
+                let s = (0..hd)
+                    .fold(0f64, |acc, i| (qh[i] as f64).mul_add(kp[i] as f64, acc))
+                    * scale;
                 *sc = s;
                 mx = mx.max(s);
             }
-            let ex: Vec<f64> = scores.iter().map(|s| (s - mx).exp()).collect();
+            let ex: Vec<f64> = scores
+                .iter()
+                .map(|s| f64::from(nous::gpu::nn::exp_pinned((s - mx) as f32)))
+                .collect();
             let z: f64 = ex.iter().sum();
             for (pp, &ee) in ex.iter().enumerate() {
                 let vp = &kv.v[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
                 let a = (ee / z) as f32;
                 for i in 0..hd {
-                    oh[i] += a * vp[i];
+                    oh[i] = a.mul_add(vp[i], oh[i]);
                 }
             }
         });
