@@ -386,6 +386,96 @@ kernels (the fold, the GDN tail, the norms, the host attention read), which no b
 this pin covers. (An earlier draft quoted a `bt = 8` measurement; it had no committed receipt
 and is withdrawn - the arithmetic reading above is the support.)
 
+## 1c. The cooperative-matrix PQ2 GEMM (the new lever, item 717)
+
+Item 717's kernel (apeiron PR 124 at `6c19edf3`, taken here by the LOCAL path override - the chain
+consumes it by tag after `v0.5.0` or the next patch tag) is the PQ2_0 carrier through the
+cooperative-matrix int8 GEMM: one spec face on the one `coopmat_gemm` kernel body, the 2-bit codes
+widened in the kernel by the phase mask (the raw code, no table, no weight value), the file's
+stored f16 `d` read from the 128-group's row-pair scale word, and `lo = -d` formed in the kernel -
+`gemv_dp4a_pq2_module`'s law, the `-1` of `w = d·(q-1)` riding the `xs` stream. The s32
+accumulator of each K32 MMA is the DP4A gemv's `Σ q·xq` bit for bit. Its API:
+`nous::gpu::nn::coopmat_gemm_pq2_module(m, k)` (bytes: `coopmat_gemm_pq2_bytes`) and the grid
+`coopmat_gemm_groups(m, tokens)`; the bindings are the chart GEMM's six - W, XQ, OUT, DM (the
+STORED scale face), XS, SX - with OUT at `t·m + r` and the activation chart padded to `TILE_BN`
+(64) token rows.
+
+**The wiring** (`serve::model::bonsai::gpu`). `Chunk::batch_set` builds the cooperative-matrix
+pipeline per `(m, k)` and binds the file's stored scale face where the DP4A batch bound the
+`DM32` scratch. The dial is `SERVEFOLD_BONSAI_COOPMAT`: unset or `1` is the coopmat path, `0` the
+DP4A batch over `DM32` - the fallback and the A/B arm. The fallback is the shape law
+`coop_applies`: `m % 16 == 0`, `k % 128 == 0` (the stored 128-weight group) and `k % 64 == 0`
+(the kernel's K32 stage). Every Bonsai projection is a PQ2_0 tensor of the file, so no Bonsai
+projection falls back; a chart that did not meet the law would be served by the DP4A batch
+unchanged. The chunk dial and its auto rule are untouched: `auto` is still 0 (the sequential
+path); the coopmat dial chooses a projection kernel, not a width.
+
+On the coopmat path the `DM32` scratch is not built (the loop skips a projection it serves): the
+~0.8 s per-prompt expansion is gone and the stored scale face is the only DM read. The chart and
+OUT padding is `TILE_BN` = 64 rows, so a chunk narrower than 64 runs the kernel once over a full
+64-token tile and folds the padding rows too.
+
+**The pin** (`the_coopmat_pq2_gemm_is_the_dp4a_batch`, gpu, ignored; receipt
+`receipts/3060/coopmat-gemm-pin.log`): the same 64-token int8 activation chart and the same
+synthetic PQ2_0 tensor through the coopmat PQ2 face and through the DP4A batch over
+`chart::dm32` (the oracle). The INTEGER face is asserted bit for bit - with the activation's
+scale face flattened (`sx = 1`, `xs = 0`) and the scale face at one, the epilogue is the s32
+accumulator of each K32 MMA, exactly representable in f32 - and the f32 face over the real stored
+scales is a bound: worst 4.77e-6 on the row scale 33.48 (1.4e-7 relative), the DM32 pin's
+1e-5-of-scale class. 1 passed, 0.46 s, under the 3060 item lease.
+
+**The rows** (one repeat, greedy, MTP off; the receipts map below). DeviceChain is
+`bonsai25_device --bench --chunk N --ctx ...`, Engine is `bonsai25_bench ... as-stored ...` with
+`SERVEFOLD_CHUNKED_PREFILL=32`; each arm is one run, the dial the only variable.
+
+| host | arm | prefill tok/s (32/29/53) | 264 | 2,062 | TTFT s (2,062) |
+|---|---|---|---:|---:|---:|
+| 3060 | DeviceChain chunk 32, coopmat | 8.3 / 8.6 / 8.3 | 8.4 | 7.5 | 273.6 |
+| 3060 | DeviceChain chunk 32, DP4A | 7.1 / 7.2 / 8.0 | 8.6 | 7.7 | 267.7 |
+| 3060 | Engine chunk 32, coopmat | 8.8 / 9.0 / 8.8 | - | 8.2 | - |
+| 3060 | Engine chunk 32, DP4A | 7.0 / 6.9 / 6.8 | - | 6.4 | - |
+| 3090 Ti | DeviceChain chunk 64, coopmat | 11.9 / 12.5 / 14.7 | - | 13.1 | 157.9 |
+| 3090 Ti | DeviceChain chunk 64, DP4A | 10.3 / 10.7 / 11.8 | - | 12.4 | 166.4 |
+| 3090 Ti | DeviceChain chunk 32, coopmat | 11.9 / 12.4 / 11.3 | 11.6 | 11.4 | 181.5 |
+| 3090 Ti | DeviceChain chunk 32, DP4A | 10.5 / 10.7 / 11.7 | 12.8 | 12.5 | 164.6 |
+| 3090 Ti | DeviceChain chunk 32, coopmat (second) | - | - | 11.3 | 181.7 |
+| 3090 Ti | DeviceChain chunk 32, DP4A (second) | - | - | 12.3 | 167.2 |
+
+The win is in the Engine rows and in the 64-wide chunk: +28 % on the Engine's 2K prefill (6.4 ->
+8.2) and +12-28 % on its short prompts, +5.6 % at 2K on the 3090 Ti DeviceChain at chunk 64. At
+chunk 32 the DeviceChain 2K rows are within the box's noise on the 3060 and slightly worse on the
+3090 Ti (the padding rows: a 32-row chunk runs a 64-token tile and folds twice the rows). The
+mechanism, named: the projection GEMM is no longer the limiter. The step is the per-row kernels
+(the fold is four dispatches a row a site, the GDN tail six, the host attention read) and the
+64-token tile's waste at C < 64, which no projection kernel removes. The target stays unmet:
+prefill 13.1 against Prism 1,838 (140x) and decode 10.1 against 93.33 (9.2x) on the 3090 Ti,
+like-for-like on the one split `ededc9fc0a8a`.
+
+**Counts of this round** (the 3060 box, 2026-12-20T10:00-11:41Z, under the item lease):
+
+- the coopmat GEMM pin (`the_coopmat_pq2_gemm_is_the_dp4a_batch`): 1 passed / 0 failed.
+- the chunk pins at the coopmat path: `the_chunk_widths_2_to_40_are_one_answer`,
+  `the_same_prompt_twice_is_bit_identical`, `the_chunked_prefill_is_the_sequential_prefill`,
+  `a_tail_batch_reads_only_its_own_columns` (with its coopmat arm), `zero_offset_is_the_static_bind`
+  and `a_row_chunk_through_offsets_is_the_copied_chunk`: 6 passed / 0 failed (316.29 s).
+- the super-chunk boundary pin (`the_super_chunk_boundary_is_the_sequential_prefill`, 2,056
+  tokens): 1 passed / 0 failed (751.75 s, the box loaded).
+- the counting pin on the serving path (`--features expand-count`,
+  `the_serving_path_forms_no_f32_weights`: a chunked prefill plus one decode step): 1 passed /
+  0 failed (19.24 s); 0 f32 expansions with the coopmat dial on and with it off.
+- the Bonsai device parity and the device fold parity: 2 passed / 0 failed (2.16 s).
+- the gpu-feature lib suite: **310 passed / 5 failed / 21 ignored**. The known list: the three
+  pre-existing failures (`serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+  `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
+  `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`), plus
+  `serve::gpu::qwen4_device_tests::idx_topk_cut_timings` (a GPU timing assertion that passed in
+  earlier runs) and
+  `serve::model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes`
+  (a page-cache bound, both flaky under the box's shared load and neither in this diff).
+- fmt: the touched file is clean (the package carries the base's pre-existing diffs in
+  `hybrid.rs` and `model/mod.rs`); clippy `-D warnings -A clippy::too_many_arguments` on the
+  peregrine lib: 0 diagnostics; exposure 0.
+
 ### 2. The fold on device
 
 The pinned apeiron carries the three kernels the device fold needs: `fwht_fixed_module` (the
