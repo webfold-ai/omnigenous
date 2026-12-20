@@ -312,7 +312,8 @@ mod tests {
         let (m, k) = (3usize, 256usize);
         let kb = k / 128;
         let mut raw = vec![0u8; m * kb * BLOCK_BYTES];
-        let d = [0.5f32, 0.25, 1.0, 0.75];
+        // one distinct positive scale per (row, group), exact in f16
+        let d: Vec<f32> = (0..m * kb).map(|i| 0.125 * (i % 8 + 1) as f32).collect();
         for r in 0..m {
             for b in 0..kb {
                 let o = (r * kb + b) * BLOCK_BYTES;
