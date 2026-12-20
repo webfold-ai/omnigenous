@@ -1544,6 +1544,10 @@ struct BSite {
     /// the cooperative-matrix kernel (its grid is tiles, not `m/local` rows); `false` is the
     /// DP4A batch over the DM32 scratch
     coop: bool,
+    /// the same PQ2 face with the token limit set to half the tile (item 720's `TOK`): a chunk of
+    /// at most that many rows does no MMA work on the padded columns, the live fragments'
+    /// arithmetic unchanged
+    tail: Option<(Pipeline, DescriptorSet)>,
 }
 
 /// One layer's dynamic descriptor sets for the chunk path: one set per kernel, each binding this
@@ -1657,6 +1661,8 @@ struct Chunk {
     s_final: DescriptorSet,
     /// the cooperative-matrix PQ2 GEMM per projection shape, when the path is on
     coop: HashMap<(usize, usize), Pipeline>,
+    /// the same kernel's half-tile token tail per projection shape
+    tail: HashMap<(usize, usize), Pipeline>,
     /// the dial captured ONCE at load: the projection sets are bound for it and the row
     /// padding must be the kernel's own, so a mid-process change of the variable is ignored
     coop_dial: bool,
@@ -1705,21 +1711,46 @@ impl Chunk {
                     6,
                 )
             });
+            let dset = gpu.bind_ranges(
+                &pipe,
+                &[
+                    (&pr.w, wb),
+                    (xq, u64::MAX),
+                    (out, u64::MAX),
+                    (&pr.dm, u64::MAX),
+                    (xs, u64::MAX),
+                    (sx, u64::MAX),
+                ],
+            );
+            // the half-tile tail: a chunk of at most TILE_BN/2 rows leaves the second half of the
+            // token tile as padding, and this face's fragments there do no work
+            let tail_pipe = *self.tail.entry((pr.m, pr.k)).or_insert_with(|| {
+                gpu.pipeline_offset(
+                    &nous::gpu::nn::coopmat_gemm_pq2_tail_bytes(
+                        pr.m as u32,
+                        pr.k as u32,
+                        nous::gpu::nn::TILE_BN / 2,
+                    ),
+                    6,
+                )
+            });
+            let tail = gpu.bind_ranges(
+                &tail_pipe,
+                &[
+                    (&pr.w, wb),
+                    (xq, u64::MAX),
+                    (out, u64::MAX),
+                    (&pr.dm, u64::MAX),
+                    (xs, u64::MAX),
+                    (sx, u64::MAX),
+                ],
+            );
             return BSite {
                 pipe,
                 m: pr.m,
                 coop: true,
-                dset: gpu.bind_ranges(
-                    &pipe,
-                    &[
-                        (&pr.w, wb),
-                        (xq, u64::MAX),
-                        (out, u64::MAX),
-                        (&pr.dm, u64::MAX),
-                        (xs, u64::MAX),
-                        (sx, u64::MAX),
-                    ],
-                ),
+                tail: Some((tail_pipe, tail)),
+                dset,
             };
         }
         let pipe = *self.batch.entry((pr.m, pr.k)).or_insert_with(|| {
@@ -1738,6 +1769,7 @@ impl Chunk {
             pipe,
             m: pr.m,
             coop: false,
+            tail: None,
             dset: gpu.bind_ranges(
                 &pipe,
                 &[
@@ -2064,6 +2096,7 @@ fn chunk_skeleton(
         s_head,
         s_final,
         coop: HashMap::new(),
+        tail: HashMap::new(),
         coop_dial: coop_on(),
         alloc_rows: CHUNK_ALLOC,
         row_fold: std::env::var_os("SERVEFOLD_BONSAI_ROW_FOLD").is_some_and(|v| v != "0"),
@@ -2208,6 +2241,16 @@ fn zero_rows(ptr: *mut u8, n: usize, npad: usize, row_bytes: usize) {
 /// The batch dispatch for one projection site over `npad` padded activation columns: the DP4A
 /// batch's `npad/bt` column tiles, or the cooperative-matrix kernel's own tile grid.
 fn bdd(site: BSite, npad: usize) -> Dd {
+    if let Some((pipe, dset)) = site.tail {
+        if npad <= nous::gpu::nn::TILE_BN as usize / 2 {
+            return Dd {
+                pipe,
+                dset,
+                groups: nous::gpu::nn::coopmat_gemm_groups(site.m as u32, npad as u32),
+                offs: vec![0; 6],
+            };
+        }
+    }
     let groups = if site.coop {
         nous::gpu::nn::coopmat_gemm_groups(site.m as u32, npad as u32)
     } else {
