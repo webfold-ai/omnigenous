@@ -270,6 +270,29 @@ struct Pipes {
 struct HostKv {
     k: Vec<f32>,
     v: Vec<f32>,
+    /// the device carrier of the same rows (item 723's read): the host vectors stay the mirror
+    /// the reference and the A/B arm compare against
+    dev: Option<DevKv>,
+}
+
+/// The device K/V carrier of one attention layer: the K and V rows in the read kernel's
+/// position-major layout for the configured context window, the query and output windows, the
+/// per-head f64 score and f32 weight scratch, and the params word the kernel reads `n` from (so
+/// one pipeline serves a growing context). Allocated once at load.
+struct DevKv {
+    k: Buffer,
+    v: Buffer,
+    q: Buffer,
+    out: Buffer,
+    out_ptr: *mut u8,
+    scores: Buffer,
+    weights: Buffer,
+    params: Buffer,
+    params_ptr: *mut u32,
+    set: DescriptorSet,
+    pipe: Pipeline,
+    /// the context window the carrier is sized for: a position at or past it is refused by name
+    cap: usize,
 }
 
 /// The whole forward on the device: the stored charts, the per-layer sites, the scratch, the
@@ -344,6 +367,8 @@ pub struct DeviceChain {
     /// The device folds' apeiron status words (host-visible) and their site names: read after
     /// the step, the refusal channel the host fold's `Err` used to be.
     fold_sites: Vec<(*mut u32, &'static str)>,
+    /// the device attention read's dial (the A/B arm); the carrier exists iff it was on at load
+    attn_dev: bool,
     /// **The chunked prefill** (Orca item 709): the C-row batch windows, the dynamic-offset
     /// pipelines and the per-layer descriptor sets. See [`Chunk`].
     chunk: Chunk,
@@ -525,6 +550,10 @@ impl DeviceChain {
             dn.conv_dim(),
             dn.key_dim(),
         );
+        // the device attention read's carrier: the dial, and the context window it is sized for
+        let attn_dev = dev_attn_on();
+        let kv_cap = crate::serve::model::kv_cap();
+        let mut kv_dev: Vec<Option<DevKv>> = Vec::new();
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         let mut proj = |name: &str| -> Result<Proj, String> {
             let l = chart::from_gguf_layout(g, name)?;
@@ -849,6 +878,7 @@ impl DeviceChain {
                     }
                 };
                 chunk.layers.push(cl);
+                kv_dev.push(None);
                 gdn_at.push(Some(gdn.len()));
                 attn_at.push(None);
                 gdn.push(GdnG {
@@ -949,6 +979,37 @@ impl DeviceChain {
                     }
                 };
                 chunk.layers.push(cl);
+                kv_dev.push(if attn_dev {
+                    let knn = nkv * hd;
+                    let kbuf = gpu.device_buffer(kv_cap * knn * 4);
+                    let vbuf = gpu.device_buffer(kv_cap * knn * 4);
+                    let qbuf = gpu.device_buffer(qnn * 4);
+                    let (obuf, optr) = gpu.host_read_buffer(qnn * 4);
+                    let (sbytes, wbytes) = nous::gpu::nn::attn_read_scratch(kv_cap, nh);
+                    let sbuf = gpu.device_buffer(sbytes);
+                    let wbuf = gpu.device_buffer(wbytes);
+                    let (pbuf, pptr) = gpu.host_buffer(8);
+                    let ar = nous::gpu::nn::AttnRead::f32(hd as u32, nh as u32, nkv as u32, 32);
+                    let pipe = gpu.pipeline(&nous::gpu::nn::attn_read_bytes(&ar), ar.bindings());
+                    let set =
+                        gpu.bind(&pipe, &[&qbuf, &kbuf, &vbuf, &obuf, &sbuf, &wbuf, &pbuf]);
+                    Some(DevKv {
+                        k: kbuf,
+                        v: vbuf,
+                        q: qbuf,
+                        out: obuf,
+                        out_ptr: optr,
+                        scores: sbuf,
+                        weights: wbuf,
+                        params: pbuf,
+                        params_ptr: pptr.cast(),
+                        set,
+                        pipe,
+                        cap: kv_cap,
+                    })
+                } else {
+                    None
+                });
                 gdn_at.push(None);
                 attn_at.push(Some(attn.len()));
                 attn.push(AttnG { ffn, s });
@@ -984,10 +1045,12 @@ impl DeviceChain {
             b,
             dn,
             p,
-            kv: (0..attn.len())
-                .map(|_| HostKv {
+            kv: kv_dev
+                .into_iter()
+                .map(|dev| HostKv {
                     k: Vec::new(),
                     v: Vec::new(),
+                    dev,
                 })
                 .collect(),
             gdn,
@@ -1040,6 +1103,7 @@ impl DeviceChain {
             dispatches_last_step: 0,
             host_us_last_step: 0.0,
             fold_sites,
+            attn_dev,
             chunk,
         })
     }
@@ -1411,6 +1475,9 @@ fn host_attention(
     let group = nh / nkv;
     let n = pos + 1;
     let mut out = vec![0f32; nh * hd];
+    // the parallel host read touches the mirror only: the carrier's raw handles never cross a
+    // thread boundary
+    let (km, vm) = (&kv.k, &kv.v);
     out.par_chunks_exact_mut(hd)
         .enumerate()
         .for_each(|(h, oh)| {
@@ -1419,26 +1486,22 @@ fn host_attention(
             let mut scores = vec![0f64; n];
             let mut mx = NEG_BIG;
             for (pp, sc) in scores.iter_mut().enumerate() {
-                let kp = &kv.k[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
-                // the three lines the item 723 shape names: the score dot fused, the exp
-                // pinned, the output accumulate fused - so the host read is the device read's
-                // twin, one IEEE operation per product
-                let s = (0..hd)
-                    .fold(0f64, |acc, i| (qh[i] as f64).mul_add(kp[i] as f64, acc))
-                    * scale;
+                let kp = &km[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
+                let s = (0..hd).map(|i| qh[i] as f64 * kp[i] as f64).sum::<f64>() * scale;
                 *sc = s;
                 mx = mx.max(s);
             }
+            // the one host line item 723 changes: the pinned software exp, the device's own
             let ex: Vec<f64> = scores
                 .iter()
                 .map(|s| f64::from(nous::gpu::nn::exp_pinned((s - mx) as f32)))
                 .collect();
             let z: f64 = ex.iter().sum();
             for (pp, &ee) in ex.iter().enumerate() {
-                let vp = &kv.v[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
+                let vp = &vm[(pp * nkv + kvh) * hd..(pp * nkv + kvh) * hd + hd];
                 let a = (ee / z) as f32;
                 for i in 0..hd {
-                    oh[i] = a.mul_add(vp[i], oh[i]);
+                    oh[i] += a * vp[i];
                 }
             }
         });
@@ -1483,6 +1546,13 @@ const CHUNK_DM32_SLOTS: usize = 7;
 /// the chunk dial's auto stays 0 (the sequential path) exactly as before.
 fn coop_on() -> bool {
     std::env::var_os("SERVEFOLD_BONSAI_COOPMAT").is_none_or(|v| v != "0")
+}
+
+/// The device attention read (item 723) is the chain's read when the carrier is allocated:
+/// `SERVEFOLD_BONSAI_DEV_ATTN=0` keeps the host twin (the A/B arm and the fallback), unset or `1`
+/// is the device read. Captured at load with the other levers.
+fn dev_attn_on() -> bool {
+    std::env::var_os("SERVEFOLD_BONSAI_DEV_ATTN").is_none_or(|v| v != "0")
 }
 
 /// Whether the cooperative-matrix PQ2 GEMM can serve this projection: the kernel reads the file's
@@ -2275,6 +2345,7 @@ fn bdd(site: BSite, npad: usize) -> Dd {
 /// The attention read of one row: the QK norms, RoPE, the softmax over the host K/V cache (this
 /// row's key/value appended first) and the gate. The same arithmetic `step` runs inline.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn attn_read_row(
     b: &AsStoredModel,
     kv: &mut HostKv,
@@ -2284,7 +2355,9 @@ fn attn_read_row(
     kg: &[f32],
     vg: &[f32],
     out: &mut [f32],
-) {
+    gpu: &Gpu,
+    use_dev: bool,
+) -> Result<(), String> {
     let (nh, nkv, hd) = (b.nh, b.nkv, b.hd);
     let mut q = vec![0f32; nh * hd];
     let mut gate = vec![0f32; nh * hd];
@@ -2301,7 +2374,41 @@ fn attn_read_row(
     rope(&mut k, nkv, hd, b.rope_dims, pos, b.theta);
     kv.k.extend_from_slice(&k);
     kv.v.extend_from_slice(&v);
-    let mut o = host_attention(kv, &q, nh, nkv, hd, pos);
+    // the device read: the row appended to the carrier, `n` written to its params word, one
+    // dispatch a head; the host twin below is the A/B arm and the fallback
+    let dev_o = match (&kv.dev, use_dev) {
+        (Some(dk), true) => {
+            if pos >= dk.cap {
+                return Err(format!(
+                    "the Bonsai attention context is past its window: position {pos} at the \
+                     carrier's {} rows - refused by name, never wrapped",
+                    dk.cap
+                ));
+            }
+            let knn = nkv * hd;
+            let row_bytes = (knn * 4) as u64;
+            let ko = (pos * knn * 4) as u64;
+            gpu.scatter(&[
+                (&dk.k, bytes_of(&k), &[(0, ko, row_bytes)]),
+                (&dk.v, bytes_of(&v), &[(0, ko, row_bytes)]),
+            ]);
+            gpu.write_into(&dk.q, &q);
+            gpu.write_into(
+                &dk.params,
+                &nous::gpu::nn::attn_read_params((pos + 1) as u32, dk.cap as u32),
+            );
+            gpu.run(&[Dispatch {
+                pipe: dk.pipe,
+                dset: dk.set,
+                groups: (nh as u32, 1),
+            }]);
+            // SAFETY: the host-visible output window is nh*hd f32, written by the dispatch above
+            let got = unsafe { std::slice::from_raw_parts(dk.out_ptr.cast::<f32>(), nh * hd) };
+            Some(got.to_vec())
+        }
+        _ => None,
+    };
+    let mut o = dev_o.unwrap_or_else(|| host_attention(kv, &q, nh, nkv, hd, pos));
     // the gate multiplies the attention output BEFORE the o-projection (sigmoid)
     for (oc, gt) in o.chunks_exact_mut(hd).zip(gate.chunks_exact(hd)) {
         for (v, gt) in oc.iter_mut().zip(gt) {
@@ -2309,6 +2416,7 @@ fn attn_read_row(
         }
     }
     out.copy_from_slice(&o);
+    Ok(())
 }
 
 impl DeviceChain {
@@ -2651,7 +2759,18 @@ impl DeviceChain {
                                 )
                             };
                             let mut o = vec![0f32; vd];
-                            attn_read_row(&self.b, &mut self.kv[ai], li, pos, qg, kg, vg, &mut o);
+                            attn_read_row(
+                                &self.b,
+                                &mut self.kv[ai],
+                                li,
+                                pos,
+                                qg,
+                                kg,
+                                vg,
+                                &mut o,
+                                &self.gpu,
+                                self.attn_dev,
+                            )?;
                             unsafe {
                                 std::ptr::copy_nonoverlapping(
                                     o.as_ptr(),
@@ -2855,6 +2974,21 @@ impl DeviceChain {
 /// [`chart::layout`] produces.
 pub fn tensor_chart_bytes(m: u64, k: u64) -> u64 {
     (m * (k / 16) + (k / 128) * m.div_ceil(2)) * 4
+}
+
+/// The device bytes the attention read's K/V carrier allocates at load: per attention layer, the
+/// K and V rows (f32) for `cap` positions, the per-head f64 score and f32 weight scratch for the
+/// same window, the query and output windows and the params word. Zero when the carrier dial is
+/// off - the host twin allocates nothing.
+pub fn kv_carrier_bytes(b: &AsStoredModel, cap: usize) -> u64 {
+    if !dev_attn_on() {
+        return 0;
+    }
+    let attn = b.layers.iter().filter(|l| !l.gdn).count() as u64;
+    let (nh, nkv, hd) = (b.nh as u64, b.nkv as u64, b.hd as u64);
+    let cap = cap as u64;
+    let (scores, weights) = (cap * nh * 8, cap * nh * 4);
+    attn * (2 * cap * nkv * hd * 4 + scores + weights + 2 * nh * hd * 4 + 8)
 }
 
 /// The device bytes the chunk path allocates at load ([`chunk_skeleton`]): the C-row windows,
@@ -3660,6 +3794,37 @@ mod chunk_tests {
                     "width {width} row {i}: the rows tail differs"
                 );
             }
+        }
+    }
+
+    /// **The device attention read is the host twin, bit for bit, on the chain's own rows**
+    /// (item 723): the same chunked prefill with the read on the device and with it on the host
+    /// (the A/B arm), every logits row equal word for word. The carrier is allocated at load when
+    /// the dial is on; the dial is flipped on the chain for the two arms.
+    #[test]
+    #[ignore = "needs the official Bonsai file and a Vulkan device"]
+    fn the_device_attention_read_is_the_host_read() {
+        let Some((mut ch, tok, _)) = chain() else {
+            return;
+        };
+        if ch.kv.iter().all(|k| k.dev.is_none()) {
+            eprintln!("the attention carrier dial is off: SKIP");
+            return;
+        }
+        let user = crate::serve::zaya::template::scored_prompts()
+            .remove(0)
+            .user;
+        let ids = tok.encode(&chat(&user));
+        let ids = &ids[..ids.len().min(40)];
+        ch.reset();
+        ch.attn_dev = true;
+        let dev = ch.prefill_prompt(ids, 0, 32, true).expect("the device read");
+        ch.reset();
+        ch.attn_dev = false;
+        let host = ch.prefill_prompt(ids, 0, 32, true).expect("the host read");
+        assert_eq!(dev.len(), host.len(), "a logits row per token");
+        for (i, (a, b)) in dev.iter().zip(&host).enumerate() {
+            assert_eq!(bits(a), bits(b), "row {i}: the device read differs");
         }
     }
 

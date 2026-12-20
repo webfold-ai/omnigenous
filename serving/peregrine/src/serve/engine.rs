@@ -478,7 +478,11 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                 // the chart plus the chunk path's own windows: both are allocated by the
                 // chain's load, so both are priced before it
                 let need = crate::serve::bonsai::gpu::chart_device_bytes(&gg)
-                    + crate::serve::bonsai::gpu::chunk_device_bytes(&b);
+                    + crate::serve::bonsai::gpu::chunk_device_bytes(&b)
+                    + crate::serve::bonsai::gpu::kv_carrier_bytes(
+                        &b,
+                        crate::serve::model::kv_cap(),
+                    );
                 let heap = crate::serve::gpu_pool::device_local_heap_bytes(&dev.vk);
                 let holds = dev.vk.allocation_bytes();
                 let margin = crate::serve::gpu_pool::pool_margin_from_env();
