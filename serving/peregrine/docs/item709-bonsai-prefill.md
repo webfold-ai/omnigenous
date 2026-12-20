@@ -157,6 +157,34 @@ saving less the fold's own device time and the barriers of the 627 extra dispatc
 - **exposure**: 0. The diff, the commit message and this document were scanned for addresses,
   host names, logins, paths and guest ids.
 
+## Counts of the chunk (the 3060 box, 2026-12-20T05:05Z, under the item lease, release profile)
+
+- **the offset pins**: `zero_offset_is_the_static_bind` and
+  `a_row_chunk_through_offsets_is_the_copied_chunk` - 2 passed / 0 failed (0.61 s). The five
+  families (PQ2 gemv, batch, FWHT, f32->Q32.32, Q32.32->f32) at zero offset are their static binds
+  bit for bit, and the row chunk bound through offsets is the same rows copied.
+- **the widths pin on the PQ2_0 path**: `the_chunk_widths_2_to_40_are_one_answer` - 1 passed /
+  0 failed (209 s): every width 2..=40 folds the same 40-token prompt to the same last logits,
+  bit for bit.
+- **the determinism pin**: `the_same_prompt_twice_is_bit_identical` - 1 passed (28 s), every row.
+- **the sequential pin**: `the_chunked_prefill_is_the_sequential_prefill` - 1 passed (43 s), the
+  first greedy token equal on all five scored prompts.
+- **the DM32 oracle**: `the_batch_gemm_over_the_pq2_chart_is_the_decode_gemv` - 1 passed (0.30 s).
+- **the Bonsai device parity** on the official file and **the device fold parity**: 1 passed each.
+- **the gpu-feature lib suite (release)**: **310 passed / 4 failed / 18 ignored**. Three are the
+  pre-existing failures in untouched files (`serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+  `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
+  `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`); the fourth,
+  `serve::model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes`,
+  is a page-cache bound sensitive to the box's shared load and PASSED on re-run (1 passed, 1.27 s) -
+  flaky, not in this diff. `serve::gpu::qwen4_device_tests::idx_topk_cut_timings` passed in this run.
+- **the first-token agreement against the CPU as-stored reference** (the chunk, `--vs-cpu 6
+  --limits 1,4,64`): 1 layer argmax agreement false (worst logit diff 0.497), 4 layers true
+  (0.674), 64 layers false (5.093) - the one-pass int8 activation chart's distance from the exact
+  CPU path, the same class the per-token rows record; the chunk adds nothing to it.
+- **fmt** clean on the changed files; **clippy** `-D warnings -A clippy::too_many_arguments` on the
+  peregrine lib: 0 diagnostics; **exposure** 0 (the diff and the commit messages scanned).
+
 ## The rows
 
 Every row: greedy, one slot, a fresh state, MTP OFF (the Engine skips the MTP draft block; MTP on
@@ -174,6 +202,10 @@ desktop owner, the 3060 box is shared - its co-tenants are the box's other lanes
 | 3060 | DeviceChain, host fold arm | 32 / 29 / 53 | 6.7-7.3 | - | 6.8-7.3 | 6,707 | 1,559 |
 | 3060 | DeviceChain, device fold arm | 32 / 29 / 53 | 8.5-9.5 | - | 8.8-9.4 | 6,708 | 1,562 |
 | 3060 | Engine (fold on device) | 32 / 29 / 53 / 2062 | 5.4-7.5 | 3.9-7.2 / 384.3 | 4.6-8.7 | 6,707 | 8,586 |
+| 3090 Ti | DeviceChain, chunk 32 | 32 / 29 / 53 / 264 / 2062 | 10.7-11.7 / 12.7 / 12.3 | 3.0-4.5 / 20.7 / 167.5 | 12.0-12.1 / 10.0 | 6,936 | 1,897 |
+| 3090 Ti | Engine, chunk 32 | 32 / 29 / 53 / 264 / 2062 | 11.0-12.0 / 11.9 / 10.7 | - | 14.0 / 11.2 | 6,936 | 8,551 |
+| 3060 | DeviceChain, chunk 32 | 32 / 29 / 53 / 264 / 2062 | 7.1 / 7.0 / 7.9 / 8.7 / 7.7 | 4.5 / 4.1 / 6.7 / 30.3 / 266.3 | 9.5 / 9.1 / 5.3 | 6,850 | 1,953 |
+| 3060 | Engine, chunk 32 | 32 / 29 / 53 / 264 / 2062 | 7.1-7.3 / 7.0 / 5.5 | - | 8.7 / 8.0 / 4.7 | 6,850 | 8,586 |
 
 The Prism row is the item 688 record's and is not re-run here (the binary is on that host; the
 same record carries the Engine row that is the "before" column). The 3090 Ti artifact was
@@ -246,6 +278,76 @@ For each layer, in row order:
 
 The partial-chunk tail is the same code at `C' = n % C` (the kernel pads to its batch tile, and a
 zero activation row folds to zero, so the padded rows are discardable and never read back).
+
+### 1a. The chunk graph over the dynamic offsets (apeiron PR 123) - implemented
+
+The chunk's projections are the batch-tiled DP4A GEMM of section 1, and every per-row kernel
+around them binds the C-row windows at its row's byte offset: Vulkan DYNAMIC storage-buffer
+descriptors, whose byte offset is a `vkCmdBindDescriptorSets` argument. The SPIR-V is unchanged
+(apeiron PR 123 touches no kernel body), the descriptor set is written once at load and rebound
+per dispatch. The API (`nous::gpu::runtime`, the pre-split `apeiron::gpu::runtime` this branch
+pins): `Gpu::pipeline_offset(spv, n_bindings)`, `Gpu::bind_ranges(&pipe, &[(&Buffer, u64)])`,
+`Gpu::run_offsets(&[DispatchOffset { pipe, dset, groups, offsets }])`,
+`Gpu::storage_offset_alignment()` (16 on the 3060; every offset below is a multiple).
+
+The offsets this graph uses, per module (units BYTES, one per binding, in binding order; `r` the
+row in the chunk, `m`/`k` the module shape, `blocks = k/32`):
+
+| module | geometry | offsets |
+|---|---|---|
+| `gemv_dp4a_batch` | `(m/local, n/bt)` | W 0, XQ 0, OUT 0, DM32 0, XS 0, SX 0 - the C-row chart is column-major by construction: column `i` is at `i·k/4` words, exactly where the per-row quantizer writes it |
+| `gemv_dp4a_pq2` (head) | `(vocab/local, 1)` | W 0, XQ i·k/4·4, OUT 0, DM 0, XS i·blocks·4, SX i·blocks·4 |
+| `quantize_vec` | `(1, 1)` | X i·k·4, XQ i·k/4·4, SX i·k/32·4, XS i·k/32·4 |
+| `fwht_fixed` | `(k/block, 1)` | X i·k·8, SIGNS 0, STATUS 0 |
+| `f32_to_q32` | `(ceil(k/local), 1)` | X i·k·4, OUT i·k·8, STATUS 0 |
+| `q32_to_f32` | `(ceil(k/local), 1)` | X i·k·8, OUT i·k·4 |
+| `rmsnorm` / `rmsnorm_add_seg` | `(1, 1)` | every f32 face at its row's `i·k·4`, the gains at 0 |
+| the GDN tail (`conv`, `l2`, `gk`, `rule`, `gn`) | as the decode step | the projection output at its row, the per-row scalars at `i·n_v_heads·4`, the carried state at 0 |
+| `silu_mul` / `add_inplace` | as the decode step | every face at its row |
+
+The order is LAYER-MAJOR over a super-chunk of 2,048 rows: every row of one layer, then the next
+layer, `C` rows per batch GEMM (the dial). That order is what makes the batch `DM32` scratch
+affordable: it is rebuilt once per projection per layer per super-chunk, not once per C-row
+chunk, and one slot per projection of the layer (six for a GDN block, seven for attention) holds
+them all. The residual stream of the super-chunk is `2,048·hidden·4` = 40 MiB, independent of the
+prompt length; every other window is C rows. `DM32` is `chart::dm32` of the file's own scale
+words (the stored `DM` face, 0.78 GiB of host words), uploaded per projection: never a weight
+value, never a second chart.
+
+The partial-chunk tail is the same code at `n = len % C`; the kernel pads to its batch tile
+(`bt = 4`) and the padded columns of the chart are never read back.
+
+### 1b. What the chunk measured
+
+The dial is `SERVEFOLD_CHUNKED_PREFILL` (0 = the per-token path, unchanged); the DeviceChain rows
+are `bonsai25_device --chunk N`, the Engine rows the same dial through `bonsai25_bench`. MTP is
+off in both (the Engine skips the draft block), so there is no MTP-on row to report.
+
+| host | arm | prefill tok/s (32/29/53/264/2062) | TTFT s (2,062) | decode tok/s (2,062) |
+|---|---|---|---:|---:|
+| 3090 Ti | DeviceChain, sequential | 11.6 / 12.0 / 12.1 / 12.0 / 11.2 | 183.6 | 10.6 |
+| 3090 Ti | DeviceChain, chunk 32 | 10.7 / 10.9 / 11.7 / 12.7 / **12.3** | **167.5** | 10.0 |
+| 3090 Ti | Engine, sequential | 11.0-12.1 / 11.9 / 10.7 | - | 11.2 |
+| 3090 Ti | Engine, chunk 32 | 11.0-12.0 / 11.9 / 10.7 | - | 11.2 |
+| 3060 | DeviceChain, sequential | 8.6 / 9.5 / 9.4 / 9.2 / 6.5 | 315.1 | 5.8 |
+| 3060 | DeviceChain, chunk 32 | 7.1 / 7.0 / 7.9 / 8.7 / **7.7** | **266.3** | 5.3 |
+| 3060 | Engine, sequential | 7.0-7.4 / 7.2 / 4.5 | - | 4.4 |
+| 3060 | Engine, chunk 32 | 7.1-7.4 / 7.0 / **5.5** | - | 4.7 |
+| 3090 Ti | Prism fork, item 688 record | 1,838 | - | 93.33 |
+
+The chunk wins on the long prompt (+18 % on the 3060, +10 % on the 3090 Ti DeviceChain; +22 % on
+the 3060 Engine) and loses on short ones (the `DM32` build is a fixed ~0.8 s per prompt, so a
+32-token prompt pays it against 3.7 s of work). The 3090 Ti Engine 2K row is flat - there the
+per-row seam, not the projection, is the limit.
+
+**The target is not met, and the mechanism is named.** Pre-registered: prefill within 3x of
+Prism (>= 613 tok/s), decode within 2x (>= 46.7). Measured: prefill 12.3 (149x), decode 10.0
+(9.3x) on the 3090 Ti. The batch GEMM is ~2x the decode gemv, not 4x: `bt = 8` measured the same
+as `bt = 4` (7.4 against 7.7 at 2K on the 3060), so the kernel is bounded by its DP4A arithmetic,
+not its weight traffic, and the remaining step is the per-row kernels (the fold, the GDN tail,
+the norms, the host attention read), which no batch kernel at this pin covers. The next levers
+are batched fold dispatches, a device attention read, and an apeiron batch kernel with a wider
+arithmetic-per-weight tile - not this PR.
 
 ### 2. The fold on device
 

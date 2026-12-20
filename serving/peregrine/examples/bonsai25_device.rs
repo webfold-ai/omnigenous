@@ -167,16 +167,26 @@ fn run_request(
     max: usize,
     eos: Option<usize>,
     vram_peak: &AtomicU64,
+    chunk: usize,
 ) -> Result<(Row, Vec<f32>), String> {
     chain.reset();
     vram_peak.store(0, Ordering::Relaxed);
     let t0 = Instant::now();
     let mut prefill_ms = Vec::with_capacity(ids.len());
     let mut logits = Vec::new();
-    for (p, &t) in ids.iter().enumerate() {
+    if chunk > 0 {
+        // the chunk graph: projections batched over the PQ2_0 chart, the per-row kernels
+        // rebound at their row's byte offset
         let t1 = Instant::now();
-        logits = chain.step(t, p)?;
+        let rows = chain.prefill_prompt(ids, 0, chunk, false)?;
         prefill_ms.push(t1.elapsed().as_secs_f64() * 1e3);
+        logits = rows.into_iter().last().unwrap_or_default();
+    } else {
+        for (p, &t) in ids.iter().enumerate() {
+            let t1 = Instant::now();
+            logits = chain.step(t, p)?;
+            prefill_ms.push(t1.elapsed().as_secs_f64() * 1e3);
+        }
     }
     let ttft = t0.elapsed().as_secs_f64();
     let mut out = vec![argmax(&logits)];
@@ -271,6 +281,10 @@ fn main() {
     let n_gen: usize = flag(&args, "--n")
         .and_then(|v| v.parse().ok())
         .unwrap_or(128);
+    // the chunked prefill width (0 = the per-token prefill, the dial's own default)
+    let chunk: usize = flag(&args, "--chunk")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let ctx_targets: Vec<usize> = flag(&args, "--ctx")
         .or_else(|| Some("256,2048".into()))
         .map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect())
@@ -387,11 +401,27 @@ fn main() {
             let mut st = peregrine::serve::HybridState::new(&eng.model.cfg);
             let mut worst = 0f64;
             let mut agree = true;
+            // the chunk graph's rows, when the chunk dial is on: every position's logits, so
+            // each is compared against the CPU step at the same position
+            let rows: Vec<Vec<f32>> = if chunk > 0 {
+                chain
+                    .prefill_prompt(&ids, 0, chunk, true)
+                    .unwrap_or_else(|e| {
+                        note(&e);
+                        std::process::exit(65);
+                    })
+            } else {
+                Vec::new()
+            };
             for (p, &t) in ids.iter().enumerate() {
-                let yd = chain.step(t, p).unwrap_or_else(|e| {
-                    note(&e);
-                    std::process::exit(65);
-                });
+                let yd = if chunk > 0 {
+                    rows[p].clone()
+                } else {
+                    chain.step(t, p).unwrap_or_else(|e| {
+                        note(&e);
+                        std::process::exit(65);
+                    })
+                };
                 let yc = peregrine::serve::cpu_step_qwen35(&eng.model, &mut st, t);
                 let (id, md) = yd
                     .iter()
@@ -474,8 +504,8 @@ fn main() {
         for (i, s) in scored_prompts().iter().enumerate() {
             let prompt = render_chat(&s.user);
             let ids = tok.encode(&prompt);
-            let (mut r, _) =
-                run_request(&mut chain, &tok, &ids, max, eos, &peak).unwrap_or_else(|e| {
+            let (mut r, _) = run_request(&mut chain, &tok, &ids, max, eos, &peak, chunk)
+                .unwrap_or_else(|e| {
                     note(&e);
                     std::process::exit(65);
                 });
@@ -508,7 +538,7 @@ fn main() {
             ));
             let reps = if ci == 0 { repeat } else { 1 };
             for rep in 0..reps {
-                let (mut r, _) = run_request(&mut chain, &tok, &ids, max, eos, &peak)
+                let (mut r, _) = run_request(&mut chain, &tok, &ids, max, eos, &peak, chunk)
                     .unwrap_or_else(|e| {
                         note(&e);
                         std::process::exit(65);
