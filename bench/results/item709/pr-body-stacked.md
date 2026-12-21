@@ -56,7 +56,7 @@ The Engine runs each scored prompt twice (its receipt holds two rows per prompt)
 
 ### The measuring pass at the stacked head: the device read against the host twin [real ededc9fc0a8a]
 
-The artifact is the same on both hosts (sha256 `ededc9fc0a8a...`, verified before every load), `DEC_PDL=0`, MTP off (the Engine skips the draft block, so there is no MTP-on row). DeviceChain is `bonsai25_device --bench --repeat 1 --chunk N --ctx 256,2048 --n 32`; Engine is `bonsai25_bench ... as-stored 2048 32 4096` with the matching chunk dial. `prefill` is tok/s at 32/29/53/264 tokens, then the 2,062-token prompt; `TTFT` and `decode` are that 2K row. The Engine runs each scored prompt twice and here one run is quoted.
+The artifact is the same on both hosts [real ededc9fc0a8a] (sha256 verified before every load), `DEC_PDL=0`, MTP off (the Engine skips the draft block, so there is no MTP-on row). DeviceChain is `bonsai25_device --bench --repeat 1 --chunk N --ctx 256,2048 --n 32`; Engine is `bonsai25_bench ... as-stored 2048 32 4096` with the matching chunk dial. `prefill` is tok/s at 32/29/53/264 tokens, then the 2,062-token prompt; `TTFT` and `decode` are that 2K row. The Engine runs each scored prompt twice and here one run is quoted.
 
 **3090 Ti host** (the owner desktop, under the host lease 05:45:42-06:01:25Z and 06:31:25-06:44:21Z):
 
@@ -88,9 +88,9 @@ The artifact is the same on both hosts (sha256 `ededc9fc0a8a...`, verified befor
 |---|---:|---:|
 | Prism fork, the item 688 record (not re-run here) | 1,838 | 93.33 |
 
-The f32 K/V carrier is the VRAM delta between the dials: +531 MiB at the 4,096-token cap on both hosts (7,466 against 6,935 on the 3090 Ti; 7,378 against 6,847 on the 3060). The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The box's rows are the noisy ones (its co-tenants).
+The f32 K/V carrier is the VRAM delta between the dials [real ededc9fc0a8a]: +531 MiB at the 4,096-token cap on both hosts (7,466 against 6,935 on the 3090 Ti; 7,378 against 6,847 on the 3060). The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The box's rows are the noisy ones (its co-tenants).
 
-**The read's A/B, read honestly.** At 2K the device read is not a win on these rows: on the 3090 Ti it is slower in all four pairs (Engine 173.5 against 155.5 s at chunk 32 and 151.2 against 135.2 at 64; DeviceChain 181.1 against 164.5 and 162.7 against 147.6) [real ededc9fc0a8a], and on the 3060 it wins three of four with the box loaded. The A/B is one run a dial with the device arm first, so a page-cache or thermal order effect is not excluded, and the box's opposite sign is the evidence that the difference is inside the spread.
+**The read's A/B, read honestly** [split ededc9fc0a8a]. At 2K the device read is not a win on these rows: on the 3090 Ti it is slower in all four pairs (Engine 173.5 against 155.5 s at chunk 32 and 151.2 against 135.2 at 64; DeviceChain 181.1 against 164.5 and 162.7 against 147.6) [real ededc9fc0a8a], and on the 3060 it wins three of four with the box loaded. The A/B is one run a dial with the device arm first, so a page-cache or thermal order effect is not excluded, and the box's opposite sign is the evidence that the difference is inside the spread.
 
 **The stage table before and after the read moved** (`--profile --chunk 32`, one step, the profile's short context):
 
@@ -101,9 +101,9 @@ The f32 K/V carrier is the VRAM delta between the dials: +531 MiB at the 4,096-t
 | 3060 | host twin | 124,780.7 | 20,529.8 | 14.13 % | 1,767 | 322 | 237.0 |
 | 3060 | device read | 126,882.5 | 22,212.4 | 14.90 % | 1,767 | 322 | 248.6 |
 
-The top stages are the same in every column (3090 Ti, device read): `gdn conv+silu` 74,551.3 us (55.3 %), `gemv (DP4A Q2 chart)` 40,777.7 (30.3 %), `gdn delta rule` 3,488.8 (2.6 %), `quantize` 3,290.1 (2.4 %), `gdn gated norm` 2,807.8 (2.1 %), the three fold kernels 1,684.5 + 1,343.5 + 1,003.5 (3.0 %). The read's move is 487 us of host time on the 3090 Ti and -1,683 us on the 3060: both inside the step's spread, and the profile's context is short, so the read's growth with the context is not in this table - the rows are where it shows.
+The top stages are the same in every column [real ededc9fc0a8a] (3090 Ti, device read): `gdn conv+silu` 74,551.3 us (55.3 %), `gemv (DP4A Q2 chart)` 40,777.7 (30.3 %), `gdn delta rule` 3,488.8 (2.6 %), `quantize` 3,290.1 (2.4 %), `gdn gated norm` 2,807.8 (2.1 %), the three fold kernels 1,684.5 + 1,343.5 + 1,003.5 (3.0 %). The read's move is 487 us of host time on the 3090 Ti and -1,683 us on the 3060: both inside the step's spread, and the profile's context is short, so the read's growth with the context is not in this table - the rows are where it shows.
 
-**The quality column.** Every greedy continuation is identical across the dial on both hosts, both chunks and both arms (the `out_ids` of all 5 DeviceChain rows and all 4 Engine rows per receipt, 8 file pairs, all equal) [real ededc9fc0a8a]. The first-token agreement against the CPU as-stored reference (`--vs-cpu 6 --limits 1,4,64`) is the same three numbers in all four runs (2 hosts x 2 dials): 1 layer argmax disagrees (worst logit diff 0.4968), 4 layers all agree (0.6761), 64 layers disagrees (5.1409) - the one-pass int8 activation chart's distance from the exact CPU path, unchanged by the read's dial or the host.
+**The quality column** [split ededc9fc0a8a]. Every greedy continuation is identical across the dial on both hosts, both chunks and both arms (the `out_ids` of all 5 DeviceChain rows and all 4 Engine rows per receipt, 8 file pairs, all equal) [real ededc9fc0a8a]. The first-token agreement against the CPU as-stored reference (`--vs-cpu 6 --limits 1,4,64`) is the same three numbers in all four runs (2 hosts x 2 dials): 1 layer argmax disagrees (worst logit diff 0.4968), 4 layers all agree (0.6761), 64 layers disagrees (5.1409) - the one-pass int8 activation chart's distance from the exact CPU path, unchanged by the read's dial or the host.
 
 
 
@@ -134,8 +134,8 @@ The first pushed commit of this work (`2e3e7a3e`, on PR #113's branch) committed
 
 ## The measuring pass's counts (2026-12-21, both hosts) [real ededc9fc0a8a]
 
-- the gpu-feature lib suite, once a host: the 3060 box **310 passed / 5 failed / 24 ignored** (`3060/libsuite-20261221T052009Z.log`) - the three pre-existing failures, `gpu::qwen4_device_tests::idx_topk_cut_timings` and the page-cache bound, both flaky under the box's shared load, none in a file this change touches; the 3090 Ti host **305 passed / 10 failed / 24 ignored** (`3090ti/libsuite-20261221T054539Z.log`) - the three pre-existing, `qwen35_dir_first_token_unchanged` (that checkpoint is not on the host) and six device/tier tests aborting on the host's tier fixture (`tiers.rs:295 tier traffic row 0 has 4 entries, want 2`), the same 305/10/24 as the earlier suite receipt.
+- the gpu-feature lib suite, once a host, over the artifact's gguf rows [real ededc9fc0a8a]: the 3060 box **310 passed / 5 failed / 24 ignored** (`3060/libsuite-20261221T052009Z.log`) - the three pre-existing failures, `gpu::qwen4_device_tests::idx_topk_cut_timings` and `model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes` (a page-cache bound over the tier fixture's gguf rows), both flaky under the box's shared load, none in a file this change touches; the 3090 Ti host **305 passed / 10 failed / 24 ignored** (`3090ti/libsuite-20261221T054539Z.log`) - the three pre-existing, `qwen35_dir_first_token_unchanged` (that checkpoint is not on the host) and six device/tier tests aborting on the host's tier fixture (`tiers.rs:295 tier traffic row 0 has 4 entries, want 2`), the same 305/10/24 as the earlier suite receipt.
 - fmt: `rustfmt --edition 2021 --check` clean on `serve/engine.rs` and `serve/model/bonsai/gpu.rs`; clippy `-D warnings -A clippy::too_many_arguments` on the peregrine lib: 0 diagnostics.
-- the vs-cpu quality column on both hosts and both dials: the same three numbers in all four runs [real ededc9fc0a8a].
+- the vs-cpu quality column on both hosts and both dials [split ededc9fc0a8a]: the same three numbers in all four runs, like-for-like on one split.
 
 Operately: orca-item-709-bonsai-2-5-BVYUvdywxpYCQK4wCvQUc4
