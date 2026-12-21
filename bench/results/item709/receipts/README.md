@@ -72,7 +72,7 @@ DP4A batch), `3090ti/coopmat64-dev-{0,1}-20261220T112159Z.jsonl` (chunk 64) and
 processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688
 record's own teardown behaviour.
 
-## The measuring pass at the stacked head 8098ce1f (2026-12-21)
+## The measuring pass at the stacked head 8098ce1f (2026-12-21, the code head measured)
 
 The same artifact [real ededc9fc0a8a] on both hosts, the local apeiron override of the item 723 +
 item 720 merge (uncommitted). The dials: the device attention read (dial 1) against the host twin

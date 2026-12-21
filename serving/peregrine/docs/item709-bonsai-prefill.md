@@ -533,7 +533,7 @@ carrier.
 
 ### 1f. The measuring pass at the stacked head: the device read against the host twin
 
-The head is `8098ce1f` (`yokoszn/item709-coopmat`, PR 115, stacked on the item 710 migration).
+The measured code head is `8098ce1f` (`yokoszn/item709-coopmat`, PR 115, stacked on the item 710 migration).
 Both hosts, one artifact [real ededc9fc0a8a] (sha256 verified before every load). The local apeiron
 override is the item 723 shape merged with item 720's (PR 132 head `ab69de5d` plus PR 128 head
 `79934414`), uncommitted and never shipped; item 723 is now apeiron main `cb4df1e6`, byte-identical
