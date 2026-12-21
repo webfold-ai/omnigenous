@@ -255,7 +255,7 @@ impl Vendor {
                 text = re2
                     .replace_all(&text, format!("{dep_name} = {{ {git_kv} }}").replace('$', "$$"))
                     .into_owned();
-                // Already-concrete `path = ".../hashtrinity"` (e.g. transcode/bedrock/sangsec,
+                // Already-concrete `path = ".../hashtrinity"` (e.g. transcode/bedrock/talon,
                 // which never used workspace=true for this dep) -- swap just the path key for
                 // git+rev, preserving any trailing `features = [...]`/etc. on the same line.
                 let re3 = Regex::new(&format!(r#"path\s*=\s*"[^"]*/{esc}""#)).unwrap();
