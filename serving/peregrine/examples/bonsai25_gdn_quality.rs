@@ -2,10 +2,10 @@
 //!
 //! Runs the five scored prompts and the 2K fixture through the per-token rule and the chunked
 //! form on the official Bonsai artifact, like-for-like on one split: the same chain stages feed
-//! both arms, so only the recurrence's carrier differs. The arms are the host GDN tail's
-//! (`SERVEFOLD_BONSAI_GDN_CHUNKED`, captured at load): `3` the per-token rule
-//! (`delta_head_step_ref`), `2` the composed WY/UT chunk (`delta_head_chunk`), `1` the same
-//! chunk whose state transition is the exact `ChunkAffine` monoid.
+//! both arms, so only the recurrence's carrier differs. The arms are the GDN tail's
+//! (`SERVEFOLD_BONSAI_GDN_CHUNKED`, captured at load): `3` the host per-token rule
+//! (`delta_head_step_ref`), `2` the host composed WY/UT chunk (`delta_head_chunk`), `1` the
+//! DEVICE chunk kernel (`delta_chunk_module`, the default), `0` the device per-token rule.
 //!
 //! Per prompt it prints the teacher-forced prompt log-likelihood (bits/token and perplexity)
 //! under each arm, the relative perplexity change, the argmax flips per logits row against the
@@ -13,7 +13,7 @@
 //! prefill, the dial off), and the greedy continuation of each arm.
 //!
 //! ```sh
-//! SERVEFOLD_BONSAI_GDN_CHUNKED=2 bonsai25_gdn_quality <model.gguf> [--chunk 64] [--n-gen 8]
+//! SERVEFOLD_BONSAI_GDN_CHUNKED=1 bonsai25_gdn_quality <model.gguf> [--chunk 64] [--n-gen 8]
 //! ```
 
 use std::io::Write;
@@ -139,7 +139,7 @@ fn main() {
         let rows_chunk_dev = ch
             .prefill_prompt(&ids, 0, width, true)
             .unwrap_or_else(|e| panic!("{name}: the device chunked prefill: {e}"));
-        // 3. the host chunked arm (the shipping candidate) and its continuation
+        // 3. the host chunk (the device chunk's identity oracle) and its continuation
         let run = |ch: &mut DeviceChain, dial: u8| -> Result<(Vec<Vec<f32>>, Vec<usize>), String> {
             ch.reset();
             ch.set_gdn_dial(dial);
@@ -214,8 +214,8 @@ fn main() {
         let _ = std::io::stdout().flush();
     }
 
-    // the exact monoid's own state transition on a short prefix (the dk + 1 pair runs are ~dk
-    // times the chunk, so this is a prefix row, not the 2K one)
+    // the device chunk against the host chunk on a short prefix (the identity pin of the rows run,
+    // here beside the quality table)
     let ids = tok.encode(&chat(&scored[0].user));
     let short = &ids[..ids.len().min(64)];
     let run_short = |ch: &mut DeviceChain, dial: u8| -> Result<Vec<Vec<f32>>, String> {
@@ -233,12 +233,12 @@ fn main() {
                 .filter(|&t| row_argmax(&a2[t]) != row_argmax(&a1[t]))
                 .count();
             println!(
-                "QUALITY ChunkAffine prefix: {} tokens, argmax flips against the chunk {f}",
+                "QUALITY device-chunk prefix: {} tokens, argmax flips against the host chunk {f}",
                 short.len()
             );
         }
         (a2, a1) => println!(
-            "QUALITY ChunkAffine prefix: NOT RUN (the chunk {:?}, the monoid {:?})",
+            "QUALITY device-chunk prefix: NOT RUN (the host chunk {:?}, the device chunk {:?})",
             a2.err(),
             a1.err()
         ),
