@@ -991,8 +991,7 @@ impl DeviceChain {
                     let (pbuf, pptr) = gpu.host_buffer(8);
                     let ar = nous::gpu::nn::AttnRead::f32(hd as u32, nh as u32, nkv as u32, 32);
                     let pipe = gpu.pipeline(&nous::gpu::nn::attn_read_bytes(&ar), ar.bindings());
-                    let set =
-                        gpu.bind(&pipe, &[&qbuf, &kbuf, &vbuf, &obuf, &sbuf, &wbuf, &pbuf]);
+                    let set = gpu.bind(&pipe, &[&qbuf, &kbuf, &vbuf, &obuf, &sbuf, &wbuf, &pbuf]);
                     Some(DevKv {
                         k: kbuf,
                         v: vbuf,
@@ -2345,7 +2344,6 @@ fn bdd(site: BSite, npad: usize) -> Dd {
 /// The attention read of one row: the QK norms, RoPE, the softmax over the host K/V cache (this
 /// row's key/value appended first) and the gate. The same arithmetic `step` runs inline.
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn attn_read_row(
     b: &AsStoredModel,
     kv: &mut HostKv,
@@ -2939,9 +2937,9 @@ impl DeviceChain {
         // the one the decode path reads (host-visible, once per prefill).
         {
             let bytes = self.dn.conv_len() * 4;
-            for (li, cl) in self.chunk.layers.iter().enumerate() {
-                if conv_parity[li] == 1 {
-                    if let Some((_, _, st, alt)) = cl.conv_state {
+            for (li, par) in conv_parity.iter().enumerate() {
+                if *par == 1 {
+                    if let Some((_, _, st, alt)) = self.chunk.layers[li].conv_state {
                         unsafe { std::ptr::copy_nonoverlapping(alt, st, bytes) };
                     }
                 }
@@ -3818,7 +3816,9 @@ mod chunk_tests {
         let ids = &ids[..ids.len().min(40)];
         ch.reset();
         ch.attn_dev = true;
-        let dev = ch.prefill_prompt(ids, 0, 32, true).expect("the device read");
+        let dev = ch
+            .prefill_prompt(ids, 0, 32, true)
+            .expect("the device read");
         ch.reset();
         ch.attn_dev = false;
         let host = ch.prefill_prompt(ids, 0, 32, true).expect("the host read");
