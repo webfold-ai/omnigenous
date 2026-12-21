@@ -35,7 +35,7 @@
 //!   --gguf /mnt/rammodel/qwen4-35b-a3b-ud-q4_k_m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
 //! ```
 
-use apeiron::format::quant as aq;
+use nous::format::quant as aq;
 use peregrine::serve::gguf::{dequant_raw, ggml_type_name, Gguf, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K};
 use rayon::prelude::*;
 use std::cmp::Ordering;

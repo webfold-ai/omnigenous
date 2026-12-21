@@ -10,16 +10,19 @@ name = "fold-profile"
 path = "src/bin/fold_profile.rs"
 
 [dependencies]
-# apeiron v0.4.2 (annotated tag 20fb82d8, dereferencing to f7ae7eadf0662df4de944a1e79530d44fb028949,
-# the release commit on main; v0.4.1 unmoved at f9969a86, v0.4.0 at 921ee002): the release tag that
-# carries PR 81 (the serving chain's kernel forms in the basis + the runtime's allocation
-# high-water mark; Orca item 578), PR 85 (the bit-identical prefill dial,
-# `PREFILL_MATCH_DECODE`), PR 86 (the item 631 fix: the v0.4.0 quantize emitter lost loop_u's
-# loop_step bounds, an out-of-bounds write at dff 1024) and PR 89 (the item 633 determinism fix:
-# one workgroup barrier after each of three red[0] reuse sites in the split-K flash, so the
-# sparse-attention segment is reproducible run to run). The device chain builds its kernels from
-# this crate only.
-apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.4.2" }
+# apeiron v0.5.0: the tag that carries the crate split (the neural stack moved to the `nous`
+# workspace member: `src/gpu` -> `nous/src/gpu`, `src/engine`, `src/format`, `src/learn`,
+# `src/numeric` too) on top of v0.4.2's release content (Orca item 578's basis, PR 85's
+# `PREFILL_MATCH_DECODE`, PR 86's quantize bound, PR 89's flash determinism). Consumed BY SEMVER
+# TAG, never a commit pin (owner order; a dev pin by local override is allowed meanwhile and is
+# never committed). The split's release is cut by the v0.5.0 rung (Orca item 660); this pin is
+# the draft's stated dependency until the tag exists.
+apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0" }
+# The neural stack: the engine, format, learn and numeric layers and the GPU runtime and kernel
+# builders. It is a workspace member of the same repository, so it is consumed from the same tag;
+# it has no release target of its own (apeiron's .caretaker/release-targets.toml lists only
+# apeiron-derive and apeiron), i.e. no nous tag is cut - the apeiron tag carries it.
+nous = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0", package = "nous", default-features = false, features = ["engine"] }
 wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["codec", "syntax", "derive", "validate"] }
 modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "729d4368088d9dab57c6bed709e2d7b81e1d266d" }
 # The image lift lives in the modality crate, not in the serving core: a decision workload that
@@ -40,9 +43,9 @@ default = []
 # example). Off by default so the serving build carries none of it.
 bench = []
 # The Vulkan/SPIR-V GPU decode path (src/serve/gpu.rs and the cfg(feature = "gpu") gates in src/serve):
-# the device surface stands on apeiron's `gpu` module — its runtime, its kernel builders (Orca item
+# the device surface stands on nous's `gpu` module — its runtime, its kernel builders (Orca item
 # 578; before, the vendored modelfold copy carried lane-written kernels beside the port). Off by default.
-gpu = ["apeiron/gpu"]
+gpu = ["nous/gpu"]
 # The ORACLE: the host-side reference that forms a projection's weights in the model's basis,
 # per weight, exactly from the stored blocks — for the per-projection parity under test, never a
 # step the bench or the server takes (owner rule e14429).

@@ -13,7 +13,7 @@
 //!    isqrt(Σ_i ŷ_{e,t,i}²))`, gate sum `Σ ŵ` and count `n_e` ([`ReapAcc`]; the law below);
 //! 3. **`act2`** — diagonal activation second moments (`Σ x²`, `n`), per-layer full `[hidden]` and
 //!    per-(layer, expert) 64-channel block-grouped `[act_blocks]` (`Q24` in `i128`), feeding
-//!    `apeiron::learn::code::lloyd::lloyd_fit` + `choose_expert_format` (`apeiron::engine::choose_format`);
+//!    `nous::learn::code::lloyd::lloyd_fit` + `choose_expert_format` (`nous::engine::choose_format`);
 //! 4. **`Gram shards`** — per-layer-pair `(l → l+1)` sufficient statistics (`n`, `Σx`, `Σy`,
 //!    `XᵀX` upper triangle, `XᵀY`) over router logits of width `E` (`Q16` in `i128`), feeding the
 //!    closed-form ridge solver for `SERVEFOLD_ROUTE_HEADS`;
@@ -42,7 +42,7 @@
 //! `ŷ_i = q32_word(y_i)`, the Q32.32 grid with round-to-nearest, ties up (`floor(x·2³² + ½)`), which
 //! is apeiron's `round_shift_32` convention read on a real value; forms the exact integer energy
 //! `Σ_i ŷ_i²` (Q64.64, `i128`); takes `isqrt` of it (floored, the root policy of
-//! `apeiron::numeric::fixed_rsqrt`), which is `‖y‖₂` on the Q32.32 grid; and scores the
+//! `nous::numeric::fixed_rsqrt`), which is `‖y‖₂` on the Q32.32 grid; and scores the
 //! observation as ONE `i128` product and ONE `round_shift_32` (`(v + 2³¹) >> 32`, ties up) — the
 //! same one-checked-product law as apeiron's value-path `mul_q32`. Every step after the two grid
 //! encodings is integer arithmetic, so the shard sums are exactly associative and commutative,
@@ -57,9 +57,9 @@ use super::tensors::{f16_to_f32, f32_to_f16};
 use super::tiers::{expert_plan_bytes, plan_expert_tiers};
 use crate::countlm::CountLM;
 use apeiron::crypto::sha256::sha256;
-use apeiron::gpu::simt::Carrier;
-use apeiron::learn::code::lloyd::{lloyd_fit, sse};
 use apeiron::map::hashtrinity::Table;
+use nous::gpu::simt::Carrier;
+use nous::learn::code::lloyd::{lloyd_fit, sse};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::io::Read as _;
@@ -2413,7 +2413,7 @@ impl FoldShard {
     }
 
     /// Convert T1 / REAP saliency accumulators into integer planner traffic `[n_layers][n_experts]`
-    /// for `apeiron::engine::plan_tiers`.
+    /// for `nous::engine::plan_tiers`.
     pub fn tier_traffic(&self, mode: TierWeightMode) -> Vec<Vec<u64>> {
         let mut out = Vec::with_capacity(self.n_layers);
         for l in 0..self.n_layers {
@@ -2470,8 +2470,8 @@ impl FoldShard {
         Ok((err, bytes))
     }
 
-    /// Run `apeiron::learn::code::lloyd::lloyd_fit` on `act2` channel RMS and
-    /// `choose_expert_format` (`apeiron::engine::choose_format`, law C) weighted by REAP saliency.
+    /// Run `nous::learn::code::lloyd::lloyd_fit` on `act2` channel RMS and
+    /// `choose_expert_format` (`nous::engine::choose_format`, law C) weighted by REAP saliency.
     pub fn lloyd_cold_analysis(
         &self,
         moe_dff: usize,
@@ -2586,7 +2586,7 @@ impl FoldShard {
     }
 }
 
-/// How [`FoldShard::tier_traffic`] weights experts for `apeiron::engine::plan_tiers`.
+/// How [`FoldShard::tier_traffic`] weights experts for `nous::engine::plan_tiers`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TierWeightMode {
     /// Raw selection frequency `T1`.
@@ -3342,7 +3342,7 @@ pub struct ReplanResult {
 }
 
 /// Re-plan one layer's hot/cold tiers & decode priority from prior profile + prompt tally
-/// using `O(E^2)` co-activation affinity propagation + `apeiron::engine::plan_tiers` (`O(E log E + E*T)`).
+/// using `O(E^2)` co-activation affinity propagation + `nous::engine::plan_tiers` (`O(E log E + E*T)`).
 pub fn replan_layer(
     prior_traffic: &[u64],
     prompt_counts: &[u64],

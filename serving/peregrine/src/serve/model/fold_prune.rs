@@ -1,5 +1,5 @@
-//! **THE `"pruned"` EXPERT FORMAT AND THE ε-BISECTION** — law C (`apeiron::engine::choose_format`)
-//! and law P (`apeiron::engine::plan_tiers`) over a format table with one more, zero-byte row.
+//! **THE `"pruned"` EXPERT FORMAT AND THE ε-BISECTION** — law C (`nous::engine::choose_format`)
+//! and law P (`nous::engine::plan_tiers`) over a format table with one more, zero-byte row.
 //!
 //! # Law Cp — the pruned row
 //!
@@ -36,7 +36,7 @@
 
 use super::fold_profile::ReapObservation;
 use super::tiers::plan_expert_tiers;
-use apeiron::engine::{choose_format, tally_routes, PlannerError};
+use nous::engine::{choose_format, tally_routes, PlannerError};
 
 /// The index of the `"pruned"` row in the five-row format table, after `[f16, q8, q4, q2]`.
 pub const PRUNED_FORMAT: usize = 4;
@@ -486,7 +486,7 @@ fn ratio_pct(a: i128, b: i128) -> f64 {
     }
 }
 
-/// Law T over a routing window: `apeiron::engine::tally_routes` verbatim — `counts[e]` is the
+/// Law T over a routing window: `nous::engine::tally_routes` verbatim — `counts[e]` is the
 /// number of `sel[i] = e`; an index at or past `n_experts` refuses. The first step of the
 /// unified loop `tally_routes → choose_format → plan_tiers` the pruning plans run.
 pub fn tally_window(sel: &[u32], n_experts: usize) -> Result<Vec<u64>, PlannerError> {

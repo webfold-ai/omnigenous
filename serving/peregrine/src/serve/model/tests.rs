@@ -1,8 +1,8 @@
 //! Unit tests for the model modules — moved verbatim from the single-file `model.rs`.
 
 use super::*;
-use apeiron::engine::PlannerError;
-use apeiron::gpu::simt::Carrier;
+use nous::engine::PlannerError;
+use nous::gpu::simt::Carrier;
 
 /// A deterministic f64 stream in `[-1, 1)` — no rand dependency, and the same draws every run.
 fn lcg(seed: u64, n: usize) -> Vec<f64> {
@@ -1565,7 +1565,7 @@ fn route_tally_passes_the_planners_refusal_through() {
 /// PLANNER.** Over the candidate table `[F16, Q8, Q4, Q2]` at a 1024×4096 chart (every `k` count
 /// divides), an all-admissible table takes Q2 — least bytes; a bound that cuts the finer carriers
 /// takes the least-bytes carrier still in range, Q8; and `NoAdmissibleFormat` and
-/// `LengthMismatch` come back verbatim from `apeiron::engine::choose_format`.
+/// `LengthMismatch` come back verbatim from `nous::engine::choose_format`.
 #[test]
 fn expert_format_choice_is_admissible_and_least_bytes() {
     let (m, k) = (1024usize, 4096usize);
@@ -1852,7 +1852,7 @@ fn to_q32_32_rounds_half_away_from_zero() {
 
 #[test]
 fn lloyd_fit_deterministic_and_nearest_tie_is_lowest_index() {
-    use apeiron::learn::code::lloyd::nearest_index;
+    use nous::learn::code::lloyd::nearest_index;
     let slab: Vec<f32> = lcg(7, 4096).iter().map(|&d| (d * 0.5) as f32).collect();
     let a = fit_codebook(&slab, 4, 8).unwrap();
     let b = fit_codebook(&slab, 4, 8).unwrap();
@@ -2433,7 +2433,7 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
     use crate::serve::gguf::{
         block_geom, dequant_raw, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
     };
-    use apeiron::engine::chart_native::build_act_plan;
+    use nous::engine::chart_native::build_act_plan;
 
     let mut st = 0x9E37_79B9_7F4A_7C15u64;
     let mut byte = move || {
@@ -2526,7 +2526,7 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
               the family spec, and the f16→Q32.32 fixed conversion is exact"
 )]
 fn native_exactness_row_weights_i64(ty: u32, row: &[u8], k: usize) -> Vec<i64> {
-    use apeiron::format::quant::f16_to_f32;
+    use nous::format::quant::f16_to_f32;
 
     let fixed = |at: usize| -> i64 {
         (f64::from(f16_to_f32(u16::from_le_bytes([row[at], row[at + 1]]))) * 4_294_967_296.0) as i64
@@ -2687,7 +2687,7 @@ fn native_rows_on_the_real_file_are_exact_for_the_activations_they_are_given() {
         block_geom, dequant_raw, Gguf, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
         GGML_TYPE_Q8_0,
     };
-    use apeiron::engine::chart_native::{build_act_plan, native_dot_to_f32, row_dot_plan};
+    use nous::engine::chart_native::{build_act_plan, native_dot_to_f32, row_dot_plan};
 
     let Some(path) = native_exactness_model_path() else {
         eprintln!("native exactness: no Qwen4 GGUF on this host (set PEWEE_QWEN4_GGUF); skipped");

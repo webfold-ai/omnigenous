@@ -3,7 +3,7 @@
 //! reads a loaded checkpoint offers (`forward`, `bits_per_token`, `fold_ridge`).
 
 use super::*;
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 use std::sync::atomic::Ordering;
 
 /// Positions per batched-prefill chunk (`SERVEFOLD_PREFILL_BATCH`, `1` or `0` = the old one-token-at-
@@ -468,7 +468,7 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                     .unwrap_or_else(|e| panic!("{dir}: {e}"));
                 let gg =
                     crate::serve::gguf::Gguf::open(dir).unwrap_or_else(|e| panic!("{dir}: {e}"));
-                let dev = apeiron::gpu::Gpu::new()
+                let dev = nous::gpu::Gpu::new()
                     .map_err(|e| format!("SERVEFOLD_GPU: no Vulkan device: {e}"))?;
                 // ── THE FIT CHECK, BEFORE THE CHART IS BUILT ──────────────────────────────
                 // The chart's bytes from the file's stored-block layout against the card's

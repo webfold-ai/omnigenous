@@ -592,8 +592,8 @@ fn fwht_fixed_row(x: &mut [i64], signs: &[i8], block: usize) -> Result<(), Strin
             } else {
                 Some(&signs[bi * block..(bi + 1) * block])
             };
-            apeiron::engine::fwht_fixed(chunk, sg, block)
-                .map_err(|e| format!("apeiron::engine::fwht_fixed (block {bi}): {e:?}"))
+            nous::engine::fwht_fixed(chunk, sg, block)
+                .map_err(|e| format!("nous::engine::fwht_fixed (block {bi}): {e:?}"))
         })
         .collect::<Result<(), String>>()
 }

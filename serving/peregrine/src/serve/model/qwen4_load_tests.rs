@@ -29,7 +29,7 @@ use crate::serve::gguf::{
     GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
 };
 use crate::serve::{Engine, GenParams, Precision, Tokenizer};
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 use std::path::PathBuf;
 
 /// Fixture dir; override with `PEREGRINE_GGUF_FIXTURES` when not on the build box.
@@ -704,7 +704,7 @@ fn refused_as_stored_is_derived_from_the_basis() {
     use crate::serve::gguf::{
         ggml_type_name, BASIS_AS_STORED, GGUF_PACKED_WEIGHT_TYPES, REFUSED_AS_STORED,
     };
-    use apeiron::engine::chart_native::{row_dot_fast, row_dot_native, ActPlan, ChartNativeError};
+    use nous::engine::chart_native::{row_dot_fast, row_dot_native, ActPlan, ChartNativeError};
     let empty = ActPlan {
         codes: vec![],
         act_scales: vec![],
@@ -765,7 +765,7 @@ fn each_basis_native_entry_serves_only_its_own_families() {
         GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
         GGML_TYPE_Q8_0,
     };
-    use apeiron::engine::chart_native::{row_dot_fast, row_dot_native, ActPlan, ChartNativeError};
+    use nous::engine::chart_native::{row_dot_fast, row_dot_native, ActPlan, ChartNativeError};
     let empty = ActPlan {
         codes: vec![],
         act_scales: vec![],

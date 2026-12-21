@@ -10,8 +10,8 @@
 //! task format: the lift is `decider::lift_i8`, the statistic is `G = XᵀX` folded once, the read is
 //! `(Ḡ+λI)W = XᵀY` in Q32.32, and the answer is the argmax over the criteria.
 
-use apeiron::learn::solve::chol::chol_solve;
-use apeiron::learn::syrk_i8::syrk_fold;
+use nous::learn::solve::chol::chol_solve;
+use nous::learn::syrk_i8::syrk_fold;
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -127,7 +127,7 @@ fn main() {
         }
         let macro_f1 = f1_sum / k as f64;
         // cone fraction of the top-8 modes, the model's own capacity diagnostic
-        let eig = apeiron::learn::solve::eig::top_eigh(&a, h, 8).ok();
+        let eig = nous::learn::solve::eig::top_eigh(&a, h, 8).ok();
         let cone = eig
             .map(|e| {
                 let tot: f64 = (0..h * h).map(|i| ((a[i] as f64) / Q32).powi(2)).sum();

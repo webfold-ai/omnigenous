@@ -45,9 +45,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use apeiron::gpu::nn::{silu_mul_q_fold_bytes, silu_mul_q_slot_fold_bytes, two_level_chart_buffer};
-use apeiron::gpu::simt::Carrier;
-use apeiron::gpu::*;
+use nous::gpu::nn::{silu_mul_q_fold_bytes, silu_mul_q_slot_fold_bytes, two_level_chart_buffer};
+use nous::gpu::simt::Carrier;
+use nous::gpu::*;
 
 use crate::serve::gpu::{
     carrier_of, device_face, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs,
@@ -554,7 +554,7 @@ fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
                 p.m, p.k
             )
         })?;
-        let (words, dm) = apeiron::gpu::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
+        let (words, dm) = nous::gpu::simt::q2sb_gpu_chart(&p.rowq2s, &p.dsb, p.m, p.k);
         return Ok(DevChart {
             words,
             dm,
@@ -568,7 +568,7 @@ fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
         // the two-level face: `sup` appended to `sub` in ONE buffer at the dm binding
         let carrier = carrier_of(p)
             .ok_or_else(|| format!("a {}x{} two-level projection declares no carrier", p.m, p.k))?;
-        let (sub, sup) = apeiron::gpu::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
+        let (sub, sup) = nous::gpu::simt::q4_sub8_gpu_chart(&p.qsub, &p.qsup, p.m, p.k / 32);
         let dm = two_level_chart_buffer(&sub, &sup);
         return Ok(DevChart {
             words: p.words.clone(),
@@ -2904,7 +2904,7 @@ mod gpu_pool_tests {
         // otherwise answer every later ask of the process (the tier plan's exclusion and the
         // pool tests' own placements): start clean, and clean up on every way out
         crate::serve::pool_profile_table_reset();
-        if unsafe { apeiron::gpu::Vk::load() }.is_err() {
+        if unsafe { nous::gpu::Vk::load() }.is_err() {
             eprintln!("vram-pool placement test: no Vulkan device — skipping");
             crate::serve::pool_profile_table_reset();
             return;
@@ -2916,7 +2916,7 @@ mod gpu_pool_tests {
             eprintln!("vram-pool placement test: fixture absent — skipping");
             return;
         }
-        use apeiron::gpu::simt::Carrier;
+        use nous::gpu::simt::Carrier;
         // THE TIERED LOAD: every expert OnDisk (1-byte tier budget, tier 0 off) — the home
         // the placement fetches from
         std::env::set_var("SERVEFOLD_MOE_TIERS", "1");

@@ -1,11 +1,11 @@
 //! The Bonsai 2.5-27B as-stored path on the DEVICE, on apeiron's kernels (Orca item 523).
 //!
 //! Every kernel is apeiron's, by dependency at the pinned revision: the norms, the activation
-//! quantizer, the SiLU·up and the residual add from apeiron::gpu::nn, the GDN recurrence
+//! quantizer, the SiLU·up and the residual add from nous::gpu::nn, the GDN recurrence
 //! (conv+SiLU, the L2 norms, the per-head scalars, the delta rule, the gated norm) from
-//! apeiron::gpu::nn::deltanet, and the integer-dot gemv over the file's own 128-weight scale
-//! group from apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module — the chart fold in its native form,
-//! d·(Σ q·x) − d·(Σ x) per group, the chart laid out by apeiron::engine::pq2_0_chart_layout
+//! nous::gpu::nn::deltanet, and the integer-dot gemv over the file's own 128-weight scale
+//! group from nous::gpu::simt::dp4a::gemv_dp4a_pq2_module — the chart fold in its native form,
+//! d·(Σ q·x) − d·(Σ x) per group, the chart laid out by nous::engine::pq2_0_chart_layout
 //! (super::chart): 2.125 bpw, the chart that fits the 8 GB card. Nothing here emits SPIR-V.
 //!
 //! The fold is apeiron's too, and it runs on the HOST: apeiron's device fold
@@ -24,19 +24,19 @@
 
 use std::collections::HashMap;
 
-use apeiron::gpu::nn::add_inplace_bytes;
-use apeiron::gpu::nn::deltanet_conv_silu_bytes;
-use apeiron::gpu::nn::deltanet_gate_norm_bytes;
-use apeiron::gpu::nn::deltanet_gk_bytes;
-use apeiron::gpu::nn::deltanet_l2_heads_bytes;
-use apeiron::gpu::nn::deltanet_rule_bytes;
-use apeiron::gpu::nn::quantize_vec_bytes;
-use apeiron::gpu::nn::rmsnorm_add_seg_bytes;
-use apeiron::gpu::nn::silu_mul_bytes;
-use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
-use apeiron::gpu::simt::rmsnorm_bytes;
-use apeiron::gpu::simt::Carrier;
-use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
+use nous::gpu::nn::add_inplace_bytes;
+use nous::gpu::nn::deltanet_conv_silu_bytes;
+use nous::gpu::nn::deltanet_gate_norm_bytes;
+use nous::gpu::nn::deltanet_gk_bytes;
+use nous::gpu::nn::deltanet_l2_heads_bytes;
+use nous::gpu::nn::deltanet_rule_bytes;
+use nous::gpu::nn::quantize_vec_bytes;
+use nous::gpu::nn::rmsnorm_add_seg_bytes;
+use nous::gpu::nn::silu_mul_bytes;
+use nous::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
+use nous::gpu::simt::rmsnorm_bytes;
+use nous::gpu::simt::Carrier;
+use nous::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 use rayon::prelude::*;
 
 use super::chart;

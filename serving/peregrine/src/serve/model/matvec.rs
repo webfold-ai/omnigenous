@@ -2,10 +2,10 @@
 //! every row load) over whichever chart the `Proj` carries.
 
 use super::*;
-use apeiron::engine::chart_native::{
+use nous::engine::chart_native::{
     act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
 };
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 
 /// The matvec gate hook (examples/matvec_check.rs): pack `w` (row-major bf16) as the given
 /// chart and return (kernel-path, portable-path, f32-mirror) outputs for the same `x`.
@@ -645,7 +645,7 @@ pub fn cpu_matvec_f32_rows_with(
 /// `|x| ≲ 127·2^12`; the real file's hidden states sit far below it, so `t = 0` there and
 /// this costs one admission check. `None` (a non-finite lane even scaled, or past the 96
 /// shift cap) falls through to the named refusal.
-fn native_plan(w: &Proj, x: &[f64]) -> Option<(apeiron::engine::chart_native::ActPlan, f32)> {
+fn native_plan(w: &Proj, x: &[f64]) -> Option<(nous::engine::chart_native::ActPlan, f32)> {
     let mut t = 0i32;
     loop {
         let scaled: Vec<f64> = if t == 0 {
@@ -714,13 +714,13 @@ fn native_row_dot(
     ty: u32,
     row: &[u8],
     blocks: usize,
-    plan: &apeiron::engine::chart_native::ActPlan,
+    plan: &nous::engine::chart_native::ActPlan,
     scale: f32,
     fast: bool,
     force_portable: bool,
 ) -> f32 {
     if fast {
-        if let Ok(acc) = apeiron::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true) {
+        if let Ok(acc) = nous::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true) {
             return acc * scale;
         }
     }
