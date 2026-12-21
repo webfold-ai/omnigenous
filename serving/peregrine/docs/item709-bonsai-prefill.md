@@ -531,6 +531,113 @@ host lease [real ededc9fc0a8a]. What the item 579 KV tier contributes: the dial-
 discipline and the per-position plane accounting; its resident-share pool does not fit this f32
 carrier.
 
+### 1f. The measuring pass at the stacked head: the device read against the host twin
+
+The head is `8098ce1f` (`yokoszn/item709-coopmat`, PR 115, stacked on the item 710 migration).
+Both hosts, one artifact [real ededc9fc0a8a] (sha256 verified before every load). The local apeiron
+override is the item 723 shape merged with item 720's (PR 132 head `ab69de5d` plus PR 128 head
+`79934414`), uncommitted and never shipped; item 723 is now apeiron main `cb4df1e6`, byte-identical
+for the item's sources, so the merge stays as measured. The dials: `SERVEFOLD_BONSAI_DEV_ATTN=1` is
+the device read (the default), `=0` the host twin; `SERVEFOLD_CHUNKED_PREFILL` the chunk width;
+`DEC_PDL=0` on both hosts (the pre-PDL chain), so the two hosts are one dial. MTP is off (the Engine
+skips the draft block), so there is no MTP-on row.
+
+**The gpu-feature lib suite, once a host, at this head.**
+
+- **3060 box** (under the item lease, 05:34:55-05:38:18Z): **310 passed / 5 failed / 24 ignored**.
+  The five: the three pre-existing (`countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+  `server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
+  `server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`),
+  `gpu::qwen4_device_tests::idx_topk_cut_timings` (a GPU timing assertion, flaky under the box's
+  shared load) and `model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes`
+  (a page-cache bound, flaky). None is in a file this change touches.
+- **3090 Ti host** (under the host lease, 05:45:42-06:01:25Z): **305 passed / 10 failed / 24 ignored**,
+  the same 305/10/24 as the suite receipt at the branch's earlier head. The ten: the three
+  pre-existing; `model::qwen4_load_tests::qwen35_dir_first_token_unchanged` (that checkpoint is not
+  on this host - an environment, not the code); and six device/tier tests that abort on
+  `tiers.rs:295 tier traffic row 0 has 4 entries, want 2` after `IQ4_NL gather table ... open
+  violation 3` - the host's tier fixture, the same class the earlier receipt carries.
+
+**fmt / clippy / exposure.** `rustfmt --edition 2021 --check` on the two touched files
+(`serve/engine.rs`, `serve/model/bonsai/gpu.rs`): clean. `cargo clippy -D warnings -A
+clippy::too_many_arguments` on the peregrine lib: 0 diagnostics. Exposure: no host, login, address
+or path in the committed receipts (elided `<checkpoint>`, `<target>`, `<models>`, `<tmp>`), the
+diff or the commit messages.
+
+**The rows** (greedy, one slot, a fresh state, MTP off; DeviceChain is `bonsai25_device --bench
+--repeat 1 --chunk N --ctx 256,2048 --n 32`, Engine is `bonsai25_bench ... as-stored 2048 32 4096`
+with the matching chunk dial; the Engine runs each scored prompt twice and the table quotes one of
+each pair). `prefill` is tok/s at 32/29/53/264 tokens, then the 2,062-token prompt; `TTFT` and
+`decode` are that 2K row.
+
+| host | arm | chunk | the read | prefill tok/s (32/29/53/264) | 2K prefill | 2K TTFT s | 2K decode | VRAM MiB | RSS HWM MiB |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| 3090 Ti | DeviceChain | 32 | host twin | 13.0/13.6/12.4/12.7 | 12.5 | 164.5 | 5.7 | 6,935 | - |
+| 3090 Ti | DeviceChain | 32 | device | 13.2/13.6/12.3/12.6 | 11.4 | 181.1 | 5.7 | 7,466 | - |
+| 3090 Ti | DeviceChain | 64 | host twin | 13.4/13.7/15.9/14.4 | 13.9 | 147.6 | 5.6 | 6,935 | - |
+| 3090 Ti | DeviceChain | 64 | device | 13.0/13.6/15.7/14.1 | 12.7 | 162.7 | 5.8 | 7,466 | - |
+| 3090 Ti | Engine | 32 | host twin | 13.0/13.7/13.3 | 13.3 | 155.5 | 6.6 | - | 8,546.6 |
+| 3090 Ti | Engine | 32 | device | 12.5/13.4/13.1 | 11.9 | 173.5 | 6.6 | - | 8,548.1 |
+| 3090 Ti | Engine | 64 | host twin | 12.4/13.5/15.7 | **15.3** | **135.2** | 6.8 | - | 8,544.9 |
+| 3090 Ti | Engine | 64 | device | 13.0/13.6/15.8 | 13.6 | 151.2 | 6.6 | - | 8,545.3 |
+| 3060 | DeviceChain | 32 | host twin | 8.9/9.0/8.1/7.5 | 5.5 | 377 | 3.9 | 6,847 | - |
+| 3060 | DeviceChain | 32 | device | 8.8/10.4/9.9/9.0 | 7.5 | 276 | 3.9 | 7,378 | - |
+| 3060 | DeviceChain | 64 | host twin | 9.3/9.2/11.1/11.0 | 9.6 | 215 | 4.0 | 6,847 | - |
+| 3060 | DeviceChain | 64 | device | 9.1/8.4/10.3/9.3 | 6.8 | 301 | 2.5 | 7,378 | - |
+| 3060 | Engine | 32 | host twin | 8.8/9.1/9.1 | 6.4 | 322.4 | 2.8 | - | 8,586.8 |
+| 3060 | Engine | 32 | device | 8.9/9.0/9.0 | 8.0 | 257.2 | 4.7 | - | 8,587.2 |
+| 3060 | Engine | 64 | host twin | 9.8/9.3/11.0 | 5.9 | 348.0 | 2.9 | - | 8,587.2 |
+| 3060 | Engine | 64 | device | 9.8/9.7/11.3 | 8.6 | 239.7 | 3.5 | - | 8,586.8 |
+| 3090 Ti | Prism fork, the item 688 record (not re-run here) | - | - | - | **1,838** | - | **93.33** | - | - |
+
+The receipts: `3060/{dev,engine}-chunk{32,64}-attn{1,0}-20261221T053832Z.jsonl` and
+`3090ti/{dev,engine}-chunk{32,64}-attn{1,0}-20261221T{054539Z,060207Z}.jsonl` (the README maps
+them). The 3090 Ti runs exit 139 at teardown after writing every row (apeiron's `Vk` has no
+`Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The f32 K/V
+carrier is the VRAM delta: +531 MiB at the 4,096-token cap on both hosts (7,466 against 6,935 on
+the 3090 Ti, 7,378 against 6,847 on the 3060). The 3060 box's co-tenants are the box's other
+lanes; its rows are the noisy ones.
+
+**The read's A/B, read honestly.** At 2K the device read is not a win on these rows: on the 3090 Ti
+it is slower in all four pairs (Engine 173.5 against 155.5 s at chunk 32, 151.2 against 135.2 at 64;
+DeviceChain 181.1 against 164.5, 162.7 against 147.6), and on the 3060 it wins three of four with
+the box loaded. The A/B is one run a dial, the device arm first, so a page-cache or thermal order
+effect is not excluded - and the box's opposite sign is the evidence that the difference is inside
+the spread. What the dial does NOT change is any token (below).
+
+**The stage table before and after the read moved** (`--profile --chunk 32`, one step, the short
+context of the profile's first scored prompt).
+
+| host | the read | device us/step | host us/step | host share | dispatches | submits | wall ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 3090 Ti | host twin | 134,340.6 | 12,890.7 | 8.76 % | 1,767 | 322 | 207.7 |
+| 3090 Ti | device read | 134,757.4 | 12,403.5 | 8.43 % | 1,767 | 322 | 206.3 |
+| 3060 | host twin | 124,780.7 | 20,529.8 | 14.13 % | 1,767 | 322 | 237.0 |
+| 3060 | device read | 126,882.5 | 22,212.4 | 14.90 % | 1,767 | 322 | 248.6 |
+
+The top stages are the same in every column (3090 Ti, device read): `gdn conv+silu` 74,551.3 us
+(55.3 %), `gemv (DP4A Q2 chart)` 40,777.7 (30.3 %), `gdn delta rule` 3,488.8 (2.6 %), `quantize`
+3,290.1 (2.4 %), `gdn gated norm` 2,807.8 (2.1 %), the three fold kernels 1,684.5 + 1,343.5 +
+1,003.5 (3.0 %). The read's own move is 487 us of host time on the 3090 Ti and -1,683 us on the
+3060 (it cost there): both inside the step's spread, and the profile's context is short, so the
+read's growth with the context is not in this table - the rows are where it shows.
+
+**The quality column.** Every greedy continuation is identical across the dial on both hosts,
+both chunks and both arms (the `out_ids` of all 5 DeviceChain rows and all 4 Engine rows per
+receipt, compared file to file: 8 pairs, all equal). The first-token agreement against the CPU
+as-stored reference (`--vs-cpu 6 --limits 1,4,64`) is the same three numbers in all four runs (2
+hosts x 2 dials): 1 layer argmax disagrees (worst logit diff 0.4968), 4 layers all agree (0.6761),
+64 layers disagrees (5.1409) - the one-pass int8 activation chart's distance from the exact CPU
+path, unchanged by the read's dial or the host.
+
+**The target: not met.** Pre-registered: prefill within 3x of Prism (>= 613 tok/s) and decode
+within 2x (>= 46.7). Measured (the quiet host, 3090 Ti): prefill 15.3 (40x short), decode 6.8 (6.9x
+short); on the 3060's best row, 8.6 decode. The mechanism is the stage table: the step is 85-91 %
+device time in the GDN tail and the projection gemv, and the host's share is 8.4-14.9 % - the
+attention read is a fraction of the host share, so moving it to the device cannot move the
+step's rate by the factor the target needs. The remaining levers are the per-row GDN tail
+(55.3 % of the device time) and the gemv's occupancy, not the read.
+
 ### 2. The fold on device
 
 The pinned apeiron carries the three kernels the device fold needs: `fwht_fixed_module` (the

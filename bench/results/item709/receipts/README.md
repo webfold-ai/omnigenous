@@ -71,3 +71,33 @@ DP4A batch), `3090ti/coopmat64-dev-{0,1}-20261220T112159Z.jsonl` (chunk 64) and
 `3090ti/coopmat32b-dev-{0,1}-20261220T113108Z.jsonl` (chunk 32, the second pair). The 3090 Ti
 processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688
 record's own teardown behaviour.
+
+## The measuring pass at the stacked head 8098ce1f (2026-12-21)
+
+The same artifact [real ededc9fc0a8a] on both hosts, the local apeiron override of the item 723 +
+item 720 merge (uncommitted). The dials: the device attention read (dial 1) against the host twin
+(dial 0), the chunk width 32 and 64, `DEC_PDL=0`, MTP off.
+
+**The lease windows** (the hosts' own lease logs, quoted here):
+`3060/lease-20261221.log` - the suite hold 05:34:55-05:38:18Z, the rows hold 05:55:54-06:44:16Z
+(under the box's shared bench lock, with the 900 s gap); `3090ti/lease-20261221.log` - the first
+hold 05:45:42-06:01:25Z, the second 06:31:25-06:44:21Z (the 1,800 s cap and the 1,800 s lease-free
+window).
+
+**The gpu-feature lib suite** (once a host): `3060/libsuite-20261221T052009Z.log` (310 passed /
+5 failed / 24 ignored; the known list in the design page 1f), `3090ti/libsuite-20261221T054539Z.log`
+(305 passed / 10 failed / 24 ignored; the same 305/10/24 as the earlier receipt [real ededc9fc0a8a],
+the host's environment failures named in 1f).
+
+**The rows** (DeviceChain `--ctx 256,2048 --n 32`, Engine `as-stored 2048 32 4096`):
+`3060/dev-chunk{32,64}-attn{1,0}-20261221T053832Z.jsonl`,
+`3060/engine-chunk{32,64}-attn{1,0}-20261221T053832Z.jsonl`,
+`3090ti/dev-chunk{32,64}-attn{1,0}-20261221T{054539Z,060207Z}.jsonl`,
+`3090ti/engine-chunk{32,64}-attn{1,0}-20261221T{054539Z,060207Z}.jsonl`
+(32 in the first hold, 64 in the second). The 3090 Ti runs exit 139 at teardown after writing
+every row; every receipt holds all its rows.
+
+**The stage table** (`--profile --chunk 32`, both dials): `3060/prof-attn{0,1}-20261221T052009Z.jsonl`,
+`3090ti/prof-attn{0,1}-20261221T054539Z.jsonl`.
+
+**The first-token agreement against the CPU reference** [real ededc9fc0a8a]: `3060/vscpu-attn{1,0}-20261221T052009Z.jsonl` and `3090ti/vscpu-attn{1,0}-20261221T054539Z.jsonl`, the same three numbers in all four runs (1 layer 0.4968 / 4 layers 0.6761 / 64 layers 5.1409).

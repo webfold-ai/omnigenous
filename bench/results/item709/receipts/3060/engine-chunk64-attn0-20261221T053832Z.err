@@ -1,0 +1,21 @@
+# loading /mnt/item523-checkpoint/data/verified-item523/bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf at AsStored (ctx 4096, SERVEFOLD_GPU=set), vram free 7839 MiB
+[gguf-load] layer 0/64 (delta-net, as stored)
+[gguf-load] layer 4/64 (delta-net, as stored)
+[gguf-load] layer 8/64 (delta-net, as stored)
+[gguf-load] layer 12/64 (delta-net, as stored)
+[gguf-load] layer 16/64 (delta-net, as stored)
+[gguf-load] layer 20/64 (delta-net, as stored)
+[gguf-load] layer 24/64 (delta-net, as stored)
+[gguf-load] layer 28/64 (delta-net, as stored)
+[gguf-load] layer 32/64 (delta-net, as stored)
+[gguf-load] layer 36/64 (delta-net, as stored)
+[gguf-load] layer 40/64 (delta-net, as stored)
+[gguf-load] layer 44/64 (delta-net, as stored)
+[gguf-load] layer 48/64 (delta-net, as stored)
+[gguf-load] layer 52/64 (delta-net, as stored)
+[gguf-load] layer 56/64 (delta-net, as stored)
+[gguf-load] layer 60/64 (delta-net, as stored)
+bonsai: as-stored device chain ready (6484.6 MiB on the device, the file's PQ2_0 blocks as apeiron's chart)
+# loaded in 27.9s: 64 layers, hidden 5120, vocab 248320, RSS 8453.5 MiB (HWM 8587.2), vram free 994 MiB
+# tokenizer: 248320 ids, eos Some(248046)
+# ~2048 fixture: 2062 post-template tokens
