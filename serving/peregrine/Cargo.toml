@@ -82,4 +82,9 @@ required-features = ["gpu"]
 name = "qwen4_seamfloor"
 required-features = ["gpu"]
 
+# The item 748 quality row: the chunked GDN form against the per-token rule on the Bonsai chain.
+[[example]]
+name = "bonsai25_gdn_quality"
+required-features = ["gpu"]
+
 
