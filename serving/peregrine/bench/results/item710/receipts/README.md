@@ -119,6 +119,14 @@ superseded.
 
 ## Decisions
 
+- **The GSQ-RCO IQ2_S file is a whole model named as part one of two** [other_checkpoint GSQ-RCO-IQ2_S]: its
+  header (read only, no model load) is GGUF v3 with 68 KVs, 911 tensors, `split.no=0`,
+  `split.count=2`, `split.tensors.count=912`; the header ends at 11,006,722 B and the data starts
+  at 11,006,752 B, and the last tensor (`blk.40.nextn.hnorm.weight`, F32, 8192) ends at
+  13,375,385,088 B - exactly the file size 13,386,391,840 B minus the data start, with 0 trailing
+  bytes. The split KVs are advisory and the one absent tensor is in the nextn/MTP block the
+  loader skips; the `Gguf::open` fix that loads the present parts under this rule, with its two
+  synthetic tests, is not written yet.
 - **The PR 115 chunk arm is dropped at this re-pin.** apeiron PR 142 (the GDN chunk form) is not in
   `v0.5.0`; the owner leans to not use it (item 748). Nothing is changed here for it.
 - PR 142's absence also means the chain's chunked-prefill arm stays on the tag's own chunk form.
