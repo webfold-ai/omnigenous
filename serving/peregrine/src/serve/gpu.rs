@@ -4469,6 +4469,19 @@ use nous::gpu::nn::{
 /// REFUSE a tile, never to assume one).
 const WG_SHARED_MAX: u32 = 49_152;
 
+/// **The subgroup width the item 720 builders are built with - passed EXPLICITLY, never a builder
+/// default (Orca item 710).** `qkv_rope_batch_bytes` and `attn_prefill_tiled_bytes` take the
+/// device's subgroup width as their last argument, and it selects the reduction form: `1` is the
+/// portable form (the row's shared tree for the absmax, the non-online attention walk), exact on
+/// every device at some cost; the device's own width (32 on the 3060) selects the `subgroupMax`
+/// forms, exact only where the width is the device's. The chain builds for `1` because it runs on
+/// the 3060, lavapipe and the 3090 Ti alike. It is NOT `attn_tile_shape`'s `kp` (the K-slab
+/// dim-chunk count, also 1 here) - a different parameter that happens to share the value. The
+/// chain-level pin of Orca item 710 (the device chain's first token against the host run's at
+/// 8 / 128 / 2,062 positions, beside a mutation build at another value) is what catches a wrong
+/// value; a builder refuses `0` by name ("a subgroup holds at least one lane").
+const PREFILL_SUBGROUP: u32 = 1;
+
 /// **The query tile [`GpuPrefillStack`] runs attention at, or `None` for the untiled kernel.**
 ///
 /// `SERVEFOLD_ATTN_TILE` is the dial: `0`/`off` pins `attn_prefill_module` (one workgroup per
@@ -4973,7 +4986,7 @@ impl GpuPrefillStack {
                 qknorm,
                 1,
                 1,
-                1,
+                PREFILL_SUBGROUP,
             ),
             13,
         );
@@ -5015,7 +5028,7 @@ impl GpuPrefillStack {
                     rts,
                     ct,
                     fuse,
-                    1,
+                    PREFILL_SUBGROUP,
                 ),
                 7,
             ),
