@@ -133,9 +133,17 @@ fn swap_free_mib() -> u64 {
         .map_or(0, |kb| kb >> 10)
 }
 
-/// The least swap the box must keep free for a run to start: under it the pass stops and records
-/// (the kernel's OOM victim would be the largest resident set — this bench).
-const SWAP_FREE_FLOOR_MIB: u64 = 2_000;
+/// The least swap the box must keep free for a run to start (the kernel's OOM victim would be
+/// the largest resident set - this bench): under it the pass stops and records `floor` and exits
+/// 73. `ITEM578_SWAP_FLOOR_MIB` sets it for a pass; the default is the 2,000 MiB the item 578
+/// passes ran with. A pass that lowers it records the `SwapFree` it ran beside (the load row's
+/// `swap_free_mib_before`, the floor row's `swap_free_mib`).
+fn swap_free_floor_mib() -> u64 {
+    std::env::var("ITEM578_SWAP_FLOOR_MIB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2_000)
+}
 
 /// `/proc/loadavg`'s one-minute figure, as the row's co-tenant record.
 fn load1() -> f64 {
@@ -544,14 +552,15 @@ fn main() {
             for arm in &arms {
                 let mem = mem_avail_mib();
                 let swap = swap_free_mib();
-                if mem < floor_mib() || swap < SWAP_FREE_FLOOR_MIB {
+                let swap_floor = swap_free_floor_mib();
+                if mem < floor_mib() || swap < swap_floor {
                     note(&format!(
-                        "FLOOR: MemAvailable {mem} MiB (floor {}), SwapFree {swap} MiB (floor {SWAP_FREE_FLOOR_MIB}) — stopping before {name} {} rep {rep}",
+                        "FLOOR: MemAvailable {mem} MiB (floor {}), SwapFree {swap} MiB (floor {swap_floor}) — stopping before {name} {} rep {rep}",
                         floor_mib(),
                         arm.name
                     ));
                     emit(
-                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "floor_mib": floor_mib(), "swap_free_mib": swap, "at": format!("{name} {} rep {rep}", arm.name)}),
+                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "floor_mib": floor_mib(), "swap_free_mib": swap, "swap_free_floor_mib": swap_floor, "at": format!("{name} {} rep {rep}", arm.name)}),
                     );
                     let _ = std::io::stdout().flush();
                     std::process::exit(73);
