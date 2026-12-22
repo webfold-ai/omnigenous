@@ -527,6 +527,13 @@ pub struct Gguf {
     /// ships as `…-00001-of-00002.gguf` + `…-00002-of-00002.gguf`, the second holding ONLY the PLE
     /// table (11.5 GB), so a single-file open would make every PLE read "no tensor".
     pub splits: Vec<Gguf>,
+    /// The sibling splits the split KVs NAME that are not on disk (Orca item 710). The split KVs
+    /// are advisory: a publisher's file may be a whole model named as part one of two (the GSQ-RCO
+    /// IQ2_S shard: `split.count = 2`, 911 of 912 tensors present, the absent one in the nextn block
+    /// the loader skips), and the load goes on with the parts that exist. What refuses is an absent
+    /// NEEDED tensor - by name, through [`Gguf::require_tensors`] - and every `no tensor` refusal
+    /// carries these paths. A sibling that IS on disk but does not parse is still a hard error.
+    pub missing_splits: Vec<String>,
     /// `general.alignment` (default 32).
     pub alignment: u64,
     /// File offset where the tensor data section begins.
@@ -582,8 +589,11 @@ pub(crate) fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
 impl Gguf {
     /// Read and parse a GGUF file's metadata. The prefix read grows (8 MB → … → whole file) until
     /// the header parses, so a model with a huge embedded vocabulary still opens. A split set
-    /// (`split.count > 1`) opens its siblings here too, metadata-only; a missing or unopenable
-    /// sibling is an error naming it, never a silent half-set.
+    /// (`split.count > 1`) opens its siblings here too, metadata-only. THE SPLIT KVs ARE ADVISORY
+    /// (Orca item 710): a sibling that is not on disk is recorded in [`Gguf::missing_splits`], never
+    /// an error - the load succeeds if and only if every tensor the architecture needs is in the
+    /// parts that loaded ([`Gguf::require_tensors`]); a sibling that is on disk but unopenable is an
+    /// error naming it.
     pub fn open(path: &str) -> Result<Gguf, String> {
         let mut g = Gguf::open_single(path)?;
         g.open_splits()?;
@@ -610,8 +620,13 @@ impl Gguf {
 
     /// Open every sibling split named by `split.no`/`split.count`. The on-disk pattern is
     /// llama.cpp's: file `i+1` of `count` carries `split.no = i` and is named
-    /// `<base>-<i+1:05>-of-<count:05>.gguf`. A missing sibling is an error naming the path —
-    /// half a checkpoint must not look like a servable model.
+    /// `<base>-<i+1:05>-of-<count:05>.gguf`. THE SPLIT KVs ARE ADVISORY (Orca item 710): a named
+    /// sibling that is not on disk goes to [`Gguf::missing_splits`] and the load goes on with the
+    /// parts that exist - the architecture's loader refuses by name when a tensor it needs is in
+    /// no loaded part ([`Gguf::require_tensors`]), so a whole model named as part one of two loads
+    /// and a half model does not look whole. A path the pattern cannot name (no `.gguf`, no
+    /// `-NNNNN-of-NNNNN` suffix) names no sibling and is not an error either. A sibling that IS on
+    /// disk but does not parse is a hard error naming it.
     fn open_splits(&mut self) -> Result<(), String> {
         let count = self.meta_i64("split.count").unwrap_or(1);
         let no = self.meta_i64("split.no").unwrap_or(0);
@@ -619,25 +634,27 @@ impl Gguf {
             return Ok(());
         }
         let Some(stem) = self.path.strip_suffix(".gguf") else {
-            return Err(format!(
-                "split.count {count} but {} is not a .gguf path — siblings cannot be named",
-                self.path
-            ));
+            return Ok(());
         };
         let suffix = format!("-{:05}-of-{:05}", no + 1, count);
         let Some(base) = stem.strip_suffix(&suffix) else {
-            return Err(format!(
-                "split.count {count} but {} does not end in `{suffix}` — siblings cannot be named",
-                self.path
-            ));
+            return Ok(());
         };
         for s in 0..count {
             if s == no {
                 continue; // this file, already parsed
             }
             let p = format!("{base}-{:05}-of-{:05}.gguf", s + 1, count);
-            let part = Gguf::open_single(&p).map_err(|e| format!("sibling split {p}: {e}"))?;
-            self.splits.push(part);
+            match std::path::Path::new(&p).try_exists() {
+                // not on disk: advisory, recorded - the needed-tensor check decides
+                Ok(false) => self.missing_splits.push(p),
+                Ok(true) => {
+                    let part = Gguf::open_single(&p)
+                        .map_err(|e| format!("sibling split {p}: {e}"))?;
+                    self.splits.push(part);
+                }
+                Err(e) => return Err(format!("sibling split {p}: {e}")),
+            }
         }
         Ok(())
     }
@@ -650,6 +667,48 @@ impl Gguf {
         self.splits
             .iter()
             .find(|s| s.tidx.get(&name.to_string()).is_some())
+    }
+
+    /// The tail every `no tensor` refusal carries when the split set is short a part (Orca item
+    /// 710): the paths the split KVs named that are not on disk, so a refusal names the absent
+    /// tensor AND the missing file. Empty when every named part loaded.
+    fn missing_note(&self) -> String {
+        if self.missing_splits.is_empty() {
+            return String::new();
+        }
+        format!(
+            " — the split set names a part that is not on disk: {}",
+            self.missing_splits.join(", ")
+        )
+    }
+
+    /// The names in `needed` that no loaded part holds, in the order given. The architecture's
+    /// needed set is the caller's (its own read sites; the nextn/MTP block is never in it).
+    pub fn absent_tensors<'a>(&self, needed: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+        needed
+            .into_iter()
+            .filter(|n| self.owner(n).is_none())
+            .collect()
+    }
+
+    /// REFUSE BY NAME when any tensor in `needed` is in no loaded part (Orca item 710): the
+    /// refusal lists every absent tensor and every split path that is not on disk; `Ok` when the
+    /// set is complete. This is the whole of the advisory split rule - a missing part is not
+    /// itself a refusal, an absent NEEDED tensor is - so the caller passes exactly the tensors its
+    /// loader reads.
+    pub fn require_tensors(&self, needed: &[String]) -> Result<(), String> {
+        let absent = self.absent_tensors(needed.iter().map(String::as_str));
+        if absent.is_empty() {
+            return Ok(());
+        }
+        let mut msg = format!(
+            "{}: {} needed tensor(s) in no loaded part: {}",
+            self.path,
+            absent.len(),
+            absent.join(", ")
+        );
+        msg.push_str(&self.missing_note());
+        Err(msg)
     }
 
     fn parse(path: &str, buf: &[u8], file_len: u64) -> Result<Gguf, String> {
@@ -741,6 +800,7 @@ impl Gguf {
             tensors,
             tidx,
             splits: Vec::new(),
+            missing_splits: Vec::new(),
             alignment,
             data0,
             file_len,
@@ -830,7 +890,7 @@ impl Gguf {
     pub fn dequant_prefix(&self, name: &str, max: usize) -> Result<Vec<f32>, String> {
         let t = self
             .tensor(name)
-            .ok_or_else(|| format!("no tensor {name}"))?;
+            .ok_or_else(|| format!("no tensor {name}{}", self.missing_note()))?;
         let (qk, bb) = block_geom(t.ggml_type).ok_or_else(|| {
             format!(
                 "{name}: no dequantizer for ggml type {} ({})",
@@ -863,7 +923,7 @@ impl Gguf {
     ) -> Result<Vec<f32>, String> {
         let t = self
             .tensor(name)
-            .ok_or_else(|| format!("no tensor {name}"))?;
+            .ok_or_else(|| format!("no tensor {name}{}", self.missing_note()))?;
         let (qk, bb) = block_geom(t.ggml_type).ok_or_else(|| {
             format!(
                 "{name}: no dequantizer for ggml type {} ({})",
@@ -904,7 +964,7 @@ impl Gguf {
     ) -> Result<(u32, Vec<u8>), String> {
         let t = self
             .tensor(name)
-            .ok_or_else(|| format!("no tensor {name}"))?;
+            .ok_or_else(|| format!("no tensor {name}{}", self.missing_note()))?;
         let (qk, bb) = block_geom(t.ggml_type).ok_or_else(|| {
             format!(
                 "{name}: no block geometry for ggml type {} ({})",
@@ -2053,5 +2113,144 @@ mod tests {
     #[test]
     fn rejects_non_gguf() {
         assert!(Gguf::parse("x", b"NOPE\x03\x00\x00\x00", 8).is_err());
+    }
+
+    // ── the advisory split rule (Orca item 710) ───────────────────────────────────────────────────
+
+    fn put_str(b: &mut Vec<u8>, s: &str) {
+        b.extend((s.len() as u64).to_le_bytes());
+        b.extend_from_slice(s.as_bytes());
+    }
+
+    /// A tiny GGUF v3 writer: the three `split.*` KVs (as the GSQ-RCO publisher file carries them)
+    /// and every tensor a 1-D F32 vector `[0, 1, 2, …]`, data aligned to 32.
+    fn write_gguf(path: &std::path::Path, no: u64, count: u64, tensors: &[(&str, u64)]) {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"GGUF");
+        b.extend(3u32.to_le_bytes());
+        b.extend((tensors.len() as u64).to_le_bytes());
+        b.extend(3u64.to_le_bytes());
+        put_str(&mut b, "split.no");
+        b.extend(10u32.to_le_bytes());
+        b.extend(no.to_le_bytes());
+        put_str(&mut b, "split.count");
+        b.extend(10u32.to_le_bytes());
+        b.extend(count.to_le_bytes());
+        put_str(&mut b, "split.tensors.count");
+        b.extend(10u32.to_le_bytes());
+        b.extend((tensors.len() as u64 + count - 1).to_le_bytes()); // one more per absent part
+        let mut off = 0u64;
+        let mut offs = Vec::new();
+        for (_, n) in tensors {
+            offs.push(off);
+            off += n * 4;
+        }
+        for ((name, n), o) in tensors.iter().zip(&offs) {
+            put_str(&mut b, name);
+            b.extend(1u32.to_le_bytes());
+            b.extend(n.to_le_bytes());
+            b.extend(GGML_TYPE_F32.to_le_bytes());
+            b.extend(o.to_le_bytes());
+        }
+        while b.len() % 32 != 0 {
+            b.push(0);
+        }
+        for (_, n) in tensors {
+            for i in 0..*n {
+                b.extend((i as f32).to_le_bytes());
+            }
+        }
+        std::fs::write(path, b).expect("write the synthetic GGUF");
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "peregrine-gguf-splits-{}-{}",
+            std::process::id(),
+            name
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        dir
+    }
+
+    /// **A WHOLE MODEL NAMED AS PART ONE OF TWO LOADS** (the GSQ-RCO IQ2_S shape): the file is
+    /// named `-00001-of-00002`, its header says `split.count = 2`, part 2 is not on disk, and the
+    /// tensor set is complete - the open succeeds, the missing part is RECORDED, the needed set
+    /// passes, the tensors read back.
+    #[test]
+    fn a_split_named_file_with_a_complete_tensor_set_loads() {
+        let dir = scratch("complete");
+        let p1 = dir.join("m-00001-of-00002.gguf");
+        let p2 = dir.join("m-00002-of-00002.gguf");
+        write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8), ("c.bias", 2)]);
+        let g = Gguf::open(&p1.to_string_lossy()).expect("the advisory split set opens");
+        assert!(g.splits.is_empty(), "part 2 is not on disk, so nothing merged");
+        assert_eq!(
+            g.missing_splits,
+            vec![p2.to_string_lossy().into_owned()],
+            "the missing part is recorded by path"
+        );
+        let needed: Vec<String> = ["a.weight", "b.weight", "c.bias"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        g.require_tensors(&needed)
+            .expect("the complete set passes under a missing part");
+        assert_eq!(g.dequant("b.weight").unwrap(), (0..8).map(|i| i as f32).collect::<Vec<_>>());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **THE SAME FILE, ONE NEEDED TENSOR ABSENT, REFUSES BY NAME**: the open still succeeds (the
+    /// split KVs are advisory), the needed-tensor check refuses naming `c.bias` AND the missing
+    /// path, and a lazy read of the absent tensor refuses with the same path. The nextn block is
+    /// the caller's exception: a needed set without it passes.
+    #[test]
+    fn a_split_named_file_short_a_needed_tensor_refuses_by_name() {
+        let dir = scratch("short");
+        let p1 = dir.join("m-00001-of-00002.gguf");
+        let p2 = dir.join("m-00002-of-00002.gguf");
+        write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8)]);
+        let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
+        assert_eq!(g.missing_splits.len(), 1);
+        let needed: Vec<String> = ["a.weight", "b.weight", "c.bias"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let err = g
+            .require_tensors(&needed)
+            .expect_err("a needed tensor in no loaded part refuses");
+        assert!(err.contains("c.bias"), "names the absent tensor: {err}");
+        assert!(
+            err.contains(&p2.to_string_lossy()),
+            "names the missing path: {err}"
+        );
+        assert!(!err.contains("a.weight"), "lists only the absent: {err}");
+        let lazy = g.dequant("c.bias").expect_err("a lazy read refuses too");
+        assert!(lazy.contains("no tensor c.bias") && lazy.contains(&p2.to_string_lossy()), "{lazy}");
+        // the loader's exception is the caller's: the set without the absent tensor passes
+        let trunk: Vec<String> = ["a.weight", "b.weight"].iter().map(|s| s.to_string()).collect();
+        g.require_tensors(&trunk).expect("a set that names nothing absent passes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **ADVISORY IS NOT SILENT ON A CORRUPT PART**: a sibling that IS on disk but is not a GGUF
+    /// is a hard error naming it; a path the naming pattern cannot read (no split suffix) names no
+    /// sibling and is not an error.
+    #[test]
+    fn a_present_but_corrupt_sibling_is_still_an_error() {
+        let dir = scratch("corrupt");
+        let p1 = dir.join("m-00001-of-00002.gguf");
+        let p2 = dir.join("m-00002-of-00002.gguf");
+        write_gguf(&p1, 0, 2, &[("a.weight", 4)]);
+        std::fs::write(&p2, b"NOPE").unwrap();
+        let err = Gguf::open(&p1.to_string_lossy()).expect_err("a corrupt sibling refuses");
+        assert!(err.contains(&p2.to_string_lossy()), "names the part: {err}");
+        std::fs::remove_file(&p2).unwrap();
+        let bare = dir.join("bare.gguf");
+        write_gguf(&bare, 0, 2, &[("a.weight", 4)]);
+        let g = Gguf::open(&bare.to_string_lossy()).expect("no suffix names no sibling");
+        assert!(g.splits.is_empty() && g.missing_splits.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

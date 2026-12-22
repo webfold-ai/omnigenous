@@ -2540,6 +2540,109 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         );
     }
 
+    // ── the completeness pre-flight (Orca item 710) ───────────────────────────────────────────
+    // Every tensor this loader reads for the trunk and the head, BY NAME, checked before any
+    // tensor byte is read. A split set short a part is advisory (`Gguf::missing_splits`): the open
+    // goes on with the parts that exist, and THIS is where the load refuses - by name, listing the
+    // absent tensors and the missing path - when a needed tensor is in no loaded part. The set is
+    // this loader's own read sites, family for family (the residency projection in
+    // `qwen4_load_tests::project_qwen4exp_residency` walks the same families): the nextn/MTP block
+    // (`blk.<layers>.*`) is never read and never listed. Presence-gated families follow the
+    // loader's own gate (the indexer behind `indexer.q_proj`, the PLE module behind `ple_key`, the
+    // shared expert behind `ffn_gate_shexp`), so the pre-flight refuses no load the loader would
+    // complete and passes none it would panic on.
+    let mut needed: Vec<String> = Vec::new();
+    let mut ple_module = false; // any trunk layer carrying the PLE module pulls the table in
+    for l in 0..layers {
+        let p = format!("blk.{l}.");
+        for nm in ["hc_attn", "hc_ffn"] {
+            for s in ["norm.weight", "up.weight", "down_inject.weight"] {
+                needed.push(format!("{p}{nm}_{s}"));
+            }
+        }
+        let recurrent = is_recurrent(l) || g.tensor(&format!("{p}ssm_out.weight")).is_some();
+        if recurrent {
+            for s in [
+                "attn_qkv_gate.weight",
+                "ssm_beta_alpha.weight",
+                "ssm_out.weight",
+                "ssm_conv1d.weight",
+                "ssm_dt.bias",
+                "ssm_a",
+                "ssm_norm.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+        } else {
+            for s in [
+                "attn_q.weight",
+                "attn_k.weight",
+                "attn_v.weight",
+                "attn_output.weight",
+                "attn_q_norm.weight",
+                "attn_k_norm.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+            if g.tensor(&format!("{p}indexer.q_proj.weight")).is_some() {
+                for s in [
+                    "indexer.q_proj.weight",
+                    "indexer.k_proj.weight",
+                    "indexer.q_norm.weight",
+                    "indexer.k_norm.weight",
+                ] {
+                    needed.push(format!("{p}{s}"));
+                }
+            }
+        }
+        if ple_cfg.is_some() && g.tensor(&format!("{p}ple_key.weight")).is_some() {
+            ple_module = true;
+            for s in [
+                "ple_key.weight",
+                "ple_value.weight",
+                "ple_norm_key.weight",
+                "ple_norm_query.weight",
+                "ple_norm_conv.weight",
+                "ple_conv1d.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+        }
+        for s in [
+            "ffn_gate_inp.weight",
+            "ffn_gate_exps.weight",
+            "ffn_up_exps.weight",
+            "ffn_down_exps.weight",
+        ] {
+            needed.push(format!("{p}{s}"));
+        }
+        if g.tensor(&format!("{p}ffn_gate_shexp.weight")).is_some() {
+            for s in ["ffn_up_shexp.weight", "ffn_down_shexp.weight"] {
+                needed.push(format!("{p}{s}"));
+            }
+        }
+    }
+    for s in [
+        "output_hc_norm.weight",
+        "output_hc_up.weight",
+        "output_hc_down.weight",
+        "token_embd.weight",
+    ] {
+        needed.push(s.to_string());
+    }
+    // the lm head is the loader's one optional family: absent, the forward ties to the embedding
+    // (`forward.rs`: `m.lm.as_ref().unwrap_or(&m.embed)`), so it is needed only when present
+    if g.tensor("output.weight").is_some() {
+        needed.push("output.weight".to_string());
+    }
+    // the PLE table is needed exactly when a trunk block carries the PLE module (`qwen4.rs`:
+    // "a PLE block without the per-layer table" panics at the forward)
+    if ple_module {
+        needed.push("per_layer_token_embd.weight".to_string());
+    }
+    g.require_tensors(&needed)
+        .map_err(|e| format!("load_model_qwen4exp_gguf: {e}"))?;
+
     // ── the config ───────────────────────────────────────────────────────────────────────────
     let mut cfg = Config {
         q_lora: 0,
