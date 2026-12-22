@@ -123,3 +123,19 @@ Every comparison in this section is like-for-like on one split, `split=ededc9fc0
 The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The two rows holds are 23:58:39-00:57:58Z (cut at the 1,800 s cap after the chunk-64 device rows; the dial-0 64 pair and the dial-1 64 pair were then re-run in the second) and 01:01:27-01:49:45Z (1,307 s).
 
 **The 3060 box**: the item lease was held by other lanes through every attempt (two `flock -w 900` NOT-RUNs), then a hold at 00:20:51Z ran the gpu-feature lib suite and the 1,800 s cap cut it at 58 tests under the box's shared load (load average 40-60). No pin or row completed at this head on the box. The receipts of those holds: `3060/libsuite-9bb057b1-cut-at-the-cap.log`, `3060/lease-gdnchunk.log`.
+
+## The dial-zero fix round (the 3090 Ti under the host lease, 11:44:55-11:50:43Z, one hold)
+
+The fix `5ff1a6ea` (the gate-norm rows dispatch back on the dial-zero arm after `deltanet_rule_rows`), its parent `665df33e`. The binary is the chain at each commit against the 9bb057b1 override. Every comparison is like-for-like on one split, split=ededc9fc0a8a [real ededc9fc0a8a].
+
+| row | receipt |
+|---|---|
+| the pin at the parent `665df33e`: **RED** (arithmetic `[6844, 6844, ...]`) [real ededc9fc0a8a] | `bisect-dial0/fix/pin-parent-665df33e.jsonl` |
+| the pin at the fix `5ff1a6ea`: **GREEN** (arithmetic `[4754, 8944, 763, 220, ...]`) [real ededc9fc0a8a] | `bisect-dial0/fix/pin-fix-5ff1a6ea.jsonl` |
+| the dial-zero stage table at the fix head [real ededc9fc0a8a] | `bisect-dial0/fix/prof-gdn0-fix.jsonl` |
+| the dial-zero rows at the fix head (32/29/53/264/2,062 tok) [real ededc9fc0a8a] | `bisect-dial0/fix/rows-gdn0-fix.jsonl` |
+
+The rows at the fix head, the DeviceChain, chunk 32, dial 0 beside dial 1 on this host [real ededc9fc0a8a]:
+- dial 0 (the per-token rule, the default): prefill 13.2/13.7/12.4/12.6 tok/s at 32/29/53/264, the 2K prefill 11.4 tok/s, TTFT 181.49 s, decode 5.7 tok/s [real ededc9fc0a8a].
+- dial 1 (the device chunk, the opt-in): prefill 6.1/6.3/6.8/7.5, the 2K prefill 7.2, TTFT 285.56 s, decode 1.8 [real ededc9fc0a8a].
+- the dial-zero stage table at the fix head: device total 133,468.2 us a step, host 11,667.6 us, 1,767 dispatches, wall 201.9 ms; `gdn conv+silu` 55.4 %, the gemv 30.4 %, the delta rule 3,446.8 us (2.6 %), the gated norm 2,566.1 us (1.9 %) [real ededc9fc0a8a].
