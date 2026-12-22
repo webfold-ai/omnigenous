@@ -796,7 +796,7 @@ fn native_row_dot(
 /// already in Q32.32 (the chart kernels' `i128` is the Q64.64 product, which `native_dot_to_f32`
 /// shifts down first), so the conversion is the one division, widened through f64.
 fn iq4_dot_to_f32(acc: i64) -> f32 {
-    (f64::from(acc) / 4_294_967_296.0) as f32
+    (acc as f64 / 4_294_967_296.0) as f32
 }
 
 pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> Vec<f32> {
