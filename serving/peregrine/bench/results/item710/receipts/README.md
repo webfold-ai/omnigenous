@@ -1,7 +1,20 @@
 # Item 710 receipts - the chain onto apeiron v0.5.0
 
 Operately `orca-item-710-the-chain-GqJueXbebLvAZeNCBHbuYU` (Orca item 710).
-Branch `yokoszn/item710-chain-onto-nous`, draft PR 112.
+Follow-up branch `yokoszn/item710-tag-gate`. PR 112 was merged by the owner by hand at `9e727ed2`
+(merge commit `6968a4dd`, zero reviews); the owner ruling is that the merge stands as the review
+and the gate runs post-merge at the merge result, fixes forward. This branch is NOT the PR 113 slot.
+
+## The merge result, and this branch
+
+A clean checkout of main `9252200b` (the merge result plus two documentation commits) does not
+compile the serving lib with the `gpu` feature: **4 errors** [receipt: the cargo check log] -
+`qkv_rope_batch_bytes` takes 12 arguments but 11 were supplied, `attn_prefill_tiled_bytes` takes 11
+but 10 were, and two non-exhaustive `Carrier` matches (the tag has 18 variants; `Q5K`, `IQ2_XXS`,
+`IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ3_XXS`, `IQ3_S`, `IQ1_M` were not covered). This branch fixes exactly
+those four: the two `subgroup` arguments (value 1, the number the chain's own `attn_tile_shape`
+already assumes) and the eight carrier arms in both matches. Every count below is at this branch's
+head, which is main plus that fix.
 
 ## The pin
 
@@ -65,7 +78,7 @@ at fixed synthetic shapes, not model output:
 The recorded table at v0.4.2 was 33 of 44 with 11 DIFF rows; the `flash_partial` row is retired
 (item 703), which is the 44 -> 43.
 
-## The gate at the re-pinned head
+## The gate at this branch's head
 
 | gate | result |
 |---|---|
@@ -82,12 +95,17 @@ The recorded table at v0.4.2 was 33 of 44 with 11 DIFF rows; the `flash_partial`
 
 | row | where | result |
 |---|---|---|
-| UD-Q4_K_M 35B prefill/decode at the short and long contexts, first-token agreement against the CPU reference | the 8 GiB card | **not run** - the lease pass did not reach the 35B load |
-| GSQ-RCO at the short and long contexts, llama.cpp b13171 beside it | the 8 GiB card | **not run** |
-| Bonsai dial-zero at the short and long contexts for PR 115 | the 8 GiB card | **not run** |
+| UD-Q4_K_M 35B prefill/decode at the short and long contexts, first-token agreement against the CPU reference | the 8 GiB card | **not run** - see below |
+| GSQ-RCO at the short and long contexts, llama.cpp b13171 beside it | the 8 GiB card | **not run** - no lease pass in this session |
+| Bonsai dial-zero at the short and long contexts for PR 115 | the 8 GiB card | **not run** - no lease pass in this session |
 
-The 35B pins (the same-prompt-twice pin, the `PREFILL_MATCH_DECODE=1` dial pin on the three
-prompts, the counting pin) are in the same pass and are **not run** for the same reason.
+The UD-Q4_K_M load is refused by the derived table before a row is worth a lease pass
+[other_checkpoint UD-Q4_K_M]: the file carries `IQ4_XS` expert tensors
+(`docs/pr104-forward-body.md:16`) and the tag's native entries serve no `IQ4_XS` (the table above;
+`loaders.rs` refuses every type `chart_native` cannot serve, `IQ4_XS` included)
+[receipt: the derivation table above]. The same-prompt-twice pin and the
+`PREFILL_MATCH_DECODE=1` dial pin ride the same 35B pass and are not run. The counting pin needs
+the `expand-count` feature of the `nous` member and its own workspace build; not run.
 
 ## Decisions
 
