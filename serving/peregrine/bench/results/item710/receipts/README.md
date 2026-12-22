@@ -63,8 +63,8 @@ GSQ-RCO shard is read at the row below - the table is recorded as measured.
 is refused**; the chart serves `Q2_K`/`Q4_K`/`Q5_K`/`Q6_K`/`Q8_0`, and the DP4A table and the IQ4
 carrier serve `IQ4_XS`/`IQ4_NL`/`IQ2_XXS`/`IQ2_XS`/`IQ2_S`/`IQ1_S`/`IQ3_XXS`/`IQ3_S`/`IQ1_M`.
 `BASIS_AS_STORED` is the 14, `REFUSED_AS_STORED` is {`Q3_K`}. The UD-Q4_K_M row below was taken
-before this fix and is superseded: with `IQ4_XS` served it is expected to load, and the row is
-re-run at this head.
+before this fix and is superseded: with `IQ4_XS` served the file loads, and the same-prompt-twice
+pin passed on it at this head.
 
 **The Q8_0 and Q5_K grouping.** In the tag's device chain a `Q8_0` tensor is served only as stored,
 in the `Q8` chart (`nous/src/gpu/decode/upload.rs:150`), and the as-stored `Q5_K` branch of
@@ -105,17 +105,17 @@ The recorded table at v0.4.2 was 33 of 44 with 11 DIFF rows; the `flash_partial`
 
 | row | where | result |
 |---|---|---|
-| UD-Q4_K_M 35B prefill/decode at the short and long contexts, first-token agreement against the CPU reference | the 8 GiB card | **REFUSED by name** [other_checkpoint UD-Q4_K_M]: `blk.0.ffn_gate_exps.weight` is stored as `IQ4_XS`; the loader has no as-stored form and does not dequantize and re-chart it (`loaders.rs:2317`). The file is not served until the basis carries the `IQ4_XS` carrier |
-| GSQ-RCO at the short and long contexts, llama.cpp b13171 beside it | the 8 GiB card | **not run** [other_checkpoint GSQ-RCO-IQ2_S]: only part 1 of 2 is in the cache (13,386,391,840 B, sha256 `d7d93422aa6c...`), there is no `config.json`, and the load fails at `loaders.rs:9` with `config.json: NotADirectory`; llama.cpp was not run on an incomplete split |
-| Bonsai dial-zero at the short and long contexts for PR 115 | the 8 GiB card | **not run** [other_checkpoint Bonsai 2.5-27B]: the weights (`ededc9fc0a8a...`) were not located in the readable caches, and the lease window is closed for 1,800 s after the pass below |
-| same-prompt-twice pin (fixture) | the 8 GiB card | **passed**: 1 passed / 0 failed / 0 measured, 0.96 s |
-| 16-token pin under `PREFILL_MATCH_DECODE=1` | - | **not run**: both 35B files refuse or fail to load (above) |
+| UD-Q4_K_M 35B, the same-prompt-twice pin on the real checkpoint | the 8 GiB card | **passed** [other_checkpoint UD-Q4_K_M]: 1 passed / 0 failed, 111.08 s - the file LOADS with its `IQ4_XS` experts served as stored |
+| UD-Q4_K_M prefill/decode at the short and long contexts, first-token agreement against the CPU reference, the quality column | the 8 GiB card | **not run** [other_checkpoint UD-Q4_K_M]: the bench binary needs a rebuild and another lease pass; the load itself is proven above |
+| GSQ-RCO at the short and long contexts, llama.cpp b13171 beside it | the 8 GiB card | **not runnable** [other_checkpoint GSQ-RCO-IQ2_S]: part 2 of 2 was never downloaded (part 1 only, sha256 `d7d93422aa6c...`); not retried, the coordinator takes it |
+| Bonsai dial-zero at the short and long contexts for PR 115 | the 8 GiB card | **not run** [other_checkpoint Bonsai 2.5-27B]: the weights are located (`ededc9fc0a8a...`) but no lease pass was spent on them |
+| same-prompt-twice pin (fixture) | the 8 GiB card | **passed**: 1 passed / 0 failed, 0.96 s |
+| 16-token pin under `PREFILL_MATCH_DECODE=1` | - | **not run**: needs a bench pass |
 | counting pin | - | **not run**: needs the `expand-count` feature of the `nous` member and its own workspace build |
 
-The UD-Q4_K_M refusal line is the row [other_checkpoint UD-Q4_K_M]: the derived table refuses
-`IQ4_XS` and the file's first expert tensor is `IQ4_XS`, so it is refused, not forced. The lease was
-taken once for this pass and released; the hold stayed under its cap. The same-prompt-twice pin ran
-on the tiny fixture, not on the 35B.
+The lease was taken for the UD load pass and released; the hold stayed under its cap. At this
+head the UD-Q4_K_M checkpoint loads and serves (the pin above), so the earlier refusal row is
+superseded.
 
 ## Decisions
 
