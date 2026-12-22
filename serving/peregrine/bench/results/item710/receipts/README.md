@@ -95,17 +95,17 @@ The recorded table at v0.4.2 was 33 of 44 with 11 DIFF rows; the `flash_partial`
 
 | row | where | result |
 |---|---|---|
-| UD-Q4_K_M 35B prefill/decode at the short and long contexts, first-token agreement against the CPU reference | the 8 GiB card | **not run** - see below |
-| GSQ-RCO at the short and long contexts, llama.cpp b13171 beside it | the 8 GiB card | **not run** - no lease pass in this session |
-| Bonsai dial-zero at the short and long contexts for PR 115 | the 8 GiB card | **not run** - no lease pass in this session |
+| UD-Q4_K_M 35B prefill/decode at the short and long contexts, first-token agreement against the CPU reference | the 8 GiB card | **REFUSED by name** [other_checkpoint UD-Q4_K_M]: `blk.0.ffn_gate_exps.weight` is stored as `IQ4_XS`; the loader has no as-stored form and does not dequantize and re-chart it (`loaders.rs:2317`). The file is not served until the basis carries the `IQ4_XS` carrier |
+| GSQ-RCO at the short and long contexts, llama.cpp b13171 beside it | the 8 GiB card | **not run** [other_checkpoint GSQ-RCO-IQ2_S]: only part 1 of 2 is in the cache (13,386,391,840 B, sha256 `d7d93422aa6c...`), there is no `config.json`, and the load fails at `loaders.rs:9` with `config.json: NotADirectory`; llama.cpp was not run on an incomplete split |
+| Bonsai dial-zero at the short and long contexts for PR 115 | the 8 GiB card | **not run** [other_checkpoint Bonsai 2.5-27B]: the weights (`ededc9fc0a8a...`) were not located in the readable caches, and the lease window is closed for 1,800 s after the pass below |
+| same-prompt-twice pin (fixture) | the 8 GiB card | **passed**: 1 passed / 0 failed / 0 measured, 0.96 s |
+| 16-token pin under `PREFILL_MATCH_DECODE=1` | - | **not run**: both 35B files refuse or fail to load (above) |
+| counting pin | - | **not run**: needs the `expand-count` feature of the `nous` member and its own workspace build |
 
-The UD-Q4_K_M load is refused by the derived table before a row is worth a lease pass
-[other_checkpoint UD-Q4_K_M]: the file carries `IQ4_XS` expert tensors
-(`docs/pr104-forward-body.md:16`) and the tag's native entries serve no `IQ4_XS` (the table above;
-`loaders.rs` refuses every type `chart_native` cannot serve, `IQ4_XS` included)
-[receipt: the derivation table above]. The same-prompt-twice pin and the
-`PREFILL_MATCH_DECODE=1` dial pin ride the same 35B pass and are not run. The counting pin needs
-the `expand-count` feature of the `nous` member and its own workspace build; not run.
+The UD-Q4_K_M refusal line is the row [other_checkpoint UD-Q4_K_M]: the derived table refuses
+`IQ4_XS` and the file's first expert tensor is `IQ4_XS`, so it is refused, not forced. The lease was
+taken once for this pass and released; the hold stayed under its cap. The same-prompt-twice pin ran
+on the tiny fixture, not on the 35B.
 
 ## Decisions
 
