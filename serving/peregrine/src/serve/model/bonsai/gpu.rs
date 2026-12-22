@@ -3118,11 +3118,22 @@ impl DeviceChain {
                                 },
                             ];
                             if self.chunk.gdn_dial == 0 {
+                                // The per-token rule AND the gated norm: the bisect of item 709
+                                // found that 9fca0698 moved the gate-norm rows dispatch inside
+                                // the `gdn_dial != 0` branch, so the default arm ran the rule
+                                // and lost the gate norm after it - the readout ungated, the
+                                // continuation collapsed. They are one list here, as before.
                                 l.push(Dd {
                                     pipe: self.chunk.rule_rows,
                                     dset: rule_rows,
                                     groups: (1, nv as u32),
                                     offs: vec![0; 8],
+                                });
+                                l.push(Dd {
+                                    pipe: self.chunk.gn_rows,
+                                    dset: gn_rows,
+                                    groups: (nv as u32, n as u32),
+                                    offs: vec![0; 3],
                                 });
                             }
                             *par ^= 1;
