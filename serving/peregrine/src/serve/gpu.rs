@@ -6989,9 +6989,7 @@ here (the head mixer output has no row-gather form), refusing."
             return None;
         };
         // `face_of` names the type it refuses (the iq4 carriers are the host's path, Orca item 710)
-        let Some((lm_w, lm_dm, _)) = face_of(lm) else {
-            return None;
-        };
+        let (lm_w, lm_dm, _) = face_of(lm)?;
         eprintln!(
             "gpu(qwen4): weights uploaded — {:.2} GB on the device face ({} attention, {} \
 delta-net layers; charts built from the served faces at pack {})",
