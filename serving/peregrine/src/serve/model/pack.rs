@@ -87,10 +87,21 @@ pub fn declared_cpu_face(c: Carrier) -> &'static str {
     match c {
         Carrier::F32 | Carrier::F16 | Carrier::Q8 => "f32-mirror",
         Carrier::Q4 => "rowq",
-        // Q5/Q6 are apeiron's two-plane chart carriers: the serving crate packs NO chart for
-        // them (their tensors serve from the native face), so the declared CPU face is `rown` —
-        // a pack that claimed one would fail the gate below by name.
-        Carrier::Q5 | Carrier::Q6 | Carrier::IQ4_XS | Carrier::IQ4_NL => "rown",
+        // The block formats with no peregrine chart: their tensors serve from the file's own
+        // bytes on the native face (`rown`), as Q5/Q6 do. Listed one by one because a new
+        // Carrier variant must force a classification, never inherit a default.
+        Carrier::Q5
+        | Carrier::Q6
+        | Carrier::Q5K
+        | Carrier::IQ4_XS
+        | Carrier::IQ4_NL
+        | Carrier::IQ2_XXS
+        | Carrier::IQ2_XS
+        | Carrier::IQ2_S
+        | Carrier::IQ1_S
+        | Carrier::IQ3_XXS
+        | Carrier::IQ3_S
+        | Carrier::IQ1_M => "rown",
         // The DECLARATION follows the routing, or the gate below fires on a correct pack:
         // `Proj::cpu_face` reports `rowq2s` ahead of `rowq2`, so under `SERVEFOLD_Q2SB` a Q2 pack
         // legitimately serves on the superblock face and a fixed "rowq2" here would call it a
@@ -463,8 +474,16 @@ pub fn first_nonfinite(p: &Proj, carrier: Carrier) -> Option<(&'static str, usiz
         | Carrier::Q3
         | Carrier::Q5
         | Carrier::Q6
+        | Carrier::Q5K
         | Carrier::IQ4_XS
-        | Carrier::IQ4_NL => None,
+        | Carrier::IQ4_NL
+        | Carrier::IQ2_XXS
+        | Carrier::IQ2_XS
+        | Carrier::IQ2_S
+        | Carrier::IQ1_S
+        | Carrier::IQ3_XXS
+        | Carrier::IQ3_S
+        | Carrier::IQ1_M => None,
     }
 }
 

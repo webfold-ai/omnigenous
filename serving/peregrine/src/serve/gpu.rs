@@ -4973,6 +4973,7 @@ impl GpuPrefillStack {
                 qknorm,
                 1,
                 1,
+                1,
             ),
             13,
         );
@@ -5014,6 +5015,7 @@ impl GpuPrefillStack {
                     rts,
                     ct,
                     fuse,
+                    1,
                 ),
                 7,
             ),
