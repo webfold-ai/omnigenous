@@ -4416,6 +4416,38 @@ mod chunk_tests {
         }
     }
 
+    /// **The dial-zero arm's first continuation token is the recorded one** (the bisect's pin,
+    /// Orca item 709). With the device per-token rule the arithmetic prompt's continuation begins
+    /// `4754, 8944, 763, 220, ...` (receipt `3090ti/rows-chunk-20261220T054433Z.jsonl`,
+    /// split=ededc9fc0a8a [real ededc9fc0a8a]). The 9fca0698 defect - the gate-norm rows dispatch
+    /// moved inside the `gdn_dial != 0` branch, so the default arm loses it - makes this RED
+    /// until the chain is fixed; the bisect's receipts are under `receipts/bisect-dial0/`.
+    #[test]
+    #[ignore = "needs the official Bonsai file and a Vulkan device"]
+    fn the_dial_zero_continuation_is_the_recorded_one() {
+        let Some((mut ch, tok, _)) = chain() else {
+            return;
+        };
+        ch.set_gdn_dial(0);
+        let user = crate::serve::zaya::template::scored_prompts()
+            .remove(0)
+            .user;
+        let ids = tok.encode(&chat(&user));
+        let ids = &ids[..ids.len().min(40)];
+        ch.reset();
+        let mut rows = ch
+            .prefill_prompt(ids, 0, 32, false)
+            .expect("the dial-zero prefill");
+        let l = rows.pop().expect("one row");
+        let t = (0..l.len())
+            .max_by(|&a, &b| l[a].total_cmp(&l[b]))
+            .unwrap();
+        assert_eq!(
+            t, 4754,
+            "the dial-zero first continuation token is not the recorded one"
+        );
+    }
+
     /// Every chunk width `2..=40` folds the same prompt to the same last logits, bit for bit: a
     /// column's arithmetic in the batch GEMM does not depend on the chunk it was grouped in.
     /// (With the GDN chunk form on, the recurrence's composition is width-dependent: this is the
