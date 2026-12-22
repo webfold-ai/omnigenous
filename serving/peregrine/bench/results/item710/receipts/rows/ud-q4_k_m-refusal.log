@@ -1,5 +1,5 @@
-# loading <build-home>/.cache/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 512), mem available 48380 MiB, vram free 7839 MiB, load 6.05
+# loading <cache>/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 512), mem available 48380 MiB, vram free 7839 MiB, load 6.05
 
 thread 'main' (3975325) panicked at serving/peregrine/src/serve/model/loaders.rs:2317:29:
-load_model_qwen4exp_gguf: <build-home>/.cache/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf: blk.0.ffn_gate_exps.weight is stored as IQ4_XS — REFUSED: this loader has no as-stored form for it (no native face, no passthrough) and does not dequantize and re-chart it (Orca item 523); the file is not served until the basis carries the IQ4_XS carrier
+load_model_qwen4exp_gguf: <cache>/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf: blk.0.ffn_gate_exps.weight is stored as IQ4_XS — REFUSED: this loader has no as-stored form for it (no native face, no passthrough) and does not dequantize and re-chart it (Orca item 523); the file is not served until the basis carries the IQ4_XS carrier
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

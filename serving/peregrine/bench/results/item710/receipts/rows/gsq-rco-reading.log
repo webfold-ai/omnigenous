@@ -1,4 +1,4 @@
-# loading <build-home>/.cache/item523-models/qwen-gsq/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf at Q4 (ctx 512), mem available 48304 MiB, vram free 7839 MiB, load 6.05
+# loading <cache>/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf at Q4 (ctx 512), mem available 48304 MiB, vram free 7839 MiB, load 6.05
 
 thread 'main' (3975366) panicked at serving/peregrine/src/serve/model/loaders.rs:9:71:
 config.json: Os { code: 20, kind: NotADirectory, message: "Not a directory" }
