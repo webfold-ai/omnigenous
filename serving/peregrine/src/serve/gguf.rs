@@ -2213,6 +2213,7 @@ mod tests {
         write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8)]);
         let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
         assert_eq!(g.missing_splits.len(), 1);
+        let p2s = p2.to_string_lossy();
         let needed: Vec<String> = ["a.weight", "b.weight", "c.bias"]
             .iter()
             .map(|s| s.to_string())
@@ -2222,12 +2223,15 @@ mod tests {
             .expect_err("a needed tensor in no loaded part refuses");
         assert!(err.contains("c.bias"), "names the absent tensor: {err}");
         assert!(
-            err.contains(&p2.to_string_lossy()),
+            err.contains(p2s.as_ref()),
             "names the missing path: {err}"
         );
         assert!(!err.contains("a.weight"), "lists only the absent: {err}");
         let lazy = g.dequant("c.bias").expect_err("a lazy read refuses too");
-        assert!(lazy.contains("no tensor c.bias") && lazy.contains(&p2.to_string_lossy()), "{lazy}");
+        assert!(
+            lazy.contains("no tensor c.bias") && lazy.contains(p2s.as_ref()),
+            "{lazy}"
+        );
         // the loader's exception is the caller's: the set without the absent tensor passes
         let trunk: Vec<String> = ["a.weight", "b.weight"].iter().map(|s| s.to_string()).collect();
         g.require_tensors(&trunk).expect("a set that names nothing absent passes");
@@ -2244,8 +2248,13 @@ mod tests {
         let p2 = dir.join("m-00002-of-00002.gguf");
         write_gguf(&p1, 0, 2, &[("a.weight", 4)]);
         std::fs::write(&p2, b"NOPE").unwrap();
-        let err = Gguf::open(&p1.to_string_lossy()).expect_err("a corrupt sibling refuses");
-        assert!(err.contains(&p2.to_string_lossy()), "names the part: {err}");
+        let err = Gguf::open(&p1.to_string_lossy())
+            .err()
+            .expect("a corrupt sibling refuses");
+        assert!(
+            err.contains(p2.to_string_lossy().as_ref()),
+            "names the part: {err}"
+        );
         std::fs::remove_file(&p2).unwrap();
         let bare = dir.join("bare.gguf");
         write_gguf(&bare, 0, 2, &[("a.weight", 4)]);
