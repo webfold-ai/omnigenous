@@ -56,6 +56,16 @@ The lock diff names the tag.
 partition the fifteen packed types. The UD-Q4_K_M splits carry only Q4_K/Q5_K/Q6_K/Q8_0 and the
 GSQ-RCO shard is read at the row below - the table is recorded as measured.
 
+**Correction after the first row pass (the derivation fix).** The table above read only
+`chart_native`. The test now probes four entries by type id - the CPU chart's `row_dot_native` and
+`row_dot_fast`, the DP4A table (`Carrier::lattice_of_ggml_type`) and the IQ4 carrier
+(`lattice_rows`) - and a type served by any of them is served. Measured at the tag: **`Q3_K` alone
+is refused**; the chart serves `Q2_K`/`Q4_K`/`Q5_K`/`Q6_K`/`Q8_0`, and the DP4A table and the IQ4
+carrier serve `IQ4_XS`/`IQ4_NL`/`IQ2_XXS`/`IQ2_XS`/`IQ2_S`/`IQ1_S`/`IQ3_XXS`/`IQ3_S`/`IQ1_M`.
+`BASIS_AS_STORED` is the 14, `REFUSED_AS_STORED` is {`Q3_K`}. The UD-Q4_K_M row below was taken
+before this fix and is superseded: with `IQ4_XS` served it is expected to load, and the row is
+re-run at this head.
+
 **The Q8_0 and Q5_K grouping.** In the tag's device chain a `Q8_0` tensor is served only as stored,
 in the `Q8` chart (`nous/src/gpu/decode/upload.rs:150`), and the as-stored `Q5_K` branch of
 `pack_group` consults its own header (`nous/src/gpu/decode/state.rs:218`); `pack_group` refuses a

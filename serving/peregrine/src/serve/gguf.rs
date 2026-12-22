@@ -176,25 +176,23 @@ pub const BASIS_AS_STORED: &[(u32, &str)] = &[
     (GGML_TYPE_Q4_K, "Q4_K"),
     (GGML_TYPE_Q5_K, "Q5_K"),
     (GGML_TYPE_Q6_K, "Q6_K"),
+    (GGML_TYPE_IQ4_XS, "IQ4_XS"),
+    (GGML_TYPE_IQ4_NL, "IQ4_NL"),
+    (GGML_TYPE_IQ2_XXS, "IQ2_XXS"),
+    (GGML_TYPE_IQ2_XS, "IQ2_XS"),
+    (GGML_TYPE_IQ2_S, "IQ2_S"),
+    (GGML_TYPE_IQ1_S, "IQ1_S"),
+    (GGML_TYPE_IQ3_XXS, "IQ3_XXS"),
+    (GGML_TYPE_IQ3_S, "IQ3_S"),
+    (GGML_TYPE_IQ1_M, "IQ1_M"),
 ];
 
 /// **Stored weight types the basis cannot serve as stored** (Orca item 700; the owner law of
 /// item 523): [`GGUF_PACKED_WEIGHT_TYPES`] minus [`BASIS_AS_STORED`]. The loader refuses every
 /// one by name before any tensor byte is read, and in a serving build the dequantizer refuses
-/// them too. `IQ4_XS` is the one with a named carrier (the research chat's item 676, the IQ4_NL
-/// lattice lookup + the signed fold); the rest have no carrier item yet.
-pub const REFUSED_AS_STORED: &[(u32, &str)] = &[
-    (GGML_TYPE_Q3_K, "Q3_K"),
-    (GGML_TYPE_IQ2_XXS, "IQ2_XXS"),
-    (GGML_TYPE_IQ2_XS, "IQ2_XS"),
-    (GGML_TYPE_IQ3_XXS, "IQ3_XXS"),
-    (GGML_TYPE_IQ1_S, "IQ1_S"),
-    (GGML_TYPE_IQ4_NL, "IQ4_NL"),
-    (GGML_TYPE_IQ3_S, "IQ3_S"),
-    (GGML_TYPE_IQ2_S, "IQ2_S"),
-    (GGML_TYPE_IQ4_XS, "IQ4_XS"),
-    (GGML_TYPE_IQ1_M, "IQ1_M"),
-];
+/// them too. At v0.5.0 only `Q3_K` is left: the CPU chart serves `Q2_K`/`Q4_K`/`Q5_K`/`Q6_K`/
+/// `Q8_0`, the DP4A table and the IQ4 carrier serve the nine lattice types.
+pub const REFUSED_AS_STORED: &[(u32, &str)] = &[(GGML_TYPE_Q3_K, "Q3_K")];
 
 /// Whether `t` is in [`REFUSED_AS_STORED`].
 pub fn is_refused_as_stored(t: u32) -> bool {

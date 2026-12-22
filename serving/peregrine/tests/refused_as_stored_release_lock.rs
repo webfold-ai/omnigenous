@@ -49,8 +49,10 @@ fn dequant_raw_refuses_every_refused_type_by_name_in_a_release_shaped_build() {
 }
 
 #[test]
-fn iq4_nl_is_refused_as_a_packed_weight_and_exempt_only_for_the_gather_tables() {
-    assert!(is_refused_as_stored(GGML_TYPE_IQ4_NL));
+fn iq4_nl_is_served_and_reads_through_the_gather_tables() {
+    // At v0.5.0 IQ4_NL is served as stored by the iq4 carrier (`lattice_rows`), so it is no
+    // longer a refused packed weight; the row-gather tables still read it by role.
+    assert!(!is_refused_as_stored(GGML_TYPE_IQ4_NL));
     // the role exemption, never the type: the two gather tables by name suffix
     assert!(iq4_nl_gather_exempt("token_embd.weight", GGML_TYPE_IQ4_NL));
     assert!(iq4_nl_gather_exempt(
@@ -104,6 +106,11 @@ fn the_basis_as_stored_face_still_decodes_in_a_release_shaped_build() {
     for &(t, name) in BASIS_AS_STORED {
         assert!(!is_refused_as_stored(t), "{name} is served, not refused");
         if t == peregrine::serve::gguf::GGML_TYPE_Q2_K {
+            continue;
+        }
+        if nous::gpu::simt::Carrier::lattice_of_ggml_type(t).is_some() {
+            // Served by the iq4 carrier's lattice rows, not by a dequantizer: the decoder arms
+            // stay cfg(test|oracle) and this release-shaped build rightly has none.
             continue;
         }
         let raw = raw_blocks(t);
