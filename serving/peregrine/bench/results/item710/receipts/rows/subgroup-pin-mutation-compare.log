@@ -1,0 +1,14 @@
+   arithmetic: prompt_tokens - same_prompt=True split=48fe321f0511 first token host=4754 other=4754 AGREE; all ids equal (8 vs 8 ids)
+   format: prompt_tokens - same_prompt=True split=aebf50585cad first token host=90 other=90 AGREE; all ids equal (13 vs 13 ids)
+   coding: prompt_tokens - same_prompt=True split=c58f6b170a3c first token host=90 other=90 AGREE; all ids equal (16 vs 16 ids)
+   ctx8: prompt_tokens 32 same_prompt=True split=48fe321f0511 first token host=4754 other=4754 AGREE; all ids equal (8 vs 8 ids)
+   ctx128: prompt_tokens 148 same_prompt=True split=b94a1cd5675b first token host=4754 other=4754 AGREE; all ids equal (8 vs 8 ids)
+   ctx2062: prompt_tokens 2062 same_prompt=True split=f4a6d933e0f4 first token host=4754 other=4754 AGREE; all ids equal (8 vs 8 ids)
+first-token agreement: 6 of 6
+   arithmetic: prompt_tokens 32 split=48fe321f0511 first token dev.rows.jsonl=4754 mut.rows.jsonl=4754 AGREE; all ids equal; ttft_ms 5570.0 vs 5175.0
+   format: prompt_tokens 29 split=aebf50585cad first token dev.rows.jsonl=90 mut.rows.jsonl=90 AGREE; all ids equal; ttft_ms 4538.0 vs 4442.0
+   coding: prompt_tokens 53 split=c58f6b170a3c first token dev.rows.jsonl=90 mut.rows.jsonl=90 AGREE; all ids equal; ttft_ms 7951.0 vs 8209.0
+   ctx8: prompt_tokens 32 split=48fe321f0511 first token dev.rows.jsonl=4754 mut.rows.jsonl=4754 AGREE; all ids equal; ttft_ms 4958.0 vs 4897.0
+   ctx128: prompt_tokens 148 split=b94a1cd5675b first token dev.rows.jsonl=4754 mut.rows.jsonl=4754 AGREE; all ids equal; ttft_ms 22936.0 vs 23513.0
+   ctx2062: prompt_tokens 2062 split=f4a6d933e0f4 first token dev.rows.jsonl=4754 mut.rows.jsonl=4754 AGREE; all ids equal; ttft_ms 381164.0 vs 400358.0
+first-token agreement on the completed rows: 6 of 6

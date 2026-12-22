@@ -1,0 +1,22 @@
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running tests/iq4_xs_chain_pin.rs (/dev/shm/item710-tg/target-nous/release/deps/iq4_xs_chain_pin-1b232b06c735e2cc)
+
+running 1 test
+test iq4_xs_layers0_7_gateup_through_the_chain_loader_expand_nothing ... layer 0: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 1: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 2: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 3: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 4: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 5: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 6: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layer 7: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+layers 0-7 gate/up through the chain loader: 16 IQ4_XS tensors, stored GGUF bytes 2281701376 (0.53125 B/w), carrier 2684354560 B (0.625 B/w: nibble plane + dm), f32 expansions 0
+CPU carrier (iq4_rows): 262144 rows x 2048 in 0.20 s; f32 expansions 0
+device: NVIDIA GeForce RTX 3060
+DP4A IQ4_XS decode kernel: 262144 rows x 2048 dispatched and read back in 0.01 s
+DP4A IQ4_XS vs CPU carrier over 262144 rows: max abs 3.329478204250336e-8, max rel 3.571428571428571e-2, rows off the exact value 251899, worst epilogue bound 8.757759328847925e-7
+scalar GEMV IQ4_XS (dm as u32, sub-scale in-kernel) vs the exact f64 fold over expert 0 (512 rows): max abs 1.928282244989532e-8
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.67s
+

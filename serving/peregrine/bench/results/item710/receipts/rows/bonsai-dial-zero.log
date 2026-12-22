@@ -1,0 +1,22 @@
+2026-12-22T20:09:53Z lease taken (bonsai-rows): MemAvailable 51956 MiB, root 12484 MB, vram free 7839 MiB, load 2.71 2.16 2.54
+== 2026-12-22T20:09:53Z step 3: the Bonsai dial-zero rows; head 53ea093d; bin sha256 e74b3dec20ba5e93
+gguf: 7492338944 B, sha256 ededc9fc0a8a6a8dd30914d107b2d2ce7674d789f1d05a1a481f240609aa6c23  (the task names ededc9fc0a8a)
+dial: SERVEFOLD_CHUNKED_PREFILL=unset (zero), MemAvailable 51939 MiB, vram free 7839 MiB
+bonsai bench rc=0
+rows: <lane-home>/work/bonsai/run/bonsai-gpu-as-stored-20261222T201002Z.rows.jsonl
+   {"carrier": "AsStored", "cpu_face_mib": 6896.6, "device_face_mib": 0.0, "gguf": "<weights>/bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf", "gpu_asked": true, "hidden": 5120, "kind": "load", "kv_cap": 4096, "layers": 64, "load_s": 30.77, "roles": [{"cpu_mib"
+   {"identical_ids": true, "kind": "determinism", "name": "arithmetic"}
+  ROW arithmetic pt 32 out 8 ttft_ms 5427.0 prefill_tok_s 5.9 decode_tok_s 7.1
+  ROW arithmetic pt 32 out 8 ttft_ms 5233.0 prefill_tok_s 6.1 decode_tok_s 6.5
+   {"identical_ids": true, "kind": "determinism", "name": "format"}
+  ROW format pt 29 out 13 ttft_ms 4785.0 prefill_tok_s 6.1 decode_tok_s 7.0
+  ROW format pt 29 out 13 ttft_ms 4660.0 prefill_tok_s 6.2 decode_tok_s 6.8
+   {"identical_ids": true, "kind": "determinism", "name": "coding"}
+  ROW coding pt 53 out 23 ttft_ms 8588.0 prefill_tok_s 6.2 decode_tok_s 6.5
+  ROW coding pt 53 out 23 ttft_ms 8553.0 prefill_tok_s 6.2 decode_tok_s 6.6
+  rep 0 ctx32 pt 32 out 8 ttft_ms 5047.0 prefill_tok_s 6.3 decode_tok_s 7.1
+  rep 0 ctx2048 pt 2062 out 8 ttft_ms 410011.0 prefill_tok_s 5.0 decode_tok_s 5.0
+   {"kind": "end", "rss_hwm_mib": 8584.8, "rss_mib": 8504.7, "vram_free_mib_end": 1134}
+== 2026-12-22T20:18:38Z done; MemAvailable 56298 MiB
+2026-12-22T20:18:38Z job (bonsai-rows) rc=0
+2026-12-22T20:18:38Z lease released (bonsai-rows)
