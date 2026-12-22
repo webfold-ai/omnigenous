@@ -649,8 +649,8 @@ impl Gguf {
                 // not on disk: advisory, recorded - the needed-tensor check decides
                 Ok(false) => self.missing_splits.push(p),
                 Ok(true) => {
-                    let part = Gguf::open_single(&p)
-                        .map_err(|e| format!("sibling split {p}: {e}"))?;
+                    let part =
+                        Gguf::open_single(&p).map_err(|e| format!("sibling split {p}: {e}"))?;
                     self.splits.push(part);
                 }
                 Err(e) => return Err(format!("sibling split {p}: {e}")),
@@ -2183,9 +2183,17 @@ mod tests {
         let dir = scratch("complete");
         let p1 = dir.join("m-00001-of-00002.gguf");
         let p2 = dir.join("m-00002-of-00002.gguf");
-        write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8), ("c.bias", 2)]);
+        write_gguf(
+            &p1,
+            0,
+            2,
+            &[("a.weight", 4), ("b.weight", 8), ("c.bias", 2)],
+        );
         let g = Gguf::open(&p1.to_string_lossy()).expect("the advisory split set opens");
-        assert!(g.splits.is_empty(), "part 2 is not on disk, so nothing merged");
+        assert!(
+            g.splits.is_empty(),
+            "part 2 is not on disk, so nothing merged"
+        );
         assert_eq!(
             g.missing_splits,
             vec![p2.to_string_lossy().into_owned()],
@@ -2197,7 +2205,10 @@ mod tests {
             .collect();
         g.require_tensors(&needed)
             .expect("the complete set passes under a missing part");
-        assert_eq!(g.dequant("b.weight").unwrap(), (0..8).map(|i| i as f32).collect::<Vec<_>>());
+        assert_eq!(
+            g.dequant("b.weight").unwrap(),
+            (0..8).map(|i| i as f32).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2222,10 +2233,7 @@ mod tests {
             .require_tensors(&needed)
             .expect_err("a needed tensor in no loaded part refuses");
         assert!(err.contains("c.bias"), "names the absent tensor: {err}");
-        assert!(
-            err.contains(p2s.as_ref()),
-            "names the missing path: {err}"
-        );
+        assert!(err.contains(p2s.as_ref()), "names the missing path: {err}");
         assert!(!err.contains("a.weight"), "lists only the absent: {err}");
         let lazy = g.dequant("c.bias").expect_err("a lazy read refuses too");
         assert!(
@@ -2233,8 +2241,12 @@ mod tests {
             "{lazy}"
         );
         // the loader's exception is the caller's: the set without the absent tensor passes
-        let trunk: Vec<String> = ["a.weight", "b.weight"].iter().map(|s| s.to_string()).collect();
-        g.require_tensors(&trunk).expect("a set that names nothing absent passes");
+        let trunk: Vec<String> = ["a.weight", "b.weight"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        g.require_tensors(&trunk)
+            .expect("a set that names nothing absent passes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
