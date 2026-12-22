@@ -640,13 +640,18 @@ step's rate by the factor the target needs. The remaining levers are the per-row
 
 ### 1g. The GDN tail's device chunk form (item 748's kernel, wired here; the default per the ruling)
 
-The chunk path's GDN recurrence now runs apEiron's `delta_chunk_module` on the device by default
-(apeiron PR 142 head 9bb057b1, the measured head; its later f11fdca7 changes no kernel). The dial,
-captured at load: unset or `1` the device chunk, `0` the device per-token rule (the fallback arm),
-`2` the host chunk form (`delta_head_chunk`, the identity pin's other backend), `3` the host
-per-token rule (`delta_head_step_ref`, the oracle). The host chunk form is never the default. The
-chunk width is the prefill chunk width (the rows run 32 and 64); the per-token cost of the form
-rises with it, because the entry state is decoded, transposed and re-encoded once a chunk.
+The chunk path's GDN recurrence can run apeiron's `delta_chunk_module` on the device as the
+OPT-IN arm (apeiron PR 142 head 9bb057b1, the measured head; its later f11fdca7 changes no kernel).
+The dial, captured at load: unset or `0` the device per-token rule (the DEFAULT), `1` the device
+chunk, `2` the host chunk form (`delta_head_chunk`, the identity pin's other backend), `3` the
+host per-token rule (`delta_head_step_ref`, the oracle). The host chunk form is never a default.
+The chunk width is the prefill chunk width (the rows run 32 and 64); the per-token cost of the
+form rises with it, because the entry state is decoded, transposed and re-encoded once a chunk.
+
+**The owner's decision on this round's measurement**: speed over the reference, and the chunk form
+is slower with a decode loss in the chain as wired, so the default is the device per-token rule and
+the device chunk is the opt-in arm; item 748's research chat carries the question whether the
+primitive is wanted at all as an opt-in.
 
 The chain stages the rule's own words: the conv, L2 and gate rows kernels are unchanged, so the
 kernel's `q|k|v`, beta and decay are the device rule's inputs. The state is transposed between the

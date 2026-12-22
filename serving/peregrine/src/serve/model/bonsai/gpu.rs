@@ -1143,8 +1143,8 @@ impl DeviceChain {
     }
 
     /// Set the GDN tail's carrier dial after load (Orca items 748 and 709): the A/B arm of the
-    /// quality row and the pins. 1 the DEVICE chunk form (the default), 0 the device per-token
-    /// rule, 2 the host chunked form, 3 the host per-token rule. The stage buffers exist when
+    /// quality row and the pins. 0 the device per-token rule (the default), 1 the DEVICE chunk
+    /// form (the opt-in), 2 the host chunked form, 3 the host per-token rule. The stage buffers exist when
     /// `SERVEFOLD_BONSAI_GDN_CHUNKED` was non-zero at load; the device chunk's carrier only when
     /// it was 1 (a flip to 1 without it is refused by name).
     pub fn set_gdn_dial(&mut self, dial: u8) {
@@ -1573,11 +1573,12 @@ fn dev_attn_on() -> bool {
 }
 
 /// The GDN tail's carrier dial (Orca items 748 and 709), captured once at load like the other
-/// levers: `SERVEFOLD_BONSAI_GDN_CHUNKED=1` (and unset) is the DEVICE chunk form - apeiron's
-/// `delta_chunk_module` over the rows, the default per the owner's ruling - `=0` the device
-/// per-token rule (the fallback arm and the A/B), `=2` the HOST chunked form
-/// (`delta_head_chunk`, the identity pin's other backend) and `=3` the host per-token rule
-/// (`delta_head_step_ref`, the A/B oracle carrier). The host chunk form is never the default.
+/// levers: `SERVEFOLD_BONSAI_GDN_CHUNKED` unset or `0` is the device per-token rule (the default);
+/// `=1` the DEVICE chunk form, apeiron's `delta_chunk_module` over the rows, as the opt-in arm;
+/// `=2` the HOST chunked form (`delta_head_chunk`, the identity pin's other backend) and `=3` the
+/// host per-token rule (`delta_head_step_ref`, the A/B oracle carrier). The chunk form is the
+/// opt-in because the measurement found it slower than the device rule on every row and it
+/// costs the decode path its device-local state; the host forms are oracles, never defaults.
 /// The chunk form and the host arms need the tail's stage buffers host-visible (the device
 /// chunk stages the rule's own words); they are allocated when this is non-zero.
 fn gdn_dial() -> u8 {
@@ -1585,10 +1586,10 @@ fn gdn_dial() -> u8 {
         .ok()
         .as_deref()
     {
-        Some("0") => 0,
+        Some("1") => 1,
         Some("2") => 2,
         Some("3") => 3,
-        _ => 1,
+        _ => 0,
     }
 }
 
@@ -1792,8 +1793,8 @@ struct Chunk {
     /// the GDN tail's pre-item-720 per-row form (`SERVEFOLD_BONSAI_ROW_TAIL`), the A/B arm
     row_tail: bool,
     /// the GDN tail's carrier dial (`SERVEFOLD_BONSAI_GDN_CHUNKED`, Orca items 748 and 709),
-    /// captured at load: 1 the DEVICE chunk form (the default), 0 the device per-token rule,
-    /// 2 the host chunked form, 3 the host per-token rule.
+    /// captured at load: 0 the device per-token rule (the default), 1 the DEVICE chunk form
+    /// (the opt-in), 2 the host chunked form, 3 the host per-token rule.
     gdn_dial: u8,
     /// the GDN tail's stage buffers' host mappings, present when `gdn_dial != 0`: the
     /// post-conv/norm `q|k|v` rows, the `beta` and `decay` scalars (the readout's `dno_ptr` is
@@ -3129,7 +3130,7 @@ impl DeviceChain {
                             tail_run = false;
                             if self.chunk.gdn_dial != 0 {
                                 match self.chunk.gdn_dial {
-                                    // the DEVICE chunk form (the default); a one-row tail has no
+                                    // the DEVICE chunk form (the opt-in); a one-row tail has no
                                     // chunk form (the kernel is 2..=CHUNK_MAX rows) and takes the
                                     // device per-token rule instead
                                     1 if n >= 2 => {
@@ -4254,6 +4255,16 @@ mod chunk_tests {
         v.iter().map(|x| x.to_bits()).collect()
     }
 
+    /// Load the chain with the device chunk's carrier allocated: the dial is captured at load and
+    /// the chunk form is the opt-in, so the A/B pins that flip to it must load with it on. The
+    /// pins run one test thread, so the process environment is not raced.
+    fn chain_with_chunk_carrier() -> Option<(DeviceChain, crate::serve::Tokenizer, String)> {
+        std::env::set_var("SERVEFOLD_BONSAI_GDN_CHUNKED", "1");
+        let r = chain();
+        std::env::remove_var("SERVEFOLD_BONSAI_GDN_CHUNKED");
+        r
+    }
+
     /// **The item 720 row-batched GDN tail is the per-row tail, bit for bit, on the real rows**:
     /// the same chunked prefill with the six rows kernels and with the pre-720 six-dispatches-a-row
     /// form, every logits row equal word for word. `SERVEFOLD_BONSAI_ROW_TAIL` is the A/B arm; the
@@ -4340,7 +4351,7 @@ mod chunk_tests {
     #[test]
     #[ignore = "needs the official Bonsai file and a Vulkan device"]
     fn the_device_chunk_form_is_the_host_chunk_form() {
-        let Some((mut ch, tok, _)) = chain() else {
+        let Some((mut ch, tok, _)) = chain_with_chunk_carrier() else {
             return;
         };
         if !ch.chunk.dc_on {
@@ -4377,7 +4388,7 @@ mod chunk_tests {
     #[test]
     #[ignore = "needs the official Bonsai file and a Vulkan device"]
     fn the_chunk_widths_2_to_40_are_one_token_with_the_gdn_chunk() {
-        let Some((mut ch, tok, _)) = chain() else {
+        let Some((mut ch, tok, _)) = chain_with_chunk_carrier() else {
             return;
         };
         ch.set_gdn_dial(1);

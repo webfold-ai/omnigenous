@@ -142,7 +142,7 @@ Operately: orca-item-709-bonsai-2-5-BVYUvdywxpYCQK4wCvQUc4
 
 ## Item 748: the GDN tail's device chunk form, the default dial [real ededc9fc0a8a]
 
-The measured head is apeiron PR 142 head `9bb057b1` (code `bb7d48cc`; its later `f11fdca7` changes no kernel), taken by the local path override (uncommitted, never shipped). `SERVEFOLD_BONSAI_GDN_CHUNKED`: unset or `1` the DEVICE chunk (`delta_chunk_module`), the default per the ruling; `0` the device per-token rule (the fallback); `2` the host chunk form (`delta_head_chunk`, the identity pin's oracle); `3` the host per-token rule. The host chunk form is never the default. The chunk width is the prefill width.
+The measured head is apeiron PR 142 head `9bb057b1` (code `bb7d48cc`; its later `f11fdca7` changes no kernel), taken by the local path override (uncommitted, never shipped). `SERVEFOLD_BONSAI_GDN_CHUNKED`: unset or `0` the device per-token rule (the DEFAULT); `1` the DEVICE chunk (`delta_chunk_module`, the opt-in arm); `2` the host chunk form (`delta_head_chunk`, the identity pin's oracle); `3` the host per-token rule. The host chunk form is never a default. The owner's decision on the measurement below: the default stays the device per-token rule, the chunk form the opt-in. The chunk width is the prefill width.
 
 The chain stages the rule's own words (the conv, L2 and gate rows kernels are unchanged), transposes the state between its f32 `M[j][i]` store and the kernel's Q32.32 `S[i][j]`, holds `c = 1` (the exit state is real), and refuses by layer and head through the kernel's per-head status words. A one-row tail runs the per-token rule.
 
