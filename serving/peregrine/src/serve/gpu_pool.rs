@@ -1563,8 +1563,20 @@ impl PoolGpu {
             "vram-pool: shared down m {} != hidden {}",
             dn_p.m, self.hidden
         );
-        let (gu_wv, gu_dmv, gu_cr) = device_face(gu_p);
-        let (dn_wv, dn_dmv, dn_cr) = device_face(dn_p);
+        // `device_face` refuses a stored IQ4_XS/IQ4_NL native face BY NAME (Orca item 710: the iq4
+        // carrier is the host's path in this build); the shared pair carries it out as the Err
+        let Some((gu_wv, gu_dmv, gu_cr)) = device_face(gu_p) else {
+            return Err(format!(
+                "gpu(qwen4): the shared gate/up face of type {} is not served on the device in this build - the iq4 carrier is the host's path (Orca item 710)",
+                crate::serve::gguf::ggml_type_name(gu_p.rown_ty)
+            ));
+        };
+        let Some((dn_wv, dn_dmv, dn_cr)) = device_face(dn_p) else {
+            return Err(format!(
+                "gpu(qwen4): the shared down face of type {} is not served on the device in this build - the iq4 carrier is the host's path (Orca item 710)",
+                crate::serve::gguf::ggml_type_name(dn_p.rown_ty)
+            ));
+        };
         let s_gu = segs(gu_p.m as u32, gu_p.k as u32 / 32);
         let s_dn = segs(dn_p.m as u32, dn_p.k as u32 / 32);
         // the reduce scratch, grown for the shared shapes first (the gemvs bind it) - the same

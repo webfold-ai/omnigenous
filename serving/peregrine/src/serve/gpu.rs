@@ -6375,7 +6375,7 @@ reads it back, and this decode refuses rather than serve a misread plane",
             assert_eq!(q.words.len(), p.m * (p.k / 4), "chart → re-chart at Q8");
             return Some((q.words, q.dm, Carrier::Q8));
         }
-        return (p.words.clone(), p.dm.clone(), cr);
+        return Some((p.words.clone(), p.dm.clone(), cr));
     }
     if !p.rowh.is_empty() {
         let rows: Vec<f32> = p
@@ -6397,7 +6397,7 @@ reads it back, and this decode refuses rather than serve a misread plane",
         // upload carries no lattice face for it in this build - a refusal BY NAME, `None` out of
         // `new_qwen4`, never a misread as the Q6_K blocks the fallback below reads and never a
         // placeholder. (Moving the routed experts onto the device carriers is the next change.)
-        if crate::serve::model::loaders::iq4_carrier_type(p.rown_ty) {
+        if crate::serve::model::iq4_carrier_type(p.rown_ty) {
             eprintln!(
                 "gpu(qwen4): a {}x{} native face of {} is not served on the device in this build - the iq4 carrier is the host's path (Orca item 710); no device context",
                 p.m,
