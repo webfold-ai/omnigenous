@@ -1581,7 +1581,10 @@ fn dev_attn_on() -> bool {
 /// The chunk form and the host arms need the tail's stage buffers host-visible (the device
 /// chunk stages the rule's own words); they are allocated when this is non-zero.
 fn gdn_dial() -> u8 {
-    match std::env::var("SERVEFOLD_BONSAI_GDN_CHUNKED").ok().as_deref() {
+    match std::env::var("SERVEFOLD_BONSAI_GDN_CHUNKED")
+        .ok()
+        .as_deref()
+    {
         Some("0") => 0,
         Some("2") => 2,
         Some("3") => 3,
@@ -1834,6 +1837,9 @@ struct Chunk {
     dc_out_ptr: *mut u8,
     dc_u: Buffer,
     dc_s0: Buffer,
+    /// the chunk kernel's refusal channel: ONE status word per head (the fixed head's channel)
+    dc_status: Buffer,
+    dc_status_ptr: *mut u32,
     /// the chunk kernel per chunk width (the width is a specialization constant)
     dc_chunks: HashMap<u32, (Pipeline, DescriptorSet)>,
     layers: Vec<ChunkLayer>,
@@ -2041,13 +2047,20 @@ impl Chunk {
                     let s_in = s.clone();
                     let (map, _) =
                         nous::engine::delta_chunk_pair(&q, &k, &v, &decay, &beta, hd, hd, n)
-                            .map_err(|e| format!("layer {li} head {h}: the GDN host chunk pair refused: {e:?}"))?;
-                    let s_pair = nous::engine::delta_chunk_apply(&map, &s_in)
-                        .map_err(|e| format!("layer {li} head {h}: the GDN host chunk apply refused: {e:?}"))?;
+                            .map_err(|e| {
+                                format!(
+                                    "layer {li} head {h}: the GDN host chunk pair refused: {e:?}"
+                                )
+                            })?;
+                    let s_pair = nous::engine::delta_chunk_apply(&map, &s_in).map_err(|e| {
+                        format!("layer {li} head {h}: the GDN host chunk apply refused: {e:?}")
+                    })?;
                     let o = nous::engine::delta_head_chunk(
                         &mut s, &mut c, &q, &k, &v, &decay, &beta, hd, hd, n,
                     )
-                    .map_err(|e| format!("layer {li} head {h}: the GDN host chunk refused: {e:?}"))?;
+                    .map_err(|e| {
+                        format!("layer {li} head {h}: the GDN host chunk refused: {e:?}")
+                    })?;
                     s = s_pair;
                     o
                 }
@@ -2111,19 +2124,17 @@ impl Chunk {
         let bb = unsafe { std::slice::from_raw_parts(b_ptr.cast::<f32>(), n * nv) };
         let gg = unsafe { std::slice::from_raw_parts(g_ptr.cast::<f32>(), n * nv) };
         let oo = unsafe { std::slice::from_raw_parts_mut(o_ptr.cast::<f32>(), n * vd) };
-        let state = unsafe { std::slice::from_raw_parts_mut(recur_ptr.cast::<f32>(), nv * hd * hd) };
+        let state =
+            unsafe { std::slice::from_raw_parts_mut(recur_ptr.cast::<f32>(), nv * hd * hd) };
         let q = unsafe { std::slice::from_raw_parts_mut(self.dc_q_ptr.cast::<i64>(), nv * n * hd) };
         let k = unsafe { std::slice::from_raw_parts_mut(self.dc_k_ptr.cast::<i64>(), nv * n * hd) };
         let v = unsafe { std::slice::from_raw_parts_mut(self.dc_v_ptr.cast::<i64>(), nv * n * hd) };
         let decay =
             unsafe { std::slice::from_raw_parts_mut(self.dc_dec_ptr.cast::<i64>(), nv * n) };
         let beta = unsafe { std::slice::from_raw_parts_mut(self.dc_bet_ptr.cast::<i64>(), nv * n) };
-        let s = unsafe {
-            std::slice::from_raw_parts_mut(self.dc_s_ptr.cast::<i64>(), nv * hd * hd)
-        };
-        let out = unsafe {
-            std::slice::from_raw_parts(self.dc_out_ptr.cast::<i64>(), nv * n * hd)
-        };
+        let s =
+            unsafe { std::slice::from_raw_parts_mut(self.dc_s_ptr.cast::<i64>(), nv * hd * hd) };
+        let out = unsafe { std::slice::from_raw_parts(self.dc_out_ptr.cast::<i64>(), nv * n * hd) };
         let scale = 1.0f64 / (hd as f64).sqrt();
         let q32 = crate::serve::model::q32_word;
         for h in 0..nv {
@@ -2176,7 +2187,7 @@ impl Chunk {
                         (&self.dc_out, u64::MAX),
                         (&self.dc_u, u64::MAX),
                         (&self.nr, u64::MAX),
-                        (&self.status, 4),
+                        (&self.dc_status, u64::MAX),
                         (&self.dc_s0, u64::MAX),
                     ],
                 );
@@ -2184,10 +2195,11 @@ impl Chunk {
                 (pipe, set)
             }
         };
-        // the row count the kernel reads, and the refusal word the host zeroes
-        // SAFETY: the host-visible 4-byte windows allocated at load
+        // the row count the kernel reads, and the per-head refusal words the host zeroes
+        // SAFETY: the host-visible windows allocated at load
         unsafe { *self.nr_ptr = n as u32 };
-        unsafe { *self.status_ptr = 0 };
+        let st = unsafe { std::slice::from_raw_parts_mut(self.dc_status_ptr, nv) };
+        st.fill(0);
         run_dd(
             gpu,
             &[Dd {
@@ -2197,10 +2209,11 @@ impl Chunk {
                 offs: vec![0; 12],
             }],
         );
-        let status = unsafe { *self.status_ptr };
-        if status != 0 {
+        let st = unsafe { std::slice::from_raw_parts(self.dc_status_ptr, nv) };
+        if let Some(h) = st.iter().position(|w| *w != 0) {
             return Err(format!(
-                "layer {li}: the GDN chunk form refused (a state word left STATE_BOUND)"
+                "layer {li} head {h}: the GDN chunk form refused (a non-positive chunk count, \
+                 an entry state word beyond STATE_BOUND, or an exit one)"
             ));
         }
         for h in 0..nv {
@@ -2331,6 +2344,9 @@ fn chunk_skeleton(
     let (dc_out, dc_out_ptr) = dc_i64(dc_nv * dc_rows_max * dc_hd);
     let dc_u = dc_dev(dc_nv * dc_rows_max * dc_hd);
     let dc_s0 = dc_dev(dc_nv * dc_hd * dc_hd);
+    let (dc_status, dc_status_ptr) = gpu.host_buffer(4 * dc_nv);
+    // SAFETY: the host-visible window just allocated for `nv` words
+    unsafe { std::ptr::write_bytes(dc_status_ptr, 0, 4 * dc_nv) };
     if dc_on {
         // `c` is one word a head, the deferred decay: the chain enters every chunk at c = 1 and
         // the kernel's exit state is real, so it is written once and never changed
@@ -2615,6 +2631,8 @@ fn chunk_skeleton(
         dc_out_ptr,
         dc_u,
         dc_s0,
+        dc_status,
+        dc_status_ptr: dc_status_ptr.cast::<u32>(),
         dc_chunks: HashMap::new(),
         layers: Vec::new(),
     }
@@ -3114,9 +3132,9 @@ impl DeviceChain {
                                     // the DEVICE chunk form (the default); a one-row tail has no
                                     // chunk form (the kernel is 2..=CHUNK_MAX rows) and takes the
                                     // device per-token rule instead
-                                    1 if n >= 2 => self
-                                        .chunk
-                                        .gdn_device_tail(&self.gpu, &self.dn, li, n)?,
+                                    1 if n >= 2 => {
+                                        self.chunk.gdn_device_tail(&self.gpu, &self.dn, li, n)?
+                                    }
                                     1 => run_dd(
                                         &self.gpu,
                                         &[Dd {
@@ -4336,7 +4354,9 @@ mod chunk_tests {
         let ids = &ids[..ids.len().min(40)];
         ch.set_gdn_dial(1);
         ch.reset();
-        let dev = ch.prefill_prompt(ids, 0, 32, true).expect("the device chunk");
+        let dev = ch
+            .prefill_prompt(ids, 0, 32, true)
+            .expect("the device chunk");
         ch.set_gdn_dial(2);
         ch.reset();
         let host = ch.prefill_prompt(ids, 0, 32, true).expect("the host chunk");
@@ -4368,9 +4388,7 @@ mod chunk_tests {
         let ids = &ids[..ids.len().min(40)];
         let first = |rows: Vec<Vec<f32>>| {
             let l = rows.last().expect("one row");
-            (0..l.len())
-                .max_by(|&a, &b| l[a].total_cmp(&l[b]))
-                .unwrap()
+            (0..l.len()).max_by(|&a, &b| l[a].total_cmp(&l[b])).unwrap()
         };
         ch.reset();
         let want = first(

@@ -101,3 +101,25 @@ every row; every receipt holds all its rows.
 `3090ti/prof-attn{0,1}-20261221T054539Z.jsonl`.
 
 **The first-token agreement against the CPU reference** [real ededc9fc0a8a]: `3060/vscpu-attn{1,0}-20261221T052009Z.jsonl` and `3090ti/vscpu-attn{1,0}-20261221T054539Z.jsonl`, the same three numbers in all four runs (1 layer 0.4968 / 4 layers 0.6761 / 64 layers 5.1409).
+
+## The GDN device chunk round (the 3090 Ti under the host lease, 2026-12-21T23:50Z-2026-12-22T01:49Z; the 3060 box attempted and starved)
+
+The head measured: apeiron PR 142 head `9bb057b1` (code `bb7d48cc`; its later `f11fdca7` changes no kernel), taken by the local path override (uncommitted, never shipped). The dial `SERVEFOLD_BONSAI_GDN_CHUNKED`: unset or `1` the device chunk, `0` the device per-token rule, `2` the host chunk form, `3` the host per-token rule. The artifact [real ededc9fc0a8a].
+
+Every comparison in this section is like-for-like on one split, `split=ededc9fc0a8a`.
+
+**The 3090 Ti host** (the owner desktop, the ONE shared lease `gpu.lock`, never forced):
+
+| row | receipt |
+|---|---|
+| the gpu-feature lib suite (305 passed / 10 failed / 26 ignored) | `3090ti/libsuite-20261221T235056Z.log` |
+| the two-backend identity `split=ededc9fc0a8a`, the width sweep, the same prompt twice, the chunked-vs-sequential first token, the tail, the fold, the batch GEMM, the two offset pins, the device parity | `3090ti/pin-<test name>-20261221T235056Z.log` |
+| the stage table, the per-token rule / the device chunk | `3090ti/prof-gdn0-20261221T235056Z.jsonl`, `3090ti/prof-gdn1-20261221T235056Z.jsonl` |
+| the rows: chunk 32, dial 0 and 1 | `3090ti/dev-chunk32-gdn{0,1}-20261221T235836Z.jsonl`, `3090ti/engine-chunk32-gdn{0,1}-20261221T235836Z.jsonl` |
+| the rows: chunk 64, dial 1 (the first hold) | `3090ti/dev-chunk64-gdn1-20261221T235836Z.jsonl`, `3090ti/engine-chunk64-gdn1-20261221T235836Z.jsonl` |
+| the rows: chunk 64, dial 0 and 1 (the second hold) | `3090ti/dev-chunk64-gdn{0,1}-20261222T010127Z.jsonl`, `3090ti/engine-chunk64-gdn{0,1}-20261222T010127Z.jsonl` |
+| the host lease log | `3090ti/lease-gdnchunk.log` |
+
+The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The two rows holds are 23:58:39-00:57:58Z (cut at the 1,800 s cap after the chunk-64 device rows; the dial-0 64 pair and the dial-1 64 pair were then re-run in the second) and 01:01:27-01:49:45Z (1,307 s).
+
+**The 3060 box**: the item lease was held by other lanes through every attempt (two `flock -w 900` NOT-RUNs), then a hold at 00:20:51Z ran the gpu-feature lib suite and the 1,800 s cap cut it at 58 tests under the box's shared load (load average 40-60). No pin or row completed at this head on the box. The receipts of those holds: `3060/libsuite-9bb057b1-cut-at-the-cap.log`, `3060/lease-gdnchunk.log`.

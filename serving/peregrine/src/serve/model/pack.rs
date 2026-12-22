@@ -112,6 +112,11 @@ pub fn declared_cpu_face(c: Carrier) -> &'static str {
         // and nothing on a `SERVEFOLD_GPU_FACE` load, which sheds it. Declaring "rowq2" instead
         // would make `pack_src`'s face gate pass on a Proj the CPU matvec would misread.
         Carrier::Q3 => "rowq",
+        // The carriers apeiron main added after the pinned v0.5.0 tag (the Q5_K superblock, the
+        // IQ ladders): this crate packs NO chart for them, so they declare the native face.
+        // A wildcard rather than a list because the tag this branch builds against does not
+        // have the variants at all - an enumerated arm would not compile there.
+        _ => "rown",
     }
 }
 
@@ -465,6 +470,9 @@ pub fn first_nonfinite(p: &Proj, carrier: Carrier) -> Option<(&'static str, usiz
         | Carrier::Q6
         | Carrier::IQ4_XS
         | Carrier::IQ4_NL => None,
+        // no chart is packed here for the carriers apeiron main added after v0.5.0: nothing
+        // this crate produces could carry a bad word of them
+        _ => None,
     }
 }
 

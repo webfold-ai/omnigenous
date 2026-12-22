@@ -1,0 +1,141 @@
+warning: unused workspace dependency `axum`
+  --> Cargo.toml:81:1
+   |
+81 | axum = "0.7"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `axum`
+warning: unused workspace dependency `crypto-common`
+   --> Cargo.toml:115:1
+    |
+115 | crypto-common = "0.2"
+    | ^^^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `crypto-common`
+warning: unused workspace dependency `digest`
+   --> Cargo.toml:114:1
+    |
+114 | digest = { version = "=0.11.0-rc.10", default-features = false }
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `digest`
+warning: unused workspace dependency `iroh-relay`
+  --> Cargo.toml:78:1
+   |
+78 | iroh-relay = { version = "1.0.2", features = ["metrics"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `iroh-relay`
+warning: unused workspace dependency `peregrine-eval`
+  --> Cargo.toml:25:1
+   |
+25 | peregrine-eval = { path = "./shared/eval" }
+   | ^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-eval`
+warning: unused workspace dependency `peregrine-solana-tooling`
+  --> Cargo.toml:39:1
+   |
+39 | peregrine-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-solana-tooling`
+warning: unused workspace dependency `pyo3`
+  --> Cargo.toml:97:1
+   |
+97 | pyo3 = { version = "0.24" }
+   | ^^^^
+   |
+help: consider removing the workspace dependency `pyo3`
+warning: unused workspace dependency `rstest`
+   --> Cargo.toml:125:1
+    |
+125 | rstest = "0.25.0"
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `rstest`
+warning: unused workspace dependency `run-manager`
+  --> Cargo.toml:40:1
+   |
+40 | run-manager = { path = "./tools/rust-tools/run-manager" }
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `run-manager`
+warning: unused workspace dependency `sha2`
+  --> Cargo.toml:71:1
+   |
+71 | sha2 = "0.10.8"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `sha2`
+warning: unused workspace dependency `tokenizers`
+  --> Cargo.toml:87:1
+   |
+87 | tokenizers = { version = "0.20.0", default-features = false, features = [
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tokenizers`
+warning: unused workspace dependency `tower`
+  --> Cargo.toml:82:1
+   |
+82 | tower = "0.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `tower`
+warning: unused workspace dependency `tower-http`
+  --> Cargo.toml:83:1
+   |
+83 | tower-http = { version = "0.6", features = ["trace"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tower-http`
+warning: workspace (manifest) generated 13 warnings
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+warning: calls to `std::mem::drop` with a reference instead of an owned value does nothing
+    --> serving/peregrine/src/serve/model/bonsai/gpu.rs:2195:9
+     |
+2195 |         drop(st);
+     |         ^^^^^--^
+     |              |
+     |              argument has type `&mut [u32]`
+     |
+     = note: `#[warn(dropping_references)]` on by default
+help: use `let _ = ...` to ignore the expression or result
+     |
+2195 -         drop(st);
+2195 +         let _ = st;
+     |
+
+warning: `peregrine` (lib test) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/lib.rs (<target>/release/build/peregrine/9d3532de4d3c2c6c/out/peregrine-9d3532de4d3c2c6c)
+
+running 1 test
+test serve::model::asstored_device_tests::device_parity_on_the_official_file ... # device NVIDIA GeForce RTX 3090 Ti
+# kernels: nous::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + nous::gpu::nn::quantize_vec; fold: nous::engine::fwht_fixed on the host
+device parity blk.0.attn_qkv (256 of 10240 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 1.331e-2; vs PR #84's kernel (the harness) 1.331e-2; vs its own arithmetic (dot_kernel) 3.295e-7 (6.21e-7 of rms; bound 1e-3); vs oracle 1.331e-2 (2.51e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.0.attn_gate (256 of 6144 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 1.135e-2; vs PR #84's kernel (the harness) 1.135e-2; vs its own arithmetic (dot_kernel) 4.544e-7 (7.99e-7 of rms; bound 1e-3); vs oracle 1.135e-2 (1.99e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.0.ssm_out (256 of 5120 rows x 6144, grouped): vs CPU path (chart_fold_rows) max_abs_diff = 1.826e-2; vs PR #84's kernel (the harness) 1.826e-2; vs its own arithmetic (dot_kernel) 3.756e-7 (6.04e-7 of rms; bound 1e-3); vs oracle 1.826e-2 (2.94e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.0.ffn_gate (256 of 17408 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 8.072e-3; vs PR #84's kernel (the harness) 8.072e-3; vs its own arithmetic (dot_kernel) 2.918e-7 (7.38e-7 of rms; bound 1e-3); vs oracle 8.072e-3 (2.04e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.0.ffn_up (256 of 17408 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 7.969e-3; vs PR #84's kernel (the harness) 7.969e-3; vs its own arithmetic (dot_kernel) 2.356e-7 (6.51e-7 of rms; bound 1e-3); vs oracle 7.969e-3 (2.20e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.0.ffn_down (256 of 5120 rows x 17408): vs CPU path (chart_fold_rows) max_abs_diff = 1.483e-2; vs PR #84's kernel (the harness) 1.483e-2; vs its own arithmetic (dot_kernel) 6.546e-7 (9.80e-7 of rms; bound 1e-3); vs oracle 1.483e-2 (2.22e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.3.attn_q (256 of 12288 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 1.138e-2; vs PR #84's kernel (the harness) 1.138e-2; vs its own arithmetic (dot_kernel) 3.396e-7 (6.25e-7 of rms; bound 1e-3); vs oracle 1.138e-2 (2.09e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.3.attn_k (256 of 1024 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 1.019e-2; vs PR #84's kernel (the harness) 1.019e-2; vs its own arithmetic (dot_kernel) 3.759e-7 (6.75e-7 of rms; bound 1e-3); vs oracle 1.019e-2 (1.83e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.3.attn_v (256 of 1024 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 1.208e-2; vs PR #84's kernel (the harness) 1.208e-2; vs its own arithmetic (dot_kernel) 3.008e-7 (5.02e-7 of rms; bound 1e-3); vs oracle 1.208e-2 (2.01e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.3.attn_output (256 of 5120 rows x 6144): vs CPU path (chart_fold_rows) max_abs_diff = 1.183e-2; vs PR #84's kernel (the harness) 1.183e-2; vs its own arithmetic (dot_kernel) 2.527e-7 (3.98e-7 of rms; bound 1e-3); vs oracle 1.183e-2 (1.86e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity blk.3.ffn_down (256 of 5120 rows x 17408): vs CPU path (chart_fold_rows) max_abs_diff = 1.570e-2; vs PR #84's kernel (the harness) 1.570e-2; vs its own arithmetic (dot_kernel) 9.380e-7 (1.27e-6 of rms; bound 1e-3); vs oracle 1.570e-2 (2.12e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity output (256 of 248320 rows x 5120): vs CPU path (chart_fold_rows) max_abs_diff = 1.610e-2; vs PR #84's kernel (the harness) 1.610e-2; vs its own arithmetic (dot_kernel) 4.625e-7 (8.69e-7 of rms; bound 1e-3); vs oracle 1.610e-2 (3.02e-2 of rms; PR #84's 1e-3 bound NOT met (the int8 activation chart)), argmax agrees
+device parity on apeiron's kernels: argmax agrees with the CPU path on 12/12 projections; worst vs CPU path 1.826e-2; vs PR #84's kernel 1.826e-2; vs the kernel's own arithmetic (dot_kernel) 9.380e-7; worst vs oracle 1.826e-2 (PR #84's 1e-3 bound, stated)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 340 filtered out; finished in 0.58s
+

@@ -1,0 +1,13 @@
+2026-12-21T05:45:42Z lease taken inode 13274056 pid 1639095 device: NVIDIA GeForce RTX 3090 Ti, 30 MiB group: A cap 1800s
+2026-12-21T06:01:25Z rc=101 vram_used_end_mib=30
+2026-12-21T06:01:25Z released
+2026-12-21T06:02:10Z gap: sleeping 1755s to keep the 1800s lease-free window after 2026-12-21T06:01:25Z
+2026-12-21T06:31:25Z lease taken inode 13274056 pid 1642566 device: NVIDIA GeForce RTX 3090 Ti, 30 MiB group: B cap 1800s
+2026-12-21T06:44:21Z rc=0 vram_used_end_mib=30
+2026-12-21T06:44:21Z released
+2026-12-21T19:30:38Z lease taken inode 13274056 pid 1962509 device: NVIDIA GeForce RTX 3090 Ti, 550.163.01, 30 MiB filter: the_device_chunk_form_is_the_host_chunk_form cap 1800s
+2026-12-21T19:30:38Z pins rc=0 wall 0s vram_end=30 MiB
+2026-12-21T19:30:38Z released
+2026-12-21T19:31:26Z lease taken inode 13274056 pid 1962595 device: NVIDIA GeForce RTX 3090 Ti, 550.163.01, 30 MiB filter: the_device_chunk_form_is_the_host_chunk_form cap 1800s
+2026-12-21T19:31:45Z pins rc=0 wall 19s vram_end=30 MiB
+2026-12-21T19:31:45Z released

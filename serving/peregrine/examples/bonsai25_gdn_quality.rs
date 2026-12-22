@@ -42,9 +42,7 @@ through the valley and the old stone bridge carries the morning traffic into tow
 
 /// The chat prompt, thinking OFF, the Qwen3 family shape the checkpoint's template uses.
 fn chat(user: &str) -> String {
-    format!(
-        "<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n thinking\n\n</think>\n\n"
-    )
+    format!("<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n thinking\n\n</think>\n\n")
 }
 
 /// One continuation step with a panic caught: the host attention read on this chain can panic
@@ -177,7 +175,8 @@ fn main() {
             }
             out
         };
-        let (mut flips, mut dev_flips, mut host_flips, mut n_rows) = (0usize, 0usize, 0usize, 0usize);
+        let (mut flips, mut dev_flips, mut host_flips, mut n_rows) =
+            (0usize, 0usize, 0usize, 0usize);
         for t in 0..n.min(rows_dev.len()).min(rows_ch.len()) {
             n_rows += 1;
             flips += (row_argmax(&rows_dev[t]) != row_argmax(&rows_ch[t])) as usize;
@@ -195,7 +194,15 @@ fn main() {
                 b += row_bits(&rows[t], ids[t + 1]);
                 m += 1;
             }
-            (b, if m > 0 { 2f64.powf(b / m as f64) } else { f64::NAN }, m)
+            (
+                b,
+                if m > 0 {
+                    2f64.powf(b / m as f64)
+                } else {
+                    f64::NAN
+                },
+                m,
+            )
         };
         let (b_dev, ppl_dev, m_dev) = bits(&rows_dev);
         let (b_ch, ppl_ch, m_ch) = bits(&rows_ch);
@@ -224,10 +231,7 @@ fn main() {
         ch.prefill_prompt(short, 0, width, true)
             .map_err(|e| format!("the prefix arm {dial}: {e}"))
     };
-    match (
-        run_short(&mut ch, 2),
-        run_short(&mut ch, 1),
-    ) {
+    match (run_short(&mut ch, 2), run_short(&mut ch, 1)) {
         (Ok(a2), Ok(a1)) => {
             let f = (0..a2.len().min(a1.len()))
                 .filter(|&t| row_argmax(&a2[t]) != row_argmax(&a1[t]))
