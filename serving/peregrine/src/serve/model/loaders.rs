@@ -2317,16 +2317,31 @@ pub fn load_model_qwen4exp_gguf_tiers(
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// **The chain's native face** (Orca item 700): the stored types this loader serves through
-/// apeiron's exact `chart_native` row kernels (a subset of the basis's
-/// [`crate::serve::gguf::BASIS_AS_STORED`]). ONE function, so the dense pack, the expert loop and
-/// the tier fetch cannot drift apart, and the derivation test can hold it to the basis.
+/// **The chain's native face** (Orca item 700): the stored types this loader serves AS STORED on the
+/// host - `Q5_K`/`Q6_K`/`Q8_0` through apeiron's exact `chart_native` row kernels, and `IQ4_XS`/
+/// `IQ4_NL` through the nous iq4 carrier's row dot (`nous::engine::iq4_carrier::iq4_rows`, Orca
+/// item 710: the owner law - the stored block is the carrier, no dequantizing step on the serving
+/// path, so a serving build never reaches for the test-build oracle decoder or an f32 expansion).
+/// A subset of the basis's [`crate::serve::gguf::BASIS_AS_STORED`]. ONE function, so the dense
+/// pack, the expert loop and the tier fetch cannot drift apart, and the derivation test can hold
+/// it to the basis.
 pub(crate) fn chain_native_able(t: u32) -> bool {
     matches!(
         t,
         crate::serve::gguf::GGML_TYPE_Q5_K
             | crate::serve::gguf::GGML_TYPE_Q6_K
             | crate::serve::gguf::GGML_TYPE_Q8_0
+            | crate::serve::gguf::GGML_TYPE_IQ4_XS
+            | crate::serve::gguf::GGML_TYPE_IQ4_NL
+    )
+}
+
+/// The two types the nous iq4 carrier serves (`iq4_rows`): the native face routes them to the
+/// carrier's row dot instead of the `chart_native` kernels.
+pub(crate) fn iq4_carrier_type(t: u32) -> bool {
+    matches!(
+        t,
+        crate::serve::gguf::GGML_TYPE_IQ4_XS | crate::serve::gguf::GGML_TYPE_IQ4_NL
     )
 }
 

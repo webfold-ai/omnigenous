@@ -2511,6 +2511,84 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
     }
 }
 
+/// **AN IQ4_XS / IQ4_NL ROW THROUGH THE LOOP IS THE CARRIER ROW DOT** (Orca item 710). The owner
+/// law: the stored block is the carrier, no dequantizing step on the serving path - so the host
+/// expert loop serves the IQ4 tensors through the nous iq4 carrier's row dot, as stored. A native
+/// face of one row of real-shaped blocks (the f16 scale overwritten finite, the code bytes
+/// arbitrary), served by the three CPU routes the loop runs, equals
+/// `nous::engine::iq4_carrier::iq4_rows` on the same bytes and the same Q32.32 activation bit for
+/// bit (both finish in Q32.32), and sits within the activation quantization bound of the f64
+/// reference over the test build's oracle dequant - the decoder a serving build does not carry.
+#[test]
+fn an_iq4_row_through_the_loop_is_the_carrier_row_dot() {
+    use crate::serve::gguf::{block_geom, dequant_raw, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS};
+    use nous::engine::chart_native::build_act_plan;
+    use nous::engine::iq4_carrier::{iq4_rows, Q8Activation};
+
+    let mut st = 0x9E37_79B9_7F4A_7C15u64;
+    let mut byte = move || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 24) as u8
+    };
+    for ty in [GGML_TYPE_IQ4_XS, GGML_TYPE_IQ4_NL] {
+        let (qk, bb) = block_geom(ty).expect("the iq4 carrier's types have geometry");
+        let blocks = 4usize;
+        let k = qk * blocks;
+        let mut raw = vec![0u8; blocks * bb];
+        for b in raw.iter_mut() {
+            *b = byte();
+        }
+        // the f16 block scale at the head of every block, finite: 0.25
+        let d16 = 0x3400u16.to_le_bytes();
+        for blk in raw.chunks_exact_mut(bb) {
+            blk[0..2].copy_from_slice(&d16);
+        }
+        let p = crate::serve::model::quant::native_face_proj(
+            "iq4-row", ty, raw.clone(), 1, k, false, &[],
+        )
+        .expect("the packed iq4 face");
+        assert_eq!(p.rown_ty, ty);
+        let x: Vec<f64> = (0..k).map(|j| ((j * 7 % 32) as f64 - 15.5) / 4.0).collect();
+        let kernel = cpu_matvec_f32_with(&p, &x, false);
+        let portable = cpu_matvec_f32_with(&p, &x, true);
+        let sub = cpu_matvec_f32_rows_with(&p, &x, &[0], false);
+        // the carrier's public row dot on the same bytes and the same Q32.32 activation (the
+        // pre-shift is t = 0 at these magnitudes, so the vector is the plan's)
+        let xi: Vec<i64> = x
+            .iter()
+            .map(|&v| (v * 4_294_967_296.0).round() as i64)
+            .collect();
+        let act = Q8Activation::quantize(&xi).expect("bounded activations quantize");
+        let carrier = iq4_rows(ty, &raw, 1, k, &act).expect("the carrier serves its own type");
+        let want = ((carrier[0] + (1i64 << 31)) >> 32) as f32 / 4_294_967_296.0;
+        for (tag, got) in [("kernel", kernel[0]), ("portable", portable[0]), ("subset", sub[0])] {
+            assert_eq!(
+                got.to_bits(),
+                want.to_bits(),
+                "type {ty} {tag}: the loop must BE the carrier row dot ({got} vs {want})"
+            );
+        }
+        // and within the activation quantization bound of the f64 reference over the oracle
+        let plan = build_act_plan(&x).expect("bounded activations quantize");
+        let row = dequant_raw("iq4-row", ty, &raw, k)
+            .expect("the same bytes dequantize under cfg(test)");
+        let mut bound = 0f64;
+        for (j, &d) in row.iter().enumerate() {
+            let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
+            bound += f64::from(d.abs()) * s / 2.0;
+        }
+        bound += (bound + 1.0) * 2f64.powi(-32) + 1e-6;
+        let ref_dot: f64 = row.iter().zip(&x).map(|(&d, &v)| d as f64 * v).sum();
+        assert!(
+            (kernel[0] as f64 - ref_dot).abs() <= bound,
+            "type {ty}: {} vs the f64 reference {ref_dot} (bound {bound})",
+            kernel[0]
+        );
+    }
+}
+
 // ── the real-file native exactness probe (peewee/native-exactness) ──────────────────────────────
 
 /// The row's weights as the exact Q32.32 integers its bytes denote — the spec the f32

@@ -5,8 +5,12 @@
 //! ```text
 //! qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto]
 //!                              [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE]
-//!                              [--device]
+//!                              [--device] [--nll]
 //! ```
+//!
+//! `--nll` adds the quality column: for each scored prompt, the teacher-forced bits per token of
+//! its own rendered text through the served read (`Engine::bits_per_token`, the state constructor
+//! the served path uses) and its perplexity `2^bits`, one `nll` row per prompt.
 //!
 //! One load serves every arm. The item-523 scored prompts (arithmetic, format, coding), each
 //! rendered with the chat template, thinking OFF, and brought to ~`n_prompt` post-template tokens
@@ -227,7 +231,7 @@ fn main() {
         args.get(2).and_then(|v| v.parse::<usize>().ok()),
         args.get(3).and_then(|v| v.parse::<usize>().ok()),
     ) else {
-        note("usage: qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto] [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE]");
+        note("usage: qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto] [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE] [--device] [--nll]");
         std::process::exit(64);
     };
     let nps: Vec<usize> = np
@@ -240,6 +244,7 @@ fn main() {
     let which = flag(&args, "--prompts").unwrap_or_else(|| "all".into());
     let pin_file = flag(&args, "--pin");
     let device = args.iter().any(|a| a == "--device");
+    let nll = args.iter().any(|a| a == "--nll");
     #[cfg(not(feature = "gpu"))]
     assert!(
         !device,
@@ -371,6 +376,24 @@ fn main() {
             serde_json::json!({"gguf": path, "prompts": listed}).to_string(),
         );
         note(&format!("prompts written to {f}"));
+    }
+    // ── the quality column: the scored prompts' own text, teacher-forced through the served read ──
+    if nll {
+        for fx in &scored {
+            let text = render_chat(&fx.user);
+            let ids = tok.encode(&text);
+            let t0 = Instant::now();
+            let bits = engine.bits_per_token(&ids);
+            emit(serde_json::json!({
+                "kind": "nll",
+                "name": fx.name,
+                "prompt_tokens": ids.len(),
+                "bits_per_token": (bits * 1e4).round() / 1e4,
+                "perplexity": (2f64.powf(bits) * 1e3).round() / 1e3,
+                "chain": if device { "device" } else { "cpu" },
+                "seconds": (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            }));
+        }
     }
 
     // ── one run: fresh state, the prefill under the arm, the decode by the sequential step ──

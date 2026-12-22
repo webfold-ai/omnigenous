@@ -156,3 +156,84 @@ fn q2_k_is_basis_served_but_has_no_serving_dequantizer() {
         "the refusal {msg:?} must name Q2_K"
     );
 }
+
+/// **The release-lib symbol check** (Orca items 523, 700 and 710): `nm -C` over the `peregrine`
+/// rlib this test links - the library compiled without `cfg(test)` and without the `oracle`
+/// feature, exactly as the serving binary links it - finds no `IQ4_XS` decoder (the decoder arms
+/// are `cfg(any(test, feature = "oracle"))`, so a serving build cannot even name one), and finds
+/// the iq4 carrier's row dot REFERENCED: the host expert loop's serving path for the IQ4_XS and
+/// IQ4_NL rows is `nous::engine::iq4_carrier::iq4_rows`, the stored block folded as stored. The
+/// rlib is the newest `libperegrine-*.rlib` beside the test executable; with no `nm`, or no rlib
+/// there, the check says so and passes - it has measured nothing. An `oracle`-feature build finds
+/// the decoder here and fails: that is the one door.
+#[test]
+fn the_release_rlib_has_no_iq4_xs_decoder_and_references_the_iq4_carrier() {
+    use std::process::Command;
+    let exe = std::env::current_exe().expect("the test executable's path");
+    let deps = exe.parent().expect("the deps directory");
+    let mut rlibs: Vec<std::path::PathBuf> = std::fs::read_dir(deps)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    let n = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                    n.starts_with("libperegrine-") && n.ends_with(".rlib")
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if rlibs.is_empty() {
+        eprintln!(
+            "symbol check: no libperegrine-*.rlib beside {} - nothing measured",
+            deps.display()
+        );
+        return;
+    }
+    rlibs.sort_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
+    let rlib = rlibs.pop().expect("non-empty");
+    let Ok(out) = Command::new("nm").arg("-C").arg(&rlib).output() else {
+        eprintln!("symbol check: no nm on this host - nothing measured");
+        return;
+    };
+    if !out.status.success() {
+        eprintln!(
+            "symbol check: nm rc={:?} - nothing measured",
+            out.status.code()
+        );
+        return;
+    }
+    let syms = String::from_utf8_lossy(&out.stdout);
+    let defined = |needle: &str| -> Vec<&str> {
+        syms.lines()
+            .filter(|l| {
+                l.split_whitespace().next().is_some_and(|t| t != "U") && l.contains(needle)
+            })
+            .collect()
+    };
+    let referenced = |needle: &str| -> Vec<&str> {
+        syms.lines()
+            .filter(|l| l.split_whitespace().next() == Some("U") && l.contains(needle))
+            .collect()
+    };
+    let decoders = defined("dequant_iq4_xs");
+    assert!(
+        decoders.is_empty(),
+        "a release-shaped libperegrine must carry no IQ4_XS decoder; found {} (an oracle-feature build?): {:?}",
+        decoders.len(),
+        decoders.first()
+    );
+    let carrier: Vec<&str> = referenced("iq4_carrier")
+        .into_iter()
+        .filter(|l| l.contains("iq4_rows") || l.contains("matvec_q8act"))
+        .collect();
+    assert!(
+        !carrier.is_empty(),
+        "the release libperegrine must reference the iq4 carrier row dot; nm -C found none in {}",
+        rlib.display()
+    );
+    eprintln!(
+        "symbol check on {}: {} IQ4_XS decoder symbols, the carrier row dot referenced as {:?}",
+        rlib.display(),
+        decoders.len(),
+        carrier.first()
+    );
+}
