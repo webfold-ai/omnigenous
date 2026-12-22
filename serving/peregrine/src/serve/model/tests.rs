@@ -2562,7 +2562,8 @@ fn an_iq4_row_through_the_loop_is_the_carrier_row_dot() {
             .collect();
         let act = Q8Activation::quantize(&xi).expect("bounded activations quantize");
         let carrier = iq4_rows(ty, &raw, 1, k, &act).expect("the carrier serves its own type");
-        let want = ((carrier[0] + (1i64 << 31)) >> 32) as f32 / 4_294_967_296.0;
+        // the carrier returns the dot in Q32.32: the one division
+        let want = (f64::from(carrier[0]) / 4_294_967_296.0) as f32;
         for (tag, got) in [("kernel", kernel[0]), ("portable", portable[0]), ("subset", sub[0])] {
             assert_eq!(
                 got.to_bits(),
