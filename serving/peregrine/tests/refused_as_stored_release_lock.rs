@@ -204,9 +204,7 @@ fn the_release_rlib_has_no_iq4_xs_decoder_and_references_the_iq4_carrier() {
     let syms = String::from_utf8_lossy(&out.stdout);
     let defined = |needle: &str| -> Vec<&str> {
         syms.lines()
-            .filter(|l| {
-                l.split_whitespace().next().is_some_and(|t| t != "U") && l.contains(needle)
-            })
+            .filter(|l| l.split_whitespace().next().is_some_and(|t| t != "U") && l.contains(needle))
             .collect()
     };
     let referenced = |needle: &str| -> Vec<&str> {

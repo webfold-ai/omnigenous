@@ -778,7 +778,8 @@ fn native_row_dot(
         }
         NativePlan::Chart(plan) => {
             if fast {
-                if let Ok(acc) = nous::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true)
+                if let Ok(acc) =
+                    nous::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true)
                 {
                     return acc * scale;
                 }

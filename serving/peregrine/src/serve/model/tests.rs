@@ -2546,7 +2546,13 @@ fn an_iq4_row_through_the_loop_is_the_carrier_row_dot() {
             blk[0..2].copy_from_slice(&d16);
         }
         let p = crate::serve::model::quant::native_face_proj(
-            "iq4-row", ty, raw.clone(), 1, k, false, &[],
+            "iq4-row",
+            ty,
+            raw.clone(),
+            1,
+            k,
+            false,
+            &[],
         )
         .expect("the packed iq4 face");
         assert_eq!(p.rown_ty, ty);
@@ -2564,7 +2570,11 @@ fn an_iq4_row_through_the_loop_is_the_carrier_row_dot() {
         let carrier = iq4_rows(ty, &raw, 1, k, &act).expect("the carrier serves its own type");
         // the carrier returns the dot in Q32.32: the one division
         let want = (f64::from(carrier[0]) / 4_294_967_296.0) as f32;
-        for (tag, got) in [("kernel", kernel[0]), ("portable", portable[0]), ("subset", sub[0])] {
+        for (tag, got) in [
+            ("kernel", kernel[0]),
+            ("portable", portable[0]),
+            ("subset", sub[0]),
+        ] {
             assert_eq!(
                 got.to_bits(),
                 want.to_bits(),
@@ -2573,8 +2583,8 @@ fn an_iq4_row_through_the_loop_is_the_carrier_row_dot() {
         }
         // and within the activation quantization bound of the f64 reference over the oracle
         let plan = build_act_plan(&x).expect("bounded activations quantize");
-        let row = dequant_raw("iq4-row", ty, &raw, k)
-            .expect("the same bytes dequantize under cfg(test)");
+        let row =
+            dequant_raw("iq4-row", ty, &raw, k).expect("the same bytes dequantize under cfg(test)");
         let mut bound = 0f64;
         for (j, &d) in row.iter().enumerate() {
             let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
