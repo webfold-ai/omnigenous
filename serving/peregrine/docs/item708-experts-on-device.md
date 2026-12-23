@@ -77,6 +77,25 @@ fold and gather readback: host. Shared pair, delta-net, attention: device, uncha
 fastrow for its rows; the device path is an addition, never a substitution, so a chunk is always
 correctly summed and the refusal is named once.
 
+## The item 710 measurement (the v0.5.0 basis), and the item 831 constraint
+
+The item 710 tag-gate pass measured the UD-Q4_K_M 2K prefill at the v0.5.0 basis in the
+serving build: **8.5-8.9 s per 64-token chunk**, 21-25 % of it on the device, the routed
+experts **4.3-4.7 s on the host** (the host expert loop through the IQ4 carrier and the
+as-stored Q5_K and Q8_0 paths); prefill **3.24 tok/s**, decode **5.03 tok/s** at 2K. File
+sha256 `d37d19099ff3` and `419b93856e79`, receipt README sha256 `b96466201a79`. These are
+item 710's rows, not this branch's: the lane waits on the 710 merge.
+
+**Item 831 (binding on this item's device expert path):** the device upload re-charts Q5_K
+and Q8_0 to the Q8 chart (lossy, the item 727 class), and the device chain disagrees with
+the as-stored host chain on the first token of this file. The expert path here must serve
+Q5_K and Q8_0 experts through the DP4A carriers **as stored**, never that Q8 chart
+conversion. At the committed v0.4.2 pin the DP4A batch kernel refuses the two-plane Q5
+carrier by name (apeiron `simt/superblock.rs:644-651`: only the cooperative-matrix chart
+GEMM decodes Q3/Q5), so the as-stored Q5_K expert path is part of the 710 rebase, not of
+this pin. The batch seam here takes whatever as-stored carrier the rebased basis offers and
+leaves an expert on the host fastrow when it offers none - it never substitutes a re-chart.
+
 ## What this branch delivers now, and what is blocked
 
 **Implemented and pinned (the tiny qwen4 fixture, RTX 3060):** the batched device expert
