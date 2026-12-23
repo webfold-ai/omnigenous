@@ -9,61 +9,70 @@ help: Check that the patched package version and available features are compatib
       version. This may also occur with an optional dependency that is not enabled.
    Compiling proc-macro2 v1.0.106
    Compiling libc v0.2.181
-   Compiling serde_core v1.0.228
-   Compiling serde v1.0.228
-   Compiling serde_json v1.0.149
-   Compiling crossbeam-epoch v0.9.18
-   Compiling memchr v2.8.0
-   Compiling either v1.15.0
-   Compiling crossbeam-deque v0.8.6
-   Compiling rayon-core v1.13.0
    Compiling quote v1.0.44
+   Compiling crossbeam-utils v0.8.21
+   Compiling unicode-ident v1.0.23
+   Compiling serde_core v1.0.228
+   Compiling rayon-core v1.13.0
+   Compiling zmij v1.0.21
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+   Compiling serde_json v1.0.149
+   Compiling serde v1.0.228
+   Compiling either v1.15.0
+   Compiling memchr v2.8.0
+   Compiling itoa v1.0.17
+   Compiling guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+   Compiling crossbeam-epoch v0.9.18
    Compiling syn v2.0.115
-   Compiling rayon v1.12.0
+   Compiling transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+   Compiling crossbeam-deque v0.8.6
    Compiling apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
-   Compiling nous v0.1.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
+   Compiling stable_deref_trait v1.2.1
+   Compiling apeiron v0.5.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
    Compiling memmap2 v0.9.9
+   Compiling rayon v1.12.0
    Compiling serde_derive v1.0.228
    Compiling cast-cli-macro v0.1.0 (<lane-home>/omnigenous/vendor/modelfold/cast-cli-macro)
+   Compiling nous v0.1.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
    Compiling wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
    Compiling modelfold v0.1.0 (<lane-home>/omnigenous/vendor/modelfold)
    Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
    Compiling peregrine v0.1.0 (<lane-home>/omnigenous/serving/peregrine)
-    Finished `release` profile [optimized] target(s) in 1m 25s
-     Running tests/refused_as_stored_release_lock.rs (<tmpfs-target>/target-rel/release/deps/refused_as_stored_release_lock-f5a84ab553291c20)
+    Finished `release` profile [optimized] target(s) in 1m 10s
+     Running tests/refused_as_stored_release_lock.rs (<tmpfs-target>/release/deps/refused_as_stored_release_lock-f5a84ab553291c20)
 
 running 6 tests
 test dequant_raw_refuses_every_refused_type_by_name_in_a_release_shaped_build ... ok
 test dequant_super_block_refuses_every_refused_super_block_type_by_name ... 
-thread '<unnamed>' (435363) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284122) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
-thread '<unnamed>' (435364) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284121) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
 
-thread '<unnamed>' (435358) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284119) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
 
-thread '<unnamed>' (435359) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284120) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
 ok
 test iq4_nl_is_served_and_reads_through_the_gather_tables ... ok
 test q2_k_is_basis_served_but_has_no_serving_dequantizer ... 
-thread '<unnamed>' (435358) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284119) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
 
-thread '<unnamed>' (435359) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284119) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
 
-thread '<unnamed>' (435361) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284120) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
 
-thread '<unnamed>' (435360) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+thread '<unnamed>' (3284122) panicked at serving/peregrine/src/serve/gguf.rs:1653:5:
 Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
 ok
 test the_basis_as_stored_face_still_decodes_in_a_release_shaped_build ... ok
-test the_release_rlib_has_no_iq4_xs_decoder_and_references_the_iq4_carrier ... symbol check on <tmpfs-target>/target-rel/release/deps/libperegrine-bbd3ba340b25cfbd.rlib: 0 IQ4_XS decoder symbols, the carrier row dot referenced as Some("                 U nous::engine::iq4_carrier::iq4_rows")
+test the_release_rlib_has_no_iq4_xs_decoder_and_references_the_iq4_carrier ... symbol check on <tmpfs-target>/release/deps/libperegrine-bbd3ba340b25cfbd.rlib: 0 IQ4_XS decoder symbols, the carrier row dot referenced as Some("                 U nous::engine::iq4_carrier::iq4_rows")
 ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s

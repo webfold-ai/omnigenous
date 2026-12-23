@@ -1,3 +1,7 @@
+fec4b56a 2026-12-24 docs(peregrine): the second serving-build pass receipts committed, with the scripts that derive the first-16 agreement and the chu
+fadb3796 2026-12-24 fix(peregrine): the split tests compile - a Cow pattern by as_ref, expect_err without Debug on Gguf (Orca item 710)
+decb4c70 2026-12-24 style(peregrine): rustfmt on the split pre-flight and its tests (Orca item 710)
+f1cb5c0b 2026-12-24 fix(peregrine): the split pre-flight compiles under clippy --lib and the synthetic tests reach it through the model module (Orca i
 48781873 2026-12-24 fix(peregrine): the synthetic split writer closes its KV count expression (Orca item 710)
 d4b4b737 2026-12-24 fix(peregrine): a missing declared part is admitted only when the header accounts for it and the skip list explains the deficit - 
 41fe2f0b 2026-12-23 docs(peregrine): the item 710 receipts for the IQ4 carrier pass - the serving-build UD row, the first-token disagreement with the 
