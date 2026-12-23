@@ -1,0 +1,24 @@
+48781873 2026-12-24 fix(peregrine): the synthetic split writer closes its KV count expression (Orca item 710)
+d4b4b737 2026-12-24 fix(peregrine): a missing declared part is admitted only when the header accounts for it and the skip list explains the deficit - 
+41fe2f0b 2026-12-23 docs(peregrine): the item 710 receipts for the IQ4 carrier pass - the serving-build UD row, the first-token disagreement with the 
+14932939 2026-12-23 style(peregrine): the lm-head refusal propagates with ? (clippy question_mark) (Orca item 710)
+4db84843 2026-12-23 fix(peregrine): the device_face refusal compiles - the re-exported type predicate, the one unwrapped return, the VRAM pool shared 
+559db64d 2026-12-23 fix(peregrine): the device upload refuses a stored IQ4_XS/IQ4_NL native face BY NAME - None out of new_qwen4, no panic (Orca item 
+8e617b0a 2026-12-23 feat(peregrine): the e3a bench swap floor is settable per pass - ITEM578_SWAP_FLOOR_MIB, default unchanged (Orca item 710)
+e03fef67 2026-12-23 fix(peregrine): the Q32.32 finisher widens with a cast - f64 has no From<i64> (Orca item 710)
+e501554e 2026-12-23 style(peregrine): rustfmt on the iq4 carrier hunks (Orca item 710)
+cb96fc0e 2026-12-23 fix(peregrine): the iq4 carrier row result is already Q32.32 - one division, not the chart kernels two (Orca item 710)
+471783d3 2026-12-23 feat(peregrine): the IQ4_XS and IQ4_NL expert rows serve AS STORED through the nous iq4 carrier row dot in a serving build (Orca i
+5f0a00ed 2026-12-23 docs(peregrine): the item 710 receipts at the code head - the gate, the rows, and two corrections to the previous head (Orca item 
+53ea093d 2026-12-23 refactor(peregrine): the item 720 builders take the subgroup width explicitly - PREFILL_SUBGROUP = 1, never a default (Orca item 7
+06b491a3 2026-12-23 style(peregrine): rustfmt on the split-rule hunks (Orca item 710)
+881f2fa7 2026-12-23 fix(peregrine): the split tests compile - a Cow is not a Pattern, Gguf is not Debug (Orca item 710)
+a19d34e2 2026-12-23 fix(peregrine): the split KVs are advisory - a whole model named as part one of two loads, a missing needed tensor refuses by name
+d7e2bfe8 2026-12-23 docs(peregrine): the GSQ-RCO IQ2_S header reading - the split KVs are advisory (Orca item 710)
+adaf8b79 2026-12-23 docs(peregrine): the UD-Q4_K_M row at the fixed head - the 35B loads and the same-prompt pin passes (Orca item 710)
+e11b1e7c 2026-12-23 fix(peregrine): the as-stored derivation probes both basis tables - Q3_K alone refused at v0.5.0 (Orca item 710)
+7a6d2fd5 2026-12-23 docs(peregrine): strip the cache paths from the item 710 row receipts (Orca item 710)
+fda70525 2026-12-23 docs(peregrine): the item 710 rows at the v0.5.0 tag - the UD-Q4_K_M refusal, the GSQ reading, the same-prompt pin (Orca item 710)
+c089f1bc 2026-12-23 docs(peregrine): the item 710 gate receipts at the merge result (Orca item 710)
+5976373b 2026-12-23 docs(peregrine): the item 710 receipts at the v0.5.0 re-pin (Orca item 710)
+3469ce96 2026-12-23 chore(peregrine): re-pin the chain onto apeiron v0.5.0 - the tag's Carrier variants and the subgroup argument (Orca item 710)
