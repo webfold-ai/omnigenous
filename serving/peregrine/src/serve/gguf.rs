@@ -2239,7 +2239,7 @@ mod tests {
         b.extend(3u32.to_le_bytes());
         b.extend((tensors.len() as u64).to_le_bytes());
         let n_split_kvs = if declared.is_some() { 3 } else { 2 };
-        b.extend((n_split_kvs + kvs.len()) as u64).to_le_bytes());
+        b.extend(((n_split_kvs + kvs.len()) as u64).to_le_bytes());
         put_str(&mut b, "split.no");
         b.extend(10u32.to_le_bytes());
         b.extend(no.to_le_bytes());
