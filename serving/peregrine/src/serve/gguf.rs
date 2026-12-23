@@ -622,7 +622,8 @@ impl Gguf {
     /// only by proving every tensor the loader reads is present ([`Gguf::require_tensors`]), which
     /// leaves the skip list's family as the only one that can be absent.
     pub fn split_account(&self) -> Result<SplitAccount, String> {
-        let loaded = self.tensors.len() + self.splits.iter().map(|s| s.tensors.len()).sum::<usize>();
+        let loaded =
+            self.tensors.len() + self.splits.iter().map(|s| s.tensors.len()).sum::<usize>();
         let missing_parts = self.missing_splits.len();
         let declared = self.meta_i64("split.tensors.count").map(|v| v as u64);
         let declared = match declared {
@@ -785,7 +786,6 @@ impl Gguf {
         msg.push_str(&self.missing_note());
         Err(msg)
     }
-
 
     fn parse(path: &str, buf: &[u8], file_len: u64) -> Result<Gguf, String> {
         let mut c = Cur { b: buf, i: 0 };
@@ -2529,7 +2529,10 @@ mod tests {
         let err = crate::serve::model::qwen4exp_split_preflight(&g, &shape_two_layer())
             .expect_err("the absent PLE table refuses");
         assert!(err.contains("per_layer_token_embd.weight"), "{err}");
-        assert!(err.contains(&p2.to_string_lossy()), "names the missing path: {err}");
+        assert!(
+            err.contains(&p2.to_string_lossy()),
+            "names the missing path: {err}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2552,7 +2555,10 @@ mod tests {
         ] {
             assert!(err.contains(needle), "names {needle}: {err}");
         }
-        assert!(err.contains(&p2.to_string_lossy()), "names the missing path: {err}");
+        assert!(
+            err.contains(&p2.to_string_lossy()),
+            "names the missing path: {err}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2626,7 +2632,10 @@ mod tests {
         write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8)]);
         write_gguf(&p2, 1, 2, &[("b.weight", 8), ("c.bias", 2)]);
         let err = Gguf::open(&p1.to_string_lossy()).expect_err("a duplicate refuses");
-        assert!(err.contains("b.weight") && err.contains("is in both"), "{err}");
+        assert!(
+            err.contains("b.weight") && err.contains("is in both"),
+            "{err}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

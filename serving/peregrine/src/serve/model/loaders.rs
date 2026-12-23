@@ -2437,10 +2437,7 @@ pub(crate) fn qwen4exp_split_preflight(g: &Gguf, shape: &Qwen4Shape) -> Result<(
                 }
             }
         }
-        if gate(
-            shape.ple_layers.contains(&l),
-            &format!("{p}ple_key.weight"),
-        ) {
+        if gate(shape.ple_layers.contains(&l), &format!("{p}ple_key.weight")) {
             ple_required = true;
             for s in [
                 "ple_key.weight",
@@ -2746,8 +2743,7 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             .map(|v| v > 0),
         recurrent,
     };
-    qwen4exp_split_preflight(&g, &shape)
-        .map_err(|e| format!("load_model_qwen4exp_gguf: {e}"))?;
+    qwen4exp_split_preflight(&g, &shape).map_err(|e| format!("load_model_qwen4exp_gguf: {e}"))?;
 
     // ── the config ───────────────────────────────────────────────────────────────────────────
     let mut cfg = Config {
