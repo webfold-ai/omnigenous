@@ -1,0 +1,17 @@
+2026-12-23T20:39:46Z lease taken (mg2-pin-32): MemAvailable 43277 MiB, root 5859 MB, vram free 7839 MiB, load 2.96 2.76 3.91
+== 2026-12-23T20:39:46Z hold C at 4de3ce62: the 16-token pin under PREFILL_MATCH_DECODE=1 at 32; bin a60e448b4cfd7e6a; MemAvailable 43283 MiB; load 2.96 2.76 3.91
+bench(pin) rc=0 at 2026-12-23T20:45:49Z; rows 5, pin rows 5
+   load 65.74 s, RSS 23700.5 MiB
+   seq: ttft 11935 ms, prefill 2.6811 tok/s, decode 3.2568 tok/s; first16 agree with seq 16 of 16; first16 [760, 1156, 369, 9859, 264, 4145]
+   16: ttft 9204 ms, prefill 3.4768 tok/s, decode 2.7194 tok/s; first16 agree with seq 16 of 16; first16 [760, 1156, 369, 9859, 264, 4145]
+   32: ttft 5802 ms, prefill 5.5158 tok/s, decode 2.5435 tok/s; first16 agree with seq 16 of 16; first16 [760, 1156, 369, 9859, 264, 4145]
+   64: ttft 5448 ms, prefill 5.8741 tok/s, decode 2.2392 tok/s; first16 agree with seq 16 of 16; first16 [760, 1156, 369, 9859, 264, 4145]
+   auto: ttft 10935 ms, prefill 2.9263 tok/s, decode 2.1692 tok/s; first16 agree with seq 16 of 16; first16 [760, 1156, 369, 9859, 264, 4145]
+   pin row: {'arm': 'seq'}
+   pin row: {'arm': '16', 'equal_first16': True}
+   pin row: {'arm': '32', 'equal_first16': True}
+   pin row: {'arm': '64', 'equal_first16': True}
+   pin row: {'arm': 'auto', 'equal_first16': True}
+== 2026-12-23T20:45:49Z hold C done
+2026-12-23T20:45:49Z job (mg2-pin-32) rc=0
+2026-12-23T20:45:52Z lease released (mg2-pin-32)

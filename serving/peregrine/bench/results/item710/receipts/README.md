@@ -151,15 +151,23 @@ device chain's seq row `[760, 1156, 369, 9859, 264, 4145, …]`: **the first tok
 4754), 0 of 16 agree** - the same two arrays the earlier pass measured, reproduced at the merge result;
 **item 831 carries the fix** (the device path's Q5_K-to-Q8 re-chart class), not explained away here.
 
-**NOT RUN at the merge result, with the readings.** The 16-token pin under `PREFILL_MATCH_DECODE=1`
-at 32 prompt tokens: the lease wrapper's admission REFUSED the hold - root 3,955 MB free against the
-8,000 MB floor at the take (MemAvailable 38,157 MiB, the box load 6.72 / 10.95 / 10.47) [receipt:
-`merge-gate/pass-c-ud-pin.log`]; the 2K pin was not sought (the dial-on 2K seq prefill reads about 1.4
-tok/s - one arm is most of the 1,800 s cap). llama.cpp b13171 beside the chain on the same file:
-rebuilt at the merge gate with its CUDA backend (the box has no Vulkan SDK; nvcc 12.0.140, sm_86;
-`llama-bench` 90f0b55dc52c7540, `llama-cli` 3699fec9f6212d40, the build reads `qwen4exp`) [receipt:
-`merge-gate/llama-b13171-build.log`], and NOT RUN - no hold was admitted under the same root floor;
-the binaries stay in the box's tmpfs for the next hold.
+**The first attempt at the pin, refused.** The 16-token pin under `PREFILL_MATCH_DECODE=1` at
+32 prompt tokens: the lease wrapper's admission REFUSED the hold at 19:47Z - root 3,955 MB free
+against the 8,000 MB floor at the take (MemAvailable 38,157 MiB, the box load 6.72 / 10.95 / 10.47)
+[receipt: `merge-gate/pass-c-ud-pin.log`]; two further attempts at 20:17Z and 20:26Z were refused on
+the 42,000 MiB memory gate and on the root floor again (5,859 MB) [receipt:
+`merge-gate/pass2-1-refused.log`, `merge-gate/pass2-1-refused2.log`].
+
+**The second evening's holds - the root floor per pass.** On the coordinator's decision the five
+LOG-ONLY holds of the second evening (kilobytes of rows and logs; no build, no target dir, no tmpfs
+growth) ran at a **4,000 MB root floor** with the MemAvailable gate at 32,000 MiB, a hard stop if the
+root fell under 3,000 MB mid-pass, and both readings written on each pass's readings file; anything
+that writes more than logs keeps the 8,000 MB floor. Each pass names its floor in its readings file.
+
+| the second evening's holds | result |
+|---|---|
+| the 16-token pin under `PREFILL_MATCH_DECODE=1` at 32 prompt tokens, the arithmetic prompt, every arm | **5 of 5 arms agree** with the seq arm on the first 16 greedy tokens - and on every generated id (`equal_all_ids` true on each pin row); the dial-on load 65.74 s, RSS 23,700.5 MiB; seq TTFT 11,935 ms, prefill 2.6811 tok/s, decode 3.2568 tok/s; 16: 9,204 ms / 3.4768 / 2.7194; 32: 5,802 / 5.5158 / 2.5435; 64: 5,448 / 5.8741 / 2.2392; auto: 10,935 / 2.9263 / 2.1692 - the box quieter than the first pass (load 2.96 at the take, root 5,859 MB over the 4,000 MB floor, MemAvailable 43,277 MiB) [real: the UD-Q4_K_M parts per the SHA256SUMS; split 9b4490db3a8a where the pin applies] [receipt: `merge-gate/ud-pin-32.rows.jsonl`, `merge-gate/pass2-1-pin-32.log`, `merge-gate/pass2-1-pin-32.readings`] |
+| the 2K pin row; llama.cpp b13171 beside the chain at 32 and 2K; the 2K auto row and the other two 2K prompts | PENDING under the second evening's holds (one hold each; this README row is replaced as each lands) |
 
 ## basis_identity at the tag (split: the chain's builders, the vendored fork) - run at the merge result
 
