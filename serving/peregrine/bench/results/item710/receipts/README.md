@@ -4,7 +4,12 @@ Operately `orca-item-710-the-chain-GqJueXbebLvAZeNCBHbuYU` (Orca item 710).
 Follow-up branch `yokoszn/item710-tag-gate`. PR 112 was merged by the owner by hand (merge commit
 `6968a4ddbe119ea69586850797aba946cd19e983`, merged 2026-12-21T08:16:15Z, zero reviews) [receipt:
 `rows/pr112-merge.json`]; the owner ruling is that the merge stands as the review and the gate runs
-post-merge at the merge result, fixes forward. This branch is NOT the PR 113 slot.
+post-merge at the merge result, fixes forward. **PR 117 is MERGED as main
+`4de3ce6294401ff54404e678d1cf102cb803ea49` (2026-12-23T17:40:02Z, the reviewed head `881025ae`, three
+reviews) [receipt: `merge-gate/merge-read.json`]; the owner rung gate at the merge result is the
+section below, its receipts under `merge-gate/` on the branch `yokoszn/item710-rebase-note` (PR 118,
+the draft for the coordinator) beside the rebase note `serving/peregrine/docs/item710-rebase-note.md`.**
+This branch is NOT the PR 113 slot.
 
 **Every number in this README is read from a committed receipt file under this directory, and
 `check_readme_numbers.py` (committed, its run in `check-output.txt`) finds each one there.** Fix
@@ -89,14 +94,81 @@ in the `Q8` chart (`nous/src/gpu/decode/upload.rs:150`), and the as-stored `Q5_K
 `pack_group` consults its own header (`nous/src/gpu/decode/state.rs:218`); `pack_group` refuses a
 mixed group by name, so the lossy Q8_0 re-chart the item 727 audit found is never taken.
 
-## basis_identity at the tag (split: the chain's builders, the vendored fork) - NOT RUN at this head
+## The merge gate at main `4de3ce62` - the owner rung (receipts under `merge-gate/`)
 
-NOT RUN: no committed receipt. The per-builder SPIR-V byte-length table the first lane measured at
-the tag (the shared names and the `APEIRON_FORK_FORMS=1` forms) was recorded only in that lane's
-review logs, which are not in this repository, so the numbers are withdrawn here rather than
-restated without a receipt. The method stands - the chain's builders beside the vendored fork's on
-fixed synthetic shapes, byte lengths compared - and a run at this head with its log under `rows/` is
-what would restore the table.
+On a clean checkout of main `4de3ce62` (the branch `yokoszn/item710-rebase-note` created at
+`origin/main` before any file was added; the merge changed 87 serving files) [receipt:
+`merge-gate/gate-run.log`, `merge-gate/merge-changed-files.txt`]:
+
+| gate | result |
+|---|---|
+| `basis_identity`, the shared names, at the v0.5.0 basis [synthetic] | **18 rows, 4 DIFF** - `quantize_vec_bytes` fork 3280 / nous 3372, `fused_rope_kv_bytes` 6108 / 4724, `pool_fill_bytes` 3244 / 17204, `pool_alloc_bytes` 4936 / 5232 [receipt: `merge-gate/basis_identity.log`, `merge-gate/basis_identity-diff-rows.txt`] |
+| `basis_identity`, `APEIRON_FORK_FORMS=1` [synthetic] | **43 rows, 12 DIFF** - the four above and `attn_qgate_split(+segs=1)` 1436 / 1464, `silu_mul_q(+segs=1)` 3520 / 3612, `silu_mul_q_slot(+segs=1)` 3748 / 3820, `attn_qgate_split(+segs=4)` 2448 / 2476, `silu_mul_q(+segs=4)` 4184 / 4276, `silu_mul_q_slot(+segs=4)` 4412 / 4500, `idx_pool_build` 3820 / 3892, `idx_q_prepare` 3484 / 3536 [receipt: `merge-gate/basis_identity-fork-forms.log`, `merge-gate/basis_identity-diff-rows.txt`] - the table the first lane recorded at the tag, now receipted at the merge result |
+| the chain pin `every_width_pins_the_sequential_greedy_tokens` | **passed**, 5.82 s [receipt: `merge-gate/every_width_pins_the_sequential_greedy_tokens.log`] |
+| the pool device test `vram_pool_device_chain_weighted_sum_and_eviction` | **passed**, 0.42 s [receipt: `merge-gate/vram_pool_device_chain_weighted_sum_and_eviction.log`] |
+| the same-prompt-twice test, `same_prompt_twice_is_bit_identical_on_the_real_checkpoint` | **passed on the fixture pair** (tiny-qwen4, a 31-id prompt; the first attempt with a real-tokenizer prompt file refused at the embedding, `raw row 785 past 32 rows` - the wrong prompt file, kept as the record) [receipt: `merge-gate/same-prompt-twice-fixture.log`, `merge-gate/same-prompt-twice-fixture-first-attempt.log`] and **passed on the UD-Q4_K_M checkpoint** (the arithmetic prompt's 32 ids, 78.45 s) [receipt: `merge-gate/same-prompt-twice-ud.log`, `merge-gate/pass-a-same-prompt.log`] |
+| the gpu-feature lib suite, once, serial, under the lease | **75 passed, 1 FAILED, 3 ignored**, then the known teardown SIGSEGV (signal 11 during `gpu_chunk::tests::a_second_width_in_one_context`, which passes alone, 0.80 s) [receipt: `merge-gate/lib-suite.log`, `merge-gate/a_second_width_in_one_context.log`]; the FAILED test is `countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`, the item 578 pre-existing class (`bad magic (not a HTCLM01 .seed)`), FAILED alone too [receipt: `merge-gate/modelfold_written_artifact_loads_and_scores_identically.log`]; the 3 split tests passed [receipt: `merge-gate/a_*.log`] |
+| rustfmt `--check --edition 2021` over the serving crate | **273 diff blocks in 52 of the 298 crate files**, pre-existing at main, named by file, not fixed [receipt: `merge-gate/rustfmt-crate.txt`, `merge-gate/rustfmt-crate-by-file.txt`, `merge-gate/crate-rs-files.txt`] |
+| clippy `-D warnings -A clippy::too_many_arguments` on the serving crate | `--lib` clean and `--examples` clean [receipt: `merge-gate/clippy-lib.log`, `merge-gate/clippy-examples.log`]; `--tests` **12 pre-existing lints** at main, named, not fixed - 4 `useless use of vec!`, 2 `the loop variable r is used to index rows`, 1 each of `very complex type`, `useless use of format!`, `the loop variable i is used to index r`, `... to index lg`, `manual RangeInclusive::contains` [receipt: `merge-gate/clippy-tests.log`, `merge-gate/clippy-tests-by-lint.txt`] |
+| the exposure scan over the crate's tracked files changed by the merge | **0 hits over 87 files** [receipt: `merge-gate/exposure-merge.out`, `merge-gate/merge-changed-files.txt`] |
+
+**The UD-Q4_K_M pair restored.** The pair had left the box with the item 578 cache; it was
+re-downloaded from the publisher's Hugging Face repository (`unsloth/Qwen4-35B-A3B-GGUF`, the
+`UD-Q4_K_M` directory; the LFS oids the tree API names are the receipts' digests) - part 1
+23,664,328,800 B, part 2 11,520,258,240 B - and verified: **both sha256 digests are the receipts'**
+(d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433 and
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4) [receipt:
+`merge-gate/restore-ud.log`, `merge-gate/restore-ud-run1.log`]; the volume read 19,756 MB free
+after it.
+
+**The UD-Q4_K_M row at the merge result** [real: the UD-Q4_K_M parts, same shas; split 9b4490db3a8a
+where the pin applies], the serving build (the bench `a60e448b4cfd7e6a`, the same digest as the fix
+head's build - the trees are identical), the device chain, under the lease (MemAvailable 40,992 MiB and
+root 11,797 MB at the take, the box load 11.68 / 6.85 / 5.55 - other lanes beside; the bench's swap
+floor set to 0 for the pass, SwapFree 0 before the 2K row) [receipt: `merge-gate/pass-b-ud-rows.log`]:
+the load 76.72 s, RSS 23,702.9 MiB, high-water 24,154.5; **the 32-token rows**, one run each
+[receipt: `merge-gate/ud-device-32.rows.jsonl`]: arithmetic (32 prompt tokens) seq TTFT 20,720 ms,
+prefill 1.5444 tok/s, decode 1.1082 tok/s; auto (chunk 64) 13,643 ms / 2.3456 / 4.3493; format (58)
+seq 20,325 / 2.8537 / 2.087, auto 17,849 / 3.2495 / 3.0264; coding (53) seq 18,336 / 2.8904 / 2.3873,
+auto 15,796 / 3.3553 / 2.2829 - slower than the earlier passes' rows beside that load, recorded as
+measured; the first 16 greedy tokens per prompt are the earlier passes' (the chain is deterministic:
+seq/auto agree 14 of 16 at index 14, 11 of 16 at index 11, 16 of 16) [receipt:
+`merge-gate/ud-first16-compare.log`]; **the 2K row** (2,062 prompt tokens, arithmetic, seq): **TTFT
+691,983 ms, prefill 2.9798 tok/s, decode 5.2245 tok/s**, the same first 16 as the earlier pass
+[receipt: `merge-gate/ud-device-2k.rows.jsonl`]; **the quality column** (`--nll`): arithmetic
+**9.161 bits/token** (perplexity 572.458; 32 tokens; 15.26 s), format **9.3429** (649.386; 29; 15.81
+s), coding **6.148** (70.913; 53; 40.12 s) - the bits/token identical to both earlier passes
+[receipt: `merge-gate/ud-device-32.rows.jsonl`]; the chunk instrument on the three auto arms: device
+submits 20.2 to 21.5 percent of the wall, the routed experts 7,803.9 to 10,615.5 ms on the host over 0
+rows on the device [receipt: `merge-gate/ud-chunk-ranges.log`, by `chunk_ranges.py` over `merge-gate/ud-device-32.rows.err`]. The 2K auto row and the other 2K
+prompts: NOT RUN (several holds at the measured chunk cost).
+
+**The device-against-host first-token agreement, recorded as measured** (no lease - the host chain
+uses no device) [receipt: `merge-gate/pass-d-ud-host.log`, `merge-gate/ud-first-token-compare.log`]:
+the as-stored HOST chain at 32 prompt tokens (load 61.53 s, RSS 23,234.0 MiB): TTFT 8,903 ms, prefill
+3.5944 tok/s, decode 2.6695 tok/s, first 16 `[4754, 8944, 763, 220, 19, 17, 92, 248046, …]`; the
+device chain's seq row `[760, 1156, 369, 9859, 264, 4145, …]`: **the first token DISAGREES (760 against
+4754), 0 of 16 agree** - the same two arrays the earlier pass measured, reproduced at the merge result;
+**item 831 carries the fix** (the device path's Q5_K-to-Q8 re-chart class), not explained away here.
+
+**NOT RUN at the merge result, with the readings.** The 16-token pin under `PREFILL_MATCH_DECODE=1`
+at 32 prompt tokens: the lease wrapper's admission REFUSED the hold - root 3,955 MB free against the
+8,000 MB floor at the take (MemAvailable 38,157 MiB, the box load 6.72 / 10.95 / 10.47) [receipt:
+`merge-gate/pass-c-ud-pin.log`]; the 2K pin was not sought (the dial-on 2K seq prefill reads about 1.4
+tok/s - one arm is most of the 1,800 s cap). llama.cpp b13171 beside the chain on the same file:
+rebuilt at the merge gate with its CUDA backend (the box has no Vulkan SDK; nvcc 12.0.140, sm_86;
+`llama-bench` 90f0b55dc52c7540, `llama-cli` 3699fec9f6212d40, the build reads `qwen4exp`) [receipt:
+`merge-gate/llama-b13171-build.log`], and NOT RUN - no hold was admitted under the same root floor;
+the binaries stay in the box's tmpfs for the next hold.
+
+## basis_identity at the tag (split: the chain's builders, the vendored fork) - run at the merge result
+
+The per-builder SPIR-V byte-length table the first lane measured at the tag was recorded only in that
+lane's review logs and was withdrawn from this README in fix round 1; the merge gate at main
+`4de3ce62` ran the example in both modes and the table is in the merge-gate section above, every DIFF
+row named [receipt: `merge-gate/basis_identity.log`, `merge-gate/basis_identity-fork-forms.log`].
+The method stands - the chain's builders beside the vendored fork's on fixed synthetic shapes, byte
+lengths compared.
 
 ## The loader fix: the split KVs are advisory (Orca item 710, this branch)
 

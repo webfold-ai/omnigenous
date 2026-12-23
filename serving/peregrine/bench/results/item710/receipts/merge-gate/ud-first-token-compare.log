@@ -1,0 +1,5 @@
+first-token agreement, the device chain's seq row against the as-stored host chain's seq row, the arithmetic prompt at 32 prompt tokens, one run each [real: the UD-Q4_K_M parts per SHA256SUMS; split 9b4490db3a8a where the pin applies; like-for-like on one split]:
+  device [760, 1156, 369, 9859, 264, 4145, 33633, 3296, ...] ttft 20720 ms, prefill 1.5444 tok/s, decode 1.1082 tok/s
+  host   [4754, 8944, 763, 220, 19, 17, 92, 248046, ...] ttft 8903 ms, prefill 3.5944 tok/s, decode 2.6695 tok/s
+  first token: DISAGREE (760 vs 4754); first 16: 0 of 16 agree; first differing index 0
+  recorded as measured; item 831 carries the fix (the device path's Q5_K-to-Q8 re-chart class); not explained away here.
