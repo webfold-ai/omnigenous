@@ -8,7 +8,7 @@ help: Check that the patched package version and available features are compatib
       what is locked in the Cargo.lock file, run `cargo update` to use the new
       version. This may also occur with an optional dependency that is not enabled.
     Finished `test` profile [optimized + debuginfo] target(s) in 0.44s
-     Running unittests src/lib.rs (/dev/shm/item710-tg/target/debug/deps/peregrine-5863b2ddbee40400)
+     Running unittests src/lib.rs (<tmpfs-target>/target/debug/deps/peregrine-5863b2ddbee40400)
 
 running 1 test
 test serve::gguf::tests::a_present_but_corrupt_sibling_is_still_an_error ... ok

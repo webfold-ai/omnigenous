@@ -1,0 +1,6 @@
+# loading <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 55291 MiB, vram free 7839 MiB, load 20.9
+# loaded in 70.0 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 23232.0 MiB (HWM 23240.0)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 31.29 GiB + free_dev 7.66 GiB above floors (7500/650 MiB) -> budget 30.98 GiB = 360984 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(360984 * 64 / 482))
+# arithmetic~32: 32 post-template tokens
+# rep 0: arithmetic~32 arm seq (chunk 0), 32 prompt tokens, mem 31941 MiB, load 13
+#   prefill 17929 ms = 1.7848 tok/s, decode 1.451 tok/s over 16 tokens, strict false

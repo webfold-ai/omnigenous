@@ -1,0 +1,49 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (<lane-home>/omnigenous/serving/peregrine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 55.29s
+     Running tests/refused_as_stored_release_lock.rs (<tmpfs-target>/target/debug/deps/refused_as_stored_release_lock-94549c835aaec60e)
+
+running 6 tests
+test dequant_raw_refuses_every_refused_type_by_name_in_a_release_shaped_build ... ok
+test dequant_super_block_refuses_every_refused_super_block_type_by_name ... 
+thread '<unnamed>' (432242) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (432237) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
+
+thread '<unnamed>' (432242) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
+
+thread '<unnamed>' (432236) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q3_K is served AS STORED or not at all: this build has no Q3_K decoder (Orca item 523)
+ok
+test iq4_nl_is_served_and_reads_through_the_gather_tables ... ok
+test q2_k_is_basis_served_but_has_no_serving_dequantizer ... 
+thread '<unnamed>' (432236) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
+
+thread '<unnamed>' (432239) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
+
+thread '<unnamed>' (432237) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
+
+thread '<unnamed>' (432240) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+Q2_K is served AS STORED or not at all: this build has no Q2_K decoder (Orca item 523)
+ok
+test the_basis_as_stored_face_still_decodes_in_a_release_shaped_build ... ok
+test the_release_rlib_has_no_iq4_xs_decoder_and_references_the_iq4_carrier ... symbol check on <tmpfs-target>/target/debug/deps/libperegrine-20b6f026e922db9c.rlib: 0 IQ4_XS decoder symbols, the carrier row dot referenced as Some("                 U nous::engine::iq4_carrier::iq4_rows")
+ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+

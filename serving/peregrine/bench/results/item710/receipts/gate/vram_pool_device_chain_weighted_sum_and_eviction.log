@@ -7,11 +7,11 @@ help: Check that the patched package version and available features are compatib
       with the dependency requirements. If the patch has a different version from
       what is locked in the Cargo.lock file, run `cargo update` to use the new
       version. This may also occur with an optional dependency that is not enabled.
-    Finished `test` profile [optimized + debuginfo] target(s) in 0.44s
-     Running unittests src/lib.rs (/dev/shm/item710-tg/target/debug/deps/peregrine-5863b2ddbee40400)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.49s
+     Running unittests src/lib.rs (<tmpfs-target>/target/debug/deps/peregrine-5863b2ddbee40400)
 
 running 1 test
 test serve::gpu_pool::gpu_pool_tests::vram_pool_device_chain_weighted_sum_and_eviction ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 317 filtered out; finished in 0.48s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 318 filtered out; finished in 0.50s
 
