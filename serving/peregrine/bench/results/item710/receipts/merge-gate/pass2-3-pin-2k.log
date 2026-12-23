@@ -1,0 +1,9 @@
+2026-12-23T21:15:56Z hand-off: 1800s must pass after this lane's last release
+2026-12-23T21:45:56Z lease taken (mg2-pin-2k): MemAvailable 44827 MiB, root 5844 MB, vram free 7839 MiB, load 1.05 1.10 1.29
+== 2026-12-23T21:45:56Z hold at 4de3ce62: the 2K pin row under PREFILL_MATCH_DECODE=1, seq, 16 new; bin a60e448b4cfd7e6a; MemAvailable 44813 MiB; load 1.05 1.10 1.29; root 5844 MB
+bench(pin 2K) rc=0 at 2026-12-23T21:53:07Z; rows 1
+   load 55.65 s, RSS 23702.8 MiB
+   arithmetic~2048 seq: ttft 370547 ms, prefill 5.5647 tok/s, decode 5.2339 tok/s; first16 [760, 3296, 16561, 364, 279, 2542, 314, 220]
+== 2026-12-23T21:53:07Z hold done
+2026-12-23T21:53:07Z job (mg2-pin-2k) rc=0
+2026-12-23T21:53:10Z lease released (mg2-pin-2k)
