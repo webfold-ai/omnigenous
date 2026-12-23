@@ -2530,7 +2530,7 @@ mod tests {
             .expect_err("the absent PLE table refuses");
         assert!(err.contains("per_layer_token_embd.weight"), "{err}");
         assert!(
-            err.contains(&p2.to_string_lossy()),
+            err.contains(p2.to_string_lossy().as_ref()),
             "names the missing path: {err}"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -2556,7 +2556,7 @@ mod tests {
             assert!(err.contains(needle), "names {needle}: {err}");
         }
         assert!(
-            err.contains(&p2.to_string_lossy()),
+            err.contains(p2.to_string_lossy().as_ref()),
             "names the missing path: {err}"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -2631,7 +2631,9 @@ mod tests {
         let p2 = dir.join("d-00002-of-00002.gguf");
         write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8)]);
         write_gguf(&p2, 1, 2, &[("b.weight", 8), ("c.bias", 2)]);
-        let err = Gguf::open(&p1.to_string_lossy()).expect_err("a duplicate refuses");
+        let err = Gguf::open(&p1.to_string_lossy())
+            .err()
+            .expect("a duplicate refuses");
         assert!(
             err.contains("b.weight") && err.contains("is in both"),
             "{err}"
