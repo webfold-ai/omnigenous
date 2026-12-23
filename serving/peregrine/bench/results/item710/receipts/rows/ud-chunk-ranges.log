@@ -1,0 +1,17 @@
+== ud-device-rows-pass2.err: chunk lines from position 64
+pos 64..128 rows 64: wall 8520.7 ms, device submits 2103.5 ms (24.7 percent), host seams 6350.1 ms, routed experts 4257.6 ms over 0 rows on the device
+pos 128..192 rows 64: wall 8901.4 ms, device submits 2059.9 ms (23.1 percent), host seams 6773.5 ms, routed experts 4550.6 ms over 0 rows on the device
+pos 192..256 rows 64: wall 8736.5 ms, device submits 2322.4 ms (26.6 percent), host seams 6368.0 ms, routed experts 4259.9 ms over 0 rows on the device
+pos 256..320 rows 64: wall 9017.6 ms, device submits 2154.6 ms (23.9 percent), host seams 6830.0 ms, routed experts 4607.8 ms over 0 rows on the device
+pos 320..384 rows 64: wall 8746.4 ms, device submits 1971.9 ms (22.5 percent), host seams 6741.8 ms, routed experts 4563.7 ms over 0 rows on the device
+pos 384..448 rows 64: wall 9207.2 ms, device submits 1997.2 ms (21.7 percent), host seams 7152.1 ms, routed experts 4941.5 ms over 0 rows on the device
+pos 448..512 rows 64: wall 8841.8 ms, device submits 1787.2 ms (20.2 percent), host seams 6995.7 ms, routed experts 4699.1 ms over 0 rows on the device
+pos 512..576 rows 64: wall 7946.5 ms, device submits 1809.2 ms (22.8 percent), host seams 6093.2 ms, routed experts 3997.4 ms over 0 rows on the device
+pos 576..640 rows 64: wall 8650.4 ms, device submits 2011.7 ms (23.3 percent), host seams 6593.9 ms, routed experts 4420.1 ms over 0 rows on the device
+pos 640..704 rows 64: wall 8706.9 ms, device submits 1948.4 ms (22.4 percent), host seams 6676.3 ms, routed experts 4546.2 ms over 0 rows on the device
+pos 704..768 rows 64: wall 8688.6 ms, device submits 1933.9 ms (22.3 percent), host seams 6706.2 ms, routed experts 4646.2 ms over 0 rows on the device
+pos 768..832 rows 64: wall 8779.4 ms, device submits 1863.7 ms (21.2 percent), host seams 6865.4 ms, routed experts 4748.6 ms over 0 rows on the device
+pos 832..896 rows 64: wall 8307.9 ms, device submits 1792.4 ms (21.6 percent), host seams 6434.4 ms, routed experts 4386.1 ms over 0 rows on the device
+pos 896..960 rows 64: wall 8862.7 ms, device submits 1878.0 ms (21.2 percent), host seams 6925.2 ms, routed experts 4788.8 ms over 0 rows on the device
+pos 960..1024 rows 64: wall 7779.9 ms, device submits 1725.5 ms (22.2 percent), host seams 5998.1 ms, routed experts 3943.5 ms over 0 rows on the device
+over 15 chunk lines: wall 7779.9 to 9207.2 ms; device submits 1725.5 to 2322.4 ms = 20.2 to 26.6 percent of the wall; host seams 5998.1 to 7152.1 ms; routed experts 3943.5 to 4941.5 ms over [0] rows on the device

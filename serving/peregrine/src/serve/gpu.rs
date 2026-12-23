@@ -4469,6 +4469,19 @@ use nous::gpu::nn::{
 /// REFUSE a tile, never to assume one).
 const WG_SHARED_MAX: u32 = 49_152;
 
+/// **The subgroup width the item 720 builders are built with - passed EXPLICITLY, never a builder
+/// default (Orca item 710).** `qkv_rope_batch_bytes` and `attn_prefill_tiled_bytes` take the
+/// device's subgroup width as their last argument, and it selects the reduction form: `1` is the
+/// portable form (the row's shared tree for the absmax, the non-online attention walk), exact on
+/// every device at some cost; the device's own width (32 on the 3060) selects the `subgroupMax`
+/// forms, exact only where the width is the device's. The chain builds for `1` because it runs on
+/// the 3060, lavapipe and the 3090 Ti alike. It is NOT `attn_tile_shape`'s `kp` (the K-slab
+/// dim-chunk count, also 1 here) - a different parameter that happens to share the value. The
+/// chain-level pin of Orca item 710 (the device chain's first token against the host run's at
+/// 8 / 128 / 2,062 positions, beside a mutation build at another value) is what catches a wrong
+/// value; a builder refuses `0` by name ("a subgroup holds at least one lane").
+const PREFILL_SUBGROUP: u32 = 1;
+
 /// **The query tile [`GpuPrefillStack`] runs attention at, or `None` for the untiled kernel.**
 ///
 /// `SERVEFOLD_ATTN_TILE` is the dial: `0`/`off` pins `attn_prefill_module` (one workgroup per
@@ -4973,6 +4986,7 @@ impl GpuPrefillStack {
                 qknorm,
                 1,
                 1,
+                PREFILL_SUBGROUP,
             ),
             13,
         );
@@ -5014,6 +5028,7 @@ impl GpuPrefillStack {
                     rts,
                     ct,
                     fuse,
+                    PREFILL_SUBGROUP,
                 ),
                 7,
             ),
@@ -6326,8 +6341,11 @@ fn chart_rows(p: &Proj, cr: Carrier) -> Vec<f32> {
 /// carrier costs), native Q8_0/Q5_K faces exactly through [`native_gpu_chart`], and Q6_K — whose
 /// scales run per 16 and have no exact per-32 pair — dequantized to f32 and charted at Q8, the
 /// finer of the two lossy answers. A projection with none of these faces is a refusal, not a
-/// placeholder (`[AC4-LOADER]`).
-pub(crate) fn device_face(p: &Proj) -> (Vec<u32>, Vec<u32>, Carrier) {
+/// placeholder (`[AC4-LOADER]`). `None` is that refusal: a stored `IQ4_XS`/`IQ4_NL` native face
+/// is named and refused here (Orca item 710: the iq4 carrier is the host's path in this build;
+/// `new_qwen4` carries the `None` out as no device context). The `Q5_K`-to-Q8-chart conversion
+/// above is the lossy re-chart class the item 727 audit named - recorded, not fixed in this pass.
+pub(crate) fn device_face(p: &Proj) -> Option<(Vec<u32>, Vec<u32>, Carrier)> {
     if !p.words.is_empty() && !p.dm.is_empty() {
         let cr = carrier_of(p).unwrap_or_else(|| {
             panic!(
@@ -6355,9 +6373,9 @@ reads it back, and this decode refuses rather than serve a misread plane",
             let rows = chart_rows(p, cr);
             let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
             assert_eq!(q.words.len(), p.m * (p.k / 4), "chart → re-chart at Q8");
-            return (q.words, q.dm, Carrier::Q8);
+            return Some((q.words, q.dm, Carrier::Q8));
         }
-        return (p.words.clone(), p.dm.clone(), cr);
+        return Some((p.words.clone(), p.dm.clone(), cr));
     }
     if !p.rowh.is_empty() {
         let rows: Vec<f32> = p
@@ -6368,11 +6386,25 @@ reads it back, and this decode refuses rather than serve a misread plane",
         let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
         // the packer's Q8 chart is `pack()` 4 — four 8-bit codes per word — `m·k/4` words
         assert_eq!(q.words.len(), p.m * (p.k / 4), "rowh → chart at Q8");
-        return (q.words, q.dm, Carrier::Q8);
+        return Some((q.words, q.dm, Carrier::Q8));
     }
     if !p.rown.is_empty() {
         if let Ok((w, d)) = crate::serve::model::native_gpu_chart(p) {
-            return (w, d, Carrier::Q8);
+            return Some((w, d, Carrier::Q8));
+        }
+        // THE IQ4 CARRIERS ARE THE HOST'S PATH (Orca item 710): a stored IQ4_XS/IQ4_NL native face is
+        // served by the nous iq4 carrier's row dot on the host (`chain_native_able`), and this
+        // upload carries no lattice face for it in this build - a refusal BY NAME, `None` out of
+        // `new_qwen4`, never a misread as the Q6_K blocks the fallback below reads and never a
+        // placeholder. (Moving the routed experts onto the device carriers is the next change.)
+        if crate::serve::model::iq4_carrier_type(p.rown_ty) {
+            eprintln!(
+                "gpu(qwen4): a {}x{} native face of {} is not served on the device in this build - the iq4 carrier is the host's path (Orca item 710); no device context",
+                p.m,
+                p.k,
+                crate::serve::gguf::ggml_type_name(p.rown_ty)
+            );
+            return None;
         }
         use crate::serve::gguf::{block_geom, dequant_q6_k_block, GGML_TYPE_Q6_K, QK_K};
         // the dequant fallback reads Q6_K block bytes — the ONLY face that lands here (Q8_0 and
@@ -6396,7 +6428,7 @@ reads it back, and this decode refuses rather than serve a misread plane",
             rows[bi * QK_K..(bi + 1) * QK_K].copy_from_slice(&blk);
         }
         let q = crate::serve::model::pack_proj_f32(Carrier::Q8, &[&rows], p.k, false);
-        return (q.words, q.dm, Carrier::Q8);
+        return Some((q.words, q.dm, Carrier::Q8));
     }
     panic!(
         "gpu(qwen4): a {}x{} projection carries no servable device face (words/dm, rowh or rown) \
@@ -6639,9 +6671,9 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
             gu_cr: Carrier,
             dn_cr: Carrier,
         }
-        let face_of = |p: &Proj| -> (Handle, Handle, Carrier) {
-            let (w, d, cr) = device_face(p);
-            (unsafe { g.up_u32(&w) }, unsafe { g.up_u32(&d) }, cr)
+        let face_of = |p: &Proj| -> Option<(Handle, Handle, Carrier)> {
+            let (w, d, cr) = device_face(p)?;
+            Some((unsafe { g.up_u32(&w) }, unsafe { g.up_u32(&d) }, cr))
         };
         let mut n_att = 0usize;
         let mut n_dn = 0usize;
@@ -6671,9 +6703,9 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
             // FFN read low by one expert. Built before the match, both arms push the same face.
             let sh_dev = if let Some(sh) = &lw.shared {
                 let sdff = c.shared_dff.max(1) as u32;
-                let (gu_w, gu_dm, gu_cr) = face_of(&sh.gateup);
+                let (gu_w, gu_dm, gu_cr) = face_of(&sh.gateup)?;
                 pack_check(gu_cr, "shared gateup");
-                let (dn_w, dn_dm, dn_cr) = face_of(&sh.down);
+                let (dn_w, dn_dm, dn_cr) = face_of(&sh.down)?;
                 pack_check(dn_cr, "shared down");
                 Some(ShDev {
                     gu_w,
@@ -6690,9 +6722,9 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
                     "gpu(qwen4): layer {li} is neither routed nor shared nor dense-FFN — the chain would serve a zero FFN; refusing"
                 );
                 let sdff = c.dff as u32;
-                let (gu_w, gu_dm, gu_cr) = face_of(&lw.gateup);
+                let (gu_w, gu_dm, gu_cr) = face_of(&lw.gateup)?;
                 pack_check(gu_cr, "dense ffn gateup");
-                let (dn_w, dn_dm, dn_cr) = face_of(&lw.down);
+                let (dn_w, dn_dm, dn_cr) = face_of(&lw.down)?;
                 pack_check(dn_cr, "dense ffn down");
                 Some(ShDev {
                     gu_w,
@@ -6713,15 +6745,15 @@ seams read (embed_raw {}, head_hc {}) — refusing.",
                         "a layer carries delta-net weights but Config::dn is None — the \
 checkpoint disagrees with itself",
                     );
-                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&d.qkv);
+                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&d.qkv)?;
                     pack_check(qkv_cr, "delta-net qkv");
-                    let (z_w, z_dm, z_cr) = face_of(&d.z);
+                    let (z_w, z_dm, z_cr) = face_of(&d.z)?;
                     pack_check(z_cr, "delta-net z");
-                    let (b_w, b_dm, b_cr) = face_of(&d.beta);
+                    let (b_w, b_dm, b_cr) = face_of(&d.beta)?;
                     pack_check(b_cr, "delta-net beta");
-                    let (a_w, a_dm, a_cr) = face_of(&d.alpha);
+                    let (a_w, a_dm, a_cr) = face_of(&d.alpha)?;
                     pack_check(a_cr, "delta-net alpha");
-                    let (out_w, out_dm, out_cr) = face_of(&d.out);
+                    let (out_w, out_dm, out_cr) = face_of(&d.out)?;
                     // the delta-net output projection is `gemv_actq` — the per-32 chart only,
                     // no superblock face (the same refusal the dense chain asserts)
                     assert!(
@@ -6766,9 +6798,9 @@ checkpoint disagrees with itself",
                 }
                 None => {
                     n_att += 1;
-                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&lw.qkv);
+                    let (qkv_w, qkv_dm, qkv_cr) = face_of(&lw.qkv)?;
                     pack_check(qkv_cr, "attention qkv");
-                    let (o_w, o_dm, o_cr) = face_of(&lw.o);
+                    let (o_w, o_dm, o_cr) = face_of(&lw.o)?;
                     pack_check(o_cr, "attention o");
                     let kcq = unsafe { g.dev((kn * tmax) as usize) };
                     let sk = unsafe { g.dev((nkv * tmax) as usize * 4) };
@@ -6827,9 +6859,9 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
                         let idxd = ixw.k_norm.len() as u32;
                         let nq = c.idx_heads as u32 * idxd;
                         let nb = tmax.div_ceil(kpool);
-                        let (iq_w, iq_dm, iq_cr) = face_of(&ixw.q);
+                        let (iq_w, iq_dm, iq_cr) = face_of(&ixw.q)?;
                         pack_check(iq_cr, "indexer q");
-                        let (ik_w, ik_dm, ik_cr) = face_of(&ixw.k);
+                        let (ik_w, ik_dm, ik_cr) = face_of(&ixw.k)?;
                         pack_check(ik_cr, "indexer k");
                         (
                             iq_w,
@@ -6949,16 +6981,15 @@ indexer_top_k, got {kpool} and {} — the same refusal `qsa_select` makes",
             .lm
             .as_ref()
             .filter(|lm| !lm.words.is_empty() || !lm.rowh.is_empty() || !lm.rown.is_empty());
-        let Some((lm_w, lm_dm)) = lm_p.map(|lm| {
-            let (w, d, _cr) = face_of(lm);
-            (w, d)
-        }) else {
+        let Some(lm) = lm_p else {
             eprintln!(
                 "gpu(qwen4): no lm_head face — a tied-embedding checkpoint has no device head \
 here (the head mixer output has no row-gather form), refusing."
             );
             return None;
         };
+        // `face_of` names the type it refuses (the iq4 carriers are the host's path, Orca item 710)
+        let (lm_w, lm_dm, _) = face_of(lm)?;
         eprintln!(
             "gpu(qwen4): weights uploaded — {:.2} GB on the device face ({} attention, {} \
 delta-net layers; charts built from the served faces at pack {})",
