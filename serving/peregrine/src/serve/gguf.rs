@@ -747,7 +747,7 @@ impl Gguf {
     /// The tail every `no tensor` refusal carries when the split set is short a part (Orca item
     /// 710): the paths the split KVs named that are not on disk, so a refusal names the absent
     /// tensor AND the missing file. Empty when every named part loaded.
-    fn missing_note(&self) -> String {
+    pub(crate) fn missing_note(&self) -> String {
         if self.missing_splits.is_empty() {
             return String::new();
         }
@@ -2401,8 +2401,8 @@ mod tests {
     /// A two-layer trunk shape as the pre-flight needs it: layer 0 recurrent, layer 1 an attention
     /// layer with the indexer and the PLE module (`ple.layers = [1]`), the shared expert declared,
     /// an untied head.
-    fn shape_two_layer() -> crate::serve::model::loaders::Qwen4Shape {
-        crate::serve::model::loaders::Qwen4Shape {
+    fn shape_two_layer() -> crate::serve::model::Qwen4Shape {
+        crate::serve::model::Qwen4Shape {
             layers: 2,
             ple_layers: vec![1],
             idx_heads: 4,
@@ -2526,7 +2526,7 @@ mod tests {
         let (p1, p2) = two_part(&dir, "m", &part1, part1.len() as u64 + 1, true);
         let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
         assert_eq!(g.missing_splits.len(), 1);
-        let err = crate::serve::model::loaders::qwen4exp_split_preflight(&g, &shape_two_layer())
+        let err = crate::serve::model::qwen4exp_split_preflight(&g, &shape_two_layer())
             .expect_err("the absent PLE table refuses");
         assert!(err.contains("per_layer_token_embd.weight"), "{err}");
         assert!(err.contains(&p2.to_string_lossy()), "names the missing path: {err}");
@@ -2543,7 +2543,7 @@ mod tests {
         let part1 = trunk_two_layer(false, false);
         let (p1, p2) = two_part(&dir, "m", &part1, part1.len() as u64 + 7, true);
         let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
-        let err = crate::serve::model::loaders::qwen4exp_split_preflight(&g, &shape_two_layer())
+        let err = crate::serve::model::qwen4exp_split_preflight(&g, &shape_two_layer())
             .expect_err("the absent PLE module refuses");
         for needle in [
             "blk.1.ple_key.weight",
@@ -2568,7 +2568,7 @@ mod tests {
         let account = g.split_account().expect("the header names the count");
         assert_eq!(account.absent, 1, "one tensor in no loaded part");
         assert!(split_skip_listed("blk.2.nextn.hnorm.weight"));
-        crate::serve::model::loaders::qwen4exp_split_preflight(&g, &shape_two_layer())
+        crate::serve::model::qwen4exp_split_preflight(&g, &shape_two_layer())
             .expect("a deficit that is only the nextn block's is admitted");
         let _ = std::fs::remove_dir_all(&dir);
     }

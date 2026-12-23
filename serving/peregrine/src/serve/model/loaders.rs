@@ -2738,13 +2738,13 @@ pub fn load_model_qwen4exp_gguf_with_profile(
         .collect();
     let shape = Qwen4Shape {
         layers,
-        ple_layers: &ple_layers,
+        ple_layers,
         idx_heads,
         tie_head: mi("tie_word_embeddings") == Some(1),
         shared_declared: g
             .meta_i64(&format!("{a}.expert_shared_feed_forward_length"))
             .map(|v| v > 0),
-        recurrent: &recurrent,
+        recurrent,
     };
     qwen4exp_split_preflight(&g, &shape)
         .map_err(|e| format!("load_model_qwen4exp_gguf: {e}"))?;
