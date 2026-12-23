@@ -1,0 +1,8 @@
+<|im_start|>user
+What is 17 plus 25? Return only one JSON object with integer field answer.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+

@@ -156,4 +156,6 @@ is re-measured at `v0.5.0`, each with its receipt, the split tag on every compar
 - **The merge gate at `4de3ce62`** (this branch's `bench/results/item710/receipts/merge-gate/`) is
   the baseline both re-measure against: the suite's count with its failure list, `basis_identity` in
   both modes with every DIFF row named, the chain pin, the same-prompt-twice test, the UD-Q4_K_M row
-  and the first-token disagreement, and the rows that were NOT RUN with their reasons.
+  at 32 and 2K with the 16-token pin, the first-token disagreement, and llama.cpp b13171 beside the
+  chain on the same file - the reference runtime answers with the as-stored host chain, not with the
+  device chain (section 6's defect, item 831's acceptance).
