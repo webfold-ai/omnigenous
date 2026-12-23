@@ -1,0 +1,13 @@
+== mg2-2k-b: the readings at the start, 2026-12-23T22:36:32Z; the root floor for this log-only hold 4000 MB, the hard stop 3000 MB, the MemAvailable gate 32000 MiB
+Filesystem                        1048576-blocks   Used Available Capacity Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv         722051 685807      5823     100% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       27963       29122       22647       39110       44796
+Swap:           8191        7710         481
+load: 7.40 6.52 4.28
+== the readings at the end, 2026-12-23T23:14:08Z, rc 0
+Filesystem                        1048576-blocks   Used Available Capacity Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv         722051 685811      5818     100% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       27940       29109       22647       39147       44819
+Swap:           8191        7710         481
