@@ -586,6 +586,70 @@ pub(crate) fn read_at(path: &str, at: u64, n: u64) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
+/// **The one family the advisory split rule forgives when a declared part is missing** (Orca item
+/// 710, fix round 1): the nextn/MTP block's tensors, BY NAME - llama.cpp names them
+/// `blk.<layers>.nextn.<suffix>` (the GSQ-RCO shard carries `eh_proj`, `enorm`, `hc_head_down`,
+/// `hc_head_norm`, `hc_head_up`, `hnorm` there; the toy fixture `eh_proj`, `enorm`, `hnorm`). The
+/// loader never reads the draft block, so their absence cannot change the served model; every
+/// other absence - a presence-gated family's marker included - refuses by name.
+pub const SPLIT_SKIP_LIST_INFIX: &str = ".nextn.";
+
+/// Whether `name` is on the split rule's skip list: a tensor of the nextn/MTP block.
+#[must_use]
+pub fn split_skip_listed(name: &str) -> bool {
+    name.starts_with("blk.") && name.contains(SPLIT_SKIP_LIST_INFIX)
+}
+
+/// The split metadata against the loaded parts (Orca item 710, fix round 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitAccount {
+    /// `split.tensors.count` as the header declares it (the whole set).
+    pub declared: u64,
+    /// The tensors the loaded parts hold.
+    pub loaded: usize,
+    /// `declared - loaded`: the tensors in no loaded part (0 when every part loaded).
+    pub absent: u64,
+    /// The named parts that are not on disk.
+    pub missing_parts: usize,
+}
+
+impl Gguf {
+    /// Account the split metadata against the loaded parts. When every declared part loaded, the
+    /// count is read and returned as is (a header may name no count: `declared` is then the loaded
+    /// count and `absent` 0). When a declared part is MISSING the header's own count is the only
+    /// account of what is absent: a header that names none refuses, and parts holding more tensors
+    /// than the count names refuse. The deficit is returned, not judged here - the caller admits it
+    /// only by proving every tensor the loader reads is present ([`Gguf::require_tensors`]), which
+    /// leaves the skip list's family as the only one that can be absent.
+    pub fn split_account(&self) -> Result<SplitAccount, String> {
+        let loaded = self.tensors.len() + self.splits.iter().map(|s| s.tensors.len()).sum::<usize>();
+        let missing_parts = self.missing_splits.len();
+        let declared = self.meta_i64("split.tensors.count").map(|v| v as u64);
+        let declared = match declared {
+            Some(d) => d,
+            None if missing_parts == 0 => loaded as u64,
+            None => {
+                return Err(format!(
+                    "{}: {} declared part(s) not on disk and the header names no split.tensors.count - the absent tensors cannot be accounted for{}",
+                    self.path, missing_parts, self.missing_note()
+                ))
+            }
+        };
+        if (declared as usize) < loaded {
+            return Err(format!(
+                "{}: the loaded parts hold {loaded} tensors, more than the split.tensors.count {declared} the header names - a corrupt split set",
+                self.path
+            ));
+        }
+        Ok(SplitAccount {
+            declared,
+            loaded,
+            absent: declared - loaded as u64,
+            missing_parts,
+        })
+    }
+}
+
 impl Gguf {
     /// Read and parse a GGUF file's metadata. The prefix read grows (8 MB → … → whole file) until
     /// the header parses, so a model with a huge embedded vocabulary still opens. A split set
@@ -651,6 +715,17 @@ impl Gguf {
                 Ok(true) => {
                     let part =
                         Gguf::open_single(&p).map_err(|e| format!("sibling split {p}: {e}"))?;
+                    // tensor names are DISJOINT across a split set (llama.cpp distributes whole
+                    // tensors over whole files); a name in two parts is a corrupt set, refused by
+                    // name rather than silently served from the first (`owner` returns the first)
+                    for t in &part.tensors {
+                        if self.owner(&t.name).is_some() {
+                            return Err(format!(
+                                "split set: tensor {} is in both {} and {p} - a split set names each tensor once",
+                                t.name, self.path
+                            ));
+                        }
+                    }
                     self.splits.push(part);
                 }
                 Err(e) => return Err(format!("sibling split {p}: {e}")),
@@ -710,6 +785,7 @@ impl Gguf {
         msg.push_str(&self.missing_note());
         Err(msg)
     }
+
 
     fn parse(path: &str, buf: &[u8], file_len: u64) -> Result<Gguf, String> {
         let mut c = Cur { b: buf, i: 0 };
@@ -2122,23 +2198,62 @@ mod tests {
         b.extend_from_slice(s.as_bytes());
     }
 
-    /// A tiny GGUF v3 writer: the three `split.*` KVs (as the GSQ-RCO publisher file carries them)
-    /// and every tensor a 1-D F32 vector `[0, 1, 2, …]`, data aligned to 32.
-    fn write_gguf(path: &std::path::Path, no: u64, count: u64, tensors: &[(&str, u64)]) {
+    /// One extra KV the synthetic writer lays down: an integer or an array of integers.
+    enum Kv<'a> {
+        Int(&'a str, i64),
+        Ints(&'a str, &'a [i64]),
+    }
+
+    fn put_kv(b: &mut Vec<u8>, kv: &Kv) {
+        match kv {
+            Kv::Int(k, v) => {
+                put_str(b, k);
+                b.extend(10u32.to_le_bytes()); // GGML type u64
+                b.extend((*v as u64).to_le_bytes());
+            }
+            Kv::Ints(k, vs) => {
+                put_str(b, k);
+                b.extend(9u32.to_le_bytes()); // GGML type array
+                b.extend(10u32.to_le_bytes()); // of u64
+                b.extend((vs.len() as u64).to_le_bytes());
+                for v in *vs {
+                    b.extend((*v as u64).to_le_bytes());
+                }
+            }
+        }
+    }
+
+    /// A tiny GGUF v3 writer: the three `split.*` KVs with `split.tensors.count` = `declared`
+    /// (the WHOLE set's count, exactly as a publisher names it), the extra `kvs`, and every tensor
+    /// a 1-D F32 vector `[0, 1, 2, …]`, data aligned to 32.
+    fn write_gguf_with(
+        path: &std::path::Path,
+        no: u64,
+        count: u64,
+        declared: Option<u64>,
+        tensors: &[(&str, u64)],
+        kvs: &[Kv],
+    ) {
         let mut b = Vec::new();
         b.extend_from_slice(b"GGUF");
         b.extend(3u32.to_le_bytes());
         b.extend((tensors.len() as u64).to_le_bytes());
-        b.extend(3u64.to_le_bytes());
+        let n_split_kvs = if declared.is_some() { 3 } else { 2 };
+        b.extend((n_split_kvs + kvs.len()) as u64).to_le_bytes());
         put_str(&mut b, "split.no");
         b.extend(10u32.to_le_bytes());
         b.extend(no.to_le_bytes());
         put_str(&mut b, "split.count");
         b.extend(10u32.to_le_bytes());
         b.extend(count.to_le_bytes());
-        put_str(&mut b, "split.tensors.count");
-        b.extend(10u32.to_le_bytes());
-        b.extend((tensors.len() as u64 + count - 1).to_le_bytes()); // one more per absent part
+        if let Some(d) = declared {
+            put_str(&mut b, "split.tensors.count");
+            b.extend(10u32.to_le_bytes());
+            b.extend(d.to_le_bytes());
+        }
+        for kv in kvs {
+            put_kv(&mut b, kv);
+        }
         let mut off = 0u64;
         let mut offs = Vec::new();
         for (_, n) in tensors {
@@ -2161,6 +2276,12 @@ mod tests {
             }
         }
         std::fs::write(path, b).expect("write the synthetic GGUF");
+    }
+
+    /// [`write_gguf_with`] with no extra KVs and `split.tensors.count` exact for the file's own
+    /// tensors (a whole model named as part one of two names nothing absent).
+    fn write_gguf(path: &std::path::Path, no: u64, count: u64, tensors: &[(&str, u64)]) {
+        write_gguf_with(path, no, count, Some(tensors.len() as u64), tensors, &[]);
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
@@ -2272,6 +2393,240 @@ mod tests {
         write_gguf(&bare, 0, 2, &[("a.weight", 4)]);
         let g = Gguf::open(&bare.to_string_lossy()).expect("no suffix names no sibling");
         assert!(g.splits.is_empty() && g.missing_splits.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── the split pre-flight when a declared part is missing (Orca item 710, fix round 1) ───────
+
+    /// A two-layer trunk shape as the pre-flight needs it: layer 0 recurrent, layer 1 an attention
+    /// layer with the indexer and the PLE module (`ple.layers = [1]`), the shared expert declared,
+    /// an untied head.
+    fn shape_two_layer() -> crate::serve::model::loaders::Qwen4Shape {
+        crate::serve::model::loaders::Qwen4Shape {
+            layers: 2,
+            ple_layers: vec![1],
+            idx_heads: 4,
+            tie_head: false,
+            shared_declared: Some(true),
+            recurrent: vec![true, false],
+        }
+    }
+
+    /// Every tensor the two-layer shape's loader reads, optionally without the PLE module on layer
+    /// 1 and without the PLE table (both then "in the missing part").
+    fn trunk_two_layer(ple_module: bool, table: bool) -> Vec<(String, u64)> {
+        let mut t: Vec<(String, u64)> = Vec::new();
+        let mut push = |p: &str, s: &str| t.push((format!("{p}{s}"), 4u64));
+        for l in 0..2 {
+            let p = format!("blk.{l}.");
+            for nm in ["hc_attn", "hc_ffn"] {
+                for s in ["norm.weight", "up.weight", "down_inject.weight"] {
+                    push(&p, &format!("{nm}_{s}"));
+                }
+            }
+            if l == 0 {
+                for s in [
+                    "attn_qkv_gate.weight",
+                    "ssm_beta_alpha.weight",
+                    "ssm_out.weight",
+                    "ssm_conv1d.weight",
+                    "ssm_dt.bias",
+                    "ssm_a",
+                    "ssm_norm.weight",
+                ] {
+                    push(&p, s);
+                }
+            } else {
+                for s in [
+                    "attn_q.weight",
+                    "attn_k.weight",
+                    "attn_v.weight",
+                    "attn_output.weight",
+                    "attn_q_norm.weight",
+                    "attn_k_norm.weight",
+                    "indexer.q_proj.weight",
+                    "indexer.k_proj.weight",
+                    "indexer.q_norm.weight",
+                    "indexer.k_norm.weight",
+                ] {
+                    push(&p, s);
+                }
+                if ple_module {
+                    for s in [
+                        "ple_key.weight",
+                        "ple_value.weight",
+                        "ple_norm_key.weight",
+                        "ple_norm_query.weight",
+                        "ple_norm_conv.weight",
+                        "ple_conv1d.weight",
+                    ] {
+                        push(&p, s);
+                    }
+                }
+            }
+            for s in [
+                "ffn_gate_inp.weight",
+                "ffn_gate_exps.weight",
+                "ffn_up_exps.weight",
+                "ffn_down_exps.weight",
+                "ffn_gate_shexp.weight",
+                "ffn_up_shexp.weight",
+                "ffn_down_shexp.weight",
+            ] {
+                push(&p, s);
+            }
+        }
+        for s in [
+            "output_hc_norm.weight",
+            "output_hc_up.weight",
+            "output_hc_down.weight",
+            "token_embd.weight",
+            "output.weight",
+        ] {
+            push("", s);
+        }
+        if table {
+            push("", "per_layer_token_embd.weight");
+        }
+        t
+    }
+
+    fn declared_kvs() -> Vec<Kv<'static>> {
+        vec![
+            Kv::Ints("qwen4exp.ple.layers", &[1]),
+            Kv::Int("qwen4exp.attention.indexer.head_count", 4),
+            Kv::Int("qwen4exp.expert_shared_feed_forward_length", 512),
+        ]
+    }
+
+    fn two_part(
+        dir: &std::path::Path,
+        tag: &str,
+        part1: &[(String, u64)],
+        declared: u64,
+        with_count: bool,
+    ) -> (std::path::PathBuf, std::path::PathBuf) {
+        let p1 = dir.join(format!("{tag}-00001-of-00002.gguf"));
+        let p2 = dir.join(format!("{tag}-00002-of-00002.gguf"));
+        let refs: Vec<(&str, u64)> = part1.iter().map(|(n, k)| (n.as_str(), *k)).collect();
+        let kvs = declared_kvs();
+        write_gguf_with(&p1, 0, 2, with_count.then_some(declared), &refs, &kvs);
+        (p1, p2)
+    }
+
+    /// **PART TWO HOLDS A PRESENCE-GATED MARKER (THE PLE TABLE): REFUSES BY NAME.** The header
+    /// declares `ple.layers = [1]`; the module is in part 1 and the table "in part 2"; part 2 is
+    /// not on disk. Before fix round 1 the pre-flight required the table only when a module marker
+    /// was present AND the table's own marker... the marker-gated hole; now the header's
+    /// declaration requires the table and its absence refuses, naming it and the missing path.
+    #[test]
+    fn a_missing_part_holding_the_ple_table_refuses_by_name() {
+        let dir = scratch("ple-table");
+        let part1 = trunk_two_layer(true, false);
+        let (p1, p2) = two_part(&dir, "m", &part1, part1.len() as u64 + 1, true);
+        let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
+        assert_eq!(g.missing_splits.len(), 1);
+        let err = crate::serve::model::loaders::qwen4exp_split_preflight(&g, &shape_two_layer())
+            .expect_err("the absent PLE table refuses");
+        assert!(err.contains("per_layer_token_embd.weight"), "{err}");
+        assert!(err.contains(&p2.to_string_lossy()), "names the missing path: {err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **A PRESENCE-GATED FAMILY'S MARKER IN THE MISSING PART REFUSES BY NAME** - the hole the
+    /// round-2 review named: the PLE module's `ple_key` is in part 2, so the loaded parts read
+    /// "no PLE module here" and the loader would have served the layer without PLE. Now the
+    /// header's `ple.layers = [1]` requires the module on layer 1 and the refusal names its tensors.
+    #[test]
+    fn a_presence_gated_marker_in_the_missing_part_refuses_by_name() {
+        let dir = scratch("ple-marker");
+        let part1 = trunk_two_layer(false, false);
+        let (p1, p2) = two_part(&dir, "m", &part1, part1.len() as u64 + 7, true);
+        let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
+        let err = crate::serve::model::loaders::qwen4exp_split_preflight(&g, &shape_two_layer())
+            .expect_err("the absent PLE module refuses");
+        for needle in [
+            "blk.1.ple_key.weight",
+            "blk.1.ple_conv1d.weight",
+            "per_layer_token_embd.weight",
+        ] {
+            assert!(err.contains(needle), "names {needle}: {err}");
+        }
+        assert!(err.contains(&p2.to_string_lossy()), "names the missing path: {err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **ONLY NEXTN TENSORS ABSENT LOADS** (the skip list): part 1 is complete and part 2 holds
+    /// one tensor of the nextn/MTP block the loader never reads; the deficit of one is admitted
+    /// under the skip list, and the pre-flight passes.
+    #[test]
+    fn a_missing_part_holding_only_nextn_tensors_loads() {
+        let dir = scratch("nextn-only");
+        let part1 = trunk_two_layer(true, true);
+        let (p1, _p2) = two_part(&dir, "m", &part1, part1.len() as u64 + 1, true);
+        let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
+        let account = g.split_account().expect("the header names the count");
+        assert_eq!(account.absent, 1, "one tensor in no loaded part");
+        assert!(split_skip_listed("blk.2.nextn.hnorm.weight"));
+        crate::serve::model::loaders::qwen4exp_split_preflight(&g, &shape_two_layer())
+            .expect("a deficit that is only the nextn block's is admitted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **THE SKIP LIST IS THE NEXTN/MTP BLOCK, BY NAME**: the GSQ-RCO shard's six nextn tensors
+    /// and the toy fixture's three are on it; no trunk, head or PLE tensor is.
+    #[test]
+    fn the_skip_list_names_the_nextn_block_and_nothing_else() {
+        for name in [
+            "blk.40.nextn.eh_proj.weight",
+            "blk.40.nextn.enorm.weight",
+            "blk.40.nextn.hc_head_down.weight",
+            "blk.40.nextn.hc_head_norm.weight",
+            "blk.40.nextn.hc_head_up.weight",
+            "blk.40.nextn.hnorm.weight",
+            "blk.4.nextn.eh_proj.weight",
+            "blk.4.nextn.enorm.weight",
+            "blk.4.nextn.hnorm.weight",
+        ] {
+            assert!(split_skip_listed(name), "{name} is on the skip list");
+        }
+        for name in [
+            "blk.40.attn_qkv_gate.weight",
+            "blk.39.nextn_like.weight",
+            "per_layer_token_embd.weight",
+            "output.weight",
+            "blk.1.ple_key.weight",
+            "token_embd.weight",
+        ] {
+            assert!(!split_skip_listed(name), "{name} is not on the skip list");
+        }
+        assert_eq!(SPLIT_SKIP_LIST_INFIX, ".nextn.");
+    }
+
+    /// **A MISSING PART AND NO TENSOR COUNT IN THE HEADER REFUSES** - the absent tensors cannot
+    /// be accounted for.
+    #[test]
+    fn a_missing_part_with_no_split_tensor_count_refuses() {
+        let dir = scratch("no-count");
+        let part1 = trunk_two_layer(true, true);
+        let (p1, _p2) = two_part(&dir, "m", &part1, 0, false);
+        let g = Gguf::open(&p1.to_string_lossy()).expect("the open is advisory");
+        let err = g.split_account().expect_err("no count, a missing part");
+        assert!(err.contains("split.tensors.count"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **A TENSOR IN TWO PARTS IS A CORRUPT SET, REFUSED BY NAME** (the round-2 review's N3):
+    /// `owner` would have served the first silently.
+    #[test]
+    fn a_tensor_in_two_parts_refuses_by_name() {
+        let dir = scratch("duplicate");
+        let p1 = dir.join("d-00001-of-00002.gguf");
+        let p2 = dir.join("d-00002-of-00002.gguf");
+        write_gguf(&p1, 0, 2, &[("a.weight", 4), ("b.weight", 8)]);
+        write_gguf(&p2, 1, 2, &[("b.weight", 8), ("c.bias", 2)]);
+        let err = Gguf::open(&p1.to_string_lossy()).expect_err("a duplicate refuses");
+        assert!(err.contains("b.weight") && err.contains("is in both"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
