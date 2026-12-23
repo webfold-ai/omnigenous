@@ -1,0 +1,19 @@
+lease held at 2026-12-23T17:53:22Z; MemAvailable 40743 MiB, vram free 7839 MiB
+== lib suite --features gpu, serial, at 4de3ce62
+suite rc=101 at 2026-12-23T17:53:32Z: 75 ok, 1 FAILED lines, 3 ignored; last test line: test serve::gpu_chunk::tests::a_second_width_in_one_context ... error: test failed, to rerun pass `-p peregrin
+  process didn't exit successfully: `<tmpfs-target>/debug/deps/peregrine-5863b2ddbee40400 --test-threads=1` (signal: 11, SIGSEGV: invalid memory reference)
+== a_second_width_in_one_context start 2026-12-23T17:53:32Z
+== a_second_width_in_one_context rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.80s
+== every_width_pins_the_sequential_greedy_tokens start 2026-12-23T17:53:33Z
+== every_width_pins_the_sequential_greedy_tokens rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 5.82s
+== vram_pool_device_chain_weighted_sum_and_eviction start 2026-12-23T17:53:39Z
+== vram_pool_device_chain_weighted_sum_and_eviction rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.42s
+== modelfold_written_artifact_loads_and_scores_identically start 2026-12-23T17:53:40Z
+== modelfold_written_artifact_loads_and_scores_identically rc=101 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.03s
+== a_split_named_file_with_a_complete_tensor_set_loads start 2026-12-23T17:53:41Z
+== a_split_named_file_with_a_complete_tensor_set_loads rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.00s
+== a_split_named_file_short_a_needed_tensor_refuses_by_name start 2026-12-23T17:53:41Z
+== a_split_named_file_short_a_needed_tensor_refuses_by_name rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.00s
+== a_present_but_corrupt_sibling_is_still_an_error start 2026-12-23T17:53:41Z
+== a_present_but_corrupt_sibling_is_still_an_error rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.00s
+lease released at 2026-12-23T17:53:42Z; all done

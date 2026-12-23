@@ -1,0 +1,30 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.39s
+     Running unittests src/lib.rs (<tmpfs-target>/debug/deps/peregrine-5863b2ddbee40400)
+
+running 1 test
+test serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically ... FAILED
+
+failures:
+
+---- serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically stdout ----
+
+thread 'serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically' (3438514) panicked at serving/peregrine/src/serve/countlm_serve.rs:1241:48:
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "/tmp/pgn-countlm-mf-3438513-0/countlm.seed: bad magic (not a HTCLM01 .seed)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p peregrine --lib`
