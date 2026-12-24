@@ -3,7 +3,7 @@
 NVIDIA GeForce RTX 3060, 580.196.07, 8192 MiB, 1 MiB, 7839 MiB, 0 %
                total        used        free      shared  buff/cache   available
 Mem:           72760       29486        7508       23268       59823       43274
-/dev/mapper/ubuntu--vg-ubuntu--lv    722051 678027     13603  99% /
+<volume>    722051 678027     13603  99% /
 == binaries
 f690eb10f8010fdd
 020300382e0ccfdd

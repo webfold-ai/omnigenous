@@ -1,6 +1,6 @@
 start 2026-12-24T00:56:05Z mode build label 113-1e397156 tree sha256 b963404485a8f2d6
 pins: apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0" };nous = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0", package = "nous", default-features = false, feat;
-/dev/mapper/twn--desktop--liam--vg-root    922575 574713    300926  66% /
+<volume><login>--vg-root    922575 574713    300926  66% /
 Mem:           14889       10145         578          42        4542        4743
 warning: unused workspace dependency `axum`
   --> Cargo.toml:81:1
@@ -243,6 +243,6 @@ help: Check that the patched package version and available features are compatib
     Finished `release` profile [optimized] target(s) in 13.76s
   Executable unittests src/lib.rs (<path>
 testbuild rc=0 2026-12-24T00:56:54Z
--rwxrwxr-x 2 liam liam 7973192 Dec 24 11:56 <path>
--rwxrwxr-x 2 liam liam 6831784 Dec 24 11:56 <path>
+-rwxrwxr-x 2 <login> <login> 7973192 Dec 24 11:56 <path>
+-rwxrwxr-x 2 <login> <login> 6831784 Dec 24 11:56 <path>
 DONE 2026-12-24T00:56:54Z log=<path>

@@ -34,6 +34,10 @@ The hold's readings and binaries: `rebase-v0.5.0/3060/pins-20261224T004412Z/host
 
 The gpu-feature lib suite in that hold was CUT at the 1,800 s cap after 63 tests under the box's shared load (`rebase-v0.5.0/3060/pins-20261224T004412Z/libsuite-cut-at-the-cap.log`); it has its own hold below.
 
+### The gpu-feature lib suite (the 3060 box, its own hold under the item lease)
+
+**312 passed / 4 failed / 20 ignored in 31.95 s** (`rebase-v0.5.0/3060/suite-20261224T042038Z/libsuite.log`). The failures, named: `serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` - the item 578 pre-existing failure in an untouched file; `serve::model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes` - a page-cache bound flaky under the box's load, an untouched file; `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other` - pre-existing at main, an untouched file; `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity` - pre-existing at main, an untouched file. None is in a file this branch touches.
+
 ### rustfmt and clippy (the 3060 box)
 
 rustfmt `--check` on the eight touched files reports 24 diffs, the identical set at main `3c11335c` (`rebase-v0.5.0/3060/fmt.out`, `rebase-v0.5.0/3060/fmt-main-3c11335c.out`), all in five files the touched files declare - `hybrid.rs`, `mod.rs`, `qsa_field.rs`, `qsa_hook.rs`, `qwen4.rs` - and none in a touched file.

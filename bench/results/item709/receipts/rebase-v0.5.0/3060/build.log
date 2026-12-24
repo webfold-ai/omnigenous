@@ -1,7 +1,7 @@
 start 2026-12-24T00:39:16Z mode build label 113-1e397156 tree sha256 b963404485a8f2d6
 pins: apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0" };nous = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0", package = "nous", default-features = false, feat;
 lock: source = "git+https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a80f22a7bba73f602add258a0f2e3a908b"
-df: /dev/mapper/ubuntu--vg-ubuntu--lv    722051 677541     14089  98% /
+df: <volume>    722051 677541     14089  98% /
 Mem:           72760       29323        8398       23268       59096       43437
 warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
   |
@@ -41,5 +41,5 @@ f690eb10f8010fdd
 cc9d0237ec89cff7
 -rwxrwxr-x 1 <login> <login> 11500264 Dec 22 02:15 <target>/release/deps/peregrine-cd52e18951fce586
 87d4a4853b71e7b4
-df after: /dev/mapper/ubuntu--vg-ubuntu--lv    722051 677964     13666  99% /
+df after: <volume>    722051 677964     13666  99% /
 DONE 2026-12-24T00:41:34Z log=<runs>/build-113-1e397156-20261224T003915Z.log

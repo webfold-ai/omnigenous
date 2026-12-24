@@ -24,6 +24,9 @@ number-to-receipt check (`check_readme_numbers.py`, reused) passes on it.
 1 passed / 0 failed at the tag** - the offset pins this branch developed against a local override
 stand on the tag: the Bonsai device parity on the official file 1.47 s; the row chunk through offsets is the copied chunk 0.41 s; the tail batch reads only its own columns 0.36 s; the chunk widths 2..=40 are one answer 203.51 s; the chunked prefill is the sequential prefill (the first token, five prompts) 45.45 s; the same prompt twice is bit-identical 25.16 s; the super-chunk boundary is the sequential prefill 664.26 s; zero offset is the static bind 0.60 s; the DM32 oracle (the batch GEMM over the PQ2 chart is the decode gemv) 0.40 s; the device fold is the host fold 0.38 s.
 
+**The gpu-feature lib suite** (the 3060 box, its own hold): **312 passed / 4 failed / 20 ignored in 31.95 s**; the failures
+named in the README - the item 578 pre-existing test, the teardown class and the flaky GPU
+timing tests are main's; none is in a file this branch touches.
 
 **rustfmt** `--check` on the eight touched files: 24 diffs, the identical set at main
 `3c11335c`, all in five files the touched files declare, none in a touched file; **clippy** on the
