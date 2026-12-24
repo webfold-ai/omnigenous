@@ -9,6 +9,48 @@ added the fit refusal). The checkpoint is the official
 document is a weight value: every projection is read through the file's 34-byte PQ2_0 blocks.
 
 
+<!-- rebase-v0.5.0:start -->
+## The v0.5.0 rebase (2026-12-24): main `3c11335c` merged as `1e397156`
+
+The branch stands on the item 710 basis: `apeiron` and `nous` both by tag `v0.5.0` (`5d25d4a8`),
+the `gpu` feature is `nous/gpu`, and every kernel path this page names as `apeiron::gpu` or
+`apeiron::engine` is `nous::gpu` or `nous::engine` on this basis (the tag's crate split). No override:
+the committed tree builds on the committed pins on both hosts - the lib with the `gpu` feature, the
+two Bonsai examples and the lib test binary. The receipts are committed under
+`bench/results/item709/receipts/rebase-v0.5.0/` and mapped in that directory's README; item 710's
+number-to-receipt check (`check_readme_numbers.py`, reused) passes on it.
+
+**The pins, each in its own process (the 3060 box, one hold under the item lease), every one
+1 passed / 0 failed at the tag** - the offset pins this branch developed against a local override
+stand on the tag: the Bonsai device parity on the official file 1.47 s; the row chunk through offsets is the copied chunk 0.41 s; the tail batch reads only its own columns 0.36 s; the chunk widths 2..=40 are one answer 203.51 s; the chunked prefill is the sequential prefill (the first token, five prompts) 45.45 s; the same prompt twice is bit-identical 25.16 s; the super-chunk boundary is the sequential prefill 664.26 s; zero offset is the static bind 0.60 s; the DM32 oracle (the batch GEMM over the PQ2 chart is the decode gemv) 0.40 s; the device fold is the host fold 0.38 s.
+
+
+**rustfmt** `--check` on the eight touched files: 24 diffs, the identical set at main
+`3c11335c`, all in five files the touched files declare, none in a touched file; **clippy** on the
+lib and the two examples: two `too_many_arguments` warnings in `qsa_hook.rs`, pre-existing.
+
+**The rows at the tag** (the same artifact [real ededc9fc0a8a]; the comparison is like-for-like
+on one split, split=ededc9fc0a8a; DeviceChain `--bench --repeat 1 --chunk N --ctx 256,2048 --n 32`,
+Engine `as-stored 2048 32 4096`):
+
+| host | path | chunk | prefill tok/s 32 / 29 / 53 / 264 | 2K prefill tok/s | 2K TTFT s | decode tok/s short / 2K | receipt |
+|---|---|---:|---|---:|---:|---|---|
+| 3090 Ti | DeviceChain | 0 | 11.2 / 12.3 / 12.3 / 12.1 | 11.0 | 187.247 | 12.0-12.3 / 9.9 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/dev-chunk0.jsonl` |
+| 3090 Ti | DeviceChain | 32 | 10.4 / 10.9 / 11.8 / 13.0 | 12.5 | 165.271 | 11.9-12.2 / 10.0 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/dev-chunk32.jsonl` |
+| 3090 Ti | Engine | 0 | 11.3-12.1 / 12.1 / 12.0-12.1 / - | 10.9 | - | 11.6 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/engine-chunk0.jsonl` |
+| 3090 Ti | Engine | 32 | 10.3-11.2 / 10.8 / 10.6-10.7 / - | 10.5 | - | 11.8 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/engine-chunk32.jsonl` |
+| 3060 | DeviceChain | 0 | 8.2 / 8.6 / 8.5 / 8.3 | 6.0 | 342.0 | 8.2-8.5 / 5.3 | `rebase-v0.5.0/3060/rows-seq-20261224T011422Z/dev-chunk0.jsonl` |
+| 3060 | DeviceChain | 32 | 7.4 / 7.3 / 8.3 / 8.7 | 7.9 | 261.611 | 8.5-8.8 / 5.8 | `rebase-v0.5.0/3060/rows-chunk-20261224T015954Z/dev-chunk32.jsonl` |
+| 3060 | Engine | 0 | 7.9-8.4 / 8.6-8.7 / 8.6-8.8 / - | 5.4 | - | 6.7 | `rebase-v0.5.0/3060/rows-seq-20261224T011422Z/engine-chunk0.jsonl` |
+| 3060 | Engine | 32 | 7.4-7.8 / 7.3-7.5 / 7.2-7.3 / - | 6.7 | - | 6.9 | `rebase-v0.5.0/3060/rows-chunk-20261224T015954Z/engine-chunk32.jsonl` |
+
+**The target** stays unmet with the mechanism named: the chunk graph is bounded by its DP4A batch
+GEMM and by the per-row kernels no batch kernel covers (section 1b), and the Prism fork's `1,838`
+prefill / `93.33` decode are the item 688 record's rows, quoted. The next levers - the
+cooperative-matrix PQ2 GEMM (item 717), the item 720 batch forms and the device attention read
+(item 723) - are the stacked PR 115 on this branch.
+<!-- rebase-v0.5.0:end -->
+
 ## The stage table of the current step (the before column)
 
 `bonsai25_device --profile` is the run: `bonsai25_device <file> --profile`, one
