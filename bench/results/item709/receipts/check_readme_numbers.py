@@ -32,6 +32,10 @@ ALLOW = {
     "93.33": "the Prism fork's decode figure, QUOTED from the item 688 record and not re-run here: that record is its receipt, named on the row",
     "2562048": "the bench's --ctx argument (the two context lengths it runs) - a command, not a measurement",
     "1464": "the --vs-cpu limits argument (the layer depths it probes) - a command, not a measurement",
+    "3264": "the brace-expanded chunk widths in receipt file names (dev-chunk{32,64}) - names, not measurements",
+    "054539": "the time part of a receipt file name's hold stamp - a name, not a measurement",
+    "060207": "the time part of a receipt file name's hold stamp - a name, not a measurement",
+    "8098": "the leading digits of the stacked head commit 8098ce1f named in a section title - a name",
 }
 
 
