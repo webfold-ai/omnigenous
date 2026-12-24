@@ -401,6 +401,10 @@ fn device_experts_reproduce_the_host_expert_seam_on_the_real_file() {
         "the prompt must fit the context {tmax}"
     );
     let m = load_model_qwen4exp_gguf(&gguf, Carrier::Q4, false);
+    // the per-ROW pool chain stays off for both runs: the decode steps after the prefill would
+    // otherwise open the gate on the first run (the pool env unset, `Gate::Closed` forever) and
+    // serve the second run's decode on the device - the seam under test is the chunk prefill's
+    std::env::set_var("SERVEFOLD_VRAM_POOL_ROWS", "0");
     // THE HOST SEAM: the per-row as-stored loop; the pool gate is never asked
     std::env::set_var("SERVEFOLD_CHUNK_EXPERTS", "perrow");
     std::env::remove_var("SERVEFOLD_VRAM_POOL");
@@ -442,5 +446,12 @@ fn device_experts_reproduce_the_host_expert_seam_on_the_real_file() {
     assert_eq!(
         dev_ids, host_ids,
         "the device expert seam moved the chunk prefill's greedy ids off the host seam's"
+    );
+    // the device seam must have SERVED: a pin that compared two host seams proves nothing (the
+    // first version of this test did - the gate had been closed by the first run's decode steps,
+    // and the chunk line read "0 rows on the device")
+    assert!(
+        crate::serve::gpu_pool::pool_armed(),
+        "the pool never armed: the device seam ran nothing"
     );
 }

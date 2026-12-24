@@ -138,6 +138,15 @@ fn rows_on() -> bool {
         .unwrap_or(true)
 }
 
+/// Whether the pool's gate is open (the pool armed on this device) — for the tests that must
+/// know the batched path actually served rather than silently fallen back to the host.
+pub fn pool_armed() -> bool {
+    let g = GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    matches!(*g, Gate::Open(_))
+}
+
 /// **The `cpu_ffn` seam.** Arms the gate on the first routed MoE call (the env read happens
 /// once, inside [`open_gate`]), then answers for every call after: `true` = `out` holds the
 /// routed mixture (hits on the device, misses through today's CPU path), `false` = the gate is
