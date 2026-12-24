@@ -35,7 +35,7 @@ The Prism fork row (`1,838` prefill, `93.33` decode) is the item 688 record's, n
 
 ## The target
 
-Not met, with the mechanism named: the chunk graph is bounded by its DP4A batch GEMM and by the per-row kernels no batch kernel covers - the GDN tail and the attention read (the design page, section 1b). The next levers are in PR #115 (the cooperative-matrix PQ2 GEMM, item 717; the item 720 batch forms and the half-tile tail; the item 723 device attention read).
+Not met, as measured against Prism on the one split: the best 2K prefill at this head is the 3090 Ti DeviceChain at chunk 32, 12.5 tok/s, and the best 2K decode 11.6 tok/s (the 3090 Ti Engine) against the Prism fork's `1,838` and `93.33` [projection: the ratios of the quoted record to the measured rows]. The mechanism, named: the chunk graph is bounded by its DP4A batch GEMM and by the per-row kernels no batch kernel covers - the GDN tail and the attention read (the design page, section 1b). The next levers are in PR #115 (the cooperative-matrix PQ2 GEMM, item 717; the item 720 batch forms and the half-tile tail; the item 723 device attention read).
 
 ## Dependency
 
