@@ -671,7 +671,7 @@ impl DeviceChain {
         let s_head = gemv_site(&gpu, &mut p, &head, &qa, &logits);
         // the chunk path's shared state (the batch prefill of Orca item 709): its C-row windows,
         // its dynamic pipelines and the sets every layer rebinds
-        let mut chunk = chunk_skeleton(&gpu, &b, &dn, &head, &out_norm);
+        let mut chunk = chunk_skeleton(&gpu, &b, &dn, &head, &out_norm)?;
         // ── the trunk ───────────────────────────────────────────────────────────
         let mut gdn = Vec::new();
         let mut attn = Vec::new();
@@ -1142,11 +1142,11 @@ impl DeviceChain {
         }
     }
 
-    /// Set the GDN tail's carrier dial after load (Orca items 748 and 709): the A/B arm of the
-    /// quality row and the pins. 0 the device per-token rule (the default), 1 the DEVICE chunk
-    /// form (the opt-in), 2 the host chunked form, 3 the host per-token rule. The stage buffers exist when
-    /// `SERVEFOLD_BONSAI_GDN_CHUNKED` was non-zero at load; the device chunk's carrier only when
-    /// it was 1 (a flip to 1 without it is refused by name).
+    /// Set the GDN tail's carrier dial after load (Orca item 709): the A/B arm of the pins. 0 the
+    /// device per-token rule (the default), 3 the host per-token rule (the oracle). The stage
+    /// buffers the host arm reads exist when `SERVEFOLD_BONSAI_GDN_CHUNKED` was `3` at load; a
+    /// flip to 3 without them is refused by name. The chunk arms (1 the device chunk form, 2 the
+    /// host chunk form) were dropped at the v0.5.0 tag: apeiron PR 142 is not in it.
     pub fn set_gdn_dial(&mut self, dial: u8) {
         self.chunk.gdn_dial = dial;
     }
@@ -1572,24 +1572,26 @@ fn dev_attn_on() -> bool {
     std::env::var_os("SERVEFOLD_BONSAI_DEV_ATTN").is_none_or(|v| v != "0")
 }
 
-/// The GDN tail's carrier dial (Orca items 748 and 709), captured once at load like the other
-/// levers: `SERVEFOLD_BONSAI_GDN_CHUNKED` unset or `0` is the device per-token rule (the default);
-/// `=1` the DEVICE chunk form, apeiron's `delta_chunk_module` over the rows, as the opt-in arm;
-/// `=2` the HOST chunked form (`delta_head_chunk`, the identity pin's other backend) and `=3` the
-/// host per-token rule (`delta_head_step_ref`, the A/B oracle carrier). The chunk form is the
-/// opt-in because the measurement found it slower than the device rule on every row and it
-/// costs the decode path its device-local state; the host forms are oracles, never defaults.
-/// The chunk form and the host arms need the tail's stage buffers host-visible (the device
-/// chunk stages the rule's own words); they are allocated when this is non-zero.
-fn gdn_dial() -> u8 {
+/// The GDN tail's carrier dial (Orca item 709), captured once at load like the other levers:
+/// `SERVEFOLD_BONSAI_GDN_CHUNKED` unset or `0` is the device per-token rule (the default) and
+/// `=3` the host per-token rule (`delta_head_chunk` at one row, exact against
+/// `delta_head_step_ref`), the A/B oracle carrier - never a default. The chunk arms the branch
+/// carried before the v0.5.0 rebase - `1` the device chunk form (apeiron PR 142's
+/// `delta_chunk_module`) and `2` the host WY/UT chunk form - are not in the tag (PR 142 is open)
+/// and the owner leans not to use them (item 748): they are refused by name at the load. The
+/// host arm needs the tail's stage buffers host-visible; they are allocated when this is 3.
+fn gdn_dial() -> Result<u8, String> {
     match std::env::var("SERVEFOLD_BONSAI_GDN_CHUNKED")
         .ok()
         .as_deref()
     {
-        Some("1") => 1,
-        Some("2") => 2,
-        Some("3") => 3,
-        _ => 0,
+        Some("3") => Ok(3),
+        Some("1") | Some("2") => Err(String::from(
+            "SERVEFOLD_BONSAI_GDN_CHUNKED=1 or 2: the GDN chunk arms were dropped at the v0.5.0 \
+             tag (apeiron PR 142's chunk forms are not in it); the dial is 0, the device \
+             per-token rule, or 3, the host per-token rule oracle",
+        )),
+        _ => Ok(0),
     }
 }
 
@@ -1792,11 +1794,11 @@ struct Chunk {
     row_fold: bool,
     /// the GDN tail's pre-item-720 per-row form (`SERVEFOLD_BONSAI_ROW_TAIL`), the A/B arm
     row_tail: bool,
-    /// the GDN tail's carrier dial (`SERVEFOLD_BONSAI_GDN_CHUNKED`, Orca items 748 and 709),
-    /// captured at load: 0 the device per-token rule (the default), 1 the DEVICE chunk form
-    /// (the opt-in), 2 the host chunked form, 3 the host per-token rule.
+    /// the GDN tail's carrier dial (`SERVEFOLD_BONSAI_GDN_CHUNKED`, Orca item 709), captured
+    /// at load: 0 the device per-token rule (the default), 3 the host per-token rule (the
+    /// oracle). The chunk arms were dropped at the v0.5.0 tag.
     gdn_dial: u8,
-    /// the GDN tail's stage buffers' host mappings, present when `gdn_dial != 0`: the
+    /// the GDN tail's stage buffers' host mappings, present when `gdn_dial == 3`: the
     /// post-conv/norm `q|k|v` rows, the `beta` and `decay` scalars (the readout's `dno_ptr` is
     /// already a host mapping on every arm)
     dny_out_ptr: *mut u8,
@@ -1813,36 +1815,6 @@ struct Chunk {
     gk_rows: Pipeline,
     rule_rows: Pipeline,
     gn_rows: Pipeline,
-    /// the DEVICE chunk form (Orca item 748's `delta_chunk_module`, this seat's wiring): the
-    /// per-head Q32.32 carrier and its scratch, allocated when the load-time dial is 1. `s`,
-    /// `q|k|v`, `decay`, `beta` and `out` are host-visible (the chain stages the rule's own words
-    /// and reads the readout back); `u` and `s0` are the kernel's scratch; `c` is the deferred
-    /// decay, one word a head, written once at load (the kernel never writes it: the exit state
-    /// is real, so the caller holds `c = 1`).
-    dc_on: bool,
-    dc_s: Buffer,
-    dc_s_ptr: *mut u8,
-    dc_c: Buffer,
-    dc_c_ptr: *mut u8,
-    dc_q: Buffer,
-    dc_q_ptr: *mut u8,
-    dc_k: Buffer,
-    dc_k_ptr: *mut u8,
-    dc_v: Buffer,
-    dc_v_ptr: *mut u8,
-    dc_dec: Buffer,
-    dc_dec_ptr: *mut u8,
-    dc_bet: Buffer,
-    dc_bet_ptr: *mut u8,
-    dc_out: Buffer,
-    dc_out_ptr: *mut u8,
-    dc_u: Buffer,
-    dc_s0: Buffer,
-    /// the chunk kernel's refusal channel: ONE status word per head (the fixed head's channel)
-    dc_status: Buffer,
-    dc_status_ptr: *mut u32,
-    /// the chunk kernel per chunk width (the width is a specialization constant)
-    dc_chunks: HashMap<u32, (Pipeline, DescriptorSet)>,
     layers: Vec<ChunkLayer>,
 }
 
@@ -1949,8 +1921,8 @@ impl Chunk {
 unsafe impl Send for Chunk {}
 
 impl Chunk {
-    /// **The GDN tail's recurrence on the host** (Orca item 748), the experimental carrier the
-    /// `SERVEFOLD_BONSAI_GDN_CHUNKED` dial selects. The conv, the L2 norms and the two gate
+    /// **The GDN tail's recurrence on the host** (Orca item 709), the oracle carrier the
+    /// `SERVEFOLD_BONSAI_GDN_CHUNKED=3` dial selects. The conv, the L2 norms and the two gate
     /// scalars have already run as the chain's device kernels into the host-visible stage
     /// buffers, so the inputs are the device rule's own words, bit for bit: only the
     /// recurrence's carrier differs. The `q|k|v` rows are read as the rule kernel indexes them
@@ -1958,12 +1930,17 @@ impl Chunk {
     /// decay is `exp(g)` and beta the sigmoid the gk kernel wrote, and the state maps between the
     /// chain's f32 store (`M[j][i] = S[i][j]`) and the kernel's key-row-major Q32.32 words.
     ///
-    /// The arms: `3` the per-token rule (`delta_head_step_ref`, the A/B oracle), `2` the composed
-    /// WY/UT chunk (`delta_head_chunk`), `1` the same chunk whose state transition is the exact
-    /// [`nous::engine::ChunkAffine`] monoid (`delta_chunk_pair` + `delta_chunk_apply`). The
-    /// readout is always the chunk's own; the state at `1` is the monoid's.
+    /// The arm is the per-token rule (`delta_head_chunk` at one row, exact against
+    /// `delta_head_step_ref`), the A/B oracle. The chunk arms the branch carried before the
+    /// v0.5.0 rebase (the composed WY/UT chunk and its exact `ChunkAffine` form) were dropped:
+    /// apeiron PR 142 is not in the tag.
     fn gdn_host_tail(&mut self, dn: &DnShape, li: usize, n: usize) -> Result<(), String> {
-        let dial = self.gdn_dial;
+        if self.gdn_dial != 3 {
+            return Err(format!(
+                "the GDN host tail is the per-token oracle (dial 3); the dial is {}",
+                self.gdn_dial
+            ));
+        }
         let (hd, nk, nv) = (dn.head_dim, dn.n_k_heads, dn.n_v_heads);
         let (kd, vd, cd) = (dn.key_dim(), dn.value_dim(), dn.conv_dim());
         let recur_ptr = self.layers[li]
@@ -2017,59 +1994,29 @@ impl Chunk {
                 }
             }
             let mut c = 1i64 << 32;
-            let out = match dial {
-                3 => {
-                    // the per-token rule as the composed kernel at C = 1 (the step oracle):
-                    // `delta_head_chunk` is exact against `delta_head_step_ref` at one row, and
-                    // it keeps the deferred decay inside the chunk's own precision instead of
-                    // refusing when a long run's decay underflows the Q32.32 `c`.
-                    let mut o = Vec::with_capacity(n * hd);
-                    for t in 0..n {
-                        let row = nous::engine::delta_head_chunk(
-                            &mut s,
-                            &mut c,
-                            &q[t * hd..(t + 1) * hd],
-                            &k[t * hd..(t + 1) * hd],
-                            &v[t * hd..(t + 1) * hd],
-                            &decay[t..t + 1],
-                            &beta[t..t + 1],
-                            hd,
-                            hd,
-                            1,
-                        )
-                        .map_err(|e| {
-                            format!("layer {li} head {h} token {t}: the GDN host per-token rule refused: {e:?}")
-                        })?;
-                        o.extend_from_slice(&row);
-                    }
-                    o
-                }
-                1 => {
-                    let s_in = s.clone();
-                    let (map, _) =
-                        nous::engine::delta_chunk_pair(&q, &k, &v, &decay, &beta, hd, hd, n)
-                            .map_err(|e| {
-                                format!(
-                                    "layer {li} head {h}: the GDN host chunk pair refused: {e:?}"
-                                )
-                            })?;
-                    let s_pair = nous::engine::delta_chunk_apply(&map, &s_in).map_err(|e| {
-                        format!("layer {li} head {h}: the GDN host chunk apply refused: {e:?}")
-                    })?;
-                    let o = nous::engine::delta_head_chunk(
-                        &mut s, &mut c, &q, &k, &v, &decay, &beta, hd, hd, n,
-                    )
-                    .map_err(|e| {
-                        format!("layer {li} head {h}: the GDN host chunk refused: {e:?}")
-                    })?;
-                    s = s_pair;
-                    o
-                }
-                _ => nous::engine::delta_head_chunk(
-                    &mut s, &mut c, &q, &k, &v, &decay, &beta, hd, hd, n,
+            // the per-token rule as the composed kernel at C = 1 (the step oracle):
+            // `delta_head_chunk` is exact against `delta_head_step_ref` at one row, and it keeps
+            // the deferred decay inside the chunk's own precision instead of refusing when a long
+            // run's decay underflows the Q32.32 `c`.
+            let mut out = Vec::with_capacity(n * hd);
+            for t in 0..n {
+                let row = nous::engine::delta_head_chunk(
+                    &mut s,
+                    &mut c,
+                    &q[t * hd..(t + 1) * hd],
+                    &k[t * hd..(t + 1) * hd],
+                    &v[t * hd..(t + 1) * hd],
+                    &decay[t..t + 1],
+                    &beta[t..t + 1],
+                    hd,
+                    hd,
+                    1,
                 )
-                .map_err(|e| format!("the GDN host chunk refused: {e:?}"))?,
-            };
+                .map_err(|e| {
+                    format!("layer {li} head {h} token {t}: the GDN host per-token rule refused: {e:?}")
+                })?;
+                out.extend_from_slice(&row);
+            }
             // the deferred decay folded in, then back onto the chain's f32 store
             for j in 0..hd {
                 for i in 0..hd {
@@ -2086,154 +2033,6 @@ impl Chunk {
         Ok(())
     }
 
-    /// **The GDN tail's recurrence on the DEVICE** (Orca item 748's `delta_chunk_module`, this
-    /// seat's wiring): the default carrier. The conv, the L2 norms and the two gate scalars are
-    /// the chain's own device kernels; this stages their words into the kernel's per-head
-    /// Q32.32 layout with the same conversions the host chunk form uses, dispatches the one
-    /// chunk kernel, and writes the readout and the exit state back onto the chain's f32 stores.
-    /// Bit-identical to the host chunk form by the module's own exactness.
-    fn gdn_device_tail(
-        &mut self,
-        gpu: &Gpu,
-        dn: &DnShape,
-        li: usize,
-        n: usize,
-    ) -> Result<(), String> {
-        if !self.dc_on {
-            return Err(String::from(
-                "the GDN device chunk dial is on but its carrier was not allocated at load",
-            ));
-        }
-        if n < 2 {
-            return Err(format!(
-                "the GDN device chunk form needs 2..=CHUNK_MAX rows, got {n}"
-            ));
-        }
-        let (hd, nk, nv) = (dn.head_dim, dn.n_k_heads, dn.n_v_heads);
-        let (kd, vd, cd) = (dn.key_dim(), dn.value_dim(), dn.conv_dim());
-        let recur_ptr = self.layers[li]
-            .recur_ptr
-            .ok_or("the GDN device chunk: no host recurrent state")?;
-        let (x_ptr, b_ptr, g_ptr, o_ptr) =
-            (self.dny_out_ptr, self.dnb_ptr, self.dngv_ptr, self.dno_ptr);
-        if x_ptr.is_null() || b_ptr.is_null() || g_ptr.is_null() {
-            return Err(String::from("the GDN device chunk: no host stage buffer"));
-        }
-        // SAFETY: host-visible, coherent windows of the sizes allocated at load; the device work
-        // that wrote them was submitted and waited for by `run_dd`.
-        let x = unsafe { std::slice::from_raw_parts(x_ptr.cast::<f32>(), n * cd) };
-        let bb = unsafe { std::slice::from_raw_parts(b_ptr.cast::<f32>(), n * nv) };
-        let gg = unsafe { std::slice::from_raw_parts(g_ptr.cast::<f32>(), n * nv) };
-        let oo = unsafe { std::slice::from_raw_parts_mut(o_ptr.cast::<f32>(), n * vd) };
-        let state =
-            unsafe { std::slice::from_raw_parts_mut(recur_ptr.cast::<f32>(), nv * hd * hd) };
-        let q = unsafe { std::slice::from_raw_parts_mut(self.dc_q_ptr.cast::<i64>(), nv * n * hd) };
-        let k = unsafe { std::slice::from_raw_parts_mut(self.dc_k_ptr.cast::<i64>(), nv * n * hd) };
-        let v = unsafe { std::slice::from_raw_parts_mut(self.dc_v_ptr.cast::<i64>(), nv * n * hd) };
-        let decay =
-            unsafe { std::slice::from_raw_parts_mut(self.dc_dec_ptr.cast::<i64>(), nv * n) };
-        let beta = unsafe { std::slice::from_raw_parts_mut(self.dc_bet_ptr.cast::<i64>(), nv * n) };
-        let s =
-            unsafe { std::slice::from_raw_parts_mut(self.dc_s_ptr.cast::<i64>(), nv * hd * hd) };
-        let out = unsafe { std::slice::from_raw_parts(self.dc_out_ptr.cast::<i64>(), nv * n * hd) };
-        let scale = 1.0f64 / (hd as f64).sqrt();
-        let q32 = crate::serve::model::q32_word;
-        for h in 0..nv {
-            let kh = h % nk;
-            let rows = h * n * hd;
-            let scal = h * n;
-            for t in 0..n {
-                let row = &x[t * cd..(t + 1) * cd];
-                for i in 0..hd {
-                    q[rows + t * hd + i] = q32(f64::from(row[kh * hd + i]) * scale);
-                    k[rows + t * hd + i] = q32(f64::from(row[kd + kh * hd + i]));
-                    v[rows + t * hd + i] = q32(f64::from(row[2 * kd + h * hd + i]));
-                }
-                decay[scal + t] = q32(f64::from(gg[t * nv + h].exp()));
-                beta[scal + t] = q32(f64::from(bb[t * nv + h]));
-            }
-            // the Q32.32 carrier cannot hold a decay below one LSB; the host form floors it too
-            for d in &mut decay[scal..scal + n] {
-                if *d == 0 {
-                    *d = 1;
-                }
-            }
-            // the chain's f32 store `M[j][i]` -> the kernel's key-row-major `S[i][j]`
-            let m = &state[h * hd * hd..(h + 1) * hd * hd];
-            let sp = &mut s[h * hd * hd..(h + 1) * hd * hd];
-            for j in 0..hd {
-                for i in 0..hd {
-                    sp[i * hd + j] = q32(f64::from(m[j * hd + i]));
-                }
-            }
-        }
-        let key = n as u32;
-        let (pipe, set) = match self.dc_chunks.get(&key).copied() {
-            Some(e) => e,
-            None => {
-                let pipe = gpu.pipeline_offset(
-                    &nous::gpu::nn::delta_chunk_bytes(hd as u32, hd as u32, key),
-                    12,
-                );
-                let set = gpu.bind_ranges(
-                    &pipe,
-                    &[
-                        (&self.dc_s, u64::MAX),
-                        (&self.dc_c, u64::MAX),
-                        (&self.dc_q, u64::MAX),
-                        (&self.dc_k, u64::MAX),
-                        (&self.dc_v, u64::MAX),
-                        (&self.dc_dec, u64::MAX),
-                        (&self.dc_bet, u64::MAX),
-                        (&self.dc_out, u64::MAX),
-                        (&self.dc_u, u64::MAX),
-                        (&self.nr, u64::MAX),
-                        (&self.dc_status, u64::MAX),
-                        (&self.dc_s0, u64::MAX),
-                    ],
-                );
-                self.dc_chunks.insert(key, (pipe, set));
-                (pipe, set)
-            }
-        };
-        // the row count the kernel reads, and the per-head refusal words the host zeroes
-        // SAFETY: the host-visible windows allocated at load
-        unsafe { *self.nr_ptr = n as u32 };
-        let st = unsafe { std::slice::from_raw_parts_mut(self.dc_status_ptr, nv) };
-        st.fill(0);
-        run_dd(
-            gpu,
-            &[Dd {
-                pipe,
-                dset: set,
-                groups: (1, nv as u32),
-                offs: vec![0; 12],
-            }],
-        );
-        let st = unsafe { std::slice::from_raw_parts(self.dc_status_ptr, nv) };
-        if let Some(h) = st.iter().position(|w| *w != 0) {
-            return Err(format!(
-                "layer {li} head {h}: the GDN chunk form refused (a non-positive chunk count, \
-                 an entry state word beyond STATE_BOUND, or an exit one)"
-            ));
-        }
-        for h in 0..nv {
-            let m = &mut state[h * hd * hd..(h + 1) * hd * hd];
-            let sp = &s[h * hd * hd..(h + 1) * hd * hd];
-            for j in 0..hd {
-                for i in 0..hd {
-                    m[j * hd + i] = (sp[i * hd + j] as f64 / 4294967296.0) as f32;
-                }
-            }
-            for t in 0..n {
-                for l in 0..hd {
-                    oo[t * vd + h * hd + l] =
-                        (out[h * n * hd + t * hd + l] as f64 / 4294967296.0) as f32;
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 /// The chunk path's shared state: the C-row windows and charts, the dynamic pipelines, and the
@@ -2251,19 +2050,16 @@ fn chunk_skeleton(
     dn: &DnShape,
     head: &Proj,
     out_norm: &Buffer,
-) -> Chunk {
+) -> Result<Chunk, String> {
     let hidden = b.hidden;
     let dff = b.dff;
     let vd = dn.value_dim();
     let cd = dn.conv_dim();
     let kd = dn.key_dim();
-    let gdn_dial = gdn_dial();
-    // the host GDN tail (Orca item 748) reads the tail's stages from the host: those buffers are
-    // host-visible only when its dial is on, so the device arm's memory is untouched.
-    let host_tail = gdn_dial != 0;
-    // the DEVICE chunk form (dial 1) owns the per-head Q32.32 carrier below; the host arms (2, 3)
-    // do not allocate it, and a mid-process flip to 1 without it is refused by name.
-    let dc_on = gdn_dial == 1;
+    let gdn_dial = gdn_dial()?;
+    // the host GDN tail (the oracle arm) reads the tail's stages from the host: those buffers are
+    // host-visible only when its dial is on, so the default arm's memory is untouched.
+    let host_tail = gdn_dial == 3;
     let c = CHUNK_ALLOC;
     let dev = |n: usize| gpu.device_buffer(n * 4);
     let chartc = |k: usize| Chart {
@@ -2317,45 +2113,6 @@ fn chunk_skeleton(
         .collect();
     let (logits, logits_ptr) = gpu.host_read_buffer(b.vocab * 4);
     let res = dev(CHUNK_ROWS * hidden);
-    // ── the DEVICE chunk form's carrier (dial 1) ────────────────────────────────────────────
-    // Every buffer is per head, the head the high product of the kernel's layout. The rows are
-    // sized for the widest chunk (CHUNK_ALLOC); a dispatch's stride is its own chunk width.
-    let (dc_rows_max, dc_hd, dc_nv) = (CHUNK_ALLOC, dn.head_dim, dn.n_v_heads);
-    let dc_i64 = |words: usize| -> (Buffer, *mut u8) {
-        if dc_on {
-            gpu.host_read_buffer(words * 8)
-        } else {
-            (gpu.device_buffer(8), std::ptr::null_mut())
-        }
-    };
-    let dc_dev = |words: usize| {
-        if dc_on {
-            gpu.device_buffer(words * 8)
-        } else {
-            gpu.device_buffer(8)
-        }
-    };
-    let (dc_s, dc_s_ptr) = dc_i64(dc_nv * dc_hd * dc_hd);
-    let (dc_c, dc_c_ptr) = dc_i64(dc_nv);
-    let (dc_q, dc_q_ptr) = dc_i64(dc_nv * dc_rows_max * dc_hd);
-    let (dc_k, dc_k_ptr) = dc_i64(dc_nv * dc_rows_max * dc_hd);
-    let (dc_v, dc_v_ptr) = dc_i64(dc_nv * dc_rows_max * dc_hd);
-    let (dc_dec, dc_dec_ptr) = dc_i64(dc_nv * dc_rows_max);
-    let (dc_bet, dc_bet_ptr) = dc_i64(dc_nv * dc_rows_max);
-    let (dc_out, dc_out_ptr) = dc_i64(dc_nv * dc_rows_max * dc_hd);
-    let dc_u = dc_dev(dc_nv * dc_rows_max * dc_hd);
-    let dc_s0 = dc_dev(dc_nv * dc_hd * dc_hd);
-    let (dc_status, dc_status_ptr) = gpu.host_buffer(4 * dc_nv);
-    // SAFETY: the host-visible window just allocated for `nv` words
-    unsafe { std::ptr::write_bytes(dc_status_ptr, 0, 4 * dc_nv) };
-    if dc_on {
-        // `c` is one word a head, the deferred decay: the chain enters every chunk at c = 1 and
-        // the kernel's exit state is real, so it is written once and never changed
-        // SAFETY: the host-visible window just allocated for `nv` words
-        unsafe { std::ptr::write_bytes(dc_c_ptr, 0, dc_nv * 8) };
-        let c = unsafe { std::slice::from_raw_parts_mut(dc_c_ptr.cast::<i64>(), dc_nv) };
-        c.fill(1i64 << 32);
-    }
 
     let site = |spv: &[u8], bufs: &[&Buffer]| -> (Pipeline, DescriptorSet) {
         let p = gpu.pipeline_offset(spv, bufs.len() as u32);
@@ -2453,7 +2210,7 @@ fn chunk_skeleton(
         &norm0,
         &[(&res, u64::MAX), (out_norm, u64::MAX), (&x, u64::MAX)],
     );
-    Chunk {
+    Ok(Chunk {
         x,
         x_ptr,
         q32,
@@ -2613,30 +2370,8 @@ fn chunk_skeleton(
         dny_out,
         nr,
         nr_ptr: nr_ptr.cast::<u32>(),
-        dc_on,
-        dc_s,
-        dc_s_ptr,
-        dc_c,
-        dc_c_ptr,
-        dc_q,
-        dc_q_ptr,
-        dc_k,
-        dc_k_ptr,
-        dc_v,
-        dc_v_ptr,
-        dc_dec,
-        dc_dec_ptr,
-        dc_bet,
-        dc_bet_ptr,
-        dc_out,
-        dc_out_ptr,
-        dc_u,
-        dc_s0,
-        dc_status,
-        dc_status_ptr: dc_status_ptr.cast::<u32>(),
-        dc_chunks: HashMap::new(),
         layers: Vec::new(),
-    }
+    })
 }
 
 /// One row-window fold + chart: rows `0..n` of width `k` at `src` (row stride `k`), folded in
@@ -3082,10 +2817,9 @@ impl DeviceChain {
                         } else {
                             // the row-batched form: six dispatches a chunk, the rule sequential
                             // inside its workgroup. Under the GDN dial (Orca items 748 and 709)
-                            // the rule dispatch is replaced by the chunk form (the DEVICE kernel
-                            // is the default) or by the host tail: the same conv, L2 and gate
-                            // kernels feed every arm, so the inputs are bit-identical and only
-                            // the recurrence's carrier differs.
+                            // the rule dispatch is replaced by the host per-token oracle
+                            // (dial 3): the same conv, L2 and gate kernels feed both arms, so the
+                            // inputs are bit-identical and only the recurrence's carrier differs.
                             unsafe { *self.chunk.nr_ptr = n as u32 };
                             let (ca, cb) = cl.conv_rows.expect("conv rows");
                             let rule_rows = cl.rule_rows.expect("rule rows");
@@ -3139,26 +2873,9 @@ impl DeviceChain {
                             *par ^= 1;
                             run_dd(&self.gpu, &l);
                             tail_run = false;
-                            if self.chunk.gdn_dial != 0 {
-                                match self.chunk.gdn_dial {
-                                    // the DEVICE chunk form (the opt-in); a one-row tail has no
-                                    // chunk form (the kernel is 2..=CHUNK_MAX rows) and takes the
-                                    // device per-token rule instead
-                                    1 if n >= 2 => {
-                                        self.chunk.gdn_device_tail(&self.gpu, &self.dn, li, n)?
-                                    }
-                                    1 => run_dd(
-                                        &self.gpu,
-                                        &[Dd {
-                                            pipe: self.chunk.rule_rows,
-                                            dset: rule_rows,
-                                            groups: (1, nv as u32),
-                                            offs: vec![0; 8],
-                                        }],
-                                    ),
-                                    // the HOST forms: the identity pin's other backend and the oracle
-                                    _ => self.chunk.gdn_host_tail(&self.dn, li, n)?,
-                                }
+                            if self.chunk.gdn_dial == 3 {
+                                // the HOST per-token rule: the A/B oracle
+                                self.chunk.gdn_host_tail(&self.dn, li, n)?;
                                 run_dd(
                                     &self.gpu,
                                     &[Dd {
@@ -3528,15 +3245,6 @@ pub fn chunk_device_bytes(b: &AsStoredModel) -> u64 {
     n += CHUNK_DM32_SLOTS as u64 * (dff * hidden / 8); // dm32
     n += b.vocab as u64 * 4; // logits
     n += CHUNK_ROWS as u64 * hidden * 4; // res
-    if gdn_dial() == 1 {
-        // the device chunk form's carrier (the rows are sized for the widest chunk)
-        let (hd, nv, rows) = (dn.head_dim as u64, dn.n_v_heads as u64, CHUNK_ALLOC as u64);
-        n += 2 * nv * hd * hd * 8; // s (host-visible), s0 (scratch)
-        n += nv * 8; // c
-        n += 3 * nv * rows * hd * 8; // q, k, v
-        n += 2 * nv * rows * 8; // decay, beta
-        n += 2 * nv * rows * hd * 8; // out, u
-    }
     n
 }
 
@@ -4266,16 +3974,6 @@ mod chunk_tests {
         v.iter().map(|x| x.to_bits()).collect()
     }
 
-    /// Load the chain with the device chunk's carrier allocated: the dial is captured at load and
-    /// the chunk form is the opt-in, so the A/B pins that flip to it must load with it on. The
-    /// pins run one test thread, so the process environment is not raced.
-    fn chain_with_chunk_carrier() -> Option<(DeviceChain, crate::serve::Tokenizer, String)> {
-        std::env::set_var("SERVEFOLD_BONSAI_GDN_CHUNKED", "1");
-        let r = chain();
-        std::env::remove_var("SERVEFOLD_BONSAI_GDN_CHUNKED");
-        r
-    }
-
     /// **The item 720 row-batched GDN tail is the per-row tail, bit for bit, on the real rows**:
     /// the same chunked prefill with the six rows kernels and with the pre-720 six-dispatches-a-row
     /// form, every logits row equal word for word. `SERVEFOLD_BONSAI_ROW_TAIL` is the A/B arm; the
@@ -4355,78 +4053,6 @@ mod chunk_tests {
         }
     }
 
-    /// **The device chunk form is the host chunk form, bit for bit, on the chain's own rows**:
-    /// the same chunked prefill twice, once with the device kernel (dial 1) and once with the
-    /// host WY/UT chunk (dial 2), every logits row equal word for word. The comparison is
-    /// like-for-like on one split: the same rows through the two forms.
-    #[test]
-    #[ignore = "needs the official Bonsai file and a Vulkan device"]
-    fn the_device_chunk_form_is_the_host_chunk_form() {
-        let Some((mut ch, tok, _)) = chain_with_chunk_carrier() else {
-            return;
-        };
-        if !ch.chunk.dc_on {
-            eprintln!("the device chunk carrier is not allocated at this load: SKIP");
-            return;
-        }
-        let user = crate::serve::zaya::template::scored_prompts()
-            .remove(0)
-            .user;
-        let ids = tok.encode(&chat(&user));
-        let ids = &ids[..ids.len().min(40)];
-        ch.set_gdn_dial(1);
-        ch.reset();
-        let dev = ch
-            .prefill_prompt(ids, 0, 32, true)
-            .expect("the device chunk");
-        ch.set_gdn_dial(2);
-        ch.reset();
-        let host = ch.prefill_prompt(ids, 0, 32, true).expect("the host chunk");
-        assert_eq!(dev.len(), host.len(), "a logits row per token");
-        for (i, (a, b)) in dev.iter().zip(&host).enumerate() {
-            assert_eq!(
-                bits(a),
-                bits(b),
-                "row {i}: the device chunk form differs from the host chunk form"
-            );
-        }
-    }
-
-    /// **The chunk width sweep with the GDN device chunk on**: every width `2..=40` gives the
-    /// same first greedy token. The chunk form's arithmetic is width-dependent (a different
-    /// composition rounds differently), so this is the token pin, not bit-identity - and the
-    /// bit-identity across widths is the projection's pin at dial 0.
-    #[test]
-    #[ignore = "needs the official Bonsai file and a Vulkan device"]
-    fn the_chunk_widths_2_to_40_are_one_token_with_the_gdn_chunk() {
-        let Some((mut ch, tok, _)) = chain_with_chunk_carrier() else {
-            return;
-        };
-        ch.set_gdn_dial(1);
-        let user = crate::serve::zaya::template::scored_prompts()
-            .remove(0)
-            .user;
-        let ids = tok.encode(&chat(&user));
-        let ids = &ids[..ids.len().min(40)];
-        let first = |rows: Vec<Vec<f32>>| {
-            let l = rows.last().expect("one row");
-            (0..l.len()).max_by(|&a, &b| l[a].total_cmp(&l[b])).unwrap()
-        };
-        ch.reset();
-        let want = first(
-            ch.prefill_prompt(ids, 0, 40, false)
-                .expect("the width-40 prefill"),
-        );
-        for w in 2..=40usize {
-            ch.reset();
-            let got = first(
-                ch.prefill_prompt(ids, 0, w, false)
-                    .unwrap_or_else(|e| panic!("width {w}: {e}")),
-            );
-            assert_eq!(got, want, "width {w}: the first token differs");
-        }
-    }
-
     /// **The dial-zero arm's first continuation token is the recorded one** (the bisect's pin,
     /// Orca item 709). With the device per-token rule the arithmetic prompt's continuation begins
     /// `4754, 8944, 763, 220, ...` (receipt `3090ti/rows-chunk-20261220T054433Z.jsonl`,
@@ -4461,8 +4087,7 @@ mod chunk_tests {
 
     /// Every chunk width `2..=40` folds the same prompt to the same last logits, bit for bit: a
     /// column's arithmetic in the batch GEMM does not depend on the chunk it was grouped in.
-    /// (With the GDN chunk form on, the recurrence's composition is width-dependent: this is the
-    /// projection's pin, so the tail is the per-token rule.)
+    /// (The tail is the device per-token rule at every width: this is the projection's pin.)
     #[test]
     #[ignore = "needs the official Bonsai file and a Vulkan device"]
     fn the_chunk_widths_2_to_40_are_one_answer() {
