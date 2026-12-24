@@ -1,0 +1,79 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `release` profile [optimized] target(s) in 0.42s
+     Running unittests src/lib.rs (<target>/release/deps/peregrine-c97a9697d0a497ce)
+
+running 336 tests
+test countlm::tests::bump_saturates_at_i32_max ... ok
+test countlm::tests::a_nan_read_reports_nan_bits_per_byte_rather_than_99_66 ... ok
+test countlm::tests::merge_unfold_exact_with_matching_canon ... ok
+test countlm::tests::merge_rejects_mismatched_canon - should panic ... ok
+test countlm::tests::merge_unfold_exact ... ok
+test countlm::tests::negative_counts_do_not_poison_the_read ... ok
+test countlm::tests::observe_merge_weighted_and_canonical_entries_roundtrip ... ok
+test countlm::tests::reader_saturates_counts_past_i32 ... ok
+test countlm::tests::read_is_sane ... ok
+test countlm::tests::sum_is_the_merge_monoid ... ok
+test countlm::tests::the_old_max_idiom_launders_an_all_nan_surface_to_zero ... ok
+test countlm::tests::unfold_read_is_exact_overlapping_and_repeated ... ok
+test countlm::tests::unfold_read_is_exact_disjoint_keys ... ok
+test countlm::tests::unfold_rejects_mismatched_canon - should panic ... ok
+test countlm::tests::signature_matching_does_not_certify_the_read ... ok
+test serve::beta::tests::beta_moments_are_the_tempered_moments ... ok
+test countlm::tests::unlearning_equals_never_having_seen_it ... ok
+test serve::beta::tests::derived_temperature_is_off_unless_asked ... ok
+test serve::beta::tests::beta_settles_on_the_closed_form_root ... ok
+test countlm::tests::seed_rejects_non_canonical_keys ... ok
+test serve::countlm_serve::tests::engine_load_refuses_a_count_model_dir_by_name - should panic ... ok
+test serve::countlm_serve::tests::model_id_is_escaped ... ok
+test serve::countlm_serve::tests::a_dropped_client_stops_generation ... ok
+test countlm::tests::merge_reproduces_the_direct_fold_read_exhaustively ... ok
+test countlm::tests::seed_roundtrip ... ok
+test serve::countlm_serve::tests::sampler_follows_the_distribution_and_the_nucleus ... ok
+test serve::countlm_serve::tests::completions_are_deterministic_per_seed ... ok
+test serve::countlm_serve::tests::utf8_chunker_matches_lossy_decoding_for_any_chunking ... ok
+test countlm::tests::the_merged_read_is_order_free_and_shard_count_free ... ok
+test serve::decider::tests::fold_decider_separates_small_lookup_from_code_and_math ... ok
+test serve::decider::tests::systemone_answers_typed_questions_from_the_gram_basis ... ok
+test serve::decider::tests::http_surface_serves_decide_search_and_rejects_empty ... ok
+test serve::decider::tests::systemone_noul_measures_criteria_coverage ... ok
+test serve::countlm_serve::tests::loader_detects_and_roundtrips_the_artifact ... ok
+test serve::decider::tests::systemone_reads_the_state_and_not_the_option_order ... ok
+test serve::decider_image_tests::a_text_only_decider_refuses_an_image ... ok
+test serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically ... FAILED
+test serve::countlm_serve::tests::routes_models_health_and_the_error_paths ... ok
+test serve::decider_image_tests::empty_image_fields_do_not_imply_image_support ... ok
+test serve::decider_image_tests::health_declares_the_actual_input_and_score_semantics ... ok
+test serve::decider_image_tests::a_malformed_image_is_refused ... ok
+test serve::decider_image_tests::image_evidence_is_never_silently_dropped ... ok
+test serve::generate::tests::greedy_is_argmax ... ok
+test serve::generate::tests::nucleus_keeps_a_valid_index ... ok
+test serve::generate::tests::temp_sampling_is_deterministic_and_in_range ... ok
+test serve::generate::tests::the_penalty_must_see_the_carried_utterance_not_only_this_turn ... ok
+test serve::gguf::tests::a_missing_part_holding_only_nextn_tensors_loads ... ok
+test serve::gguf::tests::a_missing_part_holding_the_ple_table_refuses_by_name ... ok
+test serve::gguf::tests::a_missing_part_with_no_split_tensor_count_refuses ... ok
+test serve::gguf::tests::a_presence_gated_marker_in_the_missing_part_refuses_by_name ... ok
+test serve::gguf::tests::a_present_but_corrupt_sibling_is_still_an_error ... ok
+test serve::gguf::tests::a_split_named_file_short_a_needed_tensor_refuses_by_name ... ok
+test serve::gguf::tests::a_split_named_file_with_a_complete_tensor_set_loads ... ok
+test serve::gguf::tests::a_tensor_in_two_parts_refuses_by_name ... ok
+test serve::gguf::tests::pq2_0_bits_per_weight ... ok
+test serve::gguf::tests::pq2_0_block_is_ternary ... ok
+test serve::gguf::tests::pq2_0_codes_are_q2_0_ordered ... ok
+test serve::gguf::tests::rejects_non_gguf ... ok
+test serve::gguf::tests::the_skip_list_names_the_nextn_block_and_nothing_else ... ok
+test serve::decider_image_tests::image_named_state_metadata_remains_valid_text_evidence ... ok
+test serve::decider_image_tests::an_image_conditioned_decider_reads_what_only_the_image_says ... ok
+test serve::countlm_serve::tests::score_equals_reader_bits_per_byte_exactly ... ok
+test serve::countlm_serve::tests::loader_refuses_bad_artifacts_without_panicking ... ok
+test serve::decider_image_tests::the_image_lift_reports_its_own_cone ... ok
+test serve::decider_image_tests::the_wire_carries_the_image_into_the_answer ... ok
+test serve::countlm_serve::tests::streaming_concatenates_to_the_nonstreaming_text ... ok

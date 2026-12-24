@@ -1,0 +1,11 @@
+== 2026-12-24T01:00:11Z group rows label 113-1e397156 tree <tree>
+== host readings
+NVIDIA GeForce RTX 3090 Ti, 550.163.01, 24564 MiB, 3444 MiB, 20798 MiB, 0 %
+               total        used        free      shared  buff/cache   available
+Mem:           14889        1953        9940          42        3388       12935
+== binaries
+d396b94f09e6023b
+079320dfc3be4704
+== the artifact
+ededc9fc0a8a6a8d
+MemAvailable 12955 MiB (the 12,000 MiB gate)
