@@ -102,9 +102,11 @@ every row; every receipt holds all its rows.
 
 **The first-token agreement against the CPU reference** [real ededc9fc0a8a]: `3060/vscpu-attn{1,0}-20261221T052009Z.jsonl` and `3090ti/vscpu-attn{1,0}-20261221T054539Z.jsonl`, the same three numbers in all four runs (1 layer 0.4968 / 4 layers 0.6761 / 64 layers 5.1409).
 
-## The GDN device chunk round (the 3090 Ti under the host lease, 2026-12-21T23:50Z-2026-12-22T01:49Z; the 3060 box attempted and starved)
+## The GDN device chunk round (the 3090 Ti under the host lease, 2026-12-21T23:50Z-2026-12-22T01:49Z; the 3060 box attempted and starved) - the chunk arms dropped at the v0.5.0 tag
 
-The head measured: apeiron PR 142 head `9bb057b1` (code `bb7d48cc`; its later `f11fdca7` changes no kernel), taken by the local path override (uncommitted, never shipped). The dial `SERVEFOLD_BONSAI_GDN_CHUNKED`: unset or `1` the device chunk, `0` the device per-token rule, `2` the host chunk form, `3` the host per-token rule. The artifact [real ededc9fc0a8a].
+The head measured: apeiron PR 142 head `9bb057b1` (code `bb7d48cc`; its later `f11fdca7` changes no kernel), taken by the local path override (uncommitted, never shipped). The dial `SERVEFOLD_BONSAI_GDN_CHUNKED`: unset or `0` the device per-token rule, `1` the device chunk, `2` the host chunk form, `3` the host per-token rule. The artifact [real ededc9fc0a8a].
+
+**At the v0.5.0 rebase (2026-12-24) the chunk arms were dropped** - apeiron PR 142 is open and not in the tag, and the owner leans not to use the form (item 748): the device chunk form, the host chunk forms, their two pins and their receipts (the `gdn-chunked/` directory, the dial-1 rows and profiles, the dial-1 pin log, the chunk round's cut suite log on the box) are removed from the branch forward, never rewritten. The records that remain are the dial-0 (the per-token rule, the default) rows and profiles of that round and the dial-zero fix round below.
 
 Every comparison in this section is like-for-like on one split, `split=ededc9fc0a8a`.
 
@@ -112,17 +114,16 @@ Every comparison in this section is like-for-like on one split, `split=ededc9fc0
 
 | row | receipt |
 |---|---|
-| the gpu-feature lib suite (305 passed / 10 failed / 26 ignored) | `3090ti/libsuite-20261221T235056Z.log` |
-| the two-backend identity `split=ededc9fc0a8a`, the width sweep, the same prompt twice, the chunked-vs-sequential first token, the tail, the fold, the batch GEMM, the two offset pins, the device parity | `3090ti/pin-<test name>-20261221T235056Z.log` |
-| the stage table, the per-token rule / the device chunk | `3090ti/prof-gdn0-20261221T235056Z.jsonl`, `3090ti/prof-gdn1-20261221T235056Z.jsonl` |
-| the rows: chunk 32, dial 0 and 1 | `3090ti/dev-chunk32-gdn{0,1}-20261221T235836Z.jsonl`, `3090ti/engine-chunk32-gdn{0,1}-20261221T235836Z.jsonl` |
-| the rows: chunk 64, dial 1 (the first hold) | `3090ti/dev-chunk64-gdn1-20261221T235836Z.jsonl`, `3090ti/engine-chunk64-gdn1-20261221T235836Z.jsonl` |
-| the rows: chunk 64, dial 0 and 1 (the second hold) | `3090ti/dev-chunk64-gdn{0,1}-20261222T010127Z.jsonl`, `3090ti/engine-chunk64-gdn{0,1}-20261222T010127Z.jsonl` |
+| the gpu-feature lib suite at that head (305 passed / 10 failed / 26 ignored) | `3090ti/libsuite-20261221T235056Z.log` |
+| the pins that remain on the branch: the width sweep first token, the same prompt twice, the chunked-vs-sequential first token, the tail, the fold, the batch GEMM, the two offset pins, the device parity | `3090ti/pin-<test name>-20261221T235056Z.log` |
+| the stage table, the per-token rule (dial 0) | `3090ti/prof-gdn0-20261221T235056Z.jsonl` |
+| the rows: chunk 32, dial 0 | `3090ti/dev-chunk32-gdn0-20261221T235836Z.jsonl`, `3090ti/engine-chunk32-gdn0-20261221T235836Z.jsonl` |
+| the rows: chunk 64, dial 0 (the second hold) | `3090ti/dev-chunk64-gdn0-20261222T010127Z.jsonl`, `3090ti/engine-chunk64-gdn0-20261222T010127Z.jsonl` |
 | the host lease log | `3090ti/lease-gdnchunk.log` |
 
-The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The two rows holds are 23:58:39-00:57:58Z (cut at the 1,800 s cap after the chunk-64 device rows; the dial-0 64 pair and the dial-1 64 pair were then re-run in the second) and 01:01:27-01:49:45Z (1,307 s).
+The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The two rows holds are 23:58:39-00:57:58Z (cut at the 1,800 s cap after the chunk-64 device rows) and 01:01:27-01:49:45Z (1,307 s).
 
-**The 3060 box**: the item lease was held by other lanes through every attempt (two `flock -w 900` NOT-RUNs), then a hold at 00:20:51Z ran the gpu-feature lib suite and the 1,800 s cap cut it at 58 tests under the box's shared load (load average 40-60). No pin or row completed at this head on the box. The receipts of those holds: `3060/libsuite-9bb057b1-cut-at-the-cap.log`, `3060/lease-gdnchunk.log`.
+**The 3060 box**: the item lease was held by other lanes through every attempt (two `flock -w 900` NOT-RUNs), then a hold at 00:20:51Z ran the gpu-feature lib suite and the 1,800 s cap cut it under the box's shared load (load average 40-60). No pin or row completed at this head on the box. The lease log of those holds: `3060/lease-gdnchunk.log`.
 
 ## The dial-zero fix round (the 3090 Ti under the host lease, 11:44:55-11:50:43Z, one hold)
 
@@ -135,7 +136,6 @@ The fix `5ff1a6ea` (the gate-norm rows dispatch back on the dial-zero arm after 
 | the dial-zero stage table at the fix head [real ededc9fc0a8a] | `bisect-dial0/fix/prof-gdn0-fix.jsonl` |
 | the dial-zero rows at the fix head (32/29/53/264/2,062 tok) [real ededc9fc0a8a] | `bisect-dial0/fix/rows-gdn0-fix.jsonl` |
 
-The rows at the fix head, the DeviceChain, chunk 32, dial 0 beside dial 1 on this host [real ededc9fc0a8a]:
-- dial 0 (the per-token rule, the default): prefill 13.2/13.7/12.4/12.6 tok/s at 32/29/53/264, the 2K prefill 11.4 tok/s, TTFT 181.49 s, decode 5.7 tok/s [real ededc9fc0a8a].
-- dial 1 (the device chunk, the opt-in): prefill 6.1/6.3/6.8/7.5, the 2K prefill 7.2, TTFT 285.56 s, decode 1.8 [real ededc9fc0a8a].
+The rows at the fix head, the DeviceChain, chunk 32, dial 0 (the per-token rule, the default) on this host [real ededc9fc0a8a]:
+- dial 0: prefill 13.2/13.7/12.4/12.6 tok/s at 32/29/53/264, the 2K prefill 11.4 tok/s, TTFT 181.49 s, decode 5.7 tok/s [real ededc9fc0a8a]. (The dial-1 row of that round was removed with the chunk arm at the v0.5.0 rebase.)
 - the dial-zero stage table at the fix head: device total 133,468.2 us a step, host 11,667.6 us, 1,767 dispatches, wall 201.9 ms; `gdn conv+silu` 55.4 %, the gemv 30.4 %, the delta rule 3,446.8 us (2.6 %), the gated norm 2,566.1 us (1.9 %) [real ededc9fc0a8a].

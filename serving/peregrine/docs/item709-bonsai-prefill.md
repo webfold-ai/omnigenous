@@ -638,114 +638,44 @@ attention read is a fraction of the host share, so moving it to the device canno
 step's rate by the factor the target needs. The remaining levers are the per-row GDN tail
 (55.3 % of the device time) and the gemv's occupancy, not the read.
 
-### 1g. The GDN tail's device chunk form (item 748's kernel, wired here; the default per the ruling)
+### 1g. The GDN tail's chunk form - measured, then dropped at the v0.5.0 tag
 
-The chunk path's GDN recurrence can run apeiron's `delta_chunk_module` on the device as the
-OPT-IN arm (apeiron PR 142 head 9bb057b1, the measured head; its later f11fdca7 changes no kernel).
-The dial, captured at load: unset or `0` the device per-token rule (the DEFAULT), `1` the device
-chunk, `2` the host chunk form (`delta_head_chunk`, the identity pin's other backend), `3` the
-host per-token rule (`delta_head_step_ref`, the oracle). The host chunk form is never a default.
-The chunk width is the prefill chunk width (the rows run 32 and 64); the per-token cost of the
-form rises with it, because the entry state is decoded, transposed and re-encoded once a chunk.
+The chunk path's GDN recurrence ran apeiron's `delta_chunk_module` on the device as an opt-in
+arm (apeiron PR 142, the item 748 kernel), and the dial `SERVEFOLD_BONSAI_GDN_CHUNKED` carried
+four arms: `0` the device per-token rule (the default), `1` the device chunk, `2` the host chunk
+form (`delta_head_chunk`), `3` the host per-token rule (the oracle).
 
-**The owner's decision on this round's measurement**: speed over the reference, and the chunk form
-is slower with a decode loss in the chain as wired, so the default is the device per-token rule and
-the device chunk is the opt-in arm; item 748's research chat carries the question whether the
-primitive is wanted at all as an opt-in.
+**The measurement's verdict (2026-12-21/22, the 3090 Ti, the records that remain)**: the device
+chunk was bit-identical to the host chunk form on the chain's own rows, and it was slower on
+every row: item 748's lever was measured against the HOST per-token rule, while the chain's
+device per-token rule is already cheap - the whole tail is about 3.4 ms for the 48 layers in the
+dial-0 stage table (`3090ti/prof-gdn0-20261221T235056Z.jsonl`). The decode rate also fell with the
+dial on: the tail's state and stage buffers become host-visible when the dial is non-zero, and the
+per-token decode kernel then reads its state over the PCIe window. So the default stayed the
+device per-token rule and the chunk form was the opt-in arm.
 
-The chain stages the rule's own words: the conv, L2 and gate rows kernels are unchanged, so the
-kernel's `q|k|v`, beta and decay are the device rule's inputs. The state is transposed between the
-chain's f32 `M[j][i]` store and the kernel's key-row-major Q32.32 `S[i][j]` and back. The kernel's
-`c` (the deferred decay) is one word a head, written once at load to `1`: the exit state is real
-and the host form resets `c = 1 << 32` at exit, so there is no decay left to fold. The kernel's
-refusal channel is one status word a head: a non-positive chunk count, an entry or exit word
-beyond `STATE_BOUND` is refused with no state write, and the chain returns the layer and head by
-name. A one-row tail has no chunk form (the kernel is 2..=CHUNK_MAX rows) and runs the per-token
-rule.
+**Dropped at the v0.5.0 rebase (2026-12-24)**: apeiron PR 142 is open and not in the tag, and the
+owner leans not to use the form (item 748). The branch forward removes the device chunk form (its
+per-head Q32.32 carrier and its kernel wiring), the host ChunkAffine arm and the host WY/UT chunk
+arm, the two pins of those arms, the `bonsai25_gdn_quality` example, and their receipts (the
+`gdn-chunked/` directory, the dial-1 rows and profiles, the dial-1 pin log). Kept: the device
+per-token rule (dial `0`, the default) with the dial-zero fix, the host per-token rule (dial `3`,
+the A/B oracle: `delta_head_chunk` at one row, exact against `delta_head_step_ref`), the item 720
+row-batched tail and its pins, and the dial-0 records below. The dial refuses `1` and `2` by name
+at the load.
 
-**The pins** (the 3090 Ti, the host lease, the artifact [real ededc9fc0a8a]; receipts
-`3090ti/pin-*-20261221T235056Z.log` and `3090ti/libsuite-20261221T235056Z.log`):
-
-- **the two-backend identity** `the_device_chunk_form_is_the_host_chunk_form`: the same chunked
-  prefill through the device kernel and through the host WY/UT chunk, every logits row
-  bit-identical - 1 passed (20.63 s). The same pin on the 3060 passed at the previous head
-  da1ccdc0 (39.32 s) before the fix round.
-- **the width sweep** `the_chunk_widths_2_to_40_are_one_token_with_the_gdn_chunk`: every width
-  2..=40 gives the same first greedy token with the device chunk on - 1 passed (239.76 s). The
-  projection's bit-identity across the widths is `the_chunk_widths_2_to_40_are_one_answer`,
-  now run at dial 0 (the recurrence's composition is width-dependent, so bit-identity across
-  widths cannot hold with the chunk form on).
-- **the same prompt twice** `the_same_prompt_twice_is_bit_identical`: 1 passed (17.04 s).
-- **the chunked-equals-sequential first token** `the_chunked_prefill_is_the_sequential_prefill`:
-  with the device chunk on, the first greedy token equals the sequential per-token path's on all
-  five scored prompts - 1 passed (76.49 s).
-- **the tail** `a_tail_batch_reads_only_its_own_columns`, **the fold** and the batch GEMM oracles,
-  **the offset pins** and **the Bonsai device parity** `device_parity_on_the_official_file`: 1
-  passed each.
-- **the gpu-feature lib suite** at this head: 305 passed / 10 failed / 26 ignored on the 3090 Ti -
-  the same 305/10 count as the earlier receipt, the known-list failures (named in 1f), none in a
-  file this change touches.
-
-**The 3060 box at this head**: the item lease was held by other lanes through every attempt (two
-900 s waits NOT-RUN), then a hold at 00:20:51Z ran the gpu-feature lib suite and the 1,800 s cap
-cut it at 58 tests under the box's shared load (load average 40-60). No pin or row completed there
-at 9bb057b1; the box's identity pin passed at the previous head da1ccdc0 (39.32 s), before the
-fix round.
-
-**The stage table before and after the form** (`--profile --chunk 32`, one step, the 3090 Ti,
-the same receipt: `3090ti/prof-gdn{0,1}-20261221T235056Z.jsonl`):
-
-| the GDN tail | device us/step | host us/step | dispatches | wall ms | the GDN tail's share |
-|---|---:|---:|---:|---:|---:|
-| per-token rule (dial 0) | 133,401.6 | 12,102.9 | 1,767 | 201.7 | 61.4 % |
-| device chunk (dial 1) | 509,160.4 | 13,795.5 | 1,767 | 580.5 | 89.9 % |
-
-The recurrence dispatch itself: 3,436.5 us for the 48 layers at the per-token rule, 378,708.0 us
-for the 48 chunk dispatches (7,889.7 us each) at the device chunk. The chunk is not a win on this
-chain: **the 5.85x row of item 748 is against the HOST per-token rule** (3,858.2 us/token,
-`synthetic` capture rows), not against the chain's device rule, which is already 3,436.5 us/token
-for the whole tail. The WY form's per-row arithmetic (the forward substitution and the redundant
-key dots, in software i64) is about 3.4x the per-token kernel's per row at chunk 32, and the
-readout of the profile's step is 3.8x the device time.
-
-**The rows** (greedy, one slot, a fresh state, MTP off - the Engine skips the draft block, so
-there is no MTP-on row; DeviceChain `--bench --repeat 1 --chunk N --ctx 256,2048 --n 32`, Engine
-`as-stored 2048 32 4096`; the receipts `3090ti/*-chunk*-gdn*-20261221T235836Z.jsonl`):
-
-| host | arm | chunk | dial | prefill tok/s (32/29/53/264) | 2K prefill | 2K TTFT s | 2K decode | VRAM MiB |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 3090 Ti | DeviceChain | 32 | 0 | 13.5/14.1/12.8/13.0 | 11.7 | 176.87 | 5.7 | 7,467 |
-| 3090 Ti | DeviceChain | 32 | 1 | 6.1/6.3/6.8/7.5 | 7.2 | 285.56 | 1.8 | 7,334 |
-| 3090 Ti | DeviceChain | 64 | 0 | 13.7/13.9/16.4/14.8 | 13.1 | 157.09 | 5.7 | 7,467 |
-| 3090 Ti | DeviceChain | 64 | 1 | 7.8/8.3/7.1/6.3 | 5.9 | 348.52 | 1.8 | 7,334 |
-| 3090 Ti | Engine | 32 | 0 | 12.9-14.5/14.0-14.1/13.6 | 12.4 | - | 5.7 | - |
-| 3090 Ti | Engine | 32 | 1 | 6.0-8.2/6.3-8.4/7.0-8.3 | 7.5 | - | 2.1 | - |
-| 3090 Ti | Engine | 64 | 0 | 13.2-14.4/13.9-14.0/16.2-16.3 | 14.0 | - | 5.7 | - |
-| 3090 Ti | Engine | 64 | 1 | 7.7-8.2/8.3/7.1 | 6.0 | - | 2.1 | - |
-
-**The decode regression, named.** The dial is a prefill form, but the decode rate falls 6.3 ->
-1.8 tok/s (DeviceChain) and 6.3 -> 2.1 (Engine) with it on: the chain's recurrent state and the
-tail's `beta`/`decay` stage buffers are host-visible when the dial is non-zero (the host arm reads
-them), and the per-token decode kernel then reads its state over the PCIe window instead of
-device-local memory. A fix keeps the state device-local and stages it only for the chunk, which
-needs a device-to-host copy kernel this pin does not have.
-
-**The quality column** (the greedy continuation of every row, dial 1 against dial 0, the same
-prompt and artifact, split=ededc9fc0a8a). The dial-1 continuations are the chain's own record,
-token for token: all five prompts' `out_ids` equal the earlier `rows-chunk-20261220T054433Z`
-receipt's (the per-token default at that head), so the device chunk preserves every answer. The
-dial-0 arm at THIS head is degenerate - repeated `6844` words, "BABABABA..." - on every prompt, in
-both the DeviceChain and the Engine receipts, while the dial-1 and dial-2 arms reproduce the old
-answers; `deltanet_rows.rs` is byte-identical to the previous working override's, so the defect is
-in the merged main's per-token rows path, not in this diff, and it needs a follow-up. The quality
-RECORD for the chunk form against the per-token rule is item 748's own table (the perplexity moves
-by a few tenths of a percent), measured on the host chunk, plus this round's identity pin: the
-device chunk is the host chunk bit for bit.
-
-**The target** stays unmet: the best row is the per-token arm, prefill 13.1 (chunk 64) against
-Prism's 1,838 is 140x, and decode 5.7 against 93.33 is 16.4x; with the device chunk the rows are
-worse (7.2 at 2K, chunk 32; 5.9 at chunk 64), not better.
-
+**The dial-zero defect and its fix (the record kept)**: the first bad commit was the chain commit
+`9fca0698` - the gated-norm rows dispatch moved inside the non-zero-dial branch, so the default
+arm lost it and the continuation collapsed to one repeated token; the pin
+`the_dial_zero_continuation_is_the_recorded_one` is RED at `665df33e` and GREEN at the fix
+`5ff1a6ea` (`bisect-dial0/fix/`). The dial-0 rows at the fix head on the 3090 Ti (DeviceChain,
+chunk 32): prefill 13.2/13.7/12.4/12.6 tok/s at 32/29/53/264, the 2K prefill 11.4 tok/s, TTFT
+181.49 s, decode 5.7 tok/s [real ededc9fc0a8a] (`bisect-dial0/fix/rows-gdn0-fix.jsonl`); the
+dial-0 stage table: device total 133,468.2 us a step, host 11,667.6 us, 1,767 dispatches, wall
+201.9 ms (`bisect-dial0/fix/prof-gdn0-fix.jsonl`). The reading for the next lever: the chain's
+per-token GDN rule is already cheap on the device; the tail's share is the surrounding small
+kernels and the host-visible state round trips - fusion and device-local state (item 773), not
+the chunk form.
 
 ### 2. The fold on device
 
