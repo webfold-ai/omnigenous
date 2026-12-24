@@ -8,7 +8,7 @@ help: Check that the patched package version and available features are compatib
       what is locked in the Cargo.lock file, run `cargo update` to use the new
       version. This may also occur with an optional dependency that is not enabled.
     Finished `test` profile [optimized + debuginfo] target(s) in 0.42s
-     Running unittests src/lib.rs (<home>/item709-target/debug/deps/peregrine-636c4ddb2d649181)
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-636c4ddb2d649181)
 
 running 2 tests
 test serve::model::asstored_device_tests::device_parity_on_the_official_file ... ok

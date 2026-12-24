@@ -9,7 +9,7 @@ help: Check that the patched package version and available features are compatib
       version. This may also occur with an optional dependency that is not enabled.
    Compiling peregrine v0.1.0 (<target>/serving/peregrine)
     Finished `test` profile [optimized + debuginfo] target(s) in 13.89s
-     Running unittests src/lib.rs (<home>/item709-target/debug/deps/peregrine-636c4ddb2d649181)
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-636c4ddb2d649181)
 
 running 7 tests
 test serve::model::asstored_device_tests::device_parity_on_the_official_file ... # device NVIDIA GeForce RTX 3060

@@ -11,7 +11,7 @@ help: Check that the patched package version and available features are compatib
       Adding apeiron v0.4.2 (<apeiron>)
       Adding nous v0.1.0 (<apeiron>/nous)
     Finished `test` profile [optimized + debuginfo] target(s) in 0.43s
-     Running unittests src/lib.rs (<home>/item709-target/debug/deps/peregrine-636c4ddb2d649181)
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-636c4ddb2d649181)
 
 running 1 test
 test serve::model::bonsai::gpu::chunk_tests::the_super_chunk_boundary_is_the_sequential_prefill ... ok

@@ -12,7 +12,7 @@ help: Check that the patched package version and available features are compatib
       Adding nous v0.1.0 (<apeiron>/nous)
    Compiling peregrine v0.1.0 (<target>/serving/peregrine)
     Finished `test` profile [optimized + debuginfo] target(s) in 12.39s
-     Running unittests src/lib.rs (<home>/item709-target/debug/deps/peregrine-636c4ddb2d649181)
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-636c4ddb2d649181)
 
 running 336 tests
 test countlm::tests::merge_rejects_mismatched_canon - should panic ... ok

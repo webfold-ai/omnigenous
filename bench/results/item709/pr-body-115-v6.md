@@ -14,7 +14,7 @@ The Bonsai 2.5-27B as-stored device chain's next levers on the v0.5.0 basis, sta
 
 **the 3090 Ti host, under the shared lease**, each in its own process: the Bonsai device parity 0.51 s; the DM32 oracle 0.13 s; the device fold parity 0.13 s; the zero-offset identity 0.18 s; the row chunk through offsets 0.13 s; the tail pin 0.18 s; the GEMM pin (the coopmat PQ2 GEMM against the DP4A batch) 0.20 s; the fold pin (item 720's batch fold against the per-row list) 12.79 s; the tail pin (item 720's row-batched GDN tail against the per-row form) 48.00 s; the two-backend identity (the device attention read against the host twin) 14.11 s; the same-prompt test 14.27 s; the chunked-equals-sequential first token 33.03 s; the width sweep 157.16 s; the super-chunk boundary 525.67 s; the dial-zero continuation 11.82 s [real ededc9fc0a8a].
 
-The gpu-feature lib suite, the 3060 box: **CUT - no result line, 63 tests ran**; the failures are `modelfold_written_artifact_loads_and_scores_identically` - the item 578 pre-existing test, the item 710 merge gate's host classes (a missing checkpoint, the tier fixture) and the flaky GPU timing tests; none is in a file this branch touches.
+The gpu-feature lib suite, the 3060 box: **311 passed / 5 failed / 25 ignored in 32.67 s**; the failures are `modelfold_written_artifact_loads_and_scores_identically`, `idx_topk_cut_timings`, `gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes`, `llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`, `nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity` - the item 578 pre-existing test, the item 710 merge gate's host classes (a missing checkpoint, the tier fixture) and the flaky GPU timing tests; none is in a file this branch touches.
 
 The gpu-feature lib suite, the 3090 Ti host: **307 passed / 9 failed / 25 ignored in 16.18 s**; the failures are `qwen35_dir_first_token_unchanged`, `modelfold_written_artifact_loads_and_scores_identically`, `tiers_profile_placement_ties_take_the_lower_index`, `tiers_profile_placement_hot_first_within_the_budget`, `tiers_profile_short_tally_plans_its_tail_uniform`, `llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`, `nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`, `qwen4_device_chain_serves_a_tiered_model`, `vram_pool_zz_static_placement_rows_match_the_resident_home_bit_for_bit` - the item 578 pre-existing test, the item 710 merge gate's host classes (a missing checkpoint, the tier fixture) and the flaky GPU timing tests; none is in a file this branch touches.
 
@@ -38,6 +38,10 @@ Like-for-like on one split (split=ededc9fc0a8a): the same artifact and the same 
 | 3090 Ti | DeviceChain | 64 | 1 | 13.1 / 13.8 / 16.1 / 14.5 | 12.9 | 159.659 | 6.3-6.4 / 5.9 | 7,466 | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/dev-chunk64-attn1.jsonl` |
 | 3090 Ti | Engine | 64 | 0 | 13.0-14.4 / 14.0 / 16.2 / - | 15.2 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn0.jsonl` |
 | 3090 Ti | Engine | 64 | 1 | 13.0-14.4 / 13.9-14.0 / 16.2 / - | 13.8 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn1.jsonl` |
+| 3060 | DeviceChain | 32 | 1 | 9.7 / 10.1 / 9.2 / 9.2 | 7.8 | 263.695 | 5.6-5.7 / 4.3 | 7,378 | `rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/dev-chunk32-attn1.jsonl` |
+| 3060 | Engine | 32 | 1 | 9.6-10.0 / 10.1-10.2 / 9.6-9.7 / - | 7.2 | - | 5.1 | - | `rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/engine-chunk32-attn1.jsonl` |
+| 3060 | DeviceChain | 32 | 0 | 9.8 / 9.8 / 9.1 / 8.8 | 7.7 | 268.71 | 4.5-5.8 / 3.5 | 6,847 | `rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/dev-chunk32-attn0.jsonl` |
+| 3060 | Engine | 32 | 0 | 10.0-10.1 / 9.3 / 9.1-9.4 / - | 7.5 | - | 2.9 | - | `rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/engine-chunk32-attn0.jsonl` |
 
 The Prism fork row (`1,838` prefill, `93.33` decode) is the item 688 record's, not re-run here.
 
@@ -45,7 +49,7 @@ The stage table (`--profile --chunk N`, one step, the 3090 Ti): chunk 32 attn 0:
 
 ## The target
 
-Not met, with the mechanism named: the step is the per-row GDN tail's surrounding small kernels and the host-visible state round trips, and the gemv - the chain's per-token GDN rule is already cheap on the device, and the device attention read is exact but not a 2K win. The next lever is fusion and device-local state (item 773).
+Not met, as measured against Prism on the one split: the best 2K prefill at this head is 15.2 tok/s (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn0.jsonl`) and the best 2K decode 6.7 tok/s (`rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/engine-chunk32-attn0.jsonl`) against the Prism fork's `1,838` and `93.33` - about 121x and 13.9x [projection: the ratios of the quoted record to the measured rows], so neither bound (prefill within 3x, decode within 2x) is met. The mechanism, named: the step is the per-row GDN tail's surrounding small kernels and the host-visible state round trips, and the gemv - the chain's per-token GDN rule is already cheap on the device, and the device attention read is exact but not a 2K win. The next lever is fusion and device-local state (item 773).
 
 ## Dependency
 

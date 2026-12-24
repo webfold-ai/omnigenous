@@ -13,3 +13,18 @@
 2026-12-24T03:42:54Z hold rc=124 wall 1800s of 1800s vram_end=2272 MiB group: pins out <path>
 2026-12-24T03:42:54Z released
 2026-12-24T03:43:10Z gap: sleeping 1784s to keep the 1800s free window after 2026-12-24T03:42:54Z (the last release on this device, any lane)
+2026-12-24T04:34:23Z lease taken inode 13643949 pid 985431 device: NVIDIA GeForce RTX 3060, 580.196.07, 1 MiB group: suite cap 1800s out <path>
+2026-12-24T04:34:57Z hold rc=101 wall 34s of 1800s vram_end=1 MiB group: suite out <path>
+2026-12-24T04:34:57Z released
+2026-12-24T04:35:02Z gap: sleeping 1795s to keep the 1800s free window after 2026-12-24T04:34:57Z (the last release on this device, any lane)
+2026-12-24T05:19:44Z hold rc=0 wall 96s of 1800s vram_end=1 MiB group: count out <path>
+2026-12-24T05:19:44Z released
+2026-12-24T05:20:38Z gap: sleeping 1746s to keep the 1800s free window after 2026-12-24T05:19:44Z (the last release on this device, any lane)
+2026-12-24T05:38:44Z gap: sleeping 660s to keep the 1800s free window after 2026-12-24T05:19:44Z (the last release on this device, any lane)
+2026-12-24T05:52:19Z hold rc=101 wall 33s of 1800s vram_end=1 MiB group: 115-suite out <path>
+2026-12-24T05:52:19Z released
+2026-12-24T06:06:27Z hold rc=0 wall 848s of 1800s vram_end=1 MiB group: rows32a out <path>
+2026-12-24T06:06:27Z released
+2026-12-24T06:06:41Z gap: sleeping 1786s to keep the 1800s free window after 2026-12-24T06:06:27Z (the last release on this device, any lane)
+2026-12-24T06:53:48Z hold rc=0 wall 797s of 1800s vram_end=1 MiB group: rows32b out <path>
+2026-12-24T06:53:48Z released

@@ -10,7 +10,7 @@ help: Check that the patched package version and available features are compatib
    Compiling nous v0.1.0 (<apeiron>/nous)
    Compiling peregrine v0.1.0 (<target>/serving/peregrine)
     Finished `test` profile [optimized + debuginfo] target(s) in 15.43s
-     Running unittests src/lib.rs (<home>/item709-target/debug/deps/peregrine-71c1aa71b881b1a8)
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-71c1aa71b881b1a8)
 
 running 1 test
 test serve::model::bonsai::gpu::chunk_tests::the_serving_path_forms_no_f32_weights ... ok

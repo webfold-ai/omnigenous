@@ -69,7 +69,7 @@ breaks only.
 
 **The pins, the 3090 Ti host, under the shared lease with the 12,000 MiB gate, each in its own process**: the Bonsai device parity 0.51 s; the DM32 oracle 0.13 s; the device fold parity 0.13 s; the zero-offset identity 0.18 s; the row chunk through offsets 0.13 s; the tail pin 0.18 s; the GEMM pin (the coopmat PQ2 GEMM against the DP4A batch) 0.20 s; the fold pin (item 720's batch fold against the per-row list) 12.79 s; the tail pin (item 720's row-batched GDN tail against the per-row form) 48.00 s; the two-backend identity (the device attention read against the host twin) 14.11 s; the same-prompt test 14.27 s; the chunked-equals-sequential first token 33.03 s; the width sweep 157.16 s; the super-chunk boundary 525.67 s; the dial-zero continuation 11.82 s [real ededc9fc0a8a].
 
-**The gpu-feature lib suite, the 3060 box**: CUT - no result line, 63 tests ran - the failures named in the README with their class, none in a file this branch touches.
+**The gpu-feature lib suite, the 3060 box**: 311 passed / 5 failed / 25 ignored in 32.67 s - the failures named in the README with their class, none in a file this branch touches.
 
 **The gpu-feature lib suite, the 3090 Ti host**: 307 passed / 9 failed / 25 ignored in 16.18 s - the failures named in the README with their class, none in a file this branch touches.
 
@@ -88,6 +88,10 @@ the dials: the coopmat on, the device attention read `1` against the host twin `
 | 3090 Ti | DeviceChain | 64 | 1 | 13.1 / 13.8 / 16.1 / 14.5 | 12.9 | 159.659 | 6.3-6.4 / 5.9 | 7,466 | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/dev-chunk64-attn1.jsonl` |
 | 3090 Ti | Engine | 64 | 0 | 13.0-14.4 / 14.0 / 16.2 / - | 15.2 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn0.jsonl` |
 | 3090 Ti | Engine | 64 | 1 | 13.0-14.4 / 13.9-14.0 / 16.2 / - | 13.8 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn1.jsonl` |
+| 3060 | DeviceChain | 32 | 1 | 9.7 / 10.1 / 9.2 / 9.2 | 7.8 | 263.695 | 5.6-5.7 / 4.3 | 7,378 | `rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/dev-chunk32-attn1.jsonl` |
+| 3060 | Engine | 32 | 1 | 9.6-10.0 / 10.1-10.2 / 9.6-9.7 / - | 7.2 | - | 5.1 | - | `rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/engine-chunk32-attn1.jsonl` |
+| 3060 | DeviceChain | 32 | 0 | 9.8 / 9.8 / 9.1 / 8.8 | 7.7 | 268.71 | 4.5-5.8 / 3.5 | 6,847 | `rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/dev-chunk32-attn0.jsonl` |
+| 3060 | Engine | 32 | 0 | 10.0-10.1 / 9.3 / 9.1-9.4 / - | 7.5 | - | 2.9 | - | `rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/engine-chunk32-attn0.jsonl` |
 
 **The stage table** (`--profile --chunk N`, one step):
 
@@ -95,11 +99,13 @@ the dials: the coopmat on, the device attention read `1` against the host twin `
 - 3090 Ti, chunk 32, dev-attn 1: device 134,772.7 us a step, host 11,144.7 us, 1,767 dispatches, wall 208.6 ms; gdn conv+silu 55.2 %, gemv (DP4A Q2 chart) 30.4 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/prof-chunk32-attn1.jsonl`).
 - 3090 Ti, chunk 64, dev-attn 0: device 133,949.4 us a step, host 11,779.2 us, 1,767 dispatches, wall 207.1 ms; gdn conv+silu 55.5 %, gemv (DP4A Q2 chart) 30.2 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/prof-chunk64-attn0.jsonl`).
 - 3090 Ti, chunk 64, dev-attn 1: device 133,911.6 us a step, host 11,154.5 us, 1,767 dispatches, wall 201.7 ms; gdn conv+silu 55.4 %, gemv (DP4A Q2 chart) 30.4 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/prof-chunk64-attn1.jsonl`).
+- 3060, chunk 32, dev-attn 1: device 124,523.6 us a step, host 24,597.3 us, 1,767 dispatches, wall 250.7 ms; gdn conv+silu 42.8 %, gemv (DP4A Q2 chart) 38.9 %, gdn delta rule 7.1 % (`rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/prof-chunk32-attn1.jsonl`).
+- 3060, chunk 32, dev-attn 0: device 131,907.2 us a step, host 25,570.5 us, 1,767 dispatches, wall 265.9 ms; gdn conv+silu 45.8 %, gemv (DP4A Q2 chart) 36.7 %, gdn delta rule 6.7 % (`rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/prof-chunk32-attn0.jsonl`).
 
 **The target** stays unmet with the mechanism named: the step is the GDN tail's surrounding small kernels and the
 host-visible state round trips, and the gemv - the chain's per-token GDN rule is already cheap on the device, and the
 device attention read is exact but not a 2K win. The Prism fork's `1,838` prefill / `93.33` decode are the item 688
-record's rows, quoted. The next lever is fusion and device-local state (item 773).
+record's rows, quoted. The best 2K prefill at this head is 15.2 tok/s and the best 2K decode 6.7 tok/s (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn0.jsonl`, `rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/engine-chunk32-attn0.jsonl`). The next lever is fusion and device-local state (item 773).
 <!-- rebase-v0.5.0-coopmat:end -->
 
 ## The stage table of the current step (the before column)
