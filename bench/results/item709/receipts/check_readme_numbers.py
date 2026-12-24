@@ -22,6 +22,15 @@ NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 ALLOW = {
     "3090": "the RTX 3090 Ti product name - the owner's desktop host, whose lease the item 709 lane owns",
     "3060": "the RTX 3060 product name - the build box's card, under the item lease",
+    "20261219": "the date part of a receipt file name's hold stamp - a name, not a measurement",
+    "20261220": "the date part of a receipt file name's hold stamp - a name, not a measurement",
+    "20261221": "the date part of a receipt file name's hold stamp - a name, not a measurement",
+    "20261222": "the date part of a receipt file name's hold stamp - a name, not a measurement",
+    "20261224": "the date part of a receipt file name's hold stamp - a name, not a measurement",
+    "688": "the Orca item number of the record the Prism fork row is quoted from - a name",
+    "1838": "the Prism fork's prefill figure, QUOTED from the item 688 record and not re-run here: that record is its receipt, named on the row",
+    "93.33": "the Prism fork's decode figure, QUOTED from the item 688 record and not re-run here: that record is its receipt, named on the row",
+    "24,564": "the 3090 Ti's VRAM in MiB as the card reports it - the product's nameplate, in the hold's host readings where a hold has them",
 }
 
 

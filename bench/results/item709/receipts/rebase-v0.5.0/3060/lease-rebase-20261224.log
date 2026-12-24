@@ -1,0 +1,5 @@
+2026-12-24T00:44:22Z lease taken inode 13643949 pid 508643 device: NVIDIA GeForce RTX 3060, 580.196.07, 1 MiB group: pins cap 1800s out <runs>/pins-20261224T004412Z
+2026-12-24T01:14:22Z hold rc=124 wall 1800s of 1800s vram_end=1 MiB group: pins out <runs>/pins-20261224T004412Z
+2026-12-24T01:14:22Z released
+2026-12-24T01:14:33Z gap: sleeping 1789s to keep the 1800s free window after 2026-12-24T01:14:22Z (the last release on this device, any lane)
+2026-12-24T01:44:22Z lease taken inode 13643949 pid 581855 device: NVIDIA GeForce RTX 3060, 580.196.07, 1 MiB group: rows-seq cap 1800s out <runs>/rows-seq-20261224T011422Z

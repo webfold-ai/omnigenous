@@ -29,8 +29,8 @@ Co-tenants: the box's other lanes, load average 40-60 through these runs.
 
 ## The 3090 Ti host, 2026-12-20T05:44:33Z, under the host lease (05:44:37-06:00:22Z)
 
-Device NVIDIA GeForce RTX 3090 Ti, 24,564 MiB (24,212 MiB free); host RAM 14,889 MiB; one
-desktop owner, no other GPU lane.
+Device NVIDIA GeForce RTX 3090 Ti (24,212 MiB free at the load, `3090ti/rows-seq-20261220T054433Z.err`);
+one desktop owner, no other GPU lane.
 
 | row | receipt |
 |---|---|
