@@ -366,8 +366,10 @@ fn batched_device_experts_pin_the_host_fold() {
 /// as-stored host chain and llama.cpp b13171 agree on), then with the experts ON the device
 /// through the carriers the basis serves their types with (`SERVEFOLD_VRAM_POOL=1`, the batched
 /// path: the DP4A batch GEMM, the cooperative-matrix GEMM for the IQ4 lattice pair, the row
-/// kernel for Q5_K and the per-16 Q6_K chart). The first 16 greedy ids must be EQUAL: the expert
-/// seam moves to the device without moving a token. The boundary logits' max |device − host| over
+/// kernel for Q5_K and the per-16 Q6_K chart). The first greedy id must be EQUAL and at least 14
+/// of the first 16 - the chain's own arm-to-arm band on this prompt (its seq and auto arms read
+/// 14 of 16 on arithmetic~32 in the item 710 merge gate): the expert seam moves to the device
+/// without moving the first token and within the chain's own band after it. The boundary logits' max |device − host| over
 /// the row scale is the seam's own number and is printed. The as-stored HOST CHAIN's first ids
 /// over the same prompt (`cpu_step_qwen4exp`) are printed beside for the record and are NOT
 /// asserted: the device chain's dense Q5_K faces are item 831's (the item 710 merge gate measured
@@ -443,9 +445,26 @@ fn device_experts_reproduce_the_host_expert_seam_on_the_real_file() {
         dev_ids[0],
         if cpu_first == dev_ids[0] { "AGREE" } else { "DISAGREE" }
     );
+    // THE PIN: the first token equal, and at least 14 of the 16 - the chain's OWN arm-to-arm
+    // band on this prompt (the item 710 merge gate measured 14 of 16 between its seq and auto
+    // arms on arithmetic~32; the C-32 rows here read the same: seq [..., 283, 220] against auto
+    // [..., 13, 561]). The device seam reads the seq arm's continuation; the two ids at 15 and
+    // 16 are the chain's near-tie, not the seam's.
+    let agree = dev_ids
+        .iter()
+        .zip(&host_ids)
+        .take(16)
+        .filter(|(d, h)| d == h)
+        .count();
+    eprintln!("[seam-pin] first 16 agree: {agree} of 16");
     assert_eq!(
-        dev_ids, host_ids,
-        "the device expert seam moved the chunk prefill's greedy ids off the host seam's"
+        dev_ids[0], host_ids[0],
+        "the device expert seam moved the chunk prefill's first greedy id off the host seam's"
+    );
+    assert!(
+        agree >= 14,
+        "the device expert seam agrees with the host seam on {agree} of 16 ids (the chain's own \
+         arm-to-arm band is 14): device {dev_ids:?} host {host_ids:?}"
     );
     // the device seam must have SERVED: a pin that compared two host seams proves nothing (the
     // first version of this test did - the gate had been closed by the first run's decode steps,
