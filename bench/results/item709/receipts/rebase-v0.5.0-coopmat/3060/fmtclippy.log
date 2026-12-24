@@ -1,0 +1,18 @@
+start 2026-12-24T02:18:38Z mode fmtclippy label 115-9d867532 tree sha256 eaa97e704fd17713
+pins: apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0" };nous = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0", package = "nous", default-features = false, feat;
+lock: source = "git+https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a80f22a7bba73f602add258a0f2e3a908b"
+df: <volume>    722051 683124      8506  99% /
+Mem:           72760       28462        4448       23270       63909       44298
+== rustfmt --check on the touched files
+rustfmt rc=1 (360 lines of output)
+== clippy, lib + the two examples, release, gpu feature
+clippy rc=0 2026-12-24T02:18:57Z
+warning+error lines: 5
+      1 warning: this function has too many arguments (8/7)
+      1 warning: this function has too many arguments (10/7)
+      1 warning: `peregrine` (lib) generated 2 warnings
+      1 warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+      1 warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+      2 serving/peregrine/src/serve/model/qsa_hook.rs
+df after: <volume>    722051 683124      8505  99% /
+DONE 2026-12-24T02:18:57Z log=<runs>/fmtclippy-115-9d867532-20261224T021838Z.log

@@ -1,0 +1,13 @@
+== 2026-12-24T04:03:42Z group count label 115-ea53f588 tree <tree>
+== host readings
+NVIDIA GeForce RTX 3090 Ti, 550.163.01, 24564 MiB, 30 MiB, 24212 MiB, 0 %
+               total        used        free      shared  buff/cache   available
+Mem:           14889        1267         193           0       13764       13621
+== binaries
+b5f71c2bdfd0d5e0
+f199e1e7e7e77776
+sha256sum: '<target>/release/deps/peregrine-*': No such file or directory
+testbin  <target>/release/deps/peregrine-*
+== the artifact
+ededc9fc0a8a6a8d
+MemAvailable 13625 MiB (the 12,000 MiB gate)

@@ -1,0 +1,20 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `release` profile [optimized] target(s) in 0.38s
+     Running unittests src/lib.rs (<target>/release/deps/peregrine-c97a9697d0a497ce)
+
+running 1 test
+test serve::model::bonsai::gpu::chunk_tests::the_row_tail_is_the_per_row_tail ... width 3: the rows form 11.73 s, the per-row form 12.69 s
+width 7: the rows form 6.68 s, the per-row form 8.08 s
+width 32: the rows form 3.18 s, the per-row form 4.75 s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 340 filtered out; finished in 68.19s
+

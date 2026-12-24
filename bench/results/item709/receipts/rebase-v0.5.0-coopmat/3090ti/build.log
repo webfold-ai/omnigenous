@@ -1,0 +1,221 @@
+start 2026-12-24T00:59:36Z mode build label 115-ea53f588 tree sha256 8d023242c3f4f01b
+pins: apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0" };nous = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0", package = "nous", default-features = false, feat;
+<volume><login>--vg-root    922575 575114    300525  66% /
+Mem:           14889        1719       10367          42        3195       13169
+warning: unused workspace dependency `axum`
+  --> Cargo.toml:81:1
+   |
+81 | axum = "0.7"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `axum`
+warning: unused workspace dependency `crypto-common`
+   --> Cargo.toml:115:1
+    |
+115 | crypto-common = "0.2"
+    | ^^^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `crypto-common`
+warning: unused workspace dependency `digest`
+   --> Cargo.toml:114:1
+    |
+114 | digest = { version = "=0.11.0-rc.10", default-features = false }
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `digest`
+warning: unused workspace dependency `iroh-relay`
+  --> Cargo.toml:78:1
+   |
+78 | iroh-relay = { version = "1.0.2", features = ["metrics"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `iroh-relay`
+warning: unused workspace dependency `peregrine-eval`
+  --> Cargo.toml:25:1
+   |
+25 | peregrine-eval = { path = "./shared/eval" }
+   | ^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-eval`
+warning: unused workspace dependency `peregrine-solana-tooling`
+  --> Cargo.toml:39:1
+   |
+39 | peregrine-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-solana-tooling`
+warning: unused workspace dependency `pyo3`
+  --> Cargo.toml:97:1
+   |
+97 | pyo3 = { version = "0.24" }
+   | ^^^^
+   |
+help: consider removing the workspace dependency `pyo3`
+warning: unused workspace dependency `rstest`
+   --> Cargo.toml:125:1
+    |
+125 | rstest = "0.25.0"
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `rstest`
+warning: unused workspace dependency `run-manager`
+  --> Cargo.toml:40:1
+   |
+40 | run-manager = { path = "./tools/rust-tools/run-manager" }
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `run-manager`
+warning: unused workspace dependency `sha2`
+  --> Cargo.toml:71:1
+   |
+71 | sha2 = "0.10.8"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `sha2`
+warning: unused workspace dependency `tokenizers`
+  --> Cargo.toml:87:1
+   |
+87 | tokenizers = { version = "0.20.0", default-features = false, features = [
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tokenizers`
+warning: unused workspace dependency `tower`
+  --> Cargo.toml:82:1
+   |
+82 | tower = "0.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `tower`
+warning: unused workspace dependency `tower-http`
+  --> Cargo.toml:83:1
+   |
+83 | tower-http = { version = "0.6", features = ["trace"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tower-http`
+warning: workspace (manifest) generated 13 warnings
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling cast-cli-macro v0.1.0 (<path>
+   Compiling modelfold v0.1.0 (<path>
+   Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+   Compiling peregrine v0.1.0 (<path>
+    Finished `release` profile [optimized] target(s) in 23.08s
+build rc=0 2026-12-24T00:59:59Z
+warning: unused workspace dependency `axum`
+  --> Cargo.toml:81:1
+   |
+81 | axum = "0.7"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `axum`
+warning: unused workspace dependency `crypto-common`
+   --> Cargo.toml:115:1
+    |
+115 | crypto-common = "0.2"
+    | ^^^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `crypto-common`
+warning: unused workspace dependency `digest`
+   --> Cargo.toml:114:1
+    |
+114 | digest = { version = "=0.11.0-rc.10", default-features = false }
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `digest`
+warning: unused workspace dependency `iroh-relay`
+  --> Cargo.toml:78:1
+   |
+78 | iroh-relay = { version = "1.0.2", features = ["metrics"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `iroh-relay`
+warning: unused workspace dependency `peregrine-eval`
+  --> Cargo.toml:25:1
+   |
+25 | peregrine-eval = { path = "./shared/eval" }
+   | ^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-eval`
+warning: unused workspace dependency `peregrine-solana-tooling`
+  --> Cargo.toml:39:1
+   |
+39 | peregrine-solana-tooling = { path = "./architectures/decentralized/solana-tooling" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `peregrine-solana-tooling`
+warning: unused workspace dependency `pyo3`
+  --> Cargo.toml:97:1
+   |
+97 | pyo3 = { version = "0.24" }
+   | ^^^^
+   |
+help: consider removing the workspace dependency `pyo3`
+warning: unused workspace dependency `rstest`
+   --> Cargo.toml:125:1
+    |
+125 | rstest = "0.25.0"
+    | ^^^^^^
+    |
+help: consider removing the workspace dependency `rstest`
+warning: unused workspace dependency `run-manager`
+  --> Cargo.toml:40:1
+   |
+40 | run-manager = { path = "./tools/rust-tools/run-manager" }
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `run-manager`
+warning: unused workspace dependency `sha2`
+  --> Cargo.toml:71:1
+   |
+71 | sha2 = "0.10.8"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `sha2`
+warning: unused workspace dependency `tokenizers`
+  --> Cargo.toml:87:1
+   |
+87 | tokenizers = { version = "0.20.0", default-features = false, features = [
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tokenizers`
+warning: unused workspace dependency `tower`
+  --> Cargo.toml:82:1
+   |
+82 | tower = "0.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `tower`
+warning: unused workspace dependency `tower-http`
+  --> Cargo.toml:83:1
+   |
+83 | tower-http = { version = "0.6", features = ["trace"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `tower-http`
+warning: workspace (manifest) generated 13 warnings
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (<path>
+    Finished `release` profile [optimized] target(s) in 12.11s
+  Executable unittests src/lib.rs (<path>
+testbuild rc=0 2026-12-24T01:00:11Z
+-rwxrwxr-x 2 <login> <login> 8139520 Dec 24 11:59 <path>
+-rwxrwxr-x 2 <login> <login> 7013536 Dec 24 11:59 <path>
+DONE 2026-12-24T01:00:11Z log=<path>

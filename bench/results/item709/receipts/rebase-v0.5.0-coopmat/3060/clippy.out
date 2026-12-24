@@ -1,0 +1,38 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling cast-cli-macro v0.1.0 (<tree>/vendor/modelfold/cast-cli-macro)
+    Checking modelfold v0.1.0 (<tree>/vendor/modelfold)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking peregrine v0.1.0 (<tree>/serving/peregrine)
+warning: this function has too many arguments (10/7)
+  --> serving/peregrine/src/serve/model/qsa_hook.rs:18:1
+   |
+18 | / pub(crate) fn observe_attn(
+19 | |     layer: usize, pos: usize, q_pre: &[f64], q: &[f64], k_pre: &[f64], k: &[f64],
+20 | |     v: &[f64], gate: &[f64], out: &[f64], sel: Option<&[usize]>,
+21 | | ) {
+   | |_^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#too_many_arguments
+   = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: this function has too many arguments (8/7)
+  --> serving/peregrine/src/serve/model/qsa_hook.rs:26:1
+   |
+26 | / pub(crate) fn observe_idx(
+27 | |     layer: usize, pos: usize, mixed: &[f64], idx_k: &[f64], ix: &IdxW, c: &Config,
+28 | |     kept_pools: &[usize], sel: &[usize],
+29 | | ) {
+   | |_^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#too_many_arguments
+
+warning: `peregrine` (lib) generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 18.01s

@@ -1,0 +1,12 @@
+== 2026-12-24T04:34:57Z group count label 115-ea53f588 tree <tree>
+== host readings
+NVIDIA GeForce RTX 3060, 580.196.07, 8192 MiB, 1 MiB, 7839 MiB, 0 %
+               total        used        free      shared  buff/cache   available
+Mem:           72760       30687       24408       23722       42793       42072
+== binaries
+46b19451ede8ae12
+701194ad8dfa24b2
+testbin 3b8c1f1f984367cd <target>/release/deps/peregrine-c97a9697d0a497ce
+== the artifact
+ededc9fc0a8a6a8d
+df: <volume>    722051 678274     13355  99% /
