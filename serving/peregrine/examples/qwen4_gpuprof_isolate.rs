@@ -27,9 +27,9 @@
 //! the instrument the qkv-fault fix was picked with (dn qkv m 6144 k 2048 s 4; z/out m 2048;
 //! the pool's gateup m 1024 and down m 2048 k 512).
 
-use apeiron::gpu::nn::{deltanet_rule_rb_bytes, gemv_coop_bytes_sc, idx_score_bytes};
-use apeiron::gpu::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
-use apeiron::gpu::*;
+use nous::gpu::nn::{deltanet_rule_rb_bytes, gemv_coop_bytes_sc, idx_score_bytes};
+use nous::gpu::simt::{gemv_bytes, gemv_dp4a_dyn_bytes_sc, Carrier};
+use nous::gpu::*;
 use peregrine::serve::gpu::{make_step_named, rec_step, GpuCtx, Step, STAGE_CAP};
 use std::cell::Cell;
 use std::time::Instant;
@@ -319,6 +319,7 @@ fn main() {
         charts: Cell::new(0),
         tl_taken: Cell::new(0),
         disk_bytes: Cell::new(0),
+        publish_level: false,
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let num = |s: Option<&String>, what: &str| -> u32 {

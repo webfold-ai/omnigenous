@@ -46,10 +46,10 @@ fn rng(seed: u64) -> impl FnMut() -> f64 {
 fn device_parity_on_the_official_file() {
     use super::ternary_gemv::{pq2_rows, Pq2AsStored};
     use crate::serve::bonsai::chart;
-    use apeiron::gpu::nn::quantize_vec_bytes;
-    use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
-    use apeiron::gpu::simt::Carrier;
-    use apeiron::gpu::{Dispatch, Gpu};
+    use nous::gpu::nn::quantize_vec_bytes;
+    use nous::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
+    use nous::gpu::simt::Carrier;
+    use nous::gpu::{Dispatch, Gpu};
     const LOCAL: u32 = 128;
     const DPW: u32 = Carrier::Q2.pack() / 4;
     // PR #84's single-layer bound, relative to the oracle's rms: the kernel-arithmetic reference.
@@ -112,7 +112,7 @@ fn device_parity_on_the_official_file() {
     ];
     let gpu = Gpu::new().expect("vulkan device");
     eprintln!("# device {}", gpu.device_name());
-    eprintln!("# kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host");
+    eprintln!("# kernels: nous::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + nous::gpu::nn::quantize_vec; fold: nous::engine::fwht_fixed on the host");
     let rows = 256usize;
     let mut r = rng(20261216);
     let mut worst_cpu = 0f64;

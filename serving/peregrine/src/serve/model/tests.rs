@@ -1,8 +1,8 @@
 //! Unit tests for the model modules — moved verbatim from the single-file `model.rs`.
 
 use super::*;
-use apeiron::engine::PlannerError;
-use apeiron::gpu::simt::Carrier;
+use nous::engine::PlannerError;
+use nous::gpu::simt::Carrier;
 
 /// A deterministic f64 stream in `[-1, 1)` — no rand dependency, and the same draws every run.
 fn lcg(seed: u64, n: usize) -> Vec<f64> {
@@ -1565,7 +1565,7 @@ fn route_tally_passes_the_planners_refusal_through() {
 /// PLANNER.** Over the candidate table `[F16, Q8, Q4, Q2]` at a 1024×4096 chart (every `k` count
 /// divides), an all-admissible table takes Q2 — least bytes; a bound that cuts the finer carriers
 /// takes the least-bytes carrier still in range, Q8; and `NoAdmissibleFormat` and
-/// `LengthMismatch` come back verbatim from `apeiron::engine::choose_format`.
+/// `LengthMismatch` come back verbatim from `nous::engine::choose_format`.
 #[test]
 fn expert_format_choice_is_admissible_and_least_bytes() {
     let (m, k) = (1024usize, 4096usize);
@@ -1852,7 +1852,7 @@ fn to_q32_32_rounds_half_away_from_zero() {
 
 #[test]
 fn lloyd_fit_deterministic_and_nearest_tie_is_lowest_index() {
-    use apeiron::learn::code::lloyd::nearest_index;
+    use nous::learn::code::lloyd::nearest_index;
     let slab: Vec<f32> = lcg(7, 4096).iter().map(|&d| (d * 0.5) as f32).collect();
     let a = fit_codebook(&slab, 4, 8).unwrap();
     let b = fit_codebook(&slab, 4, 8).unwrap();
@@ -2433,7 +2433,7 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
     use crate::serve::gguf::{
         block_geom, dequant_raw, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0,
     };
-    use apeiron::engine::chart_native::build_act_plan;
+    use nous::engine::chart_native::build_act_plan;
 
     let mut st = 0x9E37_79B9_7F4A_7C15u64;
     let mut byte = move || {
@@ -2511,6 +2511,95 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
     }
 }
 
+/// **AN IQ4_XS / IQ4_NL ROW THROUGH THE LOOP IS THE CARRIER ROW DOT** (Orca item 710). The owner
+/// law: the stored block is the carrier, no dequantizing step on the serving path - so the host
+/// expert loop serves the IQ4 tensors through the nous iq4 carrier's row dot, as stored. A native
+/// face of one row of real-shaped blocks (the f16 scale overwritten finite, the code bytes
+/// arbitrary), served by the three CPU routes the loop runs, equals
+/// `nous::engine::iq4_carrier::iq4_rows` on the same bytes and the same Q32.32 activation bit for
+/// bit (both finish in Q32.32), and sits within the activation quantization bound of the f64
+/// reference over the test build's oracle dequant - the decoder a serving build does not carry.
+#[test]
+fn an_iq4_row_through_the_loop_is_the_carrier_row_dot() {
+    use crate::serve::gguf::{block_geom, dequant_raw, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS};
+    use nous::engine::chart_native::build_act_plan;
+    use nous::engine::iq4_carrier::{iq4_rows, Q8Activation};
+
+    let mut st = 0x9E37_79B9_7F4A_7C15u64;
+    let mut byte = move || {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        (st >> 24) as u8
+    };
+    for ty in [GGML_TYPE_IQ4_XS, GGML_TYPE_IQ4_NL] {
+        let (qk, bb) = block_geom(ty).expect("the iq4 carrier's types have geometry");
+        let blocks = 4usize;
+        let k = qk * blocks;
+        let mut raw = vec![0u8; blocks * bb];
+        for b in raw.iter_mut() {
+            *b = byte();
+        }
+        // the f16 block scale at the head of every block, finite: 0.25
+        let d16 = 0x3400u16.to_le_bytes();
+        for blk in raw.chunks_exact_mut(bb) {
+            blk[0..2].copy_from_slice(&d16);
+        }
+        let p = crate::serve::model::quant::native_face_proj(
+            "iq4-row",
+            ty,
+            raw.clone(),
+            1,
+            k,
+            false,
+            &[],
+        )
+        .expect("the packed iq4 face");
+        assert_eq!(p.rown_ty, ty);
+        let x: Vec<f64> = (0..k).map(|j| ((j * 7 % 32) as f64 - 15.5) / 4.0).collect();
+        let kernel = cpu_matvec_f32_with(&p, &x, false);
+        let portable = cpu_matvec_f32_with(&p, &x, true);
+        let sub = cpu_matvec_f32_rows_with(&p, &x, &[0], false);
+        // the carrier's public row dot on the same bytes and the same Q32.32 activation (the
+        // pre-shift is t = 0 at these magnitudes, so the vector is the plan's)
+        let xi: Vec<i64> = x
+            .iter()
+            .map(|&v| (v * 4_294_967_296.0).round() as i64)
+            .collect();
+        let act = Q8Activation::quantize(&xi).expect("bounded activations quantize");
+        let carrier = iq4_rows(ty, &raw, 1, k, &act).expect("the carrier serves its own type");
+        // the carrier returns the dot in Q32.32: the one division
+        let want = (carrier[0] as f64 / 4_294_967_296.0) as f32;
+        for (tag, got) in [
+            ("kernel", kernel[0]),
+            ("portable", portable[0]),
+            ("subset", sub[0]),
+        ] {
+            assert_eq!(
+                got.to_bits(),
+                want.to_bits(),
+                "type {ty} {tag}: the loop must BE the carrier row dot ({got} vs {want})"
+            );
+        }
+        // and within the activation quantization bound of the f64 reference over the oracle
+        let plan = build_act_plan(&x).expect("bounded activations quantize");
+        let row =
+            dequant_raw("iq4-row", ty, &raw, k).expect("the same bytes dequantize under cfg(test)");
+        let mut bound = 0f64;
+        for (j, &d) in row.iter().enumerate() {
+            let s = plan.act_scales[j / 32] as f64 / 4_294_967_296.0;
+            bound += f64::from(d.abs()) * s / 2.0;
+        }
+        bound += (bound + 1.0) * 2f64.powi(-32) + 1e-6;
+        let ref_dot: f64 = row.iter().zip(&x).map(|(&d, &v)| d as f64 * v).sum();
+        assert!(
+            (kernel[0] as f64 - ref_dot).abs() <= bound,
+            "type {ty}: {} vs the f64 reference {ref_dot} (bound {bound})",
+            kernel[0]
+        );
+    }
+}
+
 // ── the real-file native exactness probe (peewee/native-exactness) ──────────────────────────────
 
 /// The row's weights as the exact Q32.32 integers its bytes denote — the spec the f32
@@ -2526,7 +2615,7 @@ fn native_faces_serve_within_the_activation_bound_per_family() {
               the family spec, and the f16→Q32.32 fixed conversion is exact"
 )]
 fn native_exactness_row_weights_i64(ty: u32, row: &[u8], k: usize) -> Vec<i64> {
-    use apeiron::format::quant::f16_to_f32;
+    use nous::format::quant::f16_to_f32;
 
     let fixed = |at: usize| -> i64 {
         (f64::from(f16_to_f32(u16::from_le_bytes([row[at], row[at + 1]]))) * 4_294_967_296.0) as i64
@@ -2687,7 +2776,7 @@ fn native_rows_on_the_real_file_are_exact_for_the_activations_they_are_given() {
         block_geom, dequant_raw, Gguf, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
         GGML_TYPE_Q8_0,
     };
-    use apeiron::engine::chart_native::{build_act_plan, native_dot_to_f32, row_dot_plan};
+    use nous::engine::chart_native::{build_act_plan, native_dot_to_f32, row_dot_plan};
 
     let Some(path) = native_exactness_model_path() else {
         eprintln!("native exactness: no Qwen4 GGUF on this host (set PEWEE_QWEN4_GGUF); skipped");

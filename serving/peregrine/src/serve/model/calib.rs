@@ -130,7 +130,7 @@ impl GramSink for Grams {
 
 /// Accumulate the outer product `g += x⊗x` — the Gram's per-token contribution. O(n²)/token.
 fn accum_gram(g: &mut [f64], x: &[f64], n: usize) {
-    // The rank-1 Gram is the CORE's (`apeiron::learn::solve::syrk::wsyrk`). This function only
+    // The rank-1 Gram is the CORE's (`nous::learn::solve::syrk::wsyrk`). This function only
     // converts: `wsyrk`'s inputs must sit under its Q32.32 bound, so the row is scaled by a power of
     // two and the result is scaled back by its square (the Gram is quadratic in the row).
     const ONE: f64 = 4_294_967_296.0;
@@ -143,7 +143,7 @@ fn accum_gram(g: &mut [f64], x: &[f64], n: usize) {
     }
     let f = 1.0 / (1u64 << shift) as f64;
     let xq: Vec<i64> = x.iter().map(|v| (v * f * ONE).round() as i64).collect();
-    if let Ok(gram) = apeiron::learn::solve::syrk::wsyrk(&xq, None, 1, n) {
+    if let Ok(gram) = nous::learn::solve::syrk::wsyrk(&xq, None, 1, n) {
         let back = 1.0 / (f * f);
         for (gi, gq) in g.iter_mut().zip(&gram) {
             *gi += (*gq as f64) / ONE * back;

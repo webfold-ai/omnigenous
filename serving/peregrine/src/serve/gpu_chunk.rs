@@ -38,18 +38,18 @@ use super::gpu::Qwen4Chain;
 use super::gpu::Qwen4Host;
 use super::gpu::Step;
 use super::model as sm;
-use apeiron::gpu::nn::deltanet_conv_silu_fold_bytes;
-use apeiron::gpu::nn::deltanet_gate_norm_fold_bytes;
-use apeiron::gpu::nn::deltanet_gk_fold_bytes;
-use apeiron::gpu::nn::deltanet_l2_heads_bytes;
-use apeiron::gpu::nn::deltanet_rule_rb_bytes;
-use apeiron::gpu::nn::deltanet_rule_row_blocks;
-use apeiron::gpu::nn::silu_mul_q_fold_bytes;
-use apeiron::gpu::nn::ActQ;
-use apeiron::gpu::simt::gemv_bytes as spv_gemv_bytes;
-use apeiron::gpu::simt::gemv_dp4a_batch_bytes;
-use apeiron::gpu::simt::Carrier;
-use apeiron::gpu::vulkan::*;
+use nous::gpu::nn::deltanet_conv_silu_fold_bytes;
+use nous::gpu::nn::deltanet_gate_norm_fold_bytes;
+use nous::gpu::nn::deltanet_gk_fold_bytes;
+use nous::gpu::nn::deltanet_l2_heads_bytes;
+use nous::gpu::nn::deltanet_rule_rb_bytes;
+use nous::gpu::nn::deltanet_rule_row_blocks;
+use nous::gpu::nn::silu_mul_q_fold_bytes;
+use nous::gpu::nn::ActQ;
+use nous::gpu::simt::gemv_bytes as spv_gemv_bytes;
+use nous::gpu::simt::gemv_dp4a_batch_bytes;
+use nous::gpu::simt::Carrier;
+use nous::gpu::vulkan::*;
 use sm::cpu_expert_swiglu;
 use sm::cpu_matvec;
 use sm::hc_combine;
@@ -191,7 +191,7 @@ unsafe fn batch_gemm(
         let part = dev_buf(vk, s as usize * cpad * m as usize, "batch partial plane");
         let gemm = step(
             gcx,
-            &apeiron::gpu::simt::gemv_dp4a_batch_rt_seg_bytes(m, k, lw, cr, bt, rt, s, cpad as u32),
+            &nous::gpu::simt::gemv_dp4a_batch_rt_seg_bytes(m, k, lw, cr, bt, rt, s, cpad as u32),
             &[bufs[0], bufs[1], part, bufs[3], bufs[4], bufs[5]],
             m.div_ceil(lw * rt),
             (cpad / bt as usize) as u32,

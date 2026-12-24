@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use apeiron::gpu::Gpu;
+use nous::gpu::Gpu;
 
 use peregrine::serve::bonsai::gpu::DeviceChain;
 use peregrine::serve::bonsai::stored::AsStoredModel;
@@ -332,7 +332,7 @@ fn main() {
         note(&e);
         std::process::exit(65);
     });
-    note("kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host");
+    note("kernels: nous::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + nous::gpu::nn::quantize_vec; fold: nous::engine::fwht_fixed on the host");
     let mut chain = DeviceChain::load(b, &g, gpu).unwrap_or_else(|e| {
         note(&e);
         std::process::exit(65);

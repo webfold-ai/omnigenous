@@ -1,0 +1,26 @@
+2026-12-23T18:25:10Z hand-off: 1800s must pass after this lane's last release
+2026-12-23T18:55:10Z lease taken (mg-ud-rows): MemAvailable 40992 MiB, root 11797 MB, vram free 7839 MiB, load 11.68 6.85 5.55
+== 2026-12-23T18:55:10Z hold B at 4de3ce62: the UD-Q4_K_M row, the DEVICE chain; bin a60e448b4cfd7e6a
+swap: total 8191 used 8191 free 0 (the bench swap floor for this pass: 0 MiB)
+-- the pair, as the restore verified it:
+d37d19099ff3c2ee  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+419b93856e79a6f2  Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+-- (1) the 32-token prompts, both arms, the quality column, 2026-12-23T18:55:10Z
+bench(32) rc=0 at 2026-12-23T19:04:32Z; rows 6, nll 3
+"load_s":76.72 "rss_hwm_mib":24154.5 "rss_mib":23702.9 
+-- (2) the 2K arithmetic prompt, the seq arm, 2026-12-23T19:04:32Z
+bench(2K) rc=0 at 2026-12-23T19:17:41Z; rows 1
+   nll arithmetic: 9.161 bits/token, perplexity 572.458, 32 tokens, 15.26 s
+   nll format: 9.3429 bits/token, perplexity 649.386, 29 tokens, 15.81 s
+   nll coding: 6.148 bits/token, perplexity 70.913, 53 tokens, 40.12 s
+   arithmetic~32 seq: ttft 20720 ms, prefill 1.5444 tok/s, decode 1.1082 tok/s, first16 [760, 1156, 369, 9859, 264, 4145]
+   arithmetic~32 auto: ttft 13643 ms, prefill 2.3456 tok/s, decode 4.3493 tok/s, first16 [760, 1156, 369, 9859, 264, 4145]
+   format~32 seq: ttft 20325 ms, prefill 2.8537 tok/s, decode 2.087 tok/s, first16 [90, 198, 220, 328, 8944, 763]
+   format~32 auto: ttft 17849 ms, prefill 3.2495 tok/s, decode 3.0264 tok/s, first16 [90, 198, 220, 328, 8944, 763]
+   coding~32 seq: ttft 18336 ms, prefill 2.8904 tok/s, decode 2.3873 tok/s, first16 [71093, 12305, 198, 727, 884, 2784]
+   coding~32 auto: ttft 15796 ms, prefill 3.3553 tok/s, decode 2.2829 tok/s, first16 [71093, 12305, 198, 727, 884, 2784]
+   arithmetic~2048 seq: ttft 691983 ms, prefill 2.9798 tok/s, decode 5.2245 tok/s, first16 [760, 3296, 16561, 364, 279, 2542]
+   2K chunk lines: 0
+== 2026-12-23T19:17:41Z hold B done
+2026-12-23T19:17:41Z job (mg-ud-rows) rc=0
+2026-12-23T19:17:44Z lease released (mg-ud-rows)

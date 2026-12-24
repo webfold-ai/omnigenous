@@ -32,8 +32,8 @@
 //! builds during the run — minima over 2000 reps are reported for exactly that reason);
 //! they say nothing about the desktop's wall.
 
-use apeiron::gpu::nn::argmax_finish_bytes;
-use apeiron::gpu::*;
+use nous::gpu::nn::argmax_finish_bytes;
+use nous::gpu::*;
 use peregrine::serve::gpu::{make_step_named, rec_step, GpuCtx, Step, AMAX_P, STAGE_CAP};
 use std::cell::Cell;
 use std::time::Instant;
@@ -275,6 +275,7 @@ fn main() {
         charts: Cell::new(0),
         tl_taken: Cell::new(0),
         disk_bytes: Cell::new(0),
+        publish_level: false,
     };
     // the trivial dispatch: the chain's own argmax finish (1 workgroup, reads 2·AMAX_P f32)
     let amaxp = unsafe { g.dev(2 * AMAX_P as usize * 4) };

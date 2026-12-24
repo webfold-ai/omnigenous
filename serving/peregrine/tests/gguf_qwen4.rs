@@ -16,7 +16,7 @@
 //! - **Q8_0 models on the box** — values recorded BEFORE this change from an independent Python
 //!   parse of the files (see the Q8_REFS comment); peregrine must still produce them exactly.
 
-use apeiron::format::quant as aq;
+use nous::format::quant as aq;
 use peregrine::serve::gguf::*;
 use std::path::PathBuf;
 

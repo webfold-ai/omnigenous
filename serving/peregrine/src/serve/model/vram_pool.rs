@@ -1517,7 +1517,7 @@ mod vram_pool_tests {
     fn vram_pool_z_seam_prefetch_hits_and_leaves_the_logits_untouched() {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _gate = LOCK.lock().unwrap();
-        if unsafe { apeiron::gpu::Vk::load() }.is_err() {
+        if unsafe { nous::gpu::Vk::load() }.is_err() {
             eprintln!("vram-pool seam test: no Vulkan device — skipping");
             return;
         }
@@ -1528,7 +1528,7 @@ mod vram_pool_tests {
             eprintln!("vram-pool seam test: fixture absent — skipping");
             return;
         }
-        use apeiron::gpu::simt::Carrier;
+        use nous::gpu::simt::Carrier;
         // the tier loader plans from the process tally when no profile names a file, and an
         // earlier test's completed routing window would hand this model another test's
         // expert count: start from the clean-process shape the test was written against —

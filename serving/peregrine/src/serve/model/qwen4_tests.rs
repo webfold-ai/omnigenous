@@ -72,7 +72,7 @@
 
 use super::*;
 use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::Arc;
 

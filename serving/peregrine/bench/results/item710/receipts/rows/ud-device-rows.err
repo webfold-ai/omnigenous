@@ -1,0 +1,20 @@
+# loading <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 54477 MiB, vram free 7839 MiB, load 3.87
+gpu(qwen4): weights uploaded — 2.33 GB on the device face (10 attention, 30 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 81 segments per token (mixer + ffn per layer + head), 723 dispatches
+gpu decode context ready (5688 ms, tmax 4096)
+# loaded in 64.0 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 23716.4 MiB (HWM 24156.3)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 30.29 GiB + free_dev 5.44 GiB above floors (7500/650 MiB) -> budget 27.76 GiB = 323449 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(323449 * 64 / 482))
+# arithmetic~32: 32 post-template tokens
+# format~32: 58 post-template tokens
+# coding~32: 53 post-template tokens
+# arithmetic~2048: 2062 post-template tokens
+# format~2048: 2059 post-template tokens
+# coding~2048: 2054 post-template tokens
+# prompts written to <lane-home>/work/ud/prompts.json
+# rep 0: arithmetic~32 arm seq (chunk 0), 32 prompt tokens, mem 33016 MiB, load 7.16
+#   prefill 8826 ms = 3.6255 tok/s, decode 4.3331 tok/s over 128 tokens, strict false
+# rep 0: arithmetic~32 arm auto (chunk 64), 32 prompt tokens, mem 33348 MiB, load 8.48
+[auto-chunk] (device chain) C=64 of CHUNK_MAX 64: free_host 32.57 GiB + free_dev 5.44 GiB above floors (7500/650 MiB) -> budget 30.04 GiB = 1477014 resident rows of 21840; W(64) = 15706112 B; K = ceil(W/r) = 720; M = 64 + K = 784; C = clamp(1, 64, floor(1477014 * 64 / 784))
+[chunk] pos 0..32 rows 32: wall 5038.8 ms, device submits 390 (1621.0 ms), host seams 3424.8 ms (routed experts 2270.2 ms over 0 rows on the device, router 39.6 ms, PLE 49.6); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (320 per-row segment replays) = 390 submits for 32 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+#   prefill 5123 ms = 6.2463 tok/s, decode 4.2423 tok/s over 128 tokens, strict false
+# FLOOR: MemAvailable 33640 MiB (floor 8000), SwapFree 726 MiB (floor 2000) — stopping before format~32 seq rep 0

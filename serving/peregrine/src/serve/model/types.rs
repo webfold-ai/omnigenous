@@ -354,7 +354,7 @@ impl Proj {
     /// **Whether that is the design or a defect is not a property of this function — it is
     /// [`declared_cpu_face`], and only that table answers it.** The rule this doc used to state
     /// ("F16 is the design, a CHART carrier is a defect") reads the wrong predicate:
-    /// `Carrier::is_chart()` (`apeiron::gpu::simt:447`) is `Q8 | Q4 | Q2` and is about the **DEVICE**
+    /// `Carrier::is_chart()` (`nous::gpu::simt:447`) is `Q8 | Q4 | Q2` and is about the **DEVICE**
     /// DP4A chart, which `Carrier::Q8` genuinely has and genuinely serves on — `gpu.rs:403`,
     /// *"tern3 now IS a Q8 chart … run it through the normal Q8 path"*. On the CPU there are exactly
     /// two row kernels, `row_dot_q4_avx2` and `row_dot_q2_avx2`, so the old rule classed `Q8` as a

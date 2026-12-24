@@ -2,7 +2,7 @@
 //! single-ROW chart read.
 
 use super::*;
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 
 pub fn f32_to_bf16(x: f32) -> u16 {
     let b = x.to_bits();

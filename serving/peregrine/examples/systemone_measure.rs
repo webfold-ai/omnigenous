@@ -193,7 +193,7 @@ fn solve(gram: &[i64], scale: f64, lambda: f64, cols: &[[f64; D_TOTAL]]) -> Vec<
             b[j * k + c] = (phi[j] * Q32).round() as i64;
         }
     }
-    let solved = apeiron::learn::solve::chol::chol_solve(&a, &b, d, k).expect("chol");
+    let solved = nous::learn::solve::chol::chol_solve(&a, &b, d, k).expect("chol");
     (0..k)
         .map(|c| {
             let mut w = [0.0_f64; D_TOTAL];

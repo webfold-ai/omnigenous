@@ -1,0 +1,3625 @@
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/benches/request_hash.rs:11:
+ use std::hint::black_box;
+ use std::time::Duration;
+ 
+-use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
++use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+ use pgn_kv_hashing::{Request, RequestMmObjectInfo};
+ 
+ fn request(token_count: usize, mm_info: Vec<RequestMmObjectInfo>) -> Request {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/compute.rs:3:
+ 
+ //! Block-hash computation for a [`crate::Request`].
+ 
+-use pgn_tokens::{BlockHash, PositionalLineageHash, SaltHash, SequenceHash, hash_complete_blocks};
++use pgn_tokens::{hash_complete_blocks, BlockHash, PositionalLineageHash, SaltHash, SequenceHash};
+ 
+ use crate::block::UniversalBlock;
+ use crate::error::KvHashingError;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/compute.rs:3:
+ 
+ //! Block-hash computation for a [`crate::Request`].
+ 
+-use pgn_tokens::{BlockHash, PositionalLineageHash, SaltHash, SequenceHash, hash_complete_blocks};
++use pgn_tokens::{hash_complete_blocks, BlockHash, PositionalLineageHash, SaltHash, SequenceHash};
+ 
+ use crate::block::UniversalBlock;
+ use crate::error::KvHashingError;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/lib.rs:29:
+ 
+ // Re-export the underlying primitives so consumers can depend solely on this crate.
+ pub use pgn_tokens::{
+-    BlockHash, MM_SLOT_TAG_PLACEHOLDER, MM_SLOT_TAG_TOKEN, MmInfoError, PositionalLineageHash,
+-    SaltHash, SequenceHash, Token, TokenBlockMmInfo, compute_block_bytes_with_mm,
+-    compute_block_hash, compute_hash_v2, compute_next_sequence_hash, compute_salt_hash_from_bytes,
+-    validate_and_sort_mm_info,
++    compute_block_bytes_with_mm, compute_block_hash, compute_hash_v2, compute_next_sequence_hash,
++    compute_salt_hash_from_bytes, validate_and_sort_mm_info, BlockHash, MmInfoError,
++    PositionalLineageHash, SaltHash, SequenceHash, Token, TokenBlockMmInfo,
++    MM_SLOT_TAG_PLACEHOLDER, MM_SLOT_TAG_TOKEN,
+ };
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/request.rs:4:
+ //! Universal [`Request`] type used to derive block hashes.
+ 
+ use derive_builder::Builder;
+-use pgn_tokens::{Token, TokenBlockMmInfo, validate_and_sort_mm_info};
++use pgn_tokens::{validate_and_sort_mm_info, Token, TokenBlockMmInfo};
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::error::KvHashingError;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/salt.rs:29:
+ //! so that requests with the same image at the same global token position can still
+ //! share the prefix blocks before the image.
+ 
+-use pgn_tokens::{CHAIN_XXH3_SEED, SaltHash, compute_hash_v2};
++use pgn_tokens::{compute_hash_v2, SaltHash, CHAIN_XXH3_SEED};
+ 
+ use crate::error::KvHashingError;
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/request.rs:4:
+ //! Universal [`Request`] type used to derive block hashes.
+ 
+ use derive_builder::Builder;
+-use pgn_tokens::{Token, TokenBlockMmInfo, validate_and_sort_mm_info};
++use pgn_tokens::{validate_and_sort_mm_info, Token, TokenBlockMmInfo};
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::error::KvHashingError;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/src/salt.rs:29:
+ //! so that requests with the same image at the same global token position can still
+ //! share the prefix blocks before the image.
+ 
+-use pgn_tokens::{CHAIN_XXH3_SEED, SaltHash, compute_hash_v2};
++use pgn_tokens::{compute_hash_v2, SaltHash, CHAIN_XXH3_SEED};
+ 
+ use crate::error::KvHashingError;
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-hashing/tests/request_hashing.rs:4:
+ //! End-to-end request → block-hash tests.
+ 
+ use pgn_kv_hashing::{
+-    KvHashingError, Request, RequestMmObjectInfo, SaltHash, Token, TokenBlockMmInfo,
+-    compute_block_hash, compute_salt_hash,
++    compute_block_hash, compute_salt_hash, KvHashingError, Request, RequestMmObjectInfo, SaltHash,
++    Token, TokenBlockMmInfo,
+ };
+ use pgn_tokens::{TokenBlockSequence, Tokens};
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-score/src/lib.rs:27:
+ mod select;
+ mod types;
+ 
+-pub use cost::{ScoreContext, min_active_prefill_tokens, worker_cost, worker_logit};
++pub use cost::{min_active_prefill_tokens, worker_cost, worker_logit, ScoreContext};
+ pub use overlap::{
+-    CacheHitEstimate, OverlapScores, SharedCacheHits, TierMatches, cache_hit_estimate,
+-    leading_overlap,
++    cache_hit_estimate, leading_overlap, CacheHitEstimate, OverlapScores, SharedCacheHits,
++    TierMatches,
+ };
+ pub use select::{
+-    LowestKey, ScoreError, Selection, SplitMix64, TieSource, select_worker, softmax_sample_index,
++    select_worker, softmax_sample_index, LowestKey, ScoreError, Selection, SplitMix64, TieSource,
+ };
+ pub use types::{
+     Candidate, RouterOverride, ScoreConfig, SharedCacheType, TierBlocks, WorkerKey, WorkerLoad,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-score/src/select.rs:7:
+ //! always visited in ascending [`WorkerKey`] order (upstream does that only on its seeded test path; otherwise it
+ //! visits hash-map order).
+ 
+-use crate::cost::{ScoreContext, worker_cost, worker_logit};
++use crate::cost::{worker_cost, worker_logit, ScoreContext};
+ use crate::types::{Candidate, ScoreConfig, WorkerKey, WorkerRole, WorkloadRequest};
+ 
+ /// Source of the two random draws a selection can need.
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-kv-score/src/select.rs:7:
+ //! always visited in ascending [`WorkerKey`] order (upstream does that only on its seeded test path; otherwise it
+ //! visits hash-map order).
+ 
+-use crate::cost::{ScoreContext, worker_cost, worker_logit};
++use crate::cost::{worker_cost, worker_logit, ScoreContext};
+ use crate::types::{Candidate, ScoreConfig, WorkerKey, WorkerRole, WorkloadRequest};
+ 
+ /// Source of the two random draws a selection can need.
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-mocker/src/cluster.rs:6:
+ 
+ use crate::engine::{Engine, EngineConfig, EngineError, SimRequest};
+ use pgn_kv_score::{
+-    Candidate, LowestKey, ScoreConfig, SplitMix64, TieSource, TierBlocks, WorkerKey, WorkerLoad,
+-    WorkerRole, WorkloadRequest, select_worker,
++    select_worker, Candidate, LowestKey, ScoreConfig, SplitMix64, TieSource, TierBlocks, WorkerKey,
++    WorkerLoad, WorkerRole, WorkloadRequest,
+ };
+ 
+ /// How requests are assigned to engines.
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-mocker/src/cluster.rs:6:
+ 
+ use crate::engine::{Engine, EngineConfig, EngineError, SimRequest};
+ use pgn_kv_score::{
+-    Candidate, LowestKey, ScoreConfig, SplitMix64, TieSource, TierBlocks, WorkerKey, WorkerLoad,
+-    WorkerRole, WorkloadRequest, select_worker,
++    select_worker, Candidate, LowestKey, ScoreConfig, SplitMix64, TieSource, TierBlocks, WorkerKey,
++    WorkerLoad, WorkerRole, WorkloadRequest,
+ };
+ 
+ /// How requests are assigned to engines.
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-mocker/src/lib.rs:24:
+ 
+ pub use cluster::{Cluster, Policy, RequestResult, SimReport, Summary};
+ pub use engine::{Engine, EngineConfig, EngineError, PassOutcome, SimRequest};
+-pub use timing::{Timing, polynomial_decode_ms, polynomial_prefill_ms};
++pub use timing::{polynomial_decode_ms, polynomial_prefill_ms, Timing};
+ pub use workload::{chain_hash, prefix_group_hashes};
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-tokens/src/lib.rs:1130:
+         // Reset self to be the next block in the sequence
+         self.parent_sequence_hash = Some(block.sequence_hash());
+         self.position += 1; // Increment position for the next block
+-        // self.block_size and self.salt_hash remain the same
++                            // self.block_size and self.salt_hash remain the same
+ 
+         Ok(block)
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-tokens/src/lib.rs:2519:
+         let tokens2 = Tokens::from(vec![5, 6, 7, 8]);
+         let chunk2 = TokenBlockChunk::new(tokens2.clone(), salt);
+         let block2 = TokenBlock::from_chunk(chunk2, block1.parent_sequence_hash(), 1); // Incorrect parent
+-        // Sequence hash should differ if parent is wrong
++                                                                                       // Sequence hash should differ if parent is wrong
+         assert_ne!(block2.sequence_hash(), SEQ_HASH_5_8);
+ 
+         let chunk2_correct = TokenBlockChunk::new(tokens2.clone(), salt);
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-tokens/tests/fork_fixes.rs:1:
+ //! Regression tests for the changes this fork makes to the upstream token-block code (see crates/UPSTREAM.md).
+ 
+ use pgn_tokens::{
+-    PositionalLineageHash, Token, TokenBlockMmInfo, TokenBlockSequence, Tokens,
+-    hash_complete_blocks,
++    hash_complete_blocks, PositionalLineageHash, Token, TokenBlockMmInfo, TokenBlockSequence,
++    Tokens,
+ };
+ 
+ #[test]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-tokens/tests/kv_identity_laws.rs:4:
+ //! failure of `overlap_matches_true_prefix` on random data would mean the code differs from the model or that a
+ //! collision was hit, and both deserve a look.
+ 
+-use pgn_tokens::{BlockLineage, SaltHash, Token, hash_complete_blocks};
++use pgn_tokens::{hash_complete_blocks, BlockLineage, SaltHash, Token};
+ 
+ const BS: u32 = 4;
+ const SALT: SaltHash = 0x5eed;
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:31:23
+   |
+31 |         let page = if let mut cache_locked = self.cache.lock()
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:32:16
+   |
+32 |             && let Some(cache_entries) = cache_locked.get_mut(&size.max(self.min_page_size))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:33:16
+   |
+33 |             && let Some(cache_entry) = cache_entries.pop()
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/bump.rs:39:12
+   |
+39 |         if let Some(page) = self.pages.last_mut()
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/bump.rs:40:16
+   |
+40 |             && let page_offset_aligned = page.offset.next_multiple_of(alignment)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:31:23
+   |
+31 |         let page = if let mut cache_locked = self.cache.lock()
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:32:16
+   |
+32 |             && let Some(cache_entries) = cache_locked.get_mut(&size.max(self.min_page_size))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:33:16
+   |
+33 |             && let Some(cache_entry) = cache_entries.pop()
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Error writing files: failed to resolve mod `block`: cannot parse <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/pool.rs:1:
+ // SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+ // SPDX-License-Identifier: MIT
+-use std::{collections::VecDeque, mem::ManuallyDrop, os::raw::c_void, ptr::NonNull, range::Range, sync::Arc};
++use std::{
++    collections::VecDeque, mem::ManuallyDrop, os::raw::c_void, ptr::NonNull, range::Range,
++    sync::Arc,
++};
+ 
+ use parking_lot::Mutex;
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/pool.rs:24:
+     ) -> Result<PoolAllocation<T>, E> {
+         assert!(size > 0 && size <= 2 * 1024 * 1024 * 1024);
+ 
+-        let page = if let Some(page) = self.pages[(size - 1).bit_width() as usize].lock().pop_front() {
++        let page = if let Some(page) = self.pages[(size - 1).bit_width() as usize]
++            .lock()
++            .pop_front()
++        {
+             page
+         } else {
+             upstream(size.next_power_of_two())?
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/pool.rs:37:
+         })
+     }
+ 
+-    fn alias(
+-        self: &Arc<Self>,
+-        page: T,
+-        range: Range<usize>,
+-    ) {
+-        self.pages[(range.iter().len() - 1).bit_width() as usize].lock().push_back(page);
++    fn alias(self: &Arc<Self>, page: T, range: Range<usize>) {
++        self.pages[(range.iter().len() - 1).bit_width() as usize]
++            .lock()
++            .push_back(page);
+     }
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/pool.rs:80:
+ 
+ impl<T> Drop for PoolAllocation<T> {
+     fn drop(&mut self) {
+-        self.allocator.alias(unsafe { ManuallyDrop::take(&mut self.page) }, self.range);
++        self.allocator
++            .alias(unsafe { ManuallyDrop::take(&mut self.page) }, self.range);
+     }
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/backend.rs:3:
+ use std::{error::Error, ops::DerefMut};
+ 
+ use super::{
+-    Buffer, CommandBuffer, Context, CpuBuffer, GlobalBufferCpuGpu, GlobalGpuBuffer, GpuBuffer, Kernels, SparseBuffer,
++    Buffer, CommandBuffer, Context, CpuBuffer, GlobalBufferCpuGpu, GlobalGpuBuffer, GpuBuffer,
++    Kernels, SparseBuffer,
+ };
+ 
+ pub trait Backend: Clone + Send + Sync + 'static {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/backend.rs:10:
+     type Context: Context<Backend = Self>;
+     type CommandBuffer: CommandBuffer<Backend = Self>;
+-    type DebugGroupSpan<'a>: DerefMut<Target = <Self::CommandBuffer as CommandBuffer>::Encoding> + 'a;
++    type DebugGroupSpan<'a>: DerefMut<Target = <Self::CommandBuffer as CommandBuffer>::Encoding>
++        + 'a;
+     type GlobalGpuBuffer: GlobalGpuBuffer<Backend = Self>;
+     type GlobalBufferCpuGpu: GlobalBufferCpuGpu<Backend = Self>;
+     type ConstantBuffer: Buffer<Backend = Self> + GpuBuffer + CpuBuffer;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/global.rs:5:
+ pub trait GlobalGpuBuffer: GpuBuffer<Backend: Backend<GlobalGpuBuffer = Self>> {}
+ 
+ pub trait GlobalBufferCpuGpu: CpuBuffer<Backend: Backend<GlobalBufferCpuGpu = Self>> {
+-    fn handoff(self) -> Result<<Self::Backend as Backend>::GlobalGpuBuffer, <Self::Backend as Backend>::Error>;
++    fn handoff(
++        self,
++    ) -> Result<<Self::Backend as Backend>::GlobalGpuBuffer, <Self::Backend as Backend>::Error>;
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/global.rs:5:
+ pub trait GlobalGpuBuffer: GpuBuffer<Backend: Backend<GlobalGpuBuffer = Self>> {}
+ 
+ pub trait GlobalBufferCpuGpu: CpuBuffer<Backend: Backend<GlobalBufferCpuGpu = Self>> {
+-    fn handoff(self) -> Result<<Self::Backend as Backend>::GlobalGpuBuffer, <Self::Backend as Backend>::Error>;
++    fn handoff(
++        self,
++    ) -> Result<<Self::Backend as Backend>::GlobalGpuBuffer, <Self::Backend as Backend>::Error>;
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/mod.rs:23:
+     fn cpu_ptr(&self) -> NonNull<c_void>;
+ 
+     fn as_slice<T: AnyBitPattern>(&self) -> &[T] {
+-        let bytes = unsafe { std::slice::from_raw_parts(self.cpu_ptr().as_ptr().cast::<u8>(), self.size()) };
++        let bytes = unsafe {
++            std::slice::from_raw_parts(self.cpu_ptr().as_ptr().cast::<u8>(), self.size())
++        };
+         bytemuck::cast_slice(bytes)
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/mod.rs:30:
+     fn as_slice_mut<T: NoUninit + AnyBitPattern>(&mut self) -> &mut [T] {
+-        let bytes = unsafe { std::slice::from_raw_parts_mut(self.cpu_ptr().as_ptr().cast::<u8>(), self.size()) };
++        let bytes = unsafe {
++            std::slice::from_raw_parts_mut(self.cpu_ptr().as_ptr().cast::<u8>(), self.size())
++        };
+         bytemuck::cast_slice_mut(bytes)
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/mod.rs:35:
+-    fn copyin(
+-        &mut self,
+-        data: &[impl NoUninit + AnyBitPattern],
+-    ) {
++    fn copyin(&mut self, data: &[impl NoUninit + AnyBitPattern]) {
+         self.as_slice_mut().copy_from_slice(data);
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:21:
+     where
+         Self: 'a;
+ 
+-    fn subrange<'a>(
+-        self,
+-        range: impl RangeBounds<usize>,
+-    ) -> Subbuffer<'a, Self::Buffer, false>
++    fn subrange<'a>(self, range: impl RangeBounds<usize>) -> Subbuffer<'a, Self::Buffer, false>
+     where
+         Self: 'a,
+     {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:50:
+ 
+     fn as_ref(&self) -> impl BufferRef<Backend = Self::Backend, Buffer = Self::Buffer>;
+ 
+-    fn subrange_mut<'a>(
+-        self,
+-        range: impl RangeBounds<usize>,
+-    ) -> Subbuffer<'a, Self::Buffer, true>
++    fn subrange_mut<'a>(self, range: impl RangeBounds<usize>) -> Subbuffer<'a, Self::Buffer, true>
+     where
+         Self: 'a,
+     {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:67:
+     fn split_at<'a>(
+         self,
+         byte_offset: usize,
+-    ) -> (Subbuffer<'a, Self::Buffer, true>, Subbuffer<'a, Self::Buffer, true>)
++    ) -> (
++        Subbuffer<'a, Self::Buffer, true>,
++        Subbuffer<'a, Self::Buffer, true>,
++    )
+     where
+         Self: 'a,
+     {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:74:
+         let (buffer, range) = self.parts();
+-        assert!(byte_offset <= range.iter().len(), "split offset exceeds buffer range size");
++        assert!(
++            byte_offset <= range.iter().len(),
++            "split offset exceeds buffer range size"
++        );
+         let split = range.start + byte_offset;
+         (
+             Subbuffer {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:145:
+     }
+ }
+ 
+-pub fn subrange(
+-    buffer_range: Range<usize>,
+-    subrange: impl RangeBounds<usize>,
+-) -> Range<usize> {
++pub fn subrange(buffer_range: Range<usize>, subrange: impl RangeBounds<usize>) -> Range<usize> {
+     let start = match subrange.start_bound() {
+         Bound::Included(&start) => start,
+         Bound::Excluded(&start) => start.checked_add(1).expect("subrange start overflow"),
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:159:
+         Bound::Excluded(&end) => end,
+         Bound::Unbounded => buffer_range.iter().len(),
+     };
+-    assert!(start <= end && end <= buffer_range.iter().len(), "invalid subrange");
++    assert!(
++        start <= end && end <= buffer_range.iter().len(),
++        "invalid subrange"
++    );
+     (buffer_range.start + start..buffer_range.start + end).into()
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/sparse.rs:3:
+ use crate::backends::common::{Backend, GpuBuffer};
+ 
+ pub trait SparseBuffer: GpuBuffer<Backend: Backend<SparseBuffer = Self>> {
+-    fn map(
+-        &mut self,
+-        until: usize,
+-    ) -> Result<(), <Self::Backend as Backend>::Error>;
++    fn map(&mut self, until: usize) -> Result<(), <Self::Backend as Backend>::Error>;
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:21:
+     where
+         Self: 'a;
+ 
+-    fn subrange<'a>(
+-        self,
+-        range: impl RangeBounds<usize>,
+-    ) -> Subbuffer<'a, Self::Buffer, false>
++    fn subrange<'a>(self, range: impl RangeBounds<usize>) -> Subbuffer<'a, Self::Buffer, false>
+     where
+         Self: 'a,
+     {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:50:
+ 
+     fn as_ref(&self) -> impl BufferRef<Backend = Self::Backend, Buffer = Self::Buffer>;
+ 
+-    fn subrange_mut<'a>(
+-        self,
+-        range: impl RangeBounds<usize>,
+-    ) -> Subbuffer<'a, Self::Buffer, true>
++    fn subrange_mut<'a>(self, range: impl RangeBounds<usize>) -> Subbuffer<'a, Self::Buffer, true>
+     where
+         Self: 'a,
+     {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:67:
+     fn split_at<'a>(
+         self,
+         byte_offset: usize,
+-    ) -> (Subbuffer<'a, Self::Buffer, true>, Subbuffer<'a, Self::Buffer, true>)
++    ) -> (
++        Subbuffer<'a, Self::Buffer, true>,
++        Subbuffer<'a, Self::Buffer, true>,
++    )
+     where
+         Self: 'a,
+     {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:74:
+         let (buffer, range) = self.parts();
+-        assert!(byte_offset <= range.iter().len(), "split offset exceeds buffer range size");
++        assert!(
++            byte_offset <= range.iter().len(),
++            "split offset exceeds buffer range size"
++        );
+         let split = range.start + byte_offset;
+         (
+             Subbuffer {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:145:
+     }
+ }
+ 
+-pub fn subrange(
+-    buffer_range: Range<usize>,
+-    subrange: impl RangeBounds<usize>,
+-) -> Range<usize> {
++pub fn subrange(buffer_range: Range<usize>, subrange: impl RangeBounds<usize>) -> Range<usize> {
+     let start = match subrange.start_bound() {
+         Bound::Included(&start) => start,
+         Bound::Excluded(&start) => start.checked_add(1).expect("subrange start overflow"),
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/reference.rs:159:
+         Bound::Excluded(&end) => end,
+         Bound::Unbounded => buffer_range.iter().len(),
+     };
+-    assert!(start <= end && end <= buffer_range.iter().len(), "invalid subrange");
++    assert!(
++        start <= end && end <= buffer_range.iter().len(),
++        "invalid subrange"
++    );
+     (buffer_range.start + start..buffer_range.start + end).into()
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/buffer/sparse.rs:3:
+ use crate::backends::common::{Backend, GpuBuffer};
+ 
+ pub trait SparseBuffer: GpuBuffer<Backend: Backend<SparseBuffer = Self>> {
+-    fn map(
+-        &mut self,
+-        until: usize,
+-    ) -> Result<(), <Self::Backend as Backend>::Error>;
++    fn map(&mut self, until: usize) -> Result<(), <Self::Backend as Backend>::Error>;
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/capture_matcher.rs:5:
+     env,
+     path::PathBuf,
+     sync::{
+-        LazyLock,
+         mpsc::{self, Receiver, Sender},
++        LazyLock,
+     },
+ };
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/capture_matcher.rs:57:
+                         let output_path = PathBuf::from(format!("/tmp/uzu-{auto_index}.gputrace"));
+                         auto_index += 1;
+                         (span, output_path)
+-                    },
++                    }
+                 };
+                 let (start, end) = span.split_once("..").unwrap_or((span, span));
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/capture_matcher.rs:64:
+                 let (sender, receiver) = mpsc::channel();
+ 
+-                assert!(!starts.contains_key(start), "duplicate capture start: {start:?}");
++                assert!(
++                    !starts.contains_key(start),
++                    "duplicate capture start: {start:?}"
++                );
+                 starts.insert(start.to_owned(), (sender, output_path));
+ 
+                 assert!(!ends.contains_key(end), "duplicate capture end: {end:?}");
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/capture_matcher.rs:73:
+ 
+         Self {
+             enabled,
+-            inner: Mutex::new(CaptureMatcherInner {
+-                starts,
+-                ends,
+-            }),
++            inner: Mutex::new(CaptureMatcherInner { starts, ends }),
+         }
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/capture_matcher.rs:94:
+             let mut inner = self.inner.lock();
+             if let Some((start, output_path)) = inner.starts.remove(span) {
+                 start
+-                    .send(Box::new(context.start_capture(&output_path).map_err(CaptureError::BackendCapture)?))
++                    .send(Box::new(
++                        context
++                            .start_capture(&output_path)
++                            .map_err(CaptureError::BackendCapture)?,
++                    ))
+                     .map_err(|_| CaptureError::StartAfterEnd)?;
+             }
+             if let Some(end) = inner.ends.remove(span) {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/capture_matcher.rs:101:
+-                return Ok(Some(CaptureMatcherSpan {
+-                    _end: end,
+-                }));
++                return Ok(Some(CaptureMatcherSpan { _end: end }));
+             }
+         }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/command_buffer.rs:81:
+         name: &str,
+     ) -> <<Self::CommandBuffer as CommandBuffer>::Backend as Backend>::DebugGroupSpan<'_>;
+ 
+-    fn debug_point(
+-        &mut self,
+-        name: &str,
+-    );
++    fn debug_point(&mut self, name: &str);
+ 
+     fn with_timestamps(self) -> Self;
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/command_buffer.rs:102:
+     type CommandBuffer: CommandBuffer<Pending = Self>;
+ 
+     fn wait_until_completed(
+-        self
++        self,
+     ) -> impl Future<
+         Output = Result<
+             <Self::CommandBuffer as CommandBuffer>::Completed,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/context.rs:17:
+         &self,
+         name: Option<&str>,
+         allocation_pool: Option<Arc<<Self::Backend as Backend>::AllocationPool>>,
+-    ) -> Result<<<Self::Backend as Backend>::CommandBuffer as CommandBuffer>::Encoding, <Self::Backend as Backend>::Error>;
++    ) -> Result<
++        <<Self::Backend as Backend>::CommandBuffer as CommandBuffer>::Encoding,
++        <Self::Backend as Backend>::Error,
++    >;
+ 
+     fn create_buffer_gpu(
+         &self,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/context.rs:36:
+ 
+     fn copyout<T: AnyBitPattern>(
+         &self,
+-        buffer: impl BufferRef<Backend = Self::Backend, Buffer = <Self::Backend as Backend>::GlobalGpuBuffer>,
++        buffer: impl BufferRef<
++            Backend = Self::Backend,
++            Buffer = <Self::Backend as Backend>::GlobalGpuBuffer,
++        >,
+     ) -> impl Future<Output = Result<Vec<T>, <Self::Backend as Backend>::Error>> + Send;
+ 
+     fn create_allocation_pool(&self) -> Arc<<Self::Backend as Backend>::AllocationPool>;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:2:
+ // SPDX-License-Identifier: MIT
+ use crate::{
+     backends::common::{
+-        Backend, BufferMut, BufferRef, CommandBuffer, CommandBufferEncoding, Kernels,
+-        gpu_types::{activation_transform::ActivationTransformOp, hadamard_order::HADAMARD_TRANSFORM_BLOCK_SIZE},
++        gpu_types::{
++            activation_transform::ActivationTransformOp,
++            hadamard_order::HADAMARD_TRANSFORM_BLOCK_SIZE,
++        },
+         kernel::{
++            matmul::{packed_half_bytes, ActivationFormat, Int8CodeLayout, MatmulA},
+             ActivationTransformKernel,
+-            matmul::{ActivationFormat, Int8CodeLayout, MatmulA, packed_half_bytes},
+         },
++        Backend, BufferMut, BufferRef, CommandBuffer, CommandBufferEncoding, Kernels,
+     },
+     data_type::DataType,
+ };
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:20:
+ }
+ 
+ pub const MAX_HADAMARD_BLOCK_SIZE: u32 = 128;
+-pub const SUPPORTED_HADAMARD_BLOCK_SIZES: [u32; 2] = [HADAMARD_TRANSFORM_BLOCK_SIZE, MAX_HADAMARD_BLOCK_SIZE];
++pub const SUPPORTED_HADAMARD_BLOCK_SIZES: [u32; 2] =
++    [HADAMARD_TRANSFORM_BLOCK_SIZE, MAX_HADAMARD_BLOCK_SIZE];
+ pub const ACTIVATION_SCALE_GROUP_SIZE: u32 = 128;
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:77:
+         format: ActivationFormat,
+     ) -> Result<Self, B::Error> {
+         let has_bias = bias_data_type.is_some();
+-        let (codes_grouped_by_nibble, scale_group_size, sum_group_size, weight_bits) = match format {
++        let (codes_grouped_by_nibble, scale_group_size, sum_group_size, weight_bits) = match format
++        {
+             ActivationFormat::Int8(q) => (
+                 q.code_layout().is_grouped_by_nibble(),
+                 q.scale_group_size(),
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:84:
+                 q.sum_group_size().unwrap_or(q.scale_group_size()),
+                 0,
+             ),
+-            ActivationFormat::PackedHalf {
+-                block_k,
+-                bits,
+-            } => (false, HADAMARD_TRANSFORM_BLOCK_SIZE, block_k, bits),
+-            ActivationFormat::Bf16 | ActivationFormat::Trellis => {
+-                (false, HADAMARD_TRANSFORM_BLOCK_SIZE, HADAMARD_TRANSFORM_BLOCK_SIZE, 0)
+-            },
++            ActivationFormat::PackedHalf { block_k, bits } => {
++                (false, HADAMARD_TRANSFORM_BLOCK_SIZE, block_k, bits)
++            }
++            ActivationFormat::Bf16 | ActivationFormat::Trellis => (
++                false,
++                HADAMARD_TRANSFORM_BLOCK_SIZE,
++                HADAMARD_TRANSFORM_BLOCK_SIZE,
++                0,
++            ),
+         };
+         let kernel = <B::Kernels as Kernels>::ActivationTransformKernel::new(
+             context,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:155:
+         quantization: ActivationFormat,
+     ) -> Result<Self, B::Error> {
+         let op = match quantization {
+-            ActivationFormat::Int8(q) if q.sum_group_size().is_some() => ActivationTransformOp::QuantizeWithGroupSums,
++            ActivationFormat::Int8(q) if q.sum_group_size().is_some() => {
++                ActivationTransformOp::QuantizeWithGroupSums
++            }
+             ActivationFormat::Int8(_) => ActivationTransformOp::Quantize,
+-            ActivationFormat::PackedHalf {
+-                ..
+-            } => ActivationTransformOp::PackHalf,
++            ActivationFormat::PackedHalf { .. } => ActivationTransformOp::PackHalf,
+             ActivationFormat::Bf16 | ActivationFormat::Trellis => unreachable!(),
+         };
+-        Self::new(context, data_type, None, op, hadamard_size, false, quantization)
++        Self::new(
++            context,
++            data_type,
++            None,
++            op,
++            hadamard_size,
++            false,
++            quantization,
++        )
+     }
+ 
+     pub fn prepare_quantized(
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:173:
+         input_dim: u32,
+         command_buffer: &mut <B::CommandBuffer as CommandBuffer>::Encoding,
+     ) -> Result<MatmulA<B::ScratchBuffer>, B::Error> {
+-        if let ActivationFormat::PackedHalf {
+-            block_k,
+-            bits,
+-        } = self.format
+-        {
+-            let mut values = command_buffer.allocate_scratch(packed_half_bytes(input_dim, block_k, bits))?;
+-            self.encode_pack_half(input, &mut values, rht_factors, batch_dim, input_dim, command_buffer);
++        if let ActivationFormat::PackedHalf { block_k, bits } = self.format {
++            let mut values =
++                command_buffer.allocate_scratch(packed_half_bytes(input_dim, block_k, bits))?;
++            self.encode_pack_half(
++                input,
++                &mut values,
++                rht_factors,
++                batch_dim,
++                input_dim,
++                command_buffer,
++            );
+             return Ok(MatmulA::PackedHalf {
+                 values,
+                 block_k,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:190:
+             panic!("quantized activation transform required")
+         };
+         let groups_per_row = input_dim.div_ceil(quantization.scale_group_size());
+-        let mut values = command_buffer.allocate_scratch_for_shape(&[batch_dim, input_dim], DataType::I8)?;
+-        let mut scales = command_buffer.allocate_scratch_for_shape(&[batch_dim, groups_per_row], DataType::F32)?;
++        let mut values =
++            command_buffer.allocate_scratch_for_shape(&[batch_dim, input_dim], DataType::I8)?;
++        let mut scales = command_buffer
++            .allocate_scratch_for_shape(&[batch_dim, groups_per_row], DataType::F32)?;
+         let mut group_sums = quantization
+             .sum_group_size()
+             .map(|group_size| {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:198:
+-                command_buffer.allocate_scratch_for_shape(&[batch_dim, input_dim.div_ceil(group_size)], DataType::I32)
++                command_buffer.allocate_scratch_for_shape(
++                    &[batch_dim, input_dim.div_ceil(group_size)],
++                    DataType::I32,
++                )
+             })
+             .transpose()?;
+         self.encode_quantize(
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/activation_transform.rs:260:
+         element_count: u32,
+         command_buffer: &mut <B::CommandBuffer as CommandBuffer>::Encoding,
+     ) {
+-        assert!(self.format == ActivationFormat::Bf16 && self.in_place && self.has_bias == bias.is_some());
++        assert!(
++            self.format == ActivationFormat::Bf16
++                && self.in_place
++                && self.has_bias == bias.is_some()
++        );
+         assert_row_width(element_count);
+         self.kernel.encode(
+             None::<&B::ScratchBuffer>,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/attention.rs:3:
+ use std::error::Error;
+ 
+ use crate::{
+-    backends::common::{Backend, BufferRef, CommandBuffer, Kernels, kernel::kv_layout::KVLayout},
++    backends::common::{kernel::kv_layout::KVLayout, Backend, BufferRef, CommandBuffer, Kernels},
+     data_type::DataType,
+     encodable_block::mixer::attention::KVCacheState,
+ };
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/delta_net_chunked_prefill.rs:31:
+         groups_per_head: u32,
+     ) -> Result<Option<Self>, <Self::Backend as Backend>::Error>;
+ 
+-    fn should_use(
+-        &self,
+-        suffix_len: u32,
+-    ) -> bool;
++    fn should_use(&self, suffix_len: u32) -> bool;
+ 
+     fn encode(
+         &self,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/delta_net_chunked_prefill.rs:44:
+ }
+ 
+ #[cfg(any(backend = "webgpu", backend = "cpu"))]
+-impl<B: Backend<Kernels: Kernels<DeltaNetChunkedPrefill = Unsupported<B>>>> DeltaNetChunkedPrefill for Unsupported<B> {
++impl<B: Backend<Kernels: Kernels<DeltaNetChunkedPrefill = Unsupported<B>>>> DeltaNetChunkedPrefill
++    for Unsupported<B>
++{
+     type Backend = B;
+ 
+     fn new(
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/delta_net_chunked_prefill.rs:56:
+         Ok(None)
+     }
+ 
+-    fn should_use(
+-        &self,
+-        _suffix_len: u32,
+-    ) -> bool {
++    fn should_use(&self, _suffix_len: u32) -> bool {
+         match self.never {}
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/delta_net_tree_verify.rs:4:
+ use crate::backends::common::kernel::Unsupported;
+ use crate::{
+     backends::common::{Backend, CommandBuffer, Kernels},
+-    encodable_block::mixer::delta_net::tree_verify::{TreeVerifyEncodeArguments, TreeVerifyNewArguments},
++    encodable_block::mixer::delta_net::tree_verify::{
++        TreeVerifyEncodeArguments, TreeVerifyNewArguments,
++    },
+ };
+ 
+ pub const GDN_MAX_TREE_SIZE: u32 = 16;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/delta_net_tree_verify.rs:28:
+ }
+ 
+ #[cfg(any(backend = "webgpu", backend = "cpu"))]
+-impl<B: Backend<Kernels: Kernels<DeltaNetTreeVerify = Unsupported<B>>>> DeltaNetTreeVerify for Unsupported<B> {
++impl<B: Backend<Kernels: Kernels<DeltaNetTreeVerify = Unsupported<B>>>> DeltaNetTreeVerify
++    for Unsupported<B>
++{
+     type Backend = B;
+ 
+     fn is_supported(_context: &B::Context) -> bool {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/delta_net_tree_verify.rs:35:
+         false
+     }
+ 
+-    fn new(
+-        _context: &B::Context,
+-        _arguments: &TreeVerifyNewArguments,
+-    ) -> Result<Self, B::Error> {
++    fn new(_context: &B::Context, _arguments: &TreeVerifyNewArguments) -> Result<Self, B::Error> {
+         unreachable!("unsupported DeltaNet tree verifier should not be constructed")
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:4:
+ 
+ use crate::{
+     backends::common::{
+-        Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
+         gpu_types::{
+             activation_type::ActivationType, gated_act_mul::GatedActMulOp,
+             hadamard_order::HADAMARD_TRANSFORM_BLOCK_SIZE,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:11:
+         },
+-        kernel::{GatedActMulKernel, matmul::ActivationFormat},
++        kernel::{matmul::ActivationFormat, GatedActMulKernel},
++        Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
+     },
+     config::clipping::ClippingBounds,
+     data_type::DataType,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:50:
+         options.set(GatedActMulOptions::INTERLEAVED, interleaved);
+         options.set(GatedActMulOptions::HADAMARD, hadamard_size.is_some());
+         let hadamard_size = hadamard_size.unwrap_or(HADAMARD_TRANSFORM_BLOCK_SIZE);
+-        Self::new(context, data_type, options, hadamard_size, settings, ActivationFormat::Bf16)
++        Self::new(
++            context,
++            data_type,
++            options,
++            hadamard_size,
++            settings,
++            ActivationFormat::Bf16,
++        )
+     }
+ 
+     pub fn quantized(
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:61:
+         settings: GatedActMulSettings,
+     ) -> Result<Self, B::Error> {
+         let options = GatedActMulOptions::INTERLEAVED | GatedActMulOptions::HADAMARD;
+-        Self::new(context, data_type, options, hadamard_size, settings, quantization)
++        Self::new(
++            context,
++            data_type,
++            options,
++            hadamard_size,
++            settings,
++            quantization,
++        )
+     }
+ 
+     fn new(
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:72:
+         settings: GatedActMulSettings,
+         format: ActivationFormat,
+     ) -> Result<Self, B::Error> {
+-        let (ops, codes_grouped_by_nibble, scale_group_size, sum_group_size, weight_bits) = match format {
+-            ActivationFormat::Int8(quantization) => (
+-                if quantization.sum_group_size().is_some() {
+-                    GatedActMulOp::QuantizeWithGroupSums
+-                } else {
+-                    GatedActMulOp::Quantize
+-                },
+-                quantization.code_layout().is_grouped_by_nibble(),
+-                quantization.scale_group_size(),
+-                quantization.sum_group_size().unwrap_or(quantization.scale_group_size()),
+-                0,
+-            ),
+-            ActivationFormat::PackedHalf {
+-                block_k,
+-                bits,
+-            } => (GatedActMulOp::PackHalf, false, HADAMARD_TRANSFORM_BLOCK_SIZE, block_k, bits),
+-            ActivationFormat::Bf16 | ActivationFormat::Trellis => {
+-                (GatedActMulOp::FullPrecision, false, HADAMARD_TRANSFORM_BLOCK_SIZE, HADAMARD_TRANSFORM_BLOCK_SIZE, 0)
+-            },
+-        };
++        let (ops, codes_grouped_by_nibble, scale_group_size, sum_group_size, weight_bits) =
++            match format {
++                ActivationFormat::Int8(quantization) => (
++                    if quantization.sum_group_size().is_some() {
++                        GatedActMulOp::QuantizeWithGroupSums
++                    } else {
++                        GatedActMulOp::Quantize
++                    },
++                    quantization.code_layout().is_grouped_by_nibble(),
++                    quantization.scale_group_size(),
++                    quantization
++                        .sum_group_size()
++                        .unwrap_or(quantization.scale_group_size()),
++                    0,
++                ),
++                ActivationFormat::PackedHalf { block_k, bits } => (
++                    GatedActMulOp::PackHalf,
++                    false,
++                    HADAMARD_TRANSFORM_BLOCK_SIZE,
++                    block_k,
++                    bits,
++                ),
++                ActivationFormat::Bf16 | ActivationFormat::Trellis => (
++                    GatedActMulOp::FullPrecision,
++                    false,
++                    HADAMARD_TRANSFORM_BLOCK_SIZE,
++                    HADAMARD_TRANSFORM_BLOCK_SIZE,
++                    0,
++                ),
++            };
+         let kernel = <B::Kernels as Kernels>::GatedActMulKernel::new(
+             context,
+             data_type,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:133:
+         command_buffer: &mut <B::CommandBuffer as CommandBuffer>::Encoding,
+     ) {
+         assert_eq!(self.format, ActivationFormat::Bf16);
+-        assert_eq!(self.options.contains(GatedActMulOptions::INTERLEAVED), value_operand.is_none());
+-        assert_eq!(self.options.contains(GatedActMulOptions::HADAMARD), hadamard_factors.is_some());
++        assert_eq!(
++            self.options.contains(GatedActMulOptions::INTERLEAVED),
++            value_operand.is_none()
++        );
++        assert_eq!(
++            self.options.contains(GatedActMulOptions::HADAMARD),
++            hadamard_factors.is_some()
++        );
+         assert!(
+             !self.options.contains(GatedActMulOptions::HADAMARD)
+                 || gated_dim.is_multiple_of(HADAMARD_TRANSFORM_BLOCK_SIZE)
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/gated_act_mul.rs:183:
+         assert!(self.options.contains(GatedActMulOptions::HADAMARD));
+         assert!(gated_dim.is_multiple_of(HADAMARD_TRANSFORM_BLOCK_SIZE));
+         assert!(gated_dim.is_multiple_of(quantization.scale_group_size()));
+-        assert_eq!(quantization.sum_group_size().is_some(), group_sums.is_some());
++        assert_eq!(
++            quantization.sum_group_size().is_some(),
++            group_sums.is_some()
++        );
+         if let Some(group_size) = quantization.sum_group_size() {
+             assert!(gated_dim.is_multiple_of(group_size));
+         }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/indexer.rs:2:
+ // SPDX-License-Identifier: MIT
+ #[cfg(any(backend = "cpu", backend = "vulkan", backend = "webgpu"))]
+ use crate::backends::common::kernel::Unsupported;
+-use crate::backends::common::{Backend, BufferMut, BufferRef, CommandBuffer, Kernels, kernel::attention::KeyBlocks};
++use crate::backends::common::{
++    kernel::attention::KeyBlocks, Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
++};
+ 
+ pub trait IndexerKernel: Sized + Send + Sync {
+     type Backend: Backend<Kernels: Kernels<IndexerKernel = Self>>;
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/indexer.rs:42:
+ }
+ 
+ #[cfg(any(backend = "cpu", backend = "vulkan", backend = "webgpu"))]
+-impl<B: Backend<Kernels: Kernels<IndexerKernel = Unsupported<B>>>> IndexerKernel for Unsupported<B> {
++impl<B: Backend<Kernels: Kernels<IndexerKernel = Unsupported<B>>>> IndexerKernel
++    for Unsupported<B>
++{
+     type Backend = B;
+ 
+     fn is_supported(_context: &B::Context) -> bool {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/kv_layout.rs:25:
+         }
+     }
+ 
+-    pub fn code_bytes(
+-        &self,
+-        keys: u32,
+-    ) -> usize {
+-        keys.next_multiple_of(self.key_alignment) as usize * self.num_kv_heads as usize * self.head_dim as usize
++    pub fn code_bytes(&self, keys: u32) -> usize {
++        keys.next_multiple_of(self.key_alignment) as usize
++            * self.num_kv_heads as usize
++            * self.head_dim as usize
+     }
+ 
+-    pub fn scale_bytes(
+-        &self,
+-        keys: u32,
+-    ) -> usize {
+-        keys.next_multiple_of(self.key_alignment) as usize * self.num_kv_heads as usize * size_of::<bf16>()
++    pub fn scale_bytes(&self, keys: u32) -> usize {
++        keys.next_multiple_of(self.key_alignment) as usize
++            * self.num_kv_heads as usize
++            * size_of::<bf16>()
+     }
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/arguments.rs:1:
+ // SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+ // SPDX-License-Identifier: MIT
+-use super::{MatmulOutput, matmul_a::MatmulA, matmul_b::MatmulB};
++use super::{matmul_a::MatmulA, matmul_b::MatmulB, MatmulOutput};
+ use crate::backends::common::{Backend, BufferMut, BufferRef};
+ 
+ pub struct MatmulArguments<
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/d_ops.rs:1:
+ // SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+ // SPDX-License-Identifier: MIT
+-use crate::backends::common::{Backend, gpu_types::gemm::GemmDTransform};
++use crate::backends::common::{gpu_types::gemm::GemmDTransform, Backend};
+ 
+ pub struct MatmulDOps<'a, B: Backend> {
+     pub ab_scale: f32,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/d_ops.rs:36:
+         m
+     }
+ 
+-    pub fn without(
+-        self,
+-        bits: GemmDTransform,
+-    ) -> Self {
++    pub fn without(self, bits: GemmDTransform) -> Self {
+         Self {
+             ab_scale: if bits.contains(GemmDTransform::SCALE) {
+                 1.0
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/kernel.rs:4:
+ 
+ use crate::{
+     backends::common::{
+-        Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
+         kernel::{
+-            ActivationQuantization,
+             matmul::{
+                 arguments::MatmulArguments,
+                 routing::{ActivationFormat, MatmulShape},
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/kernel.rs:13:
+             },
++            ActivationQuantization,
+         },
++        Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
+     },
+     data_type::DataType,
+ };
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:30:
+         matches!(self, Self::GroupedByNibble)
+     }
+ 
+-    pub const fn index(
+-        self,
+-        index: usize,
+-    ) -> usize {
++    pub const fn index(self, index: usize) -> usize {
+         match self {
+             Self::Sequential => index,
+             Self::GroupedByNibble => {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:42:
+                 const CODES_PER_WORD: usize = size_of::<u32>() * NIBBLES_PER_BYTE;
+                 const NIBBLE_GROUP_SIZE: usize = CODES_PER_WORD / NIBBLES_PER_BYTE;
+                 let offset = index % CODES_PER_WORD;
+-                index - offset + (offset % NIBBLES_PER_BYTE) * NIBBLE_GROUP_SIZE + offset / NIBBLES_PER_BYTE
+-            },
++                index - offset
++                    + (offset % NIBBLES_PER_BYTE) * NIBBLE_GROUP_SIZE
++                    + offset / NIBBLES_PER_BYTE
++            }
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:74:
+ 
+ impl<T> MatmulA<T> {
+     pub fn full_precision(values: T) -> Self {
+-        Self::FullPrecision {
+-            values,
+-            offset: 0,
+-        }
++        Self::FullPrecision { values, offset: 0 }
+     }
+ 
+     pub fn as_ref(&self) -> MatmulA<&T> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:84:
+         match self {
+-            Self::FullPrecision {
++            Self::FullPrecision { values, offset } => MatmulA::FullPrecision {
+                 values,
+-                offset,
+-            } => MatmulA::FullPrecision {
+-                values,
+                 offset: *offset,
+             },
+             Self::PackedHalf {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:123:
+ }
+ 
+ /// Matches `PackedHalfLayout` in `packed_half_layout.h`.
+-pub fn packed_half_bytes(
+-    k: u32,
+-    block_k: u32,
+-    bits: u32,
+-) -> usize {
++pub fn packed_half_bytes(k: u32, block_k: u32, bits: u32) -> usize {
+     assert!(matches!((bits, block_k), (4, 32 | 64) | (2, 128)) && k.is_multiple_of(block_k));
+     (k / block_k) as usize * (32 * (block_k as usize / 8) + 16) * size_of::<u32>()
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:3:
+ use super::{QuantParams, QuantParamsLayout, WeightsLayout};
+ use crate::{
+     backends::common::{
++        gpu_types::{
++            gemm::GemmBPrologueKind, quantization::QuantizationMode, trellis::TrellisCodebook,
++        },
+         BufferRef,
+-        gpu_types::{gemm::GemmBPrologueKind, quantization::QuantizationMode, trellis::TrellisCodebook},
+     },
+     data_type::DataType,
+ };
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:18:
+ 
+ impl TrellisFormat {
+     /// Bytes per code row: restart rows pad to 16 bytes, connected rows to a byte.
+-    pub fn code_row_bytes(
+-        self,
+-        columns: u32,
+-    ) -> u32 {
++    pub fn code_row_bytes(self, columns: u32) -> u32 {
+         let block_columns = self.restart_columns.unwrap_or(columns);
+         let block_bits = 16 + (block_columns / self.vector_width - 1) * self.transition_bits;
+         let bytes = (columns / block_columns * block_bits).div_ceil(8);
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:129:
+ 
+     pub fn quantized(&self) -> Option<&QuantizedB<TB>> {
+         match self {
+-            Self::FullPrecision {
+-                ..
+-            }
+-            | Self::Trellis {
+-                ..
+-            } => None,
++            Self::FullPrecision { .. } | Self::Trellis { .. } => None,
+             Self::Quantized(quantized) => Some(quantized),
+         }
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:141:
+ 
+     pub fn b_prologue(&self) -> GemmBPrologueKind {
+-        self.quantized().map_or(GemmBPrologueKind::FullPrecision, QuantizedB::prologue)
++        self.quantized()
++            .map_or(GemmBPrologueKind::FullPrecision, QuantizedB::prologue)
+     }
+ 
+     pub fn bits_per_b(&self) -> Option<u32> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:152:
+     }
+ 
+     pub fn signed_codes(&self) -> bool {
+-        self.quantized().is_some_and(|quantized| quantized.signed_codes)
++        self.quantized()
++            .is_some_and(|quantized| quantized.signed_codes)
+     }
+ 
+     pub fn weights_layout(&self) -> WeightsLayout<TB::Backend> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:159:
+         match self {
+-            Self::FullPrecision {
+-                weights_layout,
+-                ..
+-            } => *weights_layout,
++            Self::FullPrecision { weights_layout, .. } => *weights_layout,
+             Self::Quantized(quantized) => quantized.weights_layout,
+-            Self::Trellis {
+-                ..
+-            } => Default::default(),
++            Self::Trellis { .. } => Default::default(),
+         }
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/arguments.rs:1:
+ // SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+ // SPDX-License-Identifier: MIT
+-use super::{MatmulOutput, matmul_a::MatmulA, matmul_b::MatmulB};
++use super::{matmul_a::MatmulA, matmul_b::MatmulB, MatmulOutput};
+ use crate::backends::common::{Backend, BufferMut, BufferRef};
+ 
+ pub struct MatmulArguments<
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/d_ops.rs:1:
+ // SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+ // SPDX-License-Identifier: MIT
+-use crate::backends::common::{Backend, gpu_types::gemm::GemmDTransform};
++use crate::backends::common::{gpu_types::gemm::GemmDTransform, Backend};
+ 
+ pub struct MatmulDOps<'a, B: Backend> {
+     pub ab_scale: f32,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/d_ops.rs:36:
+         m
+     }
+ 
+-    pub fn without(
+-        self,
+-        bits: GemmDTransform,
+-    ) -> Self {
++    pub fn without(self, bits: GemmDTransform) -> Self {
+         Self {
+             ab_scale: if bits.contains(GemmDTransform::SCALE) {
+                 1.0
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/kernel.rs:4:
+ 
+ use crate::{
+     backends::common::{
+-        Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
+         kernel::{
+-            ActivationQuantization,
+             matmul::{
+                 arguments::MatmulArguments,
+                 routing::{ActivationFormat, MatmulShape},
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/kernel.rs:13:
+             },
++            ActivationQuantization,
+         },
++        Backend, BufferMut, BufferRef, CommandBuffer, Kernels,
+     },
+     data_type::DataType,
+ };
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:30:
+         matches!(self, Self::GroupedByNibble)
+     }
+ 
+-    pub const fn index(
+-        self,
+-        index: usize,
+-    ) -> usize {
++    pub const fn index(self, index: usize) -> usize {
+         match self {
+             Self::Sequential => index,
+             Self::GroupedByNibble => {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:42:
+                 const CODES_PER_WORD: usize = size_of::<u32>() * NIBBLES_PER_BYTE;
+                 const NIBBLE_GROUP_SIZE: usize = CODES_PER_WORD / NIBBLES_PER_BYTE;
+                 let offset = index % CODES_PER_WORD;
+-                index - offset + (offset % NIBBLES_PER_BYTE) * NIBBLE_GROUP_SIZE + offset / NIBBLES_PER_BYTE
+-            },
++                index - offset
++                    + (offset % NIBBLES_PER_BYTE) * NIBBLE_GROUP_SIZE
++                    + offset / NIBBLES_PER_BYTE
++            }
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:74:
+ 
+ impl<T> MatmulA<T> {
+     pub fn full_precision(values: T) -> Self {
+-        Self::FullPrecision {
+-            values,
+-            offset: 0,
+-        }
++        Self::FullPrecision { values, offset: 0 }
+     }
+ 
+     pub fn as_ref(&self) -> MatmulA<&T> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:84:
+         match self {
+-            Self::FullPrecision {
++            Self::FullPrecision { values, offset } => MatmulA::FullPrecision {
+                 values,
+-                offset,
+-            } => MatmulA::FullPrecision {
+-                values,
+                 offset: *offset,
+             },
+             Self::PackedHalf {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_a.rs:123:
+ }
+ 
+ /// Matches `PackedHalfLayout` in `packed_half_layout.h`.
+-pub fn packed_half_bytes(
+-    k: u32,
+-    block_k: u32,
+-    bits: u32,
+-) -> usize {
++pub fn packed_half_bytes(k: u32, block_k: u32, bits: u32) -> usize {
+     assert!(matches!((bits, block_k), (4, 32 | 64) | (2, 128)) && k.is_multiple_of(block_k));
+     (k / block_k) as usize * (32 * (block_k as usize / 8) + 16) * size_of::<u32>()
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:3:
+ use super::{QuantParams, QuantParamsLayout, WeightsLayout};
+ use crate::{
+     backends::common::{
++        gpu_types::{
++            gemm::GemmBPrologueKind, quantization::QuantizationMode, trellis::TrellisCodebook,
++        },
+         BufferRef,
+-        gpu_types::{gemm::GemmBPrologueKind, quantization::QuantizationMode, trellis::TrellisCodebook},
+     },
+     data_type::DataType,
+ };
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:18:
+ 
+ impl TrellisFormat {
+     /// Bytes per code row: restart rows pad to 16 bytes, connected rows to a byte.
+-    pub fn code_row_bytes(
+-        self,
+-        columns: u32,
+-    ) -> u32 {
++    pub fn code_row_bytes(self, columns: u32) -> u32 {
+         let block_columns = self.restart_columns.unwrap_or(columns);
+         let block_bits = 16 + (block_columns / self.vector_width - 1) * self.transition_bits;
+         let bytes = (columns / block_columns * block_bits).div_ceil(8);
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:129:
+ 
+     pub fn quantized(&self) -> Option<&QuantizedB<TB>> {
+         match self {
+-            Self::FullPrecision {
+-                ..
+-            }
+-            | Self::Trellis {
+-                ..
+-            } => None,
++            Self::FullPrecision { .. } | Self::Trellis { .. } => None,
+             Self::Quantized(quantized) => Some(quantized),
+         }
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:141:
+ 
+     pub fn b_prologue(&self) -> GemmBPrologueKind {
+-        self.quantized().map_or(GemmBPrologueKind::FullPrecision, QuantizedB::prologue)
++        self.quantized()
++            .map_or(GemmBPrologueKind::FullPrecision, QuantizedB::prologue)
+     }
+ 
+     pub fn bits_per_b(&self) -> Option<u32> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:152:
+     }
+ 
+     pub fn signed_codes(&self) -> bool {
+-        self.quantized().is_some_and(|quantized| quantized.signed_codes)
++        self.quantized()
++            .is_some_and(|quantized| quantized.signed_codes)
+     }
+ 
+     pub fn weights_layout(&self) -> WeightsLayout<TB::Backend> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/matmul_b.rs:159:
+         match self {
+-            Self::FullPrecision {
+-                weights_layout,
+-                ..
+-            } => *weights_layout,
++            Self::FullPrecision { weights_layout, .. } => *weights_layout,
+             Self::Quantized(quantized) => quantized.weights_layout,
+-            Self::Trellis {
+-                ..
+-            } => Default::default(),
++            Self::Trellis { .. } => Default::default(),
+         }
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:11:
+ pub use arguments::{MatmulArguments, MatmulGather};
+ pub use d_ops::MatmulDOps;
+ pub use kernel::MatmulKernel;
+-pub use matmul_a::{Int8CodeLayout, MatmulA, packed_half_bytes};
++pub use matmul_a::{packed_half_bytes, Int8CodeLayout, MatmulA};
+ pub use matmul_b::{MatmulB, QuantizedB, QuantizedCorrection, TrellisFormat};
+ pub use output::MatmulOutput;
+ #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:19:
+ pub use routing::{ActivationFormat, MatmulShape};
+ 
+ use crate::backends::common::{
+-    Backend, Kernels,
+     gpu_types::{matmul::QUANT_PARAMS_GROUP_OUTPUT_ALIGNMENT, quantization::QuantizationMode},
++    Backend, Kernels,
+ };
+ 
+-pub type WeightsLayout<B> = <<<B as Backend>::Kernels as Kernels>::MatmulKernel as MatmulKernel>::WeightsLayout;
++pub type WeightsLayout<B> =
++    <<<B as Backend>::Kernels as Kernels>::MatmulKernel as MatmulKernel>::WeightsLayout;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum QuantParamsLayout {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:47:
+ }
+ 
+ impl QuantParams {
+-    pub const fn new(
+-        layout: QuantParamsLayout,
+-        row_count: u32,
+-        group_count: u32,
+-    ) -> Self {
++    pub const fn new(layout: QuantParamsLayout, row_count: u32, group_count: u32) -> Self {
+         Self {
+             layout,
+             row_count,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:71:
+         self.shape(1)
+     }
+ 
+-    pub fn zero_point_shape(
+-        self,
+-        mode: QuantizationMode,
+-    ) -> [u32; 2] {
++    pub fn zero_point_shape(self, mode: QuantizationMode) -> [u32; 2] {
+         self.shape(mode.packing_divisor())
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:82:
+         self.strides(1)
+     }
+ 
+-    pub fn zero_point_strides(
+-        self,
+-        mode: QuantizationMode,
+-    ) -> QuantParamsStrides {
++    pub fn zero_point_strides(self, mode: QuantizationMode) -> QuantParamsStrides {
+         self.strides(mode.packing_divisor())
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:92:
+-    const fn shape(
+-        self,
+-        packing_divisor: u32,
+-    ) -> [u32; 2] {
++    const fn shape(self, packing_divisor: u32) -> [u32; 2] {
+         let row_values = self.padded_values_per_row(packing_divisor);
+         match self.layout {
+             QuantParamsLayout::OutputGroup => [self.row_count, row_values / packing_divisor],
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:100:
+         }
+     }
+ 
+-    const fn strides(
+-        self,
+-        packing_divisor: u32,
+-    ) -> QuantParamsStrides {
++    const fn strides(self, packing_divisor: u32) -> QuantParamsStrides {
+         let row_values = self.padded_values_per_row(packing_divisor);
+         let (output_stride, mut group_stride) = match self.layout {
+             QuantParamsLayout::OutputGroup => (row_values, 1),
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/mod.rs:118:
+         }
+     }
+ 
+-    const fn padded_values_per_row(
+-        self,
+-        packing_divisor: u32,
+-    ) -> u32 {
++    const fn padded_values_per_row(self, packing_divisor: u32) -> u32 {
+         match self.layout {
+             QuantParamsLayout::OutputGroup => self.group_count.next_multiple_of(packing_divisor),
+-            QuantParamsLayout::GroupOutput => self.row_count.next_multiple_of(QUANT_PARAMS_GROUP_OUTPUT_ALIGNMENT),
++            QuantParamsLayout::GroupOutput => self
++                .row_count
++                .next_multiple_of(QUANT_PARAMS_GROUP_OUTPUT_ALIGNMENT),
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/output.rs:5:
+ 
+ #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+ use crate::backends::common::gpu_types::gemm::GemmDTransform;
+-use crate::backends::common::{Backend, BufferMut, kernel::matmul::MatmulDOps};
++use crate::backends::common::{kernel::matmul::MatmulDOps, Backend, BufferMut};
+ 
+ #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+ #[derive(Debug, Error)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/output.rs:24:
+ }
+ 
+ impl<'d, B: Backend, T: BufferMut<Backend = B>> MatmulOutput<'d, B, T> {
+-    pub fn new(
+-        values: T,
+-        ops: MatmulDOps<'d, B>,
+-    ) -> Self {
++    pub fn new(values: T, ops: MatmulDOps<'d, B>) -> Self {
+         Self {
+             values,
+             row_stride: None,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/output.rs:36:
+     }
+ 
+     #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+-    pub fn checked_row_stride(
+-        &self,
+-        columns: u32,
+-    ) -> Result<u32, MatmulOutputError> {
++    pub fn checked_row_stride(&self, columns: u32) -> Result<u32, MatmulOutputError> {
+         let stride = self.row_stride.unwrap_or(columns);
+         let ops = self.ops.mask();
+         if stride < columns || (stride != columns && !ops.is_empty()) {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:2:
+ // SPDX-License-Identifier: MIT
+ use super::{MatmulA, MatmulArguments, QuantParamsLayout};
+ use crate::backends::common::{
+-    Backend, BufferMut, BufferRef,
+     gpu_types::gemm::{GemmBPrologueKind, GemmDTransform},
+     kernel::ActivationQuantization,
++    Backend, BufferMut, BufferRef,
+ };
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:11:
+ pub enum ActivationFormat {
+     Bf16,
+     Int8(ActivationQuantization),
+-    PackedHalf {
+-        block_k: u32,
+-        bits: u32,
+-    },
++    PackedHalf { block_k: u32, bits: u32 },
+     Trellis,
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:45:
+             impl BufferRef<Backend = B>,
+             impl BufferMut<Backend = B>,
+             impl BufferRef<Backend = B>,
+-        >
++        >,
+     ) -> Self {
+         Self {
+             m: arguments.m,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:59:
+             b_group_size: arguments.b.group_size(),
+             signed_codes: arguments.b.signed_codes(),
+             a: match &arguments.a {
+-                MatmulA::FullPrecision {
+-                    ..
+-                } => ActivationFormat::Bf16,
+-                MatmulA::PackedHalf {
+-                    block_k,
+-                    bits,
+-                    ..
+-                } => ActivationFormat::PackedHalf {
++                MatmulA::FullPrecision { .. } => ActivationFormat::Bf16,
++                MatmulA::PackedHalf { block_k, bits, .. } => ActivationFormat::PackedHalf {
+                     block_k: *block_k,
+                     bits: *bits,
+                 },
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:73:
+-                MatmulA::Int8Symmetric {
+-                    quantization,
+-                    ..
+-                } => ActivationFormat::Int8(*quantization),
+-                MatmulA::Trellis {
+-                    ..
+-                } => ActivationFormat::Trellis,
++                MatmulA::Int8Symmetric { quantization, .. } => {
++                    ActivationFormat::Int8(*quantization)
++                }
++                MatmulA::Trellis { .. } => ActivationFormat::Trellis,
+             },
+             gathered: arguments.gather.is_some(),
+             params_layout: arguments.b.quant_params_layout(),
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:89:
+     }
+ 
+     pub fn a_is_quantized(&self) -> bool {
+-        matches!(self.a, ActivationFormat::Int8(_) | ActivationFormat::Trellis)
++        matches!(
++            self.a,
++            ActivationFormat::Int8(_) | ActivationFormat::Trellis
++        )
+     }
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/output.rs:5:
+ 
+ #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+ use crate::backends::common::gpu_types::gemm::GemmDTransform;
+-use crate::backends::common::{Backend, BufferMut, kernel::matmul::MatmulDOps};
++use crate::backends::common::{kernel::matmul::MatmulDOps, Backend, BufferMut};
+ 
+ #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+ #[derive(Debug, Error)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/output.rs:24:
+ }
+ 
+ impl<'d, B: Backend, T: BufferMut<Backend = B>> MatmulOutput<'d, B, T> {
+-    pub fn new(
+-        values: T,
+-        ops: MatmulDOps<'d, B>,
+-    ) -> Self {
++    pub fn new(values: T, ops: MatmulDOps<'d, B>) -> Self {
+         Self {
+             values,
+             row_stride: None,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/output.rs:36:
+     }
+ 
+     #[cfg(any(backend = "metal", backend = "vulkan", backend = "cpu"))] // TODO: webgpu
+-    pub fn checked_row_stride(
+-        &self,
+-        columns: u32,
+-    ) -> Result<u32, MatmulOutputError> {
++    pub fn checked_row_stride(&self, columns: u32) -> Result<u32, MatmulOutputError> {
+         let stride = self.row_stride.unwrap_or(columns);
+         let ops = self.ops.mask();
+         if stride < columns || (stride != columns && !ops.is_empty()) {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:2:
+ // SPDX-License-Identifier: MIT
+ use super::{MatmulA, MatmulArguments, QuantParamsLayout};
+ use crate::backends::common::{
+-    Backend, BufferMut, BufferRef,
+     gpu_types::gemm::{GemmBPrologueKind, GemmDTransform},
+     kernel::ActivationQuantization,
++    Backend, BufferMut, BufferRef,
+ };
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:11:
+ pub enum ActivationFormat {
+     Bf16,
+     Int8(ActivationQuantization),
+-    PackedHalf {
+-        block_k: u32,
+-        bits: u32,
+-    },
++    PackedHalf { block_k: u32, bits: u32 },
+     Trellis,
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:45:
+             impl BufferRef<Backend = B>,
+             impl BufferMut<Backend = B>,
+             impl BufferRef<Backend = B>,
+-        >
++        >,
+     ) -> Self {
+         Self {
+             m: arguments.m,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:59:
+             b_group_size: arguments.b.group_size(),
+             signed_codes: arguments.b.signed_codes(),
+             a: match &arguments.a {
+-                MatmulA::FullPrecision {
+-                    ..
+-                } => ActivationFormat::Bf16,
+-                MatmulA::PackedHalf {
+-                    block_k,
+-                    bits,
+-                    ..
+-                } => ActivationFormat::PackedHalf {
++                MatmulA::FullPrecision { .. } => ActivationFormat::Bf16,
++                MatmulA::PackedHalf { block_k, bits, .. } => ActivationFormat::PackedHalf {
+                     block_k: *block_k,
+                     bits: *bits,
+                 },
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:73:
+-                MatmulA::Int8Symmetric {
+-                    quantization,
+-                    ..
+-                } => ActivationFormat::Int8(*quantization),
+-                MatmulA::Trellis {
+-                    ..
+-                } => ActivationFormat::Trellis,
++                MatmulA::Int8Symmetric { quantization, .. } => {
++                    ActivationFormat::Int8(*quantization)
++                }
++                MatmulA::Trellis { .. } => ActivationFormat::Trellis,
+             },
+             gathered: arguments.gather.is_some(),
+             params_layout: arguments.b.quant_params_layout(),
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/matmul/routing.rs:89:
+     }
+ 
+     pub fn a_is_quantized(&self) -> bool {
+-        matches!(self.a, ActivationFormat::Int8(_) | ActivationFormat::Trellis)
++        matches!(
++            self.a,
++            ActivationFormat::Int8(_) | ActivationFormat::Trellis
++        )
+     }
+ }
+ 
+error: couldn't read `<lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/../../../../unit/backends/common/kernel/mod.rs`: No such file or directory (os error 2)
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/mod.rs:52:1
+   |
+52 | mod tests;
+   | ^^^^^^^^^^
+
+Error writing files: failed to resolve mod `tests`: <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/../../../../unit/backends/common/kernel/mod.rs does not exist
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/moe.rs:1:
+ // SPDX-FileCopyrightText: Copyright (c) 2025 Mirai Tech Inc.
+ // SPDX-License-Identifier: MIT
+ use crate::backends::common::{
+-    Backend, CommandBuffer, Kernels,
+     gpu_types::{
+         activation_type::ActivationType,
+         moe::{MoeExpertFormat, MoeRoutingMode, MoeWeights},
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/moe.rs:8:
+     },
++    Backend, CommandBuffer, Kernels,
+ };
+ 
+ #[derive(Debug, Clone, Copy)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/radix_top_k_small.rs:7:
+ pub trait RadixTopKSmall: Sized + Send + Sync {
+     type Backend: Backend<Kernels: Kernels<RadixTopKSmall = Self>>;
+ 
+-    fn new(context: &<Self::Backend as Backend>::Context) -> Result<Self, <Self::Backend as Backend>::Error>;
++    fn new(
++        context: &<Self::Backend as Backend>::Context,
++    ) -> Result<Self, <Self::Backend as Backend>::Error>;
+ 
+     fn encode(
+         &self,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/tree_verify_blocks.rs:2:
+ // SPDX-License-Identifier: MIT
+ use crate::{
+     backends::common::{
+-        Backend, CommandBuffer, CommandBufferEncoding, Kernels,
+         kernel::{
+-            TreeVerifyKernel,
+             delta_net_tree_verify::{DeltaNetTreeVerify, GDN_MAX_TREE_SIZE},
++            TreeVerifyKernel,
+         },
++        Backend, CommandBuffer, CommandBufferEncoding, Kernels,
+     },
+-    encodable_block::mixer::delta_net::tree_verify::{TreeVerifyEncodeArguments, TreeVerifyNewArguments},
++    encodable_block::mixer::delta_net::tree_verify::{
++        TreeVerifyEncodeArguments, TreeVerifyNewArguments,
++    },
+ };
+ 
+ pub struct TreeVerifyBlocks<B: Backend> {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/tree_verify_blocks.rs:26:
+         true
+     }
+ 
+-    fn new(
+-        context: &B::Context,
+-        arguments: &TreeVerifyNewArguments,
+-    ) -> Result<Self, B::Error> {
++    fn new(context: &B::Context, arguments: &TreeVerifyNewArguments) -> Result<Self, B::Error> {
+         let new_kernel = |capacity| {
+             <B::Kernels as Kernels>::TreeVerifyKernel::new(
+                 context,
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/kernel/tree_verify_blocks.rs:57:
+             &self.up_to_16
+         };
+         let mut output = command_buffer.allocate_scratch_for_shape(
+-            &[arguments.tree_size, self.arguments.num_v_heads, self.arguments.head_v_dim],
++            &[
++                arguments.tree_size,
++                self.arguments.num_v_heads,
++                self.arguments.head_v_dim,
++            ],
+             self.arguments.data_type,
+         )?;
+         kernel.encode(
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:31:23
+   |
+31 |         let page = if let mut cache_locked = self.cache.lock()
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:32:16
+   |
+32 |             && let Some(cache_entries) = cache_locked.get_mut(&size.max(self.min_page_size))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:33:16
+   |
+33 |             && let Some(cache_entry) = cache_entries.pop()
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Error writing files: failed to resolve mod `block`: cannot parse <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs
+error: couldn't read `<lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/../../../unit/backends/common/timestamp_test.rs`: No such file or directory (os error 2)
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/timestamp_span.rs:21:1
+   |
+21 | mod tests;
+   | ^^^^^^^^^^
+
+Error writing files: failed to resolve mod `tests`: <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/../../../unit/backends/common/timestamp_test.rs does not exist
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:31:23
+   |
+31 |         let page = if let mut cache_locked = self.cache.lock()
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:32:16
+   |
+32 |             && let Some(cache_entries) = cache_locked.get_mut(&size.max(self.min_page_size))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: let chains are only allowed in Rust 2024 or later
+  --> <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs:33:16
+   |
+33 |             && let Some(cache_entry) = cache_entries.pop()
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Error writing files: failed to resolve mod `block`: cannot parse <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/backends/common/allocator/block.rs
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflare.rs:2:
+ // SPDX-License-Identifier: MIT
+ use pgn_uzu_macros::uzu_config;
+ 
+-use crate::config::{AnyDraftAdapterConfig, dflare::DFlareDraftConfig};
++use crate::config::{dflare::DFlareDraftConfig, AnyDraftAdapterConfig};
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+ pub struct DFlareSpeculatorConfig {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflash.rs:3:
+ use pgn_uzu_macros::uzu_config;
+ 
+ use crate::config::{
+-    AnyDraftAdapterConfig, confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig,
++    confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig, AnyDraftAdapterConfig,
+ };
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/transformer_layer.rs:9:
+     residual::AnyConnectionConfig,
+     rope::AnyRoPEConfig,
+     stream_op::AnyStreamOpConfig,
+-    token_mixer::{AnyTokenMixerConfig, convolutions::SeparableCausalConvConfig},
++    token_mixer::{convolutions::SeparableCausalConvConfig, AnyTokenMixerConfig},
+ };
+ 
+ #[uzu_config]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflare.rs:2:
+ // SPDX-License-Identifier: MIT
+ use pgn_uzu_macros::uzu_config;
+ 
+-use crate::config::{AnyDraftAdapterConfig, dflare::DFlareDraftConfig};
++use crate::config::{dflare::DFlareDraftConfig, AnyDraftAdapterConfig};
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+ pub struct DFlareSpeculatorConfig {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflash.rs:3:
+ use pgn_uzu_macros::uzu_config;
+ 
+ use crate::config::{
+-    AnyDraftAdapterConfig, confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig,
++    confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig, AnyDraftAdapterConfig,
+ };
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflare.rs:2:
+ // SPDX-License-Identifier: MIT
+ use pgn_uzu_macros::uzu_config;
+ 
+-use crate::config::{AnyDraftAdapterConfig, dflare::DFlareDraftConfig};
++use crate::config::{dflare::DFlareDraftConfig, AnyDraftAdapterConfig};
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+ pub struct DFlareSpeculatorConfig {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflash.rs:3:
+ use pgn_uzu_macros::uzu_config;
+ 
+ use crate::config::{
+-    AnyDraftAdapterConfig, confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig,
++    confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig, AnyDraftAdapterConfig,
+ };
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/transformer_layer.rs:9:
+     residual::AnyConnectionConfig,
+     rope::AnyRoPEConfig,
+     stream_op::AnyStreamOpConfig,
+-    token_mixer::{AnyTokenMixerConfig, convolutions::SeparableCausalConvConfig},
++    token_mixer::{convolutions::SeparableCausalConvConfig, AnyTokenMixerConfig},
+ };
+ 
+ #[uzu_config]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflare.rs:2:
+ // SPDX-License-Identifier: MIT
+ use pgn_uzu_macros::uzu_config;
+ 
+-use crate::config::{AnyDraftAdapterConfig, dflare::DFlareDraftConfig};
++use crate::config::{dflare::DFlareDraftConfig, AnyDraftAdapterConfig};
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+ pub struct DFlareSpeculatorConfig {
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/speculator/dflash.rs:3:
+ use pgn_uzu_macros::uzu_config;
+ 
+ use crate::config::{
+-    AnyDraftAdapterConfig, confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig,
++    confidence_head::ConfidenceHeadConfig, dflash::DFlashDraftConfig, AnyDraftAdapterConfig,
+ };
+ 
+ #[uzu_config(super::SpeculatorConfig)]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-config/src/config/transformer_layer.rs:9:
+     residual::AnyConnectionConfig,
+     rope::AnyRoPEConfig,
+     stream_op::AnyStreamOpConfig,
+-    token_mixer::{AnyTokenMixerConfig, convolutions::SeparableCausalConvConfig},
++    token_mixer::{convolutions::SeparableCausalConvConfig, AnyTokenMixerConfig},
+ };
+ 
+ #[uzu_config]
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-macros/src/dsl.rs:8:
+ 
+ use proc_macro::TokenStream;
+ use quote::quote;
+-use syn::{Fields, FnArg, ItemFn, ItemStruct, parse_macro_input};
++use syn::{parse_macro_input, Fields, FnArg, ItemFn, ItemStruct};
+ 
+ pub fn kernel(args: TokenStream, input: TokenStream) -> TokenStream {
+     let file = format!("/cpu/{}.rs", args);
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-macros/src/dsl.rs:8:
+ 
+ use proc_macro::TokenStream;
+ use quote::quote;
+-use syn::{Fields, FnArg, ItemFn, ItemStruct, parse_macro_input};
++use syn::{parse_macro_input, Fields, FnArg, ItemFn, ItemStruct};
+ 
+ pub fn kernel(args: TokenStream, input: TokenStream) -> TokenStream {
+     let file = format!("/cpu/{}.rs", args);
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-macros/src/uzu_config.rs:7:
+ // crates as ../LICENSE.uzu.
+ 
+ use proc_macro::TokenStream;
+-use quote::{ToTokens, format_ident, quote};
++use quote::{format_ident, quote, ToTokens};
+ use syn::{
+-    Data, DataStruct, DeriveInput, Field, Fields, FieldsNamed, Generics, ItemStruct, Path, Token,
+-    Type, parse_macro_input, parse_quote, punctuated::Punctuated, spanned::Spanned,
++    parse_macro_input, parse_quote, punctuated::Punctuated, spanned::Spanned, Data, DataStruct,
++    DeriveInput, Field, Fields, FieldsNamed, Generics, ItemStruct, Path, Token, Type,
+ };
+ 
+ // TODO: This is very hacky, there has to be a better way to do all of this stuff
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-macros/src/uzu_test.rs:8:
+ 
+ use proc_macro::TokenStream;
+ use quote::{format_ident, quote};
+-use syn::{ItemFn, Meta, parse_macro_input};
++use syn::{parse_macro_input, ItemFn, Meta};
+ 
+ pub fn uzu_test(_args: TokenStream, input: TokenStream) -> TokenStream {
+     let mut func = parse_macro_input!(input as ItemFn);
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-macros/src/uzu_config.rs:7:
+ // crates as ../LICENSE.uzu.
+ 
+ use proc_macro::TokenStream;
+-use quote::{ToTokens, format_ident, quote};
++use quote::{format_ident, quote, ToTokens};
+ use syn::{
+-    Data, DataStruct, DeriveInput, Field, Fields, FieldsNamed, Generics, ItemStruct, Path, Token,
+-    Type, parse_macro_input, parse_quote, punctuated::Punctuated, spanned::Spanned,
++    parse_macro_input, parse_quote, punctuated::Punctuated, spanned::Spanned, Data, DataStruct,
++    DeriveInput, Field, Fields, FieldsNamed, Generics, ItemStruct, Path, Token, Type,
+ };
+ 
+ // TODO: This is very hacky, there has to be a better way to do all of this stuff
+Diff in <lane-home>/omnigenous/serving/peregrine/crates/pgn-uzu-macros/src/uzu_test.rs:8:
+ 
+ use proc_macro::TokenStream;
+ use quote::{format_ident, quote};
+-use syn::{ItemFn, Meta, parse_macro_input};
++use syn::{parse_macro_input, ItemFn, Meta};
+ 
+ pub fn uzu_test(_args: TokenStream, input: TokenStream) -> TokenStream {
+     let mut func = parse_macro_input!(input as ItemFn);
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:111:
+         }
+         let ct = root_dir.join("Cargo.toml");
+         let text = fs::read_to_string(&ct).unwrap_or_default();
+-        let data: toml::Value = text.parse().unwrap_or(toml::Value::Table(Default::default()));
++        let data: toml::Value = text
++            .parse()
++            .unwrap_or(toml::Value::Table(Default::default()));
+         let ws = data
+             .get("workspace")
+             .cloned()
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:118:
+             .unwrap_or(toml::Value::Table(Default::default()));
+-        self.workspace_cache.insert(root_dir.to_path_buf(), ws.clone());
++        self.workspace_cache
++            .insert(root_dir.to_path_buf(), ws.clone());
+         ws
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:134:
+         let text = fs::read_to_string(&ct).unwrap_or_default();
+         let mut out = Vec::new();
+ 
+-        let re_path = Regex::new(r#"(?m)^([a-zA-Z0-9_-]+)\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)""#).unwrap();
++        let re_path =
++            Regex::new(r#"(?m)^([a-zA-Z0-9_-]+)\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)""#).unwrap();
+         for cap in re_path.captures_iter(&text) {
+             let name = &cap[1];
+             let rel = &cap[2];
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:142:
+         }
+ 
+         if let Some((ws_root, _)) = self.find_workspace_root(crate_dir) {
+-            let re_ws_braced = Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\s*=\s*\{[^}]*\bworkspace\s*=\s*true").unwrap();
++            let re_ws_braced =
++                Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\s*=\s*\{[^}]*\bworkspace\s*=\s*true").unwrap();
+             for cap in re_ws_braced.captures_iter(&text) {
+                 let name = cap[1].to_string();
+                 if let Some(p) = self.resolve_workspace_dep(&ws_root, &name) {
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:149:
+                     out.push((name, p));
+                 }
+             }
+-            let re_ws_bare = Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\.workspace\s*=\s*true\s*$").unwrap();
++            let re_ws_bare =
++                Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\.workspace\s*=\s*true\s*$").unwrap();
+             for cap in re_ws_bare.captures_iter(&text) {
+                 let name = cap[1].to_string();
+                 if let Some(p) = self.resolve_workspace_dep(&ws_root, &name) {
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:181:
+         }
+         let dst = self.dest.join(name);
+         println!("vendoring {name} <- {}", src.display());
+-        self.visited.insert(name.to_string(), Source::Local(src.to_path_buf()));
++        self.visited
++            .insert(name.to_string(), Source::Local(src.to_path_buf()));
+         if dst.exists() {
+             fs::remove_dir_all(&dst).unwrap();
+         }
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:222:
+             .map(|r| self.package_meta(r))
+             .unwrap_or(toml::Value::Table(Default::default()));
+ 
+-        for field in ["version", "edition", "rust-version", "authors", "repository", "homepage"] {
++        for field in [
++            "version",
++            "edition",
++            "rust-version",
++            "authors",
++            "repository",
++            "homepage",
++        ] {
+             if let Some(v) = meta.get(field) {
+                 let re = Regex::new(&format!(r"(?m)^{field}\.workspace\s*=\s*true\s*$")).unwrap();
+-                text = re.replace_all(&text, format!("{field} = {}", inline_toml(v)).replace('$', "$$")).into_owned();
++                text = re
++                    .replace_all(
++                        &text,
++                        format!("{field} = {}", inline_toml(v)).replace('$', "$$"),
++                    )
++                    .into_owned();
+             }
+         }
+         text = Regex::new(r"(?m)^license\.workspace = true\s*$")
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:247:
+             let esc = regex::escape(&dep_name);
+             if let Some(spec) = self.git_sources.get(dep_name.as_str()).cloned() {
+                 let git_kv = format!(r#"git = "{}", branch = "{}""#, spec.git, spec.branch);
+-                let re1 = Regex::new(&format!(r"(?m)^{esc}\s*=\s*\{{\s*workspace\s*=\s*true")).unwrap();
++                let re1 =
++                    Regex::new(&format!(r"(?m)^{esc}\s*=\s*\{{\s*workspace\s*=\s*true")).unwrap();
+                 text = re1
+-                    .replace_all(&text, format!("{dep_name} = {{ {git_kv}").replace('$', "$$"))
++                    .replace_all(
++                        &text,
++                        format!("{dep_name} = {{ {git_kv}").replace('$', "$$"),
++                    )
+                     .into_owned();
+                 let re2 = Regex::new(&format!(r"(?m)^{esc}\.workspace\s*=\s*true\s*$")).unwrap();
+                 text = re2
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:256:
+-                    .replace_all(&text, format!("{dep_name} = {{ {git_kv} }}").replace('$', "$$"))
++                    .replace_all(
++                        &text,
++                        format!("{dep_name} = {{ {git_kv} }}").replace('$', "$$"),
++                    )
+                     .into_owned();
+                 // Already-concrete `path = ".../hashtrinity"` (e.g. transcode/bedrock/talon,
+                 // which never used workspace=true for this dep) -- swap just the path key for
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:260:
+                 // git+rev, preserving any trailing `features = [...]`/etc. on the same line.
+                 let re3 = Regex::new(&format!(r#"path\s*=\s*"[^"]*/{esc}""#)).unwrap();
+-                text = re3.replace_all(&text, git_kv.replace('$', "$$")).into_owned();
++                text = re3
++                    .replace_all(&text, git_kv.replace('$', "$$"))
++                    .into_owned();
+                 continue;
+             }
+             let re1 = Regex::new(&format!(r"(?m)^{esc}\s*=\s*\{{\s*workspace\s*=\s*true")).unwrap();
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:266:
+             text = re1
+-                .replace_all(&text, format!("{dep_name} = {{ path = \"../{dep_name}\"").replace('$', "$$"))
++                .replace_all(
++                    &text,
++                    format!("{dep_name} = {{ path = \"../{dep_name}\"").replace('$', "$$"),
++                )
+                 .into_owned();
+             let re2 = Regex::new(&format!(r"(?m)^{esc}\.workspace\s*=\s*true\s*$")).unwrap();
+             text = re2
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:271:
+-                .replace_all(&text, format!("{dep_name} = {{ path = \"../{dep_name}\" }}").replace('$', "$$"))
++                .replace_all(
++                    &text,
++                    format!("{dep_name} = {{ path = \"../{dep_name}\" }}").replace('$', "$$"),
++                )
+                 .into_owned();
+             let re3 = Regex::new(&format!(r#"path\s*=\s*"[^"]*/{esc}""#)).unwrap();
+             text = re3
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:275:
+-                .replace_all(&text, format!("path = \"../{dep_name}\"").replace('$', "$$"))
++                .replace_all(
++                    &text,
++                    format!("path = \"../{dep_name}\"").replace('$', "$$"),
++                )
+                 .into_owned();
+         }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:285:
+             .and_then(|r| self.workspace_table(r).get("dependencies").cloned())
+             .unwrap_or(toml::Value::Table(Default::default()));
+ 
+-        let re_braced = Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\s*=\s*\{\s*workspace\s*=\s*true,?\s*").unwrap();
++        let re_braced =
++            Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\s*=\s*\{\s*workspace\s*=\s*true,?\s*").unwrap();
+         text = replace_with(&re_braced, &text, |caps| {
+             let name = &caps[1];
+             let ver = ws_deps.get(name).and_then(dep_version);
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:292:
+-            let ver_kv = ver.map(|v| format!("version = \"{v}\", ")).unwrap_or_default();
++            let ver_kv = ver
++                .map(|v| format!("version = \"{v}\", "))
++                .unwrap_or_default();
+             format!("{name} = {{ {ver_kv}")
+         });
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:296:
+         let re_bare = Regex::new(r"(?m)^([a-zA-Z0-9_-]+)\.workspace\s*=\s*true\s*$").unwrap();
+         text = replace_with(&re_bare, &text, |caps| {
+             let name = &caps[1];
+-            let ver = ws_deps.get(name).and_then(dep_version).unwrap_or_else(|| "*".to_string());
++            let ver = ws_deps
++                .get(name)
++                .and_then(dep_version)
++                .unwrap_or_else(|| "*".to_string());
+             format!("{name} = \"{ver}\"")
+         });
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:303:
+         // TOML forbids a trailing comma before `}` in inline tables -- the substitutions above
+         // always append `, `, which is fine when more fields follow but invalid when they don't.
+-        text = Regex::new(r",\s*\}").unwrap().replace_all(&text, " }").into_owned();
++        text = Regex::new(r",\s*\}")
++            .unwrap()
++            .replace_all(&text, " }")
++            .into_owned();
+ 
+         fs::write(&dst_ct, text).unwrap();
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/legacy/verdict-serve/tools/vendor/src/main.rs:350:
+ fn dep_version(dep: &toml::Value) -> Option<String> {
+     match dep {
+         toml::Value::String(s) => Some(s.clone()),
+-        toml::Value::Table(_) => dep.get("version").and_then(|v| v.as_str()).map(String::from),
++        toml::Value::Table(_) => dep
++            .get("version")
++            .and_then(|v| v.as_str())
++            .map(String::from),
+         _ => None,
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:139:
+     let qspan = nh * qw;
+ 
+     let cap = super::qsa_hook::capture_on();
+-    let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
++    let mut q_pre = if cap {
++        Vec::with_capacity(nh * hd)
++    } else {
++        Vec::new()
++    };
+     let mut q = vec![0f64; nh * hd];
+     let mut gate = vec![0f64; nh * hd];
+     for hh in 0..nh {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:162:
+         );
+     }
+ 
+-    let k_pre = if cap { qkv[qspan..qspan + nkv * hd].to_vec() } else { Vec::new() };
++    let k_pre = if cap {
++        qkv[qspan..qspan + nkv * hd].to_vec()
++    } else {
++        Vec::new()
++    };
+     let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
+     let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
+     for kh in 0..nkv {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/mod.rs:32:
+ mod moe;
+ mod pack;
+ mod q1;
+-mod quant;
+-mod qwen4;
+ #[cfg(feature = "bench")]
+ pub mod qsa_field;
+ mod qsa_hook;
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/mod.rs:40:
++mod quant;
++mod qwen4;
+ mod rowdot;
+ mod shards;
+ mod spine;
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:606:
+             window: 2048,
+             well_budgets: vec![64, 256],
+             gammas: vec![1.0, 0.999],
+-            spill_gates: vec!["none".into(), "residual".into(), "surprisal".into(), "random".into()],
++            spill_gates: vec![
++                "none".into(),
++                "residual".into(),
++                "surprisal".into(),
++                "random".into(),
++            ],
+             seed: 5945630047515602945,
+             depths: vec![0.15, 0.35, 0.55, 0.75, 0.9],
+             needles_per_class: 3,
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:628:
+         moved.model = "/another/place.gguf".into();
+         moved.corpus = None;
+         moved.label = None;
+-        assert_eq!(d, super::digest_manifest(&moved, &tok), "a path is not part of the experiment");
++        assert_eq!(
++            d,
++            super::digest_manifest(&moved, &tok),
++            "a path is not part of the experiment"
++        );
+         assert_eq!(d, 985514948261620671, "the frozen canonical digest");
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1537:
+             ));
+         }
+         let at = rng.below(length.saturating_sub(wt.len()).max(1));
+-        let (lo, hi) = (at.saturating_sub(PLANT_GAP), (at + wt.len() + PLANT_GAP).min(length));
++        let (lo, hi) = (
++            at.saturating_sub(PLANT_GAP),
++            (at + wt.len() + PLANT_GAP).min(length),
++        );
+         if planted.iter().any(|p| p.at < hi && lo < p.at + p.n) {
+             continue;
+         }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1544:
+-        place(tk, toks, at, "agg", stmt.clone(), word.to_string(), &mut planted)?;
++        place(
++            tk,
++            toks,
++            at,
++            "agg",
++            stmt.clone(),
++            word.to_string(),
++            &mut planted,
++        )?;
+         copies += 1;
+     }
+     let text = tk.decode(toks);
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2090:
+         }
+     }
+     for ((len, class), (hit, total, stale)) in &by_len {
+-        md.push_str(&format!("| {} | {} | {} | {} | {} |\n", len, class, hit, total, stale));
++        md.push_str(&format!(
++            "| {} | {} | {} | {} | {} |\n",
++            len, class, hit, total, stale
++        ));
+     }
+     md.push_str("\n## Verdicts\n\n");
+     for v in &r.verdicts {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2190:
+         for &length in &[8192usize, 16384, 32768] {
+             let mf = frozen();
+             let mut toks = corpus_like(&tk, length, 7);
+-            let (questions, planted) =
+-                plant_needles(&mf, &tk, &mut toks).unwrap_or_else(|e| panic!("length {length}: {e}"));
++            let (questions, planted) = plant_needles(&mf, &tk, &mut toks)
++                .unwrap_or_else(|e| panic!("length {length}: {e}"));
+             let want = mf.depths.len() * mf.needles_per_class;
+             let of = |c: &str| planted.iter().filter(|p| p.class == c).count();
+-            assert_eq!((of("K"), of("S-first"), of("S-second")), (want, want, want), "length {length}");
+-            assert!((3..=7).contains(&of("agg")), "length {length}: aggregation copies");
++            assert_eq!(
++                (of("K"), of("S-first"), of("S-second")),
++                (want, want, want),
++                "length {length}"
++            );
++            assert!(
++                (3..=7).contains(&of("agg")),
++                "length {length}: aggregation copies"
++            );
+ 
+             // every span is intact in the planted document and no two spans share a token
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2202:
+             for p in &planted {
+-                assert_eq!(tk.decode(&toks[p.at..p.at + p.n]), p.text, "length {length}: {}", p.class);
++                assert_eq!(
++                    tk.decode(&toks[p.at..p.at + p.n]),
++                    p.text,
++                    "length {length}: {}",
++                    p.class
++                );
+             }
+ 
+             // the frozen question set: K, S and one aggregation probe; distinct keys, distinct codes
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2207:
+             let q = |c: &str| questions.iter().filter(|q| q.class == c).count();
+-            assert_eq!((q("K"), q("S"), q("agg")), (want, want, 1), "length {length}");
++            assert_eq!(
++                (q("K"), q("S"), q("agg")),
++                (want, want, 1),
++                "length {length}"
++            );
+             let keys: Vec<String> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2214:
+             let mut uniq = keys.clone();
+             uniq.sort();
+             uniq.dedup();
+-            assert_eq!(uniq.len(), keys.len(), "length {length}: every question has its own key phrase");
++            assert_eq!(
++                uniq.len(),
++                keys.len(),
++                "length {length}: every question has its own key phrase"
++            );
+             let mut codes: Vec<&str> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2222:
+                 .collect();
+             codes.sort_unstable();
+             codes.dedup();
+-            assert_eq!(codes.len(), keys.len(), "length {length}: every answer is a distinct code");
++            assert_eq!(
++                codes.len(),
++                keys.len(),
++                "length {length}: every answer is a distinct code"
++            );
+ 
+             // each K/S question points at a planted statement that carries its answer, and the
+             // class S second statement follows the first by the gap and shares its key phrase
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2230:
+                 let p = planted
+                     .iter()
+                     .find(|p| Some(p.at) == q.planted_at)
+-                    .unwrap_or_else(|| panic!("length {length}: the question's statement is planted"));
++                    .unwrap_or_else(|| {
++                        panic!("length {length}: the question's statement is planted")
++                    });
+                 assert_eq!(Some(p.n), q.span, "length {length}");
+-                assert!(p.text.contains(&q.answer), "length {length}: the statement carries the answer");
++                assert!(
++                    p.text.contains(&q.answer),
++                    "length {length}: the statement carries the answer"
++                );
+                 if q.class == "S" {
+                     assert_eq!(p.class, "S-second");
+                     let key = q
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2241:
+                         .trim_end_matches("? Answer:");
+                     let p1 = planted
+                         .iter()
+-                        .find(|p| p.class == "S-first" && p.text.contains(&format!("for {key} is ")))
+-                        .unwrap_or_else(|| panic!("length {length}: the S first statement for {key}"));
+-                    assert_eq!(p2_gap(p1, p), PLANT_GAP, "length {length}: S-second follows S-first");
++                        .find(|p| {
++                            p.class == "S-first" && p.text.contains(&format!("for {key} is "))
++                        })
++                        .unwrap_or_else(|| {
++                            panic!("length {length}: the S first statement for {key}")
++                        });
++                    assert_eq!(
++                        p2_gap(p1, p),
++                        PLANT_GAP,
++                        "length {length}: S-second follows S-first"
++                    );
+                     assert_ne!(p1.needle, p.needle, "length {length}: the value is unique");
+                     assert_eq!(q.earlier.as_deref(), Some(p1.needle.as_str()));
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2287:
+     fn overlapping_spans_fail_the_read_back() {
+         let tk = byte_tokenizer();
+         let planted = vec![
+-            Planted { class: "K".into(), at: 10, n: 5, text: " a ".into(), needle: "a".into() },
+-            Planted { class: "S".into(), at: 12, n: 5, text: " b ".into(), needle: "b".into() },
++            Planted {
++                class: "K".into(),
++                at: 10,
++                n: 5,
++                text: " a ".into(),
++                needle: "a".into(),
++            },
++            Planted {
++                class: "S".into(),
++                at: 12,
++                n: 5,
++                text: " b ".into(),
++                needle: "b".into(),
++            },
+         ];
+         let toks = vec![0usize; 32];
+         let err = read_back(&tk, &toks, &planted).unwrap_err();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2330:
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+             assert_eq!(questions.len(), 31, "length {length}");
+             for p in &planted {
+-                assert!(p.n >= 3 && p.n <= 64, "length {length}: {} tokens for {:?}", p.n, p.text);
++                assert!(
++                    p.n >= 3 && p.n <= 64,
++                    "length {length}: {} tokens for {:?}",
++                    p.n,
++                    p.text
++                );
+             }
+         }
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2352:
+         let raw = std::fs::read_to_string(path).unwrap();
+         let mf: Manifest = serde_json::from_str(&raw).unwrap();
+         let recorded = [
+-            (8192usize, 782_347_376_349_191_723u64, 985_514_948_261_620_671u64),
+             (
+-                16384,
+-                10_742_321_476_249_276_571,
+-                3_599_999_443_046_248_625,
++                8192usize,
++                782_347_376_349_191_723u64,
++                985_514_948_261_620_671u64,
+             ),
+-            (
+-                32768,
+-                2_792_550_774_579_273_614,
+-                13_110_742_178_820_250_604,
+-            ),
++            (16384, 10_742_321_476_249_276_571, 3_599_999_443_046_248_625),
++            (32768, 2_792_550_774_579_273_614, 13_110_742_178_820_250_604),
+         ];
+         for (l, token_hash, want) in recorded {
+             let mut one = mf.clone();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2369:
+             one.lengths = vec![l];
+-            assert_eq!(digest_manifest(&one, &[(l, token_hash)]), want, "length {l}");
++            assert_eq!(
++                digest_manifest(&one, &[(l, token_hash)]),
++                want,
++                "length {l}"
++            );
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:16:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_attn(
+-    layer: usize, pos: usize, q_pre: &[f64], q: &[f64], k_pre: &[f64], k: &[f64],
+-    v: &[f64], gate: &[f64], out: &[f64], sel: Option<&[usize]>,
++    layer: usize,
++    pos: usize,
++    q_pre: &[f64],
++    q: &[f64],
++    k_pre: &[f64],
++    k: &[f64],
++    v: &[f64],
++    gate: &[f64],
++    out: &[f64],
++    sel: Option<&[usize]>,
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:24:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_idx(
+-    layer: usize, pos: usize, mixed: &[f64], idx_k: &[f64], ix: &IdxW, c: &Config,
+-    kept_pools: &[usize], sel: &[usize],
++    layer: usize,
++    pos: usize,
++    mixed: &[f64],
++    idx_k: &[f64],
++    ix: &IdxW,
++    c: &Config,
++    kept_pools: &[usize],
++    sel: &[usize],
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:758:
+                             base.pos,
+                         );
+                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+-                        super::qsa_hook::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
++                        super::qsa_hook::observe_idx(
++                            l,
++                            base.pos,
++                            &mixed,
++                            &base.idx_k[l],
++                            ix,
++                            c,
++                            &kept,
++                            &sel_pos,
++                        );
+                         sel = Some(sel_pos);
+                     }
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:1065:
+                                 c.compress[l],
+                                 &kept,
+                             );
+-                            super::qsa_hook::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
++                            super::qsa_hook::observe_idx(
++                                l,
++                                st.base.pos,
++                                &mixed,
++                                &st.base.idx_k[l],
++                                ix,
++                                c,
++                                &kept,
++                                &sel_pos,
++                            );
+                             sel = Some(sel_pos);
+                         }
+                     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:139:
+     let qspan = nh * qw;
+ 
+     let cap = super::qsa_hook::capture_on();
+-    let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
++    let mut q_pre = if cap {
++        Vec::with_capacity(nh * hd)
++    } else {
++        Vec::new()
++    };
+     let mut q = vec![0f64; nh * hd];
+     let mut gate = vec![0f64; nh * hd];
+     for hh in 0..nh {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:162:
+         );
+     }
+ 
+-    let k_pre = if cap { qkv[qspan..qspan + nkv * hd].to_vec() } else { Vec::new() };
++    let k_pre = if cap {
++        qkv[qspan..qspan + nkv * hd].to_vec()
++    } else {
++        Vec::new()
++    };
+     let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
+     let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
+     for kh in 0..nkv {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:139:
+     let qspan = nh * qw;
+ 
+     let cap = super::qsa_hook::capture_on();
+-    let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
++    let mut q_pre = if cap {
++        Vec::with_capacity(nh * hd)
++    } else {
++        Vec::new()
++    };
+     let mut q = vec![0f64; nh * hd];
+     let mut gate = vec![0f64; nh * hd];
+     for hh in 0..nh {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:162:
+         );
+     }
+ 
+-    let k_pre = if cap { qkv[qspan..qspan + nkv * hd].to_vec() } else { Vec::new() };
++    let k_pre = if cap {
++        qkv[qspan..qspan + nkv * hd].to_vec()
++    } else {
++        Vec::new()
++    };
+     let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
+     let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
+     for kh in 0..nkv {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/mod.rs:32:
+ mod moe;
+ mod pack;
+ mod q1;
+-mod quant;
+-mod qwen4;
+ #[cfg(feature = "bench")]
+ pub mod qsa_field;
+ mod qsa_hook;
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/mod.rs:40:
++mod quant;
++mod qwen4;
+ mod rowdot;
+ mod shards;
+ mod spine;
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:606:
+             window: 2048,
+             well_budgets: vec![64, 256],
+             gammas: vec![1.0, 0.999],
+-            spill_gates: vec!["none".into(), "residual".into(), "surprisal".into(), "random".into()],
++            spill_gates: vec![
++                "none".into(),
++                "residual".into(),
++                "surprisal".into(),
++                "random".into(),
++            ],
+             seed: 5945630047515602945,
+             depths: vec![0.15, 0.35, 0.55, 0.75, 0.9],
+             needles_per_class: 3,
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:628:
+         moved.model = "/another/place.gguf".into();
+         moved.corpus = None;
+         moved.label = None;
+-        assert_eq!(d, super::digest_manifest(&moved, &tok), "a path is not part of the experiment");
++        assert_eq!(
++            d,
++            super::digest_manifest(&moved, &tok),
++            "a path is not part of the experiment"
++        );
+         assert_eq!(d, 985514948261620671, "the frozen canonical digest");
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1537:
+             ));
+         }
+         let at = rng.below(length.saturating_sub(wt.len()).max(1));
+-        let (lo, hi) = (at.saturating_sub(PLANT_GAP), (at + wt.len() + PLANT_GAP).min(length));
++        let (lo, hi) = (
++            at.saturating_sub(PLANT_GAP),
++            (at + wt.len() + PLANT_GAP).min(length),
++        );
+         if planted.iter().any(|p| p.at < hi && lo < p.at + p.n) {
+             continue;
+         }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1544:
+-        place(tk, toks, at, "agg", stmt.clone(), word.to_string(), &mut planted)?;
++        place(
++            tk,
++            toks,
++            at,
++            "agg",
++            stmt.clone(),
++            word.to_string(),
++            &mut planted,
++        )?;
+         copies += 1;
+     }
+     let text = tk.decode(toks);
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2090:
+         }
+     }
+     for ((len, class), (hit, total, stale)) in &by_len {
+-        md.push_str(&format!("| {} | {} | {} | {} | {} |\n", len, class, hit, total, stale));
++        md.push_str(&format!(
++            "| {} | {} | {} | {} | {} |\n",
++            len, class, hit, total, stale
++        ));
+     }
+     md.push_str("\n## Verdicts\n\n");
+     for v in &r.verdicts {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2190:
+         for &length in &[8192usize, 16384, 32768] {
+             let mf = frozen();
+             let mut toks = corpus_like(&tk, length, 7);
+-            let (questions, planted) =
+-                plant_needles(&mf, &tk, &mut toks).unwrap_or_else(|e| panic!("length {length}: {e}"));
++            let (questions, planted) = plant_needles(&mf, &tk, &mut toks)
++                .unwrap_or_else(|e| panic!("length {length}: {e}"));
+             let want = mf.depths.len() * mf.needles_per_class;
+             let of = |c: &str| planted.iter().filter(|p| p.class == c).count();
+-            assert_eq!((of("K"), of("S-first"), of("S-second")), (want, want, want), "length {length}");
+-            assert!((3..=7).contains(&of("agg")), "length {length}: aggregation copies");
++            assert_eq!(
++                (of("K"), of("S-first"), of("S-second")),
++                (want, want, want),
++                "length {length}"
++            );
++            assert!(
++                (3..=7).contains(&of("agg")),
++                "length {length}: aggregation copies"
++            );
+ 
+             // every span is intact in the planted document and no two spans share a token
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2202:
+             for p in &planted {
+-                assert_eq!(tk.decode(&toks[p.at..p.at + p.n]), p.text, "length {length}: {}", p.class);
++                assert_eq!(
++                    tk.decode(&toks[p.at..p.at + p.n]),
++                    p.text,
++                    "length {length}: {}",
++                    p.class
++                );
+             }
+ 
+             // the frozen question set: K, S and one aggregation probe; distinct keys, distinct codes
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2207:
+             let q = |c: &str| questions.iter().filter(|q| q.class == c).count();
+-            assert_eq!((q("K"), q("S"), q("agg")), (want, want, 1), "length {length}");
++            assert_eq!(
++                (q("K"), q("S"), q("agg")),
++                (want, want, 1),
++                "length {length}"
++            );
+             let keys: Vec<String> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2214:
+             let mut uniq = keys.clone();
+             uniq.sort();
+             uniq.dedup();
+-            assert_eq!(uniq.len(), keys.len(), "length {length}: every question has its own key phrase");
++            assert_eq!(
++                uniq.len(),
++                keys.len(),
++                "length {length}: every question has its own key phrase"
++            );
+             let mut codes: Vec<&str> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2222:
+                 .collect();
+             codes.sort_unstable();
+             codes.dedup();
+-            assert_eq!(codes.len(), keys.len(), "length {length}: every answer is a distinct code");
++            assert_eq!(
++                codes.len(),
++                keys.len(),
++                "length {length}: every answer is a distinct code"
++            );
+ 
+             // each K/S question points at a planted statement that carries its answer, and the
+             // class S second statement follows the first by the gap and shares its key phrase
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2230:
+                 let p = planted
+                     .iter()
+                     .find(|p| Some(p.at) == q.planted_at)
+-                    .unwrap_or_else(|| panic!("length {length}: the question's statement is planted"));
++                    .unwrap_or_else(|| {
++                        panic!("length {length}: the question's statement is planted")
++                    });
+                 assert_eq!(Some(p.n), q.span, "length {length}");
+-                assert!(p.text.contains(&q.answer), "length {length}: the statement carries the answer");
++                assert!(
++                    p.text.contains(&q.answer),
++                    "length {length}: the statement carries the answer"
++                );
+                 if q.class == "S" {
+                     assert_eq!(p.class, "S-second");
+                     let key = q
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2241:
+                         .trim_end_matches("? Answer:");
+                     let p1 = planted
+                         .iter()
+-                        .find(|p| p.class == "S-first" && p.text.contains(&format!("for {key} is ")))
+-                        .unwrap_or_else(|| panic!("length {length}: the S first statement for {key}"));
+-                    assert_eq!(p2_gap(p1, p), PLANT_GAP, "length {length}: S-second follows S-first");
++                        .find(|p| {
++                            p.class == "S-first" && p.text.contains(&format!("for {key} is "))
++                        })
++                        .unwrap_or_else(|| {
++                            panic!("length {length}: the S first statement for {key}")
++                        });
++                    assert_eq!(
++                        p2_gap(p1, p),
++                        PLANT_GAP,
++                        "length {length}: S-second follows S-first"
++                    );
+                     assert_ne!(p1.needle, p.needle, "length {length}: the value is unique");
+                     assert_eq!(q.earlier.as_deref(), Some(p1.needle.as_str()));
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2287:
+     fn overlapping_spans_fail_the_read_back() {
+         let tk = byte_tokenizer();
+         let planted = vec![
+-            Planted { class: "K".into(), at: 10, n: 5, text: " a ".into(), needle: "a".into() },
+-            Planted { class: "S".into(), at: 12, n: 5, text: " b ".into(), needle: "b".into() },
++            Planted {
++                class: "K".into(),
++                at: 10,
++                n: 5,
++                text: " a ".into(),
++                needle: "a".into(),
++            },
++            Planted {
++                class: "S".into(),
++                at: 12,
++                n: 5,
++                text: " b ".into(),
++                needle: "b".into(),
++            },
+         ];
+         let toks = vec![0usize; 32];
+         let err = read_back(&tk, &toks, &planted).unwrap_err();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2330:
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+             assert_eq!(questions.len(), 31, "length {length}");
+             for p in &planted {
+-                assert!(p.n >= 3 && p.n <= 64, "length {length}: {} tokens for {:?}", p.n, p.text);
++                assert!(
++                    p.n >= 3 && p.n <= 64,
++                    "length {length}: {} tokens for {:?}",
++                    p.n,
++                    p.text
++                );
+             }
+         }
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2352:
+         let raw = std::fs::read_to_string(path).unwrap();
+         let mf: Manifest = serde_json::from_str(&raw).unwrap();
+         let recorded = [
+-            (8192usize, 782_347_376_349_191_723u64, 985_514_948_261_620_671u64),
+             (
+-                16384,
+-                10_742_321_476_249_276_571,
+-                3_599_999_443_046_248_625,
++                8192usize,
++                782_347_376_349_191_723u64,
++                985_514_948_261_620_671u64,
+             ),
+-            (
+-                32768,
+-                2_792_550_774_579_273_614,
+-                13_110_742_178_820_250_604,
+-            ),
++            (16384, 10_742_321_476_249_276_571, 3_599_999_443_046_248_625),
++            (32768, 2_792_550_774_579_273_614, 13_110_742_178_820_250_604),
+         ];
+         for (l, token_hash, want) in recorded {
+             let mut one = mf.clone();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2369:
+             one.lengths = vec![l];
+-            assert_eq!(digest_manifest(&one, &[(l, token_hash)]), want, "length {l}");
++            assert_eq!(
++                digest_manifest(&one, &[(l, token_hash)]),
++                want,
++                "length {l}"
++            );
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:16:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_attn(
+-    layer: usize, pos: usize, q_pre: &[f64], q: &[f64], k_pre: &[f64], k: &[f64],
+-    v: &[f64], gate: &[f64], out: &[f64], sel: Option<&[usize]>,
++    layer: usize,
++    pos: usize,
++    q_pre: &[f64],
++    q: &[f64],
++    k_pre: &[f64],
++    k: &[f64],
++    v: &[f64],
++    gate: &[f64],
++    out: &[f64],
++    sel: Option<&[usize]>,
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:24:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_idx(
+-    layer: usize, pos: usize, mixed: &[f64], idx_k: &[f64], ix: &IdxW, c: &Config,
+-    kept_pools: &[usize], sel: &[usize],
++    layer: usize,
++    pos: usize,
++    mixed: &[f64],
++    idx_k: &[f64],
++    ix: &IdxW,
++    c: &Config,
++    kept_pools: &[usize],
++    sel: &[usize],
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:758:
+                             base.pos,
+                         );
+                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+-                        super::qsa_hook::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
++                        super::qsa_hook::observe_idx(
++                            l,
++                            base.pos,
++                            &mixed,
++                            &base.idx_k[l],
++                            ix,
++                            c,
++                            &kept,
++                            &sel_pos,
++                        );
+                         sel = Some(sel_pos);
+                     }
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:1065:
+                                 c.compress[l],
+                                 &kept,
+                             );
+-                            super::qsa_hook::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
++                            super::qsa_hook::observe_idx(
++                                l,
++                                st.base.pos,
++                                &mixed,
++                                &st.base.idx_k[l],
++                                ix,
++                                c,
++                                &kept,
++                                &sel_pos,
++                            );
+                             sel = Some(sel_pos);
+                         }
+                     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:606:
+             window: 2048,
+             well_budgets: vec![64, 256],
+             gammas: vec![1.0, 0.999],
+-            spill_gates: vec!["none".into(), "residual".into(), "surprisal".into(), "random".into()],
++            spill_gates: vec![
++                "none".into(),
++                "residual".into(),
++                "surprisal".into(),
++                "random".into(),
++            ],
+             seed: 5945630047515602945,
+             depths: vec![0.15, 0.35, 0.55, 0.75, 0.9],
+             needles_per_class: 3,
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:628:
+         moved.model = "/another/place.gguf".into();
+         moved.corpus = None;
+         moved.label = None;
+-        assert_eq!(d, super::digest_manifest(&moved, &tok), "a path is not part of the experiment");
++        assert_eq!(
++            d,
++            super::digest_manifest(&moved, &tok),
++            "a path is not part of the experiment"
++        );
+         assert_eq!(d, 985514948261620671, "the frozen canonical digest");
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1537:
+             ));
+         }
+         let at = rng.below(length.saturating_sub(wt.len()).max(1));
+-        let (lo, hi) = (at.saturating_sub(PLANT_GAP), (at + wt.len() + PLANT_GAP).min(length));
++        let (lo, hi) = (
++            at.saturating_sub(PLANT_GAP),
++            (at + wt.len() + PLANT_GAP).min(length),
++        );
+         if planted.iter().any(|p| p.at < hi && lo < p.at + p.n) {
+             continue;
+         }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1544:
+-        place(tk, toks, at, "agg", stmt.clone(), word.to_string(), &mut planted)?;
++        place(
++            tk,
++            toks,
++            at,
++            "agg",
++            stmt.clone(),
++            word.to_string(),
++            &mut planted,
++        )?;
+         copies += 1;
+     }
+     let text = tk.decode(toks);
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2090:
+         }
+     }
+     for ((len, class), (hit, total, stale)) in &by_len {
+-        md.push_str(&format!("| {} | {} | {} | {} | {} |\n", len, class, hit, total, stale));
++        md.push_str(&format!(
++            "| {} | {} | {} | {} | {} |\n",
++            len, class, hit, total, stale
++        ));
+     }
+     md.push_str("\n## Verdicts\n\n");
+     for v in &r.verdicts {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2190:
+         for &length in &[8192usize, 16384, 32768] {
+             let mf = frozen();
+             let mut toks = corpus_like(&tk, length, 7);
+-            let (questions, planted) =
+-                plant_needles(&mf, &tk, &mut toks).unwrap_or_else(|e| panic!("length {length}: {e}"));
++            let (questions, planted) = plant_needles(&mf, &tk, &mut toks)
++                .unwrap_or_else(|e| panic!("length {length}: {e}"));
+             let want = mf.depths.len() * mf.needles_per_class;
+             let of = |c: &str| planted.iter().filter(|p| p.class == c).count();
+-            assert_eq!((of("K"), of("S-first"), of("S-second")), (want, want, want), "length {length}");
+-            assert!((3..=7).contains(&of("agg")), "length {length}: aggregation copies");
++            assert_eq!(
++                (of("K"), of("S-first"), of("S-second")),
++                (want, want, want),
++                "length {length}"
++            );
++            assert!(
++                (3..=7).contains(&of("agg")),
++                "length {length}: aggregation copies"
++            );
+ 
+             // every span is intact in the planted document and no two spans share a token
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2202:
+             for p in &planted {
+-                assert_eq!(tk.decode(&toks[p.at..p.at + p.n]), p.text, "length {length}: {}", p.class);
++                assert_eq!(
++                    tk.decode(&toks[p.at..p.at + p.n]),
++                    p.text,
++                    "length {length}: {}",
++                    p.class
++                );
+             }
+ 
+             // the frozen question set: K, S and one aggregation probe; distinct keys, distinct codes
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2207:
+             let q = |c: &str| questions.iter().filter(|q| q.class == c).count();
+-            assert_eq!((q("K"), q("S"), q("agg")), (want, want, 1), "length {length}");
++            assert_eq!(
++                (q("K"), q("S"), q("agg")),
++                (want, want, 1),
++                "length {length}"
++            );
+             let keys: Vec<String> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2214:
+             let mut uniq = keys.clone();
+             uniq.sort();
+             uniq.dedup();
+-            assert_eq!(uniq.len(), keys.len(), "length {length}: every question has its own key phrase");
++            assert_eq!(
++                uniq.len(),
++                keys.len(),
++                "length {length}: every question has its own key phrase"
++            );
+             let mut codes: Vec<&str> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2222:
+                 .collect();
+             codes.sort_unstable();
+             codes.dedup();
+-            assert_eq!(codes.len(), keys.len(), "length {length}: every answer is a distinct code");
++            assert_eq!(
++                codes.len(),
++                keys.len(),
++                "length {length}: every answer is a distinct code"
++            );
+ 
+             // each K/S question points at a planted statement that carries its answer, and the
+             // class S second statement follows the first by the gap and shares its key phrase
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2230:
+                 let p = planted
+                     .iter()
+                     .find(|p| Some(p.at) == q.planted_at)
+-                    .unwrap_or_else(|| panic!("length {length}: the question's statement is planted"));
++                    .unwrap_or_else(|| {
++                        panic!("length {length}: the question's statement is planted")
++                    });
+                 assert_eq!(Some(p.n), q.span, "length {length}");
+-                assert!(p.text.contains(&q.answer), "length {length}: the statement carries the answer");
++                assert!(
++                    p.text.contains(&q.answer),
++                    "length {length}: the statement carries the answer"
++                );
+                 if q.class == "S" {
+                     assert_eq!(p.class, "S-second");
+                     let key = q
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2241:
+                         .trim_end_matches("? Answer:");
+                     let p1 = planted
+                         .iter()
+-                        .find(|p| p.class == "S-first" && p.text.contains(&format!("for {key} is ")))
+-                        .unwrap_or_else(|| panic!("length {length}: the S first statement for {key}"));
+-                    assert_eq!(p2_gap(p1, p), PLANT_GAP, "length {length}: S-second follows S-first");
++                        .find(|p| {
++                            p.class == "S-first" && p.text.contains(&format!("for {key} is "))
++                        })
++                        .unwrap_or_else(|| {
++                            panic!("length {length}: the S first statement for {key}")
++                        });
++                    assert_eq!(
++                        p2_gap(p1, p),
++                        PLANT_GAP,
++                        "length {length}: S-second follows S-first"
++                    );
+                     assert_ne!(p1.needle, p.needle, "length {length}: the value is unique");
+                     assert_eq!(q.earlier.as_deref(), Some(p1.needle.as_str()));
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2287:
+     fn overlapping_spans_fail_the_read_back() {
+         let tk = byte_tokenizer();
+         let planted = vec![
+-            Planted { class: "K".into(), at: 10, n: 5, text: " a ".into(), needle: "a".into() },
+-            Planted { class: "S".into(), at: 12, n: 5, text: " b ".into(), needle: "b".into() },
++            Planted {
++                class: "K".into(),
++                at: 10,
++                n: 5,
++                text: " a ".into(),
++                needle: "a".into(),
++            },
++            Planted {
++                class: "S".into(),
++                at: 12,
++                n: 5,
++                text: " b ".into(),
++                needle: "b".into(),
++            },
+         ];
+         let toks = vec![0usize; 32];
+         let err = read_back(&tk, &toks, &planted).unwrap_err();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2330:
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+             assert_eq!(questions.len(), 31, "length {length}");
+             for p in &planted {
+-                assert!(p.n >= 3 && p.n <= 64, "length {length}: {} tokens for {:?}", p.n, p.text);
++                assert!(
++                    p.n >= 3 && p.n <= 64,
++                    "length {length}: {} tokens for {:?}",
++                    p.n,
++                    p.text
++                );
+             }
+         }
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2352:
+         let raw = std::fs::read_to_string(path).unwrap();
+         let mf: Manifest = serde_json::from_str(&raw).unwrap();
+         let recorded = [
+-            (8192usize, 782_347_376_349_191_723u64, 985_514_948_261_620_671u64),
+             (
+-                16384,
+-                10_742_321_476_249_276_571,
+-                3_599_999_443_046_248_625,
++                8192usize,
++                782_347_376_349_191_723u64,
++                985_514_948_261_620_671u64,
+             ),
+-            (
+-                32768,
+-                2_792_550_774_579_273_614,
+-                13_110_742_178_820_250_604,
+-            ),
++            (16384, 10_742_321_476_249_276_571, 3_599_999_443_046_248_625),
++            (32768, 2_792_550_774_579_273_614, 13_110_742_178_820_250_604),
+         ];
+         for (l, token_hash, want) in recorded {
+             let mut one = mf.clone();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2369:
+             one.lengths = vec![l];
+-            assert_eq!(digest_manifest(&one, &[(l, token_hash)]), want, "length {l}");
++            assert_eq!(
++                digest_manifest(&one, &[(l, token_hash)]),
++                want,
++                "length {l}"
++            );
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:16:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_attn(
+-    layer: usize, pos: usize, q_pre: &[f64], q: &[f64], k_pre: &[f64], k: &[f64],
+-    v: &[f64], gate: &[f64], out: &[f64], sel: Option<&[usize]>,
++    layer: usize,
++    pos: usize,
++    q_pre: &[f64],
++    q: &[f64],
++    k_pre: &[f64],
++    k: &[f64],
++    v: &[f64],
++    gate: &[f64],
++    out: &[f64],
++    sel: Option<&[usize]>,
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:24:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_idx(
+-    layer: usize, pos: usize, mixed: &[f64], idx_k: &[f64], ix: &IdxW, c: &Config,
+-    kept_pools: &[usize], sel: &[usize],
++    layer: usize,
++    pos: usize,
++    mixed: &[f64],
++    idx_k: &[f64],
++    ix: &IdxW,
++    c: &Config,
++    kept_pools: &[usize],
++    sel: &[usize],
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:758:
+                             base.pos,
+                         );
+                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+-                        super::qsa_hook::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
++                        super::qsa_hook::observe_idx(
++                            l,
++                            base.pos,
++                            &mixed,
++                            &base.idx_k[l],
++                            ix,
++                            c,
++                            &kept,
++                            &sel_pos,
++                        );
+                         sel = Some(sel_pos);
+                     }
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:1065:
+                                 c.compress[l],
+                                 &kept,
+                             );
+-                            super::qsa_hook::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
++                            super::qsa_hook::observe_idx(
++                                l,
++                                st.base.pos,
++                                &mixed,
++                                &st.base.idx_k[l],
++                                ix,
++                                c,
++                                &kept,
++                                &sel_pos,
++                            );
+                             sel = Some(sel_pos);
+                         }
+                     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:139:
+     let qspan = nh * qw;
+ 
+     let cap = super::qsa_hook::capture_on();
+-    let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
++    let mut q_pre = if cap {
++        Vec::with_capacity(nh * hd)
++    } else {
++        Vec::new()
++    };
+     let mut q = vec![0f64; nh * hd];
+     let mut gate = vec![0f64; nh * hd];
+     for hh in 0..nh {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/hybrid.rs:162:
+         );
+     }
+ 
+-    let k_pre = if cap { qkv[qspan..qspan + nkv * hd].to_vec() } else { Vec::new() };
++    let k_pre = if cap {
++        qkv[qspan..qspan + nkv * hd].to_vec()
++    } else {
++        Vec::new()
++    };
+     let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
+     let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
+     for kh in 0..nkv {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/mod.rs:32:
+ mod moe;
+ mod pack;
+ mod q1;
+-mod quant;
+-mod qwen4;
+ #[cfg(feature = "bench")]
+ pub mod qsa_field;
+ mod qsa_hook;
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/mod.rs:40:
++mod quant;
++mod qwen4;
+ mod rowdot;
+ mod shards;
+ mod spine;
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:606:
+             window: 2048,
+             well_budgets: vec![64, 256],
+             gammas: vec![1.0, 0.999],
+-            spill_gates: vec!["none".into(), "residual".into(), "surprisal".into(), "random".into()],
++            spill_gates: vec![
++                "none".into(),
++                "residual".into(),
++                "surprisal".into(),
++                "random".into(),
++            ],
+             seed: 5945630047515602945,
+             depths: vec![0.15, 0.35, 0.55, 0.75, 0.9],
+             needles_per_class: 3,
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:628:
+         moved.model = "/another/place.gguf".into();
+         moved.corpus = None;
+         moved.label = None;
+-        assert_eq!(d, super::digest_manifest(&moved, &tok), "a path is not part of the experiment");
++        assert_eq!(
++            d,
++            super::digest_manifest(&moved, &tok),
++            "a path is not part of the experiment"
++        );
+         assert_eq!(d, 985514948261620671, "the frozen canonical digest");
+     }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1537:
+             ));
+         }
+         let at = rng.below(length.saturating_sub(wt.len()).max(1));
+-        let (lo, hi) = (at.saturating_sub(PLANT_GAP), (at + wt.len() + PLANT_GAP).min(length));
++        let (lo, hi) = (
++            at.saturating_sub(PLANT_GAP),
++            (at + wt.len() + PLANT_GAP).min(length),
++        );
+         if planted.iter().any(|p| p.at < hi && lo < p.at + p.n) {
+             continue;
+         }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:1544:
+-        place(tk, toks, at, "agg", stmt.clone(), word.to_string(), &mut planted)?;
++        place(
++            tk,
++            toks,
++            at,
++            "agg",
++            stmt.clone(),
++            word.to_string(),
++            &mut planted,
++        )?;
+         copies += 1;
+     }
+     let text = tk.decode(toks);
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2090:
+         }
+     }
+     for ((len, class), (hit, total, stale)) in &by_len {
+-        md.push_str(&format!("| {} | {} | {} | {} | {} |\n", len, class, hit, total, stale));
++        md.push_str(&format!(
++            "| {} | {} | {} | {} | {} |\n",
++            len, class, hit, total, stale
++        ));
+     }
+     md.push_str("\n## Verdicts\n\n");
+     for v in &r.verdicts {
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2190:
+         for &length in &[8192usize, 16384, 32768] {
+             let mf = frozen();
+             let mut toks = corpus_like(&tk, length, 7);
+-            let (questions, planted) =
+-                plant_needles(&mf, &tk, &mut toks).unwrap_or_else(|e| panic!("length {length}: {e}"));
++            let (questions, planted) = plant_needles(&mf, &tk, &mut toks)
++                .unwrap_or_else(|e| panic!("length {length}: {e}"));
+             let want = mf.depths.len() * mf.needles_per_class;
+             let of = |c: &str| planted.iter().filter(|p| p.class == c).count();
+-            assert_eq!((of("K"), of("S-first"), of("S-second")), (want, want, want), "length {length}");
+-            assert!((3..=7).contains(&of("agg")), "length {length}: aggregation copies");
++            assert_eq!(
++                (of("K"), of("S-first"), of("S-second")),
++                (want, want, want),
++                "length {length}"
++            );
++            assert!(
++                (3..=7).contains(&of("agg")),
++                "length {length}: aggregation copies"
++            );
+ 
+             // every span is intact in the planted document and no two spans share a token
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2202:
+             for p in &planted {
+-                assert_eq!(tk.decode(&toks[p.at..p.at + p.n]), p.text, "length {length}: {}", p.class);
++                assert_eq!(
++                    tk.decode(&toks[p.at..p.at + p.n]),
++                    p.text,
++                    "length {length}: {}",
++                    p.class
++                );
+             }
+ 
+             // the frozen question set: K, S and one aggregation probe; distinct keys, distinct codes
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2207:
+             let q = |c: &str| questions.iter().filter(|q| q.class == c).count();
+-            assert_eq!((q("K"), q("S"), q("agg")), (want, want, 1), "length {length}");
++            assert_eq!(
++                (q("K"), q("S"), q("agg")),
++                (want, want, 1),
++                "length {length}"
++            );
+             let keys: Vec<String> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2214:
+             let mut uniq = keys.clone();
+             uniq.sort();
+             uniq.dedup();
+-            assert_eq!(uniq.len(), keys.len(), "length {length}: every question has its own key phrase");
++            assert_eq!(
++                uniq.len(),
++                keys.len(),
++                "length {length}: every question has its own key phrase"
++            );
+             let mut codes: Vec<&str> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2222:
+                 .collect();
+             codes.sort_unstable();
+             codes.dedup();
+-            assert_eq!(codes.len(), keys.len(), "length {length}: every answer is a distinct code");
++            assert_eq!(
++                codes.len(),
++                keys.len(),
++                "length {length}: every answer is a distinct code"
++            );
+ 
+             // each K/S question points at a planted statement that carries its answer, and the
+             // class S second statement follows the first by the gap and shares its key phrase
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2230:
+                 let p = planted
+                     .iter()
+                     .find(|p| Some(p.at) == q.planted_at)
+-                    .unwrap_or_else(|| panic!("length {length}: the question's statement is planted"));
++                    .unwrap_or_else(|| {
++                        panic!("length {length}: the question's statement is planted")
++                    });
+                 assert_eq!(Some(p.n), q.span, "length {length}");
+-                assert!(p.text.contains(&q.answer), "length {length}: the statement carries the answer");
++                assert!(
++                    p.text.contains(&q.answer),
++                    "length {length}: the statement carries the answer"
++                );
+                 if q.class == "S" {
+                     assert_eq!(p.class, "S-second");
+                     let key = q
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2241:
+                         .trim_end_matches("? Answer:");
+                     let p1 = planted
+                         .iter()
+-                        .find(|p| p.class == "S-first" && p.text.contains(&format!("for {key} is ")))
+-                        .unwrap_or_else(|| panic!("length {length}: the S first statement for {key}"));
+-                    assert_eq!(p2_gap(p1, p), PLANT_GAP, "length {length}: S-second follows S-first");
++                        .find(|p| {
++                            p.class == "S-first" && p.text.contains(&format!("for {key} is "))
++                        })
++                        .unwrap_or_else(|| {
++                            panic!("length {length}: the S first statement for {key}")
++                        });
++                    assert_eq!(
++                        p2_gap(p1, p),
++                        PLANT_GAP,
++                        "length {length}: S-second follows S-first"
++                    );
+                     assert_ne!(p1.needle, p.needle, "length {length}: the value is unique");
+                     assert_eq!(q.earlier.as_deref(), Some(p1.needle.as_str()));
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2287:
+     fn overlapping_spans_fail_the_read_back() {
+         let tk = byte_tokenizer();
+         let planted = vec![
+-            Planted { class: "K".into(), at: 10, n: 5, text: " a ".into(), needle: "a".into() },
+-            Planted { class: "S".into(), at: 12, n: 5, text: " b ".into(), needle: "b".into() },
++            Planted {
++                class: "K".into(),
++                at: 10,
++                n: 5,
++                text: " a ".into(),
++                needle: "a".into(),
++            },
++            Planted {
++                class: "S".into(),
++                at: 12,
++                n: 5,
++                text: " b ".into(),
++                needle: "b".into(),
++            },
+         ];
+         let toks = vec![0usize; 32];
+         let err = read_back(&tk, &toks, &planted).unwrap_err();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2330:
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+             assert_eq!(questions.len(), 31, "length {length}");
+             for p in &planted {
+-                assert!(p.n >= 3 && p.n <= 64, "length {length}: {} tokens for {:?}", p.n, p.text);
++                assert!(
++                    p.n >= 3 && p.n <= 64,
++                    "length {length}: {} tokens for {:?}",
++                    p.n,
++                    p.text
++                );
+             }
+         }
+     }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2352:
+         let raw = std::fs::read_to_string(path).unwrap();
+         let mf: Manifest = serde_json::from_str(&raw).unwrap();
+         let recorded = [
+-            (8192usize, 782_347_376_349_191_723u64, 985_514_948_261_620_671u64),
+             (
+-                16384,
+-                10_742_321_476_249_276_571,
+-                3_599_999_443_046_248_625,
++                8192usize,
++                782_347_376_349_191_723u64,
++                985_514_948_261_620_671u64,
+             ),
+-            (
+-                32768,
+-                2_792_550_774_579_273_614,
+-                13_110_742_178_820_250_604,
+-            ),
++            (16384, 10_742_321_476_249_276_571, 3_599_999_443_046_248_625),
++            (32768, 2_792_550_774_579_273_614, 13_110_742_178_820_250_604),
+         ];
+         for (l, token_hash, want) in recorded {
+             let mut one = mf.clone();
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_field.rs:2369:
+             one.lengths = vec![l];
+-            assert_eq!(digest_manifest(&one, &[(l, token_hash)]), want, "length {l}");
++            assert_eq!(
++                digest_manifest(&one, &[(l, token_hash)]),
++                want,
++                "length {l}"
++            );
+         }
+     }
+ }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:16:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_attn(
+-    layer: usize, pos: usize, q_pre: &[f64], q: &[f64], k_pre: &[f64], k: &[f64],
+-    v: &[f64], gate: &[f64], out: &[f64], sel: Option<&[usize]>,
++    layer: usize,
++    pos: usize,
++    q_pre: &[f64],
++    q: &[f64],
++    k_pre: &[f64],
++    k: &[f64],
++    v: &[f64],
++    gate: &[f64],
++    out: &[f64],
++    sel: Option<&[usize]>,
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qsa_hook.rs:24:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_idx(
+-    layer: usize, pos: usize, mixed: &[f64], idx_k: &[f64], ix: &IdxW, c: &Config,
+-    kept_pools: &[usize], sel: &[usize],
++    layer: usize,
++    pos: usize,
++    mixed: &[f64],
++    idx_k: &[f64],
++    ix: &IdxW,
++    c: &Config,
++    kept_pools: &[usize],
++    sel: &[usize],
+ ) {
+ }
+ 
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:758:
+                             base.pos,
+                         );
+                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+-                        super::qsa_hook::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
++                        super::qsa_hook::observe_idx(
++                            l,
++                            base.pos,
++                            &mixed,
++                            &base.idx_k[l],
++                            ix,
++                            c,
++                            &kept,
++                            &sel_pos,
++                        );
+                         sel = Some(sel_pos);
+                     }
+                 }
+Diff in <lane-home>/omnigenous/serving/peregrine/src/serve/model/qwen4.rs:1065:
+                                 c.compress[l],
+                                 &kept,
+                             );
+-                            super::qsa_hook::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
++                            super::qsa_hook::observe_idx(
++                                l,
++                                st.base.pos,
++                                &mixed,
++                                &st.base.idx_k[l],
++                                ix,
++                                c,
++                                &kept,
++                                &sel_pos,
++                            );
+                             sel = Some(sel_pos);
+                         }
+                     }

@@ -1,11 +1,11 @@
 //! The Bonsai 2.5-27B as-stored path on the DEVICE, on apeiron's kernels (Orca item 523).
 //!
 //! Every kernel is apeiron's, by dependency at the pinned revision: the norms, the activation
-//! quantizer, the SiLU·up and the residual add from apeiron::gpu::nn, the GDN recurrence
+//! quantizer, the SiLU·up and the residual add from nous::gpu::nn, the GDN recurrence
 //! (conv+SiLU, the L2 norms, the per-head scalars, the delta rule, the gated norm) from
-//! apeiron::gpu::nn::deltanet, and the integer-dot gemv over the file's own 128-weight scale
-//! group from apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module — the chart fold in its native form,
-//! d·(Σ q·x) − d·(Σ x) per group, the chart laid out by apeiron::engine::pq2_0_chart_layout
+//! nous::gpu::nn::deltanet, and the integer-dot gemv over the file's own 128-weight scale
+//! group from nous::gpu::simt::dp4a::gemv_dp4a_pq2_module — the chart fold in its native form,
+//! d·(Σ q·x) − d·(Σ x) per group, the chart laid out by nous::engine::pq2_0_chart_layout
 //! (super::chart): 2.125 bpw, the chart that fits the 8 GB card. Nothing here emits SPIR-V.
 //!
 //! The fold is apeiron's too, and it runs on the HOST: apeiron's device fold
@@ -24,21 +24,21 @@
 
 use std::collections::HashMap;
 
-use apeiron::gpu::nn::add_inplace_bytes;
-use apeiron::gpu::nn::deltanet_conv_silu_bytes;
-use apeiron::gpu::nn::deltanet_gate_norm_bytes;
-use apeiron::gpu::nn::deltanet_gk_bytes;
-use apeiron::gpu::nn::deltanet_l2_heads_bytes;
-use apeiron::gpu::nn::deltanet_rule_bytes;
-use apeiron::gpu::nn::quantize_vec_bytes;
-use apeiron::gpu::nn::rmsnorm_add_seg_bytes;
-use apeiron::gpu::nn::silu_mul_bytes;
-use apeiron::gpu::runtime::DispatchOffset;
-use apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
-use apeiron::gpu::simt::hadamard::pack_signs;
-use apeiron::gpu::simt::rmsnorm_bytes;
-use apeiron::gpu::simt::Carrier;
-use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
+use nous::gpu::nn::add_inplace_bytes;
+use nous::gpu::nn::deltanet_conv_silu_bytes;
+use nous::gpu::nn::deltanet_gate_norm_bytes;
+use nous::gpu::nn::deltanet_gk_bytes;
+use nous::gpu::nn::deltanet_l2_heads_bytes;
+use nous::gpu::nn::deltanet_rule_bytes;
+use nous::gpu::nn::quantize_vec_bytes;
+use nous::gpu::nn::rmsnorm_add_seg_bytes;
+use nous::gpu::nn::silu_mul_bytes;
+use nous::gpu::runtime::DispatchOffset;
+use nous::gpu::simt::dp4a::gemv_dp4a_pq2_bytes;
+use nous::gpu::simt::hadamard::pack_signs;
+use nous::gpu::simt::rmsnorm_bytes;
+use nous::gpu::simt::Carrier;
+use nous::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 use rayon::prelude::*;
 
 use super::chart;
@@ -440,10 +440,10 @@ fn dev_fold_site(
     let local = 256u32.min(k as u32);
     let to_q32 = *to_q32_pipes
         .entry(k)
-        .or_insert_with(|| gpu.pipeline(&apeiron::gpu::nn::f32_to_q32_bytes(k as u32, local), 3));
+        .or_insert_with(|| gpu.pipeline(&nous::gpu::nn::f32_to_q32_bytes(k as u32, local), 3));
     let to_f32 = *to_f32_pipes
         .entry(k)
-        .or_insert_with(|| gpu.pipeline(&apeiron::gpu::nn::q32_to_f32_bytes(k as u32, local), 2));
+        .or_insert_with(|| gpu.pipeline(&nous::gpu::nn::q32_to_f32_bytes(k as u32, local), 2));
     // the Q32.32 words: two u32 per activation, read and written by all three kernels
     let q32 = gpu.device_buffer(k * 8);
     // the fold's own sign vector for this width, packed as the kernel reads it (the empty
@@ -546,7 +546,7 @@ impl DeviceChain {
             to_q32: HashMap::new(),
             to_f32: HashMap::new(),
             fwht: gpu.pipeline(
-                &apeiron::gpu::simt::hadamard::fwht_fixed_bytes(
+                &nous::gpu::simt::hadamard::fwht_fixed_bytes(
                     b.fold.block as u32,
                     256u32.min(b.fold.block as u32),
                 ),
@@ -1564,7 +1564,7 @@ impl Chunk {
     ) -> BSite {
         let pipe = *self.batch.entry((pr.m, pr.k)).or_insert_with(|| {
             gpu.pipeline_offset(
-                &apeiron::gpu::simt::dp4a::gemv_dp4a_batch_bytes(
+                &nous::gpu::simt::dp4a::gemv_dp4a_batch_bytes(
                     pr.m as u32,
                     pr.k as u32,
                     LOCAL,
@@ -1663,20 +1663,20 @@ fn chunk_skeleton(
     };
     let toq = |k: usize| {
         gpu.pipeline_offset(
-            &apeiron::gpu::nn::f32_to_q32_bytes(k as u32, 256u32.min(k as u32)),
+            &nous::gpu::nn::f32_to_q32_bytes(k as u32, 256u32.min(k as u32)),
             3,
         )
     };
     let tof = |k: usize| {
         gpu.pipeline_offset(
-            &apeiron::gpu::nn::q32_to_f32_bytes(k as u32, 256u32.min(k as u32)),
+            &nous::gpu::nn::q32_to_f32_bytes(k as u32, 256u32.min(k as u32)),
             2,
         )
     };
     let (toq_h, toq_v, toq_f) = (toq(hidden), toq(vd), toq(dff));
     let (tof_h, tof_v, tof_f) = (tof(hidden), tof(vd), tof(dff));
     let fwht = gpu.pipeline_offset(
-        &apeiron::gpu::simt::hadamard::fwht_fixed_bytes(
+        &nous::gpu::simt::hadamard::fwht_fixed_bytes(
             b.fold.block as u32,
             256u32.min(b.fold.block as u32),
         ),
@@ -2632,7 +2632,7 @@ mod tests {
         // the batch-tiled GEMM, one column
         let (o, op) = gpu.host_read_buffer(m * 4);
         let bp = gpu.pipeline(
-            &apeiron::gpu::simt::dp4a::gemv_dp4a_batch_bytes(
+            &nous::gpu::simt::dp4a::gemv_dp4a_batch_bytes(
                 m as u32,
                 k as u32,
                 LOCAL,
@@ -2693,7 +2693,7 @@ mod tests {
         let (src, ptr) = gpu.host_buffer(k * 4);
         unsafe { std::ptr::copy_nonoverlapping(host.as_ptr(), ptr.cast::<f32>(), k) };
         let fwht = gpu.pipeline(
-            &apeiron::gpu::simt::hadamard::fwht_fixed_bytes(block as u32, 256),
+            &nous::gpu::simt::hadamard::fwht_fixed_bytes(block as u32, 256),
             3,
         );
         let (mut mq, mut mf) = (HashMap::new(), HashMap::new());
@@ -2765,8 +2765,8 @@ mod chunk_tests {
     //! on the PQ2_0 path (the model-backed pins read `BONSAI_GGUF`).
 
     use super::*;
-    use apeiron::gpu::runtime::DispatchOffset;
-    use apeiron::gpu::simt::dp4a::gemv_dp4a_batch_bytes;
+    use nous::gpu::runtime::DispatchOffset;
+    use nous::gpu::simt::dp4a::gemv_dp4a_batch_bytes;
 
     /// Deterministic words (no system RNG).
     struct Rng(u64);
@@ -2912,7 +2912,7 @@ mod chunk_tests {
         }
         let (st1, sp1) = gpu.host_buffer(4);
         let (st2, sp2) = gpu.host_buffer(4);
-        let spv = apeiron::gpu::simt::hadamard::fwht_fixed_bytes(block as u32, 64);
+        let spv = nous::gpu::simt::hadamard::fwht_fixed_bytes(block as u32, 64);
         let groups = ((n / block) as u32, 1);
         run_kernel(&gpu, &spv, &[&x1, &sb, &st1], groups, None);
         run_kernel(&gpu, &spv, &[&x2, &sb, &st2], groups, Some(&[0, 0, 0]));
@@ -2927,7 +2927,7 @@ mod chunk_tests {
         let (g2, gp2) = gpu.host_read_buffer(2 * n * 4);
         let (gs1, gsp1) = gpu.host_buffer(4);
         let (gs2, gsp2) = gpu.host_buffer(4);
-        let spv = apeiron::gpu::nn::f32_to_q32_bytes(n as u32, 32);
+        let spv = nous::gpu::nn::f32_to_q32_bytes(n as u32, 32);
         let groups = ((n as u32).div_ceil(32), 1);
         run_kernel(&gpu, &spv, &[&fb, &g1, &gs1], groups, None);
         run_kernel(&gpu, &spv, &[&fb, &g2, &gs2], groups, Some(&[0, 0, 0]));
@@ -2937,7 +2937,7 @@ mod chunk_tests {
         let qb = gpu.upload(&q);
         let (h1, hp1) = gpu.host_read_buffer(n * 4);
         let (h2, hp2) = gpu.host_read_buffer(n * 4);
-        let spv = apeiron::gpu::nn::q32_to_f32_bytes(n as u32, 32);
+        let spv = nous::gpu::nn::q32_to_f32_bytes(n as u32, 32);
         run_kernel(&gpu, &spv, &[&qb, &h1], groups, None);
         run_kernel(&gpu, &spv, &[&qb, &h2], groups, Some(&[0, 0]));
         assert_eq!(read_u32(hp1, n), read_u32(hp2, n), "q32_to_f32");

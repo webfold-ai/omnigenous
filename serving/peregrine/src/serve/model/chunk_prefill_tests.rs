@@ -557,7 +557,7 @@ fn head_chunk_equals_c_step_ref_calls_within_the_kernel_bound() {
         let mut c_seq = 1i64 << 32;
         let mut o_seq: Vec<i64> = Vec::with_capacity(clen * hd);
         for t in 0..clen {
-            let o = apeiron::engine::delta_head_step_ref(
+            let o = nous::engine::delta_head_step_ref(
                 &mut s_seq,
                 &mut c_seq,
                 &qw[t * hd..(t + 1) * hd],
@@ -573,7 +573,7 @@ fn head_chunk_equals_c_step_ref_calls_within_the_kernel_bound() {
         // the composition: one chunk call from the same encoded entry
         let mut s_chk: Vec<i64> = entry.iter().map(|&x| q32_word(x as f64)).collect();
         let mut c_chk = 1i64 << 32;
-        let o_chk = apeiron::engine::delta_head_chunk(
+        let o_chk = nous::engine::delta_head_chunk(
             &mut s_chk, &mut c_chk, &qw, &kw, &vw, &dw, &bw, hd, hd, clen,
         )
         .expect("chunk");

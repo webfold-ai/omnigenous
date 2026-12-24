@@ -1,0 +1,7 @@
+== ud-device-rows.jsonl
+arithmetic~32: 14 of 16 agree; first differing index 14; seq[:4] [760, 1156, 369, 9859]; auto[:4] [760, 1156, 369, 9859]
+== ud-device-rows-pass2.jsonl
+arithmetic~32: 14 of 16 agree; first differing index 14; seq[:4] [760, 1156, 369, 9859]; auto[:4] [760, 1156, 369, 9859]
+format~32: 11 of 16 agree; first differing index 11; seq[:4] [90, 198, 220, 328]; auto[:4] [90, 198, 220, 328]
+coding~32: 16 of 16 agree; first differing index None; seq[:4] [71093, 12305, 198, 727]; auto[:4] [71093, 12305, 198, 727]
+arithmetic~2048: arms seq - no seq/auto pair to compare

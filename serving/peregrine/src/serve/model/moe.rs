@@ -44,8 +44,8 @@
 //! the trace's order, 8 KB a record beside the 1,086.
 
 use super::*;
-use apeiron::engine::{choose_format, tally_routes, PlannerError};
-use apeiron::gpu::simt::Carrier;
+use nous::engine::{choose_format, tally_routes, PlannerError};
+use nous::gpu::simt::Carrier;
 
 /// How the router turns logits into weights. Softmax normalises across ALL experts before the
 /// top-k; sigmoid scores each expert independently, which is why the sigmoid family always
@@ -281,7 +281,7 @@ fn route_stability(cfg: &Config, lw: &LayerW, h2: &[f64], sel: &[(usize, f64)]) 
 // is instrumentation on this file, not a second engine: per layer, `cpu_ffn` feeds the tally; per
 // expert, the load loop prices the format. One flag arms both; with the variable unset the only
 // cost is the flag read, exactly as for `route_stability` above. Neither instrument changes a
-// packing or placement decision yet — the traffic vector is what `apeiron::engine::plan_tiers`
+// packing or placement decision yet — the traffic vector is what `nous::engine::plan_tiers`
 // will price tiers with, and the format print is the readout the calibration lane replaces.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -295,16 +295,16 @@ fn planner_on() -> bool {
 }
 
 /// Selections one layer accumulates before its window is folded through
-/// `apeiron::engine::tally_routes`: 4096 selections = 2048 tokens at the usual top-2.
+/// `nous::engine::tally_routes`: 4096 selections = 2048 tokens at the usual top-2.
 const ROUTE_WINDOW: usize = 4096;
 
-/// **The route tally: per-(layer, expert) hit counts, folded through `apeiron::engine::tally_routes`.**
+/// **The route tally: per-(layer, expert) hit counts, folded through `nous::engine::tally_routes`.**
 ///
 /// [`cpu_ffn`] feeds every `route_topk` selection into one shared tally behind
 /// `SERVEFOLD_MOE_PLANNER`. A layer's selections buffer up to [`ROUTE_WINDOW`]; when the buffer
 /// fills, the window is folded through `tally_routes` (law T) and its counts are added into the
 /// per-expert traffic. That traffic vector is exactly the `traffic` argument
-/// `apeiron::engine::plan_tiers` prices storage tiers with, which is why a selection outside
+/// `nous::engine::plan_tiers` prices storage tiers with, which is why a selection outside
 /// `0..n_experts` surfaces the planner's own refusal instead of being dropped or clamped: the
 /// count a tier plan would be computed from must not silently diverge from what was routed.
 pub struct RouteTally {
@@ -355,7 +355,7 @@ impl RouteTally {
         Ok(())
     }
 
-    /// Folds the layer's buffered window through `apeiron::engine::tally_routes` and adds the
+    /// Folds the layer's buffered window through `nous::engine::tally_routes` and adds the
     /// counts into the traffic.
     ///
     /// # Errors
@@ -378,7 +378,7 @@ impl RouteTally {
     }
 
     /// The per-expert hit counts counted so far at `layer` — the `traffic` argument
-    /// `apeiron::engine::plan_tiers` places tiers by. Counts accumulate across completed windows;
+    /// `nous::engine::plan_tiers` places tiers by. Counts accumulate across completed windows;
     /// a layer's trailing partial window is not in here yet.
     pub fn traffic_of(&self, layer: usize) -> &[u64] {
         &self.traffic[layer]
@@ -887,7 +887,7 @@ const FORMAT_NOMINAL_ERR: &[i64] = &[0, 1, 2, 3];
 const FORMAT_BOUND: i64 = 15;
 
 /// The carrier of least chart bytes whose reconstruction error is at most `bound`, over
-/// [`FORMAT_CARRIERS`] priced with [`chart_bytes`] — `apeiron::engine::choose_format` (law C)
+/// [`FORMAT_CARRIERS`] priced with [`chart_bytes`] — `nous::engine::choose_format` (law C)
 /// applied to one expert's `m×k` chart. Returns the chosen index into the candidate order and its
 /// byte size.
 ///

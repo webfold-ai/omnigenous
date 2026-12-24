@@ -2,10 +2,10 @@
 //! every row load) over whichever chart the `Proj` carries.
 
 use super::*;
-use apeiron::engine::chart_native::{
+use nous::engine::chart_native::{
     act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
 };
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 
 /// The matvec gate hook (examples/matvec_check.rs): pack `w` (row-major bf16) as the given
 /// chart and return (kernel-path, portable-path, f32-mirror) outputs for the same `x`.
@@ -638,14 +638,28 @@ pub fn cpu_matvec_f32_rows_with(
         .collect()
 }
 
+/// One activation, quantized for the native face: the chart families' plan (`Q5_K`/`Q6_K`/`Q8_0`,
+/// [`nous::engine::chart_native::ActPlan`]) or the IQ4 carriers' int8 chart (`IQ4_XS`/`IQ4_NL`,
+/// [`nous::engine::iq4_carrier::Q8Activation`] - the same per-32 power-of-two scales and int8
+/// codes, through the carrier's public door), each under the pre-shift scale its admission
+/// demanded. Orca item 710: the owner law - the stored block is the carrier, so an IQ4 row is
+/// folded by the carrier's row dot exactly, in Q32.32; no f32 weight is ever formed.
+enum NativePlan {
+    Chart(nous::engine::chart_native::ActPlan),
+    Iq4(nous::engine::iq4_carrier::Q8Activation),
+}
+
 /// The native face's plan, with the activation PRE-SHIFT the exact-`i128` admission demands:
 /// the dot is linear in `x`, so quantizing `x·2^-t` (exact — `t` is a power of two) and
 /// scaling the row results back by `2^t` serves any finite magnitude on the same kernels.
 /// The tiny fixture's hc activations reach 3.7e6, past the narrow `Q8_0` admission's
 /// `|x| ≲ 127·2^12`; the real file's hidden states sit far below it, so `t = 0` there and
 /// this costs one admission check. `None` (a non-finite lane even scaled, or past the 96
-/// shift cap) falls through to the named refusal.
-fn native_plan(w: &Proj, x: &[f64]) -> Option<(apeiron::engine::chart_native::ActPlan, f32)> {
+/// shift cap) falls through to the named refusal. The IQ4 carriers take the Q32.32 vector
+/// itself (`Q8Activation::quantize`), and its refusal - a `S_b·xq_j` that would leave `i64` -
+/// is the same reason to shift.
+fn native_plan(w: &Proj, x: &[f64]) -> Option<(NativePlan, f32)> {
+    let iq4 = crate::serve::model::loaders::iq4_carrier_type(w.rown_ty);
     let mut t = 0i32;
     loop {
         let scaled: Vec<f64> = if t == 0 {
@@ -654,9 +668,15 @@ fn native_plan(w: &Proj, x: &[f64]) -> Option<(apeiron::engine::chart_native::Ac
             let f = 2f64.powi(-t);
             x.iter().map(|&v| v * f).collect()
         };
-        if let Some(p) = build_act_plan(&scaled) {
+        if iq4 {
+            if let Some(act) = q32_32(&scaled)
+                .and_then(|xi| nous::engine::iq4_carrier::Q8Activation::quantize(&xi))
+            {
+                return Some((NativePlan::Iq4(act), 2f32.powi(t)));
+            }
+        } else if let Some(p) = build_act_plan(&scaled) {
             if act_plan_admitted(w.rown_ty, w.k, &p) {
-                return Some((p, 2f32.powi(t)));
+                return Some((NativePlan::Chart(p), 2f32.powi(t)));
             }
         }
         t += 4;
@@ -664,6 +684,28 @@ fn native_plan(w: &Proj, x: &[f64]) -> Option<(apeiron::engine::chart_native::Ac
             return None;
         }
     }
+}
+
+/// `x·2^32` rounded to nearest - the conversion [`build_act_plan`] makes, for the carrier's door,
+/// which takes the Q32.32 vector; `None` for a lane outside `i64` or non-finite.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the range check immediately above admits only values inside `i64`"
+)]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "`i64::MIN/MAX as f64` are the nearest powers of two - the bounds only widen"
+)]
+fn q32_32(x: &[f64]) -> Option<Vec<i64>> {
+    let mut xi = Vec::with_capacity(x.len());
+    for &v in x {
+        let scaled = v * 4_294_967_296.0;
+        if !scaled.is_finite() || scaled < i64::MIN as f64 || scaled >= i64::MAX as f64 {
+            return None;
+        }
+        xi.push(scaled.round() as i64);
+    }
+    Some(xi)
 }
 
 /// `SERVEFOLD_ROWS` — the native face's row-dot format, read once per dispatch call: the
@@ -714,20 +756,47 @@ fn native_row_dot(
     ty: u32,
     row: &[u8],
     blocks: usize,
-    plan: &apeiron::engine::chart_native::ActPlan,
+    plan: &NativePlan,
     scale: f32,
     fast: bool,
     force_portable: bool,
 ) -> f32 {
-    if fast {
-        if let Ok(acc) = apeiron::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true) {
-            return acc * scale;
+    match plan {
+        // THE IQ4 CARRIERS (Orca item 710): the carrier folds the row's stored blocks against the
+        // int8 chart, exactly, in Q32.32; `fast` and `force_portable` have no meaning here - there
+        // is one kernel, and a refusal is the NaN the chart path's refusal is.
+        NativePlan::Iq4(act) => {
+            let qk = crate::serve::gguf::block_geom(ty)
+                .map(|(qk, _)| qk)
+                .expect("the iq4 carrier's two types have block geometry");
+            match nous::engine::iq4_carrier::iq4_rows(ty, row, 1, blocks * qk, act) {
+                Ok(v) => v
+                    .first()
+                    .map_or(f32::NAN, |&acc| iq4_dot_to_f32(acc) * scale),
+                Err(_) => f32::NAN,
+            }
+        }
+        NativePlan::Chart(plan) => {
+            if fast {
+                if let Ok(acc) =
+                    nous::engine::chart_native::row_dot_fast(ty, row, blocks, plan, true)
+                {
+                    return acc * scale;
+                }
+            }
+            match row_dot_plan(ty, row, blocks, plan, !force_portable) {
+                Ok(acc) => native_dot_to_f32(acc) * scale,
+                Err(_) => f32::NAN,
+            }
         }
     }
-    match row_dot_plan(ty, row, blocks, plan, !force_portable) {
-        Ok(acc) => native_dot_to_f32(acc) * scale,
-        Err(_) => f32::NAN,
-    }
+}
+
+/// The Q32.32 -> f32 finisher for the carrier's `i64` row result: `iq4_rows` returns the dot
+/// already in Q32.32 (the chart kernels' `i128` is the Q64.64 product, which `native_dot_to_f32`
+/// shifts down first), so the conversion is the one division, widened through f64.
+fn iq4_dot_to_f32(acc: i64) -> f32 {
+    (acc as f64 / 4_294_967_296.0) as f32
 }
 
 pub(crate) fn cpu_matvec_f32_with(w: &Proj, x: &[f64], force_portable: bool) -> Vec<f32> {

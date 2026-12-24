@@ -4,8 +4,8 @@
 //! safetensors file under a temp directory, written here, no real checkpoint needed.
 
 use super::*;
-use apeiron::engine::PlannerError;
-use apeiron::gpu::simt::Carrier;
+use nous::engine::PlannerError;
+use nous::gpu::simt::Carrier;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;

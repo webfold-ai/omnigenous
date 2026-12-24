@@ -1,0 +1,55 @@
+head: 881025ae docs(peregrine): the item 710 receipts README rewritten from the committed receipts only -
+== (0) the clean checkout at main 4de3ce62, 2026-12-23T17:48:18Z
+branch yokoszn/item710-rebase-note at 4de3ce62; status: 0 changed
+ 87 files changed, 3250 insertions(+), 138 deletions(-)
+changed serving files: 87
+== (1) the gpu lib-test build, 2026-12-23T17:48:19Z
+  Executable unittests src/lib.rs (<tmpfs-target>/debug/deps/peregrine-5863b2ddbee40400)
+== (2) basis_identity, both modes, 2026-12-23T17:51:42Z
+basis_identity rc=0 rows=18 DIFF=4
+basis_identity APEIRON_FORK_FORMS=1 rc=0 rows=43 DIFF=12
+DIFF rows named: 12
+== (3) the lib suite under the lease + the named tests, 2026-12-23T17:53:22Z
+lease held at 2026-12-23T17:53:22Z; MemAvailable 40743 MiB, vram free 7839 MiB
+== lib suite --features gpu, serial, at 4de3ce62
+suite rc=101 at 2026-12-23T17:53:32Z: 75 ok, 1 FAILED lines, 3 ignored; last test line: test serve::gpu_chunk::tests::a_second_width_in_one_context ... error: test failed, to rerun pass `-p peregrin
+== a_second_width_in_one_context start 2026-12-23T17:53:32Z
+== a_second_width_in_one_context rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.80s
+== every_width_pins_the_sequential_greedy_tokens start 2026-12-23T17:53:33Z
+== every_width_pins_the_sequential_greedy_tokens rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 5.82s
+== vram_pool_device_chain_weighted_sum_and_eviction start 2026-12-23T17:53:39Z
+== vram_pool_device_chain_weighted_sum_and_eviction rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.42s
+== modelfold_written_artifact_loads_and_scores_identically start 2026-12-23T17:53:40Z
+== modelfold_written_artifact_loads_and_scores_identically rc=101 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.03s
+== a_split_named_file_with_a_complete_tensor_set_loads start 2026-12-23T17:53:41Z
+== a_split_named_file_with_a_complete_tensor_set_loads rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.00s
+== a_split_named_file_short_a_needed_tensor_refuses_by_name start 2026-12-23T17:53:41Z
+== a_split_named_file_short_a_needed_tensor_refuses_by_name rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.00s
+== a_present_but_corrupt_sibling_is_still_an_error start 2026-12-23T17:53:41Z
+== a_present_but_corrupt_sibling_is_still_an_error rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.00s
+lease released at 2026-12-23T17:53:42Z; all done
+== (4) the same-prompt-twice test on the fixture pair (device, the lease), 2026-12-23T17:53:42Z
+lease held at 2026-12-23T17:53:42Z
+same-prompt-twice fixture rc=101 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.57s
+lease released at 2026-12-23T17:53:43Z
+== (5) rustfmt --check and clippy on the serving crate, 2026-12-23T17:53:43Z
+crate rs files: 298
+rustfmt --check rc=123 diff-blocks=273 files-with-diff=52
+clippy --lib rc=0 0 error lines
+clippy --examples rc=0 0 error lines
+clippy --tests rc=101 13 error lines (pre-existing at main, named not fixed)
+      4 error: useless use of `vec!`
+      2 error: the loop variable `r` is used to index `rows`
+      1 error: very complex type used. Consider factoring parts into `type` definitions
+      1 error: useless use of `format!`
+      1 error: the loop variable `i` is used to index `r`
+      1 error: the loop variable `i` is used to index `lg`
+      1 error: manual `RangeInclusive::contains` implementation
+      1 error: could not compile `peregrine` (lib test) due to 12 previous errors
+== (6) the release bench rebuilt, 2026-12-23T17:54:24Z
+rustfmt bench rc=0 lines=0
+release bench build rc=0
+clippy --examples rc=0
+bench a60e448b4cfd7e6a at 881025ae
+== 2026-12-23T17:56:40Z done; shm free 7496 MB
+== 2026-12-23T17:56:40Z gate done; root free 41644 MB
