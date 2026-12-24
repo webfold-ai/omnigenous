@@ -1,0 +1,6 @@
+
+running 1 test
+test serve::model::asstored_device_tests::the_as_stored_device_face_is_the_stored_block_chart ... ignored, needs BONSAI_GGUF (the real file)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 326 filtered out; finished in 0.00s
+

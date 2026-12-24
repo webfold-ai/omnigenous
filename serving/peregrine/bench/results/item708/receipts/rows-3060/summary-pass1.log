@@ -1,0 +1,31 @@
+2026-12-24T03:50:07Z hand-off: 1367s must pass after this lane's last release
+2026-12-24T04:27:54Z NOT RUN (rows1: B/C 32 + B 2K): the lease is held after a 900 s wait - not forced
+2026-12-24T04:27:54Z lease busy (try 1): pausing 180 s
+2026-12-24T04:34:57Z lease taken (rows1: B/C 32 + B 2K): MemAvailable 42073 MiB, root 7052 MB, vram free 7839 MiB, load 10.35 8.99 8.00
+<lane>/09a-rows1.sh: line 8: M: unbound variable
+2026-12-24T04:34:57Z job (rows1: B/C 32 + B 2K) rc=1
+2026-12-24T04:34:57Z lease released (rows1: B/C 32 + B 2K)
+2026-12-24T04:39:27Z hand-off: 1530s must pass after this lane's last release
+2026-12-24T05:04:57Z lease taken (rows1: B/C 32 + B 2K): MemAvailable 43516 MiB, root 8253 MB, vram free 7839 MiB, load 1.04 1.67 2.89
+-- 2026-12-24T05:04:57Z B-32: np=32 arms=seq,64,auto prompts=arithmetic pool=1 batch=on; load 1.04 1.67 2.89; MemAvailable 43496 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T05:08:12Z; rows 3, vram used max 7178 MiB; chunk lines 2; pool lines 72
+   load 58.11 s, RSS 23704.5 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   nll arithmetic: 9.1304 bits/token, perplexity 560.417, 32 tokens
+   arithmetic~32 seq: ttft 3710 ms, prefill 8.6265 tok/s, decode 3.896 tok/s, out 128, eos False, strict False, first16 [90, 328, 8944, 763, 220, 16, 333, 271], answer '{ "answer": 1 }\n\nWait — let me reconsider. The user asked for a JSON o'
+   arithmetic~32 64: ttft 5292 ms, prefill 6.0469 tok/s, decode 3.6505 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2. The answer'
+   arithmetic~32 auto: ttft 3733 ms, prefill 8.5711 tok/s, decode 4.5403 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2. The answer'
+   pin arithmetic~32 64: equal_first16 False equal_all False
+   pin arithmetic~32 auto: equal_first16 False equal_all False
+-- 2026-12-24T05:08:12Z B-2k-seq: np=2048 arms=seq prompts=arithmetic pool=1 batch=on; load 6.02 3.71 3.44; MemAvailable 44822 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T05:16:07Z; rows 1, vram used max 7169 MiB; chunk lines 0; pool lines 345
+   load 58.3 s, RSS 23704.3 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~2048 seq: ttft 382526 ms, prefill 5.3905 tok/s, decode 4.2067 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 279, 2542, 314, 220], answer 'The question asks for the sum of 17 and 34, which is 57.\n\n**Answer:** '
+-- 2026-12-24T05:16:07Z C-32: np=32 arms=seq,auto prompts=arithmetic pool=0 batch=0; load 8.35 7.43 5.34; MemAvailable 44763 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T05:18:08Z; rows 2, vram used max 2281 MiB; chunk lines 1; pool lines 0
+   load 56.55 s, RSS 23704.3 MiB, vram free after load 5566 MiB, pool null
+   nll arithmetic: 9.161 bits/token, perplexity 572.458, 32 tokens
+   arithmetic~32 seq: ttft 4997 ms, prefill 6.4032 tok/s, decode 5.3931 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   arithmetic~32 auto: ttft 4730 ms, prefill 6.7653 tok/s, decode 5.1335 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1. The answer is '
+   pin arithmetic~32 auto: equal_first16 False equal_all False
+2026-12-24T05:18:08Z job (rows1: B/C 32 + B 2K) rc=0
+2026-12-24T05:18:08Z lease released (rows1: B/C 32 + B 2K)

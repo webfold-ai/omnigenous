@@ -1,0 +1,13 @@
+
+running 1 test
+test serve::gpu_pool::gpu_pool_tests::vram_pool_device_chain_weighted_sum_and_eviction ... [vram-pool] test: single expert worst |dev| 6.152e-1 (row scale 3.546e1)
+[vram-pool] test: two-slot weighted chain worst |dev| 2.469e-1 (row scale 1.231e1)
+[vram-pool] test: re-admitted expert worst |dev| 6.152e-1 (row scale 3.546e1)
+[vram-pool] test: hit beside the shared row worst |dev| 6.152e-1 (row scale 3.546e1)
+[vram-pool] test: shared ride row worst |dev| 3.797e-1 (row scale 2.728e1)
+[vram-pool] layer 0 shared pair: refused by name: the shared set needs 7528 B; the pool holds 39200 B of a 1 B budget - lower the shared set or raise the budget — the chain's FFN segment keeps serving it
+[vram-pool] refused by name: a fresh expert set is 4608 B; the pool holds 48416 B of a 50720 B budget and the device has 7774094048 B left above the dense face (0) and the 1073741824 B margin (every buffer is never destroyed, so the budget bounds allocated bytes, not residency) — the routed path stays on the CPU from here
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 0.38s
+

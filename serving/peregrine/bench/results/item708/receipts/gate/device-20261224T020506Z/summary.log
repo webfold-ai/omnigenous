@@ -1,0 +1,24 @@
+2026-12-24T02:05:06Z lease taken (device tests 0ca27ef4): MemAvailable 44353 MiB, root 5803 MB, vram free 7839 MiB, load 4.49 5.74 5.43
+-- 2026-12-24T02:05:06Z serve::gpu_chunk::tests::chunked_device_prefill_pins_the_sequential_greedy_tokens 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 2.29s
+-- 2026-12-24T02:05:09Z serve::gpu_chunk::tests::the_dial_sizes_auto_for_the_device_chain 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.70s
+-- 2026-12-24T02:05:09Z serve::gpu_chunk::tests::one_token_chunk_vs_sequential_per_layer 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.76s
+-- 2026-12-24T02:05:10Z serve::gpu_chunk::tests::partial_chunks_pin_the_sequential_greedy_tokens 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 2.18s
+-- 2026-12-24T02:05:12Z serve::gpu_chunk::tests::every_width_pins_the_sequential_greedy_tokens 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 5.74s
+-- 2026-12-24T02:05:18Z serve::gpu_chunk::tests::a_second_width_in_one_context 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.88s
+-- 2026-12-24T02:05:19Z serve::gpu_chunk::tests::forty_tokens_at_six 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.77s
+-- 2026-12-24T02:05:20Z serve::gpu_chunk::tests::batched_device_experts_pin_the_host_fold --ignored
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 1.42s
+-- 2026-12-24T02:05:21Z serve::model::asstored_device_tests 
+   rc=0 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 0.00s
+-- 2026-12-24T02:05:21Z serve::gpu::qwen4_device_tests::same_prompt_twice_is_bit_identical_on_the_real_checkpoint --ignored
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.00s
+== device tests: 10 passed, 0 failed (process exit codes)
+2026-12-24T02:05:21Z job (device tests 0ca27ef4) rc=0
+2026-12-24T02:05:21Z lease released (device tests 0ca27ef4)

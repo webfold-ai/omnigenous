@@ -1,0 +1,21 @@
+2026-12-24T05:18:09Z hand-off: 1799s must pass after this lane's last release
+2026-12-24T05:48:08Z lease taken (device tests 580dd429): MemAvailable 44827 MiB, root 13682 MB, vram free 7839 MiB, load 6.12 8.23 8.07
+-- 2026-12-24T05:48:08Z serve::gpu_pool::gpu_pool_tests::vram_pool_q6k_device_chain_and_gather_readback 
+   rc=0 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 326 filtered out; finished in 0.00s
+-- 2026-12-24T05:48:08Z serve::gpu_pool::gpu_pool_tests::vram_pool_chain_timing_per_hit_vs_batched 
+   rc=0 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 326 filtered out; finished in 0.00s
+-- 2026-12-24T05:48:08Z serve::gpu_pool::gpu_pool_tests::vram_pool_zz_static_placement_rows_match_the_resident_home_bit_for_bit 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 0.65s
+-- 2026-12-24T05:48:08Z serve::gpu_pool::gpu_pool_tests::vram_pool_device_chain_weighted_sum_and_eviction 
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 0.38s
+-- 2026-12-24T05:48:09Z serve::gpu::qwen4_device_tests::same_prompt_twice_is_bit_identical_on_the_real_checkpoint --ignored
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 119.07s
+-- 2026-12-24T05:50:10Z serve::gpu_chunk::tests::device_experts_reproduce_the_host_expert_seam_on_the_real_file --ignored
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 94.67s
+-- 2026-12-24T05:51:46Z serve::model::asstored_device_tests::device_parity_on_the_official_file 
+   rc=0 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 326 filtered out; finished in 0.00s
+-- 2026-12-24T05:51:46Z serve::model::asstored_device_tests::the_as_stored_device_face_is_the_stored_block_chart 
+   rc=0 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 326 filtered out; finished in 0.00s
+== device tests: 8 passed, 0 failed (process exit codes)
+2026-12-24T05:51:46Z job (device tests 580dd429) rc=0
+2026-12-24T05:51:46Z lease released (device tests 580dd429)

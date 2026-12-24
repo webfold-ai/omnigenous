@@ -1,0 +1,39 @@
+== 2026-12-24T02:43:39Z rows at 580dd429; bench b1640b54484c2f92 (7 MB); root 8367 MB; MemAvailable 43670 MiB
+-- the pair, as the SHA256SUMS names it:
+d37d19099ff3c2ee  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+419b93856e79a6f2  Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+2026-12-24T02:43:39Z hand-off: 1755s must pass after this lane's last release
+2026-12-24T03:27:54Z NOT RUN (rows1: B/C 32 + B 2K): the lease is held after a 900 s wait - not forced
+2026-12-24T03:27:54Z lease busy (try 1): pausing 180 s
+2026-12-24T03:42:54Z lease taken (rows1: B/C 32 + B 2K): MemAvailable 20383 MiB, root 9284 MB, vram free 5569 MiB, load 10.28 8.47 5.72
+2026-12-24T03:42:54Z ADMISSION-REFUSED (rows1: B/C 32 + B 2K): MemAvailable 20383 MiB (gate 30000), root 9284 MB (floor 4000)
+-- 2026-12-24T03:42:54Z HOST-32: np=32 arms=seq prompts=arithmetic pool=0 batch=0; load 10.28 8.47 5.72; MemAvailable 20336 MiB; vram free 5569 MiB
+   rc=0 at 2026-12-24T03:46:18Z; rows 1, vram used max 2275 MiB; chunk lines 0; pool lines 0
+   load 173.93 s, RSS 23702.0 MiB, vram free after load 5566 MiB, pool null
+   nll arithmetic: 9.161 bits/token, perplexity 572.458, 32 tokens
+   arithmetic~32 seq: ttft 12048 ms, prefill 2.6561 tok/s, decode 3.1311 tok/s, out 16, eos True, strict False, first16 [4754, 8944, 763, 220, 19, 17, 92, 248046], answer '{"answer": 42}<|im_end|>\n<|endoftext|>BENNCODE>'
+-- 2026-12-24T03:46:18Z HOST-2k: np=2048 arms=seq prompts=arithmetic pool=0 batch=0; load 84.59 50.67 22.59; MemAvailable 43929 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T03:58:39Z; rows 1, vram used max 2275 MiB; chunk lines 0; pool lines 0
+   load 61.47 s, RSS 23703.9 MiB, vram free after load 5566 MiB, pool null
+   arithmetic~2048 seq: ttft 634441 ms, prefill 3.2501 tok/s, decode 3.0009 tok/s, out 128, eos False, strict False, first16 [4754, 8944, 763, 220, 19, 17, 92, 248046], answer '{"answer": 42}<|im_end|>\n<|endoftext|># 10.1.2.15.1.1.1.1.1.1.1.1.1.1.'
+2026-12-24T03:58:39Z hand-off: 855s must pass after this lane's last release
+2026-12-24T04:12:54Z lease taken (rows2: C 2K + B 2K x2): MemAvailable 44140 MiB, root 7596 MB, vram free 7839 MiB, load 1.26 2.31 7.00
+-- 2026-12-24T04:12:54Z C-2k-seq: np=2048 arms=seq prompts=arithmetic pool=0 batch=0; load 1.26 2.31 7.00; MemAvailable 44130 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T04:20:34Z; rows 1, vram used max 2275 MiB; chunk lines 0; pool lines 0
+   load 55.73 s, RSS 23703.9 MiB, vram free after load 5566 MiB, pool null
+   arithmetic~2048 seq: ttft 377265 ms, prefill 5.4657 tok/s, decode 5.1302 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 279, 2542, 314, 220], answer 'The question asks for the sum of 17 and 34, which is 43.\n\nLet me work '
+-- 2026-12-24T04:20:34Z B-2k-format: np=2048 arms=seq prompts=format pool=1 batch=1; load 8.24 6.80 7.29; MemAvailable 43655 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T04:27:22Z; rows 1, vram used max 7169 MiB; chunk lines 0; pool lines 344
+   load 57.94 s, RSS 23703.9 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   format~2048 seq: ttft 326489 ms, prefill 6.3065 tok/s, decode 6.2531 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 364, 264, 1965, 421], answer 'The user is asking for a response that reflects the entire scenario de'
+-- 2026-12-24T04:27:22Z B-2k-coding: np=2048 arms=seq prompts=coding pool=1 batch=1; load 8.48 7.79 7.46; MemAvailable 44268 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T04:34:23Z; rows 1, vram used max 7169 MiB; chunk lines 0; pool lines 343
+   load 57.37 s, RSS 23704.3 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   coding~2048 seq: ttft 322644 ms, prefill 6.3662 tok/s, decode 3.4441 tok/s, out 128, eos False, strict False, first16 [71093, 12305, 198, 727, 884, 2784, 11, 292], answer "```python\ndef add(a, b):\n    return a + b\n```\n\nThe text you've provide"
+2026-12-24T04:34:23Z job (rows2: C 2K + B 2K x2) rc=0
+2026-12-24T04:34:23Z lease released (rows2: C 2K + B 2K x2)
+2026-12-24T04:34:23Z hand-off: 1800s must pass after this lane's last release
+Terminated
+2026-12-24T04:39:24Z hand-off: 1533s must pass after this lane's last release
+Terminated
+== 2026-12-24T04:39:24Z rows done

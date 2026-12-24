@@ -1,0 +1,77 @@
+# loading <desktop-home>/item708-models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 13609 MiB, vram free 24212 MiB, load 3.3
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 141116160 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 743421952 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 1313385728 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1912840704 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 2512295680 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 3111750656 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 3711205632 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 4310660608 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 4923632384 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 5577154560 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          4092723200 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 6960681472 B (6.48 GiB)
+[qwen4-load] process peak RSS 7191666688 B (6.70 GiB)
+gpu(qwen4): weights uploaded — 2.33 GB on the device face (10 attention, 30 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 81 segments per token (mixer + ffn per layer + head), 723 dispatches
+gpu decode context ready (2255 ms, tmax 4096)
+# loaded in 10.5 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 7258.2 MiB (HWM 7748.5)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 6.31 GiB + free_dev 21.38 GiB above floors (7500/650 MiB) -> budget 20.75 GiB = 241698 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(241698 * 64 / 482))
+# arithmetic~32: 32 post-template tokens
+# rep 0: arithmetic~32 arm seq (chunk 0), 32 prompt tokens, mem 6399 MiB, load 3.03
+#   prefill 14911 ms = 2.1461 tok/s, decode 3.757 tok/s over 128 tokens, strict false
+# FLOOR: MemAvailable 2631 MiB (floor 4000), SwapFree 14007 MiB (floor 0) — stopping before arithmetic~32 auto rep 0

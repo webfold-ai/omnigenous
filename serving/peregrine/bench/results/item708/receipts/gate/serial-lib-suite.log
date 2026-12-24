@@ -1,0 +1,375 @@
+== 2026-12-24T00:36:07Z run serve::gpu_chunk::tests  at 0ca27ef4
+2026-12-24T00:36:07Z hand-off: 1566s must pass after this lane's last release
+2026-12-24T01:14:23Z lease taken (tests serve::gpu_chunk::tests): MemAvailable 44142 MiB, root 10091 MB, vram free 7839 MiB, load 2.24 3.67 5.29
+
+running 326 tests
+test countlm::tests::a_nan_read_reports_nan_bits_per_byte_rather_than_99_66 ... ok
+test countlm::tests::bump_saturates_at_i32_max ... ok
+test countlm::tests::merge_rejects_mismatched_canon - should panic ... 
+thread 'countlm::tests::merge_rejects_mismatched_canon' (581877) panicked at serving/peregrine/src/countlm.rs:296:9:
+canonicalizers must match: the same packed key names different contexts under different `g`, so the sum would corrupt the counts
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+ok
+test countlm::tests::merge_reproduces_the_direct_fold_read_exhaustively ... order=4 probes=386 | merge max|dist diff|=0.000000e0 bits/byte 1.396932 -> 1.396932 | incremental=0.000000e0 | into-empty=0.000000e0 | (lane blanked: 9.914773e-1, bits/byte 3.721789)
+order=6 probes=695 | merge max|dist diff|=0.000000e0 bits/byte 1.294622 -> 1.294622 | incremental=0.000000e0 | into-empty=0.000000e0 | (lane blanked: 9.943182e-1, bits/byte 4.023851)
+order=8 probes=1037 | merge max|dist diff|=0.000000e0 bits/byte 1.237818 -> 1.237818 | incremental=0.000000e0 | into-empty=0.000000e0 | (lane blanked: 9.943182e-1, bits/byte 4.042774)
+order=10 probes=1403 | merge max|dist diff|=0.000000e0 bits/byte 1.282434 -> 1.282434 | incremental=0.000000e0 | into-empty=0.000000e0 | (lane blanked: 9.943182e-1, bits/byte 3.726595)
+ok
+test countlm::tests::merge_unfold_exact ... ok
+test countlm::tests::merge_unfold_exact_with_matching_canon ... ok
+test countlm::tests::negative_counts_do_not_poison_the_read ... ok
+test countlm::tests::observe_merge_weighted_and_canonical_entries_roundtrip ... ok
+test countlm::tests::read_is_sane ... ok
+test countlm::tests::reader_saturates_counts_past_i32 ... ok
+test countlm::tests::seed_rejects_non_canonical_keys ... ok
+test countlm::tests::seed_roundtrip ... ok
+test countlm::tests::signature_matching_does_not_certify_the_read ... ok
+test countlm::tests::sum_is_the_merge_monoid ... ok
+test countlm::tests::the_merged_read_is_order_free_and_shard_count_free ... order=4 shards=1 probes=288 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.571959 / 1.571959 / 1.571959
+order=4 shards=2 probes=288 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.571959 / 1.571959 / 1.571959
+order=4 shards=3 probes=288 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.571959 / 1.571959 / 1.571959
+order=4 shards=5 probes=288 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.571959 / 1.571959 / 1.571959
+order=4 shards=7 probes=288 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.571959 / 1.571959 / 1.571959
+order=8 shards=1 probes=732 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.621661 / 1.621661 / 1.621661
+order=8 shards=2 probes=732 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.621661 / 1.621661 / 1.621661
+order=8 shards=3 probes=732 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.621661 / 1.621661 / 1.621661
+order=8 shards=5 probes=732 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.621661 / 1.621661 / 1.621661
+order=8 shards=7 probes=732 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.621661 / 1.621661 / 1.621661
+order=12 shards=1 probes=1223 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.853990 / 1.853990 / 1.853990
+order=12 shards=2 probes=1223 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.853990 / 1.853990 / 1.853990
+order=12 shards=3 probes=1223 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.853990 / 1.853990 / 1.853990
+order=12 shards=5 probes=1223 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.853990 / 1.853990 / 1.853990
+order=12 shards=7 probes=1223 | ascending=0.000000e0 descending=0.000000e0 | bits/byte 1.853990 / 1.853990 / 1.853990
+ok
+test countlm::tests::the_old_max_idiom_launders_an_all_nan_surface_to_zero ... ok
+test countlm::tests::unfold_read_is_exact_disjoint_keys ... unfold_read_is_exact_disjoint_keys: residue=405 live=369 merge moved dist by 8.247e-1
+ok
+test countlm::tests::unfold_read_is_exact_overlapping_and_repeated ... ok
+test countlm::tests::unfold_rejects_mismatched_canon - should panic ... 
+thread 'countlm::tests::unfold_rejects_mismatched_canon' (581916) panicked at serving/peregrine/src/countlm.rs:313:9:
+canonicalizers must match: the same packed key names different contexts under different `g`, so the subtraction would corrupt the counts
+ok
+test countlm::tests::unlearning_equals_never_having_seen_it ... ok
+test serve::beta::tests::beta_moments_are_the_tempered_moments ... ok
+test serve::beta::tests::beta_settles_on_the_closed_form_root ... ok
+test serve::beta::tests::derived_temperature_is_off_unless_asked ... ok
+test serve::countlm_serve::tests::a_dropped_client_stops_generation ... ok
+test serve::countlm_serve::tests::completions_are_deterministic_per_seed ... ok
+test serve::countlm_serve::tests::engine_load_refuses_a_count_model_dir_by_name - should panic ... 
+thread 'serve::countlm_serve::tests::engine_load_refuses_a_count_model_dir_by_name' (581923) panicked at serving/peregrine/src/serve/engine.rs:216:9:
+/tmp/pgn-countlm-engine-581874-2 holds a countlm.seed: it is a byte count model, not a checkpoint — open it with `Backend::open` / `CountLmModel::load` and serve it with `serve_countlm`
+ok
+test serve::countlm_serve::tests::loader_detects_and_roundtrips_the_artifact ... ok
+test serve::countlm_serve::tests::loader_refuses_bad_artifacts_without_panicking ... ok
+test serve::countlm_serve::tests::model_id_is_escaped ... ok
+test serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically ... 
+thread 'serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically' (581931) panicked at serving/peregrine/src/serve/countlm_serve.rs:1241:48:
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidData, error: "/tmp/pgn-countlm-mf-581874-9/countlm.seed: bad magic (not a HTCLM01 .seed)" }
+FAILED
+test serve::countlm_serve::tests::routes_models_health_and_the_error_paths ... ok
+test serve::countlm_serve::tests::sampler_follows_the_distribution_and_the_nucleus ... ok
+test serve::countlm_serve::tests::score_equals_reader_bits_per_byte_exactly ... ok
+test serve::countlm_serve::tests::streaming_concatenates_to_the_nonstreaming_text ... ok
+test serve::countlm_serve::tests::utf8_chunker_matches_lossy_decoding_for_any_chunking ... ok
+test serve::decider::tests::fold_decider_separates_small_lookup_from_code_and_math ... ok
+test serve::decider::tests::http_surface_serves_decide_search_and_rejects_empty ... ok
+test serve::decider::tests::systemone_answers_typed_questions_from_the_gram_basis ... ok
+test serve::decider::tests::systemone_noul_measures_criteria_coverage ... noul related=0.2054 unrelated=0.5130 (hash floor ~0.5)
+ok
+test serve::decider::tests::systemone_reads_the_state_and_not_the_option_order ... ok
+test serve::decider_image_tests::a_malformed_image_is_refused ... ok
+test serve::decider_image_tests::a_text_only_decider_refuses_an_image ... ok
+test serve::decider_image_tests::an_image_conditioned_decider_reads_what_only_the_image_says ... ok
+test serve::decider_image_tests::empty_image_fields_do_not_imply_image_support ... ok
+test serve::decider_image_tests::health_declares_the_actual_input_and_score_semantics ... ok
+test serve::decider_image_tests::image_evidence_is_never_silently_dropped ... ok
+test serve::decider_image_tests::image_named_state_metadata_remains_valid_text_evidence ... ok
+test serve::decider_image_tests::the_image_lift_reports_its_own_cone ... ok
+test serve::decider_image_tests::the_wire_carries_the_image_into_the_answer ... p(red option) with the red photo 0.5254, with the blue photo 0.7019 (delta 0.1764)
+ok
+test serve::generate::tests::greedy_is_argmax ... ok
+test serve::generate::tests::nucleus_keeps_a_valid_index ... ok
+test serve::generate::tests::temp_sampling_is_deterministic_and_in_range ... ok
+test serve::generate::tests::the_penalty_must_see_the_carried_utterance_not_only_this_turn ... ok
+test serve::gguf::tests::a_missing_part_holding_only_nextn_tensors_loads ... [split] 1 declared part(s) not on disk: 1 of the 56 tensors the split metadata names are in no loaded part - admitted under the skip list ".nextn." (the nextn/MTP block, which this loader never reads): every tensor the loader reads is present in the loaded parts — the split set names a part that is not on disk: /tmp/peregrine-gguf-splits-581874-nextn-only/m-00002-of-00002.gguf
+ok
+test serve::gguf::tests::a_missing_part_holding_the_ple_table_refuses_by_name ... ok
+test serve::gguf::tests::a_missing_part_with_no_split_tensor_count_refuses ... ok
+test serve::gguf::tests::a_presence_gated_marker_in_the_missing_part_refuses_by_name ... ok
+test serve::gguf::tests::a_present_but_corrupt_sibling_is_still_an_error ... ok
+test serve::gguf::tests::a_split_named_file_short_a_needed_tensor_refuses_by_name ... ok
+test serve::gguf::tests::a_split_named_file_with_a_complete_tensor_set_loads ... ok
+test serve::gguf::tests::a_tensor_in_two_parts_refuses_by_name ... ok
+test serve::gguf::tests::pq2_0_bits_per_weight ... ok
+test serve::gguf::tests::pq2_0_block_is_ternary ... ok
+test serve::gguf::tests::pq2_0_codes_are_q2_0_ordered ... ok
+test serve::gguf::tests::rejects_non_gguf ... ok
+test serve::gguf::tests::the_skip_list_names_the_nextn_block_and_nothing_else ... ok
+test serve::gpu::qwen4_device_tests::chain_kept_matches_cpu_topk_at_550_and_2154 ... medium fixture missing — skipping
+ok
+test serve::gpu::qwen4_device_tests::chain_outputs_identical_across_a_scramble ... medium fixture missing — skipping
+ok
+test serve::gpu::qwen4_device_tests::chain_steps_bind_their_modules ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 183566336 B (0.17 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+chain binding audit clean: 41 recorded steps, every handle count == its module binding count
+ok
+test serve::gpu::qwen4_device_tests::idx_topk_cut_timings ... idx_topk cut timing: pos 512 n_pool 128 ntop 128 serial 302µs split 650µs (3x20 reps, min round-mean, submit+wait+kernel)
+idx_topk cut timing: pos 1024 n_pool 256 ntop 256 serial 975µs split 1238µs (3x20 reps, min round-mean, submit+wait+kernel)
+idx_topk cut timing: pos 1536 n_pool 384 ntop 384 serial 2069µs split 1836µs (3x20 reps, min round-mean, submit+wait+kernel)
+idx_topk cut timing: pos 2048 n_pool 512 ntop 512 serial 3596µs split 2433µs (3x20 reps, min round-mean, submit+wait+kernel)
+idx_topk cut timing: pos 2154 n_pool 538 ntop 512 serial 3777µs split 2439µs (3x20 reps, min round-mean, submit+wait+kernel)
+idx_topk cut timing: pos 4096 n_pool 1024 ntop 512 serial 7067µs split 2219µs (3x10 reps, min round-mean, submit+wait+kernel)
+ok
+test serve::gpu::qwen4_device_tests::idx_topk_fold_sentinel_before_dispatch ... idx_topk fold-sentinel clean: the fold read only scan-written pairs (nh 64 nb 12288 pos 7)
+ok
+test serve::gpu::qwen4_device_tests::idx_topk_isolation_at_real_dims ... idx_topk isolation clean: nh 64 nb 12288 pos 3 score0 0.5 nscores 1 nofill false
+ok
+test serve::gpu::qwen4_device_tests::qwen4_device_chain_matches_the_cpu_hc_path ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 484106240 B (0.45 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+[qwen4-gpu] pos 0 tok 3: worst |dev| 2.023e-4 of scale 9.680e-3 · device argmax 10 (0.0096) == · cpu argmax 10 (0.0097)
+[qwen4-gpu] pos 1 tok 10: worst |dev| 2.639e-4 of scale 1.196e-2 · device argmax 20 (-0.0119) == · cpu argmax 20 (-0.0120)
+[qwen4-gpu] pos 2 tok 17: worst |dev| 1.908e-4 of scale 9.277e-3 · device argmax 0 (0.0092) == · cpu argmax 0 (0.0093)
+[qwen4-gpu] pos 3 tok 24: worst |dev| 3.035e-4 of scale 9.358e-3 · device argmax 26 (0.0091) == · cpu argmax 26 (0.0094)
+[qwen4-gpu] pos 4 tok 31: worst |dev| 1.966e-4 of scale 7.685e-3 · device argmax 26 (0.0077) == · cpu argmax 26 (0.0077)
+[qwen4-gpu] pos 5 tok 6: worst |dev| 2.890e-4 of scale 8.985e-3 · device argmax 20 (0.0091) == · cpu argmax 20 (0.0090)
+[qwen4-gpu] 6 tokens, worst relative deviation 3.243e-2
+ok
+test serve::gpu::qwen4_device_tests::qwen4_device_chain_matches_the_cpu_past_the_qsa_bite ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 493453312 B (0.46 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+[qwen4-gpu bite] pos 0 tok 3: worst |dev| 2.023e-4 of scale 9.680e-3 · device argmax 10 (0.0096) == · cpu argmax 10 (0.0097)
+[qwen4-gpu bite] pos 1 tok 10: worst |dev| 2.639e-4 of scale 1.196e-2 · device argmax 20 (-0.0119) == · cpu argmax 20 (-0.0120)
+[qwen4-gpu bite] pos 2 tok 17: worst |dev| 1.908e-4 of scale 9.277e-3 · device argmax 0 (0.0092) == · cpu argmax 0 (0.0093)
+[qwen4-gpu bite] pos 3 tok 24: worst |dev| 3.035e-4 of scale 9.358e-3 · device argmax 26 (0.0091) == · cpu argmax 26 (0.0094)
+[qwen4-gpu bite] pos 4 tok 31: worst |dev| 1.966e-4 of scale 7.685e-3 · device argmax 26 (0.0077) == · cpu argmax 26 (0.0077)
+[qwen4-gpu bite] pos 5 tok 6: worst |dev| 2.890e-4 of scale 8.985e-3 · device argmax 20 (0.0091) == · cpu argmax 20 (0.0090)
+[qwen4-gpu bite] pos 6 tok 13: worst |dev| 1.567e-4 of scale 6.792e-3 · device argmax 16 (0.0068) == · cpu argmax 16 (0.0068)
+[qwen4-gpu bite] pos 7 tok 20: worst |dev| 2.950e-4 of scale 6.953e-3 · device argmax 9 (0.0070) == · cpu argmax 9 (0.0070)
+[qwen4-gpu bite] pos 8 tok 27: worst |dev| 2.091e-4 of scale 6.300e-3 · device argmax 7 (0.0062) == · cpu argmax 7 (0.0063)
+[qwen4-gpu bite] pos 9 tok 2: worst |dev| 2.294e-4 of scale 9.205e-3 · device argmax 9 (0.0091) == · cpu argmax 9 (0.0092)
+[qwen4-gpu bite] pos 10 tok 9: worst |dev| 1.648e-4 of scale 6.323e-3 · device argmax 0 (-0.0063) == · cpu argmax 0 (-0.0063)
+[qwen4-gpu bite] pos 11 tok 16: worst |dev| 2.532e-4 of scale 1.084e-2 · device argmax 9 (0.0108) == · cpu argmax 9 (0.0108)
+[qwen4-gpu bite] 12 tokens (7 past the bite), worst relative deviation 4.242e-2
+ok
+test serve::gpu::qwen4_device_tests::qwen4_device_chain_serves_a_tiered_model ... [moe-tiers] layer 0: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[qwen4-load] block 0/4 (delta-net) · 442688 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3446528 B (0.00 GiB)
+[qwen4-load] process peak RSS 506306560 B (0.47 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 1.5 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 0.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 0.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 1.5 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 0.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: cache hit in 0.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 1.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: cache hit in 1.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[qwen4-gpu tiers] pos 0 tok 3: worst |dev| 2.023e-4 of scale 9.680e-3
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 1.1 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: cache hit in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 1.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: cache hit in 1.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: cache hit in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: cache hit in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[qwen4-gpu tiers] pos 1 tok 10: worst |dev| 2.639e-4 of scale 1.196e-2
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 0.6 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 0.4 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.4 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: cache hit in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[qwen4-gpu tiers] pos 2 tok 17: worst |dev| 1.908e-4 of scale 9.277e-3
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 0.1 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 0.1 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 0.5 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 0.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: cache hit in 0.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: cache hit in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: cache hit in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[qwen4-gpu tiers] pos 3 tok 24: worst |dev| 3.035e-4 of scale 9.358e-3
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 0.5 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 0.3 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 1.7 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: cache hit in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 1.4 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: cache hit in 1.4 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: cache hit in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[qwen4-gpu tiers] pos 4 tok 31: worst |dev| 1.966e-4 of scale 7.685e-3
+[moe-tiers] layer 0 expert 1: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: fetched 30720 B in 1.0 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: fetched 30720 B in 0.2 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 0 expert 1: cache hit in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 0: fetched 30720 B in 0.8 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 1 expert 1: cache hit in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 1: fetched 30720 B in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 2 expert 0: cache hit in 0.9 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 0: fetched 30720 B in 0.5 ms (cache 1 experts, 30720 B / budget 1 B)
+[moe-tiers] layer 3 expert 1: cache hit in 0.5 ms (cache 1 experts, 30720 B / budget 1 B)
+[qwen4-gpu tiers] pos 5 tok 6: worst |dev| 2.890e-4 of scale 8.985e-3
+ok
+test serve::gpu::qwen4_device_tests::qwen4_gpu_only_release_keeps_seam_faces_and_sheds_device_only_faces ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 508768256 B (0.47 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+[gpu-only-fixture] attention            174080 B released
+[gpu-only-fixture] qsa-indexer            8704 B released
+[gpu-only-fixture] delta-net            225024 B released
+[gpu-only-fixture] shared-expert        208896 B released
+[gpu-only-fixture] lm-head               13440 B released
+[gpu-only-fixture] total released 630144 B (0.001 GiB)
+[gpu-only-fixture] 44/44 seam-read projections hold their faces; 45 device-only roles are faceless
+[qwen4-gpu gpu-only] released model, 1 token: worst |dev| 2.399e-4 of scale 1.132e-2
+ok
+test serve::gpu::qwen4_device_tests::qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request ... ignored
+test serve::gpu::qwen4_device_tests::same_prompt_twice_is_bit_identical_on_the_real_checkpoint ... ignored, the real checkpoint: set PEREGRINE_REAL_QWEN4_GGUF and PEREGRINE_REAL_PROMPT_FILE
+test serve::gpu::seed_tests::delta_seed_matches_the_full_seed_across_owner_switches ... ignored
+test serve::gpu_chunk::tests::a_second_width_in_one_context ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 508768256 B (0.47 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+timeout: the monitored command dumped core
+<lane>/lease708.sh: line 51: 581873 Segmentation fault      timeout 1800 "$@" 9>&-
+2026-12-24T01:14:32Z job (tests serve::gpu_chunk::tests) rc=139
+2026-12-24T01:14:32Z lease released (tests serve::gpu_chunk::tests)
+rc=139

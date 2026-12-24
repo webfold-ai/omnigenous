@@ -1,0 +1,882 @@
+
+running 1 test
+test serve::gpu_chunk::tests::one_token_chunk_vs_sequential_per_layer ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 161132544 B (0.15 GiB)
+[gpudbg] L3: qkv face 160x512 attn_gate true proj_m 160 (post-split 96) | qkv: no rowh (rown 87040 B ty 8, rowq 0 B, cpu 0 B) | o: no rowh (rown 34816 B ty 8, rowq 0 B, cpu 0 B)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+== sequential (per-token) ==
+[gpudbg] tok 0 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 0 L0 mixer mix: max |v| 5.491785e-1 nonfinite 0 combine_w [1.0026024521249006, 1.009026133258244, 1.0076876556308176, 1.0117418733757466]
+[gpudbg] tok 0 L0 dn mixer delta: max |v| 1.758841e-3 nonfinite 0
+[gpudbg] tok 0 L0 hc after mixer combine: max 5.243072e-3 nonfinite 0
+[gpudbg] tok 0 L0 ffn out: max |v| 2.809400e-6 nonfinite 0
+[gpudbg] tok 0 L0 hc after ffn combine: max 5.243485e-3 nonfinite 0
+[gpudbg] tok 0 L1 hc into mixer: max 2.511942e-2 nonfinite 0
+[gpudbg] tok 0 L1 mixer mix: max |v| 1.042634e0 nonfinite 0 combine_w [1.0129818179445613, 0.9926965939198212, 0.9959281311964115, 0.9961878842004386]
+[gpudbg] tok 0 L1 dn mixer delta: max |v| 5.279586e-4 nonfinite 0
+[gpudbg] tok 0 L1 hc after mixer combine: max 2.505037e-2 nonfinite 0
+[gpudbg] tok 0 L1 ffn out: max |v| 3.021621e-6 nonfinite 0
+[gpudbg] tok 0 L1 hc after ffn combine: max 2.505139e-2 nonfinite 0
+[gpudbg] tok 0 L2 hc into mixer: max 2.505139e-2 nonfinite 0
+[gpudbg] tok 0 L2 mixer mix: max |v| 1.044368e0 nonfinite 0 combine_w [1.0319159672704468, 1.003727120783961, 0.9925037834529111, 1.0236604154776925]
+[gpudbg] tok 0 L2 dn mixer delta: max |v| 1.966944e-3 nonfinite 0
+[gpudbg] tok 0 L2 hc after mixer combine: max 2.484409e-2 nonfinite 0
+[gpudbg] tok 0 L2 ffn out: max |v| 3.894298e-6 nonfinite 0
+[gpudbg] tok 0 L2 hc after ffn combine: max 2.484489e-2 nonfinite 0
+[gpudbg] tok 0 L3 hc into mixer: max 2.484489e-2 nonfinite 0
+[gpudbg] tok 0 L3 mixer mix: max |v| 1.057483e0 nonfinite 0 combine_w [1.009078789646501, 0.9957857977480873, 0.9957463997841531, 0.9927621555631483]
+[gpudbg] tok 0 L3 attn mixer delta: max |v| 3.025946e-4 nonfinite 0
+[gpudbg] tok 0 L3 hc after mixer combine: max 2.479045e-2 nonfinite 0
+[gpudbg] tok 0 L3 ffn out: max |v| 2.157997e-6 nonfinite 0
+[gpudbg] tok 0 L3 hc after ffn combine: max 2.479131e-2 nonfinite 0
+[gpuprof] pos 0 wall 3.4ms submits 12 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.0 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.4 mix_a 1.1 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 1 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 1 L0 mixer mix: max |v| 5.435981e-1 nonfinite 0 combine_w [0.9975960002956892, 1.0195767004562688, 0.996825556689345, 0.9975034348381749]
+[gpudbg] tok 1 L0 dn mixer delta: max |v| 2.703181e-3 nonfinite 0
+[gpudbg] tok 1 L0 hc after mixer combine: max 6.203229e-3 nonfinite 0
+[gpudbg] tok 1 L0 ffn out: max |v| 4.275889e-6 nonfinite 0
+[gpudbg] tok 1 L0 hc after ffn combine: max 6.202952e-3 nonfinite 0
+[gpudbg] tok 1 L1 hc into mixer: max 2.311318e-2 nonfinite 0
+[gpudbg] tok 1 L1 mixer mix: max |v| 1.075245e0 nonfinite 0 combine_w [1.0112911432431981, 0.9954777668240744, 0.9956563388301558, 1.0025153703091565]
+[gpudbg] tok 1 L1 dn mixer delta: max |v| 1.757427e-3 nonfinite 0
+[gpudbg] tok 1 L1 hc after mixer combine: max 2.231725e-2 nonfinite 0
+[gpudbg] tok 1 L1 ffn out: max |v| 3.689382e-6 nonfinite 0
+[gpudbg] tok 1 L1 hc after ffn combine: max 2.231883e-2 nonfinite 0
+[gpudbg] tok 1 L2 hc into mixer: max 2.231883e-2 nonfinite 0
+[gpudbg] tok 1 L2 mixer mix: max |v| 1.027128e0 nonfinite 0 combine_w [1.02209518302324, 1.0066676343813603, 0.9810695616425854, 1.0297635477111224]
+[gpudbg] tok 1 L2 dn mixer delta: max |v| 1.809207e-3 nonfinite 0
+[gpudbg] tok 1 L2 hc after mixer combine: max 2.219606e-2 nonfinite 0
+[gpudbg] tok 1 L2 ffn out: max |v| 1.535451e-7 nonfinite 0
+[gpudbg] tok 1 L2 hc after ffn combine: max 2.219603e-2 nonfinite 0
+[gpudbg] tok 1 L3 hc into mixer: max 2.219603e-2 nonfinite 0
+[gpudbg] tok 1 L3 mixer mix: max |v| 1.105960e0 nonfinite 0 combine_w [1.0132126271335873, 0.9813858316017858, 0.9839053344197629, 0.9975815462533681]
+[gpudbg] tok 1 L3 attn mixer delta: max |v| 5.044345e-4 nonfinite 0
+[gpudbg] tok 1 L3 hc after mixer combine: max 2.215445e-2 nonfinite 0
+[gpudbg] tok 1 L3 ffn out: max |v| 1.552671e-6 nonfinite 0
+[gpudbg] tok 1 L3 hc after ffn combine: max 2.215527e-2 nonfinite 0
+[gpuprof] pos 1 wall 2.3ms submits 12 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.0 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 2 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 2 L0 mixer mix: max |v| 5.445889e-1 nonfinite 0 combine_w [1.000250220293545, 0.9970929406519141, 1.0077825703482766, 0.9919637979550251]
+[gpudbg] tok 2 L0 dn mixer delta: max |v| 5.566122e-3 nonfinite 0
+[gpudbg] tok 2 L0 hc after mixer combine: max 7.715153e-3 nonfinite 0
+[gpudbg] tok 2 L0 ffn out: max |v| 4.300432e-6 nonfinite 0
+[gpudbg] tok 2 L0 hc after ffn combine: max 7.715454e-3 nonfinite 0
+[gpudbg] tok 2 L1 hc into mixer: max 2.685782e-2 nonfinite 0
+[gpudbg] tok 2 L1 mixer mix: max |v| 1.049873e0 nonfinite 0 combine_w [1.0096051123150898, 0.9854945582452015, 1.0067371898770499, 0.9998024702097835]
+[gpudbg] tok 2 L1 dn mixer delta: max |v| 4.762914e-3 nonfinite 0
+[gpudbg] tok 2 L1 hc after mixer combine: max 2.764334e-2 nonfinite 0
+[gpudbg] tok 2 L1 ffn out: max |v| 4.304526e-6 nonfinite 0
+[gpudbg] tok 2 L1 hc after ffn combine: max 2.764220e-2 nonfinite 0
+[gpudbg] tok 2 L2 hc into mixer: max 2.764220e-2 nonfinite 0
+[gpudbg] tok 2 L2 mixer mix: max |v| 1.187562e0 nonfinite 0 combine_w [1.0351654070301517, 0.9937336073003459, 0.9885406146177825, 1.0219501161046407]
+[gpudbg] tok 2 L2 dn mixer delta: max |v| 4.637794e-3 nonfinite 0
+[gpudbg] tok 2 L2 hc after mixer combine: max 3.044429e-2 nonfinite 0
+[gpudbg] tok 2 L2 ffn out: max |v| 5.835474e-6 nonfinite 0
+[gpudbg] tok 2 L2 hc after ffn combine: max 3.044455e-2 nonfinite 0
+[gpudbg] tok 2 L3 hc into mixer: max 3.044455e-2 nonfinite 0
+[gpudbg] tok 2 L3 mixer mix: max |v| 1.231519e0 nonfinite 0 combine_w [1.0046433472702736, 0.9978317056304494, 0.9992941619137878, 0.9986084112567095]
+[gpudbg] tok 2 L3 attn mixer delta: max |v| 4.706206e-4 nonfinite 0
+[gpudbg] tok 2 L3 hc after mixer combine: max 3.038421e-2 nonfinite 0
+[gpudbg] tok 2 L3 ffn out: max |v| 1.450057e-8 nonfinite 0
+[gpudbg] tok 2 L3 hc after ffn combine: max 3.038421e-2 nonfinite 0
+[gpuprof] pos 2 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 3 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 3 L0 mixer mix: max |v| 5.519170e-1 nonfinite 0 combine_w [1.0076975494163396, 1.005563261334251, 0.9965950382214277, 1.0004048645275156]
+[gpudbg] tok 3 L0 dn mixer delta: max |v| 5.494970e-3 nonfinite 0
+[gpudbg] tok 3 L0 hc after mixer combine: max 7.914173e-3 nonfinite 0
+[gpudbg] tok 3 L0 ffn out: max |v| 1.810962e-6 nonfinite 0
+[gpudbg] tok 3 L0 hc after ffn combine: max 7.914112e-3 nonfinite 0
+[gpudbg] tok 3 L1 hc into mixer: max 4.197696e-2 nonfinite 0
+[gpudbg] tok 3 L1 mixer mix: max |v| 1.203790e0 nonfinite 0 combine_w [1.0250834648141773, 0.9867570990049269, 0.9965589778338625, 0.997288710562131]
+[gpudbg] tok 3 L1 dn mixer delta: max |v| 3.378343e-3 nonfinite 0
+[gpudbg] tok 3 L1 hc after mixer combine: max 4.286450e-2 nonfinite 0
+[gpudbg] tok 3 L1 ffn out: max |v| 3.524821e-6 nonfinite 0
+[gpudbg] tok 3 L1 hc after ffn combine: max 4.286587e-2 nonfinite 0
+[gpudbg] tok 3 L2 hc into mixer: max 4.286587e-2 nonfinite 0
+[gpudbg] tok 3 L2 mixer mix: max |v| 1.286881e0 nonfinite 0 combine_w [1.0206017546219621, 1.008207136889909, 0.991397175833379, 1.015315229157908]
+[gpudbg] tok 3 L2 dn mixer delta: max |v| 3.286682e-3 nonfinite 0
+[gpudbg] tok 3 L2 hc after mixer combine: max 4.237715e-2 nonfinite 0
+[gpudbg] tok 3 L2 ffn out: max |v| 1.093402e-6 nonfinite 0
+[gpudbg] tok 3 L2 hc after ffn combine: max 4.237727e-2 nonfinite 0
+[gpudbg] tok 3 L3 hc into mixer: max 4.237727e-2 nonfinite 0
+[gpudbg] tok 3 L3 mixer mix: max |v| 1.440573e0 nonfinite 0 combine_w [1.015727176796117, 0.9819226291043569, 1.0218935784799659, 1.0096510632361548]
+[gpudbg] tok 3 L3 attn mixer delta: max |v| 3.902246e-4 nonfinite 0
+[gpudbg] tok 3 L3 hc after mixer combine: max 4.231016e-2 nonfinite 0
+[gpudbg] tok 3 L3 ffn out: max |v| 2.620454e-6 nonfinite 0
+[gpudbg] tok 3 L3 hc after ffn combine: max 4.231043e-2 nonfinite 0
+[gpuprof] pos 3 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.1 cut 0.1 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 4 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 4 L0 mixer mix: max |v| 5.464893e-1 nonfinite 0 combine_w [1.0035818662048466, 0.9893293854660878, 1.00076103195757, 1.0171480652900675]
+[gpudbg] tok 4 L0 dn mixer delta: max |v| 6.191062e-3 nonfinite 0
+[gpudbg] tok 4 L0 hc after mixer combine: max 9.471055e-3 nonfinite 0
+[gpudbg] tok 4 L0 ffn out: max |v| 2.621459e-7 nonfinite 0
+[gpudbg] tok 4 L0 hc after ffn combine: max 9.471034e-3 nonfinite 0
+[gpudbg] tok 4 L1 hc into mixer: max 4.601255e-2 nonfinite 0
+[gpudbg] tok 4 L1 mixer mix: max |v| 1.570213e0 nonfinite 0 combine_w [1.0148278335155412, 0.9814768760964601, 0.9963535232042092, 1.0034184322714974]
+[gpudbg] tok 4 L1 dn mixer delta: max |v| 3.808059e-3 nonfinite 0
+[gpudbg] tok 4 L1 hc after mixer combine: max 4.788418e-2 nonfinite 0
+[gpudbg] tok 4 L1 ffn out: max |v| 3.475586e-6 nonfinite 0
+[gpudbg] tok 4 L1 hc after ffn combine: max 4.788444e-2 nonfinite 0
+[gpudbg] tok 4 L2 hc into mixer: max 4.788444e-2 nonfinite 0
+[gpudbg] tok 4 L2 mixer mix: max |v| 1.591919e0 nonfinite 0 combine_w [1.0191665658546771, 1.0011718267799081, 0.9927077393947724, 1.0058644933716039]
+[gpudbg] tok 4 L2 dn mixer delta: max |v| 4.696603e-3 nonfinite 0
+[gpudbg] tok 4 L2 hc after mixer combine: max 4.820021e-2 nonfinite 0
+[gpudbg] tok 4 L2 ffn out: max |v| 1.671549e-6 nonfinite 0
+[gpudbg] tok 4 L2 hc after ffn combine: max 4.819985e-2 nonfinite 0
+[gpudbg] tok 4 L3 hc into mixer: max 4.819985e-2 nonfinite 0
+[gpudbg] tok 4 L3 mixer mix: max |v| 1.698729e0 nonfinite 0 combine_w [1.0226876539986354, 0.9733701142862619, 1.0116592130514623, 1.0134458782633256]
+[gpudbg] tok 4 L3 attn mixer delta: max |v| 3.324717e-4 nonfinite 0
+[gpudbg] tok 4 L3 hc after mixer combine: max 4.813894e-2 nonfinite 0
+[gpudbg] tok 4 L3 ffn out: max |v| 9.580463e-8 nonfinite 0
+[gpudbg] tok 4 L3 hc after ffn combine: max 4.813894e-2 nonfinite 0
+[gpuprof] pos 4 wall 2.7ms submits 13 | dev ms: attn 0.1 dn 0.3 ffn 0.5 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 5 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 5 L0 mixer mix: max |v| 5.439669e-1 nonfinite 0 combine_w [1.0126361081334212, 1.009155136849989, 1.0024743625688053, 1.0037853238983565]
+[gpudbg] tok 5 L0 dn mixer delta: max |v| 3.307957e-3 nonfinite 0
+[gpudbg] tok 5 L0 hc after mixer combine: max 6.191808e-3 nonfinite 0
+[gpudbg] tok 5 L0 ffn out: max |v| 1.668167e-8 nonfinite 0
+[gpudbg] tok 5 L0 hc after ffn combine: max 6.191807e-3 nonfinite 0
+[gpudbg] tok 5 L1 hc into mixer: max 4.674915e-2 nonfinite 0
+[gpudbg] tok 5 L1 mixer mix: max |v| 1.296648e0 nonfinite 0 combine_w [1.0207464724222857, 0.9828138585666323, 0.9952084192773715, 1.0042012086694045]
+[gpudbg] tok 5 L1 dn mixer delta: max |v| 5.611754e-3 nonfinite 0
+[gpudbg] tok 5 L1 hc after mixer combine: max 4.583193e-2 nonfinite 0
+[gpudbg] tok 5 L1 ffn out: max |v| 1.563696e-6 nonfinite 0
+[gpudbg] tok 5 L1 hc after ffn combine: max 4.583265e-2 nonfinite 0
+[gpudbg] tok 5 L2 hc into mixer: max 4.583265e-2 nonfinite 0
+[gpudbg] tok 5 L2 mixer mix: max |v| 1.333626e0 nonfinite 0 combine_w [1.0183090370483043, 1.0030426289126595, 0.9907605893116624, 1.003723842573998]
+[gpudbg] tok 5 L2 dn mixer delta: max |v| 4.345200e-3 nonfinite 0
+[gpudbg] tok 5 L2 hc after mixer combine: max 4.478309e-2 nonfinite 0
+[gpudbg] tok 5 L2 ffn out: max |v| 4.595060e-6 nonfinite 0
+[gpudbg] tok 5 L2 hc after ffn combine: max 4.478282e-2 nonfinite 0
+[gpudbg] tok 5 L3 hc into mixer: max 4.478282e-2 nonfinite 0
+[gpudbg] tok 5 L3 mixer mix: max |v| 1.408796e0 nonfinite 0 combine_w [1.0167107521810457, 0.978259711273354, 1.010946432602198, 1.0151296037134279]
+[gpudbg] tok 5 L3 attn mixer delta: max |v| 3.311821e-4 nonfinite 0
+[gpudbg] tok 5 L3 hc after mixer combine: max 4.476392e-2 nonfinite 0
+[gpudbg] tok 5 L3 ffn out: max |v| 2.394566e-6 nonfinite 0
+[gpudbg] tok 5 L3 hc after ffn combine: max 4.476338e-2 nonfinite 0
+[gpuprof] pos 5 wall 2.2ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.4 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 6 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 6 L0 mixer mix: max |v| 5.413835e-1 nonfinite 0 combine_w [0.9913948812244338, 0.9858802404780005, 0.991778886763965, 1.00270363029716]
+[gpudbg] tok 6 L0 dn mixer delta: max |v| 3.404586e-3 nonfinite 0
+[gpudbg] tok 6 L0 hc after mixer combine: max 6.587619e-3 nonfinite 0
+[gpudbg] tok 6 L0 ffn out: max |v| 3.810625e-7 nonfinite 0
+[gpudbg] tok 6 L0 hc after ffn combine: max 6.587625e-3 nonfinite 0
+[gpudbg] tok 6 L1 hc into mixer: max 6.218559e-2 nonfinite 0
+[gpudbg] tok 6 L1 mixer mix: max |v| 1.500188e0 nonfinite 0 combine_w [1.0117278086166555, 0.9960996706380233, 1.0030004292094363, 1.0136952181689327]
+[gpudbg] tok 6 L1 dn mixer delta: max |v| 4.138430e-3 nonfinite 0
+[gpudbg] tok 6 L1 hc after mixer combine: max 6.102482e-2 nonfinite 0
+[gpudbg] tok 6 L1 ffn out: max |v| 2.041178e-6 nonfinite 0
+[gpudbg] tok 6 L1 hc after ffn combine: max 6.102630e-2 nonfinite 0
+[gpudbg] tok 6 L2 hc into mixer: max 6.102630e-2 nonfinite 0
+[gpudbg] tok 6 L2 mixer mix: max |v| 1.550149e0 nonfinite 0 combine_w [1.0330681589295607, 0.9998056888604776, 0.9835317719582701, 1.0171669544002444]
+[gpudbg] tok 6 L2 dn mixer delta: max |v| 3.525978e-3 nonfinite 0
+[gpudbg] tok 6 L2 hc after mixer combine: max 5.935768e-2 nonfinite 0
+[gpudbg] tok 6 L2 ffn out: max |v| 1.536855e-7 nonfinite 0
+[gpudbg] tok 6 L2 hc after ffn combine: max 5.935772e-2 nonfinite 0
+[gpudbg] tok 6 L3 hc into mixer: max 5.935772e-2 nonfinite 0
+[gpudbg] tok 6 L3 mixer mix: max |v| 1.696056e0 nonfinite 0 combine_w [1.0192910339187675, 0.9694981449140108, 1.0157581039401564, 1.008042460128185]
+[gpudbg] tok 6 L3 attn mixer delta: max |v| 3.245315e-4 nonfinite 0
+[gpudbg] tok 6 L3 hc after mixer combine: max 5.932021e-2 nonfinite 0
+[gpudbg] tok 6 L3 ffn out: max |v| 2.651887e-6 nonfinite 0
+[gpudbg] tok 6 L3 hc after ffn combine: max 5.932140e-2 nonfinite 0
+[gpuprof] pos 6 wall 2.4ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 7 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 7 L0 mixer mix: max |v| 5.440150e-1 nonfinite 0 combine_w [1.0005991160152776, 1.0067572459269238, 0.9973324302528386, 1.004478931278611]
+[gpudbg] tok 7 L0 dn mixer delta: max |v| 5.860540e-3 nonfinite 0
+[gpudbg] tok 7 L0 hc after mixer combine: max 8.259638e-3 nonfinite 0
+[gpudbg] tok 7 L0 ffn out: max |v| 3.774181e-6 nonfinite 0
+[gpudbg] tok 7 L0 hc after ffn combine: max 8.259632e-3 nonfinite 0
+[gpudbg] tok 7 L1 hc into mixer: max 6.654000e-2 nonfinite 0
+[gpudbg] tok 7 L1 mixer mix: max |v| 1.291895e0 nonfinite 0 combine_w [1.0180171898120638, 0.9973962961860408, 1.0037552537825247, 1.0196625278967997]
+[gpudbg] tok 7 L1 dn mixer delta: max |v| 2.466770e-3 nonfinite 0
+[gpudbg] tok 7 L1 hc after mixer combine: max 6.577977e-2 nonfinite 0
+[gpudbg] tok 7 L1 ffn out: max |v| 1.552390e-6 nonfinite 0
+[gpudbg] tok 7 L1 hc after ffn combine: max 6.577939e-2 nonfinite 0
+[gpudbg] tok 7 L2 hc into mixer: max 6.577939e-2 nonfinite 0
+[gpudbg] tok 7 L2 mixer mix: max |v| 1.200434e0 nonfinite 0 combine_w [1.0274552827782242, 1.0013614288501829, 0.9826632229213947, 1.0093935349207908]
+[gpudbg] tok 7 L2 dn mixer delta: max |v| 4.369790e-3 nonfinite 0
+[gpudbg] tok 7 L2 hc after mixer combine: max 6.512400e-2 nonfinite 0
+[gpudbg] tok 7 L2 ffn out: max |v| 1.672217e-6 nonfinite 0
+[gpudbg] tok 7 L2 hc after ffn combine: max 6.512495e-2 nonfinite 0
+[gpudbg] tok 7 L3 hc into mixer: max 6.512495e-2 nonfinite 0
+[gpudbg] tok 7 L3 mixer mix: max |v| 1.245738e0 nonfinite 0 combine_w [1.0205981798609003, 0.9855883563434675, 1.0094545050570072, 1.013870303348548]
+[gpudbg] tok 7 L3 attn mixer delta: max |v| 4.447089e-4 nonfinite 0
+[gpudbg] tok 7 L3 hc after mixer combine: max 6.507962e-2 nonfinite 0
+[gpudbg] tok 7 L3 ffn out: max |v| 3.295986e-6 nonfinite 0
+[gpudbg] tok 7 L3 hc after ffn combine: max 6.508009e-2 nonfinite 0
+[gpuprof] pos 7 wall 2.7ms submits 13 | dev ms: attn 0.0 dn 0.5 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 8 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 8 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 8 L0 dn mixer delta: max |v| 6.354155e-3 nonfinite 0
+[gpudbg] tok 8 L0 hc after mixer combine: max 1.024886e-2 nonfinite 0
+[gpudbg] tok 8 L0 ffn out: max |v| 3.953238e-6 nonfinite 0
+[gpudbg] tok 8 L0 hc after ffn combine: max 1.025180e-2 nonfinite 0
+[gpudbg] tok 8 L1 hc into mixer: max 5.498603e-2 nonfinite 0
+[gpudbg] tok 8 L1 mixer mix: max |v| 1.280399e0 nonfinite 0 combine_w [1.0165144686668346, 0.9926430718247946, 0.9996552467482778, 1.0151840102524736]
+[gpudbg] tok 8 L1 dn mixer delta: max |v| 7.306444e-3 nonfinite 0
+[gpudbg] tok 8 L1 hc after mixer combine: max 5.615726e-2 nonfinite 0
+[gpudbg] tok 8 L1 ffn out: max |v| 2.331633e-7 nonfinite 0
+[gpudbg] tok 8 L1 hc after ffn combine: max 5.615739e-2 nonfinite 0
+[gpudbg] tok 8 L2 hc into mixer: max 5.615739e-2 nonfinite 0
+[gpudbg] tok 8 L2 mixer mix: max |v| 1.188181e0 nonfinite 0 combine_w [1.0255049574319381, 1.0065881252781639, 0.993789633485943, 1.0171095719866596]
+[gpudbg] tok 8 L2 dn mixer delta: max |v| 5.366338e-3 nonfinite 0
+[gpudbg] tok 8 L2 hc after mixer combine: max 5.796731e-2 nonfinite 0
+[gpudbg] tok 8 L2 ffn out: max |v| 1.512661e-8 nonfinite 0
+[gpudbg] tok 8 L2 hc after ffn combine: max 5.796731e-2 nonfinite 0
+[gpudbg] tok 8 L3 hc into mixer: max 5.796731e-2 nonfinite 0
+[gpudbg] tok 8 L3 mixer mix: max |v| 1.189134e0 nonfinite 0 combine_w [1.0227780275171379, 0.9877748619780843, 1.0187673584048222, 1.000187993047407]
+[gpudbg] tok 8 L3 attn mixer delta: max |v| 3.748928e-4 nonfinite 0
+[gpudbg] tok 8 L3 hc after mixer combine: max 5.798817e-2 nonfinite 0
+[gpudbg] tok 8 L3 ffn out: max |v| 2.031711e-7 nonfinite 0
+[gpudbg] tok 8 L3 hc after ffn combine: max 5.798824e-2 nonfinite 0
+[gpuprof] pos 8 wall 2.4ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 9 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 9 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 9 L0 dn mixer delta: max |v| 2.931256e-3 nonfinite 0
+[gpudbg] tok 9 L0 hc after mixer combine: max 4.984810e-3 nonfinite 0
+[gpudbg] tok 9 L0 ffn out: max |v| 2.304024e-6 nonfinite 0
+[gpudbg] tok 9 L0 hc after ffn combine: max 4.984165e-3 nonfinite 0
+[gpudbg] tok 9 L1 hc into mixer: max 5.721570e-2 nonfinite 0
+[gpudbg] tok 9 L1 mixer mix: max |v| 1.650163e0 nonfinite 0 combine_w [1.021358459957249, 0.9945339508848497, 0.9991890789855828, 1.0203496731019857]
+[gpudbg] tok 9 L1 dn mixer delta: max |v| 7.415072e-3 nonfinite 0
+[gpudbg] tok 9 L1 hc after mixer combine: max 5.798609e-2 nonfinite 0
+[gpudbg] tok 9 L1 ffn out: max |v| 1.798788e-6 nonfinite 0
+[gpudbg] tok 9 L1 hc after ffn combine: max 5.798631e-2 nonfinite 0
+[gpudbg] tok 9 L2 hc into mixer: max 5.798631e-2 nonfinite 0
+[gpudbg] tok 9 L2 mixer mix: max |v| 1.664223e0 nonfinite 0 combine_w [1.033067801692755, 0.9984836589990848, 0.9802424396279743, 1.0182257375610608]
+[gpudbg] tok 9 L2 dn mixer delta: max |v| 3.873062e-3 nonfinite 0
+[gpudbg] tok 9 L2 hc after mixer combine: max 5.792825e-2 nonfinite 0
+[gpudbg] tok 9 L2 ffn out: max |v| 5.141488e-8 nonfinite 0
+[gpudbg] tok 9 L2 hc after ffn combine: max 5.792828e-2 nonfinite 0
+[gpudbg] tok 9 L3 hc into mixer: max 5.792828e-2 nonfinite 0
+[gpudbg] tok 9 L3 mixer mix: max |v| 1.641439e0 nonfinite 0 combine_w [1.0257155216540152, 0.9816973385114943, 1.013757850847239, 1.0015204537119227]
+[gpudbg] tok 9 L3 attn mixer delta: max |v| 3.498770e-4 nonfinite 0
+[gpudbg] tok 9 L3 hc after mixer combine: max 5.795753e-2 nonfinite 0
+[gpudbg] tok 9 L3 ffn out: max |v| 3.858769e-7 nonfinite 0
+[gpudbg] tok 9 L3 hc after ffn combine: max 5.795751e-2 nonfinite 0
+[gpuprof] pos 9 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.1 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 10 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 10 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 10 L0 dn mixer delta: max |v| 3.421863e-3 nonfinite 0
+[gpudbg] tok 10 L0 hc after mixer combine: max 7.201552e-3 nonfinite 0
+[gpudbg] tok 10 L0 ffn out: max |v| 2.735802e-6 nonfinite 0
+[gpudbg] tok 10 L0 hc after ffn combine: max 7.200556e-3 nonfinite 0
+[gpudbg] tok 10 L1 hc into mixer: max 5.841266e-2 nonfinite 0
+[gpudbg] tok 10 L1 mixer mix: max |v| 1.663133e0 nonfinite 0 combine_w [1.019103348481895, 0.9955926226847921, 0.9998785853391892, 1.0185224684773975]
+[gpudbg] tok 10 L1 dn mixer delta: max |v| 4.616552e-3 nonfinite 0
+[gpudbg] tok 10 L1 hc after mixer combine: max 5.837517e-2 nonfinite 0
+[gpudbg] tok 10 L1 ffn out: max |v| 9.553896e-7 nonfinite 0
+[gpudbg] tok 10 L1 hc after ffn combine: max 5.837566e-2 nonfinite 0
+[gpudbg] tok 10 L2 hc into mixer: max 5.837566e-2 nonfinite 0
+[gpudbg] tok 10 L2 mixer mix: max |v| 1.620851e0 nonfinite 0 combine_w [1.0333493016682496, 0.9996066689694112, 0.976945373453468, 1.019506244878941]
+[gpudbg] tok 10 L2 dn mixer delta: max |v| 5.275976e-3 nonfinite 0
+[gpudbg] tok 10 L2 hc after mixer combine: max 5.870513e-2 nonfinite 0
+[gpudbg] tok 10 L2 ffn out: max |v| 6.313977e-8 nonfinite 0
+[gpudbg] tok 10 L2 hc after ffn combine: max 5.870515e-2 nonfinite 0
+[gpudbg] tok 10 L3 hc into mixer: max 5.870515e-2 nonfinite 0
+[gpudbg] tok 10 L3 mixer mix: max |v| 1.585076e0 nonfinite 0 combine_w [1.024236342669296, 0.9810414383471612, 1.0123752594057878, 0.9990823867512308]
+[gpudbg] tok 10 L3 attn mixer delta: max |v| 3.461531e-4 nonfinite 0
+[gpudbg] tok 10 L3 hc after mixer combine: max 5.866765e-2 nonfinite 0
+[gpudbg] tok 10 L3 ffn out: max |v| 5.766514e-7 nonfinite 0
+[gpudbg] tok 10 L3 hc after ffn combine: max 5.866804e-2 nonfinite 0
+[gpuprof] pos 10 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 11 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 11 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 11 L0 dn mixer delta: max |v| 3.245123e-3 nonfinite 0
+[gpudbg] tok 11 L0 hc after mixer combine: max 5.893473e-3 nonfinite 0
+[gpudbg] tok 11 L0 ffn out: max |v| 3.622967e-6 nonfinite 0
+[gpudbg] tok 11 L0 hc after ffn combine: max 5.894478e-3 nonfinite 0
+[gpudbg] tok 11 L1 hc into mixer: max 5.753841e-2 nonfinite 0
+[gpudbg] tok 11 L1 mixer mix: max |v| 1.703823e0 nonfinite 0 combine_w [1.0174067914009652, 0.9957289955440716, 0.9994142652227779, 1.0201981607925839]
+[gpudbg] tok 11 L1 dn mixer delta: max |v| 3.051334e-3 nonfinite 0
+[gpudbg] tok 11 L1 hc after mixer combine: max 5.761844e-2 nonfinite 0
+[gpudbg] tok 11 L1 ffn out: max |v| 1.036036e-6 nonfinite 0
+[gpudbg] tok 11 L1 hc after ffn combine: max 5.761856e-2 nonfinite 0
+[gpudbg] tok 11 L2 hc into mixer: max 5.761856e-2 nonfinite 0
+[gpudbg] tok 11 L2 mixer mix: max |v| 1.734364e0 nonfinite 0 combine_w [1.0328406569170583, 0.9987505084818218, 0.9786898574078751, 1.0193274387782303]
+[gpudbg] tok 11 L2 dn mixer delta: max |v| 2.809739e-3 nonfinite 0
+[gpudbg] tok 11 L2 hc after mixer combine: max 5.807592e-2 nonfinite 0
+[gpudbg] tok 11 L2 ffn out: max |v| 6.885911e-8 nonfinite 0
+[gpudbg] tok 11 L2 hc after ffn combine: max 5.807596e-2 nonfinite 0
+[gpudbg] tok 11 L3 hc into mixer: max 5.807596e-2 nonfinite 0
+[gpudbg] tok 11 L3 mixer mix: max |v| 1.748086e0 nonfinite 0 combine_w [1.0229572245319196, 0.9811801484502505, 1.017531625024097, 1.000141263007178]
+[gpudbg] tok 11 L3 attn mixer delta: max |v| 4.123580e-4 nonfinite 0
+[gpudbg] tok 11 L3 hc after mixer combine: max 5.812811e-2 nonfinite 0
+[gpudbg] tok 11 L3 ffn out: max |v| 6.687929e-7 nonfinite 0
+[gpudbg] tok 11 L3 hc after ffn combine: max 5.812801e-2 nonfinite 0
+[gpuprof] pos 11 wall 2.5ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 12 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 12 L0 mixer mix: max |v| 5.512106e-1 nonfinite 0 combine_w [0.9932101518282772, 0.9957916985032703, 1.0121184615146244, 0.9908733517896184]
+[gpudbg] tok 12 L0 dn mixer delta: max |v| 3.537235e-3 nonfinite 0
+[gpudbg] tok 12 L0 hc after mixer combine: max 6.183674e-3 nonfinite 0
+[gpudbg] tok 12 L0 ffn out: max |v| 1.074101e-6 nonfinite 0
+[gpudbg] tok 12 L0 hc after ffn combine: max 6.183243e-3 nonfinite 0
+[gpudbg] tok 12 L1 hc into mixer: max 5.878565e-2 nonfinite 0
+[gpudbg] tok 12 L1 mixer mix: max |v| 1.725628e0 nonfinite 0 combine_w [1.0141376373459459, 0.9957087303362788, 0.9940806126562801, 1.024619907949442]
+[gpudbg] tok 12 L1 dn mixer delta: max |v| 3.211277e-3 nonfinite 0
+[gpudbg] tok 12 L1 hc after mixer combine: max 5.781438e-2 nonfinite 0
+[gpudbg] tok 12 L1 ffn out: max |v| 2.234028e-6 nonfinite 0
+[gpudbg] tok 12 L1 hc after ffn combine: max 5.781481e-2 nonfinite 0
+[gpudbg] tok 12 L2 hc into mixer: max 5.781481e-2 nonfinite 0
+[gpudbg] tok 12 L2 mixer mix: max |v| 1.676709e0 nonfinite 0 combine_w [1.029575303282371, 1.0024148178845347, 0.9664835155686498, 1.0186802469645238]
+[gpudbg] tok 12 L2 dn mixer delta: max |v| 2.807545e-3 nonfinite 0
+[gpudbg] tok 12 L2 hc after mixer combine: max 5.802098e-2 nonfinite 0
+[gpudbg] tok 12 L2 ffn out: max |v| 5.986790e-8 nonfinite 0
+[gpudbg] tok 12 L2 hc after ffn combine: max 5.802101e-2 nonfinite 0
+[gpudbg] tok 12 L3 hc into mixer: max 5.802101e-2 nonfinite 0
+[gpudbg] tok 12 L3 mixer mix: max |v| 1.681767e0 nonfinite 0 combine_w [1.0174036928983894, 0.9744244571372717, 1.011639248205152, 0.9929544899410082]
+[gpudbg] tok 12 L3 attn mixer delta: max |v| 3.414155e-4 nonfinite 0
+[gpudbg] tok 12 L3 hc after mixer combine: max 5.805796e-2 nonfinite 0
+[gpudbg] tok 12 L3 ffn out: max |v| 2.961971e-6 nonfinite 0
+[gpudbg] tok 12 L3 hc after ffn combine: max 5.805855e-2 nonfinite 0
+[gpuprof] pos 12 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 13 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 13 L0 mixer mix: max |v| 5.440150e-1 nonfinite 0 combine_w [1.0005991160152776, 1.0067572459269238, 0.9973324302528386, 1.004478931278611]
+[gpudbg] tok 13 L0 dn mixer delta: max |v| 3.747750e-3 nonfinite 0
+[gpudbg] tok 13 L0 hc after mixer combine: max 6.784180e-3 nonfinite 0
+[gpudbg] tok 13 L0 ffn out: max |v| 4.515463e-6 nonfinite 0
+[gpudbg] tok 13 L0 hc after ffn combine: max 6.783544e-3 nonfinite 0
+[gpudbg] tok 13 L1 hc into mixer: max 5.918579e-2 nonfinite 0
+[gpudbg] tok 13 L1 mixer mix: max |v| 1.459893e0 nonfinite 0 combine_w [1.0212272104585212, 0.9950262718259977, 1.00126618079231, 1.020445239174724]
+[gpudbg] tok 13 L1 dn mixer delta: max |v| 4.084640e-3 nonfinite 0
+[gpudbg] tok 13 L1 hc after mixer combine: max 5.966066e-2 nonfinite 0
+[gpudbg] tok 13 L1 ffn out: max |v| 1.011150e-6 nonfinite 0
+[gpudbg] tok 13 L1 hc after ffn combine: max 5.966111e-2 nonfinite 0
+[gpudbg] tok 13 L2 hc into mixer: max 5.966111e-2 nonfinite 0
+[gpudbg] tok 13 L2 mixer mix: max |v| 1.354832e0 nonfinite 0 combine_w [1.0230784557190151, 1.0041959635531275, 0.9718406160064902, 1.0220603908776544]
+[gpudbg] tok 13 L2 dn mixer delta: max |v| 2.077974e-3 nonfinite 0
+[gpudbg] tok 13 L2 hc after mixer combine: max 5.941083e-2 nonfinite 0
+[gpudbg] tok 13 L2 ffn out: max |v| 1.619750e-7 nonfinite 0
+[gpudbg] tok 13 L2 hc after ffn combine: max 5.941091e-2 nonfinite 0
+[gpudbg] tok 13 L3 hc into mixer: max 5.941091e-2 nonfinite 0
+[gpudbg] tok 13 L3 mixer mix: max |v| 1.361419e0 nonfinite 0 combine_w [1.0183766059736221, 0.98044686415708, 1.012826573700542, 0.9996169209667674]
+[gpudbg] tok 13 L3 attn mixer delta: max |v| 3.905002e-4 nonfinite 0
+[gpudbg] tok 13 L3 hc after mixer combine: max 5.942399e-2 nonfinite 0
+[gpudbg] tok 13 L3 ffn out: max |v| 1.951307e-6 nonfinite 0
+[gpudbg] tok 13 L3 hc after ffn combine: max 5.942512e-2 nonfinite 0
+[gpuprof] pos 13 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.1 cut 0.1 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 14 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 14 L0 mixer mix: max |v| 5.464893e-1 nonfinite 0 combine_w [1.0035818662048466, 0.9893293854660878, 1.00076103195757, 1.0171480652900675]
+[gpudbg] tok 14 L0 dn mixer delta: max |v| 5.845720e-3 nonfinite 0
+[gpudbg] tok 14 L0 hc after mixer combine: max 8.071589e-3 nonfinite 0
+[gpudbg] tok 14 L0 ffn out: max |v| 2.825939e-6 nonfinite 0
+[gpudbg] tok 14 L0 hc after ffn combine: max 8.072059e-3 nonfinite 0
+[gpudbg] tok 14 L1 hc into mixer: max 5.743080e-2 nonfinite 0
+[gpudbg] tok 14 L1 mixer mix: max |v| 1.622526e0 nonfinite 0 combine_w [1.0148065593291158, 0.9916820656401706, 0.9945773417800522, 1.0262146718196195]
+[gpudbg] tok 14 L1 dn mixer delta: max |v| 4.738525e-3 nonfinite 0
+[gpudbg] tok 14 L1 hc after mixer combine: max 5.793181e-2 nonfinite 0
+[gpudbg] tok 14 L1 ffn out: max |v| 8.575294e-7 nonfinite 0
+[gpudbg] tok 14 L1 hc after ffn combine: max 5.793212e-2 nonfinite 0
+[gpudbg] tok 14 L2 hc into mixer: max 5.793212e-2 nonfinite 0
+[gpudbg] tok 14 L2 mixer mix: max |v| 1.486009e0 nonfinite 0 combine_w [1.0290807720514945, 1.0003304481386068, 0.9677417779771335, 1.015434886991582]
+[gpudbg] tok 14 L2 dn mixer delta: max |v| 4.485772e-3 nonfinite 0
+[gpudbg] tok 14 L2 hc after mixer combine: max 5.753439e-2 nonfinite 0
+[gpudbg] tok 14 L2 ffn out: max |v| 3.140278e-8 nonfinite 0
+[gpudbg] tok 14 L2 hc after ffn combine: max 5.753440e-2 nonfinite 0
+[gpudbg] tok 14 L3 hc into mixer: max 5.753440e-2 nonfinite 0
+[gpudbg] tok 14 L3 mixer mix: max |v| 1.419342e0 nonfinite 0 combine_w [1.0203597421134898, 0.9825879053934787, 1.0075585594728556, 0.9934848276754343]
+[gpudbg] tok 14 L3 attn mixer delta: max |v| 3.350663e-4 nonfinite 0
+[gpudbg] tok 14 L3 hc after mixer combine: max 5.754408e-2 nonfinite 0
+[gpudbg] tok 14 L3 ffn out: max |v| 2.600112e-6 nonfinite 0
+[gpudbg] tok 14 L3 hc after ffn combine: max 5.754314e-2 nonfinite 0
+[gpuprof] pos 14 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 15 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 15 L0 mixer mix: max |v| 5.464893e-1 nonfinite 0 combine_w [1.0035818662048466, 0.9893293854660878, 1.00076103195757, 1.0171480652900675]
+[gpudbg] tok 15 L0 dn mixer delta: max |v| 3.831012e-3 nonfinite 0
+[gpudbg] tok 15 L0 hc after mixer combine: max 7.345193e-3 nonfinite 0
+[gpudbg] tok 15 L0 ffn out: max |v| 1.145160e-6 nonfinite 0
+[gpudbg] tok 15 L0 hc after ffn combine: max 7.345529e-3 nonfinite 0
+[gpudbg] tok 15 L1 hc into mixer: max 5.927243e-2 nonfinite 0
+[gpudbg] tok 15 L1 mixer mix: max |v| 1.696937e0 nonfinite 0 combine_w [1.01484654525385, 0.9940890762196957, 0.9943677186499398, 1.0291621229473196]
+[gpudbg] tok 15 L1 dn mixer delta: max |v| 3.861111e-3 nonfinite 0
+[gpudbg] tok 15 L1 hc after mixer combine: max 5.776385e-2 nonfinite 0
+[gpudbg] tok 15 L1 ffn out: max |v| 1.591322e-6 nonfinite 0
+[gpudbg] tok 15 L1 hc after ffn combine: max 5.776483e-2 nonfinite 0
+[gpudbg] tok 15 L2 hc into mixer: max 5.776483e-2 nonfinite 0
+[gpudbg] tok 15 L2 mixer mix: max |v| 1.592602e0 nonfinite 0 combine_w [1.0262007339124857, 1.0018897034085905, 0.969224637771326, 1.0136649446759711]
+[gpudbg] tok 15 L2 dn mixer delta: max |v| 2.534607e-3 nonfinite 0
+[gpudbg] tok 15 L2 hc after mixer combine: max 5.746269e-2 nonfinite 0
+[gpudbg] tok 15 L2 ffn out: max |v| 1.157300e-7 nonfinite 0
+[gpudbg] tok 15 L2 hc after ffn combine: max 5.746276e-2 nonfinite 0
+[gpudbg] tok 15 L3 hc into mixer: max 5.746276e-2 nonfinite 0
+[gpudbg] tok 15 L3 mixer mix: max |v| 1.558472e0 nonfinite 0 combine_w [1.0214518772185317, 0.9809360954228372, 1.0128337846753406, 0.9967187760808803]
+[gpudbg] tok 15 L3 attn mixer delta: max |v| 4.399179e-4 nonfinite 0
+[gpudbg] tok 15 L3 hc after mixer combine: max 5.742113e-2 nonfinite 0
+[gpudbg] tok 15 L3 ffn out: max |v| 1.238955e-6 nonfinite 0
+[gpudbg] tok 15 L3 hc after ffn combine: max 5.742193e-2 nonfinite 0
+[gpuprof] pos 15 wall 2.7ms submits 13 | dev ms: attn 0.1 dn 0.5 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 16 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 16 L0 mixer mix: max |v| 5.512106e-1 nonfinite 0 combine_w [0.9932101518282772, 0.9957916985032703, 1.0121184615146244, 0.9908733517896184]
+[gpudbg] tok 16 L0 dn mixer delta: max |v| 3.784617e-3 nonfinite 0
+[gpudbg] tok 16 L0 hc after mixer combine: max 6.582512e-3 nonfinite 0
+[gpudbg] tok 16 L0 ffn out: max |v| 3.643347e-7 nonfinite 0
+[gpudbg] tok 16 L0 hc after ffn combine: max 6.582434e-3 nonfinite 0
+[gpudbg] tok 16 L1 hc into mixer: max 5.832859e-2 nonfinite 0
+[gpudbg] tok 16 L1 mixer mix: max |v| 1.610699e0 nonfinite 0 combine_w [1.0195029678706238, 0.99941247708405, 0.9911483453962673, 1.0212496712735977]
+[gpudbg] tok 16 L1 dn mixer delta: max |v| 2.629047e-3 nonfinite 0
+[gpudbg] tok 16 L1 hc after mixer combine: max 5.813537e-2 nonfinite 0
+[gpudbg] tok 16 L1 ffn out: max |v| 1.226856e-6 nonfinite 0
+[gpudbg] tok 16 L1 hc after ffn combine: max 5.813535e-2 nonfinite 0
+[gpudbg] tok 16 L2 hc into mixer: max 5.813535e-2 nonfinite 0
+[gpudbg] tok 16 L2 mixer mix: max |v| 1.546665e0 nonfinite 0 combine_w [1.0337100997312023, 1.0011522764828225, 0.9670418108657182, 1.0213351055835906]
+[gpudbg] tok 16 L2 dn mixer delta: max |v| 3.733595e-3 nonfinite 0
+[gpudbg] tok 16 L2 hc after mixer combine: max 5.755701e-2 nonfinite 0
+[gpudbg] tok 16 L2 ffn out: max |v| 3.470105e-8 nonfinite 0
+[gpudbg] tok 16 L2 hc after ffn combine: max 5.755702e-2 nonfinite 0
+[gpudbg] tok 16 L3 hc into mixer: max 5.755702e-2 nonfinite 0
+[gpudbg] tok 16 L3 mixer mix: max |v| 1.473886e0 nonfinite 0 combine_w [1.0209057265347452, 0.9787860158139632, 1.0066038006177271, 0.9968358979913413]
+[gpudbg] tok 16 L3 attn mixer delta: max |v| 4.443969e-4 nonfinite 0
+[gpudbg] tok 16 L3 hc after mixer combine: max 5.757826e-2 nonfinite 0
+[gpudbg] tok 16 L3 ffn out: max |v| 1.351704e-6 nonfinite 0
+[gpudbg] tok 16 L3 hc after ffn combine: max 5.757809e-2 nonfinite 0
+[gpuprof] pos 16 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 17 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 17 L0 mixer mix: max |v| 5.440150e-1 nonfinite 0 combine_w [1.0005991160152776, 1.0067572459269238, 0.9973324302528386, 1.004478931278611]
+[gpudbg] tok 17 L0 dn mixer delta: max |v| 5.870631e-3 nonfinite 0
+[gpudbg] tok 17 L0 hc after mixer combine: max 7.745460e-3 nonfinite 0
+[gpudbg] tok 17 L0 ffn out: max |v| 5.645393e-6 nonfinite 0
+[gpudbg] tok 17 L0 hc after ffn combine: max 7.747037e-3 nonfinite 0
+[gpudbg] tok 17 L1 hc into mixer: max 6.125541e-2 nonfinite 0
+[gpudbg] tok 17 L1 mixer mix: max |v| 1.267373e0 nonfinite 0 combine_w [1.0246734599746476, 0.9932873661260148, 1.0012463324769247, 1.0202684654797798]
+[gpudbg] tok 17 L1 dn mixer delta: max |v| 3.388405e-3 nonfinite 0
+[gpudbg] tok 17 L1 hc after mixer combine: max 6.156594e-2 nonfinite 0
+[gpudbg] tok 17 L1 ffn out: max |v| 1.641168e-7 nonfinite 0
+[gpudbg] tok 17 L1 hc after ffn combine: max 6.156596e-2 nonfinite 0
+[gpudbg] tok 17 L2 hc into mixer: max 6.156596e-2 nonfinite 0
+[gpudbg] tok 17 L2 mixer mix: max |v| 1.207835e0 nonfinite 0 combine_w [1.025199977804065, 1.0052495712605916, 0.9725764030178574, 1.020324172865041]
+[gpudbg] tok 17 L2 dn mixer delta: max |v| 1.491729e-3 nonfinite 0
+[gpudbg] tok 17 L2 hc after mixer combine: max 6.160923e-2 nonfinite 0
+[gpudbg] tok 17 L2 ffn out: max |v| 2.912007e-7 nonfinite 0
+[gpudbg] tok 17 L2 hc after ffn combine: max 6.160937e-2 nonfinite 0
+[gpudbg] tok 17 L3 hc into mixer: max 6.160937e-2 nonfinite 0
+[gpudbg] tok 17 L3 mixer mix: max |v| 1.187471e0 nonfinite 0 combine_w [1.0172307720918612, 0.9849636563344533, 1.0119531421821095, 0.9991442563238462]
+[gpudbg] tok 17 L3 attn mixer delta: max |v| 3.520527e-4 nonfinite 0
+[gpudbg] tok 17 L3 hc after mixer combine: max 6.148778e-2 nonfinite 0
+[gpudbg] tok 17 L3 ffn out: max |v| 3.048099e-7 nonfinite 0
+[gpudbg] tok 17 L3 hc after ffn combine: max 6.148797e-2 nonfinite 0
+[gpuprof] pos 17 wall 3.4ms submits 13 | dev ms: attn 0.0 dn 1.1 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.4 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+== chunked (C = 1) ==
+[chunkdbg] tok 0 L0 dn mixer delta: max |v| 1.758841e-3; hc after mixer combine: max 5.243072e-3 nonfinite 0
+[chunkdbg] tok 0 L0 shared: max |v| 3.002058e-6; ffn out: max |v| 2.809400e-6; hc after ffn combine: max 5.243485e-3 nonfinite 0
+[chunkdbg] tok 0 L1 dn mixer delta: max |v| 5.279586e-4; hc after mixer combine: max 2.505037e-2 nonfinite 0
+[chunkdbg] tok 0 L1 shared: max |v| 3.024381e-6; ffn out: max |v| 3.021621e-6; hc after ffn combine: max 2.505139e-2 nonfinite 0
+[chunkdbg] tok 0 L2 dn mixer delta: max |v| 1.966944e-3; hc after mixer combine: max 2.484409e-2 nonfinite 0
+[chunkdbg] tok 0 L2 shared: max |v| 3.973800e-6; ffn out: max |v| 3.894298e-6; hc after ffn combine: max 2.484489e-2 nonfinite 0
+[chunkdbg] tok 0 L3 attn mixer delta: max |v| 3.025946e-4; hc after mixer combine: max 2.479045e-2 nonfinite 0
+[chunkdbg] tok 0 L3 shared: max |v| 2.871095e-6; ffn out: max |v| 2.157997e-6; hc after ffn combine: max 2.479131e-2 nonfinite 0
+[chunk] pos 0..1 rows 1: wall 3.1 ms, device submits 12 (1.3 ms), host seams 1.7 ms (routed experts 0.2 ms over 0 rows on the device, router 0.0 ms, PLE 0.2); GPU: 3 delta-net layers (4 batched projections + the per-row recurrent kernels) + 4 shared pairs (batched gate/up and down, per-row SwiGLU) + 1 attention layers (1 per-row segment replays) = 12 submits for 1 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunkdbg] tok 1 L0 dn mixer delta: max |v| 2.703181e-3; hc after mixer combine: max 6.203229e-3 nonfinite 0
+[chunkdbg] tok 1 L0 shared: max |v| 4.277413e-6; ffn out: max |v| 4.275889e-6; hc after ffn combine: max 6.202952e-3 nonfinite 0
+[chunkdbg] tok 1 L1 dn mixer delta: max |v| 1.757427e-3; hc after mixer combine: max 2.231725e-2 nonfinite 0
+[chunkdbg] tok 1 L1 shared: max |v| 3.727074e-6; ffn out: max |v| 3.689382e-6; hc after ffn combine: max 2.231883e-2 nonfinite 0
+[chunkdbg] tok 1 L2 dn mixer delta: max |v| 1.809207e-3; hc after mixer combine: max 2.219606e-2 nonfinite 0
+[chunkdbg] tok 1 L2 shared: max |v| 3.847092e-6; ffn out: max |v| 1.535451e-7; hc after ffn combine: max 2.219603e-2 nonfinite 0
+[chunkdbg] tok 1 L3 attn mixer delta: max |v| 5.044345e-4; hc after mixer combine: max 2.215445e-2 nonfinite 0
+[chunkdbg] tok 1 L3 shared: max |v| 4.508528e-6; ffn out: max |v| 1.552671e-6; hc after ffn combine: max 2.215527e-2 nonfinite 0
+[chunk] pos 1..2 rows 1: wall 2.8 ms, device submits 12 (1.2 ms), host seams 1.6 ms (routed experts 0.2 ms over 0 rows on the device, router 0.0 ms, PLE 0.2); GPU: 3 delta-net layers (4 batched projections + the per-row recurrent kernels) + 4 shared pairs (batched gate/up and down, per-row SwiGLU) + 1 attention layers (1 per-row segment replays) = 12 submits for 1 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunkdbg] tok 2 L0 dn mixer delta: max |v| 5.566122e-3; hc after mixer combine: max 7.715153e-3 nonfinite 0
+[chunkdbg] tok 2 L0 shared: max |v| 6.227586e-6; ffn out: max |v| 4.300432e-6; hc after ffn combine: max 7.715454e-3 nonfinite 0
+[chunkdbg] tok 2 L1 dn mixer delta: max |v| 4.762914e-3; hc after mixer combine: max 2.764334e-2 nonfinite 0
+[chunkdbg] tok 2 L1 shared: max |v| 4.307078e-6; ffn out: max |v| 4.304526e-6; hc after ffn combine: max 2.764220e-2 nonfinite 0
+[chunkdbg] tok 2 L2 dn mixer delta: max |v| 4.637794e-3; hc after mixer combine: max 3.044429e-2 nonfinite 0
+[chunkdbg] tok 2 L2 shared: max |v| 5.853632e-6; ffn out: max |v| 5.835474e-6; hc after ffn combine: max 3.044455e-2 nonfinite 0
+[chunkdbg] tok 2 L3 attn mixer delta: max |v| 4.706206e-4; hc after mixer combine: max 3.038421e-2 nonfinite 0
+[chunkdbg] tok 2 L3 shared: max |v| 3.267506e-6; ffn out: max |v| 1.450057e-8; hc after ffn combine: max 3.038421e-2 nonfinite 0
+[chunk] pos 2..3 rows 1: wall 3.1 ms, device submits 12 (1.4 ms), host seams 1.7 ms (routed experts 0.2 ms over 0 rows on the device, router 0.0 ms, PLE 0.2); GPU: 3 delta-net layers (4 batched projections + the per-row recurrent kernels) + 4 shared pairs (batched gate/up and down, per-row SwiGLU) + 1 attention layers (1 per-row segment replays) = 12 submits for 1 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[gpudbg] tok 3 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 3 L0 mixer mix: max |v| 5.519170e-1 nonfinite 0 combine_w [1.0076975494163396, 1.005563261334251, 0.9965950382214277, 1.0004048645275156]
+[gpudbg] tok 3 L0 dn mixer delta: max |v| 5.494970e-3 nonfinite 0
+[gpudbg] tok 3 L0 hc after mixer combine: max 7.914173e-3 nonfinite 0
+[gpudbg] tok 3 L0 ffn out: max |v| 1.810962e-6 nonfinite 0
+[gpudbg] tok 3 L0 hc after ffn combine: max 7.914112e-3 nonfinite 0
+[gpudbg] tok 3 L1 hc into mixer: max 4.197696e-2 nonfinite 0
+[gpudbg] tok 3 L1 mixer mix: max |v| 1.203790e0 nonfinite 0 combine_w [1.0250834648141773, 0.9867570990049269, 0.9965589778338625, 0.997288710562131]
+[gpudbg] tok 3 L1 dn mixer delta: max |v| 3.378343e-3 nonfinite 0
+[gpudbg] tok 3 L1 hc after mixer combine: max 4.286450e-2 nonfinite 0
+[gpudbg] tok 3 L1 ffn out: max |v| 3.524821e-6 nonfinite 0
+[gpudbg] tok 3 L1 hc after ffn combine: max 4.286587e-2 nonfinite 0
+[gpudbg] tok 3 L2 hc into mixer: max 4.286587e-2 nonfinite 0
+[gpudbg] tok 3 L2 mixer mix: max |v| 1.286881e0 nonfinite 0 combine_w [1.0206017546219621, 1.008207136889909, 0.991397175833379, 1.015315229157908]
+[gpudbg] tok 3 L2 dn mixer delta: max |v| 3.286682e-3 nonfinite 0
+[gpudbg] tok 3 L2 hc after mixer combine: max 4.237715e-2 nonfinite 0
+[gpudbg] tok 3 L2 ffn out: max |v| 1.093402e-6 nonfinite 0
+[gpudbg] tok 3 L2 hc after ffn combine: max 4.237727e-2 nonfinite 0
+[gpudbg] tok 3 L3 hc into mixer: max 4.237727e-2 nonfinite 0
+[gpudbg] tok 3 L3 mixer mix: max |v| 1.440573e0 nonfinite 0 combine_w [1.015727176796117, 0.9819226291043569, 1.0218935784799659, 1.0096510632361548]
+[gpudbg] tok 3 L3 attn mixer delta: max |v| 3.902246e-4 nonfinite 0
+[gpudbg] tok 3 L3 hc after mixer combine: max 4.231016e-2 nonfinite 0
+[gpudbg] tok 3 L3 ffn out: max |v| 2.620454e-6 nonfinite 0
+[gpudbg] tok 3 L3 hc after ffn combine: max 4.231043e-2 nonfinite 0
+[gpuprof] pos 3 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 4 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 4 L0 mixer mix: max |v| 5.464893e-1 nonfinite 0 combine_w [1.0035818662048466, 0.9893293854660878, 1.00076103195757, 1.0171480652900675]
+[gpudbg] tok 4 L0 dn mixer delta: max |v| 6.191062e-3 nonfinite 0
+[gpudbg] tok 4 L0 hc after mixer combine: max 9.471055e-3 nonfinite 0
+[gpudbg] tok 4 L0 ffn out: max |v| 2.621459e-7 nonfinite 0
+[gpudbg] tok 4 L0 hc after ffn combine: max 9.471034e-3 nonfinite 0
+[gpudbg] tok 4 L1 hc into mixer: max 4.601255e-2 nonfinite 0
+[gpudbg] tok 4 L1 mixer mix: max |v| 1.570213e0 nonfinite 0 combine_w [1.0148278335155412, 0.9814768760964601, 0.9963535232042092, 1.0034184322714974]
+[gpudbg] tok 4 L1 dn mixer delta: max |v| 3.808059e-3 nonfinite 0
+[gpudbg] tok 4 L1 hc after mixer combine: max 4.788418e-2 nonfinite 0
+[gpudbg] tok 4 L1 ffn out: max |v| 3.475586e-6 nonfinite 0
+[gpudbg] tok 4 L1 hc after ffn combine: max 4.788444e-2 nonfinite 0
+[gpudbg] tok 4 L2 hc into mixer: max 4.788444e-2 nonfinite 0
+[gpudbg] tok 4 L2 mixer mix: max |v| 1.591919e0 nonfinite 0 combine_w [1.0191665658546771, 1.0011718267799081, 0.9927077393947724, 1.0058644933716039]
+[gpudbg] tok 4 L2 dn mixer delta: max |v| 4.696603e-3 nonfinite 0
+[gpudbg] tok 4 L2 hc after mixer combine: max 4.820021e-2 nonfinite 0
+[gpudbg] tok 4 L2 ffn out: max |v| 1.671549e-6 nonfinite 0
+[gpudbg] tok 4 L2 hc after ffn combine: max 4.819985e-2 nonfinite 0
+[gpudbg] tok 4 L3 hc into mixer: max 4.819985e-2 nonfinite 0
+[gpudbg] tok 4 L3 mixer mix: max |v| 1.698729e0 nonfinite 0 combine_w [1.0226876539986354, 0.9733701142862619, 1.0116592130514623, 1.0134458782633256]
+[gpudbg] tok 4 L3 attn mixer delta: max |v| 3.324717e-4 nonfinite 0
+[gpudbg] tok 4 L3 hc after mixer combine: max 4.813894e-2 nonfinite 0
+[gpudbg] tok 4 L3 ffn out: max |v| 9.580463e-8 nonfinite 0
+[gpudbg] tok 4 L3 hc after ffn combine: max 4.813894e-2 nonfinite 0
+[gpuprof] pos 4 wall 2.4ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 5 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 5 L0 mixer mix: max |v| 5.439669e-1 nonfinite 0 combine_w [1.0126361081334212, 1.009155136849989, 1.0024743625688053, 1.0037853238983565]
+[gpudbg] tok 5 L0 dn mixer delta: max |v| 3.307957e-3 nonfinite 0
+[gpudbg] tok 5 L0 hc after mixer combine: max 6.191808e-3 nonfinite 0
+[gpudbg] tok 5 L0 ffn out: max |v| 1.668167e-8 nonfinite 0
+[gpudbg] tok 5 L0 hc after ffn combine: max 6.191807e-3 nonfinite 0
+[gpudbg] tok 5 L1 hc into mixer: max 4.674915e-2 nonfinite 0
+[gpudbg] tok 5 L1 mixer mix: max |v| 1.296648e0 nonfinite 0 combine_w [1.0207464724222857, 0.9828138585666323, 0.9952084192773715, 1.0042012086694045]
+[gpudbg] tok 5 L1 dn mixer delta: max |v| 5.611754e-3 nonfinite 0
+[gpudbg] tok 5 L1 hc after mixer combine: max 4.583193e-2 nonfinite 0
+[gpudbg] tok 5 L1 ffn out: max |v| 1.563696e-6 nonfinite 0
+[gpudbg] tok 5 L1 hc after ffn combine: max 4.583265e-2 nonfinite 0
+[gpudbg] tok 5 L2 hc into mixer: max 4.583265e-2 nonfinite 0
+[gpudbg] tok 5 L2 mixer mix: max |v| 1.333626e0 nonfinite 0 combine_w [1.0183090370483043, 1.0030426289126595, 0.9907605893116624, 1.003723842573998]
+[gpudbg] tok 5 L2 dn mixer delta: max |v| 4.345200e-3 nonfinite 0
+[gpudbg] tok 5 L2 hc after mixer combine: max 4.478309e-2 nonfinite 0
+[gpudbg] tok 5 L2 ffn out: max |v| 4.595060e-6 nonfinite 0
+[gpudbg] tok 5 L2 hc after ffn combine: max 4.478282e-2 nonfinite 0
+[gpudbg] tok 5 L3 hc into mixer: max 4.478282e-2 nonfinite 0
+[gpudbg] tok 5 L3 mixer mix: max |v| 1.408796e0 nonfinite 0 combine_w [1.0167107521810457, 0.978259711273354, 1.010946432602198, 1.0151296037134279]
+[gpudbg] tok 5 L3 attn mixer delta: max |v| 3.311821e-4 nonfinite 0
+[gpudbg] tok 5 L3 hc after mixer combine: max 4.476392e-2 nonfinite 0
+[gpudbg] tok 5 L3 ffn out: max |v| 2.394566e-6 nonfinite 0
+[gpudbg] tok 5 L3 hc after ffn combine: max 4.476338e-2 nonfinite 0
+[gpuprof] pos 5 wall 2.4ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.4 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 6 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 6 L0 mixer mix: max |v| 5.413835e-1 nonfinite 0 combine_w [0.9913948812244338, 0.9858802404780005, 0.991778886763965, 1.00270363029716]
+[gpudbg] tok 6 L0 dn mixer delta: max |v| 3.404586e-3 nonfinite 0
+[gpudbg] tok 6 L0 hc after mixer combine: max 6.587619e-3 nonfinite 0
+[gpudbg] tok 6 L0 ffn out: max |v| 3.810625e-7 nonfinite 0
+[gpudbg] tok 6 L0 hc after ffn combine: max 6.587625e-3 nonfinite 0
+[gpudbg] tok 6 L1 hc into mixer: max 6.218559e-2 nonfinite 0
+[gpudbg] tok 6 L1 mixer mix: max |v| 1.500188e0 nonfinite 0 combine_w [1.0117278086166555, 0.9960996706380233, 1.0030004292094363, 1.0136952181689327]
+[gpudbg] tok 6 L1 dn mixer delta: max |v| 4.138430e-3 nonfinite 0
+[gpudbg] tok 6 L1 hc after mixer combine: max 6.102482e-2 nonfinite 0
+[gpudbg] tok 6 L1 ffn out: max |v| 2.041178e-6 nonfinite 0
+[gpudbg] tok 6 L1 hc after ffn combine: max 6.102630e-2 nonfinite 0
+[gpudbg] tok 6 L2 hc into mixer: max 6.102630e-2 nonfinite 0
+[gpudbg] tok 6 L2 mixer mix: max |v| 1.550149e0 nonfinite 0 combine_w [1.0330681589295607, 0.9998056888604776, 0.9835317719582701, 1.0171669544002444]
+[gpudbg] tok 6 L2 dn mixer delta: max |v| 3.525978e-3 nonfinite 0
+[gpudbg] tok 6 L2 hc after mixer combine: max 5.935768e-2 nonfinite 0
+[gpudbg] tok 6 L2 ffn out: max |v| 1.536855e-7 nonfinite 0
+[gpudbg] tok 6 L2 hc after ffn combine: max 5.935772e-2 nonfinite 0
+[gpudbg] tok 6 L3 hc into mixer: max 5.935772e-2 nonfinite 0
+[gpudbg] tok 6 L3 mixer mix: max |v| 1.696056e0 nonfinite 0 combine_w [1.0192910339187675, 0.9694981449140108, 1.0157581039401564, 1.008042460128185]
+[gpudbg] tok 6 L3 attn mixer delta: max |v| 3.245315e-4 nonfinite 0
+[gpudbg] tok 6 L3 hc after mixer combine: max 5.932021e-2 nonfinite 0
+[gpudbg] tok 6 L3 ffn out: max |v| 2.651887e-6 nonfinite 0
+[gpudbg] tok 6 L3 hc after ffn combine: max 5.932140e-2 nonfinite 0
+[gpuprof] pos 6 wall 2.4ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 7 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 7 L0 mixer mix: max |v| 5.440150e-1 nonfinite 0 combine_w [1.0005991160152776, 1.0067572459269238, 0.9973324302528386, 1.004478931278611]
+[gpudbg] tok 7 L0 dn mixer delta: max |v| 5.860540e-3 nonfinite 0
+[gpudbg] tok 7 L0 hc after mixer combine: max 8.259638e-3 nonfinite 0
+[gpudbg] tok 7 L0 ffn out: max |v| 3.774181e-6 nonfinite 0
+[gpudbg] tok 7 L0 hc after ffn combine: max 8.259632e-3 nonfinite 0
+[gpudbg] tok 7 L1 hc into mixer: max 6.654000e-2 nonfinite 0
+[gpudbg] tok 7 L1 mixer mix: max |v| 1.291895e0 nonfinite 0 combine_w [1.0180171898120638, 0.9973962961860408, 1.0037552537825247, 1.0196625278967997]
+[gpudbg] tok 7 L1 dn mixer delta: max |v| 2.466770e-3 nonfinite 0
+[gpudbg] tok 7 L1 hc after mixer combine: max 6.577977e-2 nonfinite 0
+[gpudbg] tok 7 L1 ffn out: max |v| 1.552390e-6 nonfinite 0
+[gpudbg] tok 7 L1 hc after ffn combine: max 6.577939e-2 nonfinite 0
+[gpudbg] tok 7 L2 hc into mixer: max 6.577939e-2 nonfinite 0
+[gpudbg] tok 7 L2 mixer mix: max |v| 1.200434e0 nonfinite 0 combine_w [1.0274552827782242, 1.0013614288501829, 0.9826632229213947, 1.0093935349207908]
+[gpudbg] tok 7 L2 dn mixer delta: max |v| 4.369790e-3 nonfinite 0
+[gpudbg] tok 7 L2 hc after mixer combine: max 6.512400e-2 nonfinite 0
+[gpudbg] tok 7 L2 ffn out: max |v| 1.672217e-6 nonfinite 0
+[gpudbg] tok 7 L2 hc after ffn combine: max 6.512495e-2 nonfinite 0
+[gpudbg] tok 7 L3 hc into mixer: max 6.512495e-2 nonfinite 0
+[gpudbg] tok 7 L3 mixer mix: max |v| 1.245738e0 nonfinite 0 combine_w [1.0205981798609003, 0.9855883563434675, 1.0094545050570072, 1.013870303348548]
+[gpudbg] tok 7 L3 attn mixer delta: max |v| 4.447089e-4 nonfinite 0
+[gpudbg] tok 7 L3 hc after mixer combine: max 6.507962e-2 nonfinite 0
+[gpudbg] tok 7 L3 ffn out: max |v| 3.295986e-6 nonfinite 0
+[gpudbg] tok 7 L3 hc after ffn combine: max 6.508009e-2 nonfinite 0
+[gpuprof] pos 7 wall 2.3ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.2 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 8 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 8 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 8 L0 dn mixer delta: max |v| 6.354155e-3 nonfinite 0
+[gpudbg] tok 8 L0 hc after mixer combine: max 1.024886e-2 nonfinite 0
+[gpudbg] tok 8 L0 ffn out: max |v| 3.953238e-6 nonfinite 0
+[gpudbg] tok 8 L0 hc after ffn combine: max 1.025180e-2 nonfinite 0
+[gpudbg] tok 8 L1 hc into mixer: max 5.498603e-2 nonfinite 0
+[gpudbg] tok 8 L1 mixer mix: max |v| 1.280399e0 nonfinite 0 combine_w [1.0165144686668346, 0.9926430718247946, 0.9996552467482778, 1.0151840102524736]
+[gpudbg] tok 8 L1 dn mixer delta: max |v| 7.306444e-3 nonfinite 0
+[gpudbg] tok 8 L1 hc after mixer combine: max 5.615726e-2 nonfinite 0
+[gpudbg] tok 8 L1 ffn out: max |v| 2.331633e-7 nonfinite 0
+[gpudbg] tok 8 L1 hc after ffn combine: max 5.615739e-2 nonfinite 0
+[gpudbg] tok 8 L2 hc into mixer: max 5.615739e-2 nonfinite 0
+[gpudbg] tok 8 L2 mixer mix: max |v| 1.188181e0 nonfinite 0 combine_w [1.0255049574319381, 1.0065881252781639, 0.993789633485943, 1.0171095719866596]
+[gpudbg] tok 8 L2 dn mixer delta: max |v| 5.366338e-3 nonfinite 0
+[gpudbg] tok 8 L2 hc after mixer combine: max 5.796731e-2 nonfinite 0
+[gpudbg] tok 8 L2 ffn out: max |v| 1.512661e-8 nonfinite 0
+[gpudbg] tok 8 L2 hc after ffn combine: max 5.796731e-2 nonfinite 0
+[gpudbg] tok 8 L3 hc into mixer: max 5.796731e-2 nonfinite 0
+[gpudbg] tok 8 L3 mixer mix: max |v| 1.189134e0 nonfinite 0 combine_w [1.0227780275171379, 0.9877748619780843, 1.0187673584048222, 1.000187993047407]
+[gpudbg] tok 8 L3 attn mixer delta: max |v| 3.748928e-4 nonfinite 0
+[gpudbg] tok 8 L3 hc after mixer combine: max 5.798817e-2 nonfinite 0
+[gpudbg] tok 8 L3 ffn out: max |v| 2.031711e-7 nonfinite 0
+[gpudbg] tok 8 L3 hc after ffn combine: max 5.798824e-2 nonfinite 0
+[gpuprof] pos 8 wall 2.2ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.3 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 9 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 9 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 9 L0 dn mixer delta: max |v| 2.931256e-3 nonfinite 0
+[gpudbg] tok 9 L0 hc after mixer combine: max 4.984810e-3 nonfinite 0
+[gpudbg] tok 9 L0 ffn out: max |v| 2.304024e-6 nonfinite 0
+[gpudbg] tok 9 L0 hc after ffn combine: max 4.984165e-3 nonfinite 0
+[gpudbg] tok 9 L1 hc into mixer: max 5.721570e-2 nonfinite 0
+[gpudbg] tok 9 L1 mixer mix: max |v| 1.650163e0 nonfinite 0 combine_w [1.021358459957249, 0.9945339508848497, 0.9991890789855828, 1.0203496731019857]
+[gpudbg] tok 9 L1 dn mixer delta: max |v| 7.415072e-3 nonfinite 0
+[gpudbg] tok 9 L1 hc after mixer combine: max 5.798609e-2 nonfinite 0
+[gpudbg] tok 9 L1 ffn out: max |v| 1.798788e-6 nonfinite 0
+[gpudbg] tok 9 L1 hc after ffn combine: max 5.798631e-2 nonfinite 0
+[gpudbg] tok 9 L2 hc into mixer: max 5.798631e-2 nonfinite 0
+[gpudbg] tok 9 L2 mixer mix: max |v| 1.664223e0 nonfinite 0 combine_w [1.033067801692755, 0.9984836589990848, 0.9802424396279743, 1.0182257375610608]
+[gpudbg] tok 9 L2 dn mixer delta: max |v| 3.873062e-3 nonfinite 0
+[gpudbg] tok 9 L2 hc after mixer combine: max 5.792825e-2 nonfinite 0
+[gpudbg] tok 9 L2 ffn out: max |v| 5.141488e-8 nonfinite 0
+[gpudbg] tok 9 L2 hc after ffn combine: max 5.792828e-2 nonfinite 0
+[gpudbg] tok 9 L3 hc into mixer: max 5.792828e-2 nonfinite 0
+[gpudbg] tok 9 L3 mixer mix: max |v| 1.641439e0 nonfinite 0 combine_w [1.0257155216540152, 0.9816973385114943, 1.013757850847239, 1.0015204537119227]
+[gpudbg] tok 9 L3 attn mixer delta: max |v| 3.498770e-4 nonfinite 0
+[gpudbg] tok 9 L3 hc after mixer combine: max 5.795753e-2 nonfinite 0
+[gpudbg] tok 9 L3 ffn out: max |v| 3.858769e-7 nonfinite 0
+[gpudbg] tok 9 L3 hc after ffn combine: max 5.795751e-2 nonfinite 0
+[gpuprof] pos 9 wall 2.0ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 10 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 10 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 10 L0 dn mixer delta: max |v| 3.421863e-3 nonfinite 0
+[gpudbg] tok 10 L0 hc after mixer combine: max 7.201552e-3 nonfinite 0
+[gpudbg] tok 10 L0 ffn out: max |v| 2.735802e-6 nonfinite 0
+[gpudbg] tok 10 L0 hc after ffn combine: max 7.200556e-3 nonfinite 0
+[gpudbg] tok 10 L1 hc into mixer: max 5.841266e-2 nonfinite 0
+[gpudbg] tok 10 L1 mixer mix: max |v| 1.663133e0 nonfinite 0 combine_w [1.019103348481895, 0.9955926226847921, 0.9998785853391892, 1.0185224684773975]
+[gpudbg] tok 10 L1 dn mixer delta: max |v| 4.616552e-3 nonfinite 0
+[gpudbg] tok 10 L1 hc after mixer combine: max 5.837517e-2 nonfinite 0
+[gpudbg] tok 10 L1 ffn out: max |v| 9.553896e-7 nonfinite 0
+[gpudbg] tok 10 L1 hc after ffn combine: max 5.837566e-2 nonfinite 0
+[gpudbg] tok 10 L2 hc into mixer: max 5.837566e-2 nonfinite 0
+[gpudbg] tok 10 L2 mixer mix: max |v| 1.620851e0 nonfinite 0 combine_w [1.0333493016682496, 0.9996066689694112, 0.976945373453468, 1.019506244878941]
+[gpudbg] tok 10 L2 dn mixer delta: max |v| 5.275976e-3 nonfinite 0
+[gpudbg] tok 10 L2 hc after mixer combine: max 5.870513e-2 nonfinite 0
+[gpudbg] tok 10 L2 ffn out: max |v| 6.313977e-8 nonfinite 0
+[gpudbg] tok 10 L2 hc after ffn combine: max 5.870515e-2 nonfinite 0
+[gpudbg] tok 10 L3 hc into mixer: max 5.870515e-2 nonfinite 0
+[gpudbg] tok 10 L3 mixer mix: max |v| 1.585076e0 nonfinite 0 combine_w [1.024236342669296, 0.9810414383471612, 1.0123752594057878, 0.9990823867512308]
+[gpudbg] tok 10 L3 attn mixer delta: max |v| 3.461531e-4 nonfinite 0
+[gpudbg] tok 10 L3 hc after mixer combine: max 5.866765e-2 nonfinite 0
+[gpudbg] tok 10 L3 ffn out: max |v| 5.766514e-7 nonfinite 0
+[gpudbg] tok 10 L3 hc after ffn combine: max 5.866804e-2 nonfinite 0
+[gpuprof] pos 10 wall 2.2ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 11 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 11 L0 mixer mix: max |v| 5.500527e-1 nonfinite 0 combine_w [0.9929080304419757, 1.0029859156084635, 0.994717200071496, 1.0007614193875365]
+[gpudbg] tok 11 L0 dn mixer delta: max |v| 3.245123e-3 nonfinite 0
+[gpudbg] tok 11 L0 hc after mixer combine: max 5.893473e-3 nonfinite 0
+[gpudbg] tok 11 L0 ffn out: max |v| 3.622967e-6 nonfinite 0
+[gpudbg] tok 11 L0 hc after ffn combine: max 5.894478e-3 nonfinite 0
+[gpudbg] tok 11 L1 hc into mixer: max 5.753841e-2 nonfinite 0
+[gpudbg] tok 11 L1 mixer mix: max |v| 1.703823e0 nonfinite 0 combine_w [1.0174067914009652, 0.9957289955440716, 0.9994142652227779, 1.0201981607925839]
+[gpudbg] tok 11 L1 dn mixer delta: max |v| 3.051334e-3 nonfinite 0
+[gpudbg] tok 11 L1 hc after mixer combine: max 5.761844e-2 nonfinite 0
+[gpudbg] tok 11 L1 ffn out: max |v| 1.036036e-6 nonfinite 0
+[gpudbg] tok 11 L1 hc after ffn combine: max 5.761856e-2 nonfinite 0
+[gpudbg] tok 11 L2 hc into mixer: max 5.761856e-2 nonfinite 0
+[gpudbg] tok 11 L2 mixer mix: max |v| 1.734364e0 nonfinite 0 combine_w [1.0328406569170583, 0.9987505084818218, 0.9786898574078751, 1.0193274387782303]
+[gpudbg] tok 11 L2 dn mixer delta: max |v| 2.809739e-3 nonfinite 0
+[gpudbg] tok 11 L2 hc after mixer combine: max 5.807592e-2 nonfinite 0
+[gpudbg] tok 11 L2 ffn out: max |v| 6.885911e-8 nonfinite 0
+[gpudbg] tok 11 L2 hc after ffn combine: max 5.807596e-2 nonfinite 0
+[gpudbg] tok 11 L3 hc into mixer: max 5.807596e-2 nonfinite 0
+[gpudbg] tok 11 L3 mixer mix: max |v| 1.748086e0 nonfinite 0 combine_w [1.0229572245319196, 0.9811801484502505, 1.017531625024097, 1.000141263007178]
+[gpudbg] tok 11 L3 attn mixer delta: max |v| 4.123580e-4 nonfinite 0
+[gpudbg] tok 11 L3 hc after mixer combine: max 5.812811e-2 nonfinite 0
+[gpudbg] tok 11 L3 ffn out: max |v| 6.687929e-7 nonfinite 0
+[gpudbg] tok 11 L3 hc after ffn combine: max 5.812801e-2 nonfinite 0
+[gpuprof] pos 11 wall 2.3ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.3 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 12 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 12 L0 mixer mix: max |v| 5.512106e-1 nonfinite 0 combine_w [0.9932101518282772, 0.9957916985032703, 1.0121184615146244, 0.9908733517896184]
+[gpudbg] tok 12 L0 dn mixer delta: max |v| 3.537235e-3 nonfinite 0
+[gpudbg] tok 12 L0 hc after mixer combine: max 6.183674e-3 nonfinite 0
+[gpudbg] tok 12 L0 ffn out: max |v| 1.074101e-6 nonfinite 0
+[gpudbg] tok 12 L0 hc after ffn combine: max 6.183243e-3 nonfinite 0
+[gpudbg] tok 12 L1 hc into mixer: max 5.878565e-2 nonfinite 0
+[gpudbg] tok 12 L1 mixer mix: max |v| 1.725628e0 nonfinite 0 combine_w [1.0141376373459459, 0.9957087303362788, 0.9940806126562801, 1.024619907949442]
+[gpudbg] tok 12 L1 dn mixer delta: max |v| 3.211277e-3 nonfinite 0
+[gpudbg] tok 12 L1 hc after mixer combine: max 5.781438e-2 nonfinite 0
+[gpudbg] tok 12 L1 ffn out: max |v| 2.234028e-6 nonfinite 0
+[gpudbg] tok 12 L1 hc after ffn combine: max 5.781481e-2 nonfinite 0
+[gpudbg] tok 12 L2 hc into mixer: max 5.781481e-2 nonfinite 0
+[gpudbg] tok 12 L2 mixer mix: max |v| 1.676709e0 nonfinite 0 combine_w [1.029575303282371, 1.0024148178845347, 0.9664835155686498, 1.0186802469645238]
+[gpudbg] tok 12 L2 dn mixer delta: max |v| 2.807545e-3 nonfinite 0
+[gpudbg] tok 12 L2 hc after mixer combine: max 5.802098e-2 nonfinite 0
+[gpudbg] tok 12 L2 ffn out: max |v| 5.986790e-8 nonfinite 0
+[gpudbg] tok 12 L2 hc after ffn combine: max 5.802101e-2 nonfinite 0
+[gpudbg] tok 12 L3 hc into mixer: max 5.802101e-2 nonfinite 0
+[gpudbg] tok 12 L3 mixer mix: max |v| 1.681767e0 nonfinite 0 combine_w [1.0174036928983894, 0.9744244571372717, 1.011639248205152, 0.9929544899410082]
+[gpudbg] tok 12 L3 attn mixer delta: max |v| 3.414155e-4 nonfinite 0
+[gpudbg] tok 12 L3 hc after mixer combine: max 5.805796e-2 nonfinite 0
+[gpudbg] tok 12 L3 ffn out: max |v| 2.961971e-6 nonfinite 0
+[gpudbg] tok 12 L3 hc after ffn combine: max 5.805855e-2 nonfinite 0
+[gpuprof] pos 12 wall 2.0ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.1 comb_f 0.0 head 0.1 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 13 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 13 L0 mixer mix: max |v| 5.440150e-1 nonfinite 0 combine_w [1.0005991160152776, 1.0067572459269238, 0.9973324302528386, 1.004478931278611]
+[gpudbg] tok 13 L0 dn mixer delta: max |v| 3.747750e-3 nonfinite 0
+[gpudbg] tok 13 L0 hc after mixer combine: max 6.784180e-3 nonfinite 0
+[gpudbg] tok 13 L0 ffn out: max |v| 4.515463e-6 nonfinite 0
+[gpudbg] tok 13 L0 hc after ffn combine: max 6.783544e-3 nonfinite 0
+[gpudbg] tok 13 L1 hc into mixer: max 5.918579e-2 nonfinite 0
+[gpudbg] tok 13 L1 mixer mix: max |v| 1.459893e0 nonfinite 0 combine_w [1.0212272104585212, 0.9950262718259977, 1.00126618079231, 1.020445239174724]
+[gpudbg] tok 13 L1 dn mixer delta: max |v| 4.084640e-3 nonfinite 0
+[gpudbg] tok 13 L1 hc after mixer combine: max 5.966066e-2 nonfinite 0
+[gpudbg] tok 13 L1 ffn out: max |v| 1.011150e-6 nonfinite 0
+[gpudbg] tok 13 L1 hc after ffn combine: max 5.966111e-2 nonfinite 0
+[gpudbg] tok 13 L2 hc into mixer: max 5.966111e-2 nonfinite 0
+[gpudbg] tok 13 L2 mixer mix: max |v| 1.354832e0 nonfinite 0 combine_w [1.0230784557190151, 1.0041959635531275, 0.9718406160064902, 1.0220603908776544]
+[gpudbg] tok 13 L2 dn mixer delta: max |v| 2.077974e-3 nonfinite 0
+[gpudbg] tok 13 L2 hc after mixer combine: max 5.941083e-2 nonfinite 0
+[gpudbg] tok 13 L2 ffn out: max |v| 1.619750e-7 nonfinite 0
+[gpudbg] tok 13 L2 hc after ffn combine: max 5.941091e-2 nonfinite 0
+[gpudbg] tok 13 L3 hc into mixer: max 5.941091e-2 nonfinite 0
+[gpudbg] tok 13 L3 mixer mix: max |v| 1.361419e0 nonfinite 0 combine_w [1.0183766059736221, 0.98044686415708, 1.012826573700542, 0.9996169209667674]
+[gpudbg] tok 13 L3 attn mixer delta: max |v| 3.905002e-4 nonfinite 0
+[gpudbg] tok 13 L3 hc after mixer combine: max 5.942399e-2 nonfinite 0
+[gpudbg] tok 13 L3 ffn out: max |v| 1.951307e-6 nonfinite 0
+[gpudbg] tok 13 L3 hc after ffn combine: max 5.942512e-2 nonfinite 0
+[gpuprof] pos 13 wall 2.0ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.1 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 14 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 14 L0 mixer mix: max |v| 5.464893e-1 nonfinite 0 combine_w [1.0035818662048466, 0.9893293854660878, 1.00076103195757, 1.0171480652900675]
+[gpudbg] tok 14 L0 dn mixer delta: max |v| 5.845720e-3 nonfinite 0
+[gpudbg] tok 14 L0 hc after mixer combine: max 8.071589e-3 nonfinite 0
+[gpudbg] tok 14 L0 ffn out: max |v| 2.825939e-6 nonfinite 0
+[gpudbg] tok 14 L0 hc after ffn combine: max 8.072059e-3 nonfinite 0
+[gpudbg] tok 14 L1 hc into mixer: max 5.743080e-2 nonfinite 0
+[gpudbg] tok 14 L1 mixer mix: max |v| 1.622526e0 nonfinite 0 combine_w [1.0148065593291158, 0.9916820656401706, 0.9945773417800522, 1.0262146718196195]
+[gpudbg] tok 14 L1 dn mixer delta: max |v| 4.738525e-3 nonfinite 0
+[gpudbg] tok 14 L1 hc after mixer combine: max 5.793181e-2 nonfinite 0
+[gpudbg] tok 14 L1 ffn out: max |v| 8.575294e-7 nonfinite 0
+[gpudbg] tok 14 L1 hc after ffn combine: max 5.793212e-2 nonfinite 0
+[gpudbg] tok 14 L2 hc into mixer: max 5.793212e-2 nonfinite 0
+[gpudbg] tok 14 L2 mixer mix: max |v| 1.486009e0 nonfinite 0 combine_w [1.0290807720514945, 1.0003304481386068, 0.9677417779771335, 1.015434886991582]
+[gpudbg] tok 14 L2 dn mixer delta: max |v| 4.485772e-3 nonfinite 0
+[gpudbg] tok 14 L2 hc after mixer combine: max 5.753439e-2 nonfinite 0
+[gpudbg] tok 14 L2 ffn out: max |v| 3.140278e-8 nonfinite 0
+[gpudbg] tok 14 L2 hc after ffn combine: max 5.753440e-2 nonfinite 0
+[gpudbg] tok 14 L3 hc into mixer: max 5.753440e-2 nonfinite 0
+[gpudbg] tok 14 L3 mixer mix: max |v| 1.419342e0 nonfinite 0 combine_w [1.0203597421134898, 0.9825879053934787, 1.0075585594728556, 0.9934848276754343]
+[gpudbg] tok 14 L3 attn mixer delta: max |v| 3.350663e-4 nonfinite 0
+[gpudbg] tok 14 L3 hc after mixer combine: max 5.754408e-2 nonfinite 0
+[gpudbg] tok 14 L3 ffn out: max |v| 2.600112e-6 nonfinite 0
+[gpudbg] tok 14 L3 hc after ffn combine: max 5.754314e-2 nonfinite 0
+[gpuprof] pos 14 wall 1.9ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.0 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.1 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 15 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 15 L0 mixer mix: max |v| 5.464893e-1 nonfinite 0 combine_w [1.0035818662048466, 0.9893293854660878, 1.00076103195757, 1.0171480652900675]
+[gpudbg] tok 15 L0 dn mixer delta: max |v| 3.831012e-3 nonfinite 0
+[gpudbg] tok 15 L0 hc after mixer combine: max 7.345193e-3 nonfinite 0
+[gpudbg] tok 15 L0 ffn out: max |v| 1.145160e-6 nonfinite 0
+[gpudbg] tok 15 L0 hc after ffn combine: max 7.345529e-3 nonfinite 0
+[gpudbg] tok 15 L1 hc into mixer: max 5.927243e-2 nonfinite 0
+[gpudbg] tok 15 L1 mixer mix: max |v| 1.696937e0 nonfinite 0 combine_w [1.01484654525385, 0.9940890762196957, 0.9943677186499398, 1.0291621229473196]
+[gpudbg] tok 15 L1 dn mixer delta: max |v| 3.861111e-3 nonfinite 0
+[gpudbg] tok 15 L1 hc after mixer combine: max 5.776385e-2 nonfinite 0
+[gpudbg] tok 15 L1 ffn out: max |v| 1.591322e-6 nonfinite 0
+[gpudbg] tok 15 L1 hc after ffn combine: max 5.776483e-2 nonfinite 0
+[gpudbg] tok 15 L2 hc into mixer: max 5.776483e-2 nonfinite 0
+[gpudbg] tok 15 L2 mixer mix: max |v| 1.592602e0 nonfinite 0 combine_w [1.0262007339124857, 1.0018897034085905, 0.969224637771326, 1.0136649446759711]
+[gpudbg] tok 15 L2 dn mixer delta: max |v| 2.534607e-3 nonfinite 0
+[gpudbg] tok 15 L2 hc after mixer combine: max 5.746269e-2 nonfinite 0
+[gpudbg] tok 15 L2 ffn out: max |v| 1.157300e-7 nonfinite 0
+[gpudbg] tok 15 L2 hc after ffn combine: max 5.746276e-2 nonfinite 0
+[gpudbg] tok 15 L3 hc into mixer: max 5.746276e-2 nonfinite 0
+[gpudbg] tok 15 L3 mixer mix: max |v| 1.558472e0 nonfinite 0 combine_w [1.0214518772185317, 0.9809360954228372, 1.0128337846753406, 0.9967187760808803]
+[gpudbg] tok 15 L3 attn mixer delta: max |v| 4.399179e-4 nonfinite 0
+[gpudbg] tok 15 L3 hc after mixer combine: max 5.742113e-2 nonfinite 0
+[gpudbg] tok 15 L3 ffn out: max |v| 1.238955e-6 nonfinite 0
+[gpudbg] tok 15 L3 hc after ffn combine: max 5.742193e-2 nonfinite 0
+[gpuprof] pos 15 wall 4.0ms submits 13 | dev ms: attn 0.0 dn 2.1 ffn 0.2 head 0.1 pre 0.0 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.3 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 16 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 16 L0 mixer mix: max |v| 5.512106e-1 nonfinite 0 combine_w [0.9932101518282772, 0.9957916985032703, 1.0121184615146244, 0.9908733517896184]
+[gpudbg] tok 16 L0 dn mixer delta: max |v| 3.784617e-3 nonfinite 0
+[gpudbg] tok 16 L0 hc after mixer combine: max 6.582512e-3 nonfinite 0
+[gpudbg] tok 16 L0 ffn out: max |v| 3.643347e-7 nonfinite 0
+[gpudbg] tok 16 L0 hc after ffn combine: max 6.582434e-3 nonfinite 0
+[gpudbg] tok 16 L1 hc into mixer: max 5.832859e-2 nonfinite 0
+[gpudbg] tok 16 L1 mixer mix: max |v| 1.610699e0 nonfinite 0 combine_w [1.0195029678706238, 0.99941247708405, 0.9911483453962673, 1.0212496712735977]
+[gpudbg] tok 16 L1 dn mixer delta: max |v| 2.629047e-3 nonfinite 0
+[gpudbg] tok 16 L1 hc after mixer combine: max 5.813537e-2 nonfinite 0
+[gpudbg] tok 16 L1 ffn out: max |v| 1.226856e-6 nonfinite 0
+[gpudbg] tok 16 L1 hc after ffn combine: max 5.813535e-2 nonfinite 0
+[gpudbg] tok 16 L2 hc into mixer: max 5.813535e-2 nonfinite 0
+[gpudbg] tok 16 L2 mixer mix: max |v| 1.546665e0 nonfinite 0 combine_w [1.0337100997312023, 1.0011522764828225, 0.9670418108657182, 1.0213351055835906]
+[gpudbg] tok 16 L2 dn mixer delta: max |v| 3.733595e-3 nonfinite 0
+[gpudbg] tok 16 L2 hc after mixer combine: max 5.755701e-2 nonfinite 0
+[gpudbg] tok 16 L2 ffn out: max |v| 3.470105e-8 nonfinite 0
+[gpudbg] tok 16 L2 hc after ffn combine: max 5.755702e-2 nonfinite 0
+[gpudbg] tok 16 L3 hc into mixer: max 5.755702e-2 nonfinite 0
+[gpudbg] tok 16 L3 mixer mix: max |v| 1.473886e0 nonfinite 0 combine_w [1.0209057265347452, 0.9787860158139632, 1.0066038006177271, 0.9968358979913413]
+[gpudbg] tok 16 L3 attn mixer delta: max |v| 4.443969e-4 nonfinite 0
+[gpudbg] tok 16 L3 hc after mixer combine: max 5.757826e-2 nonfinite 0
+[gpudbg] tok 16 L3 ffn out: max |v| 1.351704e-6 nonfinite 0
+[gpudbg] tok 16 L3 hc after ffn combine: max 5.757809e-2 nonfinite 0
+[gpuprof] pos 16 wall 2.0ms submits 13 | dev ms: attn 0.1 dn 0.2 ffn 0.2 head 0.1 pre 0.1 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.1 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[gpudbg] tok 17 L0 hc into mixer: max 3.875732e-3 nonfinite 0
+[gpudbg] tok 17 L0 mixer mix: max |v| 5.440150e-1 nonfinite 0 combine_w [1.0005991160152776, 1.0067572459269238, 0.9973324302528386, 1.004478931278611]
+[gpudbg] tok 17 L0 dn mixer delta: max |v| 5.870631e-3 nonfinite 0
+[gpudbg] tok 17 L0 hc after mixer combine: max 7.745460e-3 nonfinite 0
+[gpudbg] tok 17 L0 ffn out: max |v| 5.645393e-6 nonfinite 0
+[gpudbg] tok 17 L0 hc after ffn combine: max 7.747037e-3 nonfinite 0
+[gpudbg] tok 17 L1 hc into mixer: max 6.125541e-2 nonfinite 0
+[gpudbg] tok 17 L1 mixer mix: max |v| 1.267373e0 nonfinite 0 combine_w [1.0246734599746476, 0.9932873661260148, 1.0012463324769247, 1.0202684654797798]
+[gpudbg] tok 17 L1 dn mixer delta: max |v| 3.388405e-3 nonfinite 0
+[gpudbg] tok 17 L1 hc after mixer combine: max 6.156594e-2 nonfinite 0
+[gpudbg] tok 17 L1 ffn out: max |v| 1.641168e-7 nonfinite 0
+[gpudbg] tok 17 L1 hc after ffn combine: max 6.156596e-2 nonfinite 0
+[gpudbg] tok 17 L2 hc into mixer: max 6.156596e-2 nonfinite 0
+[gpudbg] tok 17 L2 mixer mix: max |v| 1.207835e0 nonfinite 0 combine_w [1.025199977804065, 1.0052495712605916, 0.9725764030178574, 1.020324172865041]
+[gpudbg] tok 17 L2 dn mixer delta: max |v| 1.491729e-3 nonfinite 0
+[gpudbg] tok 17 L2 hc after mixer combine: max 6.160923e-2 nonfinite 0
+[gpudbg] tok 17 L2 ffn out: max |v| 2.912007e-7 nonfinite 0
+[gpudbg] tok 17 L2 hc after ffn combine: max 6.160937e-2 nonfinite 0
+[gpudbg] tok 17 L3 hc into mixer: max 6.160937e-2 nonfinite 0
+[gpudbg] tok 17 L3 mixer mix: max |v| 1.187471e0 nonfinite 0 combine_w [1.0172307720918612, 0.9849636563344533, 1.0119531421821095, 0.9991442563238462]
+[gpudbg] tok 17 L3 attn mixer delta: max |v| 3.520527e-4 nonfinite 0
+[gpudbg] tok 17 L3 hc after mixer combine: max 6.148778e-2 nonfinite 0
+[gpudbg] tok 17 L3 ffn out: max |v| 3.048099e-7 nonfinite 0
+[gpudbg] tok 17 L3 hc after ffn combine: max 6.148797e-2 nonfinite 0
+[gpuprof] pos 17 wall 2.0ms submits 13 | dev ms: attn 0.0 dn 0.2 ffn 0.2 head 0.1 pre 0.0 iproj 0.0 score 0.0 cut 0.0 | host ms: embed 0.0 ple 0.1 mix_a 0.2 quant 0.0 read_o 0.0 comb_a 0.0 mix_f 0.2 read_d 0.0 gate 0.0 router 0.0 experts 0.2 comb_f 0.0 head 0.0 | tiers a tok: demand 0.0 prefetch 0.0 hit 0.0 wasted 0.0
+[chunk-dbg] sequential ids [1, 9, 3, 26, 28, 7, 7, 7, 7, 17, 28, 9, 9, 17, 28, 9]; chunked ids [1, 9, 3, 26, 28, 7, 7, 7, 7, 17, 28, 9, 9, 17, 28, 9]
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.76s
+

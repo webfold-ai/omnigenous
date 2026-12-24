@@ -1,0 +1,104 @@
+# loading <desktop-home>/item708-models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 13661 MiB, vram free 24212 MiB, load 0
+[moe-tiers] layer 0: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 0/40 (delta-net) · 141116160 B resident
+[moe-tiers] layer 1: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 2: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 3: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 4: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 4/40 (delta-net) · 743421952 B resident
+[moe-tiers] layer 5: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 6: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 7: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 8: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 8/40 (delta-net) · 1313385728 B resident
+[moe-tiers] layer 9: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 10: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 11: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 12: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 12/40 (delta-net) · 1912840704 B resident
+[moe-tiers] layer 13: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 14: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 15: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 16: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 16/40 (delta-net) · 2512295680 B resident
+[moe-tiers] layer 17: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 18: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 19: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 20: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 20/40 (delta-net) · 3111750656 B resident
+[moe-tiers] layer 21: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 22: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 23: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 24: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 24/40 (delta-net) · 3711205632 B resident
+[moe-tiers] layer 25: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 26: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 27: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 28: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 28/40 (delta-net) · 4310660608 B resident
+[moe-tiers] layer 29: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 30: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 31: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 32: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 32/40 (delta-net) · 4923632384 B resident
+[moe-tiers] layer 33: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 34: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 35: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 36: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] block 36/40 (delta-net) · 5577154560 B resident
+[moe-tiers] layer 37: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 38: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[moe-tiers] layer 39: 256 experts → tier0 0, tier1 50, tier2 206 (caps 0 B / 100000000 B / disk)
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          4092723200 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 6960681472 B (6.48 GiB)
+[qwen4-load] process peak RSS 7192383488 B (6.70 GiB)
+gpu(qwen4): weights uploaded — 2.33 GB on the device face (10 attention, 30 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 81 segments per token (mixer + ffn per layer + head), 723 dispatches
+gpu decode context ready (2550 ms, tmax 4096)
+# loaded in 10.3 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 7259.8 MiB (HWM 7750.1)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 6.29 GiB + free_dev 21.38 GiB above floors (7500/650 MiB) -> budget 20.75 GiB = 241698 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(241698 * 64 / 482))
+# arithmetic~32: 32 post-template tokens
+# prompts written to <desktop-home>/item708-rows/logs/rows-20261224T053330Z/prompts-32.json
+# rep 0: arithmetic~32 arm seq (chunk 0), 32 prompt tokens, mem 6385 MiB, load 0.15
+[vram-pool] armed: budget 18000000000 B, 40 layers x 256 experts
+[vram-pool] device: heap 25757220864 B, pool holds 0 B, chain 2334975520 B, margin 1073741824 B -> ceiling 22348503520 B; requested 18000000000 B, budget 18000000000 B
+[vram-pool] step 256: 958 hits / 1090 misses (46.8% hit) · 0 evictions · 2678996992 B uploaded · resident 2678996992 B in 1090 experts (budget 18000000000 B)
+[vram-pool] step 512: 2445 hits / 1651 misses (59.7% hit) · 0 evictions · 4055326720 B uploaded · resident 4055326720 B in 1651 experts (budget 18000000000 B)
+[vram-pool] step 768: 3873 hits / 2271 misses (63.0% hit) · 0 evictions · 5589491712 B uploaded · resident 5589491712 B in 2271 experts (budget 18000000000 B)
+[vram-pool] step 1024: 5471 hits / 2721 misses (66.8% hit) · 0 evictions · 6701654016 B uploaded · resident 6701654016 B in 2721 experts (budget 18000000000 B)
+[vram-pool] step 1280: 7255 hits / 2985 misses (70.8% hit) · 0 evictions · 7373856768 B uploaded · resident 7373856768 B in 2985 experts (budget 18000000000 B)
+[vram-pool] step 1536: 8857 hits / 3431 misses (72.1% hit) · 0 evictions · 8487821312 B uploaded · resident 8487821312 B in 3431 experts (budget 18000000000 B)
+[vram-pool] step 1792: 10570 hits / 3766 misses (73.7% hit) · 0 evictions · 9335259136 B uploaded · resident 9335259136 B in 3766 experts (budget 18000000000 B)
+[vram-pool] step 2048: 12400 hits / 3984 misses (75.7% hit) · 0 evictions · 9881124864 B uploaded · resident 9881124864 B in 3984 experts (budget 18000000000 B)
+[vram-pool] step 2304: 14302 hits / 4130 misses (77.6% hit) · 0 evictions · 10236870656 B uploaded · resident 10236870656 B in 4130 experts (budget 18000000000 B)
+[vram-pool] step 2560: 16157 hits / 4323 misses (78.9% hit) · 0 evictions · 10714963968 B uploaded · resident 10714963968 B in 4323 experts (budget 18000000000 B)
+[vram-pool] step 2816: 18061 hits / 4467 misses (80.2% hit) · 0 evictions · 11063746560 B uploaded · resident 11063746560 B in 4467 experts (budget 18000000000 B)
+[vram-pool] step 3072: 20032 hits / 4544 misses (81.5% hit) · 0 evictions · 11249647616 B uploaded · resident 11249647616 B in 4544 experts (budget 18000000000 B)
+[vram-pool] step 3328: 22023 hits / 4601 misses (82.7% hit) · 0 evictions · 11390296064 B uploaded · resident 11390296064 B in 4601 experts (budget 18000000000 B)
+[vram-pool] step 3584: 23960 hits / 4712 misses (83.6% hit) · 0 evictions · 11653677056 B uploaded · resident 11653677056 B in 4712 experts (budget 18000000000 B)
+[vram-pool] step 3840: 25937 hits / 4783 misses (84.4% hit) · 0 evictions · 11832844288 B uploaded · resident 11832844288 B in 4783 experts (budget 18000000000 B)
+[vram-pool] step 4096: 27930 hits / 4838 misses (85.2% hit) · 0 evictions · 11968888832 B uploaded · resident 11968888832 B in 4838 experts (budget 18000000000 B)
+[vram-pool] step 4352: 29897 hits / 4919 misses (85.9% hit) · 0 evictions · 12176580608 B uploaded · resident 12176580608 B in 4919 experts (budget 18000000000 B)
+[vram-pool] step 4608: 31825 hits / 5039 misses (86.3% hit) · 0 evictions · 12469329920 B uploaded · resident 12469329920 B in 5039 experts (budget 18000000000 B)
+[vram-pool] step 4864: 33772 hits / 5140 misses (86.8% hit) · 0 evictions · 12711264256 B uploaded · resident 12711264256 B in 5140 experts (budget 18000000000 B)
+[vram-pool] step 5120: 35760 hits / 5200 misses (87.3% hit) · 0 evictions · 12859604992 B uploaded · resident 12859604992 B in 5200 experts (budget 18000000000 B)
+[vram-pool] step 5376: 37777 hits / 5231 misses (87.8% hit) · 0 evictions · 12934897664 B uploaded · resident 12934897664 B in 5231 experts (budget 18000000000 B)
+[vram-pool] step 5632: 39780 hits / 5276 misses (88.3% hit) · 0 evictions · 13047922688 B uploaded · resident 13047922688 B in 5276 experts (budget 18000000000 B)
+[vram-pool] step 5888: 41813 hits / 5291 misses (88.8% hit) · 0 evictions · 13087956992 B uploaded · resident 13087956992 B in 5291 experts (budget 18000000000 B)
+[vram-pool] step 6144: 43836 hits / 5316 misses (89.2% hit) · 0 evictions · 13151010816 B uploaded · resident 13151010816 B in 5316 experts (budget 18000000000 B)
+#   prefill 28797 ms = 1.1112 tok/s, decode 4.1493 tok/s over 128 tokens, strict false
+# FLOOR: MemAvailable 1447 MiB (floor 4000), SwapFree 11196 MiB (floor 0) — stopping before arithmetic~32 64 rep 0
