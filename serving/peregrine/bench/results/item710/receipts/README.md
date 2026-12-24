@@ -163,6 +163,9 @@ LOG-ONLY holds of the second evening (kilobytes of rows and logs; no build, no t
 growth) ran at a **4,000 MB root floor** with the MemAvailable gate at 32,000 MiB, a hard stop if the
 root fell under 3,000 MB mid-pass, and both readings written on each pass's readings file; anything
 that writes more than logs keeps the 8,000 MB floor. Each pass names its floor in its readings file.
+Two instruments, for the reader: the bench rows carry the binary's own default floor field
+(`floor_mib` 8,000), a property of the bench and not of these holds - the readings files are the
+record of the floor each hold ran at (the round-3 review's N-4, recorded here, not changed).
 
 | the second evening's holds | result |
 |---|---|
@@ -358,6 +361,11 @@ from that head; the fix head's suite is the row above.
   the second evening's holds): on the same file and the same prompt text, llama.cpp b13171 and the
   as-stored host chain both answer `{"answer": 42}` and stop, where the device chain rambles
   arithmetic nonsense for 128 tokens without EOS [receipt: `merge-gate/llama-b13171-greedy-32.out`,
-  `merge-gate/ud-host-32.rows.jsonl`, `merge-gate/ud-device-32.rows.jsonl`]. Item 831's fix has its
-  acceptance here: the device chain's first token and visible answer equal the host chain's and
-  llama.cpp's. The quality column above was taken on the device chain and carries its defect.
+  `merge-gate/ud-host-32.rows.jsonl`, `merge-gate/ud-device-32.rows.jsonl`]. That visible-answer
+  agreement is the merge gate's finding, not item 831's definition: item 831's own done-means is the
+  device upload serving `Q5_K` and `Q8_0` through the nous DP4A carriers as stored (no Q8 chart
+  conversion, no dequant fallback on a served path), the by-name refusal of what it cannot serve as
+  stored, and the pin on the UD file - the first-token agreement of the device chain against the
+  as-stored host chain at 32 and at 2K on the 3060 and the 3090 Ti - with the UD device row
+  re-measured beside the host row (the rebase note, section 6). The quality column above was taken
+  on the device chain and carries its defect.

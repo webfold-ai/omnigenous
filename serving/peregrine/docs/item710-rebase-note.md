@@ -36,11 +36,14 @@ tables:
   is `{Q3_K}` (`serving/peregrine/src/serve/gguf.rs`, the two constants).
 
 To extend: add one entry to the test's `entries` array - a name and a closure that calls the new
-serving function on empty inputs and matches its error to `MatvecError::Unsupported` (every other
-outcome means the entry serves the type) - and, if the basis gains a packed type, the type id to
-`GGUF_PACKED_WEIGHT_TYPES` beside the two constants. The rule stays one line: served as stored iff
-any entry serves it. What the table does NOT say is what the HOST loader serves natively: that is
-`chain_native_able` (section 3), a subset.
+serving function on empty inputs and reads its refusal: the two chart faces match
+`ChartNativeError::UnsupportedType { .. }` (`qwen4_load_tests.rs:717-730`), the carrier
+`MatvecError::UnsupportedQuant { .. }` (`:739-741`; there is no `MatvecError::Unsupported`), and the
+DP4A table is `Carrier::lattice_of_ggml_type(t).is_some()` (`:733`) - every other outcome means the
+entry serves the type. If the basis gains a packed type, add the type id to `GGUF_PACKED_WEIGHT_TYPES`
+beside the two constants. The rule stays one line: served as stored iff any entry serves it. What the
+table does NOT say is what the HOST loader serves natively: that is `chain_native_able` (section 3), a
+subset.
 
 ## 3. The iq4 carrier seam in the host expert loop, and the device refusal
 
@@ -105,13 +108,28 @@ the 3060) selects the `subgroupMax` forms, exact only where the width is the dev
 
 ## 6. The lossy Q5_K-to-Q8 re-chart on the device path (item 831 replaces it)
 
-`device_face` (`gpu.rs:6348`) re-charts a sub-Q8 chart at Q8 through the regular packer and charts
-`Q6_K` - whose scales run per 16 and have no exact per-32 pair - dequantized to f32 at Q8 (its doc,
-lines 6340-6342). That conversion is the lossy re-chart class the item 727 audit named; the merge
-gate's rows record its consequence as measured - the device chain's first token DISAGREES with the
-as-stored host chain's on the arithmetic prompt (`bench/results/item710/receipts/merge-gate/`) -
-and item 831 carries the fix. A rebase must not "fix" the disagreement by re-charting on the host
-side: the host loop is the as-stored reference, and the device path is what changes.
+`device_face` (`gpu.rs:6348`) builds the col-major `(words, dm)` chart a projection serves on the
+device from the served face, by three routes: (a) a sub-Q8 chart walked back and re-packed at Q8
+through the regular packer (`gpu.rs:6358-6376`); (b) **`native_gpu_chart`** (`model/quant.rs:1371`,
+called from `device_face` at `gpu.rs:6392`) - the stored `Q5_K`/`Q8_0` native face (the file's own
+block bytes) converted to the `Q8` DP4A chart: the codes re-based to unsigned and `d` folded to f16,
+which is the conversion item 831 is about - its own record names this site and the item 727 audit's
+reading of it (0 of 70,623,232 UD `Q8_0` blocks identical after the conversion); (c) the `Q6_K`
+fallback - `Q6_K`, whose scales run per 16 and have no exact per-32 pair, dequantized to f32 and
+charted at Q8 (`gpu.rs:6408-6425`). **The code's own docs disagree on route (b)'s exactness**, and
+item 831 is where that is settled: `gpu.rs:6341` says "native Q8_0/Q5_K faces exactly through
+[`native_gpu_chart`]" and `quant.rs:1359-1370` says "Nothing re-quantizes ... Q8_0 is exact outright",
+while `gpu.rs:6346-6347` says "the `Q5_K`-to-Q8-chart conversion above is the lossy re-chart class the
+item 727 audit named". The merge gate's rows record the consequence as measured - the device chain's
+first token DISAGREES with the as-stored host chain's on the arithmetic prompt
+(`bench/results/item710/receipts/merge-gate/`), and llama.cpp b13171 answers with the host chain.
+**Item 831's acceptance is its own done-means**: the device upload serves `Q5_K` and `Q8_0` faces
+through the nous DP4A carriers as stored (no Q8 chart conversion, no dequant fallback on a served
+path), refuses by name what it cannot serve as stored, and a pin on the UD file - the first-token
+agreement of the device chain against the as-stored host chain at 32 and at 2K - passes on the 3060
+and the 3090 Ti; the UD device row re-measured with the quality column beside the host row; the
+record on the item and in webfold-research. A rebase must not "fix" the disagreement by re-charting
+on the host side: the host loop is the as-stored reference, and the device path is what changes.
 
 ## 7. The rebase order: PR 113 first on main, then PR 115 without its chunk arm
 
@@ -158,4 +176,5 @@ is re-measured at `v0.5.0`, each with its receipt, the split tag on every compar
   both modes with every DIFF row named, the chain pin, the same-prompt-twice test, the UD-Q4_K_M row
   at 32 and 2K with the 16-token pin, the first-token disagreement, and llama.cpp b13171 beside the
   chain on the same file - the reference runtime answers with the as-stored host chain, not with the
-  device chain (section 6's defect, item 831's acceptance).
+  device chain (section 6's defect; item 831's acceptance is its own done-means, section 6, and the
+  visible-answer agreement is the merge gate's finding beside it).

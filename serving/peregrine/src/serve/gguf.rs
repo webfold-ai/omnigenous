@@ -161,7 +161,7 @@ pub const GGUF_PACKED_WEIGHT_TYPES: &[(u32, &str)] = &[
     (GGML_TYPE_IQ1_M, "IQ1_M"),
 ];
 
-/// **The basis's as-stored serving face at apeiron v0.4.2** (Orca item 700): every type that
+/// **The basis's as-stored serving face at apeiron v0.5.0** (Orca item 700): every type that
 /// `nous::engine::chart_native` serves straight from stored block bytes through one of its
 /// public serving entries - the exact `row_dot_native`/`row_dot_plan` face (Q8_0, Q4_K, Q5_K,
 /// Q6_K) and the bounded-error `row_dot_fast` face the chain's native row dot calls (Q8_0, Q2_K,
