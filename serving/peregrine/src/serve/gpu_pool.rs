@@ -89,6 +89,9 @@ static GATE: LazyLock<Mutex<Gate>> = LazyLock::new(|| Mutex::new(Gate::Unopened)
 /// caller's own segment keeps serving it. NEVER arms the gate: before the first routed call the
 /// answer is `false` and the chain runs today's path, the warmup token included.
 pub fn shared_rides(lw: &LayerW, layer: usize) -> bool {
+    if !rows_on() {
+        return false;
+    }
     let mut g = GATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -120,6 +123,21 @@ const GATHER_CAP: usize = 64;
 /// expert, so one tile always covers it.
 const BATCH_ROWS: usize = 64;
 
+/// `SERVEFOLD_VRAM_POOL_ROWS=0`: the per-ROW pool chain ([`vram_routed`], the decode step's
+/// expert seam, and the shared pair's ride with it) answers nothing and the host fastrow serves
+/// every expert, while the chunk prefill's BATCHED path ([`vram_routed_batch`]) keeps the pool.
+/// Unset or any other value keeps the per-row chain on (the item 659 behaviour). Measured on the
+/// UD-Q4_K_M file on the RTX 3060 (Orca item 708): with the per-row chain on, decode reads
+/// 3.65 to 4.54 tok/s against 5.13 to 5.39 with it off - eight experts a layer a token through
+/// the row kernels, the Q5_K and per-16 Q6_K projections' row gemvs among them, against the
+/// host's one weight pass over the eight - so the serving configuration this item recommends
+/// for the 8 GB card is the pool with the batch path and `ROWS=0`.
+fn rows_on() -> bool {
+    std::env::var("SERVEFOLD_VRAM_POOL_ROWS")
+        .map(|v| v != "0")
+        .unwrap_or(true)
+}
+
 /// **The `cpu_ffn` seam.** Arms the gate on the first routed MoE call (the env read happens
 /// once, inside [`open_gate`]), then answers for every call after: `true` = `out` holds the
 /// routed mixture (hits on the device, misses through today's CPU path), `false` = the gate is
@@ -136,6 +154,9 @@ pub fn vram_routed(
     out: &mut [f64],
     shared_out: Option<&mut [f64]>,
 ) -> bool {
+    if !rows_on() {
+        return false;
+    }
     let mut g = GATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
