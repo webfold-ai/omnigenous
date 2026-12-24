@@ -1,0 +1,5 @@
+== ud-device-32.rows.err: chunk lines from position 0
+pos 0..32 rows 32: wall 13373.1 ms, device submits 2874.0 ms (21.5 percent), host seams 10292.2 ms, routed experts 7803.9 ms over 0 rows on the device
+pos 0..58 rows 58: wall 17757.5 ms, device submits 3592.9 ms (20.2 percent), host seams 14104.7 ms, routed experts 10615.5 ms over 0 rows on the device
+pos 0..53 rows 53: wall 15642.2 ms, device submits 3203.3 ms (20.5 percent), host seams 12355.0 ms, routed experts 9127.1 ms over 0 rows on the device
+over 3 chunk lines: wall 13373.1 to 17757.5 ms; device submits 2874.0 to 3592.9 ms = 20.2 to 21.5 percent of the wall; host seams 10292.2 to 14104.7 ms; routed experts 7803.9 to 10615.5 ms over [0] rows on the device

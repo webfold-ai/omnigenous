@@ -1,0 +1,2 @@
+2026-12-23T20:26:16Z lease taken (mg2-pin-32): MemAvailable 43264 MiB, root 5859 MB, vram free 7839 MiB, load 3.44 4.24 4.93
+2026-12-23T20:26:16Z ADMISSION-REFUSED (mg2-pin-32): MemAvailable 43264 MiB (gate 32000), root 5859 MB (floor 8000)

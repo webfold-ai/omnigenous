@@ -1,2 +1,3 @@
-  allowed  3090  (README.md:241): the RTX 3090 Ti product name - the owner's desktop host, whose lease the item 709 lane owns
-README.md: 195 distinct numbers; 71 receipt files searched; 0 occurrence(s) in no receipt
+  allowed  3090  (README.md:327): the RTX 3090 Ti product name - the owner's desktop host, whose lease the item 709 lane owns
+  allowed  3090  (README.md:369): the RTX 3090 Ti product name - the owner's desktop host, whose lease the item 709 lane owns
+README.md: 375 distinct numbers; 149 receipt files searched; 0 occurrence(s) in no receipt

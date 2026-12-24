@@ -1,0 +1,3 @@
+2026-12-23T20:06:55Z hand-off: 649s must pass after this lane's last release
+2026-12-23T20:17:44Z lease taken (mg2-pin-32): MemAvailable 40244 MiB, root 10402 MB, vram free 7839 MiB, load 5.01 3.98 5.26
+2026-12-23T20:17:44Z ADMISSION-REFUSED (mg2-pin-32): MemAvailable 40244 MiB (gate 42000), root 10402 MB (floor 8000)
