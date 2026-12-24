@@ -357,3 +357,90 @@ fn batched_device_experts_pin_the_host_fold() {
         "the same prompt twice through the batched expert path moved {twice:.3e}, over 5 % of {scale:.3e}"
     );
 }
+
+/// **THE DEVICE EXPERT PATH REPRODUCES THE HOST EXPERT SEAM'S TOKENS ON THE REAL FILE** (Orca
+/// item 708; the item 710 acceptance for this seam, at the v0.5.0 basis). One loaded checkpoint,
+/// the chunk prefill at 64 over `PEREGRINE_REAL_PROMPT_FILE` (token ids), twice in one process:
+/// first with the routed experts on the HOST (`SERVEFOLD_CHUNK_EXPERTS=perrow` — the per-row
+/// as-stored host loop, the expert seam the item 710 device chain ran, whose first token the
+/// as-stored host chain and llama.cpp b13171 agree on), then with the experts ON the device
+/// through the carriers the basis serves their types with (`SERVEFOLD_VRAM_POOL=1`, the batched
+/// path: the DP4A batch GEMM, the cooperative-matrix GEMM for the IQ4 lattice pair, the row
+/// kernel for Q5_K and the per-16 Q6_K chart). The first 16 greedy ids must be EQUAL: the expert
+/// seam moves to the device without moving a token. The boundary logits' max |device − host| over
+/// the row scale is the seam's own number and is printed. The as-stored HOST CHAIN's first ids
+/// over the same prompt (`cpu_step_qwen4exp`) are printed beside for the record and are NOT
+/// asserted: the device chain's dense Q5_K faces are item 831's (the item 710 merge gate measured
+/// the two chains' first-token disagreement), so this pin separates the seam from the chain.
+/// Ignored unless `PEREGRINE_REAL_QWEN4_GGUF` names the file (the pool's gate is process-global:
+/// run alone).
+#[test]
+#[ignore = "the real checkpoint: set PEREGRINE_REAL_QWEN4_GGUF and PEREGRINE_REAL_PROMPT_FILE; run alone"]
+fn device_experts_reproduce_the_host_expert_seam_on_the_real_file() {
+    if unsafe { Vk::load() }.is_err() {
+        eprintln!("qwen4 chunk test: no Vulkan device — skipping");
+        return;
+    }
+    let Ok(gguf) = std::env::var("PEREGRINE_REAL_QWEN4_GGUF") else {
+        eprintln!("PEREGRINE_REAL_QWEN4_GGUF unset — skipping");
+        return;
+    };
+    let prompt: Vec<usize> = std::fs::read_to_string(
+        std::env::var("PEREGRINE_REAL_PROMPT_FILE").expect("PEREGRINE_REAL_PROMPT_FILE"),
+    )
+    .expect("read the prompt file")
+    .split_whitespace()
+    .map(|w| w.parse().expect("prompt ids are token numbers"))
+    .collect();
+    let tmax: usize = std::env::var("PEREGRINE_REAL_QWEN4_TMAX")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(4096);
+    assert!(
+        prompt.len() < tmax,
+        "the prompt must fit the context {tmax}"
+    );
+    let m = load_model_qwen4exp_gguf(&gguf, Carrier::Q4, false);
+    // THE HOST SEAM: the per-row as-stored loop; the pool gate is never asked
+    std::env::set_var("SERVEFOLD_CHUNK_EXPERTS", "perrow");
+    std::env::remove_var("SERVEFOLD_VRAM_POOL");
+    let mut g = GpuDecode::new(&m, tmax as u32).expect("the qwen4 device context builds");
+    let (host_logits, host_ids) = run(&mut g, &m, &prompt, 64);
+    eprintln!("[seam-pin] the host expert seam on the device chain: first16 {host_ids:?}");
+    // THE DEVICE SEAM: the pool arms at the first routed call (the gate reads the env once)
+    std::env::remove_var("SERVEFOLD_CHUNK_EXPERTS");
+    std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+    std::env::set_var("SERVEFOLD_VRAM_POOL_BYTES", "5000000000");
+    std::env::set_var("SERVEFOLD_VRAM_POOL_REPORT", "0");
+    let (dev_logits, dev_ids) = run(&mut g, &m, &prompt, 64);
+    eprintln!("[seam-pin] the device expert seam: first16 {dev_ids:?}",);
+    let scale = host_logits
+        .iter()
+        .fold(0f64, |a, &v| a.max(f64::from(v.abs())));
+    let worst = dev_logits
+        .iter()
+        .zip(&host_logits)
+        .map(|(&d, &h)| (f64::from(d) - f64::from(h)).abs())
+        .fold(0f64, f64::max);
+    eprintln!(
+        "[seam-pin] boundary max |device-host seam| {worst:.3e} of scale {scale:.3e} ({:.2} %)",
+        100.0 * worst / scale
+    );
+    // THE HOST CHAIN, for the record: the as-stored cpu chain over the same prompt
+    let mut reft = sm::Qwen4State::new(&m.cfg);
+    let mut cpu_logits = Vec::new();
+    for &t in &prompt {
+        cpu_logits = sm::cpu_step_qwen4exp(&m, &mut reft, t);
+    }
+    let cpu_first = argmax(&cpu_logits.iter().map(|&v| v as f32).collect::<Vec<_>>());
+    eprintln!(
+        "[seam-pin] the host chain's first id {cpu_first} beside the device chain's {} ({}; the dense \
+         faces are item 831's)",
+        dev_ids[0],
+        if cpu_first == dev_ids[0] { "AGREE" } else { "DISAGREE" }
+    );
+    assert_eq!(
+        dev_ids, host_ids,
+        "the device expert seam moved the chunk prefill's greedy ids off the host seam's"
+    );
+}
