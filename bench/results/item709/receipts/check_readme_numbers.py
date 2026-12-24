@@ -30,7 +30,8 @@ ALLOW = {
     "688": "the Orca item number of the record the Prism fork row is quoted from - a name",
     "1838": "the Prism fork's prefill figure, QUOTED from the item 688 record and not re-run here: that record is its receipt, named on the row",
     "93.33": "the Prism fork's decode figure, QUOTED from the item 688 record and not re-run here: that record is its receipt, named on the row",
-    "24,564": "the 3090 Ti's VRAM in MiB as the card reports it - the product's nameplate, in the hold's host readings where a hold has them",
+    "2562048": "the bench's --ctx argument (the two context lengths it runs) - a command, not a measurement",
+    "1464": "the --vs-cpu limits argument (the layer depths it probes) - a command, not a measurement",
 }
 
 
