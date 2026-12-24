@@ -2013,7 +2013,9 @@ impl Chunk {
                     1,
                 )
                 .map_err(|e| {
-                    format!("layer {li} head {h} token {t}: the GDN host per-token rule refused: {e:?}")
+                    format!(
+                        "layer {li} head {h} token {t}: the GDN host per-token rule refused: {e:?}"
+                    )
                 })?;
                 out.extend_from_slice(&row);
             }
@@ -2032,7 +2034,6 @@ impl Chunk {
         }
         Ok(())
     }
-
 }
 
 /// The chunk path's shared state: the C-row windows and charts, the dynamic pipelines, and the
@@ -4076,9 +4077,7 @@ mod chunk_tests {
             .prefill_prompt(ids, 0, 32, false)
             .expect("the dial-zero prefill");
         let l = rows.pop().expect("one row");
-        let t = (0..l.len())
-            .max_by(|&a, &b| l[a].total_cmp(&l[b]))
-            .unwrap();
+        let t = (0..l.len()).max_by(|&a, &b| l[a].total_cmp(&l[b])).unwrap();
         assert_eq!(
             t, 4754,
             "the dial-zero first continuation token is not the recorded one"
