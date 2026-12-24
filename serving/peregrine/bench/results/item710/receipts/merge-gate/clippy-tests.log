@@ -1,0 +1,139 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Checking peregrine v0.1.0 (<lane-home>/omnigenous/serving/peregrine)
+error: the loop variable `r` is used to index `rows`
+   --> serving/peregrine/src/serve/model/zaya/tests.rs:114:14
+    |
+114 |     for r in 0..m {
+    |              ^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
+help: consider using an iterator and enumerate()
+    |
+114 -     for r in 0..m {
+114 +     for (r, <item>) in rows.iter().enumerate().take(m) {
+    |
+
+error: the loop variable `r` is used to index `rows`
+   --> serving/peregrine/src/serve/model/zaya/tests.rs:175:14
+    |
+175 |     for r in 0..m {
+    |              ^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+help: consider using an iterator and enumerate()
+    |
+175 -     for r in 0..m {
+175 +     for (r, <item>) in rows.iter().enumerate().take(m) {
+    |
+
+error: manual `RangeInclusive::contains` implementation
+   --> serving/peregrine/src/serve/model/zaya/tests.rs:272:13
+    |
+272 |     assert!(n >= 60 && n <= 64, "long_prompt landed at {n}");
+    |             ^^^^^^^^^^^^^^^^^^ help: use: `(60..=64).contains(&n)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_range_contains
+    = note: `-D clippy::manual-range-contains` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_range_contains)]`
+
+error: casting to the same type is unnecessary (`usize` -> `usize`)
+   --> serving/peregrine/src/serve/model/zaya/tests.rs:492:29
+    |
+492 |     let (h, nh, nkv, hd) = (cfg.hidden as usize, cfg.nh, cfg.nkv, cfg.hd);
+    |                             ^^^^^^^^^^^^^^^^^^^ help: try: `cfg.hidden`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#unnecessary_cast
+    = note: `-D clippy::unnecessary-cast` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::unnecessary_cast)]`
+
+error: the loop variable `i` is used to index `r`
+   --> serving/peregrine/src/serve/model/zaya/tests.rs:634:22
+    |
+634 |             for i in 0..rh {
+    |                      ^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+help: consider using an iterator and enumerate()
+    |
+634 -             for i in 0..rh {
+634 +             for (i, <item>) in r.iter_mut().enumerate().take(rh) {
+    |
+
+error: the loop variable `i` is used to index `lg`
+   --> serving/peregrine/src/serve/model/zaya/tests.rs:682:22
+    |
+682 |             for i in 0..=cfg.experts {
+    |                      ^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+help: consider using an iterator and enumerate()
+    |
+682 -             for i in 0..=cfg.experts {
+682 +             for (i, <item>) in lg.iter().enumerate().take(cfg.experts + 1) {
+    |
+
+error: useless use of `format!`
+   --> serving/peregrine/src/serve/model/asstored_tests.rs:202:14
+    |
+202 |     let p0 = format!("blk.0.");
+    |              ^^^^^^^^^^^^^^^^^ help: consider using `.to_string()`: `"blk.0.".to_string()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#useless_format
+    = note: `-D clippy::useless-format` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::useless_format)]`
+
+error: very complex type used. Consider factoring parts into `type` definitions
+   --> serving/peregrine/src/serve/model/qwen4_load_tests.rs:712:18
+    |
+712 |     let entries: [(&str, Box<dyn Fn(u32) -> bool>); 4] = [
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+    = note: `-D clippy::type-complexity` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: useless use of `vec!`
+   --> serving/peregrine/src/serve/model/fold_prune.rs:720:17
+    |
+720 |                 &vec![0i128; 8],
+    |                 ^^^^^^^^^^^^^^^ help: you can use a slice directly: `&[0i128; 8]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#useless_vec
+    = note: `-D clippy::useless-vec` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::useless_vec)]`
+
+error: useless use of `vec!`
+   --> serving/peregrine/src/serve/model/hadamard.rs:756:33
+    |
+756 |         assert!(odd.unfold("w", &mut vec![0f32; 12], 12, None).is_err());
+    |                                 ^^^^^^^^^^^^^^^^^^^ help: you can use a slice directly: `&mut [0f32; 12]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#useless_vec
+
+error: useless use of `vec!`
+   --> serving/peregrine/src/serve/model/hadamard.rs:904:57
+    |
+904 |             .fold_activation("blk.0.attn_q.weight", 16, &mut vec![0f32; 16], None)
+    |                                                         ^^^^^^^^^^^^^^^^^^^ help: you can use a slice directly: `&mut [0f32; 16]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#useless_vec
+
+error: useless use of `vec!`
+   --> serving/peregrine/src/serve/model/hadamard.rs:907:39
+    |
+907 |             .fold_activation("w", 24, &mut vec![0f32; 24], None)
+    |                                       ^^^^^^^^^^^^^^^^^^^ help: you can use a slice directly: `&mut [0f32; 24]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#useless_vec
+
+error: could not compile `peregrine` (lib test) due to 12 previous errors

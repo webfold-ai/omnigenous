@@ -1,0 +1,14 @@
+2026-12-23T21:53:10Z hand-off: 1800s must pass after this lane's last release
+2026-12-23T22:23:10Z lease taken (mg2-2k-a): MemAvailable 44820 MiB, root 5832 MB, vram free 7839 MiB, load 1.09 1.09 1.42
+== 2026-12-23T22:23:10Z hold (a) at 4de3ce62: the 2K rows, dial-off; bin a60e448b4cfd7e6a; MemAvailable 44820 MiB; root 5832 MB
+-- arithmetic ~2048, the auto arm, 2026-12-23T22:23:10Z; load 1.09 1.09 1.42
+bench(auto-arithmetic) rc=0 at 2026-12-23T22:28:53Z; rows 1; chunk lines 33
+   load 55.84 s, RSS 23702.8 MiB
+   arithmetic~2048 auto: ttft 262104 ms, prefill 7.8671 tok/s, decode 5.6098 tok/s; first16 [760, 3296, 16561, 364, 279, 2542, 314, 220]
+-- format ~2048, the seq arm, 2026-12-23T22:28:53Z; load 5.11 3.75 2.50
+bench(seq-format) rc=0 at 2026-12-23T22:36:29Z; rows 1; chunk lines 0
+   load 56.2 s, RSS 23702.9 MiB
+   format~2048 seq: ttft 374034 ms, prefill 5.5049 tok/s, decode 5.2997 tok/s; first16 [760, 1156, 579, 9640, 369, 264, 2612, 314]
+== 2026-12-23T22:36:29Z hold done
+2026-12-23T22:36:29Z job (mg2-2k-a) rc=0
+2026-12-23T22:36:32Z lease released (mg2-2k-a)

@@ -1,0 +1,13 @@
+== mg2-llama-r2: the readings at the start, 2026-12-23T23:14:08Z; the root floor for this log-only hold 4000 MB, the hard stop 3000 MB, the MemAvailable gate 32000 MiB
+Filesystem                        1048576-blocks   Used Available Capacity Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv         722051 685811      5818     100% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       27941       29108       22647       39147       44819
+Swap:           8191        7710         481
+load: 7.73 5.99 3.74
+== the readings at the end, 2026-12-23T23:44:59Z, rc 0
+Filesystem                        1048576-blocks   Used Available Capacity Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv         722051 672313     19316      98% /
+               total        used        free      shared  buff/cache   available
+Mem:           72760       29078        3945       22647       63791       43681
+Swap:           8191        7709         482

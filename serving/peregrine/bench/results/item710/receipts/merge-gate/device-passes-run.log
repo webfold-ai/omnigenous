@@ -1,0 +1,27 @@
+== waiting for the restored pair, 2026-12-23T17:59:32Z
+d37d19099ff3c2ee  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+419b93856e79a6f2  Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+verified at 2026-12-23T18:09:32Z
+== pass a (mg-same-prompt) start 2026-12-23T18:10:02Z
+pass a rc=0 at 2026-12-23T18:25:10Z
+2026-12-23T18:23:43Z lease taken (mg-same-prompt): MemAvailable 43751 MiB, root 26520 MB, vram free 7839 MiB, load 1.12 3.60 4.96
+same-prompt-twice fixture rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 1.24s
+same-prompt-twice UD rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 78.45s
+2026-12-23T18:25:07Z job (mg-same-prompt) rc=0
+2026-12-23T18:25:10Z lease released (mg-same-prompt)
+== pass b (mg-ud-rows) start 2026-12-23T18:25:10Z
+pass b rc=0 at 2026-12-23T19:17:44Z
+2026-12-23T18:55:10Z lease taken (mg-ud-rows): MemAvailable 40992 MiB, root 11797 MB, vram free 7839 MiB, load 11.68 6.85 5.55
+bench(32) rc=0 at 2026-12-23T19:04:32Z; rows 6, nll 3
+bench(2K) rc=0 at 2026-12-23T19:17:41Z; rows 1
+2026-12-23T19:17:41Z job (mg-ud-rows) rc=0
+2026-12-23T19:17:44Z lease released (mg-ud-rows)
+== pass c (mg-ud-pin) start 2026-12-23T19:17:44Z
+pass c rc=73 at 2026-12-23T19:47:44Z
+2026-12-23T19:47:44Z lease taken (mg-ud-pin): MemAvailable 38157 MiB, root 3955 MB, vram free 7839 MiB, load 6.72 10.95 10.47
+2026-12-23T19:47:44Z ADMISSION-REFUSED (mg-ud-pin): MemAvailable 38157 MiB (gate 32000), root 3955 MB (floor 8000)
+== step D (the host chain, no lease) 2026-12-23T19:47:44Z
+pass D rc=0 at 2026-12-23T19:49:03Z
+bench(host) rc=0 at 2026-12-23T19:49:03Z; rows 1
+  first token: DISAGREE (760 vs 4754); first 16: 0 of 16 agree; first differing index 0
+== 2026-12-23T19:49:03Z the device passes done
