@@ -2,8 +2,8 @@
 //! charts, the 2-bit superblock (`rowq2s`/`dsb`), f16 rows, and the native-ternary projections.
 
 use super::*;
-use apeiron::gpu::simt::Carrier;
 use modelfold::quant::gptq::{gptq_affine, gptq_ternary};
+use nous::gpu::simt::Carrier;
 
 /// Pack an f32 weight matrix `[m,k]` to the **3-trit ternary basis** (`levels` balanced trits,
 /// `maxlev=(3^levels−1)/2`; `levels=3` ⇒ 27 codes covering the 4-bit range) with GPTQ
@@ -1108,7 +1108,7 @@ pub fn tern3_pack_q3_naive(w: &[f32], m: usize, k: usize) -> Proj {
         cbc: Vec::new(),
         cbs: Vec::new(),
         cbs32: Vec::new(),
-        words: apeiron::gpu::simt::q3_planes_gpu_chart(&codes, m, k),
+        words: nous::gpu::simt::q3_planes_gpu_chart(&codes, m, k),
         dm: dmw,
         dmf: vec![],
         rowq,
@@ -1229,13 +1229,15 @@ pub fn q4k_passthrough_raw(name: &str, raw: Vec<u8>, k: usize) -> Result<Proj, S
     })
 }
 
-/// **The native face packer** — a Q5_K / Q6_K / Q8_0 slab served from its OWN block bytes,
-/// VERBATIM (`Proj::rown`). Where [`q4k_passthrough`] repacks Q4_K 1:1 into the row-chart faces
-/// (the file's codes are the chart's codes), the K-quants' own layouts are already exactly what
-/// apeiron's `q8act_*_row_fast` kernels stream — so the face is the file: a copy of the bytes,
-/// no decode, no repack, no scale fold, zero added weight error. Re-quantizing this slab into
-/// the min/max chart measured ~+8% weight RMS (the Q5_K `ffn_down_exps` that broke the decode);
-/// holding it f16 measured ~0.02% but at 2 B/weight (+12.6 GB resident on the real file).
+/// **The native face packer** — a Q5_K / Q6_K / Q8_0 / IQ4_XS / IQ4_NL slab served from its OWN block
+/// bytes, VERBATIM (`Proj::rown`). Where [`q4k_passthrough`] repacks Q4_K 1:1 into the row-chart
+/// faces (the file's codes are the chart's codes), the K-quants' own layouts are already exactly
+/// what apeiron's `q8act_*_row_fast` kernels stream, and the IQ4 blocks are exactly what the nous
+/// iq4 carrier's row dot folds (`iq4_carrier::iq4_rows`, Orca item 710) — so the face is the file:
+/// a copy of the bytes, no decode, no repack, no scale fold, zero added weight error. Re-quantizing
+/// this slab into the min/max chart measured ~+8% weight RMS (the Q5_K `ffn_down_exps` that broke
+/// the decode); holding it f16 measured ~0.02% but at 2 B/weight (+12.6 GB resident on the real
+/// file).
 ///
 /// `raw` is the slab's storage (`Gguf::raw_range`), `m·k` elements, `k` a multiple of the
 /// family's block width. `mirror` keeps the caller's f32 dequant as the reference face (tests);
@@ -1249,10 +1251,16 @@ pub fn native_face_proj(
     mirror: bool,
     cpu: &[f32],
 ) -> Result<Proj, String> {
-    use crate::serve::gguf::{block_geom, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0};
-    if !matches!(ggml_type, GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0) {
+    use crate::serve::gguf::{
+        block_geom, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,
+        GGML_TYPE_Q8_0,
+    };
+    if !matches!(
+        ggml_type,
+        GGML_TYPE_Q5_K | GGML_TYPE_Q6_K | GGML_TYPE_Q8_0 | GGML_TYPE_IQ4_XS | GGML_TYPE_IQ4_NL
+    ) {
         return Err(format!(
-            "{name}: native face needs Q5_K/Q6_K/Q8_0, got {} ({ggml_type})",
+            "{name}: native face needs Q5_K/Q6_K/Q8_0/IQ4_XS/IQ4_NL, got {} ({ggml_type})",
             crate::serve::gguf::ggml_type_name(ggml_type)
         ));
     }

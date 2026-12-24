@@ -1,6 +1,6 @@
 //! The as-stored PQ2_0 chart for apeiron's per-128-scale-group DP4A gemv
-//! (`apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module`), laid out by apeiron itself
-//! (`apeiron::engine::pq2_0_chart_layout`) straight off the file's bytes, nothing dequantized.
+//! (`nous::gpu::simt::dp4a::gemv_dp4a_pq2_module`), laid out by apeiron itself
+//! (`nous::engine::pq2_0_chart_layout`) straight off the file's bytes, nothing dequantized.
 //!
 //! The file stores each row as `k / 128` blocks of 34 bytes — an fp16 scale `d`, then 32 code
 //! bytes, weight `4m + l` at bits `2l..2l+2` of byte `m` (`Q2_0`'s order; the measured one, see
@@ -20,7 +20,7 @@
 #[cfg(any(test, feature = "oracle"))]
 use rayon::prelude::*;
 
-use apeiron::engine::pq2_0_chart_layout;
+use nous::engine::pq2_0_chart_layout;
 
 use crate::serve::gguf::Gguf;
 use crate::serve::gguf::GGML_TYPE_PQ2_0;

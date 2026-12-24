@@ -5,8 +5,12 @@
 //! ```text
 //! qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto]
 //!                              [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE]
-//!                              [--device]
+//!                              [--device] [--nll]
 //! ```
+//!
+//! `--nll` adds the quality column: for each scored prompt, the teacher-forced bits per token of
+//! its own rendered text through the served read (`Engine::bits_per_token`, the state constructor
+//! the served path uses) and its perplexity `2^bits`, one `nll` row per prompt.
 //!
 //! One load serves every arm. The item-523 scored prompts (arithmetic, format, coding), each
 //! rendered with the chat template, thinking OFF, and brought to ~`n_prompt` post-template tokens
@@ -129,9 +133,17 @@ fn swap_free_mib() -> u64 {
         .map_or(0, |kb| kb >> 10)
 }
 
-/// The least swap the box must keep free for a run to start: under it the pass stops and records
-/// (the kernel's OOM victim would be the largest resident set — this bench).
-const SWAP_FREE_FLOOR_MIB: u64 = 2_000;
+/// The least swap the box must keep free for a run to start (the kernel's OOM victim would be
+/// the largest resident set - this bench): under it the pass stops and records `floor` and exits
+/// 73. `ITEM578_SWAP_FLOOR_MIB` sets it for a pass; the default is the 2,000 MiB the item 578
+/// passes ran with. A pass that lowers it records the `SwapFree` it ran beside (the load row's
+/// `swap_free_mib_before`, the floor row's `swap_free_mib`).
+fn swap_free_floor_mib() -> u64 {
+    std::env::var("ITEM578_SWAP_FLOOR_MIB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2_000)
+}
 
 /// `/proc/loadavg`'s one-minute figure, as the row's co-tenant record.
 fn load1() -> f64 {
@@ -227,7 +239,7 @@ fn main() {
         args.get(2).and_then(|v| v.parse::<usize>().ok()),
         args.get(3).and_then(|v| v.parse::<usize>().ok()),
     ) else {
-        note("usage: qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto] [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE]");
+        note("usage: qwen4_e3a_bench <model.gguf> <n_prompt[,n_prompt2]> <n_gen> <ctx> [--arms seq,16,32,64,auto] [--repeat N] [--prompts all|arithmetic,format,coding] [--pin FILE] [--device] [--nll]");
         std::process::exit(64);
     };
     let nps: Vec<usize> = np
@@ -240,6 +252,7 @@ fn main() {
     let which = flag(&args, "--prompts").unwrap_or_else(|| "all".into());
     let pin_file = flag(&args, "--pin");
     let device = args.iter().any(|a| a == "--device");
+    let nll = args.iter().any(|a| a == "--nll");
     #[cfg(not(feature = "gpu"))]
     assert!(
         !device,
@@ -371,6 +384,24 @@ fn main() {
             serde_json::json!({"gguf": path, "prompts": listed}).to_string(),
         );
         note(&format!("prompts written to {f}"));
+    }
+    // ── the quality column: the scored prompts' own text, teacher-forced through the served read ──
+    if nll {
+        for fx in &scored {
+            let text = render_chat(&fx.user);
+            let ids = tok.encode(&text);
+            let t0 = Instant::now();
+            let bits = engine.bits_per_token(&ids);
+            emit(serde_json::json!({
+                "kind": "nll",
+                "name": fx.name,
+                "prompt_tokens": ids.len(),
+                "bits_per_token": (bits * 1e4).round() / 1e4,
+                "perplexity": (2f64.powf(bits) * 1e3).round() / 1e3,
+                "chain": if device { "device" } else { "cpu" },
+                "seconds": (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            }));
+        }
     }
 
     // ── one run: fresh state, the prefill under the arm, the decode by the sequential step ──
@@ -521,14 +552,15 @@ fn main() {
             for arm in &arms {
                 let mem = mem_avail_mib();
                 let swap = swap_free_mib();
-                if mem < floor_mib() || swap < SWAP_FREE_FLOOR_MIB {
+                let swap_floor = swap_free_floor_mib();
+                if mem < floor_mib() || swap < swap_floor {
                     note(&format!(
-                        "FLOOR: MemAvailable {mem} MiB (floor {}), SwapFree {swap} MiB (floor {SWAP_FREE_FLOOR_MIB}) — stopping before {name} {} rep {rep}",
+                        "FLOOR: MemAvailable {mem} MiB (floor {}), SwapFree {swap} MiB (floor {swap_floor}) — stopping before {name} {} rep {rep}",
                         floor_mib(),
                         arm.name
                     ));
                     emit(
-                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "floor_mib": floor_mib(), "swap_free_mib": swap, "at": format!("{name} {} rep {rep}", arm.name)}),
+                        serde_json::json!({"kind": "floor", "mem_avail_mib": mem, "floor_mib": floor_mib(), "swap_free_mib": swap, "swap_free_floor_mib": swap_floor, "at": format!("{name} {} rep {rep}", arm.name)}),
                     );
                     let _ = std::io::stdout().flush();
                     std::process::exit(73);

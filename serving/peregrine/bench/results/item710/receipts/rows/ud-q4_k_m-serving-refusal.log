@@ -1,0 +1,10 @@
+# the release bench binary on the UD-Q4_K_M pair at 53ea093d: the load's own stderr, its first 8 lines, then the count of the repeated panic line
+# loading <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 54567 MiB, vram free 7839 MiB, load 2.48
+
+thread '<unnamed>' (145799) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+IQ4_XS is served AS STORED or not at all: this build has no IQ4_XS decoder (Orca item 523)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (145803) panicked at serving/peregrine/src/serve/gguf.rs:1577:5:
+IQ4_XS is served AS STORED or not at all: this build has no IQ4_XS decoder (Orca item 523)
+# panic lines: 3712 (the same refusal in every rayon thread of the expert loop)

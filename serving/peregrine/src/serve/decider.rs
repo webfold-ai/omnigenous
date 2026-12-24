@@ -11,16 +11,16 @@
 //!      indicator, and the class-conditional [`CountLM`] Kneser–Ney bits-per-byte differential
 //!      `bpb_small(x) − bpb_large(x)`), quantized to `i8` (`[-127, 127]`).
 //! 2. **Exact-Integer Gram Accumulation (`SEED-2`)**:
-//!    * [`apeiron::learn::syrk_i8::syrk_fold`] folds the `i8` design matrix `X` into an exact
+//!    * [`nous::learn::syrk_i8::syrk_fold`] folds the `i8` design matrix `X` into an exact
 //!      `i64` Gram accumulator `G = XᵀX` (`Sanguine.TrainingCollapse.gram_stack` — order-free,
 //!      shard-mergeable, zero float rounding).
 //! 3. **Q32.32 SPD Cholesky Readout (`FACE-3`)**:
-//!    * [`apeiron::learn::solve::chol::chol_solve`] solves `(G/N + λI) W = XᵀY/N` in Q32.32 fixed
+//!    * [`nous::learn::solve::chol::chol_solve`] solves `(G/N + λI) W = XᵀY/N` in Q32.32 fixed
 //!      point (`i64` words with equilibration and one exact-residual refinement step) for two
 //!      non-causal readout heads simultaneously (`k = 2`: col 0 = `tier` large probability,
 //!      col 1 = `search` probability).
 //! 4. **Spectral Cone Diagnostic (`REG-3`) & Reservoir Baseline (`REG-4`)**:
-//!    * Computes [`cone_fraction`] (`Σ_{i≤r} λ_i² / ‖G‖_F²`) via [`apeiron::learn::solve::eig::top_eigh`]
+//!    * Computes [`cone_fraction`] (`Σ_{i≤r} λ_i² / ‖G‖_F²`) via [`nous::learn::solve::eig::top_eigh`]
 //!      and benchmarks against a Random Fourier Features (`RFF`) + ridge reservoir baseline on
 //!      the same held-out split.
 //! 5. **HTTP Contract (text only; no image encoder or held-out probability calibration)**:
@@ -30,12 +30,12 @@
 
 use crate::countlm::{CountLM, Reader};
 use crate::serve::server::{esc, field, jnum, jstr, read_request, respond};
-use apeiron::learn::solve::chol::chol_solve;
-use apeiron::learn::solve::eig::top_eigh;
-use apeiron::learn::syrk_i8::syrk_fold;
 use apeiron::map::hashtrinity::base64::engine::general_purpose::STANDARD;
 use apeiron::map::hashtrinity::base64::Engine;
 use modalities::spectral_image::{RgbImage, SpectralImage};
+use nous::learn::solve::chol::chol_solve;
+use nous::learn::solve::eig::top_eigh;
+use nous::learn::syrk_i8::syrk_fold;
 use std::io::Write;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -173,7 +173,7 @@ pub struct FoldDecider {
     w_tier: [f64; D_TOTAL],
     /// Solved Q32.32 ridge weights for the `search` head (`D_TOTAL` entries).
     w_search: [f64; D_TOTAL],
-    /// Maximum Q32.32 residual reported by `apeiron::learn::solve::chol::chol_solve`.
+    /// Maximum Q32.32 residual reported by `nous::learn::solve::chol::chol_solve`.
     pub chol_residual_max: i64,
     /// Spectral cone fraction `Σ_{k≤8} λ_k² / ‖G‖_F²` (`REG-3`).
     pub cone_fraction_r8: f64,
@@ -321,7 +321,7 @@ fn gram_inverse(a_q32: &[i64], dim: usize) -> Result<Vec<f64>, String> {
         b[i * dim + i] = Q32_ONE as i64;
     }
     let solved = chol_solve(a_q32, &b, dim, dim)
-        .map_err(|e| format!("apeiron::chol_solve (inverse) failed: {e:?}"))?;
+        .map_err(|e| format!("nous::chol_solve (inverse) failed: {e:?}"))?;
     let mut inv = vec![0.0_f64; dim * dim];
     for i in 0..dim {
         for j in 0..dim {
@@ -544,8 +544,8 @@ pub fn lift_i8_with_image(
 }
 
 impl FoldDecider {
-    /// Fit the closed-form decider in one pass over `examples` using [`apeiron::learn::syrk_i8::syrk_fold`]
-    /// and [`apeiron::learn::solve::chol::chol_solve`].
+    /// Fit the closed-form decider in one pass over `examples` using [`nous::learn::syrk_i8::syrk_fold`]
+    /// and [`nous::learn::solve::chol::chol_solve`].
     pub fn fit(examples: &[DeciderExample], lambda: f64) -> Result<Self, String> {
         let t0 = Instant::now();
         if examples.is_empty() {
@@ -607,7 +607,7 @@ impl FoldDecider {
 
         let g_zero = vec![0_i64; dim * dim];
         let g_i64 = syrk_fold(g_zero, &x_i8, rows, dim)
-            .map_err(|e| format!("apeiron::syrk_fold failed: {e:?}"))?;
+            .map_err(|e| format!("nous::syrk_fold failed: {e:?}"))?;
 
         // The flat cross-moment, kept so a revocation can subtract from it.
         let mut xty_flat = vec![0_i64; dim * 2];
@@ -661,7 +661,7 @@ impl FoldDecider {
         }
 
         let solved = chol_solve(&a_q32, &b_q32, dim, 2)
-            .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
+            .map_err(|e| format!("nous::chol_solve failed: {e:?}"))?;
 
         let mut w_tier = [0.0_f64; D_TOTAL];
         let mut w_search = [0.0_f64; D_TOTAL];
@@ -802,7 +802,7 @@ impl FoldDecider {
                 (((self.xty_i64[j * 2 + 1] as f64) / scale_norm) * Q32_ONE).round() as i64;
         }
         let solved = chol_solve(&a_q32, &b_q32, dim, 2)
-            .map_err(|e| format!("apeiron::chol_solve failed: {e:?}"))?;
+            .map_err(|e| format!("nous::chol_solve failed: {e:?}"))?;
         for j in 0..dim {
             self.w_tier[j] = (solved.x[j * 2] as f64) / Q32_ONE;
             self.w_search[j] = (solved.x[j * 2 + 1] as f64) / Q32_ONE;

@@ -15,8 +15,8 @@
 //!   --rep-layers 0,19,39 --sweep-experts 32 --full-natural --gaussian-draws 64
 //! ```
 
-use apeiron::format::quant as aq;
 use modelfold::arch::nht::core as nht_core;
+use nous::format::quant as aq;
 use peregrine::serve::gguf::{dequant_raw, ggml_type_name, Gguf, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K};
 use rayon::prelude::*;
 use std::cmp::Ordering;
@@ -484,7 +484,7 @@ impl SplitMix64 {
     }
 }
 
-/// Dequantize an expert slab `[elem_off, elem_off + n_elem)` using `apeiron::format::quant` for
+/// Dequantize an expert slab `[elem_off, elem_off + n_elem)` using `nous::format::quant` for
 /// `Q4_K`/`Q6_K` and `peregrine::serve::gguf::dequant_raw` for `Q5_K` and other types.
 fn dequant_expert_slab(
     g: &Gguf,

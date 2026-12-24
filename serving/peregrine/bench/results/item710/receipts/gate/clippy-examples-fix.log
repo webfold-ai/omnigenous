@@ -1,0 +1,41 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.106
+   Compiling crossbeam-utils v0.8.21
+   Compiling quote v1.0.44
+   Compiling unicode-ident v1.0.23
+   Compiling libc v0.2.181
+   Compiling serde_core v1.0.228
+   Compiling wirefold_derive v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+    Checking crossbeam-epoch v0.9.18
+   Compiling zmij v1.0.21
+   Compiling rayon-core v1.13.0
+    Checking crossbeam-deque v0.8.6
+   Compiling syn v2.0.115
+   Compiling serde v1.0.228
+   Compiling serde_json v1.0.149
+    Checking apeiron v0.1.0 (https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc#85b404b8)
+    Checking memchr v2.8.0
+    Checking itoa v1.0.17
+    Checking either v1.15.0
+    Checking rayon v1.12.0
+    Checking guardfold v0.1.0 (https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365#1c40b98f)
+   Compiling serde_derive v1.0.228
+   Compiling cast-cli-macro v0.1.0 (<lane-home>/omnigenous/vendor/modelfold/cast-cli-macro)
+    Checking transcode v0.2.0 (https://github.com/webfold-ai/transcode?rev=f855e4217105863354f58c1d1c840685fff6e44b#f855e421)
+    Checking stable_deref_trait v1.2.1
+    Checking apeiron v0.5.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
+    Checking memmap2 v0.9.9
+    Checking nous v0.1.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
+    Checking wirefold v0.1.0 (https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0#28d87579)
+    Checking modelfold v0.1.0 (<lane-home>/omnigenous/vendor/modelfold)
+    Checking modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+    Checking peregrine v0.1.0 (<lane-home>/omnigenous/serving/peregrine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 25.72s

@@ -1,0 +1,13 @@
+2026-12-22T20:19:47Z hand-off: 1731s must pass after this lane's last release
+2026-12-22T20:48:38Z lease taken (pin-dev-host): MemAvailable 56407 MiB, root 12672 MB, vram free 7839 MiB, load 1.17 1.50 1.89
+== 2026-12-22T20:48:38Z subgroup pin dev run: bin e74b3dec20ba5e93 SERVEFOLD_GPU=1; gguf sha256 ededc9fc0a8a6a8dd30914d107b2d2ce7674d789f1d05a1a481f240609aa6c23; MemAvailable 56380 MiB
+rc=0
+{"carrier":"AsStored","cpu_face_mib":6896.6,"device_face_mib":0.0,"gguf":"<weights>/bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf","gpu_asked":true,"hidden":5120,"kind":"load","kv_cap":4096,"layers":64,"load_s":26.12,"roles":[{"cpu_mib":127.5,"device_mib":0
+{"identical_ids":true,"kind":"determinism","name":"arithmetic"}
+{"identical_ids":true,"kind":"determinism","name":"format"}
+{"identical_ids":true,"kind":"determinism","name":"coding"}
+{"kind":"end","rss_hwm_mib":8585.4,"rss_mib":8503.3,"vram_free_mib_end":1134}
+== 2026-12-22T20:56:53Z done
+== 2026-12-22T20:56:53Z subgroup pin host run: bin e74b3dec20ba5e93 SERVEFOLD_GPU=unset; gguf sha256 ededc9fc0a8a6a8dd30914d107b2d2ce7674d789f1d05a1a481f240609aa6c23; MemAvailable 56404 MiB
+2026-12-22T21:18:38Z job (pin-dev-host) rc=124
+2026-12-22T21:18:38Z lease released (pin-dev-host)

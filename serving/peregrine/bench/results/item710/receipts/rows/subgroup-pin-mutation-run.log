@@ -1,0 +1,3 @@
+2026-12-22T21:18:38Z hand-off: 1800s must pass after this lane's last release
+2026-12-22T21:48:38Z lease taken (pin-mut): MemAvailable 55000 MiB, root 6767 MB, vram free 7839 MiB, load 3.66 2.66 3.05
+2026-12-22T21:48:38Z ADMISSION-REFUSED (pin-mut): MemAvailable 55000 MiB (gate 42000), root 6767 MB (floor 8000)

@@ -1,0 +1,3 @@
+   arithmetic: prompt_tokens 32 split=48fe321f0511 first token host.rows.jsonl=4754 dev.rows.jsonl=4754 AGREE; all ids equal; ttft_ms 149745.0 vs 5570.0
+   format: prompt_tokens 29 split=aebf50585cad first token host.rows.jsonl=90 dev.rows.jsonl=90 AGREE; all ids equal; ttft_ms 160593.0 vs 4538.0
+first-token agreement on the completed rows: 2 of 2

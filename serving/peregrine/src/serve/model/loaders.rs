@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::serve::gguf::Gguf;
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 
 pub fn load_model(dir: &str, carrier: Carrier, mirror: bool) -> Model {
     let cfg_s = std::fs::read_to_string(format!("{dir}/config.json")).expect("config.json");
@@ -2317,17 +2317,191 @@ pub fn load_model_qwen4exp_gguf_tiers(
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// **The chain's native face** (Orca item 700): the stored types this loader serves through
-/// apeiron's exact `chart_native` row kernels (a subset of the basis's
-/// [`crate::serve::gguf::BASIS_AS_STORED`]). ONE function, so the dense pack, the expert loop and
-/// the tier fetch cannot drift apart, and the derivation test can hold it to the basis.
+/// **The chain's native face** (Orca item 700): the stored types this loader serves AS STORED on the
+/// host - `Q5_K`/`Q6_K`/`Q8_0` through apeiron's exact `chart_native` row kernels, and `IQ4_XS`/
+/// `IQ4_NL` through the nous iq4 carrier's row dot (`nous::engine::iq4_carrier::iq4_rows`, Orca
+/// item 710: the owner law - the stored block is the carrier, no dequantizing step on the serving
+/// path, so a serving build never reaches for the test-build oracle decoder or an f32 expansion).
+/// A subset of the basis's [`crate::serve::gguf::BASIS_AS_STORED`]. ONE function, so the dense
+/// pack, the expert loop and the tier fetch cannot drift apart, and the derivation test can hold
+/// it to the basis.
 pub(crate) fn chain_native_able(t: u32) -> bool {
     matches!(
         t,
         crate::serve::gguf::GGML_TYPE_Q5_K
             | crate::serve::gguf::GGML_TYPE_Q6_K
             | crate::serve::gguf::GGML_TYPE_Q8_0
+            | crate::serve::gguf::GGML_TYPE_IQ4_XS
+            | crate::serve::gguf::GGML_TYPE_IQ4_NL
     )
+}
+
+/// The two types the nous iq4 carrier serves (`iq4_rows`): the native face routes them to the
+/// carrier's row dot instead of the `chart_native` kernels.
+pub(crate) fn iq4_carrier_type(t: u32) -> bool {
+    matches!(
+        t,
+        crate::serve::gguf::GGML_TYPE_IQ4_XS | crate::serve::gguf::GGML_TYPE_IQ4_NL
+    )
+}
+
+/// The facts about a `qwen4exp` file the split pre-flight needs, as the loader derives them from the
+/// header - kept apart from the loader so the rule is testable on a synthetic GGUF alone.
+pub(crate) struct Qwen4Shape {
+    /// The trunk layer count (`block_count` minus the nextn blocks).
+    pub layers: usize,
+    /// The header's `ple.layers`: the layers that carry the PLE module.
+    pub ple_layers: Vec<usize>,
+    /// The header's `attention.indexer.head_count`.
+    pub idx_heads: usize,
+    /// Whether the header declares `tie_word_embeddings` true (then the lm head is the embedding's).
+    pub tie_head: bool,
+    /// `Some(true)` / `Some(false)` when the header declares `expert_shared_feed_forward_length`
+    /// above zero / zero; `None` when it names none.
+    pub shared_declared: Option<bool>,
+    /// Which trunk layers are recurrent (the delta-net arm).
+    pub recurrent: Vec<bool>,
+}
+
+/// **THE SPLIT PRE-FLIGHT** (Orca item 710, fix round 1): every tensor the qwen4exp loader reads
+/// for the trunk and the head, by name, over the parts that loaded; the rule the advisory split
+/// rests on.
+///
+/// With every declared part loaded, the presence-gated families follow their markers as before:
+/// the marker IS the file's own declaration. With a declared part MISSING the marker may be in
+/// that part, so a marker's absence proves nothing: each gated family is then required by the
+/// header's own declaration instead - the PLE module on every layer `ple.layers` names and its
+/// table, the indexer on every attention layer when `attention.indexer.head_count` is above zero,
+/// the shared expert unless `expert_shared_feed_forward_length` declares none, the lm head unless
+/// `tie_word_embeddings` declares it tied - and an undeclared family's absent marker is itself
+/// required, so its absence refuses by name. The split metadata is accounted against the loaded
+/// parts first ([`Gguf::split_account`]): a header that names no count, or parts holding more
+/// than it names, refuse. A deficit - tensors the metadata names that are in no loaded part - is
+/// admitted ONLY once every tensor this loader reads is present, which leaves the skip list's
+/// family ([`crate::serve::gguf::SPLIT_SKIP_LIST_INFIX`], the nextn/MTP block the loader never
+/// reads) as the only one that can be absent; the admission is printed with its count. Any other
+/// absence refuses by name, the absent tensors and the missing path in the message.
+pub(crate) fn qwen4exp_split_preflight(g: &Gguf, shape: &Qwen4Shape) -> Result<(), String> {
+    let short = !g.missing_splits.is_empty();
+    let account = g.split_account()?;
+    let has = |n: &str| g.tensor(n).is_some();
+    // the gate: a missing part makes the header's declaration the requirement; a complete set
+    // keeps the marker as the file's own word
+    let gate = |declared: bool, marker: &str| -> bool {
+        if short {
+            declared
+        } else {
+            has(marker)
+        }
+    };
+    let mut needed: Vec<String> = Vec::new();
+    let mut ple_required = false;
+    for l in 0..shape.layers {
+        let p = format!("blk.{l}.");
+        for nm in ["hc_attn", "hc_ffn"] {
+            for s in ["norm.weight", "up.weight", "down_inject.weight"] {
+                needed.push(format!("{p}{nm}_{s}"));
+            }
+        }
+        if shape.recurrent[l] {
+            for s in [
+                "attn_qkv_gate.weight",
+                "ssm_beta_alpha.weight",
+                "ssm_out.weight",
+                "ssm_conv1d.weight",
+                "ssm_dt.bias",
+                "ssm_a",
+                "ssm_norm.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+        } else {
+            for s in [
+                "attn_q.weight",
+                "attn_k.weight",
+                "attn_v.weight",
+                "attn_output.weight",
+                "attn_q_norm.weight",
+                "attn_k_norm.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+            if gate(shape.idx_heads > 0, &format!("{p}indexer.q_proj.weight")) {
+                for s in [
+                    "indexer.q_proj.weight",
+                    "indexer.k_proj.weight",
+                    "indexer.q_norm.weight",
+                    "indexer.k_norm.weight",
+                ] {
+                    needed.push(format!("{p}{s}"));
+                }
+            }
+        }
+        if gate(shape.ple_layers.contains(&l), &format!("{p}ple_key.weight")) {
+            ple_required = true;
+            for s in [
+                "ple_key.weight",
+                "ple_value.weight",
+                "ple_norm_key.weight",
+                "ple_norm_query.weight",
+                "ple_norm_conv.weight",
+                "ple_conv1d.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+        }
+        for s in [
+            "ffn_gate_inp.weight",
+            "ffn_gate_exps.weight",
+            "ffn_up_exps.weight",
+            "ffn_down_exps.weight",
+        ] {
+            needed.push(format!("{p}{s}"));
+        }
+        if gate(
+            shape.shared_declared != Some(false),
+            &format!("{p}ffn_gate_shexp.weight"),
+        ) {
+            for s in [
+                "ffn_gate_shexp.weight",
+                "ffn_up_shexp.weight",
+                "ffn_down_shexp.weight",
+            ] {
+                needed.push(format!("{p}{s}"));
+            }
+        }
+    }
+    for s in [
+        "output_hc_norm.weight",
+        "output_hc_up.weight",
+        "output_hc_down.weight",
+        "token_embd.weight",
+    ] {
+        needed.push(s.to_string());
+    }
+    // the lm head: the loader's one optional family (absent, the forward ties to the embedding) -
+    // optional only when the file says so, or when every part loaded and the marker is simply not
+    // there
+    if gate(!shape.tie_head, "output.weight") {
+        needed.push("output.weight".to_string());
+    }
+    // the PLE table is needed exactly when a trunk block carries (or the header declares) the PLE
+    // module (`qwen4.rs`: "a PLE block without the per-layer table" panics at the forward)
+    if ple_required {
+        needed.push("per_layer_token_embd.weight".to_string());
+    }
+    g.require_tensors(&needed)?;
+    if short && account.absent > 0 {
+        eprintln!(
+            "[split] {} declared part(s) not on disk: {} of the {} tensors the split metadata names are in no loaded part - admitted under the skip list {:?} (the nextn/MTP block, which this loader never reads): every tensor the loader reads is present in the loaded parts{}",
+            account.missing_parts,
+            account.absent,
+            account.declared,
+            crate::serve::gguf::SPLIT_SKIP_LIST_INFIX,
+            g.missing_note()
+        );
+    }
+    Ok(())
 }
 
 /// The first tensor of the file (or of a sibling split) whose stored type is in
@@ -2539,6 +2713,37 @@ pub fn load_model_qwen4exp_gguf_with_profile(
             "ple.head_offsets must have one entry per hash head"
         );
     }
+
+    // ── the completeness pre-flight (Orca item 710, fix round 1) ────────────────────────────
+    // Every tensor this loader reads for the trunk and the head, BY NAME, checked before any
+    // tensor byte is read; with a declared part missing, the split metadata is accounted against
+    // the loaded parts and the presence-gated families (the indexer, the PLE module, the shared
+    // expert, the lm head) are required by the HEADER'S OWN DECLARATIONS, never by a marker's
+    // presence - a marker in the missing part must refuse by name, not drop its family. The rule
+    // itself is `qwen4exp_split_preflight`, kept apart so it is testable on a synthetic GGUF.
+    let ple_layers: Vec<usize> = g
+        .meta(&format!("{a}.ple.layers"))
+        .and_then(crate::serve::gguf::GVal::as_arr)
+        .map(|arr| {
+            arr.iter()
+                .map(|v| v.as_i64().unwrap_or(0) as usize)
+                .collect()
+        })
+        .unwrap_or_default();
+    let recurrent: Vec<bool> = (0..layers)
+        .map(|l| is_recurrent(l) || g.tensor(&format!("blk.{l}.ssm_out.weight")).is_some())
+        .collect();
+    let shape = Qwen4Shape {
+        layers,
+        ple_layers,
+        idx_heads,
+        tie_head: mi("tie_word_embeddings") == Some(1),
+        shared_declared: g
+            .meta_i64(&format!("{a}.expert_shared_feed_forward_length"))
+            .map(|v| v > 0),
+        recurrent,
+    };
+    qwen4exp_split_preflight(&g, &shape).map_err(|e| format!("load_model_qwen4exp_gguf: {e}"))?;
 
     // ── the config ───────────────────────────────────────────────────────────────────────────
     let mut cfg = Config {

@@ -17,9 +17,9 @@
 
 use std::collections::HashMap;
 
-use apeiron::gpu::nn::{quantize_batch_bytes, quantize_vec_bytes};
-use apeiron::gpu::simt::{gemv_dp4a_batch_bytes, gemv_dp4a_dyn_bytes, Carrier};
-use apeiron::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
+use nous::gpu::nn::{quantize_batch_bytes, quantize_vec_bytes};
+use nous::gpu::simt::{gemv_dp4a_batch_bytes, gemv_dp4a_dyn_bytes, Carrier};
+use nous::gpu::{Buffer, DescriptorSet, Dispatch, Gpu, Pipeline};
 
 use super::forward::Projections;
 use super::Mat;

@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::serve::gguf::{Gguf, GGML_TYPE_F32};
-use apeiron::gpu::simt::Carrier;
+use nous::gpu::simt::Carrier;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -941,7 +941,7 @@ fn put_gguf_header_typed(
 #[test]
 fn gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound() {
     use crate::serve::gguf::{dequant_raw, GGML_TYPE_Q5_K};
-    use apeiron::engine::chart_native::build_act_plan;
+    use nous::engine::chart_native::build_act_plan;
 
     let dir = std::env::temp_dir().join(format!(
         "peregrine-tiers-gguf-native-{}-{}",
@@ -1070,7 +1070,7 @@ fn gguf_fetch_slab_raw_packs_a_native_face_that_serves_within_bound() {
 #[test]
 fn servefold_rows_fast_stays_inside_the_fetch_bound_and_exact_is_todays() {
     use crate::serve::gguf::{dequant_raw, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K};
-    use apeiron::engine::chart_native::{
+    use nous::engine::chart_native::{
         act_plan_admitted, build_act_plan, native_dot_to_f32, row_dot_plan,
     };
 

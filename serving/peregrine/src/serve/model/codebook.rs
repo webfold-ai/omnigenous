@@ -15,7 +15,7 @@
 //!    bit-for-bit what the kernel reconstructs — the face never quantises against a value it
 //!    does not serve (the same rule `qsub`'s super-pair already follows).
 //! 2. **Lloyd fit.** Round the scaled slab ONCE to Q32.32 words ([`to_q32_32`]), then
-//!    `apeiron::learn::code::lloyd::lloyd_fit` picks `2^bits` words and a nearest code per
+//!    `nous::learn::code::lloyd::lloyd_fit` picks `2^bits` words and a nearest code per
 //!    weight under its laws L1–L7 (nearest = ascending scan with the lowest index winning ties;
 //!    centroids = round-half-to-even quotients; `bits` in `2..=8`).
 //!
@@ -46,8 +46,8 @@
 //! version and every existing file, so the codebook face is re-fitted at load and never saved.
 
 use super::*;
-use apeiron::gpu::simt::Carrier;
-use apeiron::learn::code::lloyd::{self, LloydError};
+use nous::gpu::simt::Carrier;
+use nous::learn::code::lloyd::{self, LloydError};
 
 /// The iteration default, set from the measured sweep (`SERVEFOLD_CODEBOOK_ITERS` 8/16/32/64 on
 /// `layers.0.mlp.gate_proj` 3584×1024, block 128, fit time included — measured 2026-12-07):
@@ -89,7 +89,7 @@ pub fn to_q32_32(x: &[f32]) -> Vec<i64> {
         .collect()
 }
 
-/// **Fit a codebook to an f32 slab** — [`to_q32_32`], then `apeiron::learn::code::lloyd::lloyd_fit`
+/// **Fit a codebook to an f32 slab** — [`to_q32_32`], then `nous::learn::code::lloyd::lloyd_fit`
 /// at `2^bits` words (`bits` in `2..=8`, laws L1–L7) for at most `iters` Lloyd steps, returning
 /// `(codebook, codes)` with one code per slab weight. This is the UNSCALED reference fit: the
 /// serving face always carries per-block scales ([`fit_codebook_blocks`]); this one remains as
