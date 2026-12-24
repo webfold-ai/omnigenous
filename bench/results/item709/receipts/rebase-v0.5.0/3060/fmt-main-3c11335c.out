@@ -1,0 +1,360 @@
+Diff in <tree>/serving/peregrine/src/serve/model/hybrid.rs:139:
+     let qspan = nh * qw;
+ 
+     let cap = super::qsa_hook::capture_on();
+-    let mut q_pre = if cap { Vec::with_capacity(nh * hd) } else { Vec::new() };
++    let mut q_pre = if cap {
++        Vec::with_capacity(nh * hd)
++    } else {
++        Vec::new()
++    };
+     let mut q = vec![0f64; nh * hd];
+     let mut gate = vec![0f64; nh * hd];
+     for hh in 0..nh {
+Diff in <tree>/serving/peregrine/src/serve/model/hybrid.rs:162:
+         );
+     }
+ 
+-    let k_pre = if cap { qkv[qspan..qspan + nkv * hd].to_vec() } else { Vec::new() };
++    let k_pre = if cap {
++        qkv[qspan..qspan + nkv * hd].to_vec()
++    } else {
++        Vec::new()
++    };
+     let mut kk = qkv[qspan..qspan + nkv * hd].to_vec();
+     let vv = qkv[qspan + nkv * hd..qspan + 2 * nkv * hd].to_vec();
+     for kh in 0..nkv {
+Diff in <tree>/serving/peregrine/src/serve/model/mod.rs:32:
+ mod moe;
+ mod pack;
+ mod q1;
+-mod quant;
+-mod qwen4;
+ #[cfg(feature = "bench")]
+ pub mod qsa_field;
+ mod qsa_hook;
+Diff in <tree>/serving/peregrine/src/serve/model/mod.rs:40:
++mod quant;
++mod qwen4;
+ mod rowdot;
+ mod shards;
+ mod spine;
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:606:
+             window: 2048,
+             well_budgets: vec![64, 256],
+             gammas: vec![1.0, 0.999],
+-            spill_gates: vec!["none".into(), "residual".into(), "surprisal".into(), "random".into()],
++            spill_gates: vec![
++                "none".into(),
++                "residual".into(),
++                "surprisal".into(),
++                "random".into(),
++            ],
+             seed: 5945630047515602945,
+             depths: vec![0.15, 0.35, 0.55, 0.75, 0.9],
+             needles_per_class: 3,
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:628:
+         moved.model = "/another/place.gguf".into();
+         moved.corpus = None;
+         moved.label = None;
+-        assert_eq!(d, super::digest_manifest(&moved, &tok), "a path is not part of the experiment");
++        assert_eq!(
++            d,
++            super::digest_manifest(&moved, &tok),
++            "a path is not part of the experiment"
++        );
+         assert_eq!(d, 985514948261620671, "the frozen canonical digest");
+     }
+ 
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:1537:
+             ));
+         }
+         let at = rng.below(length.saturating_sub(wt.len()).max(1));
+-        let (lo, hi) = (at.saturating_sub(PLANT_GAP), (at + wt.len() + PLANT_GAP).min(length));
++        let (lo, hi) = (
++            at.saturating_sub(PLANT_GAP),
++            (at + wt.len() + PLANT_GAP).min(length),
++        );
+         if planted.iter().any(|p| p.at < hi && lo < p.at + p.n) {
+             continue;
+         }
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:1544:
+-        place(tk, toks, at, "agg", stmt.clone(), word.to_string(), &mut planted)?;
++        place(
++            tk,
++            toks,
++            at,
++            "agg",
++            stmt.clone(),
++            word.to_string(),
++            &mut planted,
++        )?;
+         copies += 1;
+     }
+     let text = tk.decode(toks);
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2090:
+         }
+     }
+     for ((len, class), (hit, total, stale)) in &by_len {
+-        md.push_str(&format!("| {} | {} | {} | {} | {} |\n", len, class, hit, total, stale));
++        md.push_str(&format!(
++            "| {} | {} | {} | {} | {} |\n",
++            len, class, hit, total, stale
++        ));
+     }
+     md.push_str("\n## Verdicts\n\n");
+     for v in &r.verdicts {
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2190:
+         for &length in &[8192usize, 16384, 32768] {
+             let mf = frozen();
+             let mut toks = corpus_like(&tk, length, 7);
+-            let (questions, planted) =
+-                plant_needles(&mf, &tk, &mut toks).unwrap_or_else(|e| panic!("length {length}: {e}"));
++            let (questions, planted) = plant_needles(&mf, &tk, &mut toks)
++                .unwrap_or_else(|e| panic!("length {length}: {e}"));
+             let want = mf.depths.len() * mf.needles_per_class;
+             let of = |c: &str| planted.iter().filter(|p| p.class == c).count();
+-            assert_eq!((of("K"), of("S-first"), of("S-second")), (want, want, want), "length {length}");
+-            assert!((3..=7).contains(&of("agg")), "length {length}: aggregation copies");
++            assert_eq!(
++                (of("K"), of("S-first"), of("S-second")),
++                (want, want, want),
++                "length {length}"
++            );
++            assert!(
++                (3..=7).contains(&of("agg")),
++                "length {length}: aggregation copies"
++            );
+ 
+             // every span is intact in the planted document and no two spans share a token
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2202:
+             for p in &planted {
+-                assert_eq!(tk.decode(&toks[p.at..p.at + p.n]), p.text, "length {length}: {}", p.class);
++                assert_eq!(
++                    tk.decode(&toks[p.at..p.at + p.n]),
++                    p.text,
++                    "length {length}: {}",
++                    p.class
++                );
+             }
+ 
+             // the frozen question set: K, S and one aggregation probe; distinct keys, distinct codes
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2207:
+             let q = |c: &str| questions.iter().filter(|q| q.class == c).count();
+-            assert_eq!((q("K"), q("S"), q("agg")), (want, want, 1), "length {length}");
++            assert_eq!(
++                (q("K"), q("S"), q("agg")),
++                (want, want, 1),
++                "length {length}"
++            );
+             let keys: Vec<String> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2214:
+             let mut uniq = keys.clone();
+             uniq.sort();
+             uniq.dedup();
+-            assert_eq!(uniq.len(), keys.len(), "length {length}: every question has its own key phrase");
++            assert_eq!(
++                uniq.len(),
++                keys.len(),
++                "length {length}: every question has its own key phrase"
++            );
+             let mut codes: Vec<&str> = questions
+                 .iter()
+                 .filter(|q| q.class != "agg")
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2222:
+                 .collect();
+             codes.sort_unstable();
+             codes.dedup();
+-            assert_eq!(codes.len(), keys.len(), "length {length}: every answer is a distinct code");
++            assert_eq!(
++                codes.len(),
++                keys.len(),
++                "length {length}: every answer is a distinct code"
++            );
+ 
+             // each K/S question points at a planted statement that carries its answer, and the
+             // class S second statement follows the first by the gap and shares its key phrase
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2230:
+                 let p = planted
+                     .iter()
+                     .find(|p| Some(p.at) == q.planted_at)
+-                    .unwrap_or_else(|| panic!("length {length}: the question's statement is planted"));
++                    .unwrap_or_else(|| {
++                        panic!("length {length}: the question's statement is planted")
++                    });
+                 assert_eq!(Some(p.n), q.span, "length {length}");
+-                assert!(p.text.contains(&q.answer), "length {length}: the statement carries the answer");
++                assert!(
++                    p.text.contains(&q.answer),
++                    "length {length}: the statement carries the answer"
++                );
+                 if q.class == "S" {
+                     assert_eq!(p.class, "S-second");
+                     let key = q
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2241:
+                         .trim_end_matches("? Answer:");
+                     let p1 = planted
+                         .iter()
+-                        .find(|p| p.class == "S-first" && p.text.contains(&format!("for {key} is ")))
+-                        .unwrap_or_else(|| panic!("length {length}: the S first statement for {key}"));
+-                    assert_eq!(p2_gap(p1, p), PLANT_GAP, "length {length}: S-second follows S-first");
++                        .find(|p| {
++                            p.class == "S-first" && p.text.contains(&format!("for {key} is "))
++                        })
++                        .unwrap_or_else(|| {
++                            panic!("length {length}: the S first statement for {key}")
++                        });
++                    assert_eq!(
++                        p2_gap(p1, p),
++                        PLANT_GAP,
++                        "length {length}: S-second follows S-first"
++                    );
+                     assert_ne!(p1.needle, p.needle, "length {length}: the value is unique");
+                     assert_eq!(q.earlier.as_deref(), Some(p1.needle.as_str()));
+                 }
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2287:
+     fn overlapping_spans_fail_the_read_back() {
+         let tk = byte_tokenizer();
+         let planted = vec![
+-            Planted { class: "K".into(), at: 10, n: 5, text: " a ".into(), needle: "a".into() },
+-            Planted { class: "S".into(), at: 12, n: 5, text: " b ".into(), needle: "b".into() },
++            Planted {
++                class: "K".into(),
++                at: 10,
++                n: 5,
++                text: " a ".into(),
++                needle: "a".into(),
++            },
++            Planted {
++                class: "S".into(),
++                at: 12,
++                n: 5,
++                text: " b ".into(),
++                needle: "b".into(),
++            },
+         ];
+         let toks = vec![0usize; 32];
+         let err = read_back(&tk, &toks, &planted).unwrap_err();
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2330:
+             read_back(&tk, &toks, &planted).unwrap_or_else(|e| panic!("length {length}: {e}"));
+             assert_eq!(questions.len(), 31, "length {length}");
+             for p in &planted {
+-                assert!(p.n >= 3 && p.n <= 64, "length {length}: {} tokens for {:?}", p.n, p.text);
++                assert!(
++                    p.n >= 3 && p.n <= 64,
++                    "length {length}: {} tokens for {:?}",
++                    p.n,
++                    p.text
++                );
+             }
+         }
+     }
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2352:
+         let raw = std::fs::read_to_string(path).unwrap();
+         let mf: Manifest = serde_json::from_str(&raw).unwrap();
+         let recorded = [
+-            (8192usize, 782_347_376_349_191_723u64, 985_514_948_261_620_671u64),
+             (
+-                16384,
+-                10_742_321_476_249_276_571,
+-                3_599_999_443_046_248_625,
++                8192usize,
++                782_347_376_349_191_723u64,
++                985_514_948_261_620_671u64,
+             ),
+-            (
+-                32768,
+-                2_792_550_774_579_273_614,
+-                13_110_742_178_820_250_604,
+-            ),
++            (16384, 10_742_321_476_249_276_571, 3_599_999_443_046_248_625),
++            (32768, 2_792_550_774_579_273_614, 13_110_742_178_820_250_604),
+         ];
+         for (l, token_hash, want) in recorded {
+             let mut one = mf.clone();
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_field.rs:2369:
+             one.lengths = vec![l];
+-            assert_eq!(digest_manifest(&one, &[(l, token_hash)]), want, "length {l}");
++            assert_eq!(
++                digest_manifest(&one, &[(l, token_hash)]),
++                want,
++                "length {l}"
++            );
+         }
+     }
+ }
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_hook.rs:16:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_attn(
+-    layer: usize, pos: usize, q_pre: &[f64], q: &[f64], k_pre: &[f64], k: &[f64],
+-    v: &[f64], gate: &[f64], out: &[f64], sel: Option<&[usize]>,
++    layer: usize,
++    pos: usize,
++    q_pre: &[f64],
++    q: &[f64],
++    k_pre: &[f64],
++    k: &[f64],
++    v: &[f64],
++    gate: &[f64],
++    out: &[f64],
++    sel: Option<&[usize]>,
+ ) {
+ }
+ 
+Diff in <tree>/serving/peregrine/src/serve/model/qsa_hook.rs:24:
+ #[cfg(not(feature = "bench"))]
+ #[allow(unused_variables)]
+ pub(crate) fn observe_idx(
+-    layer: usize, pos: usize, mixed: &[f64], idx_k: &[f64], ix: &IdxW, c: &Config,
+-    kept_pools: &[usize], sel: &[usize],
++    layer: usize,
++    pos: usize,
++    mixed: &[f64],
++    idx_k: &[f64],
++    ix: &IdxW,
++    c: &Config,
++    kept_pools: &[usize],
++    sel: &[usize],
+ ) {
+ }
+ 
+Diff in <tree>/serving/peregrine/src/serve/model/qwen4.rs:758:
+                             base.pos,
+                         );
+                         super::fold_profile::record_qsa_select(l, base.pos, c.compress[l], &kept);
+-                        super::qsa_hook::observe_idx(l, base.pos, &mixed, &base.idx_k[l], ix, c, &kept, &sel_pos);
++                        super::qsa_hook::observe_idx(
++                            l,
++                            base.pos,
++                            &mixed,
++                            &base.idx_k[l],
++                            ix,
++                            c,
++                            &kept,
++                            &sel_pos,
++                        );
+                         sel = Some(sel_pos);
+                     }
+                 }
+Diff in <tree>/serving/peregrine/src/serve/model/qwen4.rs:1065:
+                                 c.compress[l],
+                                 &kept,
+                             );
+-                            super::qsa_hook::observe_idx(l, st.base.pos, &mixed, &st.base.idx_k[l], ix, c, &kept, &sel_pos);
++                            super::qsa_hook::observe_idx(
++                                l,
++                                st.base.pos,
++                                &mixed,
++                                &st.base.idx_k[l],
++                                ix,
++                                c,
++                                &kept,
++                                &sel_pos,
++                            );
+                             sel = Some(sel_pos);
+                         }
+                     }

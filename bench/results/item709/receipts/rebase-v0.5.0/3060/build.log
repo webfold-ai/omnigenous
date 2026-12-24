@@ -1,0 +1,45 @@
+start 2026-12-24T00:39:16Z mode build label 113-1e397156 tree sha256 b963404485a8f2d6
+pins: apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0" };nous = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.5.0", package = "nous", default-features = false, feat;
+lock: source = "git+https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a80f22a7bba73f602add258a0f2e3a908b"
+df: /dev/mapper/ubuntu--vg-ubuntu--lv    722051 677541     14089  98% /
+Mem:           72760       29323        8398       23268       59096       43437
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling cast-cli-macro v0.1.0 (<tree>/vendor/modelfold/cast-cli-macro)
+   Compiling apeiron v0.5.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
+   Compiling modelfold v0.1.0 (<tree>/vendor/modelfold)
+   Compiling nous v0.1.0 (https://github.com/webfold-ai/apeiron?tag=v0.5.0#5d25d4a8)
+   Compiling modalities v0.1.0 (https://github.com/Ptyktos/ptyktos-experiments?rev=5b029a506bbb626781738fe1b0031678094785d5#5b029a50)
+   Compiling peregrine v0.1.0 (<tree>/serving/peregrine)
+    Finished `release` profile [optimized] target(s) in 1m 44s
+build rc=0 2026-12-24T00:41:01Z
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling peregrine v0.1.0 (<tree>/serving/peregrine)
+    Finished `release` profile [optimized] target(s) in 33.18s
+  Executable unittests src/lib.rs (<target>/release/deps/peregrine-c97a9697d0a497ce)
+testbuild rc=0 2026-12-24T00:41:34Z
+-rwxrwxr-x 2 <login> <login> 6664536 Dec 24 00:41 <target>/release/examples/bonsai25_device
+f690eb10f8010fdd
+-rwxrwxr-x 2 <login> <login> 7774640 Dec 24 00:41 <target>/release/examples/bonsai25_bench
+020300382e0ccfdd
+-rwxrwxr-x 1 <login> <login> 11593440 Dec 24 00:41 <target>/release/deps/peregrine-c97a9697d0a497ce
+cc9d0237ec89cff7
+-rwxrwxr-x 1 <login> <login> 11500264 Dec 22 02:15 <target>/release/deps/peregrine-cd52e18951fce586
+87d4a4853b71e7b4
+df after: /dev/mapper/ubuntu--vg-ubuntu--lv    722051 677964     13666  99% /
+DONE 2026-12-24T00:41:34Z log=<runs>/build-113-1e397156-20261224T003915Z.log

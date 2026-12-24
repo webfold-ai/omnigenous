@@ -1,0 +1,5 @@
+2026-12-24T00:44:33Z lease taken inode 13274056 pid 2130982 device: NVIDIA GeForce RTX 3090 Ti, 3444 MiB group: rows cap 1800s out <path>
+2026-12-24T01:00:15Z lease taken inode 13274056 pid 2135485 device: NVIDIA GeForce RTX 3090 Ti, 3444 MiB group: rows cap 1800s out <path>
+2026-12-24T01:15:32Z hold rc=0 wall 917s of 1800s vram_end=3444 MiB group: rows out <path>
+2026-12-24T01:15:32Z released
+2026-12-24T01:15:36Z gap: sleeping 1796s to keep the 1800s free window after 2026-12-24T01:15:32Z
