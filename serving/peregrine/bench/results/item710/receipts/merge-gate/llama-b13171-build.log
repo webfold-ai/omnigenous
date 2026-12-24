@@ -1,0 +1,11 @@
+2026-12-23T18:06:08Z clone b13171
+88405c1 vulkan : support LIGHTNING_INDEXER on devices without fp16 (#33937)
+2026-12-23T18:06:14Z cmake
+cmake rc=0 -- Found CUDAToolkit: /usr/include (found version "12.0.140") ;-- CUDA Toolkit found;
+2026-12-23T18:06:19Z build llama-bench llama-cli, 8 cores, 6 jobs
+build rc=0 at 2026-12-23T18:20:01Z; shm free 6524 MB
+[100%] Linking CXX executable ../../bin/llama-cli
+[100%] Built target llama-cli
+90f0b55dc52c7540  build/bin/llama-bench
+3699fec9f6212d40  build/bin/llama-cli
+DONE

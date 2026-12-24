@@ -1,0 +1,34 @@
+
+
+Loading model... |-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/ 
+
+▄▄ ▄▄
+██ ██
+██ ██  ▀▀█▄ ███▄███▄  ▀▀█▄    ▄████ ████▄ ████▄
+██ ██ ▄█▀██ ██ ██ ██ ▄█▀██    ██    ██ ██ ██ ██
+██ ██ ▀█▄██ ██ ██ ██ ▀█▄██ ██ ▀████ ████▀ ████▀
+                                    ██    ██
+                                    ▀▀    ▀▀
+
+build      : b1-88405c1
+model      : <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+ftype      : Q4_K - Medium
+modalities : text
+
+available commands:
+  /exit or Ctrl+C     stop or exit
+  /regen              regenerate the last response
+  /clear              clear the chat history
+  /read <file>        add a text file
+  /glob <pattern>     add text files using globbing pattern
+
+
+
+> <|im_start|>user
+The quick brown fox jumps over the lazy dog while the quiet river winds through the valley and the old stone bridge carries the morning traffic into town. The quick brown fox jumps over the lazy dog while the quiet river winds through the valley and the old stone bridge carries the morning traffic into town. The quick brown fox jumps over the lazy dog while the quiet river winds through the valley and the old stone bridge carries the morning traffic into town. The quick brown fo ... (truncated)
+{"answer": 42}
+
+[ Prompt: 336.0 t/s | Generation: 9.6 t/s ]
+
+
+Exiting...

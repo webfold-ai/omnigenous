@@ -1,0 +1,8 @@
+      4 error: useless use of `vec!`
+      2 error: the loop variable `r` is used to index `rows`
+      1 error: very complex type used. Consider factoring parts into `type` definitions
+      1 error: useless use of `format!`
+      1 error: the loop variable `i` is used to index `r`
+      1 error: the loop variable `i` is used to index `lg`
+      1 error: manual `RangeInclusive::contains` implementation
+      1 error: could not compile `peregrine` (lib test) due to 12 previous errors

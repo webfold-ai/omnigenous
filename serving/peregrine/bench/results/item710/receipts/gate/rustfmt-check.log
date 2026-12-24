@@ -1,0 +1,4 @@
+# rustfmt --check --edition 2021 at 53ea093d (the chain runner output)
+two files: rc=0 lines=0
+gpu.rs: rc=0 diffs=0 (six at main and at d7e2bfe8)
+# the check output itself (wc -l): gguf.rs + loaders.rs 0 lines, gpu.rs 0 lines

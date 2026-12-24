@@ -582,22 +582,17 @@ macro_rules! refused_type_tests {
 }
 
 refused_type_tests! {
+    // At v0.5.0 Q3_K is the one packed type no as-stored entry serves: the CPU chart carries
+    // Q2_K/Q4_K/Q5_K/Q6_K/Q8_0, and the DP4A table plus the iq4 carrier carry the nine lattice
+    // types (the derivation test above is the table). The lattice types' own tests are gone with
+    // their refusal.
     q3_k_tensors_are_refused_by_name: GGML_TYPE_Q3_K, "Q3_K";
-    iq2_xxs_tensors_are_refused_by_name: crate::serve::gguf::GGML_TYPE_IQ2_XXS, "IQ2_XXS";
-    iq2_xs_tensors_are_refused_by_name: crate::serve::gguf::GGML_TYPE_IQ2_XS, "IQ2_XS";
-    iq3_xxs_tensors_are_refused_by_name: GGML_TYPE_IQ3_XXS, "IQ3_XXS";
-    iq1_s_tensors_are_refused_by_name: crate::serve::gguf::GGML_TYPE_IQ1_S, "IQ1_S";
-    iq4_nl_packed_weight_is_refused_by_name: GGML_TYPE_IQ4_NL, "IQ4_NL";
-    iq3_s_tensors_are_refused_by_name: GGML_TYPE_IQ3_S, "IQ3_S";
-    iq2_s_tensors_are_refused_by_name: GGML_TYPE_IQ2_S, "IQ2_S";
-    iq4_xs_tensors_are_refused_by_name: GGML_TYPE_IQ4_XS, "IQ4_XS";
-    iq1_m_tensors_are_refused_by_name: GGML_TYPE_IQ1_M, "IQ1_M";
 }
 
 /// **A refused type inside a SPLIT file is refused by name too** (Orca item 700, the review's
 /// non-gating finding): the fixture's file 2 holds only the IQ4_NL PLE table. File 1 is copied
 /// verbatim (every type in it is served) and the PLE tensor's directory entry in file 2 is
-/// retyped IQ2_S - one `u32` in the header, the bytes never read - so only
+/// retyped Q3_K - one `u32` in the header, the bytes never read - so only
 /// `refused_as_stored`'s `g.splits` branch can find it. It does, and the loader refuses the
 /// whole split set by name.
 #[test]
@@ -624,7 +619,7 @@ fn a_refused_type_in_a_split_file_is_refused_by_name() {
         GGML_TYPE_IQ4_NL,
         "the split tensor is IQ4_NL before the retype"
     );
-    f2[ty_off..ty_off + 4].copy_from_slice(&GGML_TYPE_IQ2_S.to_le_bytes());
+    f2[ty_off..ty_off + 4].copy_from_slice(&GGML_TYPE_Q3_K.to_le_bytes());
     let p1 = dir.join("tiny-qwen4-00001-of-00002.gguf");
     let p2 = dir.join("tiny-qwen4-00002-of-00002.gguf");
     std::fs::write(&p1, &f1).expect("write file 1");
@@ -632,7 +627,7 @@ fn a_refused_type_in_a_split_file_is_refused_by_name() {
     let g = Gguf::open(p1.to_string_lossy().as_ref()).expect("open the split set");
     assert_eq!(
         refused_as_stored(&g),
-        Some(("per_layer_token_embd.weight", GGML_TYPE_IQ2_S)),
+        Some(("per_layer_token_embd.weight", GGML_TYPE_Q3_K)),
         "the split's tensor directory alone names the refused type"
     );
     let err = load_model_qwen4exp_gguf_with_profile(
@@ -644,7 +639,7 @@ fn a_refused_type_in_a_split_file_is_refused_by_name() {
     )
     .err()
     .unwrap_or_else(|| panic!("a refused type in a split must refuse the file by name"));
-    for needle in ["REFUSED", "IQ2_S", "per_layer_token_embd.weight"] {
+    for needle in ["REFUSED", "Q3_K", "per_layer_token_embd.weight"] {
         assert!(err.contains(needle), "refusal {err:?} must name {needle:?}");
     }
     cleanup(&dir);
@@ -690,43 +685,65 @@ fn the_iq4_nl_gather_tables_are_exempt_by_role_not_by_type() {
 }
 
 /// **The refusal list is DERIVED from the basis, not typed by hand** (Orca item 700). The probe
-/// asks EVERY as-stored serving entry of the pinned apeiron's `chart_native` face about each type
-/// in the GGUF type table with empty payloads: `UnsupportedType` is the one answer that means that
-/// entry has no family for it, so every other answer (a geometry refusal, an unproven range, a
-/// zero-length dot) means the entry serves it from stored blocks. The entries are the exact
-/// `row_dot_native` (and `row_dot_plan`, the same family table) and the bounded-error
-/// `row_dot_fast` the chain's native row dot calls. A new apeiron tag that adds a native form
-/// flips a probe and this test fails until `REFUSED_AS_STORED` shrinks; one that removes a form
-/// fails until it grows. `BASIS_AS_STORED` is held to the same probes, and the chain's native
-/// face to the basis.
+/// asks EVERY as-stored serving entry of the pinned basis about each type in the GGUF type table
+/// with empty payloads - the CPU chart table's exact and bounded-error row dots, the DP4A table
+/// (`Carrier::lattice_of_ggml_type`) and the IQ4 carrier (`lattice_rows`). `Unsupported` is the
+/// one answer that means that entry has no family for it, so every other answer (a geometry
+/// refusal, an unproven range, a zero-length dot) means the entry serves it from stored blocks.
+/// A type served by ANY table is served. A new tag that adds a form flips a probe and this test
+/// fails until `REFUSED_AS_STORED` shrinks; one that removes a form fails until it grows.
+/// `BASIS_AS_STORED` is held to the same probes, and the chain's native face to the basis.
 #[test]
 fn refused_as_stored_is_derived_from_the_basis() {
     use crate::serve::gguf::{
         ggml_type_name, BASIS_AS_STORED, GGUF_PACKED_WEIGHT_TYPES, REFUSED_AS_STORED,
     };
     use nous::engine::chart_native::{row_dot_fast, row_dot_native, ActPlan, ChartNativeError};
+    use nous::engine::iq4_carrier::{lattice_rows, Q8Activation};
+    use nous::engine::MatvecError;
+    use nous::gpu::simt::Carrier;
     let empty = ActPlan {
         codes: vec![],
         act_scales: vec![],
         xsums: vec![],
     };
-    // One probe per public as-stored serving entry: `Ok(())` when the entry knows the family.
-    let entries: [(&str, fn(u32, &ActPlan) -> Result<(), ChartNativeError>); 2] = [
-        ("row_dot_native", |t, _| {
-            row_dot_native(t, &[], 0, &[], &[], &[], false).map(|_| ())
-        }),
-        ("row_dot_fast", |t, p| {
-            row_dot_fast(t, &[], 0, p, false).map(|_| ())
-        }),
+    let act = Q8Activation::quantize(&[1i64; 32]).expect("a 32-wide activation");
+    // One probe per as-stored serving entry, by type id.
+    let entries: [(&str, Box<dyn Fn(u32) -> bool>); 4] = [
+        (
+            "row_dot_native",
+            Box::new(|t| {
+                !matches!(
+                    row_dot_native(t, &[], 0, &[], &[], &[], false),
+                    Err(ChartNativeError::UnsupportedType { .. })
+                )
+            }),
+        ),
+        (
+            "row_dot_fast",
+            Box::new(|t| {
+                !matches!(
+                    row_dot_fast(t, &[], 0, &empty, false),
+                    Err(ChartNativeError::UnsupportedType { .. })
+                )
+            }),
+        ),
+        (
+            "dp4a_table",
+            Box::new(|t| Carrier::lattice_of_ggml_type(t).is_some()),
+        ),
+        (
+            "iq4_carrier",
+            Box::new(|t| {
+                !matches!(
+                    lattice_rows(t, &[], 0, 0, &act),
+                    Err(MatvecError::UnsupportedQuant { .. })
+                )
+            }),
+        ),
     ];
-    let serves = |t: u32| {
-        let mut per = Vec::new();
-        for (name, f) in entries {
-            let ok = !matches!(f(t, &empty), Err(ChartNativeError::UnsupportedType { .. }));
-            per.push((name, ok));
-        }
-        per
-    };
+    let serves =
+        |t: u32| -> Vec<(&str, bool)> { entries.iter().map(|(name, f)| (*name, f(t))).collect() };
     for &(t, name) in GGUF_PACKED_WEIGHT_TYPES {
         assert_eq!(ggml_type_name(t), name, "the type table's name for {t}");
         let per = serves(t);

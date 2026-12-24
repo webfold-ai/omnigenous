@@ -1,0 +1,29 @@
+2026-12-22T23:43:37Z hand-off: 1317s must pass after this lane's last release
+2026-12-23T00:05:34Z lease taken (ud-final): MemAvailable 55378 MiB, root 12365 MB, vram free 7839 MiB, load 5.59 6.79 7.84
+== 2026-12-23T00:05:34Z step 3: the 16-token pin under PREFILL_MATCH_DECODE=1, the device chain; head 14932939; bin 62109557194f0506; MemAvailable 55353 MiB
+swap: total 8191 used 7567 free 624  (the bench swap floor for this pass: 0 MiB)
+Terminated
+bench rc=143
+{"arms":[{"chunk":0,"name":"seq"},{"chunk":16,"name":"16"},{"chunk":32,"name":"32"},{"chunk":64,"name":"64"},{"chunk":64,"name":"auto"}],"auto_chunk_width":64,"auto_rule":"C=64 of CHUNK_MAX 64: free_host 31.67 GiB + free_dev 5.44 GiB above floors (7500/650 MiB) -> budget 29.15 GiB = 339595 resident 
+pins equal_first16: 0 of 0 (differing: 0 )
+== 2026-12-23T00:24:59Z done
+== 2026-12-23T00:24:59Z step 2b: the UD-Q4_K_M CPU reference at 32 prompt tokens (no device); head 14932939; bin 62109557194f0506; MemAvailable 55290 MiB
+swap: total 8191 used 8191 free 0  (the bench swap floor for this pass: 0 MiB)
+bench rc=0
+{"arms":[{"chunk":0,"name":"seq"}],"auto_chunk_width":64,"auto_rule":"C=64 of CHUNK_MAX 64: free_host 31.29 GiB + free_dev 7.66 GiB above floors (7500/650 MiB) -> budget 30.98 GiB = 360984 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(36098
+{"kind":"end","load1_end":14.15,"mem_avail_mib_end":30266,"pins_all":0,"pins_ok":0,"rows":1,"rss_hwm_mib":23319.3,"rss_mib":23275.2,"vram_free_mib_end":7839}
+  ROW arithmetic~32 arm seq pt 32 out 16 ttft_ms 17929 prefill_tok_s 1.7848 decode_tok_s 1.451 first16 [4754, 8944, 763, 220]
+== 2026-12-23T00:26:40Z done
+== 2026-12-23T00:26:40Z the counting pin; source 5d25d4a8 5d25d4a80f22a7bba73f602add258a0f2e3a908b
+clone head: 5d25d4a8
+shard 1: 23664328800 B sha256 d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433
+== 2026-12-23T00:27:34Z build (release, nous, gpu,expand-count) shm free 19100 MB
+build rc=0 target 70 MB
+== 2026-12-23T00:28:15Z run on the 3060 (IQ4_35B_SHARD1 = shard 1)
+run rc=0
+test iq4_xs_layers0_7_gateup_through_the_chain_loader_expand_nothing ... layer 0: pack_group gate/up -> Carrier::IQ4_XS, 67108864 words, 16777216 dm words, 335544320 B carrier, f32 expansions 0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.08s
+== clearing the tmpfs target
+== 2026-12-23T00:28:30Z done; shm free 19100 MB; MemAvailable 55307 MiB
+2026-12-23T00:28:30Z job (ud-final) rc=0
+2026-12-23T00:28:33Z lease released (ud-final)

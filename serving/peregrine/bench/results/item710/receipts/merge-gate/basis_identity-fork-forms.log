@@ -1,0 +1,55 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+    Finished `release` profile [optimized] target(s) in 0.46s
+     Running `<tmpfs-target>/release/examples/basis_identity`
+same gemv_bytes(F32) fork=1212 nous=1212
+same gemv_bytes(F16) fork=1684 nous=1684
+same gemv_dp4a_bytes(Q8) fork=2312 nous=2312
+same gemv_dp4a_dyn_bytes_sc(Q4) fork=2704 nous=2704
+same gemv_dp4a_batch_bytes(Q8,bt8) fork=6772 nous=6772
+same rmsnorm_bytes fork=1364 nous=1364
+same add_inplace_bytes fork=896 nous=896
+same argmax_partial_bytes fork=1372 nous=1372
+same argmax_finish_bytes fork=1456 nous=1456
+same copy_vec_bytes fork=856 nous=856
+DIFF quantize_vec_bytes fork=3280 nous=3372
+same qk_norm_bytes fork=1724 nous=1724
+DIFF fused_rope_kv_bytes fork=6108 nous=4724
+same attn_gate_apply_bytes fork=992 nous=992
+same deltanet_l2_heads_bytes fork=1580 nous=1580
+same flash_combine_bytes fork=2132 nous=2132
+DIFF pool_fill_bytes fork=3244 nous=17204
+DIFF pool_alloc_bytes fork=4936 nous=5232
+same deltanet_conv_silu(+segs=1) fork=2104 nous=2104
+same deltanet_gk(+segs=1) fork=1412 nous=1412
+DIFF attn_qgate_split(+segs=1) fork=1436 nous=1464
+DIFF silu_mul_q(+segs=1) fork=3520 nous=3612
+DIFF silu_mul_q_slot(+segs=1) fork=3748 nous=3820
+same deltanet_conv_silu(+segs=4) fork=2452 nous=2452
+same deltanet_gk(+segs=4) fork=2124 nous=2124
+DIFF attn_qgate_split(+segs=4) fork=2448 nous=2476
+DIFF silu_mul_q(+segs=4) fork=4184 nous=4276
+DIFF silu_mul_q_slot(+segs=4) fork=4412 nous=4500
+same deltanet_gate_norm(+gate_sigmoid=false,+segs=2) fork=2288 nous=2288
+same deltanet_gate_norm(+gate_sigmoid=true,+segs=2) fork=2288 nous=2288
+same deltanet_rule (row-block body) fork=9732 nous=9732
+same idx_key_append fork=964 nous=964
+DIFF idx_pool_build fork=3820 nous=3892
+DIFF idx_q_prepare fork=3484 nous=3536
+same idx_score fork=12340 nous=12340
+same idx_topk_serial fork=2400 nous=2400
+same idx_pair_scan fork=1644 nous=1644
+same idx_pair_fold fork=3480 nous=3480
+same idx_pair_sentinel fork=1000 nous=1000
+same idx_score_groups
+same IDX_SPLIT_MIN_POOLS
+same deltanet_rule_row_blocks
+same deltanet_rule_lpr
+== 31 of 43 builders byte-identical (fork vs nous)

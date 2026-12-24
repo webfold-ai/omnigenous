@@ -1,0 +1,5 @@
+# loading <weights>/item523-qwen-gsq/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf at Q4 (ctx 512), mem available 37332 MiB, vram free 7839 MiB, load 3.74
+
+thread 'main' (3280183) panicked at serving/peregrine/src/serve/model/loaders.rs:2317:29:
+load_model_qwen4exp_gguf: <weights>/item523-qwen-gsq/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf: 1 needed tensor(s) in no loaded part: per_layer_token_embd.weight — the split set names a part that is not on disk: <weights>/item523-qwen-gsq/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

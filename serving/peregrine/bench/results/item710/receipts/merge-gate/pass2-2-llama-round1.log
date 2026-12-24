@@ -1,0 +1,15 @@
+2026-12-23T20:45:52Z hand-off: 1800s must pass after this lane's last release
+2026-12-23T21:15:52Z lease taken (mg2-llama): MemAvailable 44830 MiB, root 5855 MB, vram free 7839 MiB, load 1.33 1.31 2.36
+== 2026-12-23T21:15:52Z hold at 4de3ce62: llama.cpp b13171 (CUDA) beside the chain, the UD-Q4_K_M pair; 2026-12-23T18:20:01Z
+3699fec9f6212d40  /dev/shm/item710-llama/build/bin/llama-cli
+90f0b55dc52c7540  /dev/shm/item710-llama/build/bin/llama-bench
+NVIDIA GeForce RTX 3060, 8192 MiB, 7839 MiB
+-- (1) the arithmetic prompt at 32 tokens, -ngl 10, temp 0, 32 new, 2026-12-23T21:15:52Z; load 1.33 1.31 2.36
+llama-cli (32) rc=1 at 2026-12-23T21:15:52Z
+-- the generated text (the line after the sampling line):
+-- (2) the arithmetic prompt at 2K tokens (arithmetic~2048, its own text), -ngl 10, temp 0, 32 new, 2026-12-23T21:15:52Z
+llama-cli (2K) rc=1 at 2026-12-23T21:15:53Z
+-- the generated text (the line after the sampling line):
+== 2026-12-23T21:15:53Z hold done
+2026-12-23T21:15:53Z job (mg2-llama) rc=0
+2026-12-23T21:15:56Z lease released (mg2-llama)

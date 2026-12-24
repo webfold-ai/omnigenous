@@ -1,0 +1,10 @@
+2026-12-22T22:42:11Z hand-off: 1470s must pass after this lane's last release
+2026-12-22T23:06:41Z lease taken (ud-device-pin): MemAvailable 59154 MiB, root 5980 MB, vram free 7839 MiB, load 3.11 2.96 3.06
+== 2026-12-22T23:06:41Z step 2: the UD-Q4_K_M row, the DEVICE chain in the serving build; head 8e617b0a; bin 1812d2441a7a656e
+swap: total 8191 used 8115 free 76  (the bench swap floor for this pass: 0 MiB)
+part 1 sha256 d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433  (the task names d37d19099ff3)
+part 2 sha256 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  (the task names 419b93856e79)
+MemAvailable 58760 MiB, vram free 7839 MiB, load 5.94 3.61 3.27
+Terminated
+2026-12-22T23:25:59Z job (ud-device-pin) rc=143
+2026-12-22T23:25:59Z lease released (ud-device-pin)

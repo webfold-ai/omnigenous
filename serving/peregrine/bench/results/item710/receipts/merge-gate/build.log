@@ -1,0 +1,4 @@
+== 2026-12-23T17:48:19Z build lib tests (gpu) at 4de3ce62; shm free 8833 MB, root 56925 MB, load 1.54 3.61 3.73, MemAvailable 40592 MiB
+== 2026-12-23T17:51:42Z rc=0; target 1066 MB; shm free 7767 MB
+    Finished `test` profile [optimized + debuginfo] target(s) in 3m 22s
+  Executable unittests src/lib.rs (<tmpfs-target>/debug/deps/peregrine-5863b2ddbee40400)
