@@ -1,147 +1,83 @@
-# Item 708 - the routed experts on device, through the coopmat int8 GEMM
+# Item 708 - the routed experts on device, AS STORED, through the carriers the basis serves their types with
 
-Operately: `orca-item-708-the-35b-the-8GDIsybudilKKFjeSGUYN` (Orca item 708).
-Base: `199909246cd831421b883260ae876005dbd2f326`. Apeiron: developed against main
-`f0db1509cb8e3c7bec1c81dfe8104f09dbd91336` by a local `[patch]` override (not committed; the
-chain re-pin to the post-split `nous` member is its own PR - see
-`item708-nous-migration.patch`). Nothing here is redefined after a run.
+Operately: `orca-item-708-the-8GDIsybudilKKFjeSGUYN` (Orca item 708).
+Branch `yokoszn/item708-experts-on-device` (draft PR 111), standing on main `3c11335c` through two
+merges of main into the branch (`4de3ce62`, then `3c11335c` - the item 710 receipts docs; the one
+`.rs` line the second merge changes is a doc comment) - a literal rebase would need a force push,
+which the harness refuses. The branch's first head stood on
+`19990924` (apeiron `v0.4.2`) with the nous migration recorded as a patch; that patch is dropped
+(it is on main). Nothing merges by this lane.
 
-## The measured gap
+**The measured rows, the pins and the reading are the receipts README**,
+`serving/peregrine/bench/results/item708/receipts/README.md` - every number in it is read from a
+committed receipt under that directory and `check_readme_numbers.py` finds each one there. This
+page is the design.
 
-The full-chain 35B UD-Q4_K_M prefill reads 9.3-13.2 tok/s on the RTX 3060, against llama.cpp
-397-470 on the same card and file (items 578/659/688). The device chain is not the bound: on the
-item-578 receipt a 64-row chunk spent 1.80 s on device submits and 2.88 s in the host seams, of
-which the routed experts were 1.18 s (`docs/pr95-body.md:123`). The routed experts are folded on
-the host because the 8 GB card cannot hold the 40 layers x 256 experts. The batched fastrow made
-that fold 100.9 ms per row from 137.8 (`docs/pr95-body.md:60`), and the fastrow still reads the
-file's native faces per row (`matvec.rs::cpu_matmat_f32_into` falls to `cpu_matvec` for a native
-face, `docs/item523-dequant-audit.md:49`).
+## The as-stored device entries at the tag (read from `v0.5.0` before the code)
 
-## Where the routed-expert time goes (the stage table)
+The entry per type is the basis's own at `v0.5.0` (`nous/src/gpu/simt/dp4a.rs`,
+`nous/src/gpu/nn/coopmat_gemm.rs`, `nous/src/gpu/decode/pack.rs`):
 
-Instruments: `examples/prompt_stage_peaks.rs` (`[stage]` per prompt chunk: wall, VmHWM,
-`dev_peak_MiB` from `Vk::allocation_peak_bytes`), and the `[chunk]` placement line
-(`gpu_chunk.rs`, `ChunkPlacement`), which splits each chunk into device submits and host seams
-and names the routed-expert share.
+| type | the chart (the basis's packer) | the carrier | read by (batch) | read by (row) |
+|---|---|---|---|---|
+| Q4_K (the passthrough face) | `q4k_gpu_chart` (peregrine's, the host passthrough's own `(d, lo)` folds) | `Q4` | the batch-tiled DP4A GEMM, the coopmat GEMM | the row DP4A kernel |
+| Q8_0 | `pack_q8_0_raw`: the signed codes re-based by one XOR, `dm = f16(d) \| f16(-128·d)` exact | `Q8` | both | the row DP4A kernel |
+| Q5_K | `pack_q5_k_raw` (PR 136): the six-word as-stored chart, `(f16 d, f16 dmin)` | `Q5K` | **none** - `gemv_dp4a_batch` refuses it by name (`refuse_q5_k`), the coopmat GEMM refuses it | the row DP4A decode kernel (`gemv_dp4a_dyn`) |
+| IQ4_XS | `pack_iq4_xs_raw`: the nibble plane over the fixed `IQ4_NL` lattice, `f16(d) \| sub<<16 \| sub<<24` | `IQ4_XS` | the coopmat GEMM (`SPEC_IQ4XS`; the batch DP4A refuses every lattice carrier by name) | the row DP4A decode kernel's lattice arm |
+| IQ4_NL | `pack_iq4_nl_raw`: the same nibble plane, unit sub-scale | `IQ4_NL` | the coopmat GEMM (`SPEC_IQ4NL`) | the row kernel's lattice arm |
+| IQ2_XXS / IQ2_XS / IQ2_S / IQ1_S / IQ3_XXS / IQ3_S / IQ1_M | their `pack_iq*_raw` | the lattice carriers | none | the row kernel's lattice arm |
+| Q6_K | the per-16 chart of `gpu_q6` (the file's `f16 d` and int8 scales carried raw) | `Q8` packing, `q6` face | none | `gpu_q6`'s per-16 gemv |
+| anything else | - | - | refused BY NAME: the expert stays on the host fastrow, the line names the type | |
 
-| stage | instrument | placement |
-|---|---|---|
-| router + top-k | `[chunk]` host seams `router` | host, per row (`moe.rs::route_topk`) |
-| routed-expert fold | `[chunk]` host seams `routed experts ... over N rows on the device` | host (the fastrow, `gpu_chunk.rs`) or the pool's per-row device chain |
-| gather/scatter | `[chunk]` routed-expert share | host readback of each expert's down row |
-| host<->device copies | `[stage]` `dev_peak_MiB` beside `[chunk]` device submits | the pool's per-expert chart upload |
-| shared pair, delta-net, attention | `[chunk]` device submits | device (batched, `gpu_chunk.rs::batch_gemm`) |
+Confirmed at the tag: the item 708 lane's reading at `v0.4.2` (the batch DP4A kernel refusing the
+Q5 carrier by name) holds - `gemv_dp4a_batch_module` asserts `!carrier.is_lattice()` and calls
+`refuse_q5_k` before emitting. The `Q5_K`-to-`Q8` re-chart (`native_gpu_chart`) and the `Q6_K`
+dequant fallback are no longer an expert path (`proj_chart_host` routes the native faces through
+the table above); `native_gpu_chart` itself is untouched - item 831 owns it for the dense faces.
 
-(The measured rows are in the PR body; the table above is the placement, stated per row.)
+## The UD-Q4_K_M file's expert types
+
+The header's families (`gguf-types-by-family.py`, committed beside the receipts): `ffn_gate_exps` /
+`ffn_up_exps` are Q4_K in 24 layers, Q5_K in 9 and IQ4_XS in 8; `ffn_down_exps` are Q5_K in 33
+layers and Q6_K in 8. So no expert of this file has a down projection a batch kernel reads: the
+batch path serves the gate/up of every layer on the device and the down projection per routed row
+through the row kernel (Q5_K as stored) or the per-16 gemv (Q6_K), the down chart copied row by
+row from the batch scratch behind transfer/compute barriers.
 
 ## The design
 
-**One expert set at a time, on device.** For a prefill chunk of `C` rows, each layer's router
-(`moe.rs::route_topk`) produces `C` top-k selections. The distinct experts of the layer are
-processed in first-seen order. For each expert `e` with `R(e)` rows:
+**`proj_chart_host`** (`gpu_pool.rs`) builds every native face as stored (the table above); the
+refusal is by name and the expert stays on the host fastrow.
 
-1. **Residency.** The VRAM pool (`vram_pool.rs`: budget from `VramPool::new_checked`, the
-   device clamp `pool_budget_ceiling`, refusal by name, the FILL latch) is asked for `e`
-   (`route`), and a miss is admitted through the existing `PoolGpu::admit_expert`
-   (`gpu_pool.rs`), which converts the expert's chart from the stored blocks on the host
-   (`proj_chart_host`: `q4k_gpu_chart`, `native_gpu_chart`, `q6k_gpu_chart` - exact codes, no
-   value formed), prices the bytes it will allocate (~2.5 MB an expert), pre-checks them against
-   the budget and the live device level, and lets the policy evict. A refusal by name leaves
-   that expert on the host path; it never serves a placeholder.
-2. **The activation chart.** `R(e)` rows of `h2` are quantised into one token-major window
-   (`PoolGpu::quantize_h2`'s convention: per-32 absmax/127, round-half-away int8, the `dpw`
-   deinterleave of the weight carrier, one true-f32 sum and one scale stream), padded to the
-   kernel's 64-token tile.
-3. **The gate/up GEMM.** `coopmat_gemm_swiglu_module(2*dff, hidden, gu_carrier, dn_dpw,
-   scoff, smoff)` (`nous/src/gpu/nn/coopmat_gemm.rs`): bindings `W, XQ, O, DM, XS, SX`; the
-   tile is 128x64x2 blocks; the epilogue folds `acc += ((d*q)*sx + lo*xs)` per 32-block in
-   block order and writes the down projection's activation chart into `O` (words at 0, sums at
-   float `smoff`, scales at `scoff`).
-4. **The down GEMM.** `coopmat_gemm_chart_bytes(hidden, dff, dn_carrier, scoff, smoff)` with
-   `XQ = XS = SX = O` and the output row `R(e) x hidden`.
-5. **The fold.** The output rows are copied to the gather window and folded on the host in
-   routed order with the router weight, exactly as `run_hits` folds its per-row down rows.
+**`batch_steps`** picks the entry per projection: `BatchKind::{Dp4a, Coopmat, Rows}`. A plain
+Q8/Q4/Q2 chart rides the batch-tiled DP4A GEMM; the IQ4 pair the cooperative-matrix GEMM with its
+fused SwiGLU epilogue (when the device carries the int8 16x16x32 shape - `Vk::has_coopmat` - and
+the shapes fit its tiles: `2·dff % 128 == 0`, `dff % 64 == 0`, `hidden % 64 == 0`); a chart no
+batch kernel reads rides the expert's own row gemv once per routed row, its activation or down
+chart copied from the batch scratch into the pool's per-row windows (`xs_words`/`xs_sum`/
+`xs_scale`, `xsq_words` for the per-16 Q6_K gateup, `slot_words`/`slot_sx`/`slot_xs` for the
+down) behind transfer/compute barriers. Every path is as stored: the activation is the only thing
+quantised, from the rows (`quantize_rows`, the convention `quantize_h2` established).
 
-**As stored.** The weight chart the GEMM reads is the chart the pool already uploads: Q4_K
-passthrough -> Q4 carrier (the file's nibbles, the f16 `(d, lo)` folds); native Q5_K/Q8_0 -> Q8
-carrier (the file's codes re-based unsigned, `(d, lo)` in `dm`); native Q6_K -> the per-16 chart
-with the file's `(d, s0, s1)` word. The coopmat kernel's Q6/IQ4_XS/IQ4_NL specializations read
-those same layouts. No weight value is formed on this path; the activation is the only thing
-quantised, and it is quantised from `h2`, not from a weight.
+**`vram_routed_batch`** (`gpu_pool.rs`) and the seam in `gpu_chunk.rs` (`SERVEFOLD_EXPERT_BATCH`,
+default on): every distinct expert of a layer is offered to the pool; the ones it holds run their
+rows through the path above and are folded into the chunk's `routed_out` with the router weight;
+the returned ids are the experts the host fastrow skips. Residency is the existing policy (FILL,
+the sampled trickle, eviction inside `admit`, refusal by name).
 
-**Placement per stage.** Router: host. Expert chart conversion: host, at admission only. Chart
-upload: H2D, once per admitted expert. Gate/up, SwiGLU epilogue, down: device (coopmat). Row
-fold and gather readback: host. Shared pair, delta-net, attention: device, unchanged.
+**`SERVEFOLD_VRAM_POOL_ROWS=0`** keeps the per-ROW pool chain (the decode step's expert seam and
+the shared pair's ride with it) on the host while the chunk prefill's batch path keeps the pool -
+the serving configuration this item recommends (the receipts README's rows say why). The default
+keeps the item 659 behaviour.
 
-**The fallback.** Every expert the pool refuses or cannot hold runs the existing host batched
-fastrow for its rows; the device path is an addition, never a substitution, so a chunk is always
-correctly summed and the refusal is named once.
+## The pins
 
-## The item 710 measurement (the v0.5.0 basis), and the item 831 constraint
-
-The item 710 tag-gate pass measured the UD-Q4_K_M 2K prefill at the v0.5.0 basis in the
-serving build: **8.5-8.9 s per 64-token chunk**, 21-25 % of it on the device, the routed
-experts **4.3-4.7 s on the host** (the host expert loop through the IQ4 carrier and the
-as-stored Q5_K and Q8_0 paths); prefill **3.24 tok/s**, decode **5.03 tok/s** at 2K. File
-sha256 `d37d19099ff3` and `419b93856e79`, receipt README sha256 `b96466201a79`. These are
-item 710's rows, not this branch's: the lane waits on the 710 merge.
-
-**Item 831 (binding on this item's device expert path):** the device upload re-charts Q5_K
-and Q8_0 to the Q8 chart (lossy, the item 727 class), and the device chain disagrees with
-the as-stored host chain on the first token of this file. The expert path here must serve
-Q5_K and Q8_0 experts through the DP4A carriers **as stored**, never that Q8 chart
-conversion. At the committed v0.4.2 pin the DP4A batch kernel refuses the two-plane Q5
-carrier by name (apeiron `simt/superblock.rs:644-651`: only the cooperative-matrix chart
-GEMM decodes Q3/Q5), so the as-stored Q5_K expert path is part of the 710 rebase, not of
-this pin. The batch seam here takes whatever as-stored carrier the rebased basis offers and
-leaves an expert on the host fastrow when it offers none - it never substitutes a re-chart.
-
-## What this branch delivers now, and what is blocked
-
-**Implemented and pinned (the tiny qwen4 fixture, RTX 3060):** the batched device expert
-path in `gpu_pool.rs` (`vram_routed_batch`, `BatchSteps`, `BatchScratch`, `quantize_rows`,
-`record_expert_batch`) and its seam in `gpu_chunk.rs` (`SERVEFOLD_EXPERT_BATCH`, default on
-in the chunk prefill). For every distinct expert of a layer the pool holds, the rows that
-routed to it run the int8 batch GEMM of the gate/up projection, the batched SwiGLU, the
-batched activation quantise and the int8 batch GEMM of the down projection, then fold on the
-host with the router weight. Every expert the pool refuses keeps the host fastrow. The
-kernel is `gemv_dp4a_batch_rt_bytes` today; the coopmat kernel is the same six bindings and
-the same chart, so the swap is one builder call when the post-split pin lands.
-
-**Measured on the fixture** (`tiny-qwen4`, 128-512 tokens, chunk 64, one 3060 under the item
-lease): the batched path served **256 expert-rows per chunk on device** (all routed rows of
-all 4 layers), the host routed-expert share fell to **0.1 ms**; the boundary logits against
-the host fold (CPU step) differ by **2.06e-4 of an 8.53e-3 row scale (2.4 %)**; the first
-greedy id is the host fold's; the same prompt twice through the batch path is **2.34e-5**
-apart in one process (the chain's session carry is not fully reset between runs), while a
-fresh-process repeat is **bit-identical (0.0)**. The fixture is 4 MB with 2 experts and
-dff 32, so these are correctness pins, not a speed claim.
-
-**Blocked: the real 35B rows.** The f0db1509 override cannot be consumed by this base. Base
-19990924 pins apeiron v0.4.2, where the GPU stack is `apeiron::gpu`; f0db1509 is post-split,
-the GPU stack in the `nous` member with no `gpu` feature on `apeiron`. The mechanical import
-migration is `item708-nous-migration.patch` (54 files, 213 insertions, 210 deletions), but
-the split also changed the API: 62 call sites in peregrine no longer resolve (`swiglu_batch`,
-the deltanet kernel builders, `chart_native`, `idx_*`, `ssbo_set_checked`, ...). That is the
-chain re-pin, seated as its own PR by another lane; until it lands the 35B file cannot load
-at this pin (its IQ4_XS experts are the pre-106 refusal case) and the 3060 / 3090 Ti rows
-are not run. The 2K x3 and 8K x1 rows, beside llama.cpp, with sha, load, co-tenants and the
-quality column, are the remaining work of this item.
-
-**Counts on this tree** (3060, fixture): `serve::gpu_chunk::tests` **7 passed / 0 failed /
-1 ignored** (the ignored one is the batch pin above, run alone: it passes);
-`qwen4_device_tests` **10 passed / 0 failed / 2 ignored**; the full gpu-feature lib suite
-**310 passed / 3 failed / 12 ignored** - the three are the repo's pre-existing failures
-(two `serve::server` chat-template framing tests, one `serve::countlm_serve` `.seed`
-read), the same three the item 578/659 records name; `cargo fmt -p peregrine -- --check`
-clean; `cargo clippy --lib --features gpu --offline -- -D warnings -A too_many_arguments`
-clean.
-
-## The target and the reading
-
-Pre-registered: the 35B prefill within 2x of llama.cpp on the 3060 (>= ~235 tok/s beside its
-470 at the same load), at or ahead on the 3090 Ti; decode never slower than the current 8-10
-tok/s by more than the load band. If the gap remains, it is named with its mechanism: the
-weight stream is 40 layers x 256 experts x ~2.5 MB = ~25 GB a chunk against a ~12 GB/s PCIe
-link, so a chunk's expert upload is the floor unless the pool's hit rate keeps most of them
-resident across chunks.
+- `batched_device_experts_pin_the_host_fold` (the tiny qwen4 fixture): the batched path against
+  the host fold, the first id and the determinism.
+- `device_experts_reproduce_the_host_expert_seam_on_the_real_file` (the real checkpoint,
+  `PEREGRINE_REAL_QWEN4_GGUF` and `PEREGRINE_REAL_PROMPT_FILE`): the chunk prefill at 64 over the
+  same prompt with the experts on the host (the per-row as-stored loop) and on the device (the
+  pool armed, the batch path) - the first greedy id equal and at least 14 of the first 16, the
+  chain's own arm-to-arm band on the prompt; the gate asserted armed after the device run. The
+  host CHAIN's first id is printed beside and not asserted: the device chain's dense faces are
+  item 831's.
