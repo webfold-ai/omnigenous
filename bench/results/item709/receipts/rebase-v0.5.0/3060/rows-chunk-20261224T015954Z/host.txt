@@ -1,0 +1,13 @@
+== 2026-12-24T01:59:54Z group rows-chunk label 113-1e397156 tree <tree>
+== host readings
+NVIDIA GeForce RTX 3060, 580.196.07, 8192 MiB, 1 MiB, 7839 MiB, 0 %
+               total        used        free      shared  buff/cache   available
+Mem:           72760       28893       11105       23270       57217       43867
+<volume>    722051 686761      4868 100% /
+== binaries
+f690eb10f8010fdd
+020300382e0ccfdd
+testbin cc9d0237ec89cff7 <target>/release/deps/peregrine-c97a9697d0a497ce
+testbin 87d4a4853b71e7b4 <target>/release/deps/peregrine-cd52e18951fce586
+== the artifact
+ededc9fc0a8a6a8d

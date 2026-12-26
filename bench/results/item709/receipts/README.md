@@ -1,0 +1,108 @@
+# The item 709 receipts
+
+Every performance row in the PR body and in the design page maps to a file here, all on one
+artifact [real ededc9fc0a8a]: the official `Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf`, sha256
+beginning `ededc9fc0a8a`, verified on each host before its load. Every comparison is
+like-for-like on that one artifact and the same prompt. Paths are elided (`<checkpoint>`,
+`<models>`, `<target>`, `<tmp>`): no host, login, address or path is in these files.
+
+<!-- rebase-v0.5.0:start -->
+## The v0.5.0 rebase (main `3c11335c` merged as `1e397156`, 2026-12-24; the receipts under `rebase-v0.5.0/`)
+
+The branch stands on the committed pins - `apeiron` and `nous` both at tag `v0.5.0` (`5d25d4a8`), no override -
+and every `apeiron::gpu` and `apeiron::engine` path it names is `nous::gpu` and `nous::engine` on this basis.
+The committed tree builds on both hosts (the lib with the `gpu` feature, the two Bonsai examples and the lib test
+binary: `rebase-v0.5.0/3060/build.log`, `rebase-v0.5.0/3090ti/build.log`). The same artifact [real ededc9fc0a8a]
+on both hosts; every comparison below is like-for-like on that one split (split=ededc9fc0a8a).
+
+### The pins (the 3060 box, one hold under the item lease; each pin in its own process)
+
+The hold's readings and binaries: `rebase-v0.5.0/3060/pins-20261224T004412Z/host.txt`.
+
+| pin | result | s | receipt |
+|---|---|---:|---|
+| `asstored_device_tests::device_parity_on_the_official_file` | 1 passed / 0 failed | 1.47 | `rebase-v0.5.0/3060/pins-20261224T004412Z/asstored_device_tests__device_parity_on_the_official_file.log` |
+| `chunk_tests::a_row_chunk_through_offsets_is_the_copied_chunk` | 1 passed / 0 failed | 0.41 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__a_row_chunk_through_offsets_is_the_copied_chunk.log` |
+| `chunk_tests::a_tail_batch_reads_only_its_own_columns` | 1 passed / 0 failed | 0.36 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__a_tail_batch_reads_only_its_own_columns.log` |
+| `chunk_tests::the_chunk_widths_2_to_40_are_one_answer` | 1 passed / 0 failed | 203.51 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__the_chunk_widths_2_to_40_are_one_answer.log` |
+| `chunk_tests::the_chunked_prefill_is_the_sequential_prefill` | 1 passed / 0 failed | 45.45 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__the_chunked_prefill_is_the_sequential_prefill.log` |
+| `chunk_tests::the_same_prompt_twice_is_bit_identical` | 1 passed / 0 failed | 25.16 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__the_same_prompt_twice_is_bit_identical.log` |
+| `chunk_tests::the_super_chunk_boundary_is_the_sequential_prefill` | 1 passed / 0 failed | 664.26 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__the_super_chunk_boundary_is_the_sequential_prefill.log` |
+| `chunk_tests::zero_offset_is_the_static_bind` | 1 passed / 0 failed | 0.60 | `rebase-v0.5.0/3060/pins-20261224T004412Z/chunk_tests__zero_offset_is_the_static_bind.log` |
+| `tests::the_batch_gemm_over_the_pq2_chart_is_the_decode_gemv` | 1 passed / 0 failed | 0.40 | `rebase-v0.5.0/3060/pins-20261224T004412Z/tests__the_batch_gemm_over_the_pq2_chart_is_the_decode_gemv.log` |
+| `tests::the_device_fold_is_the_host_fold` | 1 passed / 0 failed | 0.38 | `rebase-v0.5.0/3060/pins-20261224T004412Z/tests__the_device_fold_is_the_host_fold.log` |
+
+The gpu-feature lib suite in that hold was CUT at the 1,800 s cap after 63 tests under the box's shared load (`rebase-v0.5.0/3060/pins-20261224T004412Z/libsuite-cut-at-the-cap.log`); it has its own hold below.
+
+### The gpu-feature lib suite (the 3060 box, its own hold under the item lease)
+
+**312 passed / 4 failed / 20 ignored in 31.95 s** (`rebase-v0.5.0/3060/suite-20261224T042038Z/libsuite.log`). The failures, named: `serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically` - the item 578 pre-existing failure in an untouched file; `serve::model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes` - a page-cache bound flaky under the box's load, an untouched file; `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other` - pre-existing at main, an untouched file; `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity` - pre-existing at main, an untouched file. None is in a file this branch touches.
+
+### rustfmt and clippy (the 3060 box)
+
+rustfmt `--check` on the eight touched files reports 24 diffs, the identical set at main `3c11335c` (`rebase-v0.5.0/3060/fmt.out`, `rebase-v0.5.0/3060/fmt-main-3c11335c.out`), all in five files the touched files declare - `hybrid.rs`, `mod.rs`, `qsa_field.rs`, `qsa_hook.rs`, `qwen4.rs` - and none in a touched file.
+clippy on the serving lib and the two Bonsai examples (`rebase-v0.5.0/3060/clippy.out`): this function has too many arguments (10/7); this function has too many arguments (8/7), both in `qsa_hook.rs` - pre-existing at main, none in a touched file.
+
+### The rows
+
+Greedy, one slot, a fresh state, MTP off, `DEC_PDL=0`. DeviceChain `--bench --repeat 1 --chunk N --ctx 256,2048 --n 32`; Engine `as-stored 2048 32 4096` with `SERVEFOLD_CHUNKED_PREFILL=N` (two runs a prompt). Decode: the short prompts' range, then the 2K row's. The 3090 Ti processes exit 139 at teardown after writing every row (apeiron's `Vk` has no `Drop`), the item 688 record's own behaviour.
+
+| host | path | chunk | prefill tok/s 32 / 29 / 53 / 264 | 2K prefill tok/s | 2K TTFT s | decode tok/s short / 2K | VRAM MiB | RSS HWM MiB | receipt |
+|---|---|---:|---|---:|---:|---|---:|---:|---|
+| 3090 Ti | DeviceChain | 0 | 11.2 / 12.3 / 12.3 / 12.1 | 11.0 | 187.247 | 12.0-12.3 / 9.9 | 10,350 | 1863.8515625 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/dev-chunk0.jsonl` |
+| 3090 Ti | Engine | 0 | 11.3-12.1 / 12.1 / 12.0-12.1 / - | 10.9 | - | 11.6 | - | 8812.1 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/engine-chunk0.jsonl` |
+| 3090 Ti | DeviceChain | 32 | 10.4 / 10.9 / 11.8 / 13.0 | 12.5 | 165.271 | 11.9-12.2 / 10.0 | 10,350 | 1858.203125 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/dev-chunk32.jsonl` |
+| 3090 Ti | Engine | 32 | 10.3-11.2 / 10.8 / 10.6-10.7 / - | 10.5 | - | 11.8 | - | 8816.3 | `rebase-v0.5.0/3090ti/rows-20261224T010011Z/engine-chunk32.jsonl` |
+| 3060 | DeviceChain | 0 | 8.2 / 8.6 / 8.5 / 8.3 | 6.0 | 342.0 | 8.2-8.5 / 5.3 | 6,848 | 1964.59375 | `rebase-v0.5.0/3060/rows-seq-20261224T011422Z/dev-chunk0.jsonl` |
+| 3060 | Engine | 0 | 7.9-8.4 / 8.6-8.7 / 8.6-8.8 / - | 5.4 | - | 6.7 | - | 8906.7 | `rebase-v0.5.0/3060/rows-seq-20261224T011422Z/engine-chunk0.jsonl` |
+| 3060 | DeviceChain | 32 | 7.4 / 7.3 / 8.3 / 8.7 | 7.9 | 261.611 | 8.5-8.8 / 5.8 | 6,848 | 1963.24609375 | `rebase-v0.5.0/3060/rows-chunk-20261224T015954Z/dev-chunk32.jsonl` |
+| 3060 | Engine | 32 | 7.4-7.8 / 7.3-7.5 / 7.2-7.3 / - | 6.7 | - | 6.9 | - | 8918.3 | `rebase-v0.5.0/3060/rows-chunk-20261224T015954Z/engine-chunk32.jsonl` |
+
+The Prism fork row (`1,838` prefill, `93.33` decode) is the item 688 record's, not re-run here: its binary is on that host and it has no receipt in this tree.
+
+**The first-token agreement against the CPU as-stored reference** (`--vs-cpu 6 --limits 1,4,64`): sequential (dial 0): 1 layer argmax agreement false (worst logit diff 0.4975177049636841); 4 layers argmax agreement true (worst logit diff 0.679578423500061); 64 layers argmax agreement false (worst logit diff 5.175856113433838) (`rebase-v0.5.0/3060/rows-seq-20261224T011422Z/vscpu-chunk0.jsonl`); chunk 32: 1 layer argmax agreement false (worst logit diff 0.4967231750488281); 4 layers argmax agreement true (worst logit diff 0.673709511756897); 64 layers argmax agreement false (worst logit diff 5.093355655670166) (`rebase-v0.5.0/3060/rows-chunk-20261224T015954Z/vscpu-chunk32.jsonl`).
+
+**The lease records**: the box's hold log is `rebase-v0.5.0/3060/lease-rebase-20261224.log`; the 3090 Ti's is `rebase-v0.5.0/3090ti/lease-20261224.log`. One deviation recorded there: the first 3090 Ti rows hold (taken 00:44:33Z) was ended by its script being overwritten while it ran, so it wrote no release line, and the re-run took the lease 35 s after its processes ended instead of after the 1,800 s window; the 12,000 MiB gate was read before that load and passed. The re-run (01:00:15-01:15:32Z) is the record above; the first hold's files were not committed.
+<!-- rebase-v0.5.0:end -->
+
+## The 3060 box, 2026-12-20T05:05:51Z, under the item lease (05:06:00-05:41:39Z)
+
+Device NVIDIA GeForce RTX 3060, 8,192 MiB (7,839 MiB free at the start); host RAM 72,760 MiB.
+Co-tenants: the box's other lanes, load average 40-60 through these runs.
+
+| row | receipt |
+|---|---|
+| DeviceChain sequential: 32 / 29 / 53 / 264 / 2,062 tok | `3060/rows-seq-20261220T050551Z.jsonl` |
+| DeviceChain chunk 32: the same five | `3060/rows-chunk-20261220T050551Z.jsonl` |
+| Engine sequential: the scored prompts, 264, 2,062 | `3060/engine-seq-20261220T050551Z.jsonl` |
+| Engine chunk 32: the same | `3060/engine-chunk-20261220T050551Z.jsonl` |
+| the first-token agreement against the CPU reference, chunked | `3060/vs-cpu-chunk-20261220T050551Z.jsonl` |
+| zero-offset and chunk-vs-copied pins | `3060/pins-20261220T050551Z.log` |
+| widths 2..=40 | `3060/widths-20261220T050551Z.log` |
+| the same prompt twice | `3060/twice-20261220T050551Z.log` |
+| chunked = sequential first token, five prompts | `3060/seqchunk-20261220T050551Z.log` |
+| the DM32 oracle | `3060/dm32-20261220T050551Z.log` |
+| the Bonsai device parity | `3060/devparity-20261220T050551Z.log` |
+| the device fold parity | `3060/foldparity-20261220T050551Z.log` |
+| the gpu-feature lib suite (310 passed / 4 failed / 18 ignored) | `3060/libsuite-20261220T050551Z.log` |
+
+## The 3090 Ti host, 2026-12-20T05:44:33Z, under the host lease (05:44:37-06:00:22Z)
+
+Device NVIDIA GeForce RTX 3090 Ti (24,212 MiB free at the load, `3090ti/rows-seq-20261220T054433Z.err`);
+one desktop owner, no other GPU lane.
+
+| row | receipt |
+|---|---|
+| DeviceChain sequential: 32 / 29 / 53 / 264 / 2,062 tok | `3090ti/rows-seq-20261220T054433Z.jsonl` |
+| DeviceChain chunk 32: the same five | `3090ti/rows-chunk-20261220T054433Z.jsonl` |
+| Engine sequential: the scored prompts, 264, 2,062 | `3090ti/engine-seq-20261220T054433Z.jsonl` |
+| Engine chunk 32: the same | `3090ti/engine-chunk-20261220T054433Z.jsonl` |
+
+The Prism fork row (`1,838` prefill, `93.33` decode) is the item 688 record's, not re-run here:
+its binary is on that host and it has no receipt in this tree.
+
+## The earlier holds (2026-12-19 to 2026-12-20)
+
+`runs/` and `runs-3090/` are the previous seat's raw outputs at the earlier heads - the stage
+table (host fold against the device fold), the paired A/B and the rows before the chunk. The
+current body does not cite them; they are kept so the page's stage table stays auditable.

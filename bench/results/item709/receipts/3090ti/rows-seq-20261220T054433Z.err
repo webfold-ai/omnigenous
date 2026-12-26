@@ -1,0 +1,4 @@
+# device NVIDIA GeForce RTX 3090 Ti
+# kernels: apeiron::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + apeiron::gpu::nn::quantize_vec; fold: apeiron::engine::fwht_fixed on the host
+# ~256 fixture: 264 post-template tokens
+# ~2048 fixture: 2062 post-template tokens

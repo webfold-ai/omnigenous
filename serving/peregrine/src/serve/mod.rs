@@ -650,10 +650,11 @@ impl DecodeState {
             // the chain had no batched form at all.
             #[cfg(feature = "gpu")]
             DecodeState::Gpu4(_) => crate::serve::model::chunked_prefill_chunk() > 0,
-            // The as-stored device chain has no batched/chunked form: its folds run on the host
-            // per row and its attention read is the host K/V cache. One token at a time.
+            // The as-stored device chain batches under the same dial (Orca item 709): the chunk
+            // graph over the PQ2_0 chart with dynamic-offset row bindings. Off (and `auto`, which
+            // has no Bonsai rule yet), the per-token `step` loop is unchanged.
             #[cfg(feature = "gpu")]
-            DecodeState::Bonsai => false,
+            DecodeState::Bonsai => crate::serve::model::bonsai::chunk() > 0,
         }
     }
 }

@@ -209,6 +209,61 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                     continue;
                 }
 
+                // ── THE CHUNKED BONSAI PREFILL (`SERVEFOLD_CHUNKED_PREFILL`, Orca item 709) ──
+                // The as-stored device chain's chunk graph: `cw` rows per batch GEMM, every
+                // per-row kernel rebound at its row's byte offset. The carry advances in row
+                // order inside the call, so the state is exactly `n` sequential steps' after it.
+                #[cfg(feature = "gpu")]
+                if matches!(&sess.st, DecodeState::Bonsai) {
+                    let cw = crate::serve::model::bonsai::chunk();
+                    let n = cw.min(prompt.len() - i);
+                    let ids: Vec<usize> = prompt[i..i + n].to_vec();
+                    let interior = p.ttl || p.recall || self.adapter.is_some() || beta_folds();
+                    let rows = {
+                        let mut ch = self
+                            .bonsai
+                            .as_ref()
+                            .expect("bonsai state without a chain")
+                            .lock()
+                            .unwrap();
+                        ch.prefill_prompt(&ids, sess.pos, cw, interior)
+                            .unwrap_or_else(|e| panic!("bonsai chunked prefill: {e}"))
+                    };
+                    // the same per-position bookkeeping the other arms run; the chain's read is
+                    // LOGITS, not a hidden, so there is no ridge apply and no adapter here
+                    let last_only = !interior;
+                    for (j, &t) in ids.iter().enumerate() {
+                        if !last_only {
+                            if beta_folds() {
+                                sess.beta.fold(&sess.last_logits, t);
+                            }
+                            if let (Some(r), Some(h)) =
+                                (sess.ridge.as_mut(), sess.last_hidden.as_ref())
+                            {
+                                let w =
+                                    surprisal_bits(&sess.last_logits, t) / p.ttl_surprise.max(1e-6);
+                                r.learn(h, t, w);
+                            }
+                            sess.last_logits = rows[j].clone();
+                        }
+                        sess.last_hidden = None;
+                        sess.pos += 1;
+                        sess.toks.push(t);
+                        self.route_prefill(
+                            sess,
+                            p,
+                            smask.get(i + j).copied().unwrap_or(false),
+                            apply_mine,
+                        );
+                        self.route_resonance(sess, p);
+                    }
+                    if last_only {
+                        sess.last_logits = rows[0].clone();
+                    }
+                    i += n;
+                    continue;
+                }
+
                 // `SERVEFOLD_PREFILL_STACK` takes the chunk WHOLE on the device (one upload, one
                 // submit, one readback). `SERVEFOLD_PREFILL_GPU` is the older projections-only
                 // offload — every layer round-trips the activation through the host, which

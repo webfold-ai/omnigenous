@@ -129,6 +129,34 @@ impl Engine {
                         Some(vec![out])
                     }
                 }
+                // THE AS-STORED BONSAI DEVICE CHAIN under the dial (Orca item 709): the prompt
+                // through `DeviceChain::prefill_prompt` - the projections batched over the
+                // PQ2_0 chart, every per-row kernel rebound at its row's byte offset.
+                #[cfg(feature = "gpu")]
+                DecodeState::Bonsai => {
+                    let chunk = crate::serve::model::bonsai::chunk();
+                    if chunk == 0 {
+                        None
+                    } else {
+                        let mut ch = self
+                            .bonsai
+                            .as_ref()
+                            .expect("bonsai state without a chain")
+                            .lock()
+                            .unwrap();
+                        // the state carries no position of its own here: `prefill` is the
+                        // whole-sequence read, positions 0..toks.len()
+                        let mut rows = ch
+                            .prefill_prompt(toks, 0, chunk, false)
+                            .unwrap_or_else(|e| panic!("bonsai chunked prefill: {e}"));
+                        Some(vec![rows
+                            .pop()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|&x| f64::from(x))
+                            .collect()])
+                    }
+                }
                 _ => None,
             };
             if let Some(rows) = rows {
