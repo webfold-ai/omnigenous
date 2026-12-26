@@ -1,0 +1,116 @@
+# loading <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 43487 MiB, vram free 7839 MiB, load 1.04
+[qwen4-load] block 0/40 (delta-net) · 519127808 B resident
+[qwen4-load] block 4/40 (delta-net) · 2633480192 B resident
+[qwen4-load] block 8/40 (delta-net) · 4755991808 B resident
+[qwen4-load] block 12/40 (delta-net) · 7029498368 B resident
+[qwen4-load] block 16/40 (delta-net) · 9303004928 B resident
+[qwen4-load] block 20/40 (delta-net) · 11576511488 B resident
+[qwen4-load] block 24/40 (delta-net) · 13850018048 B resident
+[qwen4-load] block 28/40 (delta-net) · 16123524608 B resident
+[qwen4-load] block 32/40 (delta-net) · 18466237184 B resident
+[qwen4-load] block 36/40 (delta-net) · 21016567808 B resident
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          20954742784 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 23822701056 B (22.19 GiB)
+[qwen4-load] process peak RSS 24354234368 B (22.68 GiB)
+gpu(qwen4): weights uploaded — 2.33 GB on the device face (10 attention, 30 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 81 segments per token (mixer + ffn per layer + head), 723 dispatches
+gpu decode context ready (4752 ms, tmax 4096)
+# loaded in 58.1 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 23704.5 MiB (HWM 24156.4)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 20.02 GiB + free_dev 5.44 GiB above floors (7500/650 MiB) -> budget 17.49 GiB = 203799 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(203799 * 64 / 482))
+# arithmetic~32: 32 post-template tokens
+# prompts written to <lane>/logs/rows-20261224T024339Z/prompts-32.json
+[vram-pool] armed: budget 5000000000 B, 40 layers x 256 experts
+[vram-pool] device: heap 8847884288 B, pool holds 0 B, chain 2334975520 B, margin 1073741824 B -> ceiling 5439166944 B; requested 5000000000 B, budget 5000000000 B
+[vram-pool] step 256: 958 hits / 1090 misses (46.8% hit) · 0 evictions · 2678996992 B uploaded · resident 2678996992 B in 1090 experts (budget 5000000000 B)
+[vram-pool] step 512: 2445 hits / 1651 misses (59.7% hit) · 0 evictions · 4055326720 B uploaded · resident 4055326720 B in 1651 experts (budget 5000000000 B)
+[vram-pool] refused by name: a fresh expert set is 2301952 B; the pool holds 4998946880 B of a 5000000000 B budget and the device has 440220064 B left above the dense face (2334975520) and the 1073741824 B margin (every buffer is never destroyed, so the budget bounds allocated bytes, not residency) — the routed path stays on the CPU from here
+[vram-pool] step 768: 3790 hits / 2354 misses (61.7% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 1024: 5029 hits / 3163 misses (61.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+# rep 0: arithmetic~32 arm seq (chunk 0), 32 prompt tokens, mem 19183 MiB, load 2.45
+[vram-pool] step 1280: 6531 hits / 3709 misses (63.8% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 1536: 8549 hits / 3739 misses (69.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 1792: 10552 hits / 3784 misses (73.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 2048: 12053 hits / 4331 misses (73.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 2304: 13334 hits / 5098 misses (72.3% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 2560: 14669 hits / 5811 misses (71.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 2816: 15714 hits / 6814 misses (69.8% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 3072: 16577 hits / 7999 misses (67.5% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 3328: 17465 hits / 9159 misses (65.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 3584: 18232 hits / 10440 misses (63.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 3840: 19132 hits / 11588 misses (62.3% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 4096: 20019 hits / 12749 misses (61.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 4352: 20728 hits / 14088 misses (59.5% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 4608: 21497 hits / 15367 misses (58.3% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 4864: 22348 hits / 16564 misses (57.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 5120: 23096 hits / 17864 misses (56.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 5376: 24026 hits / 18982 misses (55.9% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 5632: 24717 hits / 20339 misses (54.9% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 5888: 25534 hits / 21570 misses (54.2% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 6144: 26490 hits / 22662 misses (53.9% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 6400: 27559 hits / 23641 misses (53.8% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 6656: 28275 hits / 24973 misses (53.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 6912: 28868 hits / 26428 misses (52.2% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 7168: 29342 hits / 28002 misses (51.2% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 7424: 30044 hits / 29348 misses (50.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+#   prefill 3710 ms = 8.6265 tok/s, decode 3.896 tok/s over 128 tokens, strict false
+# rep 0: arithmetic~32 arm 64 (chunk 64), 32 prompt tokens, mem 17791 MiB, load 6.37
+[chunk] pos 0..32 rows 32: wall 5225.5 ms, device submits 390 (1162.0 ms), host seams 4039.2 ms (routed experts 675.8 ms over 579 rows on the device, router 45.8 ms, PLE 64.5); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (320 per-row segment replays) = 390 submits for 32 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[vram-pool] step 7680: 32748 hits / 31388 misses (51.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 7936: 33757 hits / 32427 misses (51.0% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 8192: 34867 hits / 33365 misses (51.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 8448: 35885 hits / 34395 misses (51.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 8704: 36913 hits / 35415 misses (51.0% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 8960: 37875 hits / 36501 misses (50.9% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 9216: 38847 hits / 37577 misses (50.8% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 9472: 39666 hits / 38806 misses (50.5% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 9728: 40468 hits / 40052 misses (50.3% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 9984: 41214 hits / 41354 misses (49.9% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 10240: 42043 hits / 42573 misses (49.7% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 10496: 42937 hits / 43727 misses (49.5% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 10752: 43847 hits / 44865 misses (49.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 11008: 44556 hits / 46204 misses (49.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 11264: 45434 hits / 47374 misses (49.0% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 11520: 46162 hits / 48694 misses (48.7% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 11776: 46941 hits / 49963 misses (48.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 12032: 47586 hits / 51366 misses (48.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 12288: 48573 hits / 52427 misses (48.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 12544: 49682 hits / 53366 misses (48.2% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+#   prefill 5292 ms = 6.0469 tok/s, decode 3.6505 tok/s over 128 tokens, strict false
+# rep 0: arithmetic~32 arm auto (chunk 64), 32 prompt tokens, mem 17082 MiB, load 7.18
+[auto-chunk] (device chain) C=64 of CHUNK_MAX 64: free_host 16.68 GiB + free_dev 0.65 GiB above floors (7500/650 MiB) -> budget 9.37 GiB = 460597 resident rows of 21840; W(64) = 15706112 B; K = ceil(W/r) = 720; M = 64 + K = 784; C = clamp(1, 64, floor(460597 * 64 / 784))
+[chunk] pos 0..32 rows 32: wall 3702.4 ms, device submits 390 (849.3 ms), host seams 2816.5 ms (routed experts 631.9 ms over 579 rows on the device, router 40.2 ms, PLE 63.9); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (320 per-row segment replays) = 390 submits for 32 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[vram-pool] step 12800: 52214 hits / 55578 misses (48.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 13056: 53223 hits / 56617 misses (48.5% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 13312: 54333 hits / 57555 misses (48.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 13568: 55351 hits / 58585 misses (48.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 13824: 56379 hits / 59605 misses (48.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 14080: 57341 hits / 60691 misses (48.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 14336: 58313 hits / 61767 misses (48.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 14592: 59132 hits / 62996 misses (48.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 14848: 59934 hits / 64242 misses (48.3% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 15104: 60680 hits / 65544 misses (48.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 15360: 61509 hits / 66763 misses (48.0% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 15616: 62403 hits / 67917 misses (47.9% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 15872: 63313 hits / 69055 misses (47.8% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 16128: 64022 hits / 70394 misses (47.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 16384: 64900 hits / 71564 misses (47.6% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 16640: 65628 hits / 72884 misses (47.4% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 16896: 66407 hits / 74153 misses (47.2% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 17152: 67052 hits / 75556 misses (47.0% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 17408: 68039 hits / 76617 misses (47.0% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+[vram-pool] step 17664: 69148 hits / 77556 misses (47.1% hit) · 0 evictions · 4854636544 B uploaded · resident 4854636544 B in 1975 experts (budget 5000000000 B)
+#   prefill 3733 ms = 8.5711 tok/s, decode 4.5403 tok/s over 128 tokens, strict false

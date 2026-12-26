@@ -1,0 +1,28 @@
+
+running 1 test
+test serve::gpu_chunk::tests::the_dial_sizes_auto_for_the_device_chain ... [qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 160739328 B (0.15 GiB)
+gpu(qwen4): weights uploaded — 0.00 GB on the device face (1 attention, 3 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 9 segments per token (mixer + ffn per layer + head), 72 dispatches
+[auto-chunk] (device chain) C=64 of CHUNK_MAX 64: free_host 42.90 GiB + free_dev 7.62 GiB above floors (7500/650 MiB) -> budget 42.56 GiB = 496690576 resident rows of 92; W(64) = 2595584 B; K = ceil(W/r) = 28213; M = 64 + K = 28277; C = clamp(1, 64, floor(496690576 * 64 / 28277))
+[auto-chunk] (device chain, test) C=64 of CHUNK_MAX 64: free_host 42.86 GiB + free_dev 7.62 GiB above floors (7500/650 MiB) -> budget 42.52 GiB = 496285918 resident rows of 92; W(64) = 2595584 B; K = ceil(W/r) = 28213; M = 64 + K = 28277; C = clamp(1, 64, floor(496285918 * 64 / 28277))
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.70s
+

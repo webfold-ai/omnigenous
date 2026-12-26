@@ -7,11 +7,13 @@
 //! buffers per resident expert (its gateup and down charts, uploaded exactly the
 //! way [`GpuDecode`][crate::serve::gpu::GpuDecode] uploads a dense projection, superblock and
 //! two-level faces included — and where the CPU face is one of THE FILE'S OWN, the chart is
-//! built at insert from those bytes: `model::quant`'s `q4k_gpu_chart` / `native_gpu_chart`
-//! convert the Q4_K passthrough face to the Q4 carrier and the native Q5_K/Q8_0 face to the
-//! Q8 carrier, exact codes, no re-quantization; native Q6_K rides the per-16 chart
+//! built at insert from those bytes AS STORED (Orca item 708): `model::quant`'s `q4k_gpu_chart`
+//! converts the Q4_K passthrough face to the Q4 carrier; the basis's own packers
+//! (`as_stored_native_chart`) carry a native Q8_0, Q5_K, IQ4_XS, IQ4_NL or IQ face through the
+//! carrier the basis serves its type with, and native Q6_K rides the per-16 chart
 //! [`crate::serve::gpu_q6`] builds and the per-16 gemv that unfolds it — the file's codes and
-//! scales carried raw; the CPU face stays native and the CPU path never repacks for a miss),
+//! scales carried raw, no re-chart; the CPU face stays native and the CPU path never repacks
+//! for a miss),
 //! the two [`Gemv`]s and the per-expert SwiGLU quantise step built
 //! ONCE at admission against those buffers, and the ONE gather window the layer's hits copy
 //! their down rows into (one DMA copy per hit inside the same command buffer, one mapped read
@@ -45,13 +47,20 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use nous::gpu::nn::{silu_mul_q_fold_bytes, silu_mul_q_slot_fold_bytes, two_level_chart_buffer};
-use nous::gpu::simt::Carrier;
+use nous::gpu::decode::pack::{
+    pack_iq1_m_raw, pack_iq1_s_raw, pack_iq2_s_raw, pack_iq2_xs_raw, pack_iq2_xxs_raw,
+    pack_iq3_s_raw, pack_iq3_xxs_raw, pack_iq4_nl_raw, pack_iq4_xs_raw, pack_q5_k_raw,
+};
+use nous::gpu::nn::{
+    coopmat_gemm_chart_bytes, coopmat_gemm_groups, coopmat_gemm_swiglu_bytes, quantize_batch_bytes,
+    silu_mul_q_fold_bytes, silu_mul_q_slot_fold_bytes, swiglu_batch_bytes, two_level_chart_buffer,
+};
+use nous::gpu::simt::{gemv_dp4a_batch_bytes, Carrier};
 use nous::gpu::*;
 
 use crate::serve::gpu::{
-    carrier_of, device_face, make_gemv, make_step_named, rec_gemv, rec_step, sb_face, segs,
-    tl_face, Gemv, GpuCtx, Step, STAGE_CAP,
+    carrier_of, device_face, local_wg, make_gemv, make_step_named, prefill_tile, rec_gemv,
+    rec_step, sb_face, segs, tl_face, Gemv, GpuCtx, Step, STAGE_CAP,
 };
 use crate::serve::model::{
     cpu_expert_swiglu, fetch_expert_weights_static, fetch_threads, peak_rss_bytes, pool_static_row,
@@ -80,6 +89,9 @@ static GATE: LazyLock<Mutex<Gate>> = LazyLock::new(|| Mutex::new(Gate::Unopened)
 /// caller's own segment keeps serving it. NEVER arms the gate: before the first routed call the
 /// answer is `false` and the chain runs today's path, the warmup token included.
 pub fn shared_rides(lw: &LayerW, layer: usize) -> bool {
+    if !rows_on() {
+        return false;
+    }
     let mut g = GATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -106,6 +118,35 @@ fn is_named_refusal(m: &str) -> bool {
 /// it on the CPU path, so a wider top-k degrades to CPU, never to wrong numbers.
 const GATHER_CAP: usize = 64;
 
+/// The batched expert path's padded row count (Orca item 708): the int8 batch GEMM's token tile.
+/// A row set smaller than this is zero-padded; a layer routes at most [`GATHER_CAP`] rows to one
+/// expert, so one tile always covers it.
+const BATCH_ROWS: usize = 64;
+
+/// `SERVEFOLD_VRAM_POOL_ROWS=0`: the per-ROW pool chain ([`vram_routed`], the decode step's
+/// expert seam, and the shared pair's ride with it) answers nothing and the host fastrow serves
+/// every expert, while the chunk prefill's BATCHED path ([`vram_routed_batch`]) keeps the pool.
+/// Unset or any other value keeps the per-row chain on (the item 659 behaviour). Measured on the
+/// UD-Q4_K_M file on the RTX 3060 (Orca item 708): with the per-row chain on, decode reads
+/// 3.65 to 4.54 tok/s against 5.13 to 5.39 with it off - eight experts a layer a token through
+/// the row kernels, the Q5_K and per-16 Q6_K projections' row gemvs among them, against the
+/// host's one weight pass over the eight - so the serving configuration this item recommends
+/// for the 8 GB card is the pool with the batch path and `ROWS=0`.
+fn rows_on() -> bool {
+    std::env::var("SERVEFOLD_VRAM_POOL_ROWS")
+        .map(|v| v != "0")
+        .unwrap_or(true)
+}
+
+/// Whether the pool's gate is open (the pool armed on this device) — for the tests that must
+/// know the batched path actually served rather than silently fallen back to the host.
+pub fn pool_armed() -> bool {
+    let g = GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    matches!(*g, Gate::Open(_))
+}
+
 /// **The `cpu_ffn` seam.** Arms the gate on the first routed MoE call (the env read happens
 /// once, inside [`open_gate`]), then answers for every call after: `true` = `out` holds the
 /// routed mixture (hits on the device, misses through today's CPU path), `false` = the gate is
@@ -122,6 +163,9 @@ pub fn vram_routed(
     out: &mut [f64],
     shared_out: Option<&mut [f64]>,
 ) -> bool {
+    if !rows_on() {
+        return false;
+    }
     let mut g = GATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -135,6 +179,34 @@ pub fn vram_routed(
         return false;
     };
     pg.routed_ffn(lw, layer, sel, h2, out, shared_out)
+}
+
+/// **THE BATCHED ROUTED EXPERTS ON DEVICE** (Orca item 708). The chunk prefill's seam: for each
+/// distinct expert of the layer that the VRAM pool holds, the rows that routed to it run the int8
+/// batch GEMM chain on device and are folded into `out` with the router weight; the returned ids
+/// are the experts served that way. Every other expert is the caller's host fastrow - the device
+/// path is an addition, never a substitution. Empty when the pool is off or not armed.
+pub fn vram_routed_batch(
+    cfg: &Config,
+    lw: &LayerW,
+    layer: usize,
+    rows: &[Vec<f64>],
+    sels: &[Vec<(usize, f64)>],
+    out: &mut [Vec<f64>],
+) -> Vec<usize> {
+    let mut g = GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if matches!(*g, Gate::Unopened) {
+        *g = match open_gate(cfg) {
+            Some(pg) => Gate::Open(Box::new(pg)),
+            None => Gate::Closed,
+        };
+    }
+    let Gate::Open(pg) = &mut *g else {
+        return Vec::new();
+    };
+    pg.routed_ffn_batch(lw, layer, rows, sels, out)
 }
 
 /// **THE MISSES' PARALLEL COMPUTE** — each miss's [`cpu_expert_swiglu`] (its two projections
@@ -247,6 +319,88 @@ struct ExpertBuf {
     /// the gateup chart is the per-16 Q6_K chart — its gemv folds the contiguous activation
     /// word window ([`PoolGpu::xsq_words`]) the chain fills alongside the shared one
     gu_q6: bool,
+    /// the carriers of the two charts, for the batch kernels' own specialization
+    gu_cr: Carrier,
+    dn_cr: Carrier,
+    /// the down chart's `pack()/4` (the batched quantise's deinterleave) and whether it is the
+    /// per-16 Q6_K chart
+    dn_dpw: usize,
+    dn_q6: bool,
+    /// the alternate faces each chart took (superblock, two-level): the batch kernels serve the
+    /// plain chart only, so a set on one of these rides the per-row gemv instead
+    gu_sb: bool,
+    gu_tl: bool,
+    dn_sb: bool,
+    dn_tl: bool,
+    /// **THE BATCHED EXPERT KERNELS** (Orca item 708): the dispatches that serve this expert's
+    /// routed rows on the device through the carrier its charts were packed at, recorded
+    /// against the pool's shared batch scratch. Built lazily by [`PoolGpu::batch_steps`] the
+    /// first time a chunk prefill serves this expert; `None` until then (a decode-only run
+    /// never builds one).
+    bg: Option<BatchSteps>,
+}
+
+/// Which batch kernel reads a projection's chart at the basis (Orca item 708, the as-stored
+/// rule; [`PoolGpu::batch_kind`] is the table).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BatchKind {
+    /// the batch-tiled DP4A GEMM (`gemv_dp4a_batch_bytes`): the plain Q8/Q4/Q2 per-32 charts
+    Dp4a,
+    /// the cooperative-matrix chart GEMM: the IQ4 lattice pair, which the batch DP4A refuses
+    Coopmat,
+    /// no batch kernel reads this chart (Q5_K as stored, the per-16 Q6_K chart, the alternate
+    /// faces, the IQ2/IQ1/IQ3 lattices): the projection rides its row gemv once per routed row
+    Rows,
+}
+
+/// The gate/up half of one expert's batched-expert dispatch set (Orca item 708). The weights
+/// are this expert's chart planes; the activations and outputs are the pool's ONE shared batch
+/// scratch, because the steps are recorded and submitted one expert at a time.
+enum GuBatch {
+    /// the batch-tiled DP4A GEMM into `y_gu`, then the batched SwiGLU and the batched quantise
+    /// of its output into the three down-chart planes
+    Dp4a { gu: Step, swi: Step, q: Step },
+    /// the cooperative-matrix GEMM with the fused SwiGLU epilogue, writing the down chart
+    /// (words, scales, sums) into the one fused buffer the down GEMM reads
+    Fused(Step),
+    /// the gate/up rides the expert's own per-row gemv, its activation copied row by row from
+    /// the batch chart (the whole per-row chain then, the down with it)
+    Rows,
+}
+
+/// One expert's batched-expert dispatch set (Orca item 708): the gate/up half, and the down
+/// GEMM over the rows — `None` when the down projection's chart is the row kernel's alone
+/// (Q5_K as stored, the per-16 Q6_K chart), in which case each routed row's down chart is
+/// copied into the pool's per-row windows and the expert's own down gemv folds it.
+struct BatchSteps {
+    gu: GuBatch,
+    dn: Option<Step>,
+}
+
+/// The shared scratch of the batched expert path (Orca item 708): 64 padded rows (the GEMM's
+/// token tile), the gate/up activation chart, the down chart and the output planes. One expert
+/// is recorded and submitted at a time, so one set serves every expert of every layer; the
+/// weight-side bindings come from the expert's own [`ExpertBuf`].
+struct BatchScratch {
+    /// the host-written gate/up activation chart of the expert's rows: words (dpw order), the
+    /// per-32 sums and the per-32 scales; transfer-source too, for the per-row fallback
+    act_w: (Handle, *mut u8),
+    act_xs: (Handle, *mut u8),
+    act_sx: (Handle, *mut u8),
+    /// the gate/up GEMM's f32 output (`cpad × 2·moe_dff`)
+    y_gu: Handle,
+    /// the batched SwiGLU's f32 output (`cpad × moe_dff`)
+    acts: Handle,
+    /// the down projection's activation chart, written by the batched quantise
+    dn_w: Handle,
+    dn_xs: Handle,
+    dn_sx: Handle,
+    /// the fused epilogue's down chart: `cpad·mdff/4` code words, then the scales and the sums
+    dn_chart: Handle,
+    /// the down GEMM's f32 output (`cpad × hidden`)
+    y_dn: Handle,
+    /// the gather readback: one `hidden`-row per served expert-row pair, mapped host-cached
+    gather: (Handle, *mut u8),
 }
 
 /// The identity a free buffer set is reused under: the four chart plane lengths and the two
@@ -388,6 +542,9 @@ pub struct PoolGpu {
     n_experts: usize,
     /// the last token the report line printed for
     last_report: u64,
+    /// the batched expert path's shared scratch; allocated on the first chunk prefill that
+    /// serves an expert on device, never for a decode-only run
+    batch: Option<BatchScratch>,
 }
 
 // SAFETY: `PoolGpu` owns its Vulkan context, its mapped staging/input/readback windows and its
@@ -405,6 +562,23 @@ unsafe fn mapped_coherent(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), St
         .buffer(
             bytes.max(4) as u64,
             BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST,
+            MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
+        )
+        .ok_or_else(|| format!("host-visible alloc of {bytes} B refused"))?;
+    let ptr = vk.map(mem).cast::<u8>();
+    Ok((buf, ptr))
+}
+
+/// [`mapped_coherent`] that is also a transfer SOURCE: the batch chart the per-row fallback
+/// copies its activation rows out of.
+///
+/// # Safety
+/// As [`mapped_coherent`].
+unsafe fn mapped_coherent_src(vk: &Vk, bytes: usize) -> Result<(Handle, *mut u8), String> {
+    let (buf, mem) = vk
+        .buffer(
+            bytes.max(4) as u64,
+            BUFFER_USAGE_STORAGE | BUFFER_USAGE_TRANSFER_DST | BUFFER_USAGE_TRANSFER_SRC,
             MEMORY_HOST_VISIBLE | MEMORY_HOST_COHERENT,
         )
         .ok_or_else(|| format!("host-visible alloc of {bytes} B refused"))?;
@@ -537,13 +711,13 @@ struct DevChart {
 /// prices the bytes actually uploaded. The faces in priority order, matching the CPU dispatch:
 /// superblock, two-level, the per-32 `(words, dm)` chart — and where the CPU face is one of
 /// THE FILE'S OWN (native `rown` or the Q4_K passthrough `rowq`), the chart is BUILT at insert
-/// from those bytes by `model::quant`'s `q4k_gpu_chart` / `native_gpu_chart` and
-/// [`crate::serve::gpu_q6::q6k_gpu_chart`]: exact codes, the f16 scale folds the passthrough
-/// itself makes, nothing re-quantized. Q4_K gate/up rides the Q4 carrier, native Q5_K/Q8_0 the
-/// Q8 carrier (the file's codes re-based unsigned — the DP4A dot reads them unsigned and the
-/// `(d, lo)` pair carries the affine); native Q6_K rides the per-16 chart and its own gemv
-/// (the file's f16 `d` and int8 scales carried raw — see the module's exactness note), so the
-/// refusal below now fires only for native types that truly have no path.
+/// from those bytes by `model::quant`'s `q4k_gpu_chart` and by the basis's own as-stored
+/// packers ([`as_stored_native_chart`]): the Q4_K passthrough rides the Q4 carrier; a native
+/// Q8_0, Q5_K, IQ4_XS, IQ4_NL or IQ face rides the carrier the basis serves its type with
+/// (item 708: no `Q5_K`-to-`Q8` re-chart and no `Q6_K` dequant on the expert path); native Q6_K
+/// rides the per-16 chart and its own gemv (the file's f16 `d` and int8 scales carried raw —
+/// see the module's exactness note), so the refusal below fires only for a type with no
+/// as-stored device entry at the basis, by name.
 fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
     if sb_face(p) {
         // the superblock transpose is a permutation of storage; the dispatch that reads it
@@ -598,30 +772,9 @@ fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
             q6: false,
         });
     }
-    if !p.rown.is_empty() && p.rown_ty == crate::serve::gguf::GGML_TYPE_Q6_K {
-        // THE PER-16 FACE — the file's own blocks, codes scattered 1:1 and the (d, s0, s1)
-        // word carried raw; `gpu_q6`'s kernel applies the scales every 16 weights. Read at the
-        // Q8 carrier's packing (one unsigned byte per code), which is why `dpw` stays 1.
-        let (words, dm) = crate::serve::gpu_q6::q6k_gpu_chart(p)?;
-        return Ok(DevChart {
-            words,
-            dm,
-            carrier: Carrier::Q8,
-            sb: false,
-            tl: false,
-            q6: true,
-        });
-    }
+    // the native faces (rown), each through the carrier the basis serves its type with
     if !p.rown.is_empty() {
-        let (words, dm) = crate::serve::model::native_gpu_chart(p)?;
-        return Ok(DevChart {
-            words,
-            dm,
-            carrier: Carrier::Q8,
-            sb: false,
-            tl: false,
-            q6: false,
-        });
+        return as_stored_native_chart(p);
     }
     if !p.rowq.is_empty() && !p.dfr.is_empty() {
         let (words, dm) = crate::serve::model::q4k_gpu_chart(p)?;
@@ -640,6 +793,94 @@ fn proj_chart_host(p: &Proj) -> Result<DevChart, String> {
          face — the pool refuses rather than uploading a placeholder",
         p.m, p.k
     ))
+}
+
+/// **The native face AS STORED, through the carrier the basis serves its type with** (Orca item
+/// 708; owner law: the stored block is the carrier and nothing dequantizes on the serving path).
+/// The entry per type is the basis's own at `v0.5.0` (`nous::gpu::decode::pack`), read from the
+/// tag before this was written:
+///
+/// * `Q8_0` — [`pack_q8_0_raw`]: the signed codes re-based by one XOR, `dm = f16(d) | f16(−128·d)`
+///   exact, [`Carrier::Q8`]; the batch GEMMs and the row kernel both read it;
+/// * `Q5_K` — [`pack_q5_k_raw`] (the basis's PR 136): the six-word as-stored chart and the
+///   `(f16 d, f16 dmin)` pair, [`Carrier::Q5K`], read by the row DP4A decode kernel ALONE (the
+///   batch-tiled DP4A GEMM and the coopmat GEMM refuse it by name), so a Q5_K projection rides
+///   the per-row path. The `Q5_K`-to-`Q8` re-chart of `native_gpu_chart` is NOT this entry (the
+///   lossy class the item 727 audit named; it stays the dense faces' path until item 831);
+/// * `IQ4_XS` / `IQ4_NL` — [`pack_iq4_xs_raw`] / [`pack_iq4_nl_raw`]: the nibble plane over the
+///   fixed `IQ4_NL` lattice and the `f16(d) | sub<<16 | sub<<24` word, [`Carrier::IQ4_XS`] /
+///   [`Carrier::IQ4_NL`]: the row DP4A decode kernel's lattice arm and the coopmat GEMM's IQ4
+///   specializations (the two forms that carry the lattice);
+/// * the seven IQ lattice carriers — their `pack_iq*_raw`, read by the row kernel's lattice arm;
+/// * `Q6_K` — the per-16 chart of [`crate::serve::gpu_q6`] above (the file's `f16 d` and int8
+///   scales carried raw), the per-16 gemv's; the basis's `Carrier::Q6` two-plane chart has no
+///   wired row kernel at the tag, so it is not chosen;
+/// * any other type — refused BY NAME: the expert stays on the host fastrow, and the refusal line
+///   names the type. Never the `Q6_K` dequant fallback of the dense path.
+///
+/// The earlier doc on this function named `native_gpu_chart` for the native `Q5_K` face; that
+/// conversion (the file's five-bit codes re-coded at 127 steps of each block's absmax, its
+/// `(d, dmin)` products folded to f16) is a re-chart, and the item 710 merge gate measured the
+/// class: the device chain's first token disagreed with the as-stored host chain's.
+fn as_stored_native_chart(p: &Proj) -> Result<DevChart, String> {
+    use crate::serve::gguf::*;
+    let (m, k) = (p.m, p.k);
+    let raw = &p.rown;
+    let packed =
+        |what: &str,
+         cr: Carrier,
+         r: Result<nous::gpu::decode::pack::Proj, nous::format::quant::QuantError>| {
+            match r {
+                Ok(proj) => Ok(DevChart {
+                    words: proj.words,
+                    dm: proj.dm,
+                    carrier: cr,
+                    sb: false,
+                    tl: false,
+                    q6: false,
+                }),
+                Err(e) => Err(format!(
+                    "refused by name: a {m}x{k} native {what} face does not pack as stored ({e}) \
+                 — the expert stays CPU"
+                )),
+            }
+        };
+    match p.rown_ty {
+        GGML_TYPE_Q6_K => {
+            // THE PER-16 FACE — the file's own blocks, codes scattered 1:1 and the (d, s0, s1)
+            // word carried raw; `gpu_q6`'s kernel applies the scales every 16 weights. Read at
+            // the Q8 carrier's packing (one unsigned byte per code), which is why `dpw` stays 1.
+            let (words, dm) = crate::serve::gpu_q6::q6k_gpu_chart(p)?;
+            Ok(DevChart {
+                words,
+                dm,
+                carrier: Carrier::Q8,
+                sb: false,
+                tl: false,
+                q6: true,
+            })
+        }
+        GGML_TYPE_Q8_0 => packed("Q8_0", Carrier::Q8, {
+            use nous::gpu::decode::pack::pack_q8_0_raw;
+            pack_q8_0_raw(raw, m, k)
+        }),
+        GGML_TYPE_Q5_K => packed("Q5_K", Carrier::Q5K, pack_q5_k_raw(raw, m, k)),
+        GGML_TYPE_IQ4_XS => packed("IQ4_XS", Carrier::IQ4_XS, pack_iq4_xs_raw(raw, m, k)),
+        GGML_TYPE_IQ4_NL => packed("IQ4_NL", Carrier::IQ4_NL, pack_iq4_nl_raw(raw, m, k)),
+        GGML_TYPE_IQ2_XXS => packed("IQ2_XXS", Carrier::IQ2_XXS, pack_iq2_xxs_raw(raw, m, k)),
+        GGML_TYPE_IQ2_XS => packed("IQ2_XS", Carrier::IQ2_XS, pack_iq2_xs_raw(raw, m, k)),
+        GGML_TYPE_IQ2_S => packed("IQ2_S", Carrier::IQ2_S, pack_iq2_s_raw(raw, m, k)),
+        GGML_TYPE_IQ1_S => packed("IQ1_S", Carrier::IQ1_S, pack_iq1_s_raw(raw, m, k)),
+        GGML_TYPE_IQ3_XXS => packed("IQ3_XXS", Carrier::IQ3_XXS, pack_iq3_xxs_raw(raw, m, k)),
+        GGML_TYPE_IQ3_S => packed("IQ3_S", Carrier::IQ3_S, pack_iq3_s_raw(raw, m, k)),
+        GGML_TYPE_IQ1_M => packed("IQ1_M", Carrier::IQ1_M, pack_iq1_m_raw(raw, m, k)),
+        other => Err(format!(
+            "refused by name: a {m}x{k} native face of {} has no as-stored device entry at the \
+             basis (nous v0.5.0 serves Q8_0, Q5_K, IQ4_XS, IQ4_NL and the IQ lattice types as \
+             stored, Q6_K through the per-16 chart) — the expert stays CPU",
+            ggml_type_name(other)
+        )),
+    }
 }
 
 /// Converts one expert's two projections and prices the whole set's device bytes. The carrier
@@ -758,6 +999,7 @@ impl PoolGpu {
             n_layers,
             n_experts,
             last_report: 0,
+            batch: None,
         })
     }
 
@@ -1475,6 +1717,15 @@ impl PoolGpu {
                     shape,
                     gu_dpw: conv.gu_dpw,
                     gu_q6: conv.gu_q6,
+                    gu_cr: conv.gu_cr,
+                    dn_cr: conv.dn_cr,
+                    dn_dpw: conv.dn_dpw,
+                    dn_q6: conv.dn_q6,
+                    gu_sb: conv.gu_sb,
+                    gu_tl: conv.gu_tl,
+                    dn_sb: conv.dn_sb,
+                    dn_tl: conv.dn_tl,
+                    bg: None,
                 }
             }
         };
@@ -2082,6 +2333,634 @@ impl PoolGpu {
                     | (((q8[base + 3] as u8) as u32) << 24);
             }
         }
+    }
+
+    /// **Which batch kernel reads a projection's chart at the basis** (Orca item 708, the
+    /// as-stored rule): the entry per carrier, read from the tag before this was written
+    /// (`nous/src/gpu/simt/dp4a.rs`, `nous/src/gpu/nn/coopmat_gemm.rs` at v0.5.0).
+    fn batch_kind(cr: Carrier, sb: bool, tl: bool, q6: bool) -> BatchKind {
+        if sb || tl || q6 {
+            // the alternate faces have their own per-row kernels only
+            return BatchKind::Rows;
+        }
+        match cr {
+            // the batch-tiled DP4A GEMM's chart carriers
+            Carrier::Q8 | Carrier::Q4 | Carrier::Q2 => BatchKind::Dp4a,
+            // the lattice pair the cooperative-matrix GEMM carries (`SPEC_IQ4XS`, `SPEC_IQ4NL`);
+            // `gemv_dp4a_batch` refuses every lattice carrier by name
+            Carrier::IQ4_XS | Carrier::IQ4_NL => BatchKind::Coopmat,
+            // `Q5_K` as stored (the batch DP4A and the coopmat GEMM both refuse it by name), the
+            // IQ2/IQ1/IQ3 lattices (the row kernel's lattice arm alone), the two-plane Q5/Q6 and
+            // Q3 charts the pool never builds: the row kernel, once per routed row
+            _ => BatchKind::Rows,
+        }
+    }
+
+    /// **THE BATCHED EXPERT KERNELS, BUILT ONCE PER RESIDENT EXPERT** (Orca item 708): the
+    /// steps that serve this expert's routed rows on the device, through the carrier its charts
+    /// were packed at — the batch-tiled DP4A GEMM for the plain Q8/Q4/Q2 charts, the
+    /// cooperative-matrix GEMM with its fused SwiGLU epilogue for the IQ4 lattice pair, and the
+    /// expert's own per-row gemvs for a chart no batch kernel reads (Q5_K as stored, the per-16
+    /// Q6_K chart, the alternate faces). Every path is AS STORED: no weight value is formed and
+    /// no chart is re-coded; the activation is the only thing quantised, from the rows. `None`
+    /// only before the scratch exists.
+    fn batch_steps(&self, buf: &ExpertBuf) -> Option<BatchSteps> {
+        let b = self.batch.as_ref()?;
+        let (hidden, mdff) = (self.hidden as u32, self.mdff as u32);
+        let lw = local_wg();
+        let cpad = BATCH_ROWS as u32;
+        let gu_kind = Self::batch_kind(buf.gu_cr, buf.gu_sb, buf.gu_tl, buf.gu_q6);
+        // the cooperative-matrix GEMM needs the device's int8 16x16x32 shape, the fused epilogue
+        // a gate/up row count that is a multiple of its 128-row tile, and both projections a
+        // width that is whole 64-weight stages; without them the lattice pair rides the row kernel
+        let coopmat =
+            self.vk.has_coopmat && (2 * mdff) % 128 == 0 && hidden % 64 == 0 && mdff % 64 == 0;
+        let gu_kind = if gu_kind == BatchKind::Coopmat && !coopmat {
+            BatchKind::Rows
+        } else {
+            gu_kind
+        };
+        let mut dn_kind = Self::batch_kind(buf.dn_cr, buf.dn_sb, buf.dn_tl, buf.dn_q6);
+        if dn_kind == BatchKind::Coopmat && !coopmat {
+            dn_kind = BatchKind::Rows;
+        }
+        if gu_kind == BatchKind::Rows {
+            // the whole per-row chain from the batch activation chart; `dn` is the expert's own
+            // gemv then (built at admission)
+            return Some(BatchSteps {
+                gu: GuBatch::Rows,
+                dn: None,
+            });
+        }
+        if gu_kind == BatchKind::Dp4a {
+            let bt_gu = prefill_tile(2 * mdff, hidden, buf.gu_cr, lw).0.max(1);
+            if !cpad.is_multiple_of(bt_gu) {
+                return None;
+            }
+            let (gu, swi, q) = unsafe {
+                let ctx = self.ctx();
+                let gu = make_step_named(
+                    &ctx,
+                    &gemv_dp4a_batch_bytes(2 * mdff, hidden, lw, buf.gu_cr, bt_gu),
+                    &[
+                        buf.gu_w, b.act_w.0, b.y_gu, buf.gu_dm, b.act_xs.0, b.act_sx.0,
+                    ],
+                    (2 * mdff).div_ceil(lw),
+                    cpad / bt_gu,
+                    "item708_gu_batch",
+                );
+                let swi = make_step_named(
+                    &ctx,
+                    &swiglu_batch_bytes(mdff),
+                    &[b.y_gu, b.acts],
+                    1,
+                    cpad,
+                    "item708_swiglu_batch",
+                );
+                let q = make_step_named(
+                    &ctx,
+                    &quantize_batch_bytes(mdff, buf.dn_dpw as u32),
+                    &[b.acts, b.dn_w, b.dn_sx, b.dn_xs],
+                    1,
+                    cpad,
+                    "item708_quant_batch",
+                );
+                (gu, swi, q)
+            };
+            let dn = match dn_kind {
+                BatchKind::Dp4a => {
+                    let bt_dn = prefill_tile(hidden, mdff, buf.dn_cr, lw).0.max(1);
+                    if !cpad.is_multiple_of(bt_dn) {
+                        return None;
+                    }
+                    unsafe {
+                        let ctx = self.ctx();
+                        Some(make_step_named(
+                            &ctx,
+                            &gemv_dp4a_batch_bytes(hidden, mdff, lw, buf.dn_cr, bt_dn),
+                            &[buf.dn_w, b.dn_w, b.y_dn, buf.dn_dm, b.dn_xs, b.dn_sx],
+                            hidden.div_ceil(lw),
+                            cpad / bt_dn,
+                            "item708_dn_batch",
+                        ))
+                    }
+                }
+                BatchKind::Coopmat => {
+                    if mdff % 64 != 0 || hidden % 16 != 0 {
+                        return None;
+                    }
+                    unsafe {
+                        let ctx = self.ctx();
+                        Some(make_step_named(
+                            &ctx,
+                            &coopmat_gemm_chart_bytes(hidden, mdff, buf.dn_cr, 0, 0),
+                            &[buf.dn_w, b.dn_w, b.y_dn, buf.dn_dm, b.dn_xs, b.dn_sx],
+                            coopmat_gemm_groups(hidden, cpad).0,
+                            coopmat_gemm_groups(hidden, cpad).1,
+                            "item708_dn_coopmat",
+                        ))
+                    }
+                }
+                BatchKind::Rows => None,
+            };
+            return Some(BatchSteps {
+                gu: GuBatch::Dp4a { gu, swi, q },
+                dn,
+            });
+        }
+        // the fused cooperative-matrix gate/up GEMM: its epilogue IS the batched SwiGLU and the
+        // batched quantise, writing the down chart (words, then scales at `scoff`, sums at
+        // `smoff`) into the one buffer the down GEMM reads through XQ/XS/SX
+        let scoff = cpad * mdff / 4;
+        let smoff = scoff + cpad * mdff / 32;
+        let dn = match dn_kind {
+            BatchKind::Rows => None,
+            _ => {
+                if mdff % 64 != 0 || hidden % 16 != 0 {
+                    return None;
+                }
+                unsafe {
+                    let ctx = self.ctx();
+                    Some(make_step_named(
+                        &ctx,
+                        &coopmat_gemm_chart_bytes(hidden, mdff, buf.dn_cr, scoff, smoff),
+                        &[
+                            buf.dn_w, b.dn_chart, b.y_dn, buf.dn_dm, b.dn_chart, b.dn_chart,
+                        ],
+                        coopmat_gemm_groups(hidden, cpad).0,
+                        coopmat_gemm_groups(hidden, cpad).1,
+                        "item708_dn_coopmat",
+                    ))
+                }
+            }
+        };
+        let gu = unsafe {
+            let ctx = self.ctx();
+            make_step_named(
+                &ctx,
+                &coopmat_gemm_swiglu_bytes(
+                    2 * mdff,
+                    hidden,
+                    buf.gu_cr,
+                    buf.dn_dpw as u32,
+                    scoff,
+                    smoff,
+                ),
+                &[
+                    buf.gu_w, b.act_w.0, b.dn_chart, buf.gu_dm, b.act_xs.0, b.act_sx.0,
+                ],
+                coopmat_gemm_groups(2 * mdff, cpad).0,
+                coopmat_gemm_groups(2 * mdff, cpad).1,
+                "item708_gu_coopmat",
+            )
+        };
+        Some(BatchSteps {
+            gu: GuBatch::Fused(gu),
+            dn,
+        })
+    }
+
+    /// Allocates the batched expert path's shared scratch on first use. `false` = the device
+    /// refused it; the caller then leaves every expert on the host path (a named line, once).
+    fn ensure_batch(&mut self) -> bool {
+        if self.batch.is_some() {
+            return true;
+        }
+        let (hidden, mdff, cpad) = (self.hidden, self.mdff, BATCH_ROWS);
+        let made: Result<BatchScratch, String> = (|| unsafe {
+            let act_w = mapped_coherent_src(&self.vk, cpad * hidden)?;
+            let act_xs = mapped_coherent_src(&self.vk, cpad * (hidden / 32) * 4)?;
+            let act_sx = mapped_coherent_src(&self.vk, cpad * (hidden / 32) * 4)?;
+            let dev = |bytes: u64, what: &str| -> Result<Handle, String> {
+                self.vk
+                    .buffer(
+                        bytes.max(4),
+                        BUFFER_USAGE_STORAGE
+                            | BUFFER_USAGE_TRANSFER_SRC
+                            | BUFFER_USAGE_TRANSFER_DST,
+                        MEMORY_DEVICE_LOCAL,
+                    )
+                    .map(|b| b.0)
+                    .ok_or_else(|| format!("device-local alloc of {bytes} B refused ({what})"))
+            };
+            let y_gu = dev((cpad * 2 * mdff * 4) as u64, "gateup rows")?;
+            let acts = dev((cpad * mdff * 4) as u64, "swiglu rows")?;
+            let dn_w = dev((cpad * mdff) as u64, "down words")?;
+            let dn_xs = dev((cpad * (mdff / 32) * 4) as u64, "down sums")?;
+            let dn_sx = dev((cpad * (mdff / 32) * 4) as u64, "down scales")?;
+            // the fused chart: words (cpad·mdff/4 u32), then the scales and the sums (f32 each)
+            let dn_chart = dev(
+                ((cpad * mdff / 4) + 2 * (cpad * mdff / 32)) as u64 * 4,
+                "fused down chart",
+            )?;
+            let y_dn = dev((cpad * hidden * 4) as u64, "down rows")?;
+            let gather = mapped_readback(&self.vk, cpad * hidden * 4)?;
+            Ok(BatchScratch {
+                act_w,
+                act_xs,
+                act_sx,
+                y_gu,
+                acts,
+                dn_w,
+                dn_xs,
+                dn_sx,
+                dn_chart,
+                y_dn,
+                gather,
+            })
+        })();
+        match made {
+            Ok(b) => {
+                self.batch = Some(b);
+                true
+            }
+            Err(m) => {
+                eprintln!("[vram-pool] batched experts refused by name: {m}");
+                false
+            }
+        }
+    }
+
+    /// Writes `rows` into the batch activation chart, compacted at token slots `0..rows.len()` and
+    /// zero-padded to the GEMM's row tile. The convention is [`PoolGpu::quantize_h2`]'s, one row
+    /// at a time: per-32 absmax/127, round-half-away int8, the `dpw` deinterleave, one true-f32
+    /// sum and one scale stream per block.
+    fn quantize_rows(&self, rows: &[&[f64]], dpw: usize) {
+        let b = self.batch.as_ref().expect("batch scratch ensured");
+        let hidden = self.hidden;
+        let blocks = hidden / 32;
+        let words = b.act_w.1.cast::<u32>();
+        let sums = b.act_xs.1.cast::<f32>();
+        let scales = b.act_sx.1.cast::<f32>();
+        // SAFETY: each mapped window is sized for BATCH_ROWS rows of exactly these streams, and the
+        // writes stay inside it; the device reads it only in the submit that follows.
+        unsafe {
+            for t in 0..BATCH_ROWS {
+                let wbase = t * (hidden / 4);
+                let bbase = t * blocks;
+                let Some(row) = rows.get(t) else {
+                    std::ptr::write_bytes(words.add(wbase), 0, hidden / 4);
+                    std::ptr::write_bytes(sums.add(bbase), 0, blocks);
+                    std::ptr::write_bytes(scales.add(bbase), 0, blocks);
+                    continue;
+                };
+                assert_eq!(
+                    row.len(),
+                    hidden,
+                    "a batch row has the model's hidden width"
+                );
+                let mut q8 = vec![0i8; hidden];
+                for bl in 0..blocks {
+                    let seg = &row[bl * 32..bl * 32 + 32];
+                    let mx = seg.iter().fold(0f64, |a, &v| a.max(v.abs()));
+                    let s = if mx > 0.0 { mx as f32 / 127.0 } else { 1.0 };
+                    *sums.add(bbase + bl) = seg.iter().sum::<f64>() as f32;
+                    *scales.add(bbase + bl) = s;
+                    for (q, &v) in q8[bl * 32..bl * 32 + 32].iter_mut().zip(seg) {
+                        *q = ((v as f32) / s).round() as i8;
+                    }
+                }
+                for c in 0..hidden / 4 {
+                    let (cc, ll) = (c / dpw, c % dpw);
+                    let base0 = cc * 4 * dpw;
+                    let mut word = 0u32;
+                    for j in 0..4 {
+                        word |= ((q8[base0 + ll + j * dpw] as u8) as u32) << (j * 8);
+                    }
+                    words.add(wbase + c).write(word);
+                }
+            }
+        }
+    }
+
+    /// Records, submits and folds ONE expert's rows through the batched path — the steps
+    /// [`Self::batch_steps`] bound at admission, over the rows this chunk routed to the expert:
+    /// gate/up, SwiGLU, activation quantise, down, then the per-row copy of each down row into
+    /// the gather window and the host fold with the router weight. A projection no batch kernel
+    /// reads rides the expert's own per-row gemv once per routed row, its activation copied from
+    /// the batch chart row by row (the same codes, sums and scales the batch kernel would have
+    /// read). Returns `false` when the expert has no batch steps, in which case nothing was
+    /// recorded and the caller leaves it to the host.
+    ///
+    /// # Safety
+    /// The command buffer is the pool's own, reset and drained synchronously; every buffer was
+    /// allocated by this pool and bound at admission; every copy→dispatch and dispatch→copy
+    /// edge below carries its barrier.
+    unsafe fn record_expert_batch(
+        &mut self,
+        layer: usize,
+        e: usize,
+        routed: &[(usize, f64)],
+        out: &mut [Vec<f64>],
+    ) -> bool {
+        let key = self.key_of(layer, e);
+        if self.bufs.get(&key).is_none_or(|buf| buf.bg.is_none()) {
+            return false;
+        }
+        let hidden = self.hidden;
+        let mdff = self.mdff;
+        let row_bytes = (hidden * 4) as u64;
+        let chart_row = (mdff / 4) as u64 * 4; // mdff/4 u32 words: 4 int8 codes a word, any dpw
+        let scale_row = (mdff / 32) as u64 * 4;
+        let act_row = (hidden / 4) as u64 * 4;
+        let act_scale_row = (hidden / 32) as u64 * 4;
+        let copy =
+            |vk: &Vk, cb: CommandBuffer, src: Handle, dst: Handle, so: u64, dof: u64, n: u64| {
+                (vk.copy_buffer)(
+                    cb,
+                    src,
+                    dst,
+                    1,
+                    &BufferCopy {
+                        src_offset: so,
+                        dst_offset: dof,
+                        size: n,
+                    },
+                );
+            };
+        let to_transfer = |vk: &Vk, cb: CommandBuffer| {
+            vk.barrier(
+                cb,
+                STAGE_COMPUTE,
+                STAGE_TRANSFER,
+                ACCESS_SHADER_WRITE,
+                ACCESS_TRANSFER_READ,
+            )
+        };
+        let to_compute = |vk: &Vk, cb: CommandBuffer| {
+            vk.barrier(
+                cb,
+                STAGE_TRANSFER,
+                STAGE_COMPUTE,
+                ACCESS_TRANSFER_WRITE,
+                ACCESS_SHADER_READ,
+            )
+        };
+        {
+            let vk = &self.vk;
+            let cb = self.cb;
+            vk.reset_cb(cb);
+            vk.begin(cb);
+            let buf = self.bufs.get(&key).expect("checked above");
+            let bg = buf.bg.as_ref().expect("checked above");
+            let b = self.batch.as_ref().expect("batch scratch ensured");
+            match &bg.gu {
+                GuBatch::Dp4a { gu, swi, q } => {
+                    rec_step(vk, cb, gu);
+                    rec_step(vk, cb, swi);
+                    rec_step(vk, cb, q);
+                }
+                GuBatch::Fused(gu) => {
+                    rec_step(vk, cb, gu);
+                }
+                GuBatch::Rows => {}
+            }
+            let fused = matches!(bg.gu, GuBatch::Fused(_));
+            if let Some(dn) = &bg.dn {
+                rec_step(vk, cb, dn);
+                to_transfer(vk, cb);
+                for (j, _) in routed.iter().enumerate() {
+                    copy(
+                        vk,
+                        cb,
+                        b.y_dn,
+                        b.gather.0,
+                        j as u64 * row_bytes,
+                        j as u64 * row_bytes,
+                        row_bytes,
+                    );
+                }
+            } else {
+                // THE PER-ROW DOWN: each routed row's down chart (or, when the gate/up is the
+                // row kernel's too, its activation chart) is copied from the batch scratch into
+                // the pool's per-row windows, the expert's own gemvs fold it, and its down row
+                // lands in the gather slot
+                let full_rows = matches!(bg.gu, GuBatch::Rows);
+                for (j, _) in routed.iter().enumerate() {
+                    if full_rows {
+                        to_transfer(vk, cb);
+                        let (words_win, sums_win, scales_win) = if buf.gu_q6 {
+                            (self.xsq_words.0, None, Some(self.xs_scale.0))
+                        } else {
+                            (self.xs_words.0, Some(self.xs_sum.0), Some(self.xs_scale.0))
+                        };
+                        copy(vk, cb, b.act_w.0, words_win, j as u64 * act_row, 0, act_row);
+                        if let Some(s) = sums_win {
+                            copy(
+                                vk,
+                                cb,
+                                b.act_xs.0,
+                                s,
+                                j as u64 * act_scale_row,
+                                0,
+                                act_scale_row,
+                            );
+                        }
+                        if let Some(s) = scales_win {
+                            copy(
+                                vk,
+                                cb,
+                                b.act_sx.0,
+                                s,
+                                j as u64 * act_scale_row,
+                                0,
+                                act_scale_row,
+                            );
+                        }
+                        to_compute(vk, cb);
+                        rec_gemv(vk, cb, &buf.gu);
+                        rec_step(vk, cb, &buf.silu);
+                    } else {
+                        to_transfer(vk, cb);
+                        if fused {
+                            let scoff = (BATCH_ROWS * mdff / 4) as u64 * 4;
+                            let smoff = scoff + (BATCH_ROWS * mdff / 32) as u64 * 4;
+                            copy(
+                                vk,
+                                cb,
+                                b.dn_chart,
+                                self.slot_words.0,
+                                j as u64 * chart_row,
+                                0,
+                                chart_row,
+                            );
+                            copy(
+                                vk,
+                                cb,
+                                b.dn_chart,
+                                self.slot_sx.0,
+                                scoff + j as u64 * scale_row,
+                                0,
+                                scale_row,
+                            );
+                            copy(
+                                vk,
+                                cb,
+                                b.dn_chart,
+                                self.slot_xs.0,
+                                smoff + j as u64 * scale_row,
+                                0,
+                                scale_row,
+                            );
+                        } else {
+                            copy(
+                                vk,
+                                cb,
+                                b.dn_w,
+                                self.slot_words.0,
+                                j as u64 * chart_row,
+                                0,
+                                chart_row,
+                            );
+                            copy(
+                                vk,
+                                cb,
+                                b.dn_sx,
+                                self.slot_sx.0,
+                                j as u64 * scale_row,
+                                0,
+                                scale_row,
+                            );
+                            copy(
+                                vk,
+                                cb,
+                                b.dn_xs,
+                                self.slot_xs.0,
+                                j as u64 * scale_row,
+                                0,
+                                scale_row,
+                            );
+                        }
+                        to_compute(vk, cb);
+                    }
+                    rec_gemv(vk, cb, &buf.dn);
+                    to_transfer(vk, cb);
+                    copy(
+                        vk,
+                        cb,
+                        buf.y_dn,
+                        b.gather.0,
+                        0,
+                        j as u64 * row_bytes,
+                        row_bytes,
+                    );
+                }
+            }
+            vk.barrier(
+                cb,
+                STAGE_TRANSFER,
+                STAGE_HOST,
+                ACCESS_TRANSFER_WRITE,
+                ACCESS_HOST_READ,
+            );
+            check((vk.end_cb)(cb), "vkEndCommandBuffer");
+            vk.submit_wait(cb);
+        }
+        let g = self.batch.as_ref().expect("batch scratch");
+        let folded = std::slice::from_raw_parts(g.gather.1.cast::<f32>(), routed.len() * hidden);
+        for (j, &(t, w)) in routed.iter().enumerate() {
+            let row = &folded[j * hidden..(j + 1) * hidden];
+            for (o, &v) in out[t].iter_mut().zip(row) {
+                *o += w * v as f64;
+            }
+        }
+        true
+    }
+
+    /// **The routed MoE of a prefill chunk through the batched device path** (Orca item 708): every
+    /// distinct expert of the layer is offered to the pool, and the ones it holds run their rows
+    /// through the batch kernels their charts read (the DP4A batch GEMM, the cooperative-matrix
+    /// GEMM with the fused SwiGLU, or the per-row gemvs for a chart no batch kernel serves —
+    /// Q5_K as stored, the per-16 Q6_K chart); the returned ids are the experts whose rows were
+    /// summed into `out` on device. A caller runs the host fastrow for every other expert.
+    /// Residency is the existing policy: `route` for the use stream, FILL (or the sampled
+    /// trickle) to admit a miss, eviction inside `admit`, refusal by name.
+    fn routed_ffn_batch(
+        &mut self,
+        lw: &LayerW,
+        layer: usize,
+        rows: &[Vec<f64>],
+        sels: &[Vec<(usize, f64)>],
+        out: &mut [Vec<f64>],
+    ) -> Vec<usize> {
+        let mut experts: Vec<usize> = Vec::new();
+        for sel in sels {
+            for &(e, _) in sel {
+                if !experts.contains(&e) {
+                    experts.push(e);
+                }
+            }
+        }
+        let flat: Vec<(usize, f64)> = sels.iter().flatten().copied().collect();
+        self.ensure_pool(lw, layer, &flat);
+        if self.pool.is_none() {
+            return Vec::new();
+        }
+        if let Some(p) = self.pool.as_mut() {
+            p.advance_token();
+        }
+        if !self.ensure_batch() {
+            return Vec::new();
+        }
+        let mut served: Vec<usize> = Vec::new();
+        for &e in &experts {
+            let hit = self
+                .pool
+                .as_mut()
+                .expect("armed above")
+                .route(layer, e)
+                .is_some();
+            if !hit {
+                let ex = routed_expert_weights(lw, layer, e);
+                let fill = !self.filled
+                    && self
+                        .pool
+                        .as_ref()
+                        .map(|p| p.dynamic_bytes() < p.dynamic_budget())
+                        .unwrap_or(false);
+                let sampled = self
+                    .pool
+                    .as_mut()
+                    .map(|p| p.miss_upload_sampled(layer, e))
+                    .unwrap_or(false);
+                if fill || sampled {
+                    self.admit_expert(layer, e, &ex);
+                }
+            }
+            let key = self.key_of(layer, e);
+            if !self.bufs.contains_key(&key) {
+                continue;
+            }
+            if self.bufs.get(&key).is_some_and(|b| b.bg.is_none()) {
+                let steps = self.batch_steps(self.bufs.get(&key).expect("present"));
+                if let Some(steps) = steps {
+                    if let Some(b) = self.bufs.get_mut(&key) {
+                        b.bg = Some(steps);
+                    }
+                }
+            }
+            if self.bufs.get(&key).is_some_and(|b| b.bg.is_none()) {
+                continue;
+            }
+            let mut routed: Vec<(usize, f64)> = Vec::new();
+            for (t, sel) in sels.iter().enumerate() {
+                for &(ee, w) in sel {
+                    if ee == e {
+                        routed.push((t, w));
+                    }
+                }
+            }
+            if routed.is_empty() {
+                continue;
+            }
+            let dpw = self.bufs.get(&key).expect("present").gu_dpw;
+            let act_rows: Vec<&[f64]> = routed.iter().map(|&(t, _)| rows[t].as_slice()).collect();
+            self.quantize_rows(&act_rows, dpw);
+            if unsafe { self.record_expert_batch(layer, e, &routed, out) } {
+                served.push(e);
+            }
+        }
+        served
     }
 
     /// The `SERVEFOLD_VRAM_POOL_REPORT=<steps>` line: running totals every N routed

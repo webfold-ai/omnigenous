@@ -1,0 +1,13 @@
+2026-12-24T05:47:42Z hand-off: 1800s must pass after this lane's last release
+2026-12-24T06:17:42Z lease taken (rows4: llama.cpp 2K + 8K): MemAvailable 44211 MiB, root 9478 MB, vram free 7839 MiB, load 9.32 6.90 6.86
+== 2026-12-24T06:17:42Z llama.cpp b13171 (CUDA): 2026-12-23T18:20:01Z; 3699fec9f6212d40; NVIDIA GeForce RTX 3060, 8192 MiB, 7839 MiB
+-- 2026-12-24T06:17:42Z llama.cpp 2k: 10994 prompt bytes, -ngl 10, temp 0, 32 new, load 9.32 6.90 6.86
+   rc=0 at 2026-12-24T06:18:40Z; vram used max 6749 MiB
+[ Prompt: 238.2 t/s | Generation: 8.3 t/s ]
+   text: 
+-- 2026-12-24T06:18:40Z llama.cpp 8k: 43854 prompt bytes, -ngl 10, temp 0, 32 new, load 8.68 7.15 6.94
+   rc=0 at 2026-12-24T06:19:08Z; vram used max 6759 MiB
+[ Prompt: 402.1 t/s | Generation: 8.9 t/s ]
+   text: 
+2026-12-24T06:19:08Z job (rows4: llama.cpp 2K + 8K) rc=0
+2026-12-24T06:19:08Z lease released (rows4: llama.cpp 2K + 8K)

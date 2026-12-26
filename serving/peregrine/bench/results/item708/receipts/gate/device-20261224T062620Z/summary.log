@@ -1,0 +1,9 @@
+2026-12-24T06:26:20Z hand-off: 1368s must pass after this lane's last release
+2026-12-24T06:53:48Z lease taken (device tests 4e555dee): MemAvailable 41426 MiB, root 11757 MB, vram free 7839 MiB, load 8.36 6.87 7.06
+-- 2026-12-24T06:53:48Z serve::gpu_chunk::tests::device_experts_reproduce_the_host_expert_seam_on_the_real_file --ignored
+   rc=101 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 326 filtered out; finished in 104.30s
+-- 2026-12-24T06:55:37Z serve::gpu_chunk::tests::batched_device_experts_pin_the_host_fold --ignored
+   rc=0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 2.10s
+== device tests: 1 passed, 1 failed (process exit codes)
+2026-12-24T06:55:39Z job (device tests 4e555dee) rc=0
+2026-12-24T06:55:39Z lease released (device tests 4e555dee)

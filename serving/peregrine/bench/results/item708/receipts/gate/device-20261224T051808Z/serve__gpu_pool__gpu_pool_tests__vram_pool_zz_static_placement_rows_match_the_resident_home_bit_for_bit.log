@@ -1,0 +1,46 @@
+
+running 1 test
+test serve::gpu_pool::gpu_pool_tests::vram_pool_zz_static_placement_rows_match_the_resident_home_bit_for_bit ... [moe-tiers] layer 0: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[qwen4-load] block 0/4 (delta-net) · 442688 B resident
+[moe-tiers] layer 1: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[moe-tiers] layer 2: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[moe-tiers] layer 3: 2 experts → tier0 0, tier1 0, tier2 2 (caps 0 B / 1 B / disk)
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3446528 B (0.00 GiB)
+[qwen4-load] process peak RSS 161132544 B (0.15 GiB)
+[vram-pool] layer 0: static placement: 2 experts 73728 B (static budget 884736 B) in 15 ms · load peak RSS 0.43 GiB
+[qwen4-load] block 0/4 (delta-net) · 504128 B resident
+[qwen4-load] ple table stays file-backed: 288 B streamed through the handle, never resident
+[qwen4-load] ple-module          1449984 B
+[qwen4-load] hc-mixers           1249280 B
+[qwen4-load] experts              245760 B
+[qwen4-load] delta-net            225216 B
+[qwen4-load] shared-expert        208896 B
+[qwen4-load] head-hc              147456 B
+[qwen4-load] qkv                   87040 B
+[qwen4-load] o                     34816 B
+[qwen4-load] lm-head               13440 B
+[qwen4-load] embed-raw-rows         9216 B
+[qwen4-load] indexer                8768 B
+[qwen4-load] router                 8192 B
+[qwen4-load] shared-gate            4096 B
+[qwen4-load] attn-norms              128 B
+[qwen4-load] total resident 3692288 B (0.00 GiB)
+[qwen4-load] process peak RSS 460926976 B (0.43 GiB)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 326 filtered out; finished in 0.65s
+

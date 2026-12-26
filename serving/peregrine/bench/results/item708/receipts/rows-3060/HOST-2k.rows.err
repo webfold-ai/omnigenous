@@ -1,0 +1,36 @@
+# loading <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 44182 MiB, vram free 7839 MiB, load 84.59
+[qwen4-load] block 0/40 (delta-net) · 519127808 B resident
+[qwen4-load] block 4/40 (delta-net) · 2633480192 B resident
+[qwen4-load] block 8/40 (delta-net) · 4755991808 B resident
+[qwen4-load] block 12/40 (delta-net) · 7029498368 B resident
+[qwen4-load] block 16/40 (delta-net) · 9303004928 B resident
+[qwen4-load] block 20/40 (delta-net) · 11576511488 B resident
+[qwen4-load] block 24/40 (delta-net) · 13850018048 B resident
+[qwen4-load] block 28/40 (delta-net) · 16123524608 B resident
+[qwen4-load] block 32/40 (delta-net) · 18466237184 B resident
+[qwen4-load] block 36/40 (delta-net) · 21016567808 B resident
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          20954742784 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 23822701056 B (22.19 GiB)
+[qwen4-load] process peak RSS 24354238464 B (22.68 GiB)
+gpu(qwen4): weights uploaded — 2.33 GB on the device face (10 attention, 30 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 81 segments per token (mixer + ffn per layer + head), 723 dispatches
+gpu decode context ready (4688 ms, tmax 4096)
+# loaded in 61.5 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 23703.9 MiB (HWM 24155.9)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 19.86 GiB + free_dev 5.44 GiB above floors (7500/650 MiB) -> budget 17.34 GiB = 201973 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(201973 * 64 / 482))
+# arithmetic~2048: 2062 post-template tokens
+# rep 0: arithmetic~2048 arm seq (chunk 0), 2062 prompt tokens, mem 20271 MiB, load 31.19
+#   prefill 634441 ms = 3.2501 tok/s, decode 3.0009 tok/s over 128 tokens, strict false

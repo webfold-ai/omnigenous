@@ -1,0 +1,56 @@
+== 2026-12-24T05:33:30Z rows on the desktop (the RTX 3090 Ti) at efd92b3c9; bench 8f653d6e0d90694d (8 MB); NVIDIA GeForce RTX 3090 Ti, 550.163.01; llama.cpp 3699fec9f6212d40 
+-- the pair, as the SHA256SUMS names it:
+d37d19099ff3c2ee  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+419b93856e79a6f2  Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+2026-12-24T05:33:48Z hand-off: 1424s must pass after this lane's last release (rows1: B/C 32 + B 2K)
+2026-12-24T05:57:33Z lease taken (rows1: B/C 32 + B 2K): MemAvailable 13684 MiB (gate 12000), vram free 24212 MiB (floor 14000), load 0.00 0.02 0.28, beside: 
+-- 2026-12-24T05:57:33Z B-32: np=32 arms=seq,64,auto prompts=arithmetic pool=1 batch=1; load 0.00 0.02 0.28; MemAvailable 13666 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2181230 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T05:58:45Z; rows 1, vram used max 16702 MiB; chunk lines 0; pool lines 26
+   load 10.32 s, RSS 7259.8 MiB, vram free after load 21893 MiB, pool {"bytes": "18000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~32 seq: ttft 28797 ms, prefill 1.1112 tok/s, decode 4.1493 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1. The answer is '
+   FLOOR {"at": "arithmetic~32 64 rep 0", "floor_mib": 4000, "kind": "floor", "mem_avail_mib": 1447, "swap_free_floor_mib": 0, "swap_free_mib": 11196}
+-- 2026-12-24T05:58:45Z B2-32: np=32 arms=seq,64,auto prompts=arithmetic pool=1 batch=1; load 0.76 0.24 0.34; MemAvailable 13609 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2189605 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T06:01:16Z; rows 3, vram used max 10805 MiB; chunk lines 2; pool lines 2
+   load 10.33 s, RSS 7259.5 MiB, vram free after load 21893 MiB, pool {"bytes": "18000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~32 seq: ttft 15954 ms, prefill 2.0058 tok/s, decode 3.1384 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   arithmetic~32 64: ttft 28610 ms, prefill 1.1185 tok/s, decode 4.5843 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   arithmetic~32 auto: ttft 2003 ms, prefill 15.9755 tok/s, decode 5.3715 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   pin arithmetic~32 64: equal_first16 True equal_all False
+   pin arithmetic~32 auto: equal_first16 True equal_all False
+-- 2026-12-24T06:01:16Z B2-2k-64: np=2048 arms=64 prompts=arithmetic pool=1 batch=1; load 5.95 2.50 1.18; MemAvailable 13622 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2189756 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T06:05:00Z; rows 1, vram used max 18114 MiB; chunk lines 33; pool lines 2
+   load 10.32 s, RSS 7259.4 MiB, vram free after load 21893 MiB, pool {"bytes": "18000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~2048 64: ttft 170921 ms, prefill 12.064 tok/s, decode 3.1801 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 279, 2542, 314, 220], answer 'The question asks for the sum of 17 and 23, which is 43.\n\n**Answer:** '
+-- 2026-12-24T06:05:00Z C-32: np=32 arms=seq,auto prompts=arithmetic pool=0 batch=0; load 3.30 2.53 1.44; MemAvailable 13616 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2189928 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T06:06:00Z; rows 1, vram used max 2349 MiB; chunk lines 0; pool lines 0
+   load 10.49 s, RSS 7258.2 MiB, vram free after load 21893 MiB, pool null
+   arithmetic~32 seq: ttft 14911 ms, prefill 2.1461 tok/s, decode 3.757 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   FLOOR {"at": "arithmetic~32 auto rep 0", "floor_mib": 4000, "kind": "floor", "mem_avail_mib": 2631, "swap_free_floor_mib": 0, "swap_free_mib": 14007}
+2026-12-24T06:06:00Z lease released (rows1: B/C 32 + B 2K): job rc=0
+-- 2026-12-24T06:06:00Z HOST-32: np=32 arms=seq prompts=arithmetic pool=0 batch=0; load 4.30 2.91 1.64; MemAvailable 13561 MiB; vram free 24212 MiB
+   rc=0 at 2026-12-24T06:06:26Z; rows 1, vram used max 2349 MiB; chunk lines 0; pool lines 0
+   load 10.33 s, RSS 7258.1 MiB, vram free after load 21893 MiB, pool null
+   arithmetic~32 seq: ttft 10223 ms, prefill 3.1301 tok/s, decode 3.127 tok/s, out 16, eos True, strict False, first16 [4754, 8944, 763, 220, 19, 17, 92, 248046], answer '{"answer": 42}<|im_end|>\n<|endoftext|>BENNCODE>'
+2026-12-24T06:06:26Z hand-off: 1774s must pass after this lane's last release (rows2: C 2K + B 2K x2)
+2026-12-24T06:36:00Z lease taken (rows2: C 2K + B 2K x2): MemAvailable 13682 MiB (gate 12000), vram free 24212 MiB (floor 14000), load 0.05 0.06 0.28, beside: 
+-- 2026-12-24T06:36:00Z C-2k-seq: np=2048 arms=seq prompts=arithmetic pool=0 batch=0; load 0.05 0.06 0.28; MemAvailable 13652 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2194565 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T06:41:20Z; rows 1, vram used max 2349 MiB; chunk lines 0; pool lines 0
+   load 10.16 s, RSS 7259.8 MiB, vram free after load 21893 MiB, pool null
+   arithmetic~2048 seq: ttft 279056 ms, prefill 7.3892 tok/s, decode 4.3002 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 279, 2542, 314, 220], answer 'The question asks for the sum of 17 and 34, which is 43.\n\nLet me work '
+-- 2026-12-24T06:41:20Z B2-2k-format: np=2048 arms=64 prompts=format pool=1 batch=1; load 5.62 4.88 2.45; MemAvailable 13483 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2194741 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T06:44:53Z; rows 1, vram used max 17663 MiB; chunk lines 33; pool lines 2
+   load 10.42 s, RSS 7249.1 MiB, vram free after load 21893 MiB, pool {"bytes": "18000000000", "profile": null, "report": "256", "upload_share": null}
+   format~2048 64: ttft 166427 ms, prefill 12.3718 tok/s, decode 3.8699 tok/s, out 128, eos False, strict False, first16 [760, 1156, 579, 9640, 369, 264, 2612, 314], answer "The user's prompt is a bit of a puzzle in itself — it's asking for a r"
+-- 2026-12-24T06:44:53Z B2-2k-coding: np=2048 arms=64 prompts=coding pool=1 batch=1; load 6.95 4.73 2.78; MemAvailable 13523 MiB; vram free 24212 MiB
+<desktop-home>/item708-rows/rows-lib.sh: line 7: 2194897 Segmentation fault      nice -n 5 "$BIN" "$GGUF" "$np" "$ngen" "$ctx" --arms "$arms" --repeat 1 --prompts "$prompts" "$@" > "$M/$tag.rows.jsonl" 2> "$M/$tag.rows.err"
+   rc=139 at 2026-12-24T06:48:41Z; rows 1, vram used max 19330 MiB; chunk lines 33; pool lines 2
+   load 10.4 s, RSS 7250.7 MiB, vram free after load 21893 MiB, pool {"bytes": "18000000000", "profile": null, "report": "256", "upload_share": null}
+   coding~2048 64: ttft 174634 ms, prefill 11.7618 tok/s, decode 3.4656 tok/s, out 128, eos False, strict False, first16 [71093, 12305, 198, 727, 884, 2784, 11, 292], answer '```python\ndef add(a, b):\n    return a + b\n```\n\nThis is a Python functi'
+2026-12-24T06:48:42Z lease released (rows2: C 2K + B 2K x2): job rc=0
+2026-12-24T06:48:42Z hand-off: 1800s must pass after this lane's last release (rows3: B 8K)

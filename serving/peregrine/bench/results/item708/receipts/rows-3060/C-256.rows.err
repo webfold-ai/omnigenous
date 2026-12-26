@@ -1,0 +1,52 @@
+# loading <cache>/item578-e3a/gguf/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf at Q4 (ctx 4096), mem available 37265 MiB, vram free 7839 MiB, load 5.56
+[qwen4-load] block 0/40 (delta-net) · 519127808 B resident
+[qwen4-load] block 4/40 (delta-net) · 2633480192 B resident
+[qwen4-load] block 8/40 (delta-net) · 4755991808 B resident
+[qwen4-load] block 12/40 (delta-net) · 7029498368 B resident
+[qwen4-load] block 16/40 (delta-net) · 9303004928 B resident
+[qwen4-load] block 20/40 (delta-net) · 11576511488 B resident
+[qwen4-load] block 24/40 (delta-net) · 13850018048 B resident
+[qwen4-load] block 28/40 (delta-net) · 16123524608 B resident
+[qwen4-load] block 32/40 (delta-net) · 18466237184 B resident
+[qwen4-load] block 36/40 (delta-net) · 21016567808 B resident
+[qwen4-load] ple table stays file-backed: 11520258048 B streamed through the handle, never resident
+[qwen4-load] experts          20954742784 B
+[qwen4-load] delta-net        1077680640 B
+[qwen4-load] lm-head           540344320 B
+[qwen4-load] hc-mixers         361922560 B
+[qwen4-load] embed-raw-rows    349634560 B
+[qwen4-load] qkv               200540160 B
+[qwen4-load] shared-expert     133693440 B
+[qwen4-load] o                  89128960 B
+[qwen4-load] ple-module         42172416 B
+[qwen4-load] router             41943040 B
+[qwen4-load] indexer            26224640 B
+[qwen4-load] head-hc             4489216 B
+[qwen4-load] shared-gate          163840 B
+[qwen4-load] attn-norms            20480 B
+[qwen4-load] total resident 23822701056 B (22.19 GiB)
+[qwen4-load] process peak RSS 24354050048 B (22.68 GiB)
+gpu(qwen4): weights uploaded — 2.33 GB on the device face (10 attention, 30 delta-net layers; charts built from the served faces at pack 4)
+gpu(qwen4): 81 segments per token (mixer + ffn per layer + head), 723 dispatches
+gpu decode context ready (6374 ms, tmax 4096)
+# loaded in 75.2 s: 40 layers, hidden 2048, vocab 248320, hc 4, RSS 23702.4 MiB (HWM 24154.1)
+# [auto-chunk] C=64 of CHUNK_MAX 64: free_host 16.19 GiB + free_dev 5.44 GiB above floors (7500/650 MiB) -> budget 13.67 GiB = 159264 resident rows of 92160; W(64) = 38488576 B; K = ceil(W/r) = 418; M = 64 + K = 482; C = clamp(1, 64, floor(159264 * 64 / 482))
+# arithmetic~256: 264 post-template tokens
+# prompts written to <lane>/omnigenous/serving/peregrine/bench/results/item708/receipts/rows-3060/prompts-256.json
+# rep 0: arithmetic~256 arm seq (chunk 0), 264 prompt tokens, mem 16676 MiB, load 6.81
+#   prefill 87092 ms = 3.0313 tok/s, decode 3.6654 tok/s over 63 tokens, strict false
+# rep 0: arithmetic~256 arm 64 (chunk 64), 264 prompt tokens, mem 17813 MiB, load 8.69
+[chunk] pos 0..64 rows 64: wall 13286.6 ms, device submits 710 (2670.6 ms), host seams 10547.9 ms (routed experts 7699.1 ms over 0 rows on the device, router 101.1 ms, PLE 111.3); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 64..128 rows 64: wall 10514.6 ms, device submits 710 (2425.3 ms), host seams 8045.2 ms (routed experts 5759.9 ms over 0 rows on the device, router 75.3 ms, PLE 81.1); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 128..192 rows 64: wall 9880.6 ms, device submits 710 (1978.1 ms), host seams 7839.7 ms (routed experts 5550.2 ms over 0 rows on the device, router 80.4 ms, PLE 87.9); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 192..256 rows 64: wall 11085.3 ms, device submits 710 (2342.2 ms), host seams 8649.5 ms (routed experts 6253.7 ms over 0 rows on the device, router 85.4 ms, PLE 123.3); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 256..264 rows 8: wall 1671.2 ms, device submits 150 (299.6 ms), host seams 1356.4 ms (routed experts 955.9 ms over 0 rows on the device, router 13.1 ms, PLE 46.8); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (80 per-row segment replays) = 150 submits for 8 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+#   prefill 46564 ms = 5.6697 tok/s, decode 4.1925 tok/s over 46 tokens, strict false
+# rep 0: arithmetic~256 arm auto (chunk 64), 264 prompt tokens, mem 19022 MiB, load 7.73
+[auto-chunk] (device chain) C=64 of CHUNK_MAX 64: free_host 18.58 GiB + free_dev 5.42 GiB above floors (7500/650 MiB) -> budget 16.04 GiB = 788525 resident rows of 21840; W(64) = 15706112 B; K = ceil(W/r) = 720; M = 64 + K = 784; C = clamp(1, 64, floor(788525 * 64 / 784))
+[chunk] pos 0..64 rows 64: wall 10680.3 ms, device submits 710 (2387.0 ms), host seams 8266.9 ms (routed experts 5899.3 ms over 0 rows on the device, router 82.0 ms, PLE 68.4); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 64..128 rows 64: wall 10524.2 ms, device submits 710 (2331.6 ms), host seams 8126.5 ms (routed experts 5808.4 ms over 0 rows on the device, router 80.2 ms, PLE 111.1); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 128..192 rows 64: wall 10475.6 ms, device submits 710 (2292.8 ms), host seams 8148.9 ms (routed experts 5831.2 ms over 0 rows on the device, router 79.1 ms, PLE 70.0); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 192..256 rows 64: wall 10324.2 ms, device submits 710 (2114.3 ms), host seams 8140.7 ms (routed experts 5783.9 ms over 0 rows on the device, router 82.1 ms, PLE 93.5); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (640 per-row segment replays) = 710 submits for 64 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+[chunk] pos 256..264 rows 8: wall 1475.7 ms, device submits 150 (480.2 ms), host seams 1028.5 ms (routed experts 698.3 ms over 0 rows on the device, router 10.4 ms, PLE 10.6); GPU: 30 delta-net layers (4 batched projections + the per-row recurrent kernels) + 40 shared pairs (batched gate/up and down, per-row SwiGLU) + 10 attention layers (80 per-row segment replays) = 150 submits for 8 rows; host components: hc mixes/combines, PLE, router, routed experts, the shared gate, per row
+#   prefill 43510 ms = 6.0676 tok/s, decode 4.6854 tok/s over 46 tokens, strict false

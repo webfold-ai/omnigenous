@@ -1,0 +1,20 @@
+2026-12-24T05:50:35Z hand-off: 1627s must pass after this lane's last release
+2026-12-24T06:19:08Z lease taken (rowsB2a: B2 32/2K): MemAvailable 44619 MiB, root 10080 MB, vram free 7839 MiB, load 7.55 6.98 6.89
+-- 2026-12-24T06:19:08Z B2-32: np=32 arms=seq,64,auto prompts=arithmetic pool=1 batch=1; load 7.55 6.98 6.89; MemAvailable 44613 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T06:23:16Z; rows 3, vram used max 7190 MiB; chunk lines 2; pool lines 3
+   load 31.89 s, RSS 23704.6 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~32 seq: ttft 7036 ms, prefill 4.5481 tok/s, decode 5.0945 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   arithmetic~32 64: ttft 26855 ms, prefill 1.1916 tok/s, decode 1.8534 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   arithmetic~32 auto: ttft 6181 ms, prefill 5.1772 tok/s, decode 1.6396 tok/s, out 128, eos False, strict False, first16 [760, 1156, 369, 9859, 264, 4145, 33633, 3296], answer 'The user is asking a simple arithmetic question: 1 + 1 = 2.\n\nThe instr'
+   pin arithmetic~32 64: equal_first16 True equal_all False
+   pin arithmetic~32 auto: equal_first16 True equal_all False
+-- 2026-12-24T06:23:16Z B2-2k-seq: np=2048 arms=seq prompts=arithmetic pool=1 batch=1; load 12.81 9.35 7.77; MemAvailable 42290 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T06:34:44Z; rows 1, vram used max 2275 MiB; chunk lines 0; pool lines 0
+   load 88.19 s, RSS 23704.6 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~2048 seq: ttft 569555 ms, prefill 3.6204 tok/s, decode 4.7521 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 279, 2542, 314, 220], answer 'The question asks for the sum of 17 and 34, which is 43.\n\nLet me work '
+-- 2026-12-24T06:34:44Z B2-2k-64: np=2048 arms=64 prompts=arithmetic pool=1 batch=1; load 8.01 9.51 9.11; MemAvailable 41141 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T06:40:31Z; rows 1, vram used max 7201 MiB; chunk lines 33; pool lines 3
+   load 68.7 s, RSS 23704.6 MiB, vram free after load 5566 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~2048 64: ttft 244283 ms, prefill 8.441 tok/s, decode 4.2379 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 279, 2542, 314, 220], answer 'The question asks for the sum of 17 and 34, which is 43.\n\n**Answer:** '
+2026-12-24T06:40:31Z job (rowsB2a: B2 32/2K) rc=0
+2026-12-24T06:40:31Z lease released (rowsB2a: B2 32/2K)

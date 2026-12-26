@@ -1,0 +1,8 @@
+2026-12-24T06:40:31Z hand-off: 1800s must pass after this lane's last release
+2026-12-24T07:10:31Z lease taken (rowsB2b: B2 8K): MemAvailable 41332 MiB, root 11202 MB, vram free 7839 MiB, load 1.71 4.22 5.32
+-- 2026-12-24T07:10:31Z B2-8k-64: np=8192 arms=64 prompts=arithmetic pool=1 batch=1; load 1.71 4.22 5.32; MemAvailable 41320 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T07:35:09Z; rows 1, vram used max 7374 MiB; chunk lines 129; pool lines 3
+   load 76.26 s, RSS 23704.8 MiB, vram free after load 5394 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~8192 64: ttft 1340249 ms, prefill 6.1257 tok/s, decode 2.2717 tok/s, out 128, eos False, strict False, first16 [760, 3296, 16561, 364, 264, 2542, 11, 748], answer 'The question asks for a sum, so I need to add 47 and 25.\n\n**43 + 27 = '
+2026-12-24T07:35:09Z job (rowsB2b: B2 8K) rc=0
+2026-12-24T07:35:09Z lease released (rowsB2b: B2 8K)

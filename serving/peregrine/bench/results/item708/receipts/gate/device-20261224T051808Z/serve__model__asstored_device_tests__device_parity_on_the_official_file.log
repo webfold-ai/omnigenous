@@ -1,0 +1,6 @@
+
+running 1 test
+test serve::model::asstored_device_tests::device_parity_on_the_official_file ... ignored, needs a Vulkan device and BONSAI_GGUF (the official GGUF)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 326 filtered out; finished in 0.00s
+

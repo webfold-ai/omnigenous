@@ -1,0 +1,7 @@
+2026-12-24T05:19:44Z lease taken (rows3: B 8K): MemAvailable 44749 MiB, root 13272 MB, vram free 7839 MiB, load 4.29 6.02 5.20
+-- 2026-12-24T05:19:44Z B-8k-seq: np=8192 arms=seq prompts=arithmetic pool=1 batch=1; load 4.29 6.02 5.20; MemAvailable 44784 MiB; vram free 7839 MiB
+   rc=0 at 2026-12-24T05:47:42Z; rows 1, vram used max 7341 MiB; chunk lines 0; pool lines 1296
+   load 57.29 s, RSS 23716.8 MiB, vram free after load 5394 MiB, pool {"bytes": "5000000000", "profile": null, "report": "256", "upload_share": null}
+   arithmetic~8192 seq: ttft 1598872 ms, prefill 5.1349 tok/s, decode 4.0796 tok/s, out 72, eos True, strict False, first16 [760, 3296, 369, 9859, 364, 279, 2542, 314], answer 'The question is asking for the sum of 17 and 34, which is 43.\n\nWait — '
+2026-12-24T05:47:42Z job (rows3: B 8K) rc=0
+2026-12-24T05:47:42Z lease released (rows3: B 8K)
