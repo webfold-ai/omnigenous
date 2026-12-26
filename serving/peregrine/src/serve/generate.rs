@@ -446,6 +446,16 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                 i += n;
             }
         }
+        // PREFILL HEAD LAST (the Gpu4 arm of this loop). Which interior rows still need the head:
+        // the beta fold reads the PREVIOUS row at every position, `route_recall`'s D1 margin scans
+        // it, `route_resonance` reads it — exactly the readers the batched arm above names
+        // `interior`, and all OFF by default. The ridge learn/apply and the adapter are
+        // structurally dead on this state (the Gpu4 arm of `advance_h` returns NO hidden, and both
+        // guards need one), so `ttl` is not in the set here. With the readers off and the dial on
+        // (`SERVEFOLD_PREFILL_HEAD_LAST=0` turns it off), the head runs at the LAST prompt row
+        // only — the one row the decode samples from.
+        let head_last = crate::serve::prefill_head_last_on();
+        let interior_heads = beta_folds() || p.recall || p.vote_lane;
         let base = sess.toks.len();
         for (j, &t) in prompt[base..].iter().enumerate() {
             // LEARN: the previous hidden was followed by `t`. This is observed text — the walker
@@ -458,7 +468,8 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
                 let w = surprisal_bits(&sess.last_logits, t) / p.ttl_surprise.max(1e-6);
                 r.learn(h, t, w);
             }
-            let (mut l, h) = self.advance_h(&mut sess.st, sess.pos, t);
+            let want_head = !head_last || interior_heads || base + j + 1 == prompt.len();
+            let (mut l, h) = self.advance_h(&mut sess.st, sess.pos, t, want_head);
             if let (Some(r), Some(hh)) = (sess.ridge.as_ref(), h.as_ref()) {
                 r.apply(hh, &mut l, p.ttl_gate);
             }
@@ -626,7 +637,7 @@ the delta-net carry is destructive and cannot be rewound or replayed out of orde
             step += 1;
             let scale = p.ttl_decay.powi(step);
             let t_f = prof.then(std::time::Instant::now);
-            let (mut l, h) = self.advance_h(&mut sess.st, sess.pos, next);
+            let (mut l, h) = self.advance_h(&mut sess.st, sess.pos, next, true);
             if let Some(t) = t_f {
                 prf[2] += t.elapsed().as_secs_f64();
             }

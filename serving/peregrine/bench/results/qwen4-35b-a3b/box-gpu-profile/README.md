@@ -942,3 +942,188 @@ defect. Gates on the fixed tree: `cargo fmt -p peregrine -- --check` clean; `rus
 --features gpu --offline -- -D warnings` clean; `cargo clippy --example qwen4_gpuprof
 --features gpu --offline -- -D warnings` clean; `cargo check -p peregrine --features gpu`
 clean.
+## Prefill head last (branch `peewee/prefill-head-last`, off `peewee/cut-bind` `f48ca058`)
+
+Machine and fixture: THE BOX's RTX 3060 (8 GB; the other process's 1778 MiB holder resident
+throughout; the box's CPU shared with another counted run, load ~8-12 of 8 cores), on the same
+repaired forwarding fixture `~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf` (2.86 GB,
+4 trunk layers, vocab 248320) — NOT the 35B model and not the desktop. Runs 2026-12-09
+15:56-16:31 UTC (`date` on the box).
+
+THE CHANGE: `GpuDecode::step_qwen4` (and `Engine::advance_h` behind it) take `want_head: bool`;
+false SKIPS the whole head segment — head hc-mix, quant, the one gemv submit (`ch.head.cb`) —
+rather than computing and discarding it, and the step returns an empty slice. The two prefill
+token loops pass false for every prompt row but the last; decode steps always pass true.
+`SERVEFOLD_PREFILL_HEAD_LAST=0` turns the optimisation off (default ON) — the A/B arm, read
+through `prefill_head_last_on()` (engine.rs, beside the prefill width policy). Exactness: a
+prefill serves only the LAST prompt row's logits; the beta fold, `route_recall`'s D1 margin and
+`route_resonance` read interior rows ONLY when armed, and the sequential loop keeps the head on
+every row whenever one of those is on — the batched arm's own `interior` policy (generate.rs).
+The ridge learn/apply are structurally dead on the Gpu4 chain (no hidden), so `ttl` is not in
+the set; no logit bias, stop check or speculative path reads a prefill interior in this tree.
+`Engine::prefill`'s fallback loop has no interior reader at all, so it is head-last
+unconditionally under the dial.
+
+Proofs (all numbers below from the serving path itself, per the 9 December lesson):
+
+1. LOGITS at every position unchanged: 49-step FNV-1a walk of `qwen4_gpuprof`
+   (`SERVEFOLD_GPUPROF_HASH=1`, targets 49 — 50 hash lines: 49 walk steps + the boundary
+   step) — identical to this tree's pre-change run TAKEN FIRST, which itself reproduces the
+   receipt's `hash0.txt` pos 0 (`d61d111fbee5f725` ... pos 49 `2318fad007163b25`): 50/50.
+2. The server's real prefill A/B: a 550-token prompt (`[7, 42x549]` as token ids, temperature
+   0, max_tokens 16) through `qwen4_serve`'s sequential loop (Gpu4): the first generated token
+   and the full greedy continuation identical across the before tree, the after tree dial ON,
+   and the after tree `SERVEFOLD_PREFILL_HEAD_LAST=0` — the 16-token greedy run `*` `)` `(` `'`
+   `&` `%` `$` `#` `"` `!` `z` `y` `x` `w` `v` `u` (descending ASCII), prompt_tokens 550,
+   completion_tokens 16, all three.
+3. Tests (release, gpu, `RUSTFLAGS -C target-cpu=x86-64-v3`): the `vram_pool_tests` module —
+   all 12 green; `qwen4_device_tests` — 21 passed of 22 module tests. The one failure,
+   `idx_topk_fold_sentinel_before_dispatch`, fails IDENTICALLY on unmodified `f48ca058`
+   (same assertion, "128 wrong kept/nkept entries with the sentinel seeded"): pre-existing on
+   `peewee/cut-bind`, not this change's — the head segment it never touches runs `want_head`
+   true in every test call. The five assigned chain tests
+   (`idx_topk_isolation_at_real_dims`, `idx_topk_cut_timings`,
+   `qwen4_device_chain_matches_the_cpu_hc_path`, `qwen4_device_chain_serves_a_tiered_model`,
+   `qwen4_device_chain_matches_the_cpu_past_the_qsa_bite`) are green.
+
+The `[gpuprof]` line of a prefill token — the server's OWN sequential loop under
+`SERVEFOLD_GPU_DEBUG=1`, interior row pos 100 / boundary row pos 549, dial ON after:
+
+    pool OFF before: submits 13, dev head 4.0 ms, host head 0.3 (pos 100); 13, head 4.5 (pos 549)
+    pool OFF after:  submits 12, dev head 0.0,   host head 0.0 (pos 100); 13, head on   (pos 549)
+    pool ON  before: submits 9,  dev head 2.8,   host head 0.3 (pos 100);  9, head 2.9 (pos 549)
+    pool ON  after:  submits 8,  dev head 0.0,   host head 0.0 (pos 100);  9, head 4.3 (pos 549)
+
+549 of the 550 prefill rows show head 0.0 on both clocks and one fewer submit; the boundary row
+and every decode step keep the head. (dev ms are submit_wait brackets — the honest clocks; wall
+ms indicative, the box CPU was contended.)
+
+Whole-prefill wall of the 550-token prompt through the server (max_tokens 1, external curl
+wall, BEFORE and AFTER binaries run back-to-back in one load window; the before binary rebuilt
+from `f48ca058` in its own target dir and verified by its missing dial literal):
+
+    pool OFF  11.49 / 11.62 s before  ->  9.97 / 10.49 s after   (-1.3 to -1.5 s)
+    pool ON   8.54 s before (warmed; the cold first run 10.94 s pays the upload)
+              ->  8.14 / 6.81 s after  (-1.7 to -2.8 s)
+
+The pool-off wall moves less than the head's device class because the default serving config
+(experts resident on CPU, the f64 swiglu seams) is host-bound — the head gemv rides under the
+host work, exactly what the attribution section above names; the device time per prefill token
+drops by the head class either way, and the pool-on wall — where the head IS on the critical
+path — carries the full saving.
+
+Gates from `serving/peregrine`, `RUSTFLAGS="-C target-cpu=x86-64-v3"`: `cargo check -p
+peregrine --features gpu` clean; `cargo fmt -p peregrine` clean; `cargo clippy --lib --features
+gpu --offline -- -D warnings` clean; plus `cargo check -p peregrine` (no features) clean — the
+dial lives ungated in engine.rs and the flag is cfg-silenced without the device feature.
+
+Head: one commit on `peewee/prefill-head-last` (off `peewee/cut-bind` `f48ca058`). Not pushed.
+
+### Rebase round 2026-12-11 — onto the sentinel-fold fix (`peewee/cut-bind` `7ea88793`)
+
+The fold-sentinel failure recorded above was pre-existing on `f48ca058`, as stated, and
+CutBind's `7ea88793` fixed it ("the dispatched cut scan is the pair split at every pool
+count"). `peewee/prefill-head-last` was rebased onto it — one conflict, at THIS receipt's
+append anchor (CutBind's Correction sections and this section grew at the same place);
+resolved keeping both, in order. Rebased head: `5323a2e1`. Everything re-proven on the
+rebased head in a fresh private target (`~/.target/prefillhl2`); the `7ea88793` reference
+binaries were built first, in their own target, from a detached worktree:
+
+- LOGITS unchanged: the 49-step hash walk re-referenced on `7ea88793` itself first (pos 0
+  `d61d111fbee5f725` ... pos 49 `2318fad007163b25` — the same hashes as every earlier round),
+  then identical on the rebased head: **50/50** (`phl-hash-r2-ref.txt` vs `phl-hash-r2-after.txt`).
+- Server A/B: the 550-token prompt's first token and 16-token greedy continuation identical
+  with the dial on and off on the rebased head — the same descending-ASCII run as above.
+- Test binaries proven by literal before trusting: the lib test binary contains
+  `SERVEFOLD_PREFILL_HEAD_LAST` (1) and `idx_topk_serial_bytes` (1); the serve example the
+  dial literal (1). Tests serialized (`--test-threads=1`), full command: **22 passed,
+  0 failed** — the ten `qwen4_device_tests` including `idx_topk_fold_sentinel_before_
+  dispatch`, and all twelve `vram_pool_tests`.
+- Gates re-run on the rebased head, `RUSTFLAGS="-C target-cpu=x86-64-v3"`: check clean;
+  `cargo fmt -p peregrine` clean; clippy lib AND clippy example `qwen4_gpuprof` `-D warnings`
+  clean.
+- Whole-prefill wall of the 550-token prompt, back-to-back BEFORE (`7ea88793`) / AFTER
+  (rebased head) binaries in one load window (box load ~9-11 of 8; indicative, as always):
+
+      pool OFF  13.86 s / 16.67 s before  ->  12.07 s / 14.75 s after  (-1.8 / -1.9 s)
+      pool ON   11.10 s / 10.86 s before  ->   8.33 s after (one after-run caught a quiet
+                moment at 5.02 s)        ->  (-2.5 s reproducible)
+
+  Same shape as the f48ca058 round: pool-off host-bound, the head rides under the seams;
+  pool-on carries the saving.
+
+Head after the round: `5323a2e1` (the code, rebased onto `7ea88793`) + this receipt commit on
+`peewee/prefill-head-last`. Not pushed.
+
+## Pool after the GPU-only release — machine and fixture: THE BOX's RTX 3060 (8 GB; the unrelated 1778 MiB holder resident throughout) on the same repaired forwarding fixture `~/factory/peewee-notes/gpuprofbox/medium-qwen4-*.gguf` (2.86 GB, 4 trunk layers, hidden 2048, shared_dff 512, 256 experts, shexp tensors Q8_0, vocab 248320) — NOT the 35B model and not the desktop (branch `peewee/pool-after-release`, off `peewee/prefill-head-last` `45905b65`; commits `ac90b638` + `468050a2` + this receipt)
+
+Runs 2026-12-11 10:30-11:21 UTC (`date` on the box). The desktop's lane b2 symptom on
+`45905b65`, the real model: `SERVEFOLD_GPU=1 SERVEFOLD_GPU_ONLY=1 SERVEFOLD_VRAM_POOL=1`
+loads, and the FIRST routed request panics `gpu(qwen4): a 1024x2048 projection carries no
+servable device face (words/dm, rowh or rown) — refusing rather than uploading a placeholder`
+at `serve/gpu.rs:6228` inside `device_face()`, then a second decode thread dies on the
+poisoned gpu mutex (`serve/decode.rs:417`). The projection is the SHARED EXPERT'S GATEUP
+(`ffn_gate_shexp.weight` + `ffn_up_shexp.weight` fused, `[2·shared_dff, hidden] = [2·512,
+2048]` at the real shapes): the qwen4exp loader serves it off the file's own Q8_0 native
+face only (`pack_serve`'s native branch — `rown`; `words`/`dm` are never filled), and the
+GPU-only release (`release_qwen4_device_only_faces`, engine.rs at load, after `GpuDecode::new`)
+sheds the shared pair as device-only — `rowh` outright, `rown` via `Proj::release_cpu_mirrors`.
+The pool arms at the FIRST routed request (`[vram-pool] armed` prints after the release
+lines), and the step loop's `shared_rides` ask then builds the layer's shared set LAZILY
+(`gpu_pool`'s `build_shared` → the chain's `device_face`, gpu_pool.rs:1172) from the face
+the release already dropped. The refusal is right (never a placeholder); the ownership was the
+defect.
+
+Reproduced on the fixture with NO synthesized case (the fixture's shexp pair is Q8_0 native
+like the real shapes): the same serve run printed the release lines (`[gpu-only] shared-expert
+13369344 B released`), the arm at the request, then both panics — `gpu.rs:6228:5` on the
+request's thread and `decode.rs:417:30` `Result::unwrap()` on an `Err` value: PoisonError on
+the second request's thread (`poolfix/serve-repro.log` on the box).
+
+THE FIX, shape (b) of the brief's three — the release keeps the faces the pool needs, and
+only those: `release_qwen4_device_only_faces` takes `keep_shared_for_pool` (engine.rs passes
+the pool's own gate, `vram_pool_enabled_from_env` — the read-once cell `open_gate` reads, so
+the predicate cannot disagree with the arm) and, when the pool may arm, keeps the shared
+pair's SERVED face and nothing else: the file's own native `rown` (Q5_K/Q6_K/Q8_0, 34/32
+B per weight) or the f16 `rowh` (finer types) — 3·shared_dff·hidden weights a layer. On the
+fixture the measured shed drops 570,490,880 → 557,121,536 B: the kept 13,369,344 B ARE the
+pair's served face (the `[qwen4-load] shared-expert` line, byte for byte). No re-ordering of
+arm and release could do this — the ride's build runs lazily at EVERY ordering, so (a) cannot;
+the pair has no tier source to re-read, so (c) cannot. Pool-off serves shed as before (the
+contract test passes `false` explicitly). No change to the pool's placement or kernels.
+
+Proofs (all on the box, private target `~/.target/poolfix`, `RUSTFLAGS="-C target-cpu=x86-64-v3"`):
+
+1. RED first on `45905b65` + test only (`poolfix-red0.log`): the new test
+   `qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request` — 0 passed /
+   1 failed, panic at `serving/peregrine/src/serve/gpu.rs:6228:5`. `#[ignore]`d: the pool's
+   GATE is a process-global one-shot, so the test that must observe the arm runs alone (the
+   `delta_seed_matches_the_full_seed` pattern).
+2. The same test green on the fix (`poolfix/gates0.log`): 1 passed, 17.91 s; worst relative
+   deviation 9.053e-3 of the module's 5% bar; the first routed token's argmax 248319 = the
+   pre-release CPU reference's; after the release the layer-0 shared gateup holds face
+   `Some("native")`.
+3. Suites serialized (`--test-threads=1`), full command, the test binary proven by literal
+   (the test name counted 2 in it): `qwen4_device_tests` + `vram_pool_tests` — **22 passed,
+   0 failed, 1 ignored**, 195.95 s.
+4. 50 logits hashes (`SERVEFOLD_GPUPROF_HASH=1`, targets 49, tmax 49154): pool OFF — **50/50
+   identical** to the tree's reference `phl-hash-r2-ref.txt` (pos 0 `d61d111fbee5f725` …
+   pos 49 `2318fad007163b25`). Pool ON — pos 0 identical, pos 1..49 differ from the pool-OFF
+   reference by the pool's own device hits (the int8-activation gemv rows vs the CPU f64
+   swiglu, the pool's calibrated floor) and are **50/50 identical to the same pool-ON run on
+   the base tree `45905b65`** (its own target `~/.target/poolfix-base`; `hash-on-base.log` vs
+   `hash-on.log`) — the fix moves neither the pool-off nor the pool-on bits.
+5. The server's real prefill A/B (550-token prompt `[7, 42×549]` as token ids, temperature 0,
+   max_tokens 16, gpu-only on): pool OFF taken FIRST — `*` `)` `(` `'` `&` `%` `$` `#` `"` `!`
+   `z` `y` `x` `w` `v` `u`, prompt_tokens 550, completion_tokens 16 (the head-last receipt's
+   recorded run, reproduced); pool ON — the SAME first token and 16-token continuation, http
+   200 (5.0 s), the release lines WITHOUT the shared-expert role (the face kept), `[vram-pool]
+   armed` after them, and NO panic.
+6. Gates on `468050a2` (`poolfix/gates0.log`): `cargo check -p peregrine --features gpu`
+   → `Finished dev profile ... in 19.37s`, rc 0; `cargo fmt` → rc 0, tree unchanged;
+   `cargo clippy --lib --features gpu --offline -- -D warnings` → `Finished dev profile
+   [optimized] target(s) in 4.62s` clean; `cargo clippy --example qwen4_serve --features gpu
+   --offline -- -D warnings` → `Finished dev profile [optimized] target(s) in 0.38s` clean.
+
+Head after the round: `468050a2` on `peewee/pool-after-release` (the red-shown test `ac90b638`,
+the fix `468050a2`) + this receipt commit. Not pushed.

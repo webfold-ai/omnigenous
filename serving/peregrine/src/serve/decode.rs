@@ -153,26 +153,40 @@ impl Engine {
         // Cold/Spine a batched kernel is real work and it is what would make arm (j)'s tok/s
         // comparable to (a1)'s — see `STATE.md` OPEN 3(d). Every OTHER sequential prefill in the
         // tree is a bug and `check-prefill.py` fails on it.
+        // This loop's interior rows have NO reader: the function returns only the last
+        // `(logits, hidden)`, and nothing here routes, folds or learns from an interior row. So
+        // under the head-last dial the Gpu4 arm skips the head for every row but the last (the
+        // other arms ignore the flag — the CPU chain is not changed by this).
+        let head_last = crate::serve::prefill_head_last_on();
         let mut out = (Vec::new(), None);
         for (i, &t) in toks.iter().enumerate() {
-            out = self.advance_h(st, i, t);
+            let want_head = !head_last || i + 1 == toks.len();
+            out = self.advance_h(st, i, t, want_head);
         }
         out
     }
 
     pub(crate) fn advance(&self, st: &mut DecodeState, pos: usize, tok: usize) -> Vec<f32> {
-        self.advance_h(st, pos, tok).0
+        self.advance_h(st, pos, tok, true).0
     }
 
     /// [`Self::advance`] that also hands back the hidden state, so a session can fold
     /// `(hidden, next)` into its own weight adapter. `None` for the spine state, whose read does not
     /// expose a hidden — that state runs unadapted and unlearning, stated rather than silently skipped.
+    /// `want_head` arms the Gpu4 arm's lm-head segment only (PREFILL HEAD LAST, `prefill_head_
+    /// last_on`): decode steps pass `true`; a prefill loop passes `false` for the rows whose logits
+    /// nothing reads.
     pub(crate) fn advance_h(
         &self,
         st: &mut DecodeState,
         pos: usize,
         tok: usize,
+        want_head: bool,
     ) -> (Vec<f32>, Option<Vec<f64>>) {
+        // The flag only arms the Gpu4 arm's head segment; without the device feature it has no
+        // reader, and this states that instead of warning.
+        #[cfg(not(feature = "gpu"))]
+        let _ = want_head;
         // The hidden state is computed FIRST and the head applied after, so the fold's closed-form
         // weight-side finetune (`RidgeFold`'s `ΔW`, `TrainingCollapse` §11 `anchoredHead`) can add
         // its logit delta on exactly the surface it was folded on. Without an adapter this is
@@ -347,7 +361,7 @@ delta-net carry is destructive and cannot be rewound or replayed out of order",
                         .expect("gpu state without a context")
                         .lock()
                         .unwrap();
-                    let l = g.step_qwen4(&self.model, host, tok).to_vec();
+                    let l = g.step_qwen4(&self.model, host, tok, want_head).to_vec();
                     (l, None)
                 }
                 _ => unreachable!(),

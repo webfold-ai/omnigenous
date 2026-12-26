@@ -726,17 +726,38 @@ fn release_qwen4_cpu_faces(p: &mut Proj) -> usize {
 ///
 /// Everything else is device-only — the attention q/k/v/o, the QSA indexer's projections, the
 /// delta-net projections and its depthwise conv, the shared expert's gateup/down pair (the host
-/// reads only its device output), the dense-FFN pair on a block that has one, and the head's lm
-/// rows — and its CPU faces die the moment `new_qwen4` has built the device chart. `words`/`dm`
-/// stay, the dense release's rule (`carrier_of` decides a projection's carrier off their
-/// lengths); `planes` stays (tern3-only, never filled here). The small f32 gains and biases
-/// (`q_norm`/`k_norm`, `dt_bias`, the norms) stay too: bytes that do not move the number, named
-/// nowhere in the seam list, and cheap to be wrong about in the safe direction.
+/// reads only its device output; KEPT when `keep_shared_for_pool`, see below), the dense-FFN
+/// pair on a block that has one, and the head's lm rows — and its CPU faces die the moment
+/// `new_qwen4` has built the device chart. `words`/`dm` stay, the dense release's rule
+/// (`carrier_of` decides a projection's carrier off their lengths); `planes` stays (tern3-only,
+/// never filled here). The small f32 gains and biases (`q_norm`/`k_norm`, `dt_bias`, the norms)
+/// stay too: bytes that do not move the number, named nowhere in the seam list, and cheap to be
+/// wrong about in the safe direction.
+///
+/// `keep_shared_for_pool` — pass `vram_pool_enabled_from_env`. The pool arms at the FIRST
+/// routed request — after this release — and the device chain's `shared_rides` ask then builds
+/// the layer's shared set lazily (`gpu_pool`'s `build_shared` → the chain's `device_face`),
+/// re-deriving the shared pair's device chart from its SERVED CPU face. Shedding that face
+/// here left the conversion "a 1024x2048 projection carries no servable device face"
+/// (`device_face`'s refusal) on the first routed request of every pool-on gpu-only serve — the
+/// release and the pool's lazy ride disagreed about who owns the pair's face. So when the pool
+/// may arm, the pair's served face is KEPT and nothing else: the file's own native `rown`
+/// (Q5_K/Q6_K/Q8_0, 34/32 B per weight) or the f16 `rowh` (finer types, 2 B/weight) — on the
+/// 35B's shapes 3·shared_dff·hidden weights a layer (the 4-layer medium fixture's measured
+/// shed line: 13,369,344 B). Nothing else of the pair exists to keep — `pack_serve` fills no
+/// `words`/`dm` chart and no rowq faces for shexp tensors — and a pool-off serve sheds as
+/// before (the host reads only the pair's device output there). The pool-off contract is
+/// pinned by `qwen4_gpu_only_release_keeps_seam_faces_and_sheds_device_only_faces` (it passes
+/// `false`); the pool-on contract by
+/// `qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request`.
 ///
 /// Returns the bytes freed, per device-only role. Called from `engine.rs` after
 /// `GpuDecode::new` has succeeded, under the flag; `fresh_decode_state` refuses the CPU reads
 /// the release strands (cold/spinor/flat-store), the same statement the dense arm makes.
-pub(crate) fn release_qwen4_device_only_faces(m: &mut Model) -> Vec<(&'static str, usize)> {
+pub(crate) fn release_qwen4_device_only_faces(
+    m: &mut Model,
+    keep_shared_for_pool: bool,
+) -> Vec<(&'static str, usize)> {
     let mut roles: Vec<(&'static str, usize)> = Vec::new();
     let mut attn = 0usize;
     let mut idx = 0usize;
@@ -760,8 +781,13 @@ pub(crate) fn release_qwen4_device_only_faces(m: &mut Model) -> Vec<(&'static st
             d.conv1d = Vec::new();
         }
         if let Some(s) = l.shared.as_mut() {
-            shared += release_qwen4_cpu_faces(&mut s.gateup);
-            shared += release_qwen4_cpu_faces(&mut s.down);
+            // THE POOL'S SHARED RIDE READS THE PAIR'S SERVED FACE BACK at the first routed
+            // request (build_shared → device_face) — after this release ran. Keep the face
+            // when the pool may arm; shed it for the pool-off path as before.
+            if !keep_shared_for_pool {
+                shared += release_qwen4_cpu_faces(&mut s.gateup);
+                shared += release_qwen4_cpu_faces(&mut s.down);
+            }
         }
         // empty on every qwen4exp block (`dff = 0` — no dense FFN); the release covers an hc
         // model that does carry one, whose pair uploads with the shared expert's

@@ -98,7 +98,7 @@ fn main() {
         }
         while host.pos < next_pos {
             let t = if host.pos == 0 { 7 % vocab } else { filler };
-            let logits = g.step_qwen4(&m, &mut host, t);
+            let logits = g.step_qwen4(&m, &mut host, t, true);
             let mut mx = 0f64;
             let mut bad = 0usize;
             for &v in logits {
@@ -159,7 +159,7 @@ fn main() {
         // the step AT the target: its own [gpuprof] line carries pos == target
         let t = if host.pos == 0 { 7 % vocab } else { filler };
         let ts = std::time::Instant::now();
-        let logits = g.step_qwen4(&m, &mut host, t).to_vec();
+        let logits = g.step_qwen4(&m, &mut host, t, true).to_vec();
         if cpu_ref {
             let cpu = cpu_step_qwen4exp(&m, &mut reft, t);
             let scale = cpu.iter().fold(0f64, |a, &v| a.max(v.abs()));
