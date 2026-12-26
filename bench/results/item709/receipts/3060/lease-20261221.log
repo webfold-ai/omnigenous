@@ -1,0 +1,6 @@
+2026-12-21T05:20:14Z gap: sleeping 873s to keep the 900s gap after 2026-12-21T05:19:47Z (the last release on this device, any lane)
+2026-12-21T05:34:55Z lease taken inode 15001906 pid 48678 device: NVIDIA GeForce RTX 3060, 580.196.07, 1 MiB group: A
+2026-12-21T05:38:18Z rc=101 vram_used_end_mib=1
+2026-12-21T05:38:18Z released
+2026-12-21T05:38:44Z gap: sleeping 874s to keep the 900s gap after 2026-12-21T05:38:18Z (the last release on this device, any lane)
+2026-12-21T05:55:54Z lease taken inode 15001906 pid 132969 device: NVIDIA GeForce RTX 3060, 580.196.07, 1 MiB group: B

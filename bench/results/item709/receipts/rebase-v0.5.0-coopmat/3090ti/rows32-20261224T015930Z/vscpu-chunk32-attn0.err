@@ -1,0 +1,36 @@
+# device NVIDIA GeForce RTX 3090 Ti
+# kernels: nous::gpu::simt::dp4a::gemv_dp4a_pq2_module (per-128 scale group, int8 chart) + nous::gpu::nn::quantize_vec; fold: nous::engine::fwht_fixed on the host
+[gguf-load] layer 0/64 (delta-net, as stored)
+[gguf-load] layer 4/64 (delta-net, as stored)
+[gguf-load] layer 8/64 (delta-net, as stored)
+[gguf-load] layer 12/64 (delta-net, as stored)
+[gguf-load] layer 16/64 (delta-net, as stored)
+[gguf-load] layer 20/64 (delta-net, as stored)
+[gguf-load] layer 24/64 (delta-net, as stored)
+[gguf-load] layer 28/64 (delta-net, as stored)
+[gguf-load] layer 32/64 (delta-net, as stored)
+[gguf-load] layer 36/64 (delta-net, as stored)
+[gguf-load] layer 40/64 (delta-net, as stored)
+[gguf-load] layer 44/64 (delta-net, as stored)
+[gguf-load] layer 48/64 (delta-net, as stored)
+[gguf-load] layer 52/64 (delta-net, as stored)
+[gguf-load] layer 56/64 (delta-net, as stored)
+[gguf-load] layer 60/64 (delta-net, as stored)
+#   layers 1 step 0: device argmax 220 (6.105) cpu 220 (6.199) max_abs_diff 3.157e-1
+#   layers 1 step 1: device argmax 220 (5.436) cpu 220 (5.374) max_abs_diff 4.157e-1
+#   layers 1 step 2: device argmax 436 (4.661) cpu 436 (4.744) max_abs_diff 4.199e-1
+#   layers 1 step 3: device argmax 11 (5.208) cpu 13 (5.119) max_abs_diff 2.162e-1
+#   layers 1 step 4: device argmax 62 (5.114) cpu 62 (5.190) max_abs_diff 4.968e-1
+#   layers 1 step 5: device argmax 220 (5.475) cpu 220 (5.485) max_abs_diff 2.383e-1
+#   layers 4 step 0: device argmax 220 (6.152) cpu 220 (6.116) max_abs_diff 2.307e-1
+#   layers 4 step 1: device argmax 220 (5.358) cpu 220 (5.360) max_abs_diff 4.058e-1
+#   layers 4 step 2: device argmax 220 (5.040) cpu 220 (5.110) max_abs_diff 3.641e-1
+#   layers 4 step 3: device argmax 220 (5.221) cpu 220 (5.261) max_abs_diff 4.290e-1
+#   layers 4 step 4: device argmax 12 (5.097) cpu 12 (5.371) max_abs_diff 6.761e-1
+#   layers 4 step 5: device argmax 220 (5.766) cpu 220 (5.937) max_abs_diff 5.747e-1
+#   layers 64 step 0: device argmax 6253 (10.611) cpu 6253 (10.724) max_abs_diff 5.141e0
+#   layers 64 step 1: device argmax 198 (19.740) cpu 198 (19.641) max_abs_diff 9.625e-1
+#   layers 64 step 2: device argmax 40 (8.246) cpu 220 (8.031) max_abs_diff 2.695e0
+#   layers 64 step 3: device argmax 369 (16.424) cpu 369 (16.540) max_abs_diff 7.562e-1
+#   layers 64 step 4: device argmax 279 (15.490) cpu 279 (15.644) max_abs_diff 7.601e-1
+#   layers 64 step 5: device argmax 16 (14.882) cpu 16 (14.710) max_abs_diff 1.074e0

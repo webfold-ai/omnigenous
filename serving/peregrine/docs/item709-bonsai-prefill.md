@@ -54,6 +54,60 @@ cooperative-matrix PQ2 GEMM (item 717), the item 720 batch forms and the device 
 (item 723) - are the stacked PR 115 on this branch.
 <!-- rebase-v0.5.0:end -->
 
+<!-- rebase-v0.5.0-coopmat:start -->
+## The v0.5.0 rebase of the stacked branch (2026-12-24): main `3c11335c` through the rebased PR 113, the GDN chunk arms dropped
+
+This branch stands on the committed pins (`apeiron` and `nous` at tag `v0.5.0`, `5d25d4a8`; no override) on
+top of the rebased PR 113. The merge took main's side on five files and kept this branch's item 720 batch
+forms; the GDN dial's chunk arms are dropped forward (section 1g): apeiron PR 142 is not in the tag and the
+owner leans not to use it (item 748). The receipts are under
+`bench/results/item709/receipts/rebase-v0.5.0-coopmat/` and mapped in that directory's README, which passes
+item 710's number-to-receipt check. The code measured is `ea53f588`; the head adds rustfmt's line
+breaks only.
+
+**The pins, the 3060 box, under the item lease, each in its own process**: the Bonsai device parity 1.56 s; the DM32 oracle 0.36 s; the device fold parity 0.37 s; the zero-offset identity 0.40 s; the row chunk through offsets 0.39 s; the tail pin 0.56 s; the GEMM pin (the coopmat PQ2 GEMM against the DP4A batch) 0.56 s; the fold pin (item 720's batch fold against the per-row list) 27.10 s; the tail pin (item 720's row-batched GDN tail against the per-row form) 68.19 s; the two-backend identity (the device attention read against the host twin) 26.65 s; the same-prompt test 27.42 s; the chunked-equals-sequential first token 49.07 s; the width sweep 220.01 s; the super-chunk boundary 696.97 s; the dial-zero continuation 23.82 s [real ededc9fc0a8a].
+
+**The pins, the 3090 Ti host, under the shared lease with the 12,000 MiB gate, each in its own process**: the Bonsai device parity 0.51 s; the DM32 oracle 0.13 s; the device fold parity 0.13 s; the zero-offset identity 0.18 s; the row chunk through offsets 0.13 s; the tail pin 0.18 s; the GEMM pin (the coopmat PQ2 GEMM against the DP4A batch) 0.20 s; the fold pin (item 720's batch fold against the per-row list) 12.79 s; the tail pin (item 720's row-batched GDN tail against the per-row form) 48.00 s; the two-backend identity (the device attention read against the host twin) 14.11 s; the same-prompt test 14.27 s; the chunked-equals-sequential first token 33.03 s; the width sweep 157.16 s; the super-chunk boundary 525.67 s; the dial-zero continuation 11.82 s [real ededc9fc0a8a].
+
+**The gpu-feature lib suite, the 3060 box**: 311 passed / 5 failed / 25 ignored in 32.67 s - the failures named in the README with their class, none in a file this branch touches.
+
+**The gpu-feature lib suite, the 3090 Ti host**: 307 passed / 9 failed / 25 ignored in 16.18 s - the failures named in the README with their class, none in a file this branch touches.
+
+**rustfmt** `--check` on the eight touched files: 24 diffs, the identical set at main, none in a touched file; **clippy** on the lib and the two examples: two `too_many_arguments` warnings in `qsa_hook.rs`, pre-existing.
+
+**The rows at the tag** (the same artifact [real ededc9fc0a8a]; like-for-like on one split, split=ededc9fc0a8a;
+the dials: the coopmat on, the device attention read `1` against the host twin `0`, the GDN dial `0`):
+
+| host | path | chunk | dev-attn | prefill tok/s 32 / 29 / 53 / 264 | 2K prefill tok/s | 2K TTFT s | decode tok/s short / 2K | VRAM MiB | receipt |
+|---|---|---:|---:|---|---:|---:|---|---:|---|
+| 3090 Ti | DeviceChain | 32 | 0 | 13.0 / 14.0 / 12.7 / 13.0 | 12.5 | 165.424 | 6.3-6.4 / 5.7 | 10,349 | `rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/dev-chunk32-attn0.jsonl` |
+| 3090 Ti | DeviceChain | 32 | 1 | 13.1 / 13.8 / 12.5 / 12.7 | 11.5 | 179.852 | 6.2-6.3 / 5.8 | 10,880 | `rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/dev-chunk32-attn1.jsonl` |
+| 3090 Ti | Engine | 32 | 0 | 13.4-14.4 / 14.0 / 13.6-13.7 / - | 13.3 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/engine-chunk32-attn0.jsonl` |
+| 3090 Ti | Engine | 32 | 1 | 13.0-14.3 / 13.8 / 13.4-13.5 / - | 12.2 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/engine-chunk32-attn1.jsonl` |
+| 3090 Ti | DeviceChain | 64 | 0 | 13.3 / 14.1 / 16.4 / 14.8 | 14.1 | 145.932 | 6.3-6.4 / 5.7 | 6,935 | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/dev-chunk64-attn0.jsonl` |
+| 3090 Ti | DeviceChain | 64 | 1 | 13.1 / 13.8 / 16.1 / 14.5 | 12.9 | 159.659 | 6.3-6.4 / 5.9 | 7,466 | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/dev-chunk64-attn1.jsonl` |
+| 3090 Ti | Engine | 64 | 0 | 13.0-14.4 / 14.0 / 16.2 / - | 15.2 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn0.jsonl` |
+| 3090 Ti | Engine | 64 | 1 | 13.0-14.4 / 13.9-14.0 / 16.2 / - | 13.8 | - | 6.7 | - | `rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn1.jsonl` |
+| 3060 | DeviceChain | 32 | 1 | 9.7 / 10.1 / 9.2 / 9.2 | 7.8 | 263.695 | 5.6-5.7 / 4.3 | 7,378 | `rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/dev-chunk32-attn1.jsonl` |
+| 3060 | Engine | 32 | 1 | 9.6-10.0 / 10.1-10.2 / 9.6-9.7 / - | 7.2 | - | 5.1 | - | `rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/engine-chunk32-attn1.jsonl` |
+| 3060 | DeviceChain | 32 | 0 | 9.8 / 9.8 / 9.1 / 8.8 | 7.7 | 268.71 | 4.5-5.8 / 3.5 | 6,847 | `rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/dev-chunk32-attn0.jsonl` |
+| 3060 | Engine | 32 | 0 | 10.0-10.1 / 9.3 / 9.1-9.4 / - | 7.5 | - | 2.9 | - | `rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/engine-chunk32-attn0.jsonl` |
+
+**The stage table** (`--profile --chunk N`, one step):
+
+- 3090 Ti, chunk 32, dev-attn 0: device 134,112.3 us a step, host 10,823.9 us, 1,767 dispatches, wall 202.8 ms; gdn conv+silu 55.4 %, gemv (DP4A Q2 chart) 30.4 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/prof-chunk32-attn0.jsonl`).
+- 3090 Ti, chunk 32, dev-attn 1: device 134,772.7 us a step, host 11,144.7 us, 1,767 dispatches, wall 208.6 ms; gdn conv+silu 55.2 %, gemv (DP4A Q2 chart) 30.4 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/prof-chunk32-attn1.jsonl`).
+- 3090 Ti, chunk 64, dev-attn 0: device 133,949.4 us a step, host 11,779.2 us, 1,767 dispatches, wall 207.1 ms; gdn conv+silu 55.5 %, gemv (DP4A Q2 chart) 30.2 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/prof-chunk64-attn0.jsonl`).
+- 3090 Ti, chunk 64, dev-attn 1: device 133,911.6 us a step, host 11,154.5 us, 1,767 dispatches, wall 201.7 ms; gdn conv+silu 55.4 %, gemv (DP4A Q2 chart) 30.4 %, gdn delta rule 2.6 % (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/prof-chunk64-attn1.jsonl`).
+- 3060, chunk 32, dev-attn 1: device 124,523.6 us a step, host 24,597.3 us, 1,767 dispatches, wall 250.7 ms; gdn conv+silu 42.8 %, gemv (DP4A Q2 chart) 38.9 %, gdn delta rule 7.1 % (`rebase-v0.5.0-coopmat/3060/rows32a-20261224T053836Z/prof-chunk32-attn1.jsonl`).
+- 3060, chunk 32, dev-attn 0: device 131,907.2 us a step, host 25,570.5 us, 1,767 dispatches, wall 265.9 ms; gdn conv+silu 45.8 %, gemv (DP4A Q2 chart) 36.7 %, gdn delta rule 6.7 % (`rebase-v0.5.0-coopmat/3060/rows32b-20261224T060627Z/prof-chunk32-attn0.jsonl`).
+
+**The target** stays unmet with the mechanism named: the step is the GDN tail's surrounding small kernels and the
+host-visible state round trips, and the gemv - the chain's per-token GDN rule is already cheap on the device, and the
+device attention read is exact but not a 2K win. The Prism fork's `1,838` prefill / `93.33` decode are the item 688
+record's rows, quoted. The best 2K prefill at this head is 15.2 tok/s and the best 2K decode 6.7 tok/s (`rebase-v0.5.0-coopmat/3090ti/rows64-20261224T024500Z/engine-chunk64-attn0.jsonl`, `rebase-v0.5.0-coopmat/3090ti/rows32-20261224T015930Z/engine-chunk32-attn0.jsonl`). The next lever is fusion and device-local state (item 773).
+<!-- rebase-v0.5.0-coopmat:end -->
+
 ## The stage table of the current step (the before column)
 
 `bonsai25_device --profile` is the run: `bonsai25_device <file> --profile`, one
@@ -430,6 +484,297 @@ allows, and the measured chunk gain is what that bound leaves; the remaining ste
 kernels (the fold, the GDN tail, the norms, the host attention read), which no batch kernel at
 this pin covers. (An earlier draft quoted a `bt = 8` measurement; it had no committed receipt
 and is withdrawn - the arithmetic reading above is the support.)
+
+## 1c. The cooperative-matrix PQ2 GEMM (the new lever, item 717)
+
+Item 717's kernel (apeiron PR 124 at `6c19edf3`, taken here by the LOCAL path override - the chain
+consumes it by tag after `v0.5.0` or the next patch tag) is the PQ2_0 carrier through the
+cooperative-matrix int8 GEMM: one spec face on the one `coopmat_gemm` kernel body, the 2-bit codes
+widened in the kernel by the phase mask (the raw code, no table, no weight value), the file's
+stored f16 `d` read from the 128-group's row-pair scale word, and `lo = -d` formed in the kernel -
+`gemv_dp4a_pq2_module`'s law, the `-1` of `w = d·(q-1)` riding the `xs` stream. The s32
+accumulator of each K32 MMA is the DP4A gemv's `Σ q·xq` bit for bit. Its API:
+`nous::gpu::nn::coopmat_gemm_pq2_module(m, k)` (bytes: `coopmat_gemm_pq2_bytes`) and the grid
+`coopmat_gemm_groups(m, tokens)`; the bindings are the chart GEMM's six - W, XQ, OUT, DM (the
+STORED scale face), XS, SX - with OUT at `t·m + r` and the activation chart padded to `TILE_BN`
+(64) token rows.
+
+**The wiring** (`serve::model::bonsai::gpu`). `Chunk::batch_set` builds the cooperative-matrix
+pipeline per `(m, k)` and binds the file's stored scale face where the DP4A batch bound the
+`DM32` scratch. The dial is `SERVEFOLD_BONSAI_COOPMAT`: unset or `1` is the coopmat path, `0` the
+DP4A batch over `DM32` - the fallback and the A/B arm. The fallback is the shape law
+`coop_applies`: `m % 16 == 0`, `k % 128 == 0` (the stored 128-weight group) and `k % 64 == 0`
+(the kernel's K32 stage). Every Bonsai projection is a PQ2_0 tensor of the file, so no Bonsai
+projection falls back; a chart that did not meet the law would be served by the DP4A batch
+unchanged. The chunk dial and its auto rule are untouched: `auto` is still 0 (the sequential
+path); the coopmat dial chooses a projection kernel, not a width.
+
+On the coopmat path the `DM32` scratch is not built (the loop skips a projection it serves): the
+~0.8 s per-prompt expansion is gone and the stored scale face is the only DM read. The chart and
+OUT padding is `TILE_BN` = 64 rows, so a chunk narrower than 64 runs the kernel once over a full
+64-token tile and folds the padding rows too.
+
+**The pin** (`the_coopmat_pq2_gemm_is_the_dp4a_batch`, gpu, ignored; receipt
+`receipts/3060/coopmat-gemm-pin.log`): the same 64-token int8 activation chart and the same
+synthetic PQ2_0 tensor through the coopmat PQ2 face and through the DP4A batch over
+`chart::dm32` (the oracle). The INTEGER face is asserted bit for bit - with the activation's
+scale face flattened (`sx = 1`, `xs = 0`) and the scale face at one, the epilogue is the s32
+accumulator of each K32 MMA, exactly representable in f32 - and the f32 face over the real stored
+scales is a bound: worst 4.77e-6 on the row scale 33.48 (1.4e-7 relative), the DM32 pin's
+1e-5-of-scale class. 1 passed, 0.46 s, under the 3060 item lease.
+
+**The rows** (greedy, MTP off; the receipts map below). DeviceChain is
+`bonsai25_device --bench --repeat 1 --chunk N --ctx ...`, Engine is `bonsai25_bench ... as-stored
+...` with `SERVEFOLD_CHUNKED_PREFILL=32`. The Engine runs each scored prompt TWICE (its receipt
+holds two rows per prompt; the table quotes one of each pair), so a row is a quoted run, not the
+only one; the dial is the only variable between the two arms.
+
+| host | arm | prefill tok/s (32/29/53) | 264 | 2,062 | TTFT s (2,062) |
+|---|---|---|---:|---:|---:|
+| 3060 | DeviceChain chunk 32, coopmat | 8.3 / 8.6 / 8.3 | 8.4 | 7.5 | 273.6 |
+| 3060 | DeviceChain chunk 32, DP4A | 7.1 / 7.2 / 8.0 | 8.6 | 7.7 | 267.7 |
+| 3060 | Engine chunk 32, coopmat | 8.8 / 9.0 / 8.8 | - | 8.2 | - |
+| 3060 | Engine chunk 32, DP4A | 7.0 / 6.9 / 6.8 | - | 6.4 | - |
+| 3090 Ti | DeviceChain chunk 64, coopmat | 11.9 / 12.5 / 14.7 | - | 13.1 | 157.9 |
+| 3090 Ti | DeviceChain chunk 64, DP4A | 10.3 / 10.7 / 11.8 | - | 12.4 | 166.4 |
+| 3090 Ti | DeviceChain chunk 32, coopmat | 11.9 / 12.4 / 11.3 | 11.6 | 11.4 | 181.5 |
+| 3090 Ti | DeviceChain chunk 32, DP4A | 10.5 / 10.7 / 11.7 | 12.8 | 12.5 | 164.6 |
+| 3090 Ti | DeviceChain chunk 32, coopmat (second) | - | - | 11.3 | 181.7 |
+| 3090 Ti | DeviceChain chunk 32, DP4A (second) | - | - | 12.3 | 167.2 |
+| 3090 Ti | Engine chunk 32, coopmat | 11.5 / 12.4 / 12.0 | - | 12.0 | 172.2 |
+| 3090 Ti | Engine chunk 32, DP4A | 10.5 / 10.7 / 10.6 | - | 10.3 | 199.4 |
+
+The win is in the Engine rows and in the 64-wide chunk: +28 % on the 3060 Engine's 2K prefill
+(6.4 -> 8.2) and +21 to +31 % across the six paired Engine short-prompt runs (arithmetic 7.1 ->
+8.8 and 7.6 -> 9.2, format 6.9 -> 9.0 and 7.0 -> 9.2, coding 6.8 -> 8.8 and 7.0 -> 9.0), +5.6 % at
+2K on the 3090 Ti DeviceChain at chunk 64 (12.4 -> 13.1). At
+chunk 32 the DeviceChain 2K rows are within the box's noise on the 3060 and slightly worse on the
+3090 Ti (the padding rows: a 32-row chunk runs a 64-token tile and folds twice the rows). The
+mechanism, named: the projection GEMM is no longer the limiter. The step is the per-row kernels
+(the fold is four dispatches a row a site, the GDN tail six, the host attention read) and the
+64-token tile's waste at C < 64, which no projection kernel removes. The target stays unmet:
+prefill 13.1 against Prism 1,838 (140x) and decode 10.1 against 93.33 (9.2x) on the 3090 Ti,
+like-for-like on the one split `ededc9fc0a8a`.
+
+**Counts of this round** (the 3060 box, 2026-12-20T10:00-11:41Z, under the item lease):
+
+- the coopmat GEMM pin (`the_coopmat_pq2_gemm_is_the_dp4a_batch`): 1 passed / 0 failed.
+- the chunk pins at the coopmat path: `the_chunk_widths_2_to_40_are_one_answer`,
+  `the_same_prompt_twice_is_bit_identical`, `the_chunked_prefill_is_the_sequential_prefill`,
+  `a_tail_batch_reads_only_its_own_columns` (with its coopmat arm), `zero_offset_is_the_static_bind`
+  and `a_row_chunk_through_offsets_is_the_copied_chunk`: 6 passed / 0 failed (316.29 s).
+- the super-chunk boundary pin (`the_super_chunk_boundary_is_the_sequential_prefill`, 2,056
+  tokens): 1 passed / 0 failed (751.75 s, the box loaded).
+- the counting pin on the serving path (`--features expand-count`,
+  `the_serving_path_forms_no_f32_weights`: a chunked prefill plus one decode step): 1 passed /
+  0 failed (19.24 s); 0 f32 expansions with the coopmat dial on and with it off.
+- the Bonsai device parity and the device fold parity: 2 passed / 0 failed (2.16 s).
+- the gpu-feature lib suite: **310 passed / 5 failed / 21 ignored**. The known list: the three
+  pre-existing failures (`serve::countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+  `serve::server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
+  `serve::server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`), plus
+  `serve::gpu::qwen4_device_tests::idx_topk_cut_timings` (a GPU timing assertion that passed in
+  earlier runs) and
+  `serve::model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes`
+  (a page-cache bound, both flaky under the box's shared load and neither in this diff).
+- fmt: the touched file is clean (the package carries the base's pre-existing diffs in
+  `hybrid.rs` and `model/mod.rs`); clippy `-D warnings -A clippy::too_many_arguments` on the
+  peregrine lib: 0 diagnostics; exposure 0 at this head (the earlier pushed commit carried an
+  absolute host path in a hold script; it is fixed in the files and the residue in the history is
+  named in the PR body).
+
+### 1d. The fold and the GDN tail as batch dispatches (item 720)
+
+The fold's three kernels are dispatched once over the whole C-row window instead of once a row
+(the neural stack's `FoldBatch`): the two conversions at the window's length and the rotation
+with the row's sign vector tiled over the window. The GDN tail's token-parallel kernels have their
+row-batched forms too: the conv (into its own output window, the state alternating between two
+buffers), the two L2 norms, the gate scalars and the gated norm are six dispatches a chunk
+instead of six a row, and the delta rule is one dispatch whose workgroup walks the rows in order.
+`SERVEFOLD_BONSAI_ROW_FOLD=1` and `SERVEFOLD_BONSAI_ROW_TAIL=1` force the per-row forms (the A/B
+arms), captured at load.
+
+Pins on the 3090 Ti under the host lease [real ededc9fc0a8a]: `the_batch_fold_is_the_per_row_list`
+and `the_row_tail_is_the_per_row_tail` - the same chunked prefill both ways, every logits row bit
+identical - 1 passed each; `the_chunk_widths_2_to_40_are_one_answer` 1 passed in 158.37 s (248.92 s
+with the per-row tail, so the batch forms are 1.6x on that sweep). The tail over one 32-row
+prefill: 2.30 s with the six-a-chunk form against 4.63 s with the six-a-row form.
+
+The rows at this head are unchanged at 2K (the 3090 Ti chunk 32: 11.3 tok/s, TTFT 182.1 s; chunk
+64: 13.1, 157.2) - the fold and the tail were not the 2K limiter. The mechanism: the host
+attention read grows with the context and dominates it. The device read is REFUSED by name (its
+driver `exp` is not libm's, so it is bounded, not bit-identical), so it stays on the host; a
+pinned software `exp` on both sides is a chain decision for later.
+
+The coopmat GEMM's 64-token tile is not tailed here: `TOK` is a per-token-count specialization
+constant and the projection descriptor sets are bound at load, so wiring it needs a per-call
+pipeline table - not in this round.
+
+### 1e. The attention read's host twin (item 723, step a)
+
+`host_attention` now performs the three operations the item 723 shape names, so it is the device
+read's twin: the score dot fused (`mul_add` in f64), the exponential the pinned software
+`exp_pinned` on the f32 difference, and the output accumulate fused; the crate is built with
+`+fma` on both sides. The reason is measured on the device: NVIDIA's shader compiler contracts a
+product feeding a sum into an FMA despite `NoContraction`, so a separately rounded sum cannot be
+reproduced there, while an explicit fused multiply-add has one IEEE-defined result on both sides.
+The device read is wired: the f32 K/V carrier is allocated at load for the configured context
+window in the kernel's position-major layout, one descriptor set a layer with the params word
+holding `n` (one pipeline serves a growing context); every prefill chunk row and decode step
+appends its K and V row to it while the host vectors stay the mirror; a position past the window
+is refused by name, and the carrier is in the Engine's fit check (`kv_carrier_bytes` beside the
+chart and chunk windows). `SERVEFOLD_BONSAI_DEV_ATTN=0` is the host-twin A/B arm, captured at
+load. The pin `the_device_attention_read_is_the_host_read` runs the same chunked prefill both
+ways and asserts every logits row bit-identical: 1 passed in 13.94 s on the 3090 Ti under the
+host lease [real ededc9fc0a8a]. What the item 579 KV tier contributes: the dial-as-a-cell
+discipline and the per-position plane accounting; its resident-share pool does not fit this f32
+carrier.
+
+### 1f. The measuring pass at the stacked head: the device read against the host twin
+
+The measured code head is `8098ce1f` (`yokoszn/item709-coopmat`, PR 115, stacked on the item 710 migration).
+Both hosts, one artifact [real ededc9fc0a8a] (sha256 verified before every load). The local apeiron
+override is the item 723 shape merged with item 720's (PR 132 head `ab69de5d` plus PR 128 head
+`79934414`), uncommitted and never shipped; item 723 is now apeiron main `cb4df1e6`, byte-identical
+for the item's sources, so the merge stays as measured. The dials: `SERVEFOLD_BONSAI_DEV_ATTN=1` is
+the device read (the default), `=0` the host twin; `SERVEFOLD_CHUNKED_PREFILL` the chunk width;
+`DEC_PDL=0` on both hosts (the pre-PDL chain), so the two hosts are one dial. MTP is off (the Engine
+skips the draft block), so there is no MTP-on row.
+
+**The gpu-feature lib suite, once a host, at this head.**
+
+- **3060 box** (under the item lease, 05:34:55-05:38:18Z): **310 passed / 5 failed / 24 ignored**.
+  The five: the three pre-existing (`countlm_serve::tests::modelfold_written_artifact_loads_and_scores_identically`,
+  `server::tests::llama3_and_chatml_render_their_own_framing_and_do_not_leak_into_each_other`,
+  `server::tests::nothink_prefix_is_the_qwen3_form_and_off_is_a_byte_identity`),
+  `gpu::qwen4_device_tests::idx_topk_cut_timings` (a GPU timing assertion, flaky under the box's
+  shared load) and `model::tiers_gguf_tests::gguf_tier_load_page_cache_is_bounded_by_one_layer_s_tier_bytes`
+  (a page-cache bound, flaky). None is in a file this change touches.
+- **3090 Ti host** (under the host lease, 05:45:42-06:01:25Z): **305 passed / 10 failed / 24 ignored**,
+  the same 305/10/24 as the suite receipt at the branch's earlier head. The ten: the three
+  pre-existing; `model::qwen4_load_tests::qwen35_dir_first_token_unchanged` (that checkpoint is not
+  on this host - an environment, not the code); and six device/tier tests that abort on
+  `tiers.rs:295 tier traffic row 0 has 4 entries, want 2` after `IQ4_NL gather table ... open
+  violation 3` - the host's tier fixture, the same class the earlier receipt carries.
+
+**fmt / clippy / exposure.** `rustfmt --edition 2021 --check` on the two touched files
+(`serve/engine.rs`, `serve/model/bonsai/gpu.rs`): clean. `cargo clippy -D warnings -A
+clippy::too_many_arguments` on the peregrine lib: 0 diagnostics. Exposure: no host, login, address
+or path in the committed receipts (elided `<checkpoint>`, `<target>`, `<models>`, `<tmp>`), the
+diff or the commit messages.
+
+**The rows** (greedy, one slot, a fresh state, MTP off; DeviceChain is `bonsai25_device --bench
+--repeat 1 --chunk N --ctx 256,2048 --n 32`, Engine is `bonsai25_bench ... as-stored 2048 32 4096`
+with the matching chunk dial; the Engine runs each scored prompt twice and the table quotes one of
+each pair). `prefill` is tok/s at 32/29/53/264 tokens, then the 2,062-token prompt; `TTFT` and
+`decode` are that 2K row.
+
+| host | arm | chunk | the read | prefill tok/s (32/29/53/264) | 2K prefill | 2K TTFT s | 2K decode | VRAM MiB | RSS HWM MiB |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| 3090 Ti | DeviceChain | 32 | host twin | 13.0/13.6/12.4/12.7 | 12.5 | 164.5 | 5.7 | 6,935 | - |
+| 3090 Ti | DeviceChain | 32 | device | 13.2/13.6/12.3/12.6 | 11.4 | 181.1 | 5.7 | 7,466 | - |
+| 3090 Ti | DeviceChain | 64 | host twin | 13.4/13.7/15.9/14.4 | 13.9 | 147.6 | 5.6 | 6,935 | - |
+| 3090 Ti | DeviceChain | 64 | device | 13.0/13.6/15.7/14.1 | 12.7 | 162.7 | 5.8 | 7,466 | - |
+| 3090 Ti | Engine | 32 | host twin | 13.0/13.7/13.3 | 13.3 | 155.5 | 6.6 | - | 8,546.6 |
+| 3090 Ti | Engine | 32 | device | 12.5/13.4/13.1 | 11.9 | 173.5 | 6.6 | - | 8,548.1 |
+| 3090 Ti | Engine | 64 | host twin | 12.4/13.5/15.7 | **15.3** | **135.2** | 6.8 | - | 8,544.9 |
+| 3090 Ti | Engine | 64 | device | 13.0/13.6/15.8 | 13.6 | 151.2 | 6.6 | - | 8,545.3 |
+| 3060 | DeviceChain | 32 | host twin | 8.9/9.0/8.1/7.5 | 5.5 | 377 | 3.9 | 6,847 | - |
+| 3060 | DeviceChain | 32 | device | 8.8/10.4/9.9/9.0 | 7.5 | 276 | 3.9 | 7,378 | - |
+| 3060 | DeviceChain | 64 | host twin | 9.3/9.2/11.1/11.0 | 9.6 | 215 | 4.0 | 6,847 | - |
+| 3060 | DeviceChain | 64 | device | 9.1/8.4/10.3/9.3 | 6.8 | 301 | 2.5 | 7,378 | - |
+| 3060 | Engine | 32 | host twin | 8.8/9.1/9.1 | 6.4 | 322.4 | 2.8 | - | 8,586.8 |
+| 3060 | Engine | 32 | device | 8.9/9.0/9.0 | 8.0 | 257.2 | 4.7 | - | 8,587.2 |
+| 3060 | Engine | 64 | host twin | 9.8/9.3/11.0 | 5.9 | 348.0 | 2.9 | - | 8,587.2 |
+| 3060 | Engine | 64 | device | 9.8/9.7/11.3 | 8.6 | 239.7 | 3.5 | - | 8,586.8 |
+| 3090 Ti | Prism fork, the item 688 record (not re-run here) | - | - | - | **1,838** | - | **93.33** | - | - |
+
+The receipts: `3060/{dev,engine}-chunk{32,64}-attn{1,0}-20261221T053832Z.jsonl` and
+`3090ti/{dev,engine}-chunk{32,64}-attn{1,0}-20261221T{054539Z,060207Z}.jsonl` (the README maps
+them). The 3090 Ti runs exit 139 at teardown after writing every row (apeiron's `Vk` has no
+`Drop`), the item 688 record's own behaviour; every receipt holds all its rows. The f32 K/V
+carrier is the VRAM delta: +531 MiB at the 4,096-token cap on both hosts (7,466 against 6,935 on
+the 3090 Ti, 7,378 against 6,847 on the 3060). The 3060 box's co-tenants are the box's other
+lanes; its rows are the noisy ones.
+
+**The read's A/B, read honestly.** At 2K the device read is not a win on these rows: on the 3090 Ti
+it is slower in all four pairs (Engine 173.5 against 155.5 s at chunk 32, 151.2 against 135.2 at 64;
+DeviceChain 181.1 against 164.5, 162.7 against 147.6), and on the 3060 it wins three of four with
+the box loaded. The A/B is one run a dial, the device arm first, so a page-cache or thermal order
+effect is not excluded - and the box's opposite sign is the evidence that the difference is inside
+the spread. What the dial does NOT change is any token (below).
+
+**The stage table before and after the read moved** (`--profile --chunk 32`, one step, the short
+context of the profile's first scored prompt).
+
+| host | the read | device us/step | host us/step | host share | dispatches | submits | wall ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 3090 Ti | host twin | 134,340.6 | 12,890.7 | 8.76 % | 1,767 | 322 | 207.7 |
+| 3090 Ti | device read | 134,757.4 | 12,403.5 | 8.43 % | 1,767 | 322 | 206.3 |
+| 3060 | host twin | 124,780.7 | 20,529.8 | 14.13 % | 1,767 | 322 | 237.0 |
+| 3060 | device read | 126,882.5 | 22,212.4 | 14.90 % | 1,767 | 322 | 248.6 |
+
+The top stages are the same in every column (3090 Ti, device read): `gdn conv+silu` 74,551.3 us
+(55.3 %), `gemv (DP4A Q2 chart)` 40,777.7 (30.3 %), `gdn delta rule` 3,488.8 (2.6 %), `quantize`
+3,290.1 (2.4 %), `gdn gated norm` 2,807.8 (2.1 %), the three fold kernels 1,684.5 + 1,343.5 +
+1,003.5 (3.0 %). The read's own move is 487 us of host time on the 3090 Ti and -1,683 us on the
+3060 (it cost there): both inside the step's spread, and the profile's context is short, so the
+read's growth with the context is not in this table - the rows are where it shows.
+
+**The quality column.** Every greedy continuation is identical across the dial on both hosts,
+both chunks and both arms (the `out_ids` of all 5 DeviceChain rows and all 4 Engine rows per
+receipt, compared file to file: 8 pairs, all equal). The first-token agreement against the CPU
+as-stored reference (`--vs-cpu 6 --limits 1,4,64`) is the same three numbers in all four runs (2
+hosts x 2 dials): 1 layer argmax disagrees (worst logit diff 0.4968), 4 layers all agree (0.6761),
+64 layers disagrees (5.1409) - the one-pass int8 activation chart's distance from the exact CPU
+path, unchanged by the read's dial or the host.
+
+**The target: not met.** Pre-registered: prefill within 3x of Prism (>= 613 tok/s) and decode
+within 2x (>= 46.7). Measured (the quiet host, 3090 Ti): prefill 15.3 (40x short), decode 6.8 (6.9x
+short); on the 3060's best row, 8.6 decode. The mechanism is the stage table: the step is 85-91 %
+device time in the GDN tail and the projection gemv, and the host's share is 8.4-14.9 % - the
+attention read is a fraction of the host share, so moving it to the device cannot move the
+step's rate by the factor the target needs. The remaining levers are the per-row GDN tail
+(55.3 % of the device time) and the gemv's occupancy, not the read.
+
+### 1g. The GDN tail's chunk form - measured, then dropped at the v0.5.0 tag
+
+The chunk path's GDN recurrence ran apeiron's `delta_chunk_module` on the device as an opt-in
+arm (apeiron PR 142, the item 748 kernel), and the dial `SERVEFOLD_BONSAI_GDN_CHUNKED` carried
+four arms: `0` the device per-token rule (the default), `1` the device chunk, `2` the host chunk
+form (`delta_head_chunk`), `3` the host per-token rule (the oracle).
+
+**The measurement's verdict (2026-12-21/22, the 3090 Ti, the records that remain)**: the device
+chunk was bit-identical to the host chunk form on the chain's own rows, and it was slower on
+every row: item 748's lever was measured against the HOST per-token rule, while the chain's
+device per-token rule is already cheap - the whole tail is about 3.4 ms for the 48 layers in the
+dial-0 stage table (`3090ti/prof-gdn0-20261221T235056Z.jsonl`). The decode rate also fell with the
+dial on: the tail's state and stage buffers become host-visible when the dial is non-zero, and the
+per-token decode kernel then reads its state over the PCIe window. So the default stayed the
+device per-token rule and the chunk form was the opt-in arm.
+
+**Dropped at the v0.5.0 rebase (2026-12-24)**: apeiron PR 142 is open and not in the tag, and the
+owner leans not to use the form (item 748). The branch forward removes the device chunk form (its
+per-head Q32.32 carrier and its kernel wiring), the host ChunkAffine arm and the host WY/UT chunk
+arm, the two pins of those arms, the `bonsai25_gdn_quality` example, and their receipts (the
+`gdn-chunked/` directory, the dial-1 rows and profiles, the dial-1 pin log). Kept: the device
+per-token rule (dial `0`, the default) with the dial-zero fix, the host per-token rule (dial `3`,
+the A/B oracle: `delta_head_chunk` at one row, exact against `delta_head_step_ref`), the item 720
+row-batched tail and its pins, and the dial-0 records below. The dial refuses `1` and `2` by name
+at the load.
+
+**The dial-zero defect and its fix (the record kept)**: the first bad commit was the chain commit
+`9fca0698` - the gated-norm rows dispatch moved inside the non-zero-dial branch, so the default
+arm lost it and the continuation collapsed to one repeated token; the pin
+`the_dial_zero_continuation_is_the_recorded_one` is RED at `665df33e` and GREEN at the fix
+`5ff1a6ea` (`bisect-dial0/fix/`). The dial-0 rows at the fix head on the 3090 Ti (DeviceChain,
+chunk 32): prefill 13.2/13.7/12.4/12.6 tok/s at 32/29/53/264, the 2K prefill 11.4 tok/s, TTFT
+181.49 s, decode 5.7 tok/s [real ededc9fc0a8a] (`bisect-dial0/fix/rows-gdn0-fix.jsonl`); the
+dial-0 stage table: device total 133,468.2 us a step, host 11,667.6 us, 1,767 dispatches, wall
+201.9 ms (`bisect-dial0/fix/prof-gdn0-fix.jsonl`). The reading for the next lever: the chain's
+per-token GDN rule is already cheap on the device; the tail's share is the surrounding small
+kernels and the host-visible state round trips - fusion and device-local state (item 773), not
+the chunk form.
 
 ### 2. The fold on device
 

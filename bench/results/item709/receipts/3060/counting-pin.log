@@ -1,0 +1,21 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+     Locking 2 packages to latest compatible versions
+      Adding apeiron v0.4.2 (<apeiron>)
+      Adding nous v0.1.0 (<apeiron>/nous)
+   Compiling peregrine v0.1.0 (<target>/serving/peregrine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 18.57s
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-71c1aa71b881b1a8)
+
+running 1 test
+test serve::model::bonsai::gpu::chunk_tests::the_serving_path_forms_no_f32_weights ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 336 filtered out; finished in 19.24s
+

@@ -1,0 +1,25 @@
+warning: patch `iotadb v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+  |
+  = help: perhaps you meant one of the following:
+          	https://github.com/webfold-ai/iotadb
+warning: patch `memoryfold v0.1.0 (https://github.com/webfold-ai/iotadb?rev=9ecdbfc#9ecdbfcb)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+     Locking 2 packages to latest compatible versions
+      Adding apeiron v0.4.2 (<apeiron>)
+      Adding nous v0.1.0 (<apeiron>/nous)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.33s
+     Running unittests src/lib.rs (<target>/debug/deps/peregrine-636c4ddb2d649181)
+
+running 6 tests
+test serve::model::bonsai::gpu::chunk_tests::a_row_chunk_through_offsets_is_the_copied_chunk ... ok
+test serve::model::bonsai::gpu::chunk_tests::a_tail_batch_reads_only_its_own_columns ... ok
+test serve::model::bonsai::gpu::chunk_tests::the_chunk_widths_2_to_40_are_one_answer ... ok
+test serve::model::bonsai::gpu::chunk_tests::the_chunked_prefill_is_the_sequential_prefill ... ok
+test serve::model::bonsai::gpu::chunk_tests::the_same_prompt_twice_is_bit_identical ... ok
+test serve::model::bonsai::gpu::chunk_tests::zero_offset_is_the_static_bind ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 330 filtered out; finished in 316.29s
+

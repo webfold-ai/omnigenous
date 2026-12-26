@@ -50,6 +50,10 @@ gpu = ["nous/gpu"]
 # per weight, exactly from the stored blocks — for the per-projection parity under test, never a
 # step the bench or the server takes (owner rule e14429).
 oracle = []
+# The f32-expansion counter of the neural stack (nous's `expand-count`): with it on, the
+# as-stored serving-path pin asserts that no weight is ever formed as f32 from the stored blocks.
+# Off by default; the pin runs with `--features expand-count`.
+expand-count = ["nous/expand-count"]
 
 # The as-stored Bonsai device path (Orca item 523): the chain's bench and bisect harness.
 [[example]]
@@ -77,5 +81,4 @@ required-features = ["gpu"]
 [[example]]
 name = "qwen4_seamfloor"
 required-features = ["gpu"]
-
 

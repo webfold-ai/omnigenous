@@ -1,0 +1,24 @@
+2026-12-24T00:44:33Z lease taken inode 13274056 pid 2130982 device: NVIDIA GeForce RTX 3090 Ti, 3444 MiB group: rows cap 1800s out <path>
+2026-12-24T01:00:15Z lease taken inode 13274056 pid 2135485 device: NVIDIA GeForce RTX 3090 Ti, 3444 MiB group: rows cap 1800s out <path>
+2026-12-24T01:15:32Z hold rc=0 wall 917s of 1800s vram_end=3444 MiB group: rows out <path>
+2026-12-24T01:15:32Z released
+2026-12-24T01:15:36Z gap: sleeping 1796s to keep the 1800s free window after 2026-12-24T01:15:32Z
+2026-12-24T01:45:32Z lease taken inode 13274056 pid 2137680 device: NVIDIA GeForce RTX 3090 Ti, 3444 MiB group: pins cap 1800s out <path>
+2026-12-24T01:59:30Z hold rc=101 wall 838s of 1800s vram_end=3444 MiB group: pins out <path>
+2026-12-24T01:59:30Z released
+2026-12-24T01:59:34Z gap: sleeping 1796s to keep the 1800s free window after 2026-12-24T01:59:30Z
+2026-12-24T02:29:30Z lease taken inode 13274056 pid 2140558 device: NVIDIA GeForce RTX 3090 Ti, 3444 MiB group: rows32 cap 1800s out <path>
+2026-12-24T02:45:00Z hold rc=0 wall 930s of 1800s vram_end=3444 MiB group: rows32 out <path>
+2026-12-24T02:45:00Z released
+2026-12-24T02:45:03Z gap: sleeping 1797s to keep the 1800s free window after 2026-12-24T02:45:00Z
+2026-12-24T03:15:00Z lease taken inode 13274056 pid 2143811 device: NVIDIA GeForce RTX 3090 Ti, 30 MiB group: rows64 cap 1800s out <path>
+2026-12-24T03:29:15Z hold rc=0 wall 855s of 1800s vram_end=30 MiB group: rows64 out <path>
+2026-12-24T03:29:15Z released
+2026-12-24T03:29:35Z gap: sleeping 1780s to keep the 1800s free window after 2026-12-24T03:29:15Z
+2026-12-24T03:59:15Z lease taken inode 13274056 pid 2148869 device: NVIDIA GeForce RTX 3090 Ti, 30 MiB group: count cap 1800s out <path>
+2026-12-24T03:59:15Z hold rc=1 wall 0s of 1800s vram_end=30 MiB group: count out 1
+2026-12-24T03:59:15Z released
+2026-12-24T04:03:46Z gap: sleeping 1529s to keep the 1800s free window after 2026-12-24T03:59:15Z
+2026-12-24T04:29:15Z lease taken inode 13274056 pid 2149878 device: NVIDIA GeForce RTX 3090 Ti, 30 MiB group: count cap 1800s out <path>
+2026-12-24T04:30:02Z hold rc=0 wall 47s of 1800s vram_end=30 MiB group: count out <path>
+2026-12-24T04:30:02Z released
