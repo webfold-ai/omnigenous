@@ -457,9 +457,15 @@ F16/Q8/Q4/Q2 carry `load_model_qwen35*` / `load_model_moe`. Re-run with `--carri
                         // gate, the PLE projections and the resident experts' row charts on every
                         // token, and it would serve an FFN that reads freed weights). This sheds
                         // the device-only roles' CPU faces only — the keep list, each entry named
-                        // by its seam, is `release_qwen4_device_only_faces`'s doc.
-                        let shed =
-                            crate::serve::model::release_qwen4_device_only_faces(&mut model);
+                        // by its seam, is `release_qwen4_device_only_faces`'s doc. The
+                        // keep-shared-for-pool flag is the pool's own gate: the pool's lazy
+                        // shared ride re-derives the pair's device chart from the served face
+                        // at the first routed request, so the face must survive this release
+                        // whenever the pool may arm.
+                        let shed = crate::serve::model::release_qwen4_device_only_faces(
+                            &mut model,
+                            crate::serve::model::vram_pool_enabled_from_env(),
+                        );
                         let total: usize = shed.iter().map(|(_, b)| b).sum();
                         eprintln!(
                             "gpu: SERVEFOLD_GPU_ONLY (qwen4 hc chain) — released {:.2} GiB of \

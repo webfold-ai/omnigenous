@@ -9040,7 +9040,10 @@ from pos 7): worst |dev| {worst:.3e} over row scale {scale:.3e}"
         let before = probe_faces(&m);
 
         // ── THE RELEASE ────────────────────────────────────────────────────────────────────────
-        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m);
+        // the pool-OFF contract (keep_shared_for_pool = false): the pool-on contract — the
+        // shared face kept for the lazy ride — is
+        // `qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request` below.
+        let shed = crate::serve::model::release_qwen4_device_only_faces(&mut m, false);
         let total: usize = shed.iter().map(|(_, b)| b).sum();
         for (role, b) in &shed {
             eprintln!("[gpu-only-fixture] {role:<16} {b:>10} B released");
@@ -9462,5 +9465,114 @@ binding count",
             run1[0].1.len(),
             run1[0].2.len()
         );
+    }
+
+    /// **THE POOL ARMS AFTER THE GPU-ONLY RELEASE — THE FIRST ROUTED REQUEST MUST STILL
+    /// SERVE.** The serving path's order on the box's medium fixture (the profile receipt's),
+    /// exactly as `qwen4_serve` with `SERVEFOLD_GPU=1 SERVEFOLD_GPU_ONLY=1 SERVEFOLD_VRAM_POOL=1`
+    /// runs it: load the way the dispatch loads (mirror off), build the device context, take
+    /// the CPU reference for the request's tokens BEFORE the release, run the GPU-only release
+    /// (`release_qwen4_device_only_faces`, engine.rs) — and THEN the first routed request. The
+    /// pool arms at the routed seam (`vram_routed`), and the step loop's `shared_rides` ask
+    /// then builds the layer's shared set LAZILY (`build_shared` → the chain's `device_face`),
+    /// re-deriving the shared pair's device chart from its served CPU face — which the release
+    /// used to shed (the pair is device-only for the pool-OFF path), so the request panicked
+    /// inside `device_face` ("a 1024x2048 projection carries no servable device face") and the
+    /// second decode thread died on the poisoned gpu mutex (`decode.rs:417`). Asserts the
+    /// request's six steps run without that panic, grade against the pre-release CPU reference
+    /// at the module's 5% bar, and the FIRST routed token's argmax is the reference's — the
+    /// right first token. `#[ignore]`: the pool's gate is a PROCESS-GLOBAL one-shot (`GATE`
+    /// arms on the first `vram_routed` call anywhere in the process and never closes), so the
+    /// test that must observe the arm needs a process where no other test stepped a chain
+    /// first — run it alone, the module's `delta_seed_matches_the_full_seed` pattern:
+    /// `cargo test --features gpu --offline --lib qwen4_pool_arms_after -- --ignored
+    /// --test-threads=1 --nocapture`. Skips without a Vulkan device or the fixture.
+    #[test]
+    #[ignore]
+    fn qwen4_pool_arms_after_the_gpu_only_release_and_serves_the_first_request() {
+        if unsafe { Vk::load() }.is_err() {
+            eprintln!("qwen4 device test: no Vulkan device — skipping");
+            return;
+        }
+        let Some(path) = medium_fixture() else {
+            eprintln!("medium fixture missing — skipping");
+            return;
+        };
+        std::env::set_var("SERVEFOLD_VRAM_POOL", "1");
+        let mut m = load_model_qwen4exp_gguf(&path, Carrier::Q4, false);
+        assert!(m.cfg.hc > 1, "fixture is not a qwen4exp hc model");
+        let mut g = GpuDecode::new(&m, 64).expect("the qwen4 device context builds");
+        // the request's reference, taken BEFORE the release: under the flag the CPU paths are
+        // refused exactly because the release sheds the faces they stream
+        let vocab = m.cfg.vocab.max(1);
+        let toks: Vec<usize> = (0..6).map(|i| (i * 7 + 3) % vocab).collect();
+        let mut reft = Qwen4State::new(&m.cfg);
+        let refs: Vec<Vec<f64>> = toks
+            .iter()
+            .map(|&t| cpu_step_qwen4exp(&m, &mut reft, t))
+            .collect();
+        let ref_argmax0 = refs[0]
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i)
+            .expect("non-empty logits");
+        // THE GPU-ONLY RELEASE, the order engine.rs runs it: AFTER the device build, BEFORE
+        // the first routed request, with the pool's own gate flag — the shared pair's served
+        // face must survive this release for the ride below to build from it
+        let shed = crate::serve::model::release_qwen4_device_only_faces(
+            &mut m,
+            crate::serve::model::vram_pool_enabled_from_env(),
+        );
+        let total: usize = shed.iter().map(|(_, b)| *b).sum();
+        assert!(total > 0, "the gpu-only release released nothing");
+        let shared_face = m.layers[0]
+            .shared
+            .as_ref()
+            .map(|s| s.gateup.served_cpu_face())
+            .unwrap_or(None);
+        eprintln!(
+            "[pool-after-release] gpu-only released {total} B across roles {:?}; after it, the \
+layer-0 shared gateup holds face {shared_face:?}",
+            shed.iter().map(|(r, _)| *r).collect::<Vec<_>>()
+        );
+        // THE FIRST ROUTED REQUEST: token 1 arms the gate at the first routed seam; the very
+        // same token's later layers ask `shared_rides` with the gate open and the pool builds
+        // their shared sets from the faces the release must still be holding
+        let mut host = Qwen4Host::new(&m.cfg);
+        let mut worst_rel = 0f64;
+        for (pos, (&t, ref_l)) in toks.iter().zip(&refs).enumerate() {
+            let dev = g.step_qwen4(&m, &mut host, t, true).to_vec();
+            let scale = ref_l.iter().fold(0f64, |a, &v| a.max(v.abs()));
+            let worst = dev
+                .iter()
+                .zip(ref_l)
+                .map(|(&d, &c)| (f64::from(d) - c).abs())
+                .fold(0f64, f64::max);
+            worst_rel = worst_rel.max(worst / scale.max(1e-9));
+            assert!(
+                worst <= 0.05 * scale,
+                "the first routed request diverges from the pre-release CPU reference at pos \
+{pos}: worst |dev| {worst:.3e} over row scale {scale:.3e}"
+            );
+            if pos == 0 {
+                let argmax = dev
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.total_cmp(b.1))
+                    .map(|(i, _)| i)
+                    .expect("non-empty logits");
+                assert_eq!(
+                    argmax, ref_argmax0,
+                    "the first routed token's argmax moved off the pre-release reference: dev \
+{argmax} vs ref {ref_argmax0}"
+                );
+            }
+        }
+        eprintln!(
+            "[pool-after-release] 6 routed tokens past the gpu-only release, pool on — worst \
+relative deviation {worst_rel:.3e}, first token argmax {ref_argmax0}"
+        );
+        std::env::remove_var("SERVEFOLD_VRAM_POOL");
     }
 }
