@@ -90,7 +90,7 @@ impl<'a> QualifiedEnergyTotal<'a> {
     }
 }
 
-fn identity(s: &str) -> bool {
+pub(crate) fn identity(s: &str) -> bool {
     !s.is_empty() && s.len() <= 256 && s.trim() == s && !s.chars().any(char::is_control)
 }
 
