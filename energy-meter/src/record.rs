@@ -4,13 +4,16 @@
 //! window), written as JSON by a std-only writer (no serde). [`EnergyReport::to_record`] produces the smaller
 //! `cost_estimate::EnergyRecord` (`method`, `coverage`, `wall_s`, `total_joules`) that estimates carry.
 //!
-//! Rules: only devices that were actually measured count toward `total_joules`; a device that failed is listed with
+//! Historical schema-1 totals are raw device sums, not qualified physical totals (sensors may overlap).
+//! Use `EnergyReport::qualify_total` for a source-bound, disjoint scoped total.
+//! In the historical report, only devices that were actually measured count toward `total_joules`; a device that failed is listed with
 //! its flags and no joules; `coverage` lists the scopes measured and never claims wall-socket energy; when nothing
 //! was measured, `method` is `"none"` and `total_joules` is 0 only because the record type needs a number, which
 //! `EnergyRecord::is_measured` reports as unmeasured.
 //!
 //! Grid intensity (`grid`) is filled at join time, not at measure time (6.3), so it is not part of this record.
 
+use crate::aggregation::{AggregationFailure, EnergySource, QualifiedEnergyTotal, ReviewedEnergyRoster};
 use crate::device::Scope;
 use crate::error::{MResult, MeterError};
 use crate::window::{DeviceEnergy, Measurement};
@@ -98,10 +101,25 @@ impl EnergyReport {
         self.measurement.devices.iter().filter(|d| d.valid())
     }
 
+    /// Strict scoped aggregation. Unopened-device notes mean completeness
+    /// has not been established; the old numeric schema must not mask them.
+    pub fn qualify_total<'a>(
+        &'a self,
+        observed_source: EnergySource<'_>,
+        roster: &'a ReviewedEnergyRoster<'a>,
+    ) -> Result<QualifiedEnergyTotal<'a>, AggregationFailure> {
+        if !self.notes.is_empty() {
+            return Err(AggregationFailure::IncompleteReport);
+        }
+        self.measurement.qualify_total(observed_source, roster)
+    }
+
+    /// Legacy diagnostic raw sensor sum, not a disjoint-scope total.
     pub fn total_joules(&self) -> f64 {
         self.measurement.total_joules()
     }
 
+    /// Conversion of the legacy raw sensor sum, not a billable quantity.
     pub fn total_kwh(&self) -> f64 {
         self.total_joules() / cost_estimate::energy::JOULES_PER_KWH
     }
@@ -130,6 +148,8 @@ impl EnergyReport {
         }
     }
 
+    /// Historical estimate bridge: the flat record cannot carry roster proof;
+    /// do not use it as a qualified energy, billing or ESG record.
     pub fn to_record(&self) -> MResult<EnergyRecord> {
         EnergyRecord::new(&self.method(), self.coverage(), self.measurement.wall_s, self.total_joules()).map_err(MeterError::InvalidState)
     }
@@ -207,6 +227,34 @@ mod tests {
 
     fn report(devs: Vec<DeviceEnergy>) -> EnergyReport {
         EnergyReport::new(Measurement { start_unix_ns: 10, end_unix_ns: 20, wall_s: 2.5, devices: devs })
+    }
+
+    #[test]
+    fn unopened_device_notes_withhold_qualified_total() {
+        use crate::aggregation::ExpectedEnergyDevice;
+        let source = EnergySource { scope_id: "fixture", source_id: "meter", source_revision: "r1" };
+        let expected = [ExpectedEnergyDevice {
+            id: "g0",
+            kind: DeviceKind::Gpu,
+            scope: Scope::Gpu,
+            sharing: Sharing::Exclusive,
+            physical_domains: &["gpu-leaf"],
+        }];
+        let roster = ReviewedEnergyRoster {
+            source,
+            inventory_ref: "fixture-inventory",
+            start_unix_ns: 10,
+            end_unix_ns: 20,
+            wall_s: 2.5,
+            devices: &expected,
+        };
+        let mut d = dev("g0", Scope::Gpu, Some(Method::NvmlTotalEnergy), Some(300.0));
+        d.flags.clear();
+        let mut r = report(vec![d]);
+        assert_eq!(r.qualify_total(source, &roster).unwrap().joules(), 300.0);
+        r.notes.push("fixture unopened sensor".into());
+        assert_eq!(r.qualify_total(source, &roster).unwrap_err(), AggregationFailure::IncompleteReport);
+        assert_eq!(r.total_joules(), 300.0); // legacy raw diagnostic is preserved
     }
 
     #[test]
