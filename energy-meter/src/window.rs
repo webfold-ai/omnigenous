@@ -115,7 +115,8 @@ pub struct Measurement {
 }
 
 impl Measurement {
-    /// Sum over devices that were measured.
+    /// Historical raw sensor sum; overlapping scopes may double count.
+    /// Use `Measurement::qualify_total` with a reviewed roster for a disjoint total.
     pub fn total_joules(&self) -> f64 {
         self.devices.iter().filter_map(|d| d.joules).sum()
     }
