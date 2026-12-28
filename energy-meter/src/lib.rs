@@ -7,12 +7,14 @@
 //! - [`counter`]: wrap-safe cumulative energy; resets are detected, not subtracted.
 //! - [`integrate`]: trapezoid integration of power samples, with the accuracy caveats written next to the code.
 //! - [`window`]: [`Meter`] with named concurrent begin/end windows; counter or power-sampling per device.
+//! - [`aggregation`]: qualify one source interval against an independently reviewed disjoint physical roster.
 //! - [`record`]: [`EnergyReport`] (schema 1, JSON) and the `cost_estimate::EnergyRecord` bridge.
 //! - [`lease`]: lease-scoped, quantised, audited tenant reads (design 6.4).
 //!
 //! A value is never wall-socket energy. `coverage` says what was read; a device that could not be read is flagged and
 //! left out, never counted as zero.
 
+pub mod aggregation;
 pub mod backend;
 pub mod clock;
 pub mod counter;
@@ -23,6 +25,9 @@ pub mod lease;
 pub mod record;
 pub mod window;
 
+pub use aggregation::{
+    AggregateQuality, AggregationFailure, EnergySource, ExpectedEnergyDevice, QualifiedEnergyTotal, ReviewedEnergyRoster,
+};
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use counter::{keepalive_interval_s, wrap_period_s, CounterReading, CounterTracker};
 pub use device::{CounterSpec, DeviceInfo, DeviceKind, FakeDevice, Method, PowerDevice, Scope, Sharing};
