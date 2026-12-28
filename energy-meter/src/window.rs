@@ -93,7 +93,8 @@ pub struct DeviceEnergy {
     pub counter_reset: bool,
     pub counter_trusted: bool,
     pub update_period_ms: Option<u32>,
-    /// For power-integral results: fraction of the window covered by samples.
+    /// For power integrals: fraction bracketed by source samples, excluding held edges.
+    /// Sampling/interpolation accuracy still depends on source cadence.
     pub power_coverage: Option<f64>,
     pub flags: Vec<String>,
 }
@@ -510,6 +511,46 @@ mod tests {
         let r = m.end_window("w").unwrap();
         assert_eq!(r.devices[0].power_coverage, Some(1.0));
         assert!((r.devices[0].joules.unwrap() - 1000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn held_power_is_an_estimate_and_propagates_sparse_source_coverage() {
+        // A generic host/node sensor, not an AI-specific device. The first and
+        // final readings fail; only the middle two readings bracket time.
+        struct MiddleOnly {
+            info: DeviceInfo,
+            reads: usize,
+        }
+        impl PowerDevice for MiddleOnly {
+            fn info(&self) -> &DeviceInfo {
+                &self.info
+            }
+            fn read_energy_raw(&mut self) -> MResult<u64> {
+                Err(MeterError::Unsupported("fixture power only".into()))
+            }
+            fn read_power_mw(&mut self) -> MResult<u32> {
+                self.reads += 1;
+                match self.reads {
+                    2 | 3 => Ok(100_000),
+                    _ => Err(MeterError::Io("fixture missing edge".into())),
+                }
+            }
+        }
+        let clock = FakeClock::new(0);
+        let mut info = DeviceInfo::simple("node", DeviceKind::Node, Scope::Node);
+        info.power_method = Some(Method::Fake);
+        let opts = MeterOptions { edge_policy: EdgePolicy::Hold, ..Default::default() };
+        let mut m = Meter::new(vec![Box::new(MiddleOnly { info, reads: 0 })], Arc::new(clock.clone()), opts);
+        m.begin_window("w").unwrap();
+        clock.advance_s(1.0);
+        m.poll_power();
+        clock.advance_s(2.0);
+        m.poll_power();
+        clock.advance_s(1.0);
+        let d = &m.end_window("w").unwrap().devices[0];
+        assert_eq!((d.joules, d.power_coverage), (Some(400.0), Some(0.5)));
+        assert!(d.flags.contains(&"edges_held".to_string()));
+        assert!(d.flags.contains(&"power_samples_sparse".to_string()));
     }
 
     #[test]
