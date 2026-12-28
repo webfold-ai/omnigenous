@@ -51,7 +51,7 @@ pub struct EnergyReport {
     pub notes: Vec<String>,
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
     o.push('"');
     for c in s.chars() {
@@ -72,7 +72,7 @@ fn esc(s: &str) -> String {
 }
 
 /// Shortest text that reads back to the same f64, and JSON-legal (non-finite becomes null).
-fn num(x: f64) -> String {
+pub(crate) fn num(x: f64) -> String {
     if x.is_finite() {
         format!("{x}")
     } else {
