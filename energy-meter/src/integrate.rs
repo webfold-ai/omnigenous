@@ -31,18 +31,20 @@ pub enum EdgePolicy {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Integral {
     pub joules: f64,
-    /// Seconds of the window the integral actually covers.
+    /// Seconds bracketed by source samples, excluding held edge estimates.
     pub covered_s: f64,
     pub window_s: f64,
-    /// Longest gap between consecutive samples used.
+    /// Longest original source-sample interval intersecting the window; not clipped or held-edge duration.
     pub max_gap_s: f64,
+    /// Integration points including interpolated/held endpoints; identical duplicate timestamps collapse.
     pub samples_used: usize,
     /// True when `Hold` filled any edge.
     pub edges_held: bool,
 }
 
 impl Integral {
-    /// Fraction of the window covered by real samples, in `[0, 1]`.
+    /// Fraction bracketed by actual source samples, excluding held estimates, in `[0, 1]`.
+    /// This is temporal coverage, not a claim that interpolation is accurate; inspect `max_gap_s`.
     pub fn coverage(&self) -> f64 {
         if self.window_s <= 0.0 {
             0.0
@@ -65,8 +67,18 @@ pub fn trapezoid(samples: &[PowerSample], start_ns: u64, end_ns: u64, edges: Edg
     if end_ns <= start_ns {
         return Err(MeterError::Insufficient("window has no duration".into()));
     }
-    if samples.windows(2).any(|w| w[1].t_ns < w[0].t_ns) {
-        return Err(MeterError::Insufficient("power samples are not in time order".into()));
+    let mut max_gap_s = 0.0_f64;
+    for w in samples.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b.t_ns < a.t_ns {
+            return Err(MeterError::Insufficient("power samples are not in time order".into()));
+        }
+        if a.t_ns == b.t_ns && a.mw != b.mw {
+            return Err(MeterError::Insufficient("conflicting power samples at one timestamp".into()));
+        }
+        if b.t_ns > start_ns && a.t_ns < end_ns {
+            max_gap_s = max_gap_s.max((b.t_ns - a.t_ns) as f64 / 1e9);
+        }
     }
     // Build the clipped series: (t_ns, mW as f64) points inside [start, end], plus interpolated edge points.
     let mut pts: Vec<(u64, f64)> = Vec::new();
@@ -91,9 +103,12 @@ pub fn trapezoid(samples: &[PowerSample], start_ns: u64, end_ns: u64, edges: Edg
         pts.push((start_ns, lerp(*a, *b, start_ns)));
         pts.push((end_ns, lerp(*a, *b, end_ns)));
     }
+    pts.dedup_by_key(|p| p.0);
     if pts.len() < 2 && !(edges == EdgePolicy::Hold && !pts.is_empty()) {
         return Err(MeterError::Insufficient(format!("{} usable power sample(s) in the window; need at least 2", pts.len())));
     }
+    // Preserve the bracketed time before extending estimates over unobserved edges.
+    let covered = (pts.last().unwrap().0 - pts[0].0) as f64 / 1e9;
     let mut edges_held = false;
     if edges == EdgePolicy::Hold {
         let (t0, p0) = pts[0];
@@ -108,18 +123,15 @@ pub fn trapezoid(samples: &[PowerSample], start_ns: u64, end_ns: u64, edges: Edg
         }
     }
     let mut mj_s = 0.0; // milliwatt-seconds = millijoules
-    let mut max_gap = 0.0f64;
     for w in pts.windows(2) {
         let dt = (w[1].0 - w[0].0) as f64 / 1e9;
         mj_s += 0.5 * (w[0].1 + w[1].1) * dt;
-        max_gap = max_gap.max(dt);
     }
-    let covered = (pts.last().unwrap().0 - pts[0].0) as f64 / 1e9;
     Ok(Integral {
         joules: mj_s / 1000.0,
         covered_s: covered,
         window_s: (end_ns - start_ns) as f64 / 1e9,
-        max_gap_s: max_gap,
+        max_gap_s,
         samples_used: pts.len(),
         edges_held,
     })
@@ -193,7 +205,32 @@ mod tests {
         assert!((strict.coverage() - 0.5).abs() < 1e-12);
         let hold = trapezoid(&v, 0, ns(4.0), EdgePolicy::Hold).unwrap();
         assert!((hold.joules - 400.0).abs() < 1e-9);
-        assert!(hold.edges_held && (hold.coverage() - 1.0).abs() < 1e-12);
+        assert!(hold.edges_held && (hold.coverage() - 0.5).abs() < 1e-12);
+        assert_eq!((hold.covered_s, hold.window_s, hold.max_gap_s), (2.0, 4.0, 1.0));
+    }
+
+    #[test]
+    fn single_or_duplicate_sample_is_not_measured_temporal_coverage() {
+        let sample = s(1.0, 100.0);
+        assert!(trapezoid(&[sample, sample], 0, ns(2.0), EdgePolicy::Strict).is_err());
+        let hold = trapezoid(&[sample, sample], 0, ns(2.0), EdgePolicy::Hold).unwrap();
+        assert_eq!((hold.joules, hold.coverage(), hold.max_gap_s), (200.0, 0.0, 0.0));
+        assert!(hold.edges_held);
+    }
+
+    #[test]
+    fn conflicting_timestamp_is_refused_and_equal_duplicate_is_invariant() {
+        let a = s(0.0, 100.0);
+        let b = s(0.0, 200.0);
+        let c = s(2.0, 300.0);
+        for v in [[a, b, c], [b, a, c]] {
+            assert!(trapezoid(&v, 0, ns(2.0), EdgePolicy::Strict).is_err());
+            assert!(trapezoid(&v, 0, ns(2.0), EdgePolicy::Hold).is_err());
+        }
+        assert_eq!(
+            trapezoid(&[a, a, c], 0, ns(2.0), EdgePolicy::Strict).unwrap(),
+            trapezoid(&[a, c], 0, ns(2.0), EdgePolicy::Strict).unwrap()
+        );
     }
 
     #[test]
@@ -209,6 +246,7 @@ mod tests {
         let v = vec![s(0.0, 100.0), s(10.0, 200.0)];
         let r = trapezoid(&v, ns(4.0), ns(6.0), EdgePolicy::Strict).unwrap();
         assert!((r.joules - 300.0).abs() < 1e-9); // 140 W .. 160 W over 2 s
+        assert_eq!((r.covered_s, r.max_gap_s, r.coverage()), (2.0, 10.0, 1.0));
     }
 
     #[test]
