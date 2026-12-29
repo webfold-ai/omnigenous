@@ -1,0 +1,56 @@
+ARM scalar B=19 D=5
+batch=19 dim=5 repetitions=31 native_median_ms=0.050916
+process_elapsed_s=0.005297 child_user_s=0.000000 child_system_s=0.004910 maxRSS_KiB=8064
+batch=19 dim=5 upstream_loss=4.016339519142 loss_abs=4.794e-11 gradient_max_abs=1.215e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.290913
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.250683
+process_elapsed_s=1.919034 child_user_s=1.634540 child_system_s=0.273579 maxRSS_KiB=231928
+ARM matrix B=19 D=5
+batch=19 dim=5 repetitions=31 native_median_ms=0.146308
+process_elapsed_s=0.009245 child_user_s=0.004432 child_system_s=0.003879 maxRSS_KiB=8064
+batch=19 dim=5 upstream_loss=4.016339519142 loss_abs=4.794e-11 gradient_max_abs=5.280e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.211805
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.201099
+process_elapsed_s=1.417313 child_user_s=1.284705 child_system_s=0.116490 maxRSS_KiB=231940
+ARM scalar B=16 D=8
+batch=16 dim=8 repetitions=31 native_median_ms=0.038968
+process_elapsed_s=0.002881 child_user_s=0.002565 child_system_s=0.000000 maxRSS_KiB=8064
+batch=16 dim=8 upstream_loss=5.798849841959 loss_abs=7.029e-11 gradient_max_abs=1.219e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.203112
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.162422
+process_elapsed_s=1.306866 child_user_s=1.173474 child_system_s=0.125417 maxRSS_KiB=231776
+ARM matrix B=16 D=8
+batch=16 dim=8 repetitions=31 native_median_ms=0.079769
+process_elapsed_s=0.004182 child_user_s=0.003998 child_system_s=0.000000 maxRSS_KiB=8064
+batch=16 dim=8 upstream_loss=5.798849841959 loss_abs=7.029e-11 gradient_max_abs=2.219e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.177144
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.180289
+process_elapsed_s=1.140737 child_user_s=1.046062 child_system_s=0.093720 maxRSS_KiB=230948
+ARM scalar B=64 D=64
+batch=64 dim=64 repetitions=31 native_median_ms=1.272835
+process_elapsed_s=0.046642 child_user_s=0.046378 child_system_s=0.000000 maxRSS_KiB=8064
+batch=64 dim=64 upstream_loss=4.388671646841 loss_abs=3.698e-11 gradient_max_abs=1.168e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.445003
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.295680
+process_elapsed_s=1.293665 child_user_s=1.172400 child_system_s=0.113585 maxRSS_KiB=234572
+ARM matrix B=64 D=64
+batch=64 dim=64 repetitions=31 native_median_ms=1.745639
+process_elapsed_s=0.061047 child_user_s=0.060706 child_system_s=0.000000 maxRSS_KiB=8064
+batch=64 dim=64 upstream_loss=4.388671646841 loss_abs=3.698e-11 gradient_max_abs=1.694e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.478703
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.358093
+process_elapsed_s=1.562471 child_user_s=1.451617 child_system_s=0.104093 maxRSS_KiB=234736
+ARM scalar B=128 D=128
+batch=128 dim=128 repetitions=31 native_median_ms=8.819530
+process_elapsed_s=0.300930 child_user_s=0.294074 child_system_s=0.006194 maxRSS_KiB=8064
+batch=128 dim=128 upstream_loss=6.750779073271 loss_abs=6.184e-12 gradient_max_abs=1.167e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=2.923993
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=1.134168
+process_elapsed_s=2.016193 child_user_s=1.880609 child_system_s=0.123741 maxRSS_KiB=247404
+ARM matrix B=128 D=128
+batch=128 dim=128 repetitions=31 native_median_ms=12.033763
+process_elapsed_s=0.397467 child_user_s=0.393320 child_system_s=0.003521 maxRSS_KiB=8064
+batch=128 dim=128 upstream_loss=6.750779073271 loss_abs=6.184e-12 gradient_max_abs=1.628e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=2.319422
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=1.064575
+process_elapsed_s=1.501263 child_user_s=1.391923 child_system_s=0.093522 maxRSS_KiB=246676

@@ -1,0 +1,133 @@
+use webtrainer_pretraining::*;
+// Independent unblocked f64 reference of the frozen upstream single-rank objective.
+// It constructs the complete NxN cosine matrix, masking self only; no Nous kernel.
+fn reference(z: &[f64], b: usize, d: usize, t: f64) -> f64 {
+    let n = 2 * b;
+    let p = z
+        .chunks_exact(d)
+        .map(|r| {
+            let norm = r.iter().map(|v| v * v).sum::<f64>().sqrt();
+            r.iter().map(|v| v / norm).collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let mut total = 0.;
+    for i in 0..n {
+        let logits = (0..n)
+            .map(|j| {
+                if j == i {
+                    f64::NEG_INFINITY
+                } else {
+                    p[i].iter().zip(&p[j]).map(|(a, b)| a * b).sum::<f64>() / t
+                }
+            })
+            .collect::<Vec<_>>();
+        let max = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        total +=
+            max + logits.iter().map(|x| (x - max).exp()).sum::<f64>().ln() - logits[(i + b) % n]
+    }
+    total / n as f64
+}
+fn q(x: f64) -> i64 {
+    (x * 4294967296.).round() as i64
+}
+#[test]
+fn objective_and_two_sided_gradient() {
+    let b = 19;
+    let d = 5;
+    let z = (0..2 * b * d)
+        .map(|i| ((i as f64 * 0.71).sin() + 0.7 * (i as f64 * 0.127).cos()) * 0.9)
+        .collect::<Vec<_>>();
+    let v = z.iter().map(|&x| q(x)).collect::<Vec<_>>();
+    let (loss, g) = ntxent(&v, b, d, 0.5).unwrap();
+    assert!((loss - reference(&z, b, d, 0.5)).abs() < 1e-8);
+    let mut max: f64 = 0.;
+    let h = 1e-5;
+    let mut a = z.clone();
+    for i in 0..z.len() {
+        a[i] = z[i] + h;
+        let plus = reference(&a, b, d, 0.5);
+        a[i] = z[i] - h;
+        let minus = reference(&a, b, d, 0.5);
+        a[i] = z[i];
+        max = max.max(((plus - minus) / (2. * h) - g[i] as f64 / 4294967296.).abs())
+    }
+    assert!(max < 1e-7, "gradient max={max}");
+}
+#[test]
+fn checkpoint_resume_and_no_label_training() {
+    let data = Data::parse(fixture().as_bytes()).unwrap();
+    let cfg = Config::new(16, 8, 16, 20261228, 0.04, 0.5).unwrap();
+    let mut a = State::init(&data, cfg).unwrap();
+    let mut b = a.clone();
+    let mut first = 0.;
+    let mut last = 0.;
+    for i in 0..40 {
+        last = a.train_step(&data).unwrap();
+        if i == 0 {
+            first = last
+        }
+    }
+    for _ in 0..17 {
+        b.train_step(&data).unwrap();
+    }
+    let bytes = b.bytes();
+    b = State::from_bytes(&bytes, &data).unwrap();
+    for _ in 17..40 {
+        b.train_step(&data).unwrap();
+    }
+    assert_eq!(a.bytes(), b.bytes());
+    assert!(last < first, "{first} {last}");
+    let altered_text = fixture()
+        .lines()
+        .map(|row| {
+            let mut f = row.split('\t').map(str::to_owned).collect::<Vec<_>>();
+            f[2] = ((f[2].parse::<usize>().unwrap() + 1) % 4).to_string();
+            f.join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let altered = Data::parse(altered_text.as_bytes()).unwrap();
+    let mut l = State::init(&data, cfg).unwrap();
+    let mut m = State::init(&altered, cfg).unwrap();
+    assert_eq!(
+        l.train_step(&data).unwrap().to_bits(),
+        m.train_step(&altered).unwrap().to_bits()
+    );
+    assert_eq!(l.w1, m.w1);
+    assert_eq!(l.w2, m.w2);
+    assert_eq!(l.step, m.step);
+    assert_ne!(l.digest, m.digest);
+    let (hit, total) = a.probe(&data).unwrap();
+    assert_eq!(total, 32);
+    assert!(hit >= 8);
+    let mut damaged = a.bytes();
+    damaged[104] ^= 1;
+    assert!(State::from_bytes(&damaged, &data).is_err());
+    let other = Data::parse(fixture().replace("sample-0\t", "sample-000\t").as_bytes()).unwrap();
+    assert!(State::from_bytes(&a.bytes(), &other).is_err());
+}
+#[test]
+fn bad_inputs_fail_closed() {
+    assert!(Data::parse(b"a\ttrain\t0\tNaN\t0\n").is_err());
+    assert!(ntxent(&[0; 8], 2, 2, 0.5).is_err());
+    assert!(Config::new(1, 2, 2, 0, 0.1, 0.5).is_err());
+    assert!(Config::new(2, 2, 2, 0, 0.1, 0.).is_err());
+}
+
+#[test]
+fn matrix_adjoint_tolerance() {
+    for (b, d) in [(7, 3), (17, 9), (35, 13), (67, 33)] {
+        let z = (0..2 * b * d)
+            .map(|i| q((i as f64 * 0.331).cos() + 0.4 * (i as f64 * 0.043).sin()))
+            .collect::<Vec<_>>();
+        let a = ntxent(&z, b, d, 0.5).unwrap();
+        let m = ntxent_matrix(&z, b, d, 0.5).unwrap();
+        assert!((a.0 - m.0).abs() < 1e-12);
+        let max =
+            a.1.iter()
+                .zip(&m.1)
+                .map(|(a, b)| ((*a - *b) as f64 / 4294967296.).abs())
+                .fold(0., f64::max);
+        assert!(max < 1e-7, "max={max}");
+    }
+}
