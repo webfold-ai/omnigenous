@@ -131,3 +131,82 @@ fn matrix_adjoint_tolerance() {
         assert!(max < 1e-7, "max={max}");
     }
 }
+
+#[test]
+fn lejepa_direction_and_adjoint() {
+    let (v, b, d, g, s) = (4, 3, 5, 2, 7);
+    let z = (0..v * b * d)
+        .map(|i| q((i as f64 * 0.271).sin() + 0.4 * (i as f64 * 0.53).cos()))
+        .collect::<Vec<_>>();
+    let axes = lejepa::directions(d, s, 201, 7).unwrap();
+    assert_eq!(axes, lejepa::directions(d, s, 201, 7).unwrap());
+    assert_ne!(axes, lejepa::directions(d, s, 201, 8).unwrap());
+    let (terms, grad) = lejepa::objective(&z, v, b, d, g, &axes).unwrap();
+    assert!(terms.total.is_finite() && terms.invariance > 0. && terms.sigreg > 0.);
+    // Independent central difference over Q32 input, supplied directions fixed.
+    let mut p = z.clone();
+    let h = q(0.0001);
+    for i in 0..z.len() {
+        p[i] = z[i] + h;
+        let a = lejepa::objective(&p, v, b, d, g, &axes).unwrap().0.total;
+        p[i] = z[i] - h;
+        let b0 = lejepa::objective(&p, v, b, d, g, &axes).unwrap().0.total;
+        p[i] = z[i];
+        let approx = (a - b0) / (2. * h as f64 / 4294967296.);
+        assert!(
+            (approx - grad[i] as f64 / 4294967296.).abs() < 1e-6,
+            "coordinate {i}"
+        );
+    }
+    assert!(lejepa::objective(&z, v, b, d, g, &[0; 5]).is_err());
+    assert!(lejepa::objective(&z, v, b, d, v, &axes).is_err());
+    // Collapsed inputs are valid and penalized; exact zero gradient at symmetric origin
+    // is a property of this objective; no fabricated anti-collapse success.
+    let (collapsed, cg) = lejepa::objective(&vec![0; z.len()], v, b, d, g, &axes).unwrap();
+    assert!(collapsed.sigreg > 0. && cg.iter().all(|&x| x == 0));
+}
+
+#[test]
+fn lejepa_checkpoint_and_labels() {
+    let data = Data::parse(fixture().as_bytes()).unwrap();
+    let cfg = Config::new(16, 8, 16, 20261228, 0.04, 0.5).unwrap();
+    let mut a = State::init_with_objective(&data, cfg, Objective::LeJepa).unwrap();
+    let mut b = a.clone();
+    for _ in 0..8 {
+        a.train_step(&data).unwrap();
+    }
+    for _ in 0..3 {
+        b.train_step(&data).unwrap();
+    }
+    assert_eq!(&b.bytes()[..8], b"WFPRE002");
+    b = State::from_bytes(&b.bytes(), &data).unwrap();
+    assert_eq!(b.objective, Objective::LeJepa);
+    for _ in 3..8 {
+        b.train_step(&data).unwrap();
+    }
+    assert_eq!(a.bytes(), b.bytes());
+    let legacy = State::init(&data, cfg).unwrap();
+    assert_eq!(&legacy.bytes()[..8], b"WFPRE001");
+    assert_eq!(
+        State::from_bytes(&legacy.bytes(), &data).unwrap().objective,
+        Objective::SimClr
+    );
+    let changed = fixture()
+        .lines()
+        .map(|row| {
+            let mut f = row.split('\t').map(str::to_owned).collect::<Vec<_>>();
+            f[2] = ((f[2].parse::<usize>().unwrap() + 1) % 4).to_string();
+            f.join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let changed = Data::parse(changed.as_bytes()).unwrap();
+    let mut x = State::init_with_objective(&data, cfg, Objective::LeJepa).unwrap();
+    let mut y = State::init_with_objective(&changed, cfg, Objective::LeJepa).unwrap();
+    assert_eq!(
+        x.train_step(&data).unwrap().to_bits(),
+        y.train_step(&changed).unwrap().to_bits()
+    );
+    assert_eq!(x.w1, y.w1);
+    assert_eq!(x.w2, y.w2);
+}

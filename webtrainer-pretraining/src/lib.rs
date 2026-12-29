@@ -15,6 +15,13 @@ use webtrainer_core::GramShard;
 
 pub type Res<T> = Result<T, String>;
 const MAGIC: &[u8; 8] = b"WFPRE001";
+const LEJEPA_MAGIC: &[u8; 8] = b"WFPRE002";
+pub mod lejepa;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Objective {
+    SimClr,
+    LeJepa,
+}
 const MAX_DATA: usize = 16 * 1024 * 1024;
 const MAX_ROWS: usize = 65_536;
 const MAX_DIM: usize = 256;
@@ -164,6 +171,7 @@ fn unit(s: &mut u64) -> f64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     pub cfg: Config,
+    pub objective: Objective,
     pub input: usize,
     pub step: u64,
     pub digest: [u8; 32],
@@ -172,6 +180,9 @@ pub struct State {
 }
 impl State {
     pub fn init(data: &Data, cfg: Config) -> Res<Self> {
+        Self::init_with_objective(data, cfg, Objective::SimClr)
+    }
+    pub fn init_with_objective(data: &Data, cfg: Config, objective: Objective) -> Res<Self> {
         cfg.validate()?;
         if data.rows.iter().filter(|x| x.train).count() < cfg.batch {
             return Err(err("batch exceeds train data"));
@@ -184,6 +195,7 @@ impl State {
         };
         Ok(Self {
             cfg,
+            objective,
             input: data.input,
             step: 0,
             digest: data.digest,
@@ -257,12 +269,25 @@ impl State {
             self.cfg.hidden,
             self.cfg.projection,
         ))?;
-        let (loss, dz) = ntxent(
-            &z,
-            idx.len(),
-            self.cfg.projection,
-            from_grid(self.cfg.temperature),
-        )?;
+        let (loss, dz) = match self.objective {
+            Objective::SimClr => ntxent(
+                &z,
+                idx.len(),
+                self.cfg.projection,
+                from_grid(self.cfg.temperature),
+            )?,
+            Objective::LeJepa => {
+                let axes = lejepa::directions(
+                    self.cfg.projection,
+                    lejepa::SLICES,
+                    self.cfg.seed,
+                    self.step,
+                )?;
+                let (terms, grad) =
+                    lejepa::objective(&z, 2, idx.len(), self.cfg.projection, 1, &axes)?;
+                (terms.total, grad)
+            }
+        };
         let dw2 = derror(linear_bwd_weight(
             &dz,
             &h,
@@ -373,7 +398,10 @@ impl State {
     }
     pub fn bytes(&self) -> Vec<u8> {
         let mut b = Vec::new();
-        b.extend(MAGIC);
+        b.extend(match self.objective {
+            Objective::SimClr => MAGIC,
+            Objective::LeJepa => LEJEPA_MAGIC,
+        });
         for v in [
             self.input as u64,
             self.cfg.hidden as u64,
@@ -395,7 +423,7 @@ impl State {
         b
     }
     pub fn from_bytes(b: &[u8], data: &Data) -> Res<Self> {
-        if b.len() < 136 || &b[..8] != MAGIC || b.len() % 8 != 0 {
+        if b.len() < 136 || (&b[..8] != MAGIC && &b[..8] != LEJEPA_MAGIC) || b.len() % 8 != 0 {
             return Err(err("invalid checkpoint envelope"));
         }
         let end = b.len() - 32;
@@ -430,6 +458,11 @@ impl State {
             .collect::<Vec<_>>();
         let s = Self {
             cfg,
+            objective: if &b[..8] == MAGIC {
+                Objective::SimClr
+            } else {
+                Objective::LeJepa
+            },
             input,
             step: word(7),
             digest,

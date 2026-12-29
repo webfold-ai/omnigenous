@@ -1,0 +1,38 @@
+views=2 batch=16 dim=8 global=1 slices=64 reps=15 native_median_ms=0.690849
+process_elapsed_s=0.037540 child_user_s=0.013069 child_system_s=0.000000 maxRSS_KiB=8064
+views=2 batch=16 dim=8 global=1 slices=64 total=1.224569513052 abs_errors=[5.613287612504791e-13, 4.440892098500626e-16, 2.8034907728624603e-11] gradient_max_abs=1.163e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=15 median_ms=1.243425
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=15 median_ms=0.383092
+process_elapsed_s=1.805968 child_user_s=1.465011 child_system_s=0.294346 maxRSS_KiB=233172
+views=4 batch=19 dim=5 global=2 slices=67 reps=15 native_median_ms=1.674638
+process_elapsed_s=0.029028 child_user_s=0.028704 child_system_s=0.000000 maxRSS_KiB=8064
+views=4 batch=19 dim=5 global=2 slices=67 total=0.827780613688 abs_errors=[8.761880110341735e-13, 1.1102230246251565e-16, 4.381384144380718e-11] gradient_max_abs=1.158e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=15 median_ms=2.698035
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=15 median_ms=1.205609
+process_elapsed_s=1.845167 child_user_s=1.537430 child_system_s=0.143769 maxRSS_KiB=235112
+views=2 batch=64 dim=64 global=1 slices=128 reps=9 native_median_ms=4.901638
+process_elapsed_s=0.055416 child_user_s=0.055087 child_system_s=0.000000 maxRSS_KiB=8064
+views=2 batch=64 dim=64 global=1 slices=128 total=0.507065612109 abs_errors=[2.1516122217235534e-13, 9.992007221626409e-16, 1.0807355010911124e-11] gradient_max_abs=1.164e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=9 median_ms=8.327884
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=9 median_ms=3.716805
+process_elapsed_s=1.590131 child_user_s=1.429156 child_system_s=0.160318 maxRSS_KiB=248832
+views=2 batch=16 dim=8 global=1 slices=1024 reps=9 native_median_ms=9.877805
+process_elapsed_s=0.105975 child_user_s=0.095866 child_system_s=0.009751 maxRSS_KiB=8064
+views=2 batch=16 dim=8 global=1 slices=1024 total=1.231387036223 abs_errors=[5.395683899678261e-14, 4.440892098500626e-16, 2.667643883569326e-12] gradient_max_abs=1.159e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=9 median_ms=18.782029
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=9 median_ms=8.886117
+process_elapsed_s=1.986508 child_user_s=1.772573 child_system_s=0.212595 maxRSS_KiB=266948
+views=2 batch=128 dim=128 global=1 slices=128 reps=9 native_median_ms=12.435119
+process_elapsed_s=0.125344 child_user_s=0.124545 child_system_s=0.000000 maxRSS_KiB=8064
+views=2 batch=128 dim=128 global=1 slices=128 total=1.222101019809 abs_errors=[9.29256671611256e-13, 4.440892098500626e-16, 4.643396778192255e-11] gradient_max_abs=1.164e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=9 median_ms=17.203220
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=9 median_ms=8.020510
+process_elapsed_s=2.078407 child_user_s=1.734264 child_system_s=0.339054 maxRSS_KiB=273312
+step_start=0 step=40 steps=40 first_loss=0.2519515144 last_loss=0.2478395260 train_ms=316.021 eval_probe=32/32 checkpoint_bytes=2184
+step_start=0 step=17 steps=17 first_loss=0.2519515144 last_loss=0.2532867388 train_ms=133.294 eval_probe=32/32 checkpoint_bytes=2184
+step_start=17 step=40 steps=23 first_loss=0.2508002738 last_loss=0.2478395260 train_ms=172.004 eval_probe=32/32 checkpoint_bytes=2184
+e8cc58d786b960e41ced6ec194779bdaae1b9693a14e81e3eed35763f532ab1e  lejepa-full.chk
+e8cc58d786b960e41ced6ec194779bdaae1b9693a14e81e3eed35763f532ab1e  lejepa-split.chk
+step_start=0 step=40 steps=40 first_loss=2.5879250674 last_loss=2.1091780096 train_ms=4.083 eval_probe=32/32 checkpoint_bytes=2184
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  legacy-after.chk
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  full-final.chk
