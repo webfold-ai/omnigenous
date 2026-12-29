@@ -1,0 +1,102 @@
+mode=scalar
+batch=16 dim=8 repetitions=31 native_median_ms=0.084637
+process_elapsed_s=0.030951 child_user_s=0.008070 child_system_s=0.009128 maxRSS_KiB=7936
+mode=cached
+batch=16 dim=8 repetitions=31 native_median_ms=0.033761
+process_elapsed_s=0.005306 child_user_s=0.004711 child_system_s=0.000000 maxRSS_KiB=8064
+mode=cached
+batch=16 dim=8 repetitions=31 native_median_ms=0.053229
+process_elapsed_s=0.006230 child_user_s=0.005276 child_system_s=0.000000 maxRSS_KiB=8064
+mode=scalar
+batch=16 dim=8 repetitions=31 native_median_ms=0.057205
+process_elapsed_s=0.004359 child_user_s=0.000000 child_system_s=0.003810 maxRSS_KiB=8064
+mode=scalar
+batch=16 dim=8 repetitions=31 native_median_ms=0.037416
+process_elapsed_s=0.003281 child_user_s=0.000000 child_system_s=0.003040 maxRSS_KiB=8064
+mode=cached
+batch=16 dim=8 repetitions=31 native_median_ms=0.034231
+process_elapsed_s=0.004755 child_user_s=0.004299 child_system_s=0.000000 maxRSS_KiB=8064
+70ca2e2897b49bac53a5b76a5ae643a4dae4a130916c4bc05d52c4bd73a8a364  cache-16-8-scalar.tsv
+70ca2e2897b49bac53a5b76a5ae643a4dae4a130916c4bc05d52c4bd73a8a364  cache-16-8-cached.tsv
+mode=scalar
+batch=64 dim=64 repetitions=31 native_median_ms=2.877382
+process_elapsed_s=0.117620 child_user_s=0.106201 child_system_s=0.009124 maxRSS_KiB=8064
+mode=cached
+batch=64 dim=64 repetitions=31 native_median_ms=1.428921
+process_elapsed_s=0.065458 child_user_s=0.060908 child_system_s=0.004151 maxRSS_KiB=8064
+mode=cached
+batch=64 dim=64 repetitions=31 native_median_ms=1.055133
+process_elapsed_s=0.040300 child_user_s=0.039871 child_system_s=0.000000 maxRSS_KiB=8064
+mode=scalar
+batch=64 dim=64 repetitions=31 native_median_ms=1.893514
+process_elapsed_s=0.065712 child_user_s=0.057127 child_system_s=0.008232 maxRSS_KiB=8064
+mode=scalar
+batch=64 dim=64 repetitions=31 native_median_ms=1.848607
+process_elapsed_s=0.060560 child_user_s=0.055935 child_system_s=0.004018 maxRSS_KiB=8064
+mode=cached
+batch=64 dim=64 repetitions=31 native_median_ms=1.499056
+process_elapsed_s=0.056259 child_user_s=0.055318 child_system_s=0.000000 maxRSS_KiB=8064
+48de6a66c9bcad1190ecc3382b3d6c8dea8cc66336a757f34557dfa71b1ee4d1  cache-64-64-scalar.tsv
+48de6a66c9bcad1190ecc3382b3d6c8dea8cc66336a757f34557dfa71b1ee4d1  cache-64-64-cached.tsv
+mode=scalar
+batch=128 dim=128 repetitions=21 native_median_ms=12.957667
+process_elapsed_s=0.296351 child_user_s=0.284298 child_system_s=0.011544 maxRSS_KiB=8064
+mode=cached
+batch=128 dim=128 repetitions=21 native_median_ms=8.898553
+process_elapsed_s=0.220340 child_user_s=0.212569 child_system_s=0.007325 maxRSS_KiB=8064
+mode=cached
+batch=128 dim=128 repetitions=21 native_median_ms=9.046514
+process_elapsed_s=0.207177 child_user_s=0.198491 child_system_s=0.007987 maxRSS_KiB=8064
+mode=scalar
+batch=128 dim=128 repetitions=21 native_median_ms=12.023925
+process_elapsed_s=0.271317 child_user_s=0.259054 child_system_s=0.011889 maxRSS_KiB=8064
+mode=scalar
+batch=128 dim=128 repetitions=21 native_median_ms=12.874183
+process_elapsed_s=0.310179 child_user_s=0.297575 child_system_s=0.012020 maxRSS_KiB=8064
+mode=cached
+batch=128 dim=128 repetitions=21 native_median_ms=10.883384
+process_elapsed_s=0.254527 child_user_s=0.254120 child_system_s=0.000000 maxRSS_KiB=8064
+cc4d3b797841e22f00e48eb8fb99d2b0fd59ecbabfefef54e3218bb7deb72d4e  cache-128-128-scalar.tsv
+cc4d3b797841e22f00e48eb8fb99d2b0fd59ecbabfefef54e3218bb7deb72d4e  cache-128-128-cached.tsv
+mode=scalar
+batch=256 dim=256 repetitions=9 native_median_ms=109.592976
+process_elapsed_s=1.465470 child_user_s=1.081999 child_system_s=0.037519 maxRSS_KiB=8064
+mode=cached
+batch=256 dim=256 repetitions=9 native_median_ms=76.810978
+process_elapsed_s=0.867412 child_user_s=0.845900 child_system_s=0.020670 maxRSS_KiB=8064
+mode=cached
+batch=256 dim=256 repetitions=9 native_median_ms=69.690458
+process_elapsed_s=0.736191 child_user_s=0.708001 child_system_s=0.026874 maxRSS_KiB=8064
+mode=scalar
+batch=256 dim=256 repetitions=9 native_median_ms=82.648387
+process_elapsed_s=0.909250 child_user_s=0.870463 child_system_s=0.023964 maxRSS_KiB=8064
+mode=scalar
+batch=256 dim=256 repetitions=9 native_median_ms=87.386569
+process_elapsed_s=0.920226 child_user_s=0.893921 child_system_s=0.025389 maxRSS_KiB=8064
+mode=cached
+batch=256 dim=256 repetitions=9 native_median_ms=61.085923
+process_elapsed_s=0.691869 child_user_s=0.632791 child_system_s=0.029911 maxRSS_KiB=8064
+82e64cdd7483922e7d8b80ca016b06de925d97499467ea68b55eaf0e0259fc74  cache-256-256-scalar.tsv
+82e64cdd7483922e7d8b80ca016b06de925d97499467ea68b55eaf0e0259fc74  cache-256-256-cached.tsv
+batch=16 dim=8 upstream_loss=5.798849841959 loss_abs=7.029e-11 gradient_max_abs=1.219e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.343501
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.324523
+process_elapsed_s=2.478110 child_user_s=1.875022 child_system_s=0.576174 maxRSS_KiB=231824
+batch=64 dim=64 upstream_loss=4.388671646841 loss_abs=3.698e-11 gradient_max_abs=1.168e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=31 median_ms=0.728494
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=31 median_ms=0.526163
+process_elapsed_s=1.941864 child_user_s=1.679864 child_system_s=0.252196 maxRSS_KiB=234696
+batch=128 dim=128 upstream_loss=6.750779073271 loss_abs=6.184e-12 gradient_max_abs=1.167e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=21 median_ms=2.267187
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=21 median_ms=1.128911
+process_elapsed_s=1.818497 child_user_s=1.702223 child_system_s=0.107625 maxRSS_KiB=247324
+batch=256 dim=256 upstream_loss=8.321737879944 loss_abs=1.038e-11 gradient_max_abs=1.165e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=9 median_ms=16.343436
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=9 median_ms=6.918926
+process_elapsed_s=2.604505 child_user_s=2.416633 child_system_s=0.150177 maxRSS_KiB=286696
+step_start=0 step=40 steps=40 first_loss=2.5879250674 last_loss=2.1091780096 train_ms=3.212 eval_probe=32/32 checkpoint_bytes=2184
+step_start=0 step=17 steps=17 first_loss=2.5879250674 last_loss=2.1982065502 train_ms=1.576 eval_probe=32/32 checkpoint_bytes=2184
+step_start=17 step=40 steps=23 first_loss=2.2633957381 last_loss=2.1091780096 train_ms=1.913 eval_probe=32/32 checkpoint_bytes=2184
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  cached-default-full.chk
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  cached-default-split.chk
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  full-final.chk

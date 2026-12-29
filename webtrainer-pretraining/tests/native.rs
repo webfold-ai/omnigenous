@@ -210,3 +210,35 @@ fn lejepa_checkpoint_and_labels() {
     assert_eq!(x.w1, y.w1);
     assert_eq!(x.w2, y.w2);
 }
+
+#[test]
+fn cached_adjoint_exact() {
+    for (b, d) in [
+        (2, 2),
+        (7, 3),
+        (16, 8),
+        (19, 5),
+        (17, 9),
+        (35, 13),
+        (64, 64),
+        (67, 33),
+        (128, 128),
+        (256, 256),
+    ] {
+        let z = (0..2 * b * d)
+            .map(|i| q((i as f64 * 0.331).cos() + 0.4 * (i as f64 * 0.043).sin()))
+            .collect::<Vec<_>>();
+        for temp in [0.05, 0.5, 2.0] {
+            let a = ntxent(&z, b, d, temp);
+            let c = ntxent_cached(&z, b, d, temp);
+            if let (Err(a), Err(c)) = (&a, &c) {
+                assert_eq!(a, c);
+                continue;
+            }
+            let a = a.unwrap();
+            let c = c.unwrap();
+            assert_eq!(a.0.to_bits(), c.0.to_bits(), "{b}/{d}/{temp}");
+            assert_eq!(a.1, c.1, "{b}/{d}/{temp}");
+        }
+    }
+}

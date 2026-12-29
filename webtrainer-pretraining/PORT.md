@@ -61,3 +61,20 @@ Matched CPU objective+gradient benchmark: official exact Torch 2.13.0+cpu wheel 
 |2/128/128/128,1|12.435|17.203|8.021|
 
 Native 1.38–1.90× faster than upstream *f64 objective* on these five small CPU cases, slower than upstream f32 in all five. Native pRSS8064 KiB vs Torch233172–273312 KiB (full processes incl library/runtime, not a GPU or whole-model memory comparison). Existing optimized upstream accelerator results remain the real future H2H target, not these limited objective cases. No MFU, image quality, approximate weights, actual architecture/augmentation or GPU claim. No formal proof for new f64 transcendental math.
+
+## Exact SimCLR adjoint cache follow-up
+
+The actual native SimCLR trainer now uses `ntxent_cached`, keeping `ntxent` as original scalar oracle. Reuse the normalized Q32 vectors once converted to f64 for the adjoint (one extra O(2BD) temporary, largest 1 MiB); split the two gradient rows into provably disjoint mutable slices so each coordinate's original pair-addition order is preserved, avoiding repeated per-pair grid conversion and enabling contiguous/vectorizable loops. The Q32 Nous logit GEMM, normalization, logsumexp, candidate+anchor terms, temperature, final rounding and all admission checks are unchanged. It retains the existing bounded logit tile, not a persistent quadratic score matrix. The rejected Q32 coefficient-matrix path stays experimental and disabled. No GPU claims.
+
+Actual owner tests **7/7**; 30 deterministic shape/temperature comparisons (B2–256, D2–256, temperature .05/.5/2) require bit-identical loss and all gradient words or identical existing refusal. All four benchmark exported native outputs byte-identical. Independent exact upstream NTXEnt Torch oracle max loss abs7.03e-11, gradient1.22e-10 across all four shapes. Continuous40 versus17+23 resumed **and original scalar prior checkpoint** all exactly bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2. Actual cached training40 3.212ms (single run; no isolated trainer speed claim). Exact old CLI/checkpoint semantics preserved.
+
+Benchmark three independently launched scalar/cached processes in alternating order, same CPU0/thread1; medians of warmed 31/21/9 repetition medians. Host noise visible in raw receipts. Torch reference single-process warmed same CPU; f64 numerical comparator/f32 throughput separately.
+
+| B/D | Scalar median ms | Cached median ms | Cached speedup vs scalar | Torch f64 ms | Torch f32 ms |
+|---|---:|---:|---:|---:|---:|
+|16/8|.057205|.034231|1.67×|.343501|.324523|
+|64/64|1.893514|1.428921|1.33×|.728494|.526163|
+|128/128|12.874183|9.046514|1.42×|2.267187|1.128911|
+|256/256|87.386569|69.690458|1.25×|16.343436|6.918926|
+
+The exact disjoint-row optimization improves matched native objective timings, **not** an overall incumbent win: at maximum admitted shape native remains 4.26× slower than Torch f64 and 10.07× slower than Torch f32. Native pRSS generally 8064 KiB vs reference231824–286696KiB inclusive runtime/library. Entire synthetic benchmark lives in `bench/SIMCLR_CACHE_RESULT.txt`; no raw corpus/model published. Next meaningful speed work is the actual Q32 inner products and packed/compiled parallel math boundary, not altering loss or fitting benchmark parameters.

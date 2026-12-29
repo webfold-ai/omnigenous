@@ -270,7 +270,7 @@ impl State {
             self.cfg.projection,
         ))?;
         let (loss, dz) = match self.objective {
-            Objective::SimClr => ntxent(
+            Objective::SimClr => ntxent_cached(
                 &z,
                 idx.len(),
                 self.cfg.projection,
@@ -553,6 +553,70 @@ pub fn ntxent(z: &[i64], batch: usize, d: usize, temp: f64) -> Res<(f64, Vec<i64
             .sum::<f64>();
         for k in 0..d {
             out.push(q((g[i * d + k] - dot * from_grid(p[i * d + k])) / norms[i])?)
+        }
+    }
+    Ok((loss / n as f64, out))
+}
+/// Exact candidate: convert the single authoritative normalized grid once for f64
+/// adjoint reuse, avoiding repeated Q32 conversion and aliasing in the pair loop.
+pub fn ntxent_cached(z: &[i64], batch: usize, d: usize, temp: f64) -> Res<(f64, Vec<i64>)> {
+    let (p, norms) = normalized(z, batch, d, temp)?;
+    let n = 2 * batch;
+    let pf = p.iter().map(|&v| from_grid(v)).collect::<Vec<_>>();
+    let mut g = vec![0.; z.len()];
+    let mut loss = 0.;
+    let mut score = vec![0.; n];
+    for start in (0..n).step_by(LOGIT_TILE) {
+        let end = (start + LOGIT_TILE).min(n);
+        let tile = derror(gemm_nt(&p[start * d..end * d], &p, end - start, d, n))?;
+        for i in start..end {
+            let positive = (i + batch) % n;
+            let row = &tile[(i - start) * n..(i - start + 1) * n];
+            let max = row
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .map(|(_, v)| from_grid(*v) / temp)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let mut denom = 0.;
+            for j in 0..n {
+                score[j] = if j == i {
+                    0.
+                } else {
+                    (from_grid(row[j]) / temp - max).exp()
+                };
+                denom += score[j]
+            }
+            loss += max + denom.ln() - from_grid(row[positive]) / temp;
+            for j in 0..n {
+                if j == i {
+                    continue;
+                }
+                let a =
+                    (score[j] / denom - (if j == positive { 1. } else { 0. })) / (temp * n as f64);
+                // Disjoint rows allow the compiler to vectorize both additions;
+                // preserve each coordinate's original pair accumulation order.
+                let (gi, gj) = if i < j {
+                    let (lo, hi) = g.split_at_mut(j * d);
+                    (&mut lo[i * d..(i + 1) * d], &mut hi[..d])
+                } else {
+                    let (lo, hi) = g.split_at_mut(i * d);
+                    (&mut hi[..d], &mut lo[j * d..(j + 1) * d])
+                };
+                for (dst, &v) in gi.iter_mut().zip(&pf[j * d..(j + 1) * d]) {
+                    *dst += a * v;
+                }
+                for (dst, &v) in gj.iter_mut().zip(&pf[i * d..(i + 1) * d]) {
+                    *dst += a * v;
+                }
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(z.len());
+    for i in 0..n {
+        let dot = (0..d).map(|k| g[i * d + k] * pf[i * d + k]).sum::<f64>();
+        for k in 0..d {
+            out.push(q((g[i * d + k] - dot * pf[i * d + k]) / norms[i])?)
         }
     }
     Ok((loss / n as f64, out))

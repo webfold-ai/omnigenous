@@ -4,14 +4,14 @@ use std::{
     io::{BufWriter, Write},
     time::Instant,
 };
-use webtrainer_pretraining::{ntxent, ntxent_matrix};
+use webtrainer_pretraining::{ntxent, ntxent_cached, ntxent_matrix};
 fn main() {
     let a = env::args().collect::<Vec<_>>();
     assert!(a.len() == 5 || a.len() == 6);
-    let engine = if a.get(5).map(String::as_str) == Some("matrix") {
-        ntxent_matrix
-    } else {
-        ntxent
+    let engine = match a.get(5).map(String::as_str) {
+        Some("matrix") => ntxent_matrix,
+        Some("cached") => ntxent_cached,
+        _ => ntxent,
     };
     let b = a[1].parse::<usize>().unwrap();
     let d = a[2].parse::<usize>().unwrap();
