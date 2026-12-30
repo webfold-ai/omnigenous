@@ -242,3 +242,45 @@ fn cached_adjoint_exact() {
         }
     }
 }
+
+#[test]
+fn lejepa_multicrop_projector_and_pooled_semantics() {
+    let (v, b, d, g, s) = (8, 3, 512, 2, 33);
+    let z = (0..v * b * d)
+        .map(|i| q((i as f64 * 0.71).sin()))
+        .collect::<Vec<_>>();
+    let axes = lejepa::directions(d, s, 201, 7).unwrap();
+    let (terms, grad) = lejepa::objective(&z, v, b, d, g, &axes).unwrap();
+    assert!(terms.total.is_finite() && grad.len() == z.len());
+    let h = q(0.0001);
+    let mut perturbed = z.clone();
+    for i in [0, 511, 1024, 3072, z.len() - 1] {
+        perturbed[i] += h;
+        let plus = lejepa::objective(&perturbed, v, b, d, g, &axes)
+            .unwrap()
+            .0
+            .total;
+        perturbed[i] -= 2 * h;
+        let minus = lejepa::objective(&perturbed, v, b, d, g, &axes)
+            .unwrap()
+            .0
+            .total;
+        perturbed[i] += h;
+        assert!(
+            ((plus - minus) / (2. * h as f64 / 4294967296.) - grad[i] as f64 / 4294967296.).abs()
+                < 1e-6
+        );
+    }
+    assert!(lejepa::directions(513, 1, 0, 0).is_err());
+    assert!(lejepa::objective(&z, 9, b, d, g, &axes).is_err());
+    assert!(lejepa::objective(&z, v, b, d, g, &axes[..axes.len() - 1]).is_err());
+    assert!(Config::new(16, 512, 16, 20261228, 0.04, 0.5).is_err());
+    let z = [-1., 0., -0.5, 0., 0.5, 0., 1., 0.].map(q);
+    let (terms, grad) = lejepa::objective(&z, 2, 2, 2, 1, &[q(1.), 0]).unwrap();
+    assert!((terms.invariance - 0.5625).abs() < 1e-12);
+    assert!((terms.sigreg - 0.061863100899).abs() < 1e-10);
+    assert!((terms.total - 0.563737262018).abs() < 1e-10);
+    assert!((grad[4] as f64 / 4294967296. - 0.374836943188).abs() < 1e-9);
+    // Paper v3 on the same axes has different per-view SIGReg and weight.
+    assert!((terms.total - 0.581561840296).abs() > 0.01);
+}

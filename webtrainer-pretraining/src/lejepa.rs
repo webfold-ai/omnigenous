@@ -1,10 +1,14 @@
 //! LeJEPA source objective and deterministic independent directions. See PORT.md.
 //! The reference pairing is the upstream one global and one local view; the objective
 //! itself also supports bounded multi-view input. No pretrained model or image loader.
-use super::{MAX_BATCH, MAX_DIM, Res, derror, err, q, random, unit};
+use super::{MAX_BATCH, Res, derror, err, q, random, unit};
 use nous::learn::solve::{gemm::gemm_nt, q32::from_grid};
 
 pub const SLICES: usize = 1024;
+// Objective admission is independent of the legacy dense trainer/checkpoint
+// dimensions; match the pinned ViT-S multicrop projector without changing them.
+pub const MAX_OBJECTIVE_DIM: usize = 512;
+pub const MAX_VIEWS: usize = 8;
 const TILE: usize = 32;
 const POINTS: usize = 17;
 pub const LAMBDA: f64 = 0.02;
@@ -13,7 +17,7 @@ pub const LAMBDA: f64 = 0.02;
 /// This is independent SplitMix64 + Box-Muller, not PyTorch's device RNG: upstream
 /// parity is conditional on the identical supplied (fixed-grid) directions.
 pub fn directions(d: usize, slices: usize, seed: u64, step: u64) -> Res<Vec<i64>> {
-    if !(2..=MAX_DIM).contains(&d) || !(1..=SLICES).contains(&slices) {
+    if !(2..=MAX_OBJECTIVE_DIM).contains(&d) || !(1..=SLICES).contains(&slices) {
         return Err(err("invalid direction shape"));
     }
     let mut rng = seed ^ step.wrapping_mul(0x517cc1b727220a95);
@@ -49,7 +53,8 @@ pub struct Terms {
     pub sigreg: f64,
 }
 
-/// Exact upstream loss law, conditional on the supplied normalized directions. Input
+/// Exact pinned stable-pretraining library (pooled SIGReg) loss law,
+/// not the paper per-view variant; conditional on the supplied normalized directions. Input
 /// Q32 rows in view-major order V×B×D, first G views global. Native Q32 GEMM projection,
 /// f64 quadrature/adjoint (one final grid rounding). No side effects, no full N×S×T
 /// tensor; a tile of S columns at a time. Upstream default t_max=3, T=17, λ=.02.
@@ -61,9 +66,9 @@ pub fn objective(
     global: usize,
     a: &[i64],
 ) -> Res<(Terms, Vec<i64>)> {
-    if !(2..=4).contains(&views)
+    if !(2..=MAX_VIEWS).contains(&views)
         || !(2..=MAX_BATCH).contains(&batch)
-        || !(2..=MAX_DIM).contains(&d)
+        || !(2..=MAX_OBJECTIVE_DIM).contains(&d)
         || global == 0
         || global >= views
         || z.len() != views * batch * d
@@ -118,6 +123,7 @@ pub fn objective(
     let mut sig = 0.;
     let mut projected_grad = vec![0.; n];
     let mut trig = vec![(0., 0.); n];
+    let mut direction = vec![0.; d];
     for start in (0..slices).step_by(TILE) {
         let end = (start + TILE).min(slices);
         let m = end - start;
@@ -142,10 +148,17 @@ pub fn objective(
                     projected_grad[i] += c * (sm * cos - cm * s);
                 }
             }
-            let direction = &a[(start + j) * d..(start + j + 1) * d];
-            for (i, &dp) in projected_grad.iter().enumerate() {
-                for (k, &v) in direction.iter().enumerate() {
-                    g[i * d + k] += dp * from_grid(v);
+            // Same direction and accumulation order; convert once, with
+            // contiguous independent gradient rows instead of reindexing.
+            for (dst, &v) in direction
+                .iter_mut()
+                .zip(&a[(start + j) * d..(start + j + 1) * d])
+            {
+                *dst = from_grid(v);
+            }
+            for (row, &dp) in g.chunks_exact_mut(d).zip(&projected_grad) {
+                for (dst, &v) in row.iter_mut().zip(&direction) {
+                    *dst += dp * v;
                 }
             }
         }

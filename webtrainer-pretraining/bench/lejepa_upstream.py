@@ -21,7 +21,9 @@ def load(path,sha,names):
     nodes=[n for n in parsed.body if isinstance(n,(ast.ClassDef,ast.FunctionDef)) and n.name in names]
     assert len(nodes)==len(names)
     exec(compile(ast.Module(body=nodes,type_ignores=[]),path,'exec'),globals())
-forward,modules,receipt,reps=sys.argv[1:];reps=int(reps)
+forward,modules,receipt,reps=sys.argv[1:5];reps=int(reps)
+compare_paper=sys.argv[5:]==["--opposed-views"]
+assert not sys.argv[5:] or compare_paper
 load(modules,'bccaa6459e48841da859e0c11e4eaeede951ea0e',{'EppsPulley'})
 SlicedEppsPulley=nn.Module # type annotation only; direction sampling deliberately fixed
 load(forward,'65760d131076403b3f6ab81e13e64ea9c8df6fd8',{'_lejepa_loss'})
@@ -37,6 +39,21 @@ p=z.clone().requires_grad_(True);terms=objective(p);terms[0].backward()
 errors=[abs(x.item()-y) for x,y in zip(terms,native)];ge=(p.grad-grad).abs().max().item()
 assert max(errors)<1e-6 and ge<1e-7,(errors,ge)
 print(f'views={v} batch={b} dim={d} global={g} slices={s} total={terms[0].item():.12f} abs_errors={errors} gradient_max_abs={ge:.3e}')
+if compare_paper:
+    assert (v,b,d,g,s)==(2,2,2,1,1)
+    assert z.flatten().tolist()==[-1.,0.,-.5,0.,.5,0.,1.,0.]
+    assert axes.flatten().tolist()==[1.,0.]
+    # Paper v3 section 5.1 implementation, fixed directions and same coordinate mean.
+    # This is a deliberately separate comparator, not a modified library function.
+    pp=z.clone().requires_grad_(True)
+    inv=(pp[:g].mean(0).unsqueeze(0)-pp).square().mean()
+    per_view=torch.stack([ep(view@axes).mean() for view in pp]).mean()
+    paper=.98*inv+.02*per_view
+    paper.backward()
+    assert abs(per_view.item()-1.515592014799)<1e-10
+    assert abs(paper.item()-.581561840296)<1e-10
+    assert abs(pp.grad.flatten()[4].item()-.386658697910)<1e-10
+    print(f'paper_v3_code_same_axes_sigreg={per_view.item():.12f} total={paper.item():.12f} first_local_x_gradient={pp.grad.flatten()[4].item():.12f} library_first_local_x_gradient={p.grad.flatten()[4].item():.12f}')
 for dtype in (torch.float64,torch.float32):
     z=z.to(dtype); axes=axes.to(dtype);ep=ep.to(dtype)
     for _ in range(3):p=z.clone().requires_grad_(True);objective(p)[0].backward()

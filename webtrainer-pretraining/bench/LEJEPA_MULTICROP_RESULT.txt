@@ -1,0 +1,39 @@
+Linux x86_64
+model name	: AMD EPYC 9V45 96-Core Processor
+4ca4a9394b0c771238a4f73590fdbbc4debad85ed0fa63d026ae1b085da7d6e2  wheels/torch-2.13.0+cpu-cp312-cp312-manylinux_2_28_x86_64.whl
+step_start=0 step=40 steps=40 first_loss=2.5879250674 last_loss=2.1091780096 train_ms=4.194 eval_probe=32/32 checkpoint_bytes=2184
+step_start=0 step=17 steps=17 first_loss=2.5879250674 last_loss=2.1982065502 train_ms=1.257 eval_probe=32/32 checkpoint_bytes=2184
+step_start=17 step=40 steps=23 first_loss=2.2633957381 last_loss=2.1091780096 train_ms=1.938 eval_probe=32/32 checkpoint_bytes=2184
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  new-train.bin
+bb9ff57e7b08d1815f5e11a59e1940b9d7680ad604ebcd106d4a1b9b9d0b6ec2  resume-train.bin
+step_start=0 step=40 steps=40 first_loss=0.2519515144 last_loss=0.2478395260 train_ms=298.350 eval_probe=32/32 checkpoint_bytes=2184
+step_start=0 step=17 steps=17 first_loss=0.2519515144 last_loss=0.2532867388 train_ms=118.992 eval_probe=32/32 checkpoint_bytes=2184
+step_start=17 step=40 steps=23 first_loss=0.2508002738 last_loss=0.2478395260 train_ms=143.844 eval_probe=32/32 checkpoint_bytes=2184
+e8cc58d786b960e41ced6ec194779bdaae1b9693a14e81e3eed35763f532ab1e  new-train-lejepa.bin
+e8cc58d786b960e41ced6ec194779bdaae1b9693a14e81e3eed35763f532ab1e  resume-train-lejepa.bin
+views=2 batch=16 dim=8 global=1 slices=1024 reps=3 native_median_ms=8.254145
+views=2 batch=16 dim=8 global=1 slices=1024 reps=3 native_median_ms=7.885455
+Old/new exact receipt
+views=4 batch=19 dim=5 global=2 slices=67 reps=3 native_median_ms=1.238610
+views=4 batch=19 dim=5 global=2 slices=67 reps=3 native_median_ms=1.174023
+Old/new exact receipt
+views=2 batch=128 dim=128 global=1 slices=128 reps=3 native_median_ms=9.666605
+views=2 batch=128 dim=128 global=1 slices=128 reps=3 native_median_ms=9.541097
+Old/new exact receipt
+views=2 batch=2 dim=2 global=1 slices=1 reps=3 native_median_ms=0.009925
+views=2 batch=2 dim=2 global=1 slices=1 total=0.563737262018 abs_errors=[0.0, 0.0, 0.0] gradient_max_abs=1.136e-10
+paper_v3_code_same_axes_sigreg=1.515592014799 total=0.581561840296 first_local_x_gradient=0.386658697910 library_first_local_x_gradient=0.374836943188
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=3 median_ms=0.174741
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=3 median_ms=0.215442
+views=8 batch=3 dim=512 global=2 slices=33 reps=5 native_median_ms=0.501974
+process_elapsed_s=0.007628 child_user_s=0.007400 child_system_s=0.000000 maxRSS_KiB=8064
+views=8 batch=3 dim=512 global=2 slices=33 total=0.650995714854 abs_errors=[8.860689959533374e-13, 2.220446049250313e-16, 4.4293457790445245e-11] gradient_max_abs=1.164e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=3 median_ms=0.436455
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=3 median_ms=0.295383
+process_elapsed_s=1.705926 child_user_s=1.357296 child_system_s=0.341863 maxRSS_KiB=237308
+views=8 batch=128 dim=512 global=2 slices=1024 reps=3 native_median_ms=547.922877
+process_elapsed_s=2.237606 child_user_s=2.215683 child_system_s=0.016671 maxRSS_KiB=18144
+views=8 batch=128 dim=512 global=2 slices=1024 total=2.397190660098 abs_errors=[3.7259084706420253e-13, 9.658940314238862e-15, 1.9113599591946695e-11] gradient_max_abs=1.164e-10
+upstream_torch=2.13.0+cpu dtype=torch.float64 reps=3 median_ms=693.326326
+upstream_torch=2.13.0+cpu dtype=torch.float32 reps=3 median_ms=314.218199
+process_elapsed_s=12.453695 child_user_s=5.950854 child_system_s=6.471427 maxRSS_KiB=1280600
