@@ -76,6 +76,93 @@ pub fn restore(
     index: &str,
     specs: &[WeightSpec],
 ) -> io::Result<Weights> {
+    let (mut cmd, receipts, total) = prepare(reader, snapshot, object, index, specs)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(total).map_err(|_| invalid())?;
+    bytes.resize(total, 0);
+    run(&mut cmd, |input| {
+        let mut rest = bytes.as_mut_slice();
+        for receipt in &receipts {
+            let (weight, next) = rest.split_at_mut(receipt.bytes);
+            read_verified(input, receipt, weight)?;
+            rest = next;
+        }
+        Ok(())
+    })?;
+    Ok(Weights { bytes, receipts })
+}
+
+/// Stage one authenticated CPU weight at a time, reusing the largest weight's
+/// storage. One reader process verifies the snapshot for the whole batch.
+/// The callback may have run before a later weight or reader exit fails.
+/// Publish staged state only after this function returns Ok.
+pub fn restore_each(
+    reader: &Path,
+    snapshot: File,
+    object: &str,
+    index: &str,
+    specs: &[WeightSpec],
+    mut stage: impl FnMut(&WeightSpec, &[u8]) -> io::Result<()>,
+) -> io::Result<Vec<LoadReceipt>> {
+    let (mut cmd, receipts, _) = prepare(reader, snapshot, object, index, specs)?;
+    cmd.env("IOTADB_TENSOR_STREAM", "1");
+    let mut buf = Vec::new();
+    let longest = receipts.iter().map(|r| r.bytes).max().ok_or_else(invalid)?;
+    buf.try_reserve_exact(longest).map_err(|_| invalid())?;
+    buf.resize(longest, 0);
+    run(&mut cmd, |input| {
+        for (spec, receipt) in specs.iter().zip(&receipts) {
+            let weight = &mut buf[..receipt.bytes];
+            read_verified(input, receipt, weight)?;
+            stage(spec, weight)?;
+        }
+        Ok(())
+    })?;
+    Ok(receipts)
+}
+
+/// Read directly into disjoint caller-owned CPU slots, in manifest order.
+/// No intermediate batch allocation. Validate all lengths before writing.
+/// On any failure, erase every destination, including earlier valid weights.
+pub fn restore_into(
+    reader: &Path,
+    snapshot: File,
+    object: &str,
+    index: &str,
+    specs: &[WeightSpec],
+    slots: &mut [&mut [u8]],
+) -> io::Result<Vec<LoadReceipt>> {
+    let result = (|| {
+        let (mut cmd, receipts, _) = prepare(reader, snapshot, object, index, specs)?;
+        if slots.len() != receipts.len()
+            || slots.iter().zip(&receipts).any(|(s, r)| s.len() != r.bytes)
+        {
+            return Err(invalid());
+        }
+        cmd.env("IOTADB_TENSOR_STREAM", "1");
+        run(&mut cmd, |input| {
+            for (slot, receipt) in slots.iter_mut().zip(&receipts) {
+                read_verified(input, receipt, slot)?;
+            }
+            Ok(())
+        })?;
+        Ok(receipts)
+    })();
+    if result.is_err() {
+        for slot in slots {
+            slot.fill(0);
+        }
+    }
+    result
+}
+
+fn prepare(
+    reader: &Path,
+    snapshot: File,
+    object: &str,
+    index: &str,
+    specs: &[WeightSpec],
+) -> io::Result<(Command, Vec<LoadReceipt>, usize)> {
     if !reader.is_absolute()
         || !snapshot.metadata()?.is_file()
         || !pin(object)
@@ -124,38 +211,38 @@ pub fn restore(
             shape: spec.shape.clone(),
         });
     }
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(total + 1).map_err(|_| invalid())?;
-    let mut child = cmd.spawn()?;
-    let read = child
-        .stdout
-        .take()
-        .ok_or_else(invalid)?
-        .take(total as u64 + 1)
-        .read_to_end(&mut bytes);
-    if read.is_err() || bytes.len() != total {
-        let _ = child.kill();
-        let _ = child.wait();
+    Ok((cmd, receipts, total))
+}
+
+fn read_verified(input: &mut dyn Read, receipt: &LoadReceipt, weight: &mut [u8]) -> io::Result<()> {
+    input.read_exact(weight)?;
+    let digest = peregrine_core::sha256(weight);
+    if digest
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect::<String>()
+        != receipt.tensor_sha256
+    {
         return Err(invalid());
     }
-    if !child.wait()?.success() {
-        return Err(invalid());
-    }
-    let mut pos = 0;
-    for receipt in &receipts {
-        let end = pos + receipt.bytes;
-        let digest = peregrine_core::sha256(&bytes[pos..end]);
-        if digest
-            .iter()
-            .map(|x| format!("{x:02x}"))
-            .collect::<String>()
-            != receipt.tensor_sha256
-        {
-            return Err(invalid());
+    Ok(())
+}
+
+fn run(cmd: &mut Command, consume: impl FnOnce(&mut dyn Read) -> io::Result<()>) -> io::Result<()> {
+    struct Reader(std::process::Child);
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
         }
-        pos = end;
     }
-    Ok(Weights { bytes, receipts })
+    let mut child = Reader(cmd.spawn()?);
+    let mut out = child.0.stdout.take().ok_or_else(invalid)?;
+    consume(&mut out)?;
+    if out.read(&mut [0])? != 0 || !child.0.wait()?.success() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -174,5 +261,104 @@ mod tests {
             s.shape = dims;
             assert!(s.length().is_err());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn staged_and_contiguous_loads() {
+        use std::io::{Seek, Write};
+        fn file(data: &[u8]) -> File {
+            let mut f = tempfile::tempfile().unwrap();
+            f.write_all(data).unwrap();
+            f.rewind().unwrap();
+            f
+        }
+        let pin = "aa".repeat(32);
+        let specs = ["abcd", "ef"].map(|s| WeightSpec {
+            name: s.into(),
+            dtype: "F16".into(),
+            shape: vec![s.len() / 2],
+            sha256: peregrine_core::sha256(s.as_bytes())
+                .iter()
+                .map(|v| format!("{v:02x}"))
+                .collect(),
+        });
+        // cat ignores manifest arguments only when wrapped, so use a script
+        // that reads the supplied snapshot directly from stdin.
+        let dir = tempfile::tempdir().unwrap();
+        let reader = dir.path().join("reader");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&reader, "#!/bin/sh\nexec /bin/cat\n").unwrap();
+        std::fs::set_permissions(&reader, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let data = b"abcdef";
+        let full = restore(&reader, file(data), &pin, &pin, &specs).unwrap();
+        assert_eq!(full.bytes, data);
+        let (mut a, mut b) = ([0; 4], [0; 2]);
+        restore_into(
+            &reader,
+            file(data),
+            &pin,
+            &pin,
+            &specs,
+            &mut [&mut a, &mut b],
+        )
+        .unwrap();
+        assert_eq!((&a, &b), (b"abcd", b"ef"));
+        for payload in [&b"abcdXX"[..], b"abcdefg", b"abcde"] {
+            a.fill(1);
+            b.fill(2);
+            assert!(restore_into(
+                &reader,
+                file(payload),
+                &pin,
+                &pin,
+                &specs,
+                &mut [&mut a, &mut b]
+            )
+            .is_err());
+            assert_eq!((a, b), ([0; 4], [0; 2]));
+        }
+        assert!(restore_into(
+            &reader,
+            file(data),
+            &pin,
+            &pin,
+            &specs,
+            &mut [&mut b, &mut a]
+        )
+        .is_err());
+        let mut staged = Vec::new();
+        let receipts = restore_each(&reader, file(data), &pin, &pin, &specs, |s, b| {
+            assert_eq!(s.name.as_bytes(), b);
+            staged.extend_from_slice(b);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(receipts.len(), 2);
+        assert_eq!(staged, full.bytes);
+        for (bad, count) in [
+            (&b"Xbcdef"[..], 0),
+            (b"abcde", 1),
+            (b"abcdXX", 1),
+            (b"abcdefg", 2),
+        ] {
+            let mut calls = 0;
+            assert!(
+                restore_each(&reader, file(bad), &pin, &pin, &specs, |_, _| {
+                    calls += 1;
+                    Ok(())
+                })
+                .is_err()
+            );
+            assert_eq!(calls, count);
+        }
+        assert!(
+            restore_each(&reader, file(data), &pin, &pin, &specs, |_, _| Err(
+                io::Error::other("sink")
+            ))
+            .is_err()
+        );
+        std::fs::write(&reader, "#!/bin/sh\n/bin/cat\nexit 1\n").unwrap();
+        assert!(restore_each(&reader, file(data), &pin, &pin, &specs, |_, _| Ok(())).is_err());
     }
 }
