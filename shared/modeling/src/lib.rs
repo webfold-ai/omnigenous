@@ -7,6 +7,7 @@
 
 mod native_model;
 mod native_tokenizer;
+pub mod tensorizer;
 
 pub use native_model::{NativeModel, SeedModel};
 pub use native_tokenizer::Tokenizer as NativeTokenizer;
