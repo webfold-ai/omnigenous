@@ -26,6 +26,9 @@ thiserror.workspace = true
 postcard.workspace = true
 bytemuck.workspace = true
 reqwest = "0.12.12"
+tempfile = "3.15.0"
+tl = "0.7.8"
+superdocuments = { git = "https://github.com/webfold-ai/superdocuments", rev = "fceaf35746ad2739cade134e4a726c23a530861c", default-features = false }
 google-cloud-storage = "0.24.0"
 chrono = { version = "0.4", features = ["serde"] }
 serde_json.workspace = true
@@ -40,8 +43,8 @@ default = []
 legacy-hf = []
 
 [dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
 peregrine-tui.workspace = true
 pretty_assertions.workspace = true
 test-log.workspace = true
-tempfile = "3.15.0"
 static-web-server = { git = "https://github.com/arilotter/static-web-server", rev = "c91445427b56c5ddff0365d8ec116e3b567377ac" }

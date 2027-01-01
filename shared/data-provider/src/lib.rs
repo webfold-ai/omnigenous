@@ -9,6 +9,7 @@ mod hub;
 mod local;
 mod lorelake_import;
 mod preprocessed;
+pub mod smashwords;
 mod traits;
 mod weighted;
 
